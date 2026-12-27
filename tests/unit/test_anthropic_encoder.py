@@ -1,6 +1,10 @@
 """AnthropicEncoder: block indices stay consecutive when a caller injects a whole block."""
 
-from yunshu_gateway.wire.encoders.anthropic import AnthropicEncoder, to_sse
+from yunshu_gateway.wire.encoders.anthropic import (
+    AnthropicBody,
+    AnthropicEncoder,
+    to_sse,
+)
 from yunshu_gateway.wire.events import Event, OutputState
 
 
@@ -123,3 +127,39 @@ async def test_document_replay_places_stop_details_in_delta():
     events = [json.loads(chunk.split("data: ", 1)[1]) async for chunk in replay(body)]
     assert events[0]["message"]["stop_details"] is None
     assert events[-2]["delta"]["stop_details"] == body["stop_details"]
+
+
+def test_reasoning_after_text_preserves_each_block_and_its_index():
+    enc = _enc()
+    st = OutputState()
+    events = [enc.message_start()]
+    for kind, text in [
+        ("text", "before"),
+        ("reasoning", "private"),
+        ("text", "after"),
+        ("reasoning", "again"),
+    ]:
+        events += enc.feed(Event(kind, text, raw=text), st)
+    events += enc.finish(st)
+    starts = [e for e in events if e["type"] == "content_block_start"]
+    assert [(e["index"], e["content_block"]["type"]) for e in starts] == [
+        (0, "text"),
+        (1, "thinking"),
+        (2, "text"),
+        (3, "thinking"),
+    ]
+    assert [e["index"] for e in events if e["type"] == "content_block_stop"] == [
+        0,
+        1,
+        2,
+        3,
+    ]
+    body = AnthropicBody()
+    for event in events:
+        body.add(event)
+    assert body.content() == [
+        {"type": "text", "text": "before"},
+        {"type": "thinking", "thinking": "private", "signature": ""},
+        {"type": "text", "text": "after"},
+        {"type": "thinking", "thinking": "again", "signature": ""},
+    ]

@@ -9,9 +9,15 @@ from .family import PREVIEW_MODEL_TYPE, QWEN4_MODEL_TYPES
 from .hooks import Qwen4Hooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
 from .ple_residency import ple_lookup_stats as RESIDENCY_STATS  # noqa: F401, N812  (weight_residency.ple_lookup_stats reads it)
 
-# Flash-Next prefill is not split-invariant: its spans are the grid the APC checkpoints sit on; drafts block - 1 per round
+# Flash-Next prefill is not split-invariant: its spans are the grid the APC checkpoints sit on; drafts block - 1 per round.
+# A Qwen4 checkpoint loads mlx-vlm's Qwen3-VL processor, so a frame's time is said the way that processor says it.
 TRAITS: dict[str, Traits] = {
-    t: Traits(prefill_step=2048, draft_block_offset=1) for t in QWEN4_MODEL_TYPES
+    t: Traits(
+        prefill_step=2048,
+        draft_block_offset=1,
+        frame_time_pattern="<{seconds:.1f} seconds>",
+    )
+    for t in QWEN4_MODEL_TYPES
 }
 # every Qwen4 checkpoint (the preview and the official release) is first tier: the Flash-Next layer, kernels and drafters are tuned for the architecture
 FAMILY = Family(name="Qwen4", first_tier=((),))

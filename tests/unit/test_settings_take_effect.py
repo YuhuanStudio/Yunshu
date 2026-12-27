@@ -244,7 +244,10 @@ def test_video_sampling_bounds(monkeypatch):
             pass
 
     cv2 = types.SimpleNamespace(
-        VideoCapture=Capture, CAP_PROP_FRAME_HEIGHT=1, CAP_PROP_FRAME_WIDTH=2
+        VideoCapture=Capture,
+        CAP_PROP_FRAME_HEIGHT=1,
+        CAP_PROP_FRAME_WIDTH=2,
+        CAP_PROP_FRAME_COUNT=3,
     )
     monkeypatch.setitem(sys.modules, "cv2", cv2)
 

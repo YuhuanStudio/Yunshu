@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qask, qbusy, qhand, qlevel, qlong, qplan, ran
+from . import qask, qbusy, qhand, qlevel, qlong, qplan, qswitches, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -409,8 +409,11 @@ def main(argv=None) -> int:
         "127.0.0.1",
     ]
     tree = Path(a.tree)
+    from yunshu_verify import paths
+
     proc_env = {
         "QG_DIR": str(out),
+        "QG_SWITCH_SALT": qswitches.salt(paths.KLD_CACHE / "qgate"),
         "QG_TREE": str(tree),
         "PYTHONPATH": f"{tree / 'python'}:{tree}:{HERE.parent}",
         **env,
@@ -503,6 +506,8 @@ def main(argv=None) -> int:
         )
         if unreachable:
             print(unreachable, flush=True)
+    else:
+        unreachable = ""
     if a.server == "G":
         qask.reject_check(json.loads((out / "_engage.json").read_text()))
     if a.server == qbusy.SERVER:
@@ -520,6 +525,8 @@ def main(argv=None) -> int:
         load_s=round(loaded, 1),
         wall_s=round(time.perf_counter() - t0, 1),
         requests=log,
+        # the handover cell only: why no request could take a checkpoint over in place, empty when one did
+        handover=unreachable,
     )
     (out / f"_done.{a.server}.{k}of{n}.json").write_text(json.dumps(result))
     if a.summary:

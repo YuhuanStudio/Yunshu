@@ -153,7 +153,7 @@ class TestVideoFrameExtraction:
             }
         ]
         # not a real video: loud ValueError (the model must not answer about a video it never saw)
-        with pytest.raises(ValueError, match="frames"):
+        with pytest.raises(ValueError, match="cannot open video"):
             await engine._extract_video_frames(messages)
 
     @pytest.mark.asyncio
@@ -247,7 +247,7 @@ class TestFrameExtraction:
     @pytest.mark.asyncio
     async def test_extract_from_nonexistent_video(self):
         engine = _make_engine()
-        with pytest.raises(ValueError, match="frames"):
+        with pytest.raises(ValueError, match="cannot open video"):
             await engine._extract_frames_from_file("/nonexistent/file.mp4")
 
     @pytest.mark.asyncio
@@ -257,7 +257,7 @@ class TestFrameExtraction:
         tmp.write(b"not a real video")
         tmp.close()
         try:
-            with pytest.raises(ValueError, match="frames"):
+            with pytest.raises(ValueError, match="cannot open video"):
                 await engine._extract_frames_from_file(tmp.name)
         finally:
             os.unlink(tmp.name)

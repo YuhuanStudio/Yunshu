@@ -26,8 +26,10 @@ def test_reasoning_normal_think_then_answer():
 
 def test_reasoning_leading_content_before_the_tag():
     r, c = _split("Sure.<think>hidden reasoning</think>Final reply.")
-    assert "hidden reasoning" in r and "hidden reasoning" not in c
-    assert "Final reply" in c
+    # The round driver locks the answer once visible text starts. The complete
+    # parser must preserve the same answer bytes, including marker examples.
+    assert r == ""
+    assert c == "Sure.<think>hidden reasoning</think>Final reply."
 
 
 def test_reasoning_multiple_think_cycles():

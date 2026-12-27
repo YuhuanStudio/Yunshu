@@ -216,6 +216,95 @@ def test_evictions_are_counted_on_the_table_the_cache_manager_uses(
     assert rec.engage["ram_evictions"] == 1
 
 
+def test_every_refusal_of_a_takeover_is_counted_with_its_reason(monkeypatch):
+    """12-27, SPEC-148 step 1: the handover cell measured 4 requests and 2 declines and could not say which request was which,
+    because only one of the engine's three silent refusals was counted."""
+    import threading
+    from types import SimpleNamespace
+
+    from kldcap import qhand
+
+    from yunshu_engine import apc_manager, engagement
+
+    got: list[str] = []
+    took: list[object] = [None]
+    monkeypatch.setattr(engagement, "count", lambda name, n=1: got.append(name))
+    monkeypatch.setattr(apc_manager, "_kv_cells", lambda cells: list(cells))
+    monkeypatch.setattr(
+        apc_manager.YunshuAPCManager,
+        "_try_adopt_exact_entry",
+        lambda self, *a: took[0],
+    )  # fmt: skip
+    qhooks.install_adoption_count()
+    adopt = apc_manager.YunshuAPCManager._try_adopt_exact_entry
+
+    def background(value):
+        monkeypatch.setattr(
+            apc_manager, "_BACKGROUND", SimpleNamespace(get=lambda: value)
+        )  # fmt: skip
+
+    # the checkpoint holds 3 tokens in buffers of 4; the next turn asks for 5
+    def mgr(room=4, fresh=False, held=True):
+        cells = (
+            {
+                "k0": SimpleNamespace(
+                    token_ids=(1, 2, 3),
+                    extra_hash=0,
+                    prompt_cache=[
+                        SimpleNamespace(keys=SimpleNamespace(shape=(1, 1, room)))
+                    ],
+                )
+            }
+            if held
+            else {}
+        )  # fmt: skip
+        return SimpleNamespace(
+            lock=threading.Lock(),
+            _exact_cache=cells,
+            _extra_of=lambda *a, **k: 0,
+            _is_fresh_tip=lambda key: fresh,
+        )
+
+    tokens = (1, 2, 3, 4, 5)
+    background(False)
+    got.clear()
+    adopt(mgr(), tokens, {}, {}, 3)
+    assert got == [qhand.ATTEMPTED, qhand.TOO_SMALL]
+    got.clear()
+    adopt(
+        mgr(room=8), tokens, {}, {}, 3
+    )  # it had the room and still took nothing: not this hook's reason
+    assert got == [qhand.ATTEMPTED]
+    got.clear()
+    adopt(mgr(held=False), tokens, {}, {}, 3)
+    assert got == [qhand.ATTEMPTED, qhand.NO_ENTRY]
+    background(True)
+    got.clear()
+    adopt(mgr(room=8, fresh=True), tokens, {}, {}, 3)
+    assert got == [qhand.ATTEMPTED, qhand.FRESH_TIP]
+    got.clear()
+    adopt(
+        mgr(room=8), tokens, {}, {}, 3
+    )  # a fresh tip only when the row is in the background
+    assert got == [qhand.ATTEMPTED]
+    got.clear()
+    adopt(mgr(), tokens, {}, {}, 0)  # no boundary locked: the engine never looked
+    assert got == []
+    background(False)
+    took[0] = (None, "k0")
+    got.clear()
+    adopt(mgr(), tokens, {}, {}, 3)
+    assert got == []  # it took one over: nothing to explain
+    took[0] = None
+    # a hook is advisory: a refusal it cannot read leaves the cell to fail, and never brings the server down
+    monkeypatch.setattr(
+        apc_manager, "_kv_cells", lambda cells: (_ for _ in ()).throw(ValueError())
+    )  # fmt: skip
+    got.clear()
+    assert adopt(mgr(), tokens, {}, {}, 3) is None
+    assert got == [qhand.ATTEMPTED]
+
+
 def test_rows_dropped_in_the_middle_are_counted_by_where_they_were(
     tmp_path, monkeypatch
 ):
@@ -322,7 +411,8 @@ def test_each_part_of_a_server_keeps_its_own_switches(tmp_path, monkeypatch):
     serve("1", "8")
     kept = [json.loads((tmp_path / f).read_text()) for f in ("_env.json", "_env.1.json")]  # fmt: skip
     assert [k["YUNSHU_APC_MEMORY_GB"] for k in kept] == ["0.1", "8"]
-    assert not any("MLX_SOME_TOKEN" in k for k in kept)
+    assert all(k["MLX_SOME_TOKEN"]["set"] is True for k in kept)
+    assert all(set(k["MLX_SOME_TOKEN"]) == {"set", "hmac_sha256"} for k in kept)
     (tmp_path / "_env.1.json").write_text(json.dumps(kept[1] | {"gpuq_device": "m5"}))
     serve("0", "0.1")  # another shard of the same part
     serve("1", "8")
@@ -403,3 +493,15 @@ def test_a_client_leaves_in_the_reply_and_not_at_a_keep_alive(monkeypatch):
     open_, left = client(": keep-alive", ": keep-alive", empty, word, word, "data: [DONE]")  # fmt: skip
     assert open_ and left[1:] == [word + "\n", "\n", "data: [DONE]\n", "\n"]
     assert client(": keep-alive", empty, "data: [DONE]") == (False, [])
+
+
+def test_effective_settings_follow_each_server_home_without_refusing_a_resume(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("YUNSHU_HOME", raising=False)
+    monkeypatch.delenv("YUNSHU_TTS_CACHE_DIR", raising=False)
+    for home in (tmp_path / "home-a", tmp_path / "home-b"):
+        monkeypatch.setenv("HOME", str(home))
+        qhooks.Recorder(tmp_path, ("id",)).note_switches()
+    got = json.loads((tmp_path / "_settings.json").read_text())
+    assert str(tmp_path / "home-b") in got["YUNSHU_TTS_CACHE_DIR"]

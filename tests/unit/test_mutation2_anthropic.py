@@ -74,15 +74,22 @@ def test_prompt_tokens_are_sticky_once_known():
     assert usage["input_tokens"] == 5
 
 
-def test_text_delta_goes_to_open_text_block_after_reasoning():
+def test_text_after_reasoning_opens_a_new_block_then_keeps_its_index():
     enc, st = _enc(), OutputState()
     enc.feed(
         Event("text", "a", None, False, False, True, raw="a"), st
     )  # text block at 0
     enc.feed(Event("reasoning", "r", None, False, raw="r"), st)
     out = enc.feed(Event("text", "b", None, False, False, True, raw="b"), st)
-    assert [e["type"] for e in out] == ["content_block_delta"]
-    assert out[0]["index"] == 0
+    # The preceding text and reasoning own blocks 0 and 1. Reusing index 0
+    # overwrites the first text block in the non-stream Messages accumulator.
+    assert [(e["type"], e["index"]) for e in out] == [
+        ("content_block_stop", 1),
+        ("content_block_start", 2),
+        ("content_block_delta", 2),
+    ]
+    out = enc.feed(Event("text", "c", raw="c"), st)
+    assert [(e["type"], e["index"]) for e in out] == [("content_block_delta", 2)]
 
 
 def test_placeholder_thinking_block_is_prepended_when_model_was_silent():

@@ -29,7 +29,7 @@ class Tok:
     detokenizer = Detok()
 
 
-def _events(tokens):
+def _events(tokens, stop=None):
     @agen
     def aiter_tokens(ids, **kw):
         yield from tokens
@@ -55,7 +55,7 @@ def _events(tokens):
             top_k=0,
             min_p=0.0,
             seed=None,
-            stop=None,
+            stop=stop,
             stop_token_ids=None,
             repetition_penalty=1.0,
             frequency_penalty=0.0,
@@ -82,4 +82,11 @@ def test_eos_after_think_closed_is_content():
 
 def test_runner_end_inside_think_keeps_the_tail_in_reasoning():
     last = _events([THINK, 10])[-1]
+    assert last[0] == "tail" and last[2] == "reasoning"
+
+
+def test_stop_strings_do_not_trim_the_reasoning_flush():
+    # Stop strings apply only to visible content, including at final detokenizer
+    # flush. The held tail is still thought and must be returned in full.
+    last = _events([THINK, 10, EOS], stop=["tail"])[-1]
     assert last[0] == "tail" and last[2] == "reasoning"

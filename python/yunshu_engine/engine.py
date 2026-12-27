@@ -2150,36 +2150,49 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         close_text, channel)``; ids are None when the model has neither."""
         cached = getattr(self, "_reasoning_markers_cache", None)
         if cached is None:
-            try:
-                ts = self._tokenizer.encode("<think>", add_special_tokens=False)
-                te = self._tokenizer.encode("</think>", add_special_tokens=False)
-            except Exception:
-                ts = te = []
-            if len(ts) == 1 and len(te) == 1:
-                cached = (ts[0], te[0], "<think>", "</think>", False)
+            # The checkpoint's declared pair wins even if its vocabulary also
+            # contains another family's think tokens (shared tokenizers do).
+            co, cc = getattr(self, "_reasoning_channel_ids", (None, None))
+            if co is not None and cc is not None:
+                names = getattr(
+                    self,
+                    "_reasoning_channel_names",
+                    ("<|channel>", "<channel|>", True),
+                )
+                cached = (co, cc, names[0], names[1], names[2])
             else:
-                co, cc = getattr(self, "_reasoning_channel_ids", (None, None))
-                if co is not None and cc is not None:
-                    names = getattr(
-                        self,
-                        "_reasoning_channel_names",
-                        ("<|channel>", "<channel|>", True),
-                    )
-                    cached = (co, cc, names[0], names[1], names[2])
+                try:
+                    ts = self._tokenizer.encode("<think>", add_special_tokens=False)
+                    te = self._tokenizer.encode("</think>", add_special_tokens=False)
+                except Exception:
+                    ts = te = []
+                if len(ts) == 1 and len(te) == 1:
+                    cached = (ts[0], te[0], "<think>", "</think>", False)
                 else:
                     cached = (None, None, "<think>", "</think>", False)
             self._reasoning_markers_cache = cached
         return cached
 
     def _tool_call_marker_id(self) -> int | None:
-        """Token id of ``<tool_call>`` when the tokenizer has it as one token, else None."""
+        """The native call-start token, else the injected ``<tool_call>`` token.
+
+        A Kimi tool section or Gemma call also ends unclosed reasoning. Looking
+        only for Qwen's spelling silently delivered those calls as reasoning.
+        """
         cached = self.__dict__.get("_tool_call_marker_cache", False)
         if cached is False:
-            try:
-                ids = self._tokenizer.encode("<tool_call>", add_special_tokens=False)
-            except Exception:
-                ids = []
-            cached = int(ids[0]) if len(ids) == 1 else None
+            from .tool_format import tool_formats
+
+            markers = [f.start for f in tool_formats(self) if f.start]
+            cached = None
+            for marker in dict.fromkeys([*markers, "<tool_call>"]):
+                try:
+                    ids = self._tokenizer.encode(marker, add_special_tokens=False)
+                except Exception:
+                    continue
+                if len(ids) == 1:
+                    cached = int(ids[0])
+                    break
             self._tool_call_marker_cache = cached
         return None if cached is None else int(cached)
 
@@ -2436,7 +2449,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             last = _clean_special_tokens(final_segment(detok))
             if fed:
                 fed[-1] += len(last)  # the flushed bytes belong to the last token
-            tail = holdback.feed(last) + holdback.flush()
+            tail = last if reasoning else holdback.feed(last) + holdback.flush()
             hit = holdback.stop_hit and not reasoning
             if hit:
                 stop_fired()
@@ -2448,23 +2461,53 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         # Qwen3.x templates open <think> at the end of the prompt when thinking
         # is on, so generation starts inside the reasoning block; streaming
         # clients rely on current_state to split reasoning from content.
-        in_think = False
-        # Leading-block-only families (Qwen3.x/Qwen4, omlx 6e7b5854/70317133):
+        # Named tag formats have one leading thought (vLLM; Qwen also follows
+        # omlx 6e7b5854/70317133):
         # once the leading block closed or answer text began, a think tag is
         # text the model wrote (code quoting the tags), not a new reasoning
         # boundary — it stays in the answer verbatim. The getattr keeps a
         # weightless test harness (no _model_path) on the generic path.
-        leading_think_only = get_reasoning_parser(
+        reasoning_format = get_reasoning_parser(
             str(getattr(self, "_model_path", "") or "")
-        ).LEADING_BLOCK_ONLY
+        )
+        leading_think_only = reasoning_format.LEADING_BLOCK_ONLY
+        # Only the rendered prompt can preopen a thought. A family's name
+        # cannot distinguish R1, V3 chat mode, or a continuation after a tool.
+        # With neither a prompt nor a generated opening, text is an answer.
+        in_think = False
         think_locked = False
         # Gemma channel reasoning begins with a "thought" label line.
         label_buf: str | None = None
+
+        def strip_label(text: str, *, final: bool = False) -> str:
+            """Strip only the exact optional channel label, across any tokenizer cuts.
+
+            A divergent prefix is reasoning immediately; a terminal partial label
+            is reasoning too. Holding arbitrary short lines until a newline lost
+            reasoning when the model omitted the label or the token limit fired.
+            """
+            nonlocal label_buf
+            if label_buf is None:
+                return text
+            label_buf += text
+            prefix = "thought\n"
+            if not final and prefix.startswith(label_buf) and label_buf != prefix:
+                return ""
+            text, label_buf = label_buf.removeprefix(prefix), None
+            return text
+
         if think_start is not None:
-            tail = list(input_ids[-64:])
-            if think_start in tail:
-                last_open = len(tail) - 1 - tail[::-1].index(think_start)
-                in_think = think_end is None or think_end not in tail[last_open + 1 :]
+            prompt_reasoning_ids = [int(t) for t in input_ids[-64:]]
+            if think_start in prompt_reasoning_ids:
+                last_open = (
+                    len(prompt_reasoning_ids)
+                    - 1
+                    - prompt_reasoning_ids[::-1].index(think_start)
+                )
+                in_think = (
+                    think_end is None
+                    or think_end not in prompt_reasoning_ids[last_open + 1 :]
+                )
         thinking_tokens = 0
         count = 0
         framing_ids = getattr(self, "_message_framing_ids", None)
@@ -2577,6 +2620,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 lp = stats.last_logprob if logprobs else None
                 if token in stop_ids:
                     tail, _ = drain_tail(in_think)
+                    if in_think:
+                        tail = strip_label(tail, final=True)
                     # EOS inside an open <think> ends the reasoning: its tail is reasoning
                     yield (
                         tail,
@@ -2616,6 +2661,21 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                             in_think, forced_text = False, header
                         else:
                             if ch_state == "label" and kind is not None:
+                                if not in_think and kind == "reasoning_content":
+                                    # A partial stop belongs to the final body
+                                    # before this analysis header, never to the
+                                    # thought (nor may drain_tail discard it).
+                                    pending_answer = holdback.flush()
+                                    if pending_answer:
+                                        yield (
+                                            pending_answer,
+                                            None,
+                                            "normal",
+                                            None,
+                                            thinking_tokens,
+                                            None,
+                                        )
+                                    fed.clear()
                                 in_think = kind == "reasoning_content"
                             swallow = True
                         ch_state, ch_buf = None, []
@@ -2640,7 +2700,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     think_start is not None and token in (think_start, think_end)
                 ):
                     # The tags only switch state; they are never shown as text —
-                    # except in a leading-block-only family, where a tag after
+                    # except in a leading-block-only format, where a tag after
                     # the leading block is answer text (leading_think_only).
                     if not swallow:
                         if (
@@ -2652,6 +2712,27 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                                 open_text if token == think_start else close_text
                             )
                         else:
+                            if not in_think and token == think_start:
+                                pending_answer = holdback.flush()
+                                if pending_answer:
+                                    yield (
+                                        pending_answer,
+                                        None,
+                                        "normal",
+                                        None,
+                                        thinking_tokens,
+                                        None,
+                                    )
+                                fed.clear()
+                            if in_think and label_buf:
+                                yield (
+                                    strip_label("", final=True),
+                                    None,
+                                    "reasoning",
+                                    None,
+                                    thinking_tokens,
+                                    None,
+                                )
                             in_think = token == think_start
                             if token == think_end:
                                 think_locked = True
@@ -2681,6 +2762,15 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     # block without closing it. The call marker ends reasoning implicitly
                     # (vLLM Qwen3ReasoningParser, SGLang Qwen3 detector), else the call is
                     # delivered as reasoning text and the client never sees it.
+                    if label_buf:
+                        yield (
+                            strip_label("", final=True),
+                            None,
+                            "reasoning",
+                            None,
+                            thinking_tokens,
+                            None,
+                        )
                     in_think = False
                 if in_think:
                     thinking_tokens += 1
@@ -2716,18 +2806,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         return
                 else:
                     text = segment
-                if label_buf is not None and in_think:
-                    # Hold the channel label back until its line ends, then drop it.
-                    label_buf += text
-                    if "\n" not in label_buf and len(label_buf) < 32:
-                        text = ""
-                    else:
-                        head = label_buf.lstrip()
-                        if head.startswith("thought"):
-                            head = head[len("thought") :].lstrip("\n")
-                        text, label_buf = head, None
                 if count >= max_tokens:
                     tail, hit = drain_tail(in_think)
+                    if label_buf is not None and in_think:
+                        text, tail = strip_label(text + tail, final=True), ""
                     yield (
                         text + tail,
                         token,
@@ -2737,11 +2819,22 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         lp,
                     )
                     return
+                if label_buf is not None and in_think:
+                    text = strip_label(text)
                 yield text, token, state, None, thinking_tokens, lp
         if stats.finish_reason == "cancel":
-            yield "", None, "normal", "cancel", thinking_tokens, None
+            yield (
+                strip_label("", final=True),
+                None,
+                "reasoning" if in_think else "normal",
+                "cancel",
+                thinking_tokens,
+                None,
+            )
             return
         tail, hit = drain_tail(in_think)
+        if in_think:
+            tail = strip_label(tail, final=True)
         yield (
             tail,
             None,
@@ -2842,7 +2935,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     num_audios=0,
                     max_images=len(image_paths),
                     template_extra=template_extra,
-                    frame_counts=None,
+                    frame_groups=None,
                 )
 
         prompt = await loop.run_in_executor(self._executor, render)
@@ -2879,21 +2972,21 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return self._non_empty_ids(list(raw_ids)), None, None
         if image_paths or audio_paths or videos:
             whole = [v for v in videos or () if isinstance(v, LoadedVideo)]
-            counts = [v.count for v in videos or () if isinstance(v, FrameGroup)]
+            groups = [v for v in videos or () if isinstance(v, FrameGroup)]
             prompt = self._apply_vlm_template_with_cache(
                 messages,
                 enable_thinking=enable_thinking,
                 num_audios=len(audio_paths),
                 max_images=len(image_paths) if image_paths else None,
                 template_extra=template_extra,
-                frame_counts=counts or None,
+                frame_groups=groups or None,
             )
             ids, pkw, salt = self._batch_runner.prepare_media(
                 prompt,
                 image_paths=image_paths,
                 audio=self._audio_arg(audio_paths) if audio_paths else None,
                 videos=[v.frames for v in whole] if whole else None,
-                video_metadata=[v.metadata for v in whole] if whole else None,
+                video_metadata=[v.processor_metadata for v in whole] if whole else None,
                 staged=staged,
             )
             return self._non_empty_ids(cast(list[int], ids.tolist())), pkw, salt

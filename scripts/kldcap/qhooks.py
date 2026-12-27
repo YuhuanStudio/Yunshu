@@ -172,22 +172,29 @@ class Recorder:
         ``_env.1.json``. All shards of a part must have had the same."""
         part = os.environ.get("QG_PART", "0")
         f = self.outdir / ("_env.json" if part == "0" else f"_env.{part}.json")
-        got = {
-            k: v
-            for k, v in sorted(os.environ.items())
-            if k.startswith(("YUNSHU_", "MLX_", "METAL_", "MTL_", "AGX_"))
-            and not any(x in k for x in ("TOKEN", "KEY", "SECRET", "PASSWORD"))
-        }
+        from kldcap import qswitches
+
+        salt = os.environ.get("QG_SWITCH_SALT") or qswitches.salt(self.outdir.parent.parent)
+        got = qswitches.snapshot(os.environ, salt)
         if got == self.switches:
             return
         if f.is_file():
             # gpuq adds fields of its own to the JSON files of a finished job
             had = {k: v for k, v in json.loads(f.read_text()).items() if k.isupper()}
-            differ = [f"{k}={got.get(k)} ({had.get(k)})" for k in sorted({*had, *got}) if had.get(k) != got.get(k)]  # fmt: skip
+            differ = [f"{k}={qswitches.display(k, got.get(k))} ({qswitches.display(k, had.get(k))})" for k in sorted({*had, *got}) if had.get(k) != got.get(k)]  # fmt: skip
             if differ:
                 raise RuntimeError(f"part {part} of this capture server had other switches before: " + ", ".join(differ))  # fmt: skip
         else:
             f.write_text(json.dumps(got, indent=1))
+        effective = qswitches.settings_snapshot(salt)
+        settings_file = self.outdir / (
+            "_settings.json" if part == "0" else f"_settings.{part}.json"
+        )
+        # A fresh hermetic HOME changes default state paths between processes. This
+        # is evidence for the current server, not a second switch-equality gate.
+        temporary = settings_file.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(effective, indent=1))
+        temporary.replace(settings_file)
         self.switches = got
 
     def write(self, path: str, wid: str, parts: dict) -> None:
@@ -477,8 +484,11 @@ def install_removal_count(rec: Recorder) -> None:
 
 
 def install_adoption_count() -> None:
-    """Counts the lookups that found the checkpoint to take over in place and too little room in its buffers for the prompt (``qhand.TOO_SMALL``). The engine declines
-    these without a trace, so a cell without a takeover could not say whether the way was broken or not there."""
+    """Counts every lookup of a takeover in place that took nothing, and the reason it took nothing: too little room in the buffers of the checkpoint it found
+    (``qhand.TOO_SMALL``), no checkpoint of that length at all (``qhand.NO_ENTRY``), or the checkpoint is the conversation's own fresh tip and the row is meant to get a copy
+    (``qhand.FRESH_TIP``). The engine declines all three without a trace, so a cell without a takeover could not say whether the way was broken, not reached, or simply not
+    reachable on that checkpoint. The reasons are counted in the engine's own order, and the hook never raises: a refusal it cannot name is left uncounted, and
+    ``qhand.entered`` fails the cell on that."""
     from kldcap import qhand
     from yunshu_engine import apc_manager, engagement
 
@@ -490,18 +500,30 @@ def install_adoption_count() -> None:
     def adopt(self, token_ids, args, kwargs, n):
         got = original(self, token_ids, args, kwargs, n)
         if got is None and n > 0:
-            tokens, extra = tuple(map(int, token_ids)), int(self._extra_of(args, kwargs))  # fmt: skip
-            with self.lock:
-                held = [
-                    e
-                    for e in self._exact_cache.values()
-                    if len(e.token_ids) == n
-                    and int(getattr(e, "extra_hash", 0) or 0) == extra
-                    and tuple(e.token_ids) == tokens[:n]
-                ]
-            room = [int(c.keys.shape[2]) for e in held[:1] for c in apc_manager._kv_cells(e.prompt_cache)]  # fmt: skip
-            if room and min(room) < len(tokens):
-                engagement.count(qhand.TOO_SMALL)
+            engagement.count(qhand.ATTEMPTED)
+            try:
+                tokens, extra = tuple(map(int, token_ids)), int(self._extra_of(args, kwargs))  # fmt: skip
+                with self.lock:
+                    held = [
+                        (k, e)
+                        for k, e in self._exact_cache.items()
+                        if len(e.token_ids) == n
+                        and int(getattr(e, "extra_hash", 0) or 0) == extra
+                        and tuple(e.token_ids) == tokens[:n]
+                    ]
+                if not held:  # the engine's own loop found nothing to take either
+                    engagement.count(qhand.NO_ENTRY)
+                elif apc_manager._BACKGROUND.get() and self._is_fresh_tip(held[0][0]):
+                    engagement.count(qhand.FRESH_TIP)
+                else:
+                    room = [
+                        int(c.keys.shape[2])
+                        for c in apc_manager._kv_cells(held[0][1].prompt_cache)
+                    ]  # fmt: skip
+                    if room and min(room) < len(tokens):
+                        engagement.count(qhand.TOO_SMALL)
+            except Exception:  # advisory: an uncounted refusal is what fails the cell, never a crash of the server
+                pass
         return got
 
     manager._try_adopt_exact_entry = adopt

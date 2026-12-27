@@ -111,22 +111,38 @@ def test_a_way_the_code_has_and_no_request_took_fails_the_capture(tmp_path):
 
 
 def test_a_takeover_no_request_could_take_is_said_and_the_rest_is_judged(tmp_path):
-    """12-27, Qwen3.8-27B: its checkpoints have the room of their own prompt, so none is taken over in place, and both arms were refused."""
+    """12-27, Qwen3.8-27B: its checkpoints have the room of their own prompt, so none is taken over in place, and both arms were refused.
+    The old rule set the 4 ``handadopt`` cells of the plan against 2 declines and could not say which request was which, so it raised on a cell that had explained every
+    refusal; both numbers come from the same hook in the same run now."""
     both = _tree(tmp_path, *qhand.WAYS)
     assert qhand.entered(both, _ran(), _cells()) == ""
 
-    def ran(small, serve=1):
+    def ran(*reasons, serve=1, attempts=None):
         got = _ran(serve=serve, adopt=0)
-        got["handadopt"]["counters"][qhand.TOO_SMALL] = small
+        c = got["handadopt"]["counters"]
+        for r in reasons:
+            c[r] = c.get(r, 0) + 1
+        c[qhand.ATTEMPTED] = len(reasons) if attempts is None else attempts
         return got
 
-    assert "less room than the next prompt" in qhand.entered(both, ran(4), _cells())
+    four = ran(qhand.TOO_SMALL, qhand.TOO_SMALL, qhand.NO_ENTRY, qhand.FRESH_TIP)
+    said = qhand.entered(both, four, _cells())
+    assert "all 4 lookups" in said and "less room than the next prompt" in said
+    assert "fresh tip" in said and "no checkpoint of that length" in said
+    # a refusal the tool cannot name (the engine's own queue, a replaced entry): the way may be broken, so the cell fails
     with pytest.raises(RuntimeError, match="adopted in handadopt"):
-        qhand.entered(both, ran(3), _cells())  # one had the room and was not taken over
+        qhand.entered(both, ran(qhand.TOO_SMALL, attempts=5), _cells())
+    # nothing found a checkpoint, so the cell never proved the checkpoints exist
+    with pytest.raises(RuntimeError, match="adopted in handadopt"):
+        qhand.entered(both, ran(qhand.NO_ENTRY, qhand.NO_ENTRY), _cells())
+    # the hooks were not installed at all
+    with pytest.raises(RuntimeError, match="adopted in handadopt"):
+        qhand.entered(both, _ran(adopt=0), _cells())
     with pytest.raises(RuntimeError, match="served_inflight in handserve"):
-        qhand.entered(both, ran(4, serve=0), _cells())
+        qhand.entered(both, ran(qhand.TOO_SMALL, serve=0), _cells())
     with pytest.raises(RuntimeError, match="from the cache"):
-        qhand.entered(both, ran(4), _cells(cached=64))
+        qhand.entered(both, ran(qhand.TOO_SMALL), _cells(cached=64))
+    assert qhand.refusals(four) == (4, 4) and qhand.refusals({}) == (0, 0)
 
 
 def test_a_candidate_that_lost_the_takeover_is_no_pass():

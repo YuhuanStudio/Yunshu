@@ -34,9 +34,13 @@ def local_tokenizer(model: str):
             path = resolve_model_dir(entry, model_dirs())
         except (KeyError, FileNotFoundError, OSError):
             return None
+    # a checkpoint may bring a tiktoken file only (Qwen4), and `tokenizers` answers a missing or unreadable file with a
+    # bare Exception: the share of copied tokens is a label beside a speed, never a reason to end the run
+    if not (path / "tokenizer.json").is_file():
+        return None
     try:
         return Tokenizer.from_file(str(path / "tokenizer.json"))
-    except (OSError, ValueError):
+    except Exception:  # noqa: BLE001
         return None
 
 

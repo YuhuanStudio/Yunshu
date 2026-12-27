@@ -1,0 +1,2990 @@
+[
+  {
+    "id": 0,
+    "source": "P5Plus/models/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-4bit/chat_template.jinja",
+    "sha256": "41428e0c65e312c359df2495ef5284769a9520b15a693deda4c34a1538208faa",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "al reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "al reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "oning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 1,
+    "source": "P5Plus/models/GLM-OCR-bf16/chat_template.jinja",
+    "sha256": "062e7ee4cc8defa88a5938b5d456dc60366ffd80647f918946ee747bf09ddc7c",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|user|>\nPROBE<|assistant|>\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|user|>\nPROBE<|assistant|>\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|user|>\nPROBE/nothink<|assistant|>\n<think></think>\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "escription\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}\n<arg_key>{arg-key-1}</arg_key>\n<arg_value>{arg-value-1}</arg_value>\n<arg_key>{arg-key-2}</arg_key>\n<arg_value>{arg-value-2}</arg_value>\n...\n</tool_call><|user|>\nPROBE<|assistant|>\n<think>prior thought</think>\n<tool_call>f\n</tool_call><|observation|>\n<tool_response>\nRESULT\n</tool_response>\n<|assistant|>\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "escription\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}\n<arg_key>{arg-key-1}</arg_key>\n<arg_value>{arg-value-1}</arg_value>\n<arg_key>{arg-key-2}</arg_key>\n<arg_value>{arg-value-2}</arg_value>\n...\n</tool_call><|user|>\nPROBE<|assistant|>\n<think>prior thought</think>\n<tool_call>f\n</tool_call><|observation|>\n<tool_response>\nRESULT\n</tool_response>\n<|assistant|>\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "arameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}\n<arg_key>{arg-key-1}</arg_key>\n<arg_value>{arg-value-1}</arg_value>\n<arg_key>{arg-key-2}</arg_key>\n<arg_value>{arg-value-2}</arg_value>\n...\n</tool_call><|user|>\nPROBE/nothink<|assistant|>\n<think>prior thought</think>\n<tool_call>f\n</tool_call><|observation|>\n<tool_response>\nRESULT\n</tool_response>\n<|assistant|>\n<think></think>\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "source": "P5Plus/models/gemma-4-e2b-it-4bit/chat_template.jinja",
+    "sha256": "2f1b4d75d067bae3fe44e676721c7f077d243bc007156cb9c2f8b5836613d082",
+    "opening": "<|channel>",
+    "closing": "<channel|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<bos><|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<bos><|turn>system\n<|think|>\n<turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<bos><|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<bos><|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<bos><|turn>system\n<|think|>\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<bos><|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "source": "P5Plus/models/Qwen3-Omni-30B-A3B-Instruct-4bit/chat_template.json",
+    "sha256": "45777d2e798aae1d1ce6844e69edcb23fc0c710009554711c78efab9044da2c8",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "eters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "eters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "bject\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "source": "P5Plus/models/drama-3-4/chat_template.jinja",
+    "sha256": "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "source": "P5Plus/models/Qwen3-Reranker-0.6B-4bit/chat_template.jinja",
+    "sha256": "6f682162495ec5b39fd9005c01b6aa2a74669379fe967039f1e2cbbe8752369d",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: \n<Document>: <|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: \n<Document>: <|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: \n<Document>: <|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: \n<Document>: <|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: \n<Document>: <|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: \n<Document>: <|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "source": "Qwen/Qwen4-35B-A3B-meta/tokenizer-compat/chat_template.jinja",
+    "sha256": "fa5c7fb06ab489f810663114f507c0473460162d89721c3b6b85081a1b65da4f",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\nRESULT\n<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\nRESULT\n<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\nRESULT\n<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "source": "models/Jundot/Qwen3.8-27B-oQ4e-mtp/tokenizer_config.json",
+    "sha256": "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "source": "P5Plus/models/Qwen3-Reranker-0.6B/tokenizer_config.json",
+    "sha256": "87a2728cb8dc9fe424d624542f6060ec05a1d285ebbec578bb078900e33396b5",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "eters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "eters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "bject\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "source": "P5Plus/models/Inkling-2-Mini-oQ4e-mtp/chat_template.jinja",
+    "sha256": "53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc",
+    "opening": "<|content_thinking|>",
+    "closing": "<|end_message|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "e_system|>tool_declare<|content_xml|>[{\"description\":\"Probe\",\"name\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "e_system|>tool_declare<|content_xml|>[{\"description\":\"Probe\",\"name\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "e_system|>tool_declare<|content_xml|>[{\"description\":\"Probe\",\"name\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "source": "P5Plus/models/Qwen3.5-2B-MLX-bf16/chat_template.jinja",
+    "sha256": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 11,
+    "source": "models/mlx-community/gpt-oss-20b-MXFP4-Q8/tokenizer_config.json",
+    "sha256": "a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": "harmony",
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-12-27\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>user<|message|>PROBE<|end|><|start|>assistant",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-12-27\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>user<|message|>PROBE<|end|><|start|>assistant",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-12-27\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>user<|message|>PROBE<|end|><|start|>assistant",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "for every message.\nCalls to these tools must go to the commentary channel: 'functions'.<|end|><|start|>developer<|message|># Tools\n\n## functions\n\nnamespace functions {\n\n// Probe\ntype f = () => any;\n\n} // namespace functions<|end|><|start|>user<|message|>PROBE<|end|><|start|>assistant<|channel|>analysis<|message|>prior thought<|end|><|start|>assistant to=functions.f<|channel|>commentary json<|message|>{}<|call|><|start|>functions.f to=assistant<|channel|>commentary<|message|>\"RESULT\"<|end|><|start|>assistant",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "for every message.\nCalls to these tools must go to the commentary channel: 'functions'.<|end|><|start|>developer<|message|># Tools\n\n## functions\n\nnamespace functions {\n\n// Probe\ntype f = () => any;\n\n} // namespace functions<|end|><|start|>user<|message|>PROBE<|end|><|start|>assistant<|channel|>analysis<|message|>prior thought<|end|><|start|>assistant to=functions.f<|channel|>commentary json<|message|>{}<|call|><|start|>functions.f to=assistant<|channel|>commentary<|message|>\"RESULT\"<|end|><|start|>assistant",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "for every message.\nCalls to these tools must go to the commentary channel: 'functions'.<|end|><|start|>developer<|message|># Tools\n\n## functions\n\nnamespace functions {\n\n// Probe\ntype f = () => any;\n\n} // namespace functions<|end|><|start|>user<|message|>PROBE<|end|><|start|>assistant<|channel|>analysis<|message|>prior thought<|end|><|start|>assistant to=functions.f<|channel|>commentary json<|message|>{}<|call|><|start|>functions.f to=assistant<|channel|>commentary<|message|>\"RESULT\"<|end|><|start|>assistant",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 12,
+    "source": "models/Z-Image-Turbo-mflux-4bit/tokenizer/chat_template.jinja",
+    "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "eters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "eters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "bject\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 13,
+    "source": "models/tiny/glm5/chat_template.jinja",
+    "sha256": "2614a3c896d53e265f564c23701173c0049f985dacfbae79fc4bcd9f5ba083f4",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      }
+    ]
+  },
+  {
+    "id": 14,
+    "source": "models/tiny/lfm2_vl/chat_template.jinja",
+    "sha256": "86f4770449a4797c9b4212d110b0cc70fb993c1ce960095bcfb12eea22f61cca",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|startoftext|><|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|startoftext|><|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|startoftext|><|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|startoftext|><|im_start|>system\nList of tools: [{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><|tool_call_start|>[f()]<|tool_call_end|><|im_end|>\n<|im_start|>tool\nRESULT<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|startoftext|><|im_start|>system\nList of tools: [{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><|tool_call_start|>[f()]<|tool_call_end|><|im_end|>\n<|im_start|>tool\nRESULT<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|startoftext|><|im_start|>system\nList of tools: [{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><|tool_call_start|>[f()]<|tool_call_end|><|im_end|>\n<|im_start|>tool\nRESULT<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 15,
+    "source": "models/yunshu-fish/realtime1-mini-thinker-4/chat_template.jinja",
+    "sha256": "8a5a52734ef47ca31123658e4906eb08493e76435b29172913ab9ffd8e675adf",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 16,
+    "source": "Rapid-MLX/tests/fixtures/flint_chat_template.jinja",
+    "sha256": "7940f4ffa3275c36caa4a582f845aaad79da11018b3961e8fbcad6ae29733466",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|user|>PROBE<|assistant|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|user|>PROBE<|assistant|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|user|>PROBE<|assistant|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": " with function signatures within <tools></tools> XML tags:\n<tools>{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value>...</tool_call>\n<|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": " with function signatures within <tools></tools> XML tags:\n<tools>{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value>...</tool_call>\n<|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": " with function signatures within <tools></tools> XML tags:\n<tools>{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value>...</tool_call>\n<|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 17,
+    "source": "tests/fixtures/hy_v4_flash/chat_template.jinja",
+    "sha256": "63ddd5de294df36f10c8f2c8e5f7b2a9dc2011c8481335422f04554256aee4ad",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<｜hy_start:opensource｜>system<｜hy_middle:opensource｜><｜reasoning_mode:opensource｜>reasoning_effort:high<｜hy_end:opensource｜><｜hy_start:opensource｜>user<｜hy_middle:opensource｜>PROBE<｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<｜hy_start:opensource｜>system<｜hy_middle:opensource｜><｜reasoning_mode:opensource｜>reasoning_effort:high<｜hy_end:opensource｜><｜hy_start:opensource｜>user<｜hy_middle:opensource｜>PROBE<｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<｜hy_start:opensource｜>system<｜hy_middle:opensource｜><｜reasoning_mode:opensource｜>reasoning_effort:high<｜hy_end:opensource｜><｜hy_start:opensource｜>user<｜hy_middle:opensource｜>PROBE<｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "ensource｜><｜hy_start:opensource｜>user<｜hy_middle:opensource｜>PROBE<｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>prior thought</think:opensource><tool_calls:opensource><tool_call:opensource>f</tool_call:opensource></tool_calls:opensource><｜hy_end:opensource｜><｜hy_start:opensource｜>tool<｜hy_middle:opensource｜><tool_response:opensource>RESULT</tool_response:opensource><｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "ensource｜><｜hy_start:opensource｜>user<｜hy_middle:opensource｜>PROBE<｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>prior thought</think:opensource><tool_calls:opensource><tool_call:opensource>f</tool_call:opensource></tool_calls:opensource><｜hy_end:opensource｜><｜hy_start:opensource｜>tool<｜hy_middle:opensource｜><tool_response:opensource>RESULT</tool_response:opensource><｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ensource｜><｜hy_start:opensource｜>user<｜hy_middle:opensource｜>PROBE<｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>prior thought</think:opensource><tool_calls:opensource><tool_call:opensource>f</tool_call:opensource></tool_calls:opensource><｜hy_end:opensource｜><｜hy_start:opensource｜>tool<｜hy_middle:opensource｜><tool_response:opensource>RESULT</tool_response:opensource><｜hy_end:opensource｜><｜hy_start:opensource｜>assistant<｜hy_middle:opensource｜><think:opensource>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 18,
+    "source": "tests/fixtures/minicpmv4_7/35B-A3B-chat_template.jinja",
+    "sha256": "c4531cacbf2a0ab65170433d7a4f371d11b7599cf96c04b192e6372432636c70",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 19,
+    "source": "tests/fixtures/raon_1/chat_template.jinja",
+    "sha256": "fea045381c5719db567f34771a4e7d1daefc33571b18898e6ff22be14522ddc8",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 20,
+    "source": "tests/fixtures/kimi_k26/chat_template.jinja",
+    "sha256": "8bf859698fd4781c0e1e1c63ce74422aab27e53ccc5f47116317c64cda06132f",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_user|>user<|im_middle|>PROBE<|im_end|><|im_assistant|>assistant<|im_middle|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_user|>user<|im_middle|>PROBE<|im_end|><|im_assistant|>assistant<|im_middle|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_user|>user<|im_middle|>PROBE<|im_end|><|im_assistant|>assistant<|im_middle|><think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "\"Probe\",\"parameters\":{\"type\":\"object\",\"properties\":{}},\"function\":{\"name\":\"f\",\"description\":\"Probe\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}]<|im_end|><|im_user|>user<|im_middle|>PROBE<|im_end|><|im_assistant|>assistant<|im_middle|><think>prior thought</think><|tool_calls_section_begin|><|tool_call_begin|>call_1<|tool_call_argument_begin|>{}<|tool_call_end|><|tool_calls_section_end|><|im_end|><|im_system|>f<|im_middle|>## Return of call_1\nRESULT<|im_end|><|im_assistant|>assistant<|im_middle|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "\"Probe\",\"parameters\":{\"type\":\"object\",\"properties\":{}},\"function\":{\"name\":\"f\",\"description\":\"Probe\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}]<|im_end|><|im_user|>user<|im_middle|>PROBE<|im_end|><|im_assistant|>assistant<|im_middle|><think>prior thought</think><|tool_calls_section_begin|><|tool_call_begin|>call_1<|tool_call_argument_begin|>{}<|tool_call_end|><|tool_calls_section_end|><|im_end|><|im_system|>f<|im_middle|>## Return of call_1\nRESULT<|im_end|><|im_assistant|>assistant<|im_middle|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ion\":\"Probe\",\"parameters\":{\"type\":\"object\",\"properties\":{}},\"function\":{\"name\":\"f\",\"description\":\"Probe\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}]<|im_end|><|im_user|>user<|im_middle|>PROBE<|im_end|><|im_assistant|>assistant<|im_middle|><think></think><|tool_calls_section_begin|><|tool_call_begin|>call_1<|tool_call_argument_begin|>{}<|tool_call_end|><|tool_calls_section_end|><|im_end|><|im_system|>f<|im_middle|>## Return of call_1\nRESULT<|im_end|><|im_assistant|>assistant<|im_middle|><think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 21,
+    "source": "mlx-serve/src/fixtures/inkling2_chat_template.jinja",
+    "sha256": "e9cfd8e75d1272633c2e72b3cc76e99567e2bc8912b960483aed483ad35d54c7",
+    "opening": "<|content_thinking|>",
+    "closing": "<|end_message|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "e_system|>tool_declare<|content_xml|>[{\"description\":\"Probe\",\"name\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "e_system|>tool_declare<|content_xml|>[{\"description\":\"Probe\",\"name\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "e_system|>tool_declare<|content_xml|>[{\"description\":\"Probe\",\"name\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 22,
+    "source": "mlx-serve/src/fixtures/lfm2_vl_chat_template.jinja",
+    "sha256": "6a8d45c22d0d1d8662fdbce62e970eab58825f0b8531a75a3574d88e9ea538f7",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nList of tools: [{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|im_end|>\n<|im_start|>tool\nRESULT<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nList of tools: [{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|im_end|>\n<|im_start|>tool\nRESULT<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nList of tools: [{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|im_end|>\n<|im_start|>tool\nRESULT<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 23,
+    "source": "mlx-serve/src/fixtures/qwen38_chat_template.jinja",
+    "sha256": "40ce34a5bcbc0231462740761215bc31a83882a8b3a4b6aa1c6e869b95945e4e",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "error": "TemplateError: Disabling thinking is not supported."
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "error": "TemplateError: Disabling thinking is not supported."
+      }
+    ]
+  },
+  {
+    "id": 24,
+    "source": "mlx-serve/src/fixtures/dsv41_chat_template.jinja",
+    "sha256": "3934a9d3add59f14827f6a8463c7615ceacac8270206b33a75cef1ba6fd08531",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜User｜>PROBE<｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜System｜>Reasoning Effort: 75 (range 1-100, the higher the value, the more thorough the reasoning)\n\n<｜User｜>PROBE<｜Assistant｜><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜User｜>PROBE<｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "ol calls or final response.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜></think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"f\">\n</｜DSML｜ invoke>\n</｜DSML｜ calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "esponse.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜><think>prior thought</think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"f\">\n</｜DSML｜ invoke>\n</｜DSML｜ calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ol calls or final response.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜></think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"f\">\n</｜DSML｜ invoke>\n</｜DSML｜ calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 25,
+    "source": "mlx-serve/src/fixtures/nemo_speechlm_chat_template.jinja",
+    "sha256": "cfd0319081bcc6846c0f2d000fba3f480a2f9f20cb3beb27f8b6f054776403ab",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "soning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 26,
+    "source": "mlx-serve/src/fixtures/dsv4_chat_template.jinja",
+    "sha256": "56708b1fdbd0fc78b14800865812a1b3d60fd61976af3d8725d7f8753e350c1a",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜User｜>PROBE<｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜User｜>PROBE<｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜User｜>PROBE<｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "lls or final response.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜></think>\n\n<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"f\">\n</｜DSML｜invoke>\n</｜DSML｜tool_calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "lls or final response.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜></think>\n\n<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"f\">\n</｜DSML｜invoke>\n</｜DSML｜tool_calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "lls or final response.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜></think>\n\n<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"f\">\n</｜DSML｜invoke>\n</｜DSML｜tool_calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 27,
+    "source": "mlx-serve/src/fixtures/inkling_chat_template.jinja",
+    "sha256": "0aa1aa0c729d90176dcaa00c440c8faffca2957ffb2cc4b79456ee6d02bcf43b",
+    "opening": "<|content_thinking|>",
+    "closing": "<|end_message|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "e\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|><|content_text|><|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|><|message_model|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "e\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|><|content_text|><|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|><|message_model|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "e\":\"f\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>PROBE<|end_message|><|message_model|><|content_thinking|>prior thought<|end_message|><|message_model|><|content_text|><|end_message|><|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{}}<|end_message|><|content_model_end_sampling|><|message_tool|>f<|content_text|>RESULT<|end_message|><|message_model|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 28,
+    "source": "mlx-serve/src/fixtures/glm5_next_chat_template.jinja",
+    "sha256": "34d5ee66b12fa6446cdae131c352b8f68cd85369e0e6fda115583805fada3891",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      }
+    ]
+  },
+  {
+    "id": 29,
+    "source": "tests/fixtures/chat_templates/qwen38_gguf.jinja",
+    "sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 30,
+    "source": "tests/fixtures/chat_templates/qwen4_gguf.jinja",
+    "sha256": "50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\nRESULT\n<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\nRESULT\n<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\nRESULT\n<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 31,
+    "source": "tests/fixtures/chat_templates/qwen36.jinja",
+    "sha256": "e84f32a23fdda27689f868aa4a1a5621f41133e51a48d7f3efcbea2839574259",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "source": "tests/fixtures/chat_templates/qwen36_gguf.jinja",
+    "sha256": "55d4931433fe502b794226ee7f4d206a6bdd436ac9f80eb7d8ebb4c639f9ea0c",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 33,
+    "source": "tests/fixtures/ripple/chat_template.jinja",
+    "sha256": "877c2dbf365243dda14738ca250b31398059b35ffd91d4ed0ec68be45ca6ebd3",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "valid JSON object with function name and arguments inside XML tool-call tags. The arguments field must be a JSON object, not a string, and strings must use valid JSON escaping:\n<tool_call>\n{\"name\": \"execute_bash\", \"arguments\": {\"command\": \"pwd\"}}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "valid JSON object with function name and arguments inside XML tool-call tags. The arguments field must be a JSON object, not a string, and strings must use valid JSON escaping:\n<tool_call>\n{\"name\": \"execute_bash\", \"arguments\": {\"command\": \"pwd\"}}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "valid JSON object with function name and arguments inside XML tool-call tags. The arguments field must be a JSON object, not a string, and strings must use valid JSON escaping:\n<tool_call>\n{\"name\": \"execute_bash\", \"arguments\": {\"command\": \"pwd\"}}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 34,
+    "source": "tests/templates/vllm_examples/tool_chat_template_gemma4.jinja",
+    "sha256": "729e3b84baa79a988a5b98994f2d413953370dcbd466e75c560172c5e972361d",
+    "opening": "<|channel>",
+    "closing": "<channel|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|turn>system\n<|think|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|><|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|think|><|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|><|channel>thought\n<channel|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 35,
+    "source": "tests/templates/vllm_examples/tool_chat_template_hunyuan_a13b.jinja",
+    "sha256": "05d3f879ab20407534faf2ad9e6fc714120b51f5931d53d5f376314b63165b6a",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|startoftext|>PROBE<|extra_0|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|startoftext|>PROBE<|extra_0|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|startoftext|>PROBE<|extra_0|><think>\n\n</think>\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "n\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]\n\n如果你决定返回函数调用，请将其格式化为<tool_calls>[{\"name\": \"func_name1\", \"arguments\": {\"argument1\": \"value1\", \"argument2\": \"value2\"}},...]</tool_calls>，不得包含其他文本。\n否则，请参考开头说的三种情况，以助手：开头进行回复。\n\n当前时间：2026-12-27 15:16:28 星期日<|extra_4|>用户：PROBE<|extra_0|><tool_calls>[{\"name\": \"f\", \"arguments\": {}}]</tool_calls><|eos|><tool_response>RESULT</tool_response><|extra_0|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "n\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]\n\n如果你决定返回函数调用，请将其格式化为<tool_calls>[{\"name\": \"func_name1\", \"arguments\": {\"argument1\": \"value1\", \"argument2\": \"value2\"}},...]</tool_calls>，不得包含其他文本。\n否则，请参考开头说的三种情况，以助手：开头进行回复。\n\n当前时间：2026-12-27 15:16:28 星期日<|extra_4|>用户：PROBE<|extra_0|><tool_calls>[{\"name\": \"f\", \"arguments\": {}}]</tool_calls><|eos|><tool_response>RESULT</tool_response><|extra_0|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "meters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}]\n\n如果你决定返回函数调用，请将其格式化为<tool_calls>[{\"name\": \"func_name1\", \"arguments\": {\"argument1\": \"value1\", \"argument2\": \"value2\"}},...]</tool_calls>，不得包含其他文本。\n否则，请参考开头说的三种情况，以助手：开头进行回复。\n\n当前时间：2026-12-27 15:16:28 星期日<|extra_4|>用户：PROBE<|extra_0|><tool_calls>[{\"name\": \"f\", \"arguments\": {}}]</tool_calls><|eos|><tool_response>RESULT</tool_response><|extra_0|><think>\n\n</think>\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 36,
+    "source": "tests/templates/vllm_examples/tool_chat_template_deepseekv31.jinja",
+    "sha256": "8b99b81c2f0d3ab06c63a6e615429167869ca2713bd5c05d8a001176d4d262be",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "llowing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE  <｜Assistant｜>    </think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "ollowing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE  <｜Assistant｜>    <think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "llowing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE  <｜Assistant｜>    </think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 37,
+    "source": "tests/templates/vllm_examples/tool_chat_template_deepseekr1.jinja",
+    "sha256": "fe055ac311d9124c659636da3104f3dd39a19f36b8c2cc11b9bc0affb4e052f5",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "\n\nYou are a helpful assistant with tool calling capabilities. When a tool call is needed, you MUST use the following format to issue the call:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME\n```json\n{\"param1\": \"value1\", \"param2\": \"value2\"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>\n\nMake sure the JSON is valid.## Tools\n\n### Function\n\nYou have the following functions available:\n\n<｜User｜>PROBE<｜Assistant｜>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "\n\nYou are a helpful assistant with tool calling capabilities. When a tool call is needed, you MUST use the following format to issue the call:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME\n```json\n{\"param1\": \"value1\", \"param2\": \"value2\"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>\n\nMake sure the JSON is valid.## Tools\n\n### Function\n\nYou have the following functions available:\n\n<｜User｜>PROBE<｜Assistant｜>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "\n\nYou are a helpful assistant with tool calling capabilities. When a tool call is needed, you MUST use the following format to issue the call:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME\n```json\n{\"param1\": \"value1\", \"param2\": \"value2\"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>\n\nMake sure the JSON is valid.## Tools\n\n### Function\n\nYou have the following functions available:\n\n<｜User｜>PROBE<｜Assistant｜>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "u have the following functions available:\n\n\n```json\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n```\n<｜User｜>PROBE<｜Assistant｜><｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>f\n```json\n{}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁outputs▁begin｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜><｜tool▁outputs▁end｜>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "u have the following functions available:\n\n\n```json\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n```\n<｜User｜>PROBE<｜Assistant｜><｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>f\n```json\n{}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁outputs▁begin｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜><｜tool▁outputs▁end｜>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "u have the following functions available:\n\n\n```json\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n```\n<｜User｜>PROBE<｜Assistant｜><｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>f\n```json\n{}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁outputs▁begin｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜><｜tool▁outputs▁end｜>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 38,
+    "source": "vllm/transformers_utils/chat_templates/template_minicpmv45.jinja",
+    "sha256": "b4dbc981fed2d237b51aa1713d443eab99d21b05e820d76a5b7f9538535e921f",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "robe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "iption\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "robe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"f\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 39,
+    "source": "yunshu-reference/vllm/examples/tool_chat_template_gemma4.jinja",
+    "sha256": "4340d973c9b680d5a2f59540641837f2d7867bde91a31259b6b1baf34bb710a0",
+    "opening": "<|channel>",
+    "closing": "<channel|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|think|>\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 40,
+    "source": "examples/online_serving/mimo_audio/chat_template.jinja",
+    "sha256": "7d6f4f073bb6198ad17ade5e311279676ad69f12259b436b96a1f60e915d0ed6",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|sostm|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|sostm|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|sostm|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nction\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|sostm|><|eot|><|eostm|><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<|sostm|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nction\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|sostm|><|eot|><|eostm|><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<|sostm|>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "nction\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<|sostm|><|eot|><|eostm|><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<|sostm|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 41,
+    "source": "sglang/examples/chat_template/tool_chat_template_deepseekv32.jinja",
+    "sha256": "4ba2ab3d33bd96154513d2303115ba800891c6fd21c89c370cfcc1f860fe62e2",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "ing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE    <｜Assistant｜>      </think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "wing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE    <｜Assistant｜>      <think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "ing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE    <｜Assistant｜>      </think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 42,
+    "source": "sglang/examples/chat_template/tool_chat_template_deepseekv31.jinja",
+    "sha256": "07b65954a3ca1e276e18c53d680dd162ce85dcf146730b69809991cab6696395",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "llowing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE  <｜Assistant｜>    </think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "ollowing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE  <｜Assistant｜>    <think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "llowing tools:\n\nIMPORTANT: ALWAYS adhere to this exact format for tool use:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>tool_call_name<｜tool▁sep｜>tool_call_arguments<｜tool▁call▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE  <｜Assistant｜>    </think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "all▁end｜>{{additional_tool_calls}}<｜tool▁calls▁end｜>\n\nWhere:\n\n- `tool_call_name` must be an exact match to one of the available tools\n- `tool_call_arguments` must be valid JSON that strictly follows the tool's Parameters Schema\n- For multiple tool calls, chain them directly without separators or spaces\n<｜User｜>PROBE      <｜Assistant｜></think>          <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>f<｜tool▁sep｜>{}<｜tool▁call▁end｜>    <｜tool▁calls▁end｜><｜end▁of▁sentence｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 43,
+    "source": "sglang/examples/chat_template/tool_chat_template_deepseekr1.jinja",
+    "sha256": "632b76dae12609b5a330ba7254131cb33ebb64c3a03c74557a7c2b5c2a96e413",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "\n\n\n\n\nYou are a helpful assistant with tool calling capabilities. When a tool call is needed, you MUST use the following format to issue the call:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME\n```json\n{\"param1\": \"value1\", \"param2\": \"value2\"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>\n\nMake sure the JSON is valid.## Tools\n\n### Function\n\nYou have the following functions available:\n\n<｜User｜>PROBE<｜Assistant｜>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "\n\n\n\n\nYou are a helpful assistant with tool calling capabilities. When a tool call is needed, you MUST use the following format to issue the call:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME\n```json\n{\"param1\": \"value1\", \"param2\": \"value2\"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>\n\nMake sure the JSON is valid.## Tools\n\n### Function\n\nYou have the following functions available:\n\n<｜User｜>PROBE<｜Assistant｜>",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "\n\n\n\n\nYou are a helpful assistant with tool calling capabilities. When a tool call is needed, you MUST use the following format to issue the call:\n<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME\n```json\n{\"param1\": \"value1\", \"param2\": \"value2\"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>\n\nMake sure the JSON is valid.## Tools\n\n### Function\n\nYou have the following functions available:\n\n<｜User｜>PROBE<｜Assistant｜>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "``json\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n```\n<｜User｜>PROBE<｜Assistant｜>                    <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>f\n```json\n{}\n```<｜tool▁call▁end｜>        <｜tool▁calls▁end｜><｜end▁of▁sentence｜>            <｜tool▁outputs▁begin｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>    <｜tool▁outputs▁end｜>\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "``json\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n```\n<｜User｜>PROBE<｜Assistant｜>                    <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>f\n```json\n{}\n```<｜tool▁call▁end｜>        <｜tool▁calls▁end｜><｜end▁of▁sentence｜>            <｜tool▁outputs▁begin｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>    <｜tool▁outputs▁end｜>\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "``json\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n```\n<｜User｜>PROBE<｜Assistant｜>                    <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>f\n```json\n{}\n```<｜tool▁call▁end｜>        <｜tool▁calls▁end｜><｜end▁of▁sentence｜>            <｜tool▁outputs▁begin｜><｜tool▁output▁begin｜>RESULT<｜tool▁output▁end｜>    <｜tool▁outputs▁end｜>\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 44,
+    "source": "model/renderers/testdata/deepseek_v41_chat_template.jinja",
+    "sha256": "d959d804d5101b79a49b6ff1bf3c54cd5affa9a5a78c503d925f3090040b31c3",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜System｜>Reasoning Effort: 75 (range 1-100, the higher the value, the more thorough the reasoning)\n\n<｜User｜>PROBE<｜Assistant｜><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜System｜>Reasoning Effort: 75 (range 1-100, the higher the value, the more thorough the reasoning)\n\n<｜User｜>PROBE<｜Assistant｜><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<｜begin▁of▁sentence｜><｜User｜>PROBE<｜Assistant｜></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "sponse.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜><think>prior thought</think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"f\">\n\n</｜DSML｜ invoke>\n</｜DSML｜ calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "sponse.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜><think>prior thought</think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"f\">\n\n</｜DSML｜ invoke>\n</｜DSML｜ calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "l calls or final response.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n<｜User｜>PROBE<｜Assistant｜></think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"f\">\n\n</｜DSML｜ invoke>\n</｜DSML｜ calls><｜end▁of▁sentence｜><｜User｜><tool_result>RESULT</tool_result><｜Assistant｜></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 45,
+    "source": "model/renderers/testdata/mimo_v26_chat_template.jinja",
+    "sha256": "59a64ebb4df6d1489d09a91267cf3ceb106162d4a893c4f84833cfb8c897ff63",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|><|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|><|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|><|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nYou are provided with the following tools:\n\n<tools>\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools><|im_end|><|im_start|>user\nPROBE<|im_end|><|im_start|>assistant\n<think>prior thought</think><tool_call><function=f></function></tool_call><|im_end|><|im_start|>tool\nRESULT<|im_end|><|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nYou are provided with the following tools:\n\n<tools>\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools><|im_end|><|im_start|>user\nPROBE<|im_end|><|im_start|>assistant\n<think>prior thought</think><tool_call><function=f></function></tool_call><|im_end|><|im_start|>tool\nRESULT<|im_end|><|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|im_start|>system\nYou are provided with the following tools:\n\n<tools>\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</tools><|im_end|><|im_start|>user\nPROBE<|im_end|><|im_start|>assistant\n<think>prior thought</think><tool_call><function=f></function></tool_call><|im_end|><|im_start|>tool\nRESULT<|im_end|><|im_start|>assistant\n<think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 46,
+    "source": "model/renderers/testdata/lfm3_audio_chat_template.jinja2",
+    "sha256": "8769fc2ac03684665a009b1908fee359e418329019dd83dbc57152167e448099",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 47,
+    "source": "model/renderers/testdata/gemma4_nemotron_chat_template.jinja2",
+    "sha256": "eb6e372b1e1dbdb3782d3c264a292afb446df162d3afaed6a8d7052c570fb571",
+    "opening": "<|channel>",
+    "closing": "<channel|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|think|>\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|><|channel>thought\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 48,
+    "source": "model/renderers/testdata/lfm3_omni_chat_template.jinja2",
+    "sha256": "ea74cc1d14319ed436dc0f37632893004d436913113e7605267f2b01694d65e4",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 49,
+    "source": "model/renderers/testdata/gemma4_e2b_chat_template.jinja2",
+    "sha256": "3beb16a140a78c7bf71cd86609f58e56f1594e670e95fe58bd6022f941d1cb1e",
+    "opening": "<|channel>",
+    "closing": "<channel|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|think|>\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|><|channel>thought\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 50,
+    "source": "model/renderers/testdata/qwen38_chat_template.jinja",
+    "sha256": "514d5304fcac63bda60e6faf860d5657010cf43cbc4c633c8bf678ee184e7a37",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 51,
+    "source": "model/renderers/testdata/lfm3_chat_template.jinja2",
+    "sha256": "f45005c50cd2a97329722bf3a2dee9f16c04cdf825a589b280fb7e99e6827818",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|im_start|>system\n<tools>\n{\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>prior thought</think><tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 52,
+    "source": "model/renderers/testdata/laguna_v2_chat_template.jinja2",
+    "sha256": "cefcef90515772c003776b3d7db3c088f4e0ee89f8470679b95cf83210dc9e06",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "〈|EOS|〉<system>\n\nYou are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.\n</system>\n<user>\nPROBE\n</user>\n<assistant>\n</think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "〈|EOS|〉<system>\n\nYou are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.\n</system>\n<user>\nPROBE\n</user>\n<assistant>\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "〈|EOS|〉<system>\n\nYou are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.\n</system>\n<user>\nPROBE\n</user>\n<assistant>\n</think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": " \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</available_tools>\n\nFor each function call, return an unescaped XML-like object with function name and arguments within '<tool_call>' and '</tool_call>' tags, like here:\n<tool_call>function-name\n<arg_key>argument-key</arg_key>\n<arg_value>value-of-argument-key</arg_value>\n</tool_call>\n</system>\n<user>\nPROBE\n</user>\n<assistant>\n<think>\nprior thought\n</think>\n<tool_call>f\n</tool_call>\n</assistant>\n<tool_response>\nRESULT\n</tool_response>\n<assistant>\n</think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "k>' tags, followed by a function call. For each function call, return an unescaped XML-like object with function name and arguments within '<tool_call>' and '</tool_call>' tags, like here:\n<think> your thoughts here </think>\n<tool_call>function-name\n<arg_key>argument-key</arg_key>\n<arg_value>value-of-argument-key</arg_value>\n</tool_call>\n</system>\n<user>\nPROBE\n</user>\n<assistant>\n<think>\nprior thought\n</think>\n<tool_call>f\n</tool_call>\n</assistant>\n<tool_response>\nRESULT\n</tool_response>\n<assistant>\n<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": " \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</available_tools>\n\nFor each function call, return an unescaped XML-like object with function name and arguments within '<tool_call>' and '</tool_call>' tags, like here:\n<tool_call>function-name\n<arg_key>argument-key</arg_key>\n<arg_value>value-of-argument-key</arg_value>\n</tool_call>\n</system>\n<user>\nPROBE\n</user>\n<assistant>\n<think>\nprior thought\n</think>\n<tool_call>f\n</tool_call>\n</assistant>\n<tool_response>\nRESULT\n</tool_response>\n<assistant>\n</think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 53,
+    "source": "model/renderers/testdata/laguna_v8_chat_template.jinja2",
+    "sha256": "3f12ba6b2814074fd23649f3aa19bddf7b665bb2644e5317c41d28cb082a1da3",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>PROBE</user>\n<assistant></think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>PROBE</user>\n<assistant><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>PROBE</user>\n<assistant></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "s.\n\n### Tools\n\nYou may call functions to assist with the user query.\nAll available function signatures are listed below:\n<available_tools>\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</available_tools></system>\n<user>PROBE</user>\n<assistant></think><tool_call>f</tool_call></assistant>\n<tool_response>RESULT</tool_response>\n<assistant></think>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "may call functions to assist with the user query.\nAll available function signatures are listed below:\n<available_tools>\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</available_tools></system>\n<user>PROBE</user>\n<assistant><think>prior thought</think><tool_call>f</tool_call></assistant>\n<tool_response>RESULT</tool_response>\n<assistant><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "s.\n\n### Tools\n\nYou may call functions to assist with the user query.\nAll available function signatures are listed below:\n<available_tools>\n{\"type\": \"function\", \"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}, \"function\": {\"name\": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}}\n</available_tools></system>\n<user>PROBE</user>\n<assistant></think><tool_call>f</tool_call></assistant>\n<tool_response>RESULT</tool_response>\n<assistant></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 54,
+    "source": "model/renderers/testdata/gemma4_31b_chat_template.jinja2",
+    "sha256": "df269903ea2e27a6426bf65f34f530a571cc04bf9b92ad8928ffa909eb46ecc5",
+    "opening": "<|channel>",
+    "closing": "<channel|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|think|>\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|><|channel>thought\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 55,
+    "source": "model/renderers/testdata/nemotron35_chat_template.jinja2",
+    "sha256": "82753bef5cedc4932c1ed509b5c9a12be680fd86d1adb65bc3f7398d11c8eebc",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "soning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 56,
+    "source": "src/families/ernie5_5/chat_template.jinja",
+    "sha256": "b4c107fc88269681b799f8a32cd76c0075c8eb654aa4be264a3f3d72616fd1da",
+    "opening": "<ernie:think>",
+    "closing": "</ernie:think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|ERNIE_MASK|><|ernie:im_start|>system\n<ernie:global_setting>\nreasoning_effort=high\n</ernie:global_setting><|ernie:im_end|>\n<|ernie:im_start|>user\nPROBE<|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|ERNIE_MASK|><|ernie:im_start|>system\n<ernie:global_setting>\nreasoning_effort=high\n</ernie:global_setting><|ernie:im_end|>\n<|ernie:im_start|>user\nPROBE<|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|ERNIE_MASK|><|ernie:im_start|>system\n<ernie:global_setting>\n</ernie:global_setting><|ernie:im_end|>\n<|ernie:im_start|>user\nPROBE<|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think></ernie:think>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "obe\", \"name\": \"f\", \"parameters\": {\"properties\": {}, \"type\": \"object\"}}, \"name\": \"f\", \"parameters\": {\"properties\": {}, \"type\": \"object\"}, \"type\": \"function\"}]\n</ernie:tool_list><|ernie:im_end|>\n<|ernie:im_start|>user\nPROBE<|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think>prior thought</ernie:think><ernie:tool_call>\n<invoke name=\"f\"></invoke>\n</ernie:tool_call><|ernie:im_end|>\n<|ernie:im_start|>tool\n<ernie:tool_output>RESULT</ernie:tool_output><|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "obe\", \"name\": \"f\", \"parameters\": {\"properties\": {}, \"type\": \"object\"}}, \"name\": \"f\", \"parameters\": {\"properties\": {}, \"type\": \"object\"}, \"type\": \"function\"}]\n</ernie:tool_list><|ernie:im_end|>\n<|ernie:im_start|>user\nPROBE<|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think>prior thought</ernie:think><ernie:tool_call>\n<invoke name=\"f\"></invoke>\n</ernie:tool_call><|ernie:im_end|>\n<|ernie:im_start|>tool\n<ernie:tool_output>RESULT</ernie:tool_output><|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "be\", \"name\": \"f\", \"parameters\": {\"properties\": {}, \"type\": \"object\"}}, \"name\": \"f\", \"parameters\": {\"properties\": {}, \"type\": \"object\"}, \"type\": \"function\"}]\n</ernie:tool_list><|ernie:im_end|>\n<|ernie:im_start|>user\nPROBE<|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think></ernie:think><ernie:tool_call>\n<invoke name=\"f\"></invoke>\n</ernie:tool_call><|ernie:im_end|>\n<|ernie:im_start|>tool\n<ernie:tool_output>RESULT</ernie:tool_output><|ernie:im_end|>\n<|ernie:im_start|>assistant\n<ernie:think></ernie:think>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 57,
+    "source": "mtplx/templates/qwen36_froggeric_v19/chat_template.jinja",
+    "sha256": "b3fd1b44261f4aba281473fc47e9b620ad5bdcb2c10d2bf98b8edd7501a1e26c",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n</think>\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "l> block for EACH function. Do NOT nest <tool_call> blocks.\n- If you have gathered all necessary data and do not need to call a tool, answer the question like normal and provide your final response to the user IMMEDIATELY after closing </think>.\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "l> block for EACH function. Do NOT nest <tool_call> blocks.\n- If you have gathered all necessary data and do not need to call a tool, answer the question like normal and provide your final response to the user IMMEDIATELY after closing </think>.\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": " <tool_call></tool_call> block for EACH function. Do NOT nest <tool_call> blocks.\n- If you have gathered all necessary data and do not need to call a tool, answer the question like normal and provide your final response to the user IMMEDIATELY after closing </think>.\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n</think>\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 58,
+    "source": "mtplx/templates/qwen36_froggeric_v21_3/chat_template.jinja",
+    "sha256": "d203f3342d8a7f8474dd55563eece3a26e71b21c6f667c9db9c93b762b3bf997",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "ll multiple functions, output a separate, completely closed <tool_call></tool_call> block for EACH function. Do NOT nest <tool_call> blocks.\n- If you have all necessary data, provide your final answer directly to the user without any tool call.\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "ll multiple functions, output a separate, completely closed <tool_call></tool_call> block for EACH function. Do NOT nest <tool_call> blocks.\n- If you have all necessary data, provide your final answer directly to the user without any tool call.\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": " functions, output a separate, completely closed <tool_call></tool_call> block for EACH function. Do NOT nest <tool_call> blocks.\n- If you have all necessary data, provide your final answer directly to the user without any tool call.\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 59,
+    "source": "yunshu-refsync/vllm/examples/tool_chat_template_gemma4.jinja",
+    "sha256": "afdbb2abe3667ccde95cc2f86919f05370339399bab5f750950a4390523b8927",
+    "opening": "<|channel>",
+    "closing": "<channel|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\n<channel|>",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|think|>\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|><|channel>thought\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 60,
+    "source": "model/renderers/testdata/gemma4_nemotron_chat_template.jinja2",
+    "sha256": "35b7d0641b6fb4ee41c3bc623e85bdb7d583c40f6ae9f24514ae58a9d57119f3",
+    "opening": "<|channel>",
+    "closing": "<channel|>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|turn>user\nPROBE<turn|>\n<|turn>model\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|think|>\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|><|channel>thought\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "<|turn>system\n<|tool>declaration:f{description:<|\"|>Probe<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nPROBE<turn|>\n<|turn>model\n<|channel>thought\nprior thought\n<channel|><|tool_call>call:f{}<tool_call|><|tool_response>response:f{value:<|\"|>RESULT<|\"|>}<tool_response|>",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 61,
+    "source": "popen-gw6/test_thinking_mode_uses_thinki0/Qwen3.8-27B-oQ4e-mtp/chat_template.jinja",
+    "sha256": "d3a60e8e045f814ad4afd4d67eea8dba3509fd7f0a880a56589d8aecaa3fb860",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "<think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 62,
+    "source": "popen-gw6/test_template_default_off_modecurrent/Qwen3.5-2B-MLX-bf16/chat_template.jinja",
+    "sha256": "d7a757dd95be43436843f6b61a281ac9c5453a20a91b51873eb4cc5844348bd5",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "",
+        "preopened": false
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "<think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 63,
+    "source": "tmp/yunshu-cpu-models-xx00dlde/qwen35-text-strip/tokenizer_config.json",
+    "sha256": "06123a8933c471cdb1f76893f09027684f0cc9fdd368ce012d6455feb03f244c",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": "nal reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": "ng for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nPROBE<|im_end|>\n<|im_start|>assistant\n<think>\nprior thought\n</think>\n\n<tool_call>\n<function=f>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nRESULT\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "preopened": false
+      }
+    ]
+  },
+  {
+    "id": 64,
+    "source": "tests/fixtures/chat_templates/glm5_3.json",
+    "sha256": "0c4099f3382d6c92700dfb99725025360966fd73032f0ecf32377c0d9e6309c5",
+    "opening": "<think>",
+    "closing": "</think>",
+    "frame": null,
+    "prompts": [
+      {
+        "mode": "default",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": false,
+        "tail": "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>PROBE<|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "default",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "on",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      },
+      {
+        "mode": "off",
+        "after_tool": true,
+        "tail": ": \"f\", \"description\": \"Probe\", \"parameters\": {\"type\": \"object\", \"properties\": {}}}\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n<tool_call>{function-name}<arg_key>{arg-key-1}</arg_key><arg_value>{arg-value-1}</arg_value><arg_key>{arg-key-2}</arg_key><arg_value>{arg-value-2}</arg_value>...</tool_call><|user|>PROBE<|assistant|><think>prior thought</think><tool_call>f</tool_call><|observation|><tool_response>RESULT</tool_response><|assistant|><think>",
+        "preopened": true
+      }
+    ]
+  }
+]

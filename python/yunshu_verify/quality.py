@@ -38,6 +38,7 @@ from . import (
     hermetic,
     paths,
     quality_hand,
+    quality_installation,
     quality_short,
     quality_teacher,
     quality_texts,
@@ -46,7 +47,9 @@ from . import (
 from .abrun import Arm, resolve_arm
 from .gpuq import Gpuq, InfraError
 
-TOOL_VERSION = "2"  # 2: servers start from the environment of the installed one
+TOOL_VERSION = (
+    "2"  # Keep stored arm identities: evidence additions do not change arithmetic.
+)
 ROOT = paths.KLD_CACHE / "qgate"
 ANNOTATIONS = (
     "device",
@@ -152,10 +155,15 @@ def _capture_kind(cmd: list[str]) -> tuple[str, ...] | None:
 
 
 def declared_gb(gq: Gpuq, argv: list[str], estimate: float) -> float:
-    """What a capture job declares: the largest peak that finished captures of this kind on this checkpoint had, and a tenth more. The estimate from the file sizes
-    declared 107 GB for Flash-Next, which used 60, so its jobs waited for ever (B-535), and 33 GB for a Qwen3.8-27B capture that used 39."""
+    """What a capture job declares: the largest peak any capture of this kind on this checkpoint reached, and a tenth more. The estimate from the file sizes
+    declared 107 GB for Flash-Next, which used 60, so its jobs waited for ever (B-535), and 33 GB for a Qwen3.8-27B capture that used 39.
+
+    The state of the job no longer decides: it used to take a peak only once one job of the kind had been ``done``, which threw away exactly the peaks worth having,
+    because the captures that overrun are the ones that die. Measured, SPEC-148 step 1: the Qwen3.8-27B hand cell (server J) declared the 33 GB weights estimate on
+    five successive rounds — 1226-092925 peaked 41.7 and failed, 1226-092929 peaked 44.7 and failed, 1227-070150 peaked 43.7 and failed — because none of them was
+    ``done``, and swapped 15.9 and 27.1 GB while doing it. The Qwen4 teacher cell declared the same 54 GB estimate and peaked 58.6."""
     kind = _capture_kind(argv)
-    peaks = []
+    peaks: list[float] = []
     for f in gq.jobs_dir.glob("*quality*.json"):
         try:
             d = json.loads(f.read_text())
@@ -163,10 +171,10 @@ def declared_gb(gq: Gpuq, argv: list[str], estimate: float) -> float:
             continue
         # a job that failed may have been stopped by the memory it used: its peak counts too
         if d.get("ended") and d.get("peak_gb") and _capture_kind(d.get("cmd") or []) == kind:  # fmt: skip
-            peaks.append((float(d["peak_gb"]), d.get("state") == "done"))
-    if kind is None or not any(done for _, done in peaks):
+            peaks.append(float(d["peak_gb"]))
+    if kind is None or not peaks:
         return estimate
-    return float(math.ceil(max(p for p, _ in peaks) * 1.1))
+    return float(math.ceil(max(peaks) * 1.1))
 
 
 @dataclass
@@ -190,6 +198,7 @@ class Ctx:
     older_ref: str = ""  # why the exact teacher cannot serve this checkpoint: the older reference arm does
     mem_fixed: bool = False  # --mem-gb: declared as given, whatever was measured
     jobs: dict = field(default_factory=dict)  # job id -> description
+    installation: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -482,6 +491,8 @@ def other_conditions(
     """What two arms were captured with that their settings do not say: the switches the servers really had (``_env.json``, and ``_env.1.json`` for
     the second part of a server that is started twice: each part is compared with the same part), and the place of Qwen4's n-gram table, which
     is chosen by the room there is at load. ``suites``: the captures of the short, busy and hand-over suites instead of the main ones."""
+    from kldcap import qswitches
+
     out: list[str] = []
 
     def table(d: Path) -> set[str]:
@@ -494,8 +505,8 @@ def other_conditions(
         for f in sorted(d.glob("_env*.json")):
             got: dict = json.loads(f.read_text())
             for k, v in spec.env.items():
-                if got.get(k) != v:
-                    out.append(f"{f.relative_to(ROOT)}: {k}={v} was asked for, the server had {got.get(k)}")  # fmt: skip
+                if not qswitches.matches(k, v, got.get(k), qswitches.salt(ROOT)):
+                    out.append(f"{f.relative_to(ROOT)}: {k}={qswitches.display(k, v)} was asked for, the server had {qswitches.display(k, got.get(k))}")  # fmt: skip
             parts[f.name] = {k: v for k, v in got.items() if k.isupper() and k not in spec.env}  # fmt: skip
         return parts
 
@@ -520,7 +531,7 @@ def other_conditions(
                 differ = [k for k in sorted({*x, *y} - asked) if x.get(k) != y.get(k)]
                 if differ:
                     where = name if part == "_env.json" else name / part
-                    out.append(f"{where}: other values than the base's: " + ", ".join(f"{k}={y.get(k)} ({x.get(k)})" for k in differ))  # fmt: skip
+                    out.append(f"{where}: other values than the base's: " + ", ".join(f"{k}={qswitches.display(k, y.get(k))} ({qswitches.display(k, x.get(k))})" for k in differ))  # fmt: skip
             if table(other) != table(d):
                 out.append(f"{name}: the n-gram table was in {sorted(table(d))}, for the base in {sorted(table(other))}")  # fmt: skip
     return out
@@ -726,6 +737,8 @@ def refuse_dependency_mismatch(*specs) -> None:
 
 
 def run(a) -> int:
+    from kldcap import qswitches
+
     qjudge, qplan, qrule = _modules()
     model = model_dir(a.model)
     why = abkld.applicable(str(model), True)
@@ -897,6 +910,14 @@ def run(a) -> int:
                 *(beside if ctx.level == "release" else []),
             ],
         )
+        ctx.installation = quality_installation.evidence(
+            {
+                n: [d, quality_texts.beside(d), *quality_short.places(d)]
+                for n, d in dirs.items()
+            },
+            switch_key=qswitches.salt(ROOT),
+        )
+        print("\n".join(quality_installation.lines(ctx.installation)))
         if bad:
             print(
                 "INCONCLUSIVE: "
@@ -1282,16 +1303,23 @@ def judge_candidate(
     print("\n".join(diffrun.ways([*main_dirs, *short_dirs], cand.arm.path)))
     for why in reasons:
         print(f"{overall}: {why}")
+    from kldcap import qswitches
+
+    switch_salt = qswitches.salt(ROOT)
     out = ROOT / "results"
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{dirs['cand'].name}.json").write_text(
         json.dumps(
             dict(
                 overall=overall,
+                installed_settings=ctx.installation,
                 model=ctx.model.name,
                 base=base.arm.commit,
                 cand=cand.arm.commit + (f"+{cand.arm.dirty}" if cand.arm.dirty else ""),
-                cand_env=cand.env,
+                cand_env={
+                    k: qswitches.record(k, str(v), switch_salt)
+                    for k, v in cand.env.items()
+                },
                 cand_mode=cand.mode,
                 plan=ctx.plan_sha,
                 noise=noise.name,
