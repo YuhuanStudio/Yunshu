@@ -284,6 +284,17 @@ def markup_failures(server_log: str) -> int:
     return len(re.findall(r"tool_markup_failed=[1-9]", server_log))
 
 
+def _submit_env() -> dict:
+    """The submit environment: the wrapper's YVP_* paths are not the job's inputs (a running gpuq
+    daemon of an older build refused the job on them after the submit passed), and the harness's own
+    interpreter's directory leads PATH so gpuq's preflight resolves the bare `python` of the serve
+    command from any shell (2026-12-27: a worker shell without `python` on PATH was refused at
+    submit). The laptop replaces PATH with its own venv, so this only affects the local check."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("YVP_")}
+    env["PATH"] = os.pathsep.join([str(Path(PY).parent), env.get("PATH", "")])
+    return env
+
+
 def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dict:
     """One bounded M3 serve job (<= ~20 min) behind an ssh -L forward; `work(url, tunnel, job)` runs the M5-side clients."""
     sha = run(
@@ -344,7 +355,7 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
         capture_output=True,
         # the wrapper's YVP_* paths (flagship / Flash-Next checkpoints, main checkout) are not the job's
         # inputs; a running gpuq daemon of an older build refused the job on them after the submit passed
-        env={k: v for k, v in os.environ.items() if not k.startswith("YVP_")},
+        env=_submit_env(),
     )
     job = (
         (sub.stdout or "").strip().split()[-1]
@@ -551,12 +562,14 @@ def main(argv=None) -> int:
     sha = run(
         ["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True
     ).stdout.strip()
+    # absolute: the census / replay / agents subprocesses run with cwd=HERE, so a relative
+    # CENSUS_OUT / --out would resolve under scripts/research/agent_compat, not the repo root
     out = Path(
         a.out
         or REPO
         / "docs/research/runs"
         / f"{time.strftime('%Y-%m-%d-%H%M')}-agentcompat-{sha}"
-    )
+    ).resolve()
     out.mkdir(parents=True, exist_ok=True)
     stages = [s for s in a.stages.split(",") if s]
     verdict: dict = dict(commit=sha, stages={})

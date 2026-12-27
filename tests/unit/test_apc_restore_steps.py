@@ -277,7 +277,12 @@ class _Runner:
 
         self.apc_manager = manager
         self.driver = types.SimpleNamespace(apc_salt=lambda e, d, n: e + d + n)
-        for name in ("_restore_wait", "_restore_release", "_step_restore"):
+        for name in (
+            "_restore_wait",
+            "_restore_release",
+            "_restore_pause",
+            "_step_restore",
+        ):
             setattr(self, name, getattr(BatchRunner, name).__get__(self))
 
     @staticmethod

@@ -111,3 +111,61 @@ step, so a fixed-seed image is bit-identical to mflux's and no model file is for
   and its weights are not on disk; see the SPEC-37 report for what it needs.
 - **MiniMax H3 video**: feasibility only; a 15-second 2K clip is hours of compute on one M5 Max. The H3 licence
   excludes the US, EU, UK and South Korea.
+
+<!-- BEGIN mflux-surface (written by scripts/dev/mflux_surface.py --doc) -->
+
+## Every picture interface mflux has
+
+What a person can ask of a picture model, and what happens when they ask. Read from the mflux that is installed
+(`uv sync --extra imagegen`). The table is written by `python scripts/dev/mflux_surface.py --doc`, and a test
+fails when an upgrade of mflux brings an option this table does not answer.
+
+| what you can ask for | mflux calls it | with us |
+|---|---|---|
+| what to draw | `--prompt` | yes — `prompt` |
+| the text read from a file | `--prompt-file` | no — the request carries the prompt; a server does not read a path a caller names |
+| what to keep out of the picture | `--negative-prompt` | yes for Qwen-Image-2.1; Z-Image-Turbo runs without guidance and answers `400` |
+| how strongly the text is followed | `--guidance`, `--cfg-end`, `--uncond-skip-layers` | yes for Qwen-Image-2.1 as `guidance_scale`; Z-Image-Turbo answers `400` |
+| how many passes (quality against time) | `--steps` | yes — `num_inference_steps` (4 for Z-Image-Turbo, 40 for Qwen-Image-2.1, 8 for its Turbo) |
+| the same picture again | `--seed` | yes — `seed` |
+| several pictures at once | `--auto-seeds` | yes — `n`, up to 10 |
+| the picture's width and height | `--height`, `--width`, `--output-resolution`, `--resolution` | yes — `size`; a side is at most 2048 px |
+| the noise schedule | `--scheduler` | not yet — the model's own schedule |
+| how far the result moves from a picture you send | `--image`, `--image-path`, `--image-strength`, `--input-image-path`, `--strength` | yes — `denoise_strength` on an edit (0 keeps your picture, 1 ignores it) |
+| pictures an edit works from | `--image-paths`, `--reference-image` | yes for Qwen-Image-2.1 — up to 10 pictures on an edit |
+| several pictures mixed, each with its own weight | `--redux-image-paths`, `--redux-image-strengths` | not yet |
+| change only part of the picture | `--mask-path`, `--masked-image-path`, `--mask-image` | yes — `mask` on an edit; its transparent areas are painted anew |
+| pick the area from words instead of drawing a mask | `--auto-mask` | not yet — you draw the mask yourself |
+| carry the picture past its edges | `--softness` | not yet |
+| a sketch, edge or depth map that shapes the composition | `--controlnet-image-path`, `--controlnet-strength`, `--control` | yes — `control_image` and `control_scale`; bring your own edge, depth or pose map |
+| which control file to use | `--controlnet-path` | yes — a `*controlnet*.safetensors` in the models directory |
+| save the computed edge or depth map | `--controlnet-save-canny` | not yet — Yunshu runs no preprocessor, so make the map yourself |
+| a depth map | `--depth-image-path`, `--save-depth-map` | not yet — send your own depth map as `control_image` |
+| a style or character add-on | `--lora-style`, `--lora`, `--lora-paths`, `--lora-scales` | yes — `<lora:name:scale>` in the text, or `load_lora_adapter` |
+| fuse an add-on into the weights | `--bake-lora` | not yet |
+| skip passes for speed (loses detail) | `--step-cache-ratio`, `--use-step-cache`, `--step-cache-threshold` | not yet — it loses detail, and a lossy shortcut is never on by default |
+| reuse attention between passes | `--use-kv-cache` | not yet |
+| make a big picture in pieces | `--vae-tiling`, `--vae-tile-size` | yes, by itself above a megapixel, so a chat beside a big picture keeps answering |
+| the arithmetic precision | `--compute-precision`, `--vae-full-precision`, `--float32` | not yet — the checkpoint's own |
+| a smaller decoder or text encoder (loses detail) | `--small-text-encoder`, `--small-decoder`, `--text-encoder-quantize` | not yet — it loses detail |
+| a model rewrites your text first | `--expand-prompt`, `--instruction`, `--enhance-prompt`, `--top-p`, `--temperature`, `--max-tokens`, `--instructions` | not yet |
+| a model checks the picture and tries again | `--verify`, `--verify-retries` | not yet |
+| text drawn inside the picture | `--text-images`, `--strict-caption-validation` | not yet |
+| a transparent background | `--matte-output`, `--flatten-alpha` | yes for Qwen-Image-2.1 — `background: transparent` |
+| the pixel-space decoder | `--pid-decode`, `--pid-degrade-sigma` | not yet |
+| heatmaps of what the model looked at | `--concept`, `--heatmap-layer-indices`, `--heatmap-timesteps` | not yet |
+| trying clothes on a photo of you | `--person-image`, `--person-mask`, `--garment-image` | not yet |
+| a named set of settings | `--preset` | not yet |
+| which model file | `--base-model`, `--model-reference`, `--model`, `--path` | yes — `model` |
+| shrink the model's weights as it loads | `--quantize` | not yet — load a picture model already made 4- or 8-bit (`mflux-save` makes one) |
+| a limit on memory | `--low-ram`, `--mlx-cache-limit-gb` | no — the engine's memory ledger and the picture layer's cache limit do this for every model |
+| stop making pictures when the battery runs low | `--battery-percentage-stop-limit` | not yet |
+| write the picture to a file you name | `--format`, `--dir`, `--output`, `--save-full-image` | no — the reply carries the picture (b64_json or url); a server does not write to a path a caller names |
+| the settings saved inside the picture | `--config-from-metadata`, `--no-metadata` | not yet — the picture carries no settings |
+| pictures of the halfway steps | `--stepwise-image-output-dir` | yes for Z-Image-Turbo — a stream of halfway pictures; Qwen-Image-2.1 answers `501` |
+| mflux's own command-line tools | `--command`, `--fix`, `--print`, `--update`, `--check`, `--make-conf`, `--paths`, `--hf-symlink`, `--config`, `--resume`, `--dry-run` | no — options of mflux's own commands (completions, checks, library, conversion, training) |
+<!-- END mflux-surface -->
+
+
+
+

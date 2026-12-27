@@ -74,3 +74,27 @@ def test_the_table_covers_mflux():
     assert surface.TABLE.read_text() == surface.render(pkg), (
         "run scripts/dev/mflux_surface.py --write"
     )
+
+
+def test_the_guide_answers_every_option_the_installed_mflux_takes():
+    """``docs/guides/IMAGE.md`` carries one row per interface of the installed mflux, in the words of a person. An
+    upgrade that brings an option makes this red and names it: the row has to say whether we offer it or why not."""
+    pkg = _mflux(os.environ)
+    if pkg is None:
+        pytest.skip("mflux (the imagegen extra) is not installed")
+    text = surface.GUIDE.read_text()
+    assert surface.DOC_BEGIN in text and surface.DOC_END in text, (
+        "the guide holds no interface table: run scripts/dev/mflux_surface.py --doc"
+    )
+    block = text.partition(surface.DOC_BEGIN)[2].partition(surface.DOC_END)[0].strip()
+    assert block, (
+        "the guide's interface table is empty: run scripts/dev/mflux_surface.py --doc"
+    )
+    assert block == surface.render_doc(pkg).strip(), (
+        "docs/guides/IMAGE.md is out of date: run scripts/dev/mflux_surface.py --doc"
+    )
+    taken = {surface._flag(n) for _family, _command, n in surface.cli_interfaces(pkg)}
+    unanswered = sorted(taken - set(re.findall(r"`(--[\w-]+)`", block)))
+    assert not unanswered, (
+        f"the guide does not answer these mflux options: {unanswered}"
+    )

@@ -34,6 +34,13 @@ def _model() -> Path | None:
     return None
 
 
+def _settled() -> int:
+    gc.collect()
+    mx.synchronize()
+    mx.clear_cache()
+    return mx.get_active_memory()
+
+
 def _nbytes(rows) -> int:
     from yunshu_engine.round_driver.contracts import cache_buffers
 
@@ -70,9 +77,11 @@ def test_a_long_conversation_keeps_no_copy_per_turn(
         runner = engine._batch_runner
         apc = runner.apc_manager
         per_token = runner.memory_gate.kv_per_token
-        mx.synchronize()
-        mx.clear_cache()
-        base = mx.get_active_memory()
+        # what an earlier test's engine still lets go would lower the reading after ``base`` (97 MiB, seen since 12-24):
+        # the base is read when the figure stands still
+        base = -1
+        while base != (base := _settled()):
+            time.sleep(0.05)
         ids = [rng.randrange(10, 900) for _ in range(STEP)]
         seen = []
         try:

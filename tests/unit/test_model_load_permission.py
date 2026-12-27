@@ -18,7 +18,7 @@ class Manager:
         self.done = []
 
     def get_entry(self, mid):
-        return object()
+        return SimpleNamespace(is_loaded=False)
 
     def resolve_model_id(self, mid):
         return mid

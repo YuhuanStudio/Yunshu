@@ -78,6 +78,7 @@ def check_anthropic_stream(events) -> list[str]:
     kinds: list[str] = []
     seen_delta = seen_stop = False
     stop_reason = None
+    cut_tool_json: list[str] = []
     for _, d in evs[1:]:
         t = d["type"]
         if seen_stop:
@@ -117,7 +118,9 @@ def check_anthropic_stream(events) -> list[str]:
             elif b["type"] in ("tool_use", "server_tool_use") and not _is_json_obj(
                 b["json"]
             ):
-                p.append(f"tool_use input is not a JSON object: {b['json'][:80]!r}")
+                # a stream cut at the token cap ends mid tool-call JSON legitimately (the real API
+                # does the same); the stop reason arrives later, so decide after the loop
+                cut_tool_json.append(b["json"][:80])
         elif t == "message_delta":
             if open_blocks:
                 p.append("message_delta with an open content block")
@@ -135,7 +138,12 @@ def check_anthropic_stream(events) -> list[str]:
             p.append("second message_start")
     if open_blocks:
         p.append("stream ended with an open content block")
-    if (stop_reason == "tool_use") != ("tool_use" in kinds):
+    if stop_reason != "max_tokens":
+        for j in cut_tool_json:
+            p.append(f"tool_use input is not a JSON object: {j!r}")
+    if stop_reason != "max_tokens" and (stop_reason == "tool_use") != (
+        "tool_use" in kinds
+    ):
         p.append(f"stop_reason {stop_reason!r} disagrees with blocks {kinds}")
     if not kinds and stop_reason != "refusal":
         p.append("assistant message with no content block")
@@ -195,10 +203,14 @@ def check_chat_stream(events, expect_usage: bool = False) -> list[str]:
                 finish[i] = ch["finish_reason"]
     if not finish:
         p.append("no finish_reason")
-    for a in tool_args.values():
-        if not _is_json_obj(a):
+    # finish_reason "length" cut the stream mid tool-call: the partial arguments JSON is what the
+    # real API sends too, so it is not a violation (same tolerance as max_tokens above)
+    for (i, _), a in tool_args.items():
+        if finish.get(i) != "length" and not _is_json_obj(a):
             p.append(f"tool_call arguments not a JSON object: {a[:80]!r}")
-    if tool_seen != any(f == "tool_calls" for f in finish.values()):
+    if "length" not in finish.values() and tool_seen != any(
+        f == "tool_calls" for f in finish.values()
+    ):
         p.append(
             f"finish_reason {sorted(finish.values())} disagrees with tool_calls={tool_seen}"
         )
@@ -276,9 +288,18 @@ def check_responses_stream(events) -> list[str]:
             )
         if "usage" not in final:
             p.append("final response lacks usage")
+    # an incomplete response (max_output_tokens) may end mid function-call arguments, like the
+    # max_tokens / length tolerance in the other two checkers
+    cut = (
+        final is not None
+        and final.get("status") == "incomplete"
+        and (final.get("incomplete_details") or {}).get("reason") == "max_output_tokens"
+    )
     for item in done.values():
-        if item.get("type") == "function_call" and not _is_json_obj(
-            item.get("arguments", "")
+        if (
+            item.get("type") == "function_call"
+            and not cut
+            and not _is_json_obj(item.get("arguments", ""))
         ):
             p.append("function_call arguments not a JSON object")
     return p

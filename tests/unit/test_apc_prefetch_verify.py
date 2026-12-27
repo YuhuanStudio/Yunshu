@@ -52,7 +52,7 @@ def test_a_repair_between_the_check_and_the_delete_survives(tmp_path, monkeypatc
     path.write_bytes(bytes(raw))
     real = apc_chunks.damaged
 
-    def then_a_store_repairs_it(p):
+    def then_a_store_repairs_it(p, **kwargs):
         seen = real(p)
         new = tmp_path / "new.tmp"
         new.write_bytes(good)
@@ -98,3 +98,20 @@ def test_a_checkpoint_file_without_a_hash_is_left_alone(tmp_path):
     raw[-1] ^= 0xFF
     path.write_bytes(bytes(raw))
     assert apc_chunks.damaged(path) is None
+
+
+def test_first_hash_pass_also_warms_the_file_without_a_second_read(
+    tmp_path, monkeypatch
+):
+    path = _chunk(tmp_path)
+
+    def redundant_read(*args, **kwargs):
+        raise AssertionError("verification already read the file")
+
+    monkeypatch.setattr(apc_prefetch, "warm_files", redundant_read)
+    reader = apc_prefetch.DiskPrefetcher(apc_chunks.remove_if_same)
+    try:
+        assert reader._run((path,)) > 0
+        assert path.exists()
+    finally:
+        reader.shutdown()
