@@ -196,6 +196,54 @@ Other things to know:
 - Claude Code keeps listing its built-in model rows in `/model`; those come from the client's own catalog. The context window it works with is the real one (check `/context`).
 - Agents send long prompts that repeat from turn to turn. Yunshu's prefix cache reuses the shared part, so after the first turn only the new tokens are prefilled.
 
+### Client-side Remote MCP example (Kling AI)
+
+Because MCP tools configured in Claude Code, Codex, or opencode run client-side, you can pair a local Yunshu model (handling reasoning, planning, and scripts) with OAuth 2.1 Remote MCP servers such as Kling AI's dual-region endpoints (Global `https://kling.ai/mcp/plugin` and China Mainland `https://klingai.com/mcp/plugin`) without storing static API keys:
+
+<Tabs items={["Claude Code", "Codex", "opencode"]}>
+<Tab value="Claude Code">
+
+```bash
+# Global (or https://klingai.com/mcp/plugin for China Mainland)
+claude mcp add --transport http kling-ai https://kling.ai/mcp/plugin
+yunshu launch claude
+```
+
+</Tab>
+<Tab value="Codex">
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.kling_ai]
+url = "https://kling.ai/mcp/plugin"   # or https://klingai.com/mcp/plugin for China Mainland
+```
+
+```bash
+codex mcp login kling_ai
+yunshu launch codex
+```
+
+</Tab>
+<Tab value="opencode">
+
+```json
+{
+  "mcp": {
+    "kling-ai": {
+      "type": "remote",
+      "url": "https://kling.ai/mcp/plugin"
+    }
+  }
+}
+```
+
+```bash
+yunshu launch opencode
+```
+
+</Tab>
+</Tabs>
+
 ## SDK setup
 
 All four snippets use a placeholder key. Replace `local` with a model id if you serve several models.

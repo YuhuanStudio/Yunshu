@@ -196,6 +196,54 @@ codex
 - Claude Code 的 `/model` 仍會列出它內建的模型列，那是用戶端自己的目錄。它實際使用的 context window 是真實值（可用 `/context` 確認）。
 - 代理每一輪都會送出大量重複的長提示。Yunshu 的前綴快取會重用共同的部分，所以第一輪之後只需預填新增的 token。
 
+### 搭配用戶端遠端 MCP 使用（以可靈 AI 為例）
+
+由於 Claude Code、Codex 與 opencode 中的 MCP 服務皆在用戶端連線，你可以用本地 Yunshu 模型負責對話與腳本規劃，同時掛載支援 OAuth 2.1 DCR / PKCE 的遠端 MCP（例如可靈 AI 官方雙區端點：海外 `https://kling.ai/mcp/plugin`，中國大陸 `https://klingai.com/mcp/plugin`），無需託管靜態金鑰：
+
+<Tabs items={["Claude Code", "Codex", "opencode"]}>
+<Tab value="Claude Code">
+
+```bash
+# 海外端點（中國大陸可使用 https://klingai.com/mcp/plugin）
+claude mcp add --transport http kling-ai https://kling.ai/mcp/plugin
+yunshu launch claude
+```
+
+</Tab>
+<Tab value="Codex">
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.kling_ai]
+url = "https://kling.ai/mcp/plugin"   # 中國大陸可使用 https://klingai.com/mcp/plugin
+```
+
+```bash
+codex mcp login kling_ai
+yunshu launch codex
+```
+
+</Tab>
+<Tab value="opencode">
+
+```json
+{
+  "mcp": {
+    "kling-ai": {
+      "type": "remote",
+      "url": "https://kling.ai/mcp/plugin"
+    }
+  }
+}
+```
+
+```bash
+yunshu launch opencode
+```
+
+</Tab>
+</Tabs>
+
 ## SDK 設定
 
 以下四段範例都使用佔位 key。若同時服務多個模型，請把 `local` 換成模型 id。

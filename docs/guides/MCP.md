@@ -78,6 +78,8 @@ JSON array in place of the object.
 YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
 ```
 
+> **Remote OAuth 2.1 servers (example: Kling AI):** Built-in `YUNSHU_MCP_CONFIG` currently expects static `headers` (such as `Authorization: Bearer <token>`). For OAuth 2.1 DCR / PKCE Streamable HTTP servers such as Kling AI (Global `https://kling.ai/mcp/plugin` or China Mainland `https://klingai.com/mcp/plugin`), either pass a pre-authorized token in `headers` or pair a local Yunshu model with client-side MCP inside `yunshu launch claude` / `codex` / `opencode` (where the agent CLI handles browser OAuth directly).
+
 Two places use the connected tools:
 
 - `GET /v1/mcp/client/status` reports the connected server count and tool count. `GET /v1/mcp/client/tools`
