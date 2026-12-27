@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Card } from "@yuhuanowo/yunui";
+import {
+  Alert,
+  Button,
+  Card,
+  Field,
+} from "@yuhuanowo/yunui";
 import { Mic, PhoneOff, Plug } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
@@ -7,17 +12,7 @@ import { IDLE_PROBE, probeRealtime, realtimeTarget, type RealtimeProbe } from ".
 import type { Engine } from "../ui";
 import { StreamPlayer } from "./studio-audio";
 import { floatToPcm16B64, pcm16ToFloat, voiceEvent } from "./studio-lib";
-import {
-  Field,
-  KINDS,
-  StudioLayout,
-  StudioModelField,
-  TextHistory,
-  ensureLoaded,
-  useChosenModel,
-  useStudioHistory,
-  useStudioModels,
-} from "./studio-parts";
+import { KINDS, StudioLayout, StudioModelField, TextHistory, ensureLoaded, useChosenModel, useStudioHistory, useStudioModels } from "./studio-parts";
 import { microphoneAvailable } from "../secure-context.ts";
 
 interface Turn {

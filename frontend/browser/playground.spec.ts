@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { centreOffsets } from "./support/row-align";
 import {
   expect,
@@ -516,7 +517,7 @@ test("a request page opens the Playground on the model that served it", async ({
     location.hash = "#/playground?action=use&model=Qwen3.5-9B";
   });
   await expect(
-    playground.getByRole("button", { name: "測試模型", exact: true }),
+    playground.getByRole("button", { name: /^測試模型/ }),
   ).toContainText("Qwen3.5-9B");
   // the intent is consumed: a reload or Back does not repeat it
   await expect
@@ -939,6 +940,8 @@ for (const [dialect, label, path, text] of [
     await playground.locator("textarea").first().fill("dialect check");
     await page.getByRole("button", { name: "傳送測試", exact: true }).click();
     await expect(playground).toContainText(text);
+    // YunUI folds the reasoning away once the answer is there: its row opens it
+    await playground.getByRole("button", { name: /思考了/ }).click();
     await expect(playground).toContainText("thinking it over");
     const stats = playground.locator("[data-generation-stats]");
     await expect(stats).toContainText("tok/s");
@@ -1036,11 +1039,12 @@ test("the composer model menu lists chat models under loaded and available, one 
   // chat mode has no model picker in the header or the side panel: the composer's own menu is the one place
   await expect(playground.getByTestId("playground-pickers")).toHaveCount(0);
   await playground
-    .getByRole("button", { name: "測試模型", exact: true })
+    .getByRole("button", { name: /^測試模型/ })
     .click();
   const menu = page.getByRole("listbox", { name: "測試模型" });
   await expect(menu.getByText("Qwen3.5-9B").first()).toBeVisible();
-  await expect(menu.getByRole("group", { name: "已載入" })).toBeVisible();
+  // YunUI titles groups only when there are two (here both models are loaded): no heading to assert
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await verifyClean();
 });
@@ -1125,7 +1129,7 @@ test("history: a finished chat is kept locally, resumes after a new test, delete
   await library.getByRole("tab", { name: "紀錄" }).click();
   const list = library.getByTestId("history-list");
   await expect(list).toContainText("remember this chat");
-  await list.getByRole("button", { name: "繼續" }).click();
+  await list.locator("[data-row]").first().click();
   await expect(playground).toContainText("is four.");
   await page.getByRole("button", { name: "預設與紀錄" }).click();
   await library.getByRole("tab", { name: "紀錄" }).click();
@@ -1193,16 +1197,12 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
   await expect(library.getByTestId("saved-preset")).toContainText("新名");
   // History: branch makes a second entry.
   await library.getByRole("tab", { name: "紀錄" }).click();
-  await expect(library.getByTestId("history-list").locator("li")).toHaveCount(
+  await expect(library.getByTestId("history-list").locator("[data-id]")).toHaveCount(
     1,
   );
   await library.getByRole("button", { name: "更多動作" }).first().click();
   await page.getByRole("menuitem", { name: "建立分支" }).click();
-  await library
-    .getByTestId("branch-editor")
-    .getByRole("button", { name: "建立分支", exact: true })
-    .click();
-  await expect(library.getByTestId("history-list").locator("li")).toHaveCount(
+  await expect(library.getByTestId("history-list").locator("[data-id]")).toHaveCount(
     2,
   );
   await expect(library.getByTestId("history-list")).toContainText("（分支）");
@@ -1218,7 +1218,8 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
     buffer: Buffer.from('{"schema":9}'),
   });
   await expect(page.getByText("不是推理測試的匯出檔").first()).toBeVisible();
-  await library.locator('input[type="file"]').setInputFiles(path!);
+  // a real download keeps its .json name; the temporary file Playwright saves has none, and the dropzone checks accept
+  await library.locator('input[type="file"]').setInputFiles({ name: "library.json", mimeType: "application/json", buffer: readFileSync(path!) });
   await expect(
     page.getByText(/已匯入 1 個預設、2 則紀錄/).first(),
   ).toBeVisible();
@@ -1404,10 +1405,12 @@ test("a long model list in a short window is capped to the room below the trigge
   // the list scrolls inside the capped panel
   const scrolls = await page
     .locator(`${sel} [role="listbox"]`)
-    .evaluate((el) => {
-      const box = el.parentElement!;
-      return box.scrollHeight > box.clientHeight;
-    });
+    .evaluate((el) =>
+      // the list or a box around it, within the panel
+      [el, el.parentElement!, el.parentElement!.parentElement!].some(
+        (box) => box.scrollHeight > box.clientHeight,
+      ),
+    );
   expect(scrolls).toBe(true);
 });
 
@@ -1460,7 +1463,7 @@ test("a select near the bottom edge flips above its trigger and stays put", asyn
     height: Math.round(tb.y + tb.height + 40),
   });
   await trigger.click();
-  const sel = "body > [data-placement]";
+  const sel = "[data-yunui-floating]"; // YunUI's floating panel (in the dialog's top layer, not under body)
   await expect(page.locator(sel)).toBeVisible();
   const samples = await frames(page, sel);
   const first = samples[0];
@@ -1605,7 +1608,9 @@ const searchSse = (events: Array<[string, unknown]>) =>
 async function chooseTools(page: Page, names: string[]) {
   // choosing an item closes the menu: open it again for each tool
   for (const name of names) {
-    await page.getByRole("button", { name: "工具", exact: true }).click();
+    await page
+      .getByRole("button", { name: /^(工具|加入檔案與工具)$/ })
+      .click();
     await page
       .getByRole("dialog")
       .or(page.getByRole("listbox"))
@@ -1613,6 +1618,7 @@ async function chooseTools(page: Page, names: string[]) {
       .getByText(name, { exact: true })
       .first()
       .click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
   }
 }
 
@@ -1980,10 +1986,8 @@ test("a PDF attached in the composer travels as a file part and shows as a chip 
       );
     };
   });
-  await page.getByRole("button", { name: "加入文件" }).click();
   await page
-    .locator('input[type="file"]')
-    .last()
+    .locator('[data-yunui="chat-composer"] input[type="file"]')
     .setInputFiles({
       name: "report.pdf",
       mimeType: "application/pdf",
@@ -2021,7 +2025,7 @@ test("web fetch and code interpreter switches: Messages sends all three tools, C
   await api.attach(page);
   const playground = await openPlayground(page, api);
   // Chat Completions: neither is available
-  await page.getByRole("button", { name: "工具", exact: true }).click();
+  await page.getByRole("button", { name: "加入檔案與工具" }).click();
   await expect(
     page.getByText("網頁擷取", { exact: true }).first(),
   ).toBeVisible();
@@ -2198,7 +2202,7 @@ test("shots: the model menu and compare mode", async ({ page }) => {
   const playground = await openPlayground(page, api);
   const tag = `${width}-${process.env.S48_THEME ?? "default"}`;
   await playground
-    .getByRole("button", { name: "測試模型", exact: true })
+    .getByRole("button", { name: /^測試模型/ })
     .click();
   await page.getByRole("listbox", { name: "測試模型" }).waitFor();
   // the model icons are a lazy chunk: wait until the menu shows real icons, not the placeholder
@@ -2507,25 +2511,24 @@ test("history: search, rename (kept after resume), export Markdown and JSON, ver
   const library = page.getByTestId("playground-library");
   await library.getByRole("tab", { name: "紀錄" }).click();
   const list = library.getByTestId("history-list");
-  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.locator("[data-id]")).toHaveCount(2);
   // Search.
   await library.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
-  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.locator("[data-id]")).toHaveCount(1);
   await library.getByRole("searchbox", { name: "搜尋對話" }).fill("zzz");
-  await expect(library.getByTestId("history-no-match")).toBeVisible();
+  await expect(library.getByText("沒有符合的對話")).toBeVisible();
   await library.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
   // Rename, then export both formats.
   await list.getByRole("button", { name: "更多動作" }).first().click();
   await page.getByRole("menuitem", { name: "重新命名" }).click();
   await library.getByRole("textbox", { name: "對話標題" }).fill("Renamed alpha");
-  await library.getByRole("button", { name: "儲存名稱" }).click();
+  await page.keyboard.press("Enter");
   await expect(list).toContainText("Renamed alpha");
   await list.getByRole("button", { name: "更多動作" }).first().click();
   const md = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: "匯出 Markdown" }).click();
   const mdFile = await md;
   expect(mdFile.suggestedFilename()).toMatch(/\.md$/);
-  const { readFileSync } = await import("node:fs");
   const mdText = readFileSync((await mdFile.path())!, "utf8");
   expect(mdText).toContain("# Renamed alpha");
   expect(mdText).toContain("alpha question");
@@ -2537,7 +2540,7 @@ test("history: search, rename (kept after resume), export Markdown and JSON, ver
   expect(exported.kind).toBe("yunshu.conversation");
   expect(Object.keys(exported.conversation.branches ?? {})).toHaveLength(1);
   // Resume: the version switcher and the typed title come back.
-  await list.getByRole("button", { name: "繼續" }).click();
+  await list.locator("[data-row]").first().click();
   await expect(playground.getByRole("group", { name: "回覆版本" })).toContainText(/\d \/ 2/);
   await page.getByRole("button", { name: "新測試" }).click();
   await page.getByRole("button", { name: "預設與紀錄" }).click();
@@ -2645,4 +2648,34 @@ test("shots: history library, several files, shortcuts", async ({ page }) => {
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.waitForTimeout(700);
   await shotIf(page, `${tag}-shortcuts`);
+});
+
+test("branch from an earlier reply: the chat ends there, the whole one stays in the history", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  const box = playground.locator("textarea").first();
+  for (const text of ["first turn", "second turn"]) {
+    await box.fill(text);
+    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "傳送測試", exact: true }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(playground).toContainText(text);
+  }
+  // only an earlier reply offers it (in its "more" menu): at the last one it would be the whole chat again
+  const more = playground.getByRole("button", { name: "更多動作" });
+  await expect(more).toHaveCount(1);
+  await more.click();
+  await page.getByRole("menuitem", { name: "建立分支" }).click();
+  await expect(playground).not.toContainText("second turn");
+  await expect(playground).toContainText("first turn");
+  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  const library = page.getByTestId("playground-library");
+  await library.getByRole("tab", { name: "紀錄" }).click();
+  await expect(
+    library.getByTestId("history-list").locator("[data-id]"),
+  ).toHaveCount(2);
 });

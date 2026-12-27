@@ -1,4 +1,5 @@
 import { requestTime } from "./i18n/format.ts";
+import { copyLabels } from "./copy-labels.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
 import {
@@ -42,7 +43,6 @@ import {
   EmptyState,
   EmptyValue,
   HugWidth,
-  IconTile,
   Input,
   SegmentedTray,
   Sheet,
@@ -57,6 +57,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
   Tr,
+  CopyButton,
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
@@ -69,7 +70,6 @@ import {
 } from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
-  Copy,
   Gauge,
   MoreHorizontal,
   PanelRight,
@@ -79,7 +79,8 @@ import {
 } from "lucide-react";
 import { IDBadge } from "@yuhuanowo/yunui/model";
 import { Entity, Hanging, NUM_CELL, TABLE_CLASS } from "./table-parts";
-import { StatusDot, type StatusTone } from "./StatusDot";
+import { StatusDot, type StatusShape, type StatusTone } from "./StatusDot";
+import { UnknownModelIcon } from "./GlyphTile";
 import { t } from "./i18n/index.ts";
 import { rollingMedian, trendDelta } from "./analytics";
 import {
@@ -110,7 +111,6 @@ import {
 import {
   clock,
   dateTime,
-  elapsed,
   fixed,
   isOnline,
   modelLabel,
@@ -151,7 +151,13 @@ const LatencyDistribution = lazyPart(() =>
 const SpeculationPanel = lazyPart(() =>
   import("./SpeculationPanel").then((m) => ({ default: m.SpeculationPanel })),
 );
-import { durationUnit, durationValue, formatMs } from "./duration";
+import {
+  durationUnit,
+  durationValue,
+  formatMs,
+  formatSeconds,
+  optionalMs,
+} from "./duration";
 import {
   SLOW_TOTAL_MS,
   SLOW_TTFT_MS,
@@ -167,13 +173,27 @@ import {
 import { logsRangeHash, routeHref } from "./route";
 import { LiveNumber } from "./LiveNumber";
 
-import { copyText } from "./secure-context.ts";
 const PAGE = 50;
 /** Long ids keep both ends so ids that differ only at the tail stay distinguishable. */
 const shortId = (id: string) =>
   id.length > 24 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
-/** The state of a request, the same dot and word in the list and in the detail. */
-function rowState(row: Row): { tone: StatusTone; label: string } {
+/** "Can wait", and why a request is not running now: words of the lamp and of the detail, never a line of the row. */
+const classWords = (row: Row) =>
+  [
+    row.class === "background" ? t("requests.list.classBackground") : null,
+    row.phase === "queued" && row.queue_reason === "memory"
+      ? t("requests.list.waitMemory")
+      : null,
+  ].filter((w): w is string => !!w);
+
+/** The state of a request, the same lamp and words in the list and in the detail. */
+function rowState(row: Row): {
+  tone: StatusTone;
+  shape?: StatusShape;
+  label: string;
+} {
+  const say = (state: string) => [state, ...classWords(row)].join(" · ");
+  const shape = row.class === "background" ? "ring" : undefined;
   if (row.phase === "complete")
     return {
       tone:
@@ -182,15 +202,24 @@ function rowState(row: Row): { tone: StatusTone; label: string } {
           : row.outcome === "cancelled"
             ? "cancelled"
             : "done",
-      label: outcomeLabel(row.outcome ?? "completed"),
+      shape: row.outcome === "cancelled" ? "dash" : shape,
+      label: say(outcomeLabel(row.outcome ?? "completed")),
     };
-  // it keeps its phase but nothing happens in it: no phase colour, and the dot says why
+  // it keeps its phase but nothing happens in it: no phase colour, a lamp that stands still, and the words say why
   if (row.queue_reason === "background")
-    return { tone: "queued", label: t("requests.list.waitPerson") };
+    return {
+      tone: "queued",
+      shape: "paused",
+      label: say(t("requests.list.waitPerson")),
+    };
   return {
     tone:
       row.phase === "prefill" || row.phase === "decode" ? row.phase : "queued",
-    label: phaseLabel(row.phase),
+    shape:
+      row.phase === "queued" && row.queue_reason === "memory"
+        ? "paused"
+        : shape,
+    label: say(phaseLabel(row.phase)),
   };
 }
 function csv(rows: Row[]) {
@@ -239,6 +268,30 @@ const rowMs = (row: Row) => {
   return v != null && Number.isFinite(v) ? v * 1000 : null;
 };
 
+/** One line of readings: each is whole or not there (it wraps into the hidden second line). */
+function Readings({
+  items,
+  className,
+}: {
+  items: ReactNode[];
+  className: string;
+}) {
+  return (
+    <p
+      className={`mt-0.5 flex h-4 flex-wrap gap-x-2 overflow-hidden text-xs tabular-nums text-muted-foreground ${className}`}
+    >
+      {items.map(
+        (item, i) =>
+          item && (
+            <span key={i} className="whitespace-nowrap">
+              {item}
+            </span>
+          ),
+      )}
+    </p>
+  );
+}
+
 /** Header cell that sorts: first click descending (slowest / newest first), second click reverses. */
 function SortTh({
   k,
@@ -273,21 +326,6 @@ function SortTh({
 
 const hasTrend = (data: number[]) => data.length >= 5 && new Set(data).size > 1;
 
-/** "Can wait", and why a request is not running now. */
-const waitLabel = (row: Row) =>
-  [
-    row.class === "background" ? t("requests.list.classBackground") : null,
-    row.phase === "complete"
-      ? null
-      : row.queue_reason === "background"
-        ? t("requests.list.waitPerson")
-        : row.phase === "queued" && row.queue_reason === "memory"
-          ? t("requests.list.waitMemory")
-          : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
 export function Requests({
   engine,
   connection,
@@ -305,7 +343,6 @@ export function Requests({
     [speed, setSpeed] = useState("all"),
     [sort, setSort] = useState<SortState>({ key: "time", dir: "desc" }),
     [limit, setLimit] = useState(PAGE),
-    [copied, setCopied] = useState<string | null>(null),
     [query, setQuery] = useState(""),
     [modelsOn, setModelsOn] = useState<string[]>([]),
     [detail, setDetail] = useState<Row | null>(null),
@@ -431,14 +468,17 @@ export function Requests({
     }
     return [...observed.values()].reverse();
   }, [finished, engine.status, engine.updatedAt, over]);
+  // Outcome and speed are of finished requests: the running view shows them switched off, and they do not apply.
+  const outcomeOn = filter === "active" ? "all" : outcome,
+    speedOn = filter === "active" ? "all" : speed;
   const scoped = rows.filter(
     (row) =>
       (filter === "all" ||
         (filter === "active"
           ? row.phase !== "complete"
           : row.phase === "complete")) &&
-      (outcome === "all" ||
-        (row.phase === "complete" && row.outcome === outcome)) &&
+      (outcomeOn === "all" ||
+        (row.phase === "complete" && row.outcome === outcomeOn)) &&
       (who === "all" ||
         (row.class === "background") === (who === "background")) &&
       (modelsOn.length === 0 ||
@@ -453,19 +493,32 @@ export function Requests({
     [scoped],
   );
   const bySpeed =
-    speed === "all"
+    speedOn === "all"
       ? scoped
       : scoped.filter((row) => {
           if (row.phase !== "complete") return false;
           const s = stages(row);
-          return speed === "slow"
+          return speedOn === "slow"
             ? isSlow(row, rule)
-            : speed === "ttft"
+            : speedOn === "ttft"
               ? s.ttft != null && s.ttft > SLOW_TTFT_MS
               : s.total != null && s.total > SLOW_TOTAL_MS;
         });
-  const matched = useMemo(() => sortRows(bySpeed, sort), [bySpeed, sort]);
+  const matched = useMemo(() => {
+    const sorted = sortRows(bySpeed, sort);
+    // In 全部 by newest first, what still runs stands on top, however long ago it arrived: a request that has waited
+    // an hour is not behind an hour of finished ones (or past the first page of them).
+    if (filter !== "all" || sort.key !== "time" || sort.dir !== "desc")
+      return sorted;
+    return [
+      ...sorted.filter((r) => r.phase !== "complete"),
+      ...sorted.filter((r) => r.phase === "complete"),
+    ];
+  }, [bySpeed, sort, filter]);
   const shown = matched.slice(0, limit);
+  const modelIds = [
+    ...new Set(rows.flatMap((r) => (r.model ? [r.model] : []))),
+  ];
   const recentDone = useMemo(
     () =>
       rows
@@ -484,8 +537,9 @@ export function Requests({
   // arrivals must not shove every row down once per request. Another filter or sort shows at once.
   const paced = useCoalescedRows(shown, laneScope);
   const displayed = filter === "active" ? lanes.current : paced;
-  const dated = displayed.some((r) => {
-    const at = r && rowMs(r);
+  // Of every row, not of the view: the three views have the same column widths.
+  const dated = rows.some((r) => {
+    const at = rowMs(r);
     return at != null && requestTime(at).includes("/");
   });
   const listRef = useRef<HTMLDivElement>(null);
@@ -642,12 +696,6 @@ export function Requests({
   const gone = sample && sample.phase !== "complete" && over.get(sample.id);
   const view = sample && gone ? { ...sample, phase: gone } : sample;
   const done = view?.phase === "complete";
-  const copyId = (id: string) => {
-    void copyText(id).then(() => {
-      setCopied(id);
-      setTimeout(() => setCopied((c) => (c === id ? null : c)), 1500);
-    });
-  };
   const detailBody = view ? (
     <div className="space-y-6">
       <div className="space-y-2">
@@ -666,6 +714,22 @@ export function Requests({
                 ]
                   .filter(Boolean)
                   .join(" · ")}
+          {(classWords(view).length > 0 ||
+            view.queue_reason === "background") && (
+            <span
+              className="font-normal text-muted-foreground"
+              data-testid="request-class"
+            >
+              {[
+                ...classWords(view),
+                !done && view.queue_reason === "background"
+                  ? t("requests.list.waitPerson")
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )}
         </p>
         <div className="flex items-center gap-2">
           {/* one line: both ends stay when it is too long, the button copies all of it */}
@@ -676,17 +740,11 @@ export function Requests({
             <span className="truncate">{view.id.slice(0, -6)}</span>
             <span className="shrink-0">{view.id.slice(-6)}</span>
           </p>
-          <Button
-            size="sm"
-            variant="ghost"
+          <CopyButton
+            value={view.id}
             aria-label={t("requests.detail.copyId")}
-            onClick={() => copyId(view.id)}
-          >
-            <Copy size={14} />
-            {copied === view.id
-              ? t("requests.detail.copied")
-              : t("requests.detail.copy")}
-          </Button>
+            labels={copyLabels(t("requests.detail.copy"))}
+          />
         </div>
         {detailError && (
           <p role="status" className="text-xs text-warning">
@@ -700,7 +758,10 @@ export function Requests({
         )}
       </div>
       {done && (
-        <div className="space-y-1.5" data-testid="request-cause">
+        <div
+          className="flex flex-col items-start gap-1.5"
+          data-testid="request-cause"
+        >
           <p className="text-xs text-muted-foreground">
             {t("requests.detail.cause")}
           </p>
@@ -761,8 +822,7 @@ export function Requests({
             />
             <Readout
               label={t("requests.detail.queueWait")}
-              value={number(view.queue_est_wait_ms, 0)}
-              unit="ms"
+              value={optionalMs(view.queue_est_wait_ms)}
             />
           </div>
         )}
@@ -785,7 +845,7 @@ export function Requests({
           <>
             <Readout
               label={t("requests.detail.elapsed")}
-              value={elapsed(view.elapsed_s)}
+              value={formatSeconds(view.elapsed_s)}
             />
             <Readout
               label={t("requests.detail.inputTokens")}
@@ -801,8 +861,7 @@ export function Requests({
             />
             <Readout
               label={t("requests.detail.ttft")}
-              value={number(view.ttft_ms)}
-              unit="ms"
+              value={optionalMs(view.ttft_ms)}
             />
           </>
         )}
@@ -864,7 +923,6 @@ export function Requests({
             <StatCard
               key={tile.label}
               compact
-              valueFirst
               icon={tile.icon}
               label={tile.label}
               value={
@@ -896,7 +954,7 @@ export function Requests({
               trend={tile.trend ?? undefined}
               subtext={
                 <span className="block min-w-0 space-y-1 sm:space-y-2">
-                  <span className="block min-h-8 whitespace-normal">
+                  <span className="block min-h-9 whitespace-normal">
                     {tile.hint}
                   </span>
                   {/* The trend slot keeps its height before and after samples arrive; only the line waits for data. */}
@@ -930,28 +988,31 @@ export function Requests({
             icon={<Search size={14} />}
             placeholder={t("requests.list.searchPlaceholder")}
             value={query}
+            clearable
+            clearLabel={t("requests.list.searchClear")}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <div className="grid w-full grid-cols-3 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
+        {/* The same controls in the same places in all three views, whatever the rows: one that does not apply is
+            switched off, never taken away. */}
+        <div
+          className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap"
+          data-testid="requests-toolbar"
+        >
           {xl && (
             <ModelFilter
-              models={[
-                ...new Set(rows.flatMap((r) => (r.model ? [r.model] : []))),
-              ]}
+              models={modelIds}
               selected={modelsOn}
               onChange={setModelsOn}
+              always
             />
           )}
           <SegmentedTray
             fillOnPhone
-            className="col-span-3 sm:col-auto"
+            className="col-span-2 sm:col-auto"
             aria-label={t("requests.list.scope")}
             value={filter}
-            onChange={(v) => {
-              setFilter(v);
-              if (v === "active") setOutcome("all");
-            }}
+            onChange={setFilter}
             options={[
               { value: "active", label: t("requests.list.scopeActive") },
               {
@@ -961,88 +1022,77 @@ export function Requests({
               { value: "all", label: t("requests.list.scopeAll") },
             ]}
           />
-          <div
-            className={`min-w-0 sm:col-auto sm:flex-none ${filter === "active" ? "col-span-3" : ""}`}
-          >
-            <CustomSelect
-              className="w-full sm:w-40 [&_button]:h-8 [&_button]:text-xs"
-              aria-label={t("requests.list.sortBy")}
-              value={sort.key}
-              onChange={(v) => setSort({ key: v as SortKey, dir: "desc" })}
-              options={[
-                { value: "time", label: t("requests.list.sortTime") },
-                { value: "ttft", label: t("requests.list.sortTtft") },
-                { value: "total", label: t("requests.list.sortTotal") },
-                { value: "tps", label: t("requests.list.sortTps") },
-              ]}
-            />
-          </div>
-          {/* offered only once there is background work to tell apart */}
-          {(who !== "all" || rows.some((r) => r.class === "background")) && (
-            <CustomSelect
-              className={`w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs ${filter === "active" ? "max-sm:col-span-3" : ""}`}
-              aria-label={t("requests.list.classAria")}
-              value={who}
-              onChange={setWho}
-              options={[
-                { value: "all", label: t("requests.list.classAll") },
-                { value: "person", label: t("requests.list.classPerson") },
-                {
-                  value: "background",
-                  label: t("requests.list.classBackground"),
-                },
-              ]}
-            />
-          )}
-          {filter !== "active" && (
-            <>
-              <CustomSelect
-                className="w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs"
-                value={outcome}
-                onChange={setOutcome}
-                options={[
-                  { value: "all", label: t("requests.list.outcomeAll") },
-                  {
-                    value: "completed",
-                    label: t("requests.list.outcomeCompleted"),
-                  },
-                  {
-                    value: "cancelled",
-                    label: t("requests.list.outcomeCancelled"),
-                  },
-                  {
-                    value: "error",
-                    label: t("requests.list.outcomeError"),
-                  },
-                ]}
-              />
-              <CustomSelect
-                className="w-full sm:w-44 [&_button]:h-8 [&_button]:text-xs"
-                aria-label={t("requests.list.speedAria")}
-                value={speed}
-                onChange={setSpeed}
-                options={[
-                  { value: "all", label: t("requests.list.speedAll") },
-                  { value: "slow", label: t("requests.list.speedSlow") },
-                  { value: "ttft", label: t("requests.list.speedTtft") },
-                  {
-                    value: "total",
-                    label: t("requests.list.speedTotal"),
-                  },
-                ]}
-              />
-            </>
-          )}
+          <CustomSelect
+            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+            aria-label={t("requests.list.sortBy")}
+            value={sort.key}
+            onChange={(v) => setSort({ key: v as SortKey, dir: "desc" })}
+            options={[
+              { value: "time", label: t("requests.list.sortTime") },
+              { value: "ttft", label: t("requests.list.sortTtft") },
+              { value: "total", label: t("requests.list.sortTotal") },
+              { value: "tps", label: t("requests.list.sortTps") },
+            ]}
+          />
+          <CustomSelect
+            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+            aria-label={t("requests.list.classAria")}
+            value={who}
+            onChange={setWho}
+            options={[
+              { value: "all", label: t("requests.list.classAll") },
+              { value: "person", label: t("requests.list.classPerson") },
+              {
+                value: "background",
+                label: t("requests.list.classBackground"),
+              },
+            ]}
+          />
+          <CustomSelect
+            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+            disabled={filter === "active"}
+            value={outcomeOn}
+            onChange={setOutcome}
+            options={[
+              { value: "all", label: t("requests.list.outcomeAll") },
+              {
+                value: "completed",
+                label: t("requests.list.outcomeCompleted"),
+              },
+              {
+                value: "cancelled",
+                label: t("requests.list.outcomeCancelled"),
+              },
+              {
+                value: "error",
+                label: t("requests.list.outcomeError"),
+              },
+            ]}
+          />
+          <CustomSelect
+            className="w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs"
+            disabled={filter === "active"}
+            aria-label={t("requests.list.speedAria")}
+            value={speedOn}
+            onChange={setSpeed}
+            options={[
+              { value: "all", label: t("requests.list.speedAll") },
+              { value: "slow", label: t("requests.list.speedSlow") },
+              { value: "ttft", label: t("requests.list.speedTtft") },
+              {
+                value: "total",
+                label: t("requests.list.speedTotal"),
+              },
+            ]}
+          />
         </div>
         {!xl && (
           <ModelFilter
-            models={[
-              ...new Set(rows.flatMap((r) => (r.model ? [r.model] : []))),
-            ]}
+            models={modelIds}
             selected={modelsOn}
             onChange={setModelsOn}
-            reserve={!xl}
-            className={xl ? "" : "w-full"}
+            always
+            className="w-full"
           />
         )}
       </div>
@@ -1068,10 +1118,7 @@ export function Requests({
                     <Thead>
                       <Tr>
                         {/* The state is a dot at the head of the row: read down the edge, no column of its own to pay for. */}
-                        <Th
-                          className="hidden w-7 md:table-cell"
-                          data-state-cell=""
-                        >
+                        <Th className="w-7" data-state-cell="">
                           <span className="sr-only">
                             {t("requests.list.colStatus")}
                           </span>
@@ -1090,7 +1137,7 @@ export function Requests({
                         </Th>
                         <Th
                           align="right"
-                          className="hidden w-36 min-[1040px]:table-cell"
+                          className="hidden w-40 min-[1040px]:table-cell"
                         >
                           {t("requests.list.colUsage")}
                         </Th>
@@ -1108,7 +1155,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-[4.5rem] whitespace-nowrap md:table-cell"
+                          className="hidden w-20 whitespace-nowrap md:table-cell"
                         >
                           {t("requests.list.colTotal")}
                         </SortTh>
@@ -1124,7 +1171,7 @@ export function Requests({
                         <Th className="hidden w-28 whitespace-nowrap text-right min-[1800px]:table-cell">
                           {t("requests.list.colSpec")}
                         </Th>
-                        <Th className="w-16">
+                        <Th className="w-10 md:w-16">
                           <span className="sr-only">
                             {t("requests.list.colActions")}
                           </span>
@@ -1138,12 +1185,9 @@ export function Requests({
                             <Tr
                               key={`lane-${lane}`}
                               aria-hidden="true"
-                              className="live-request-slot invisible"
+                              className="request-slot live-request-slot invisible"
                             >
-                              <Td
-                                className="hidden md:table-cell"
-                                data-state-cell=""
-                              />
+                              <Td data-state-cell="" />
                               <Td className="max-sm:hidden" />
                               <Td />
                               <Td className="hidden min-[1040px]:table-cell" />
@@ -1167,10 +1211,7 @@ export function Requests({
                             row.phase === "complete"
                               ? slowParts(row, rule)
                               : { ttft: false, total: false };
-                        const { tone, label } = rowState(row);
-                        const statusNode = (
-                          <StatusDot tone={tone} label={label} />
-                        );
+                        const statusNode = <StatusDot {...rowState(row)} />;
                         const when = rowMs(row),
                           now = engine.updatedAt ?? Date.now();
                         const ttftText =
@@ -1200,10 +1241,7 @@ export function Requests({
                                 {/* The same cells as a row, not one colSpan={8} cell: a fixed table makes
                                     a column for every spanned slot, and with a breakpoint-hidden column
                                     the extra one was a blank strip at the right of every row. */}
-                                <Td
-                                  className="hidden py-1 md:table-cell"
-                                  data-state-cell=""
-                                />
+                                <Td className="py-1" data-state-cell="" />
                                 <Td className="py-1 max-sm:hidden" />
                                 <Td className="whitespace-nowrap py-1 text-xs text-muted-foreground">
                                   {t(
@@ -1237,9 +1275,10 @@ export function Requests({
                               }
                               className={
                                 [
+                                  // one height in every view; a live lane is also counted by it
                                   filter === "active"
-                                    ? "live-request-slot"
-                                    : "",
+                                    ? "request-slot live-request-slot"
+                                    : "request-slot",
                                   "cursor-pointer",
                                   fresh(row.id) ? FRESH_ROW : "",
                                 ]
@@ -1267,7 +1306,6 @@ export function Requests({
                             >
                               <Td
                                 label={t("requests.list.colStatus")}
-                                className="hidden md:table-cell"
                                 data-state-cell=""
                               >
                                 <div className="flex">{statusNode}</div>
@@ -1306,9 +1344,7 @@ export function Requests({
                                           size={24}
                                         />
                                       ) : (
-                                        <IconTile size="sm" shape="circle">
-                                          <Activity size={14} />
-                                        </IconTile>
+                                        <UnknownModelIcon size={24} />
                                       )
                                     }
                                     title={row.model ?? undefined}
@@ -1318,17 +1354,11 @@ export function Requests({
                                         ? modelLabel(row.model)
                                         : t("requests.list.modelUnknown")
                                     }
-                                    badges={
-                                      <>
-                                        <span className="md:hidden">
-                                          {statusNode}
-                                        </span>
-                                      </>
-                                    }
+                                    // one line: on a phone the figures follow it, the id is in the detail
                                     id={
-                                      showId ? (
-                                        <span className="flex w-[calc(10ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
-                                          {/* The chip shows at least 10 characters; a click still copies the full id. */}
+                                      showId && tablet ? (
+                                        // YunUI cuts a long id in the middle to the room it has
+                                        <span className="flex w-28 shrink-0">
                                           <IDBadge text={row.id} truncate />
                                         </span>
                                       ) : (
@@ -1338,47 +1368,44 @@ export function Requests({
                                       )
                                     }
                                   />
-                                  {/* its own line: beside the name it pushed the name out of the column */}
-                                  {(row.class === "background" ||
-                                    row.queue_reason === "memory") && (
-                                    <p
-                                      // under the name, not under the icon; on a phone the lines below start at the edge too
-                                      className="mt-0.5 break-words text-xs text-muted-foreground md:pl-[34px]"
-                                      data-testid="request-class"
-                                    >
-                                      {waitLabel(row)}
-                                    </p>
-                                  )}
-                                  <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground md:hidden">
-                                    {/* The time column is gone on phones; the time rides on this line. */}
-                                    {when != null && (
-                                      <span className="sm:hidden">
-                                        {requestTime(when, now)}
-                                        {" · "}
-                                      </span>
-                                    )}
-                                    {row.phase === "complete"
-                                      ? t("requests.list.mobileLine", {
-                                          ttft: ttftText,
-                                          total: totalText,
-                                          tps: fixed(speedValue),
-                                        })
-                                      : percent != null
-                                        ? t("requests.list.prefillPercent", {
-                                            percent: number(percent, 0),
+                                  {/* A phone's second line: whole readings only, what does not fit is left out. */}
+                                  <Readings
+                                    className="md:hidden"
+                                    items={[
+                                      // the time column is gone on phones
+                                      when != null && (
+                                        <span className="sm:hidden">
+                                          {requestTime(when, now)}
+                                        </span>
+                                      ),
+                                      row.phase === "complete"
+                                        ? t("requests.list.totalShort", {
+                                            value: totalText,
                                           })
-                                        : `${elapsed(row.elapsed_s)} · ${fixed(speedValue)} tok/s`}
-                                  </p>
-                                  {/* Below 1040 px the usage column is gone (at 1024 it overflows by 2 px); the same numbers ride on a line of their own. */}
-                                  {row.phase === "complete" && (
-                                    <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground min-[1040px]:hidden">
-                                      {t("requests.list.mobileUsage", {
+                                        : percent != null
+                                          ? t("requests.list.prefillPercent", {
+                                              percent: number(percent, 0),
+                                            })
+                                          : formatSeconds(row.elapsed_s),
+                                      speedValue != null &&
+                                        `${fixed(speedValue)} tok/s`,
+                                      row.phase === "complete" &&
+                                        t("requests.list.ttftShort", {
+                                          value: ttftText,
+                                        }),
+                                    ]}
+                                  />
+                                  {/* From 768 to 1040 px the usage column is gone and its numbers are the second line. */}
+                                  <Readings
+                                    className="max-md:hidden min-[1040px]:hidden"
+                                    items={[
+                                      t("requests.list.mobileUsage", {
                                         prompt: number(row.prompt_tokens, 0),
                                         out: number(row.completion_tokens, 0),
                                         cached: number(row.cached_tokens, 0),
-                                      })}
-                                    </p>
-                                  )}
+                                      }),
+                                    ]}
+                                  />
                                 </div>
                               </Td>
                               <Td
@@ -1431,8 +1458,8 @@ export function Requests({
                                     : undefined
                                 }
                               >
-                                {/* a table cell ignores min-width: these boxes keep each figure column as wide as its usual reading, so live digits do not resize the table */}
-                                <span className="inline-block">
+                                {/* a table cell ignores min-width: these boxes keep each figure as wide as its usual reading, so a new digit or unit moves nothing */}
+                                <span className="inline-block text-right min-w-[6ch]">
                                   {percent != null ? (
                                     <span>
                                       {t("requests.list.prefillPercent", {
@@ -1452,16 +1479,16 @@ export function Requests({
                                     : undefined
                                 }
                               >
-                                <span className="inline-block">
+                                <span className="inline-block text-right min-w-[6ch]">
                                   {row.phase === "complete"
                                     ? totalText
-                                    : elapsed(row.elapsed_s)}
+                                    : formatSeconds(row.elapsed_s)}
                                 </span>
                               </Td>
                               <Td
                                 className={`hidden md:table-cell ${NUM_CELL}`}
                               >
-                                <span className="inline-block">
+                                <span className="inline-block text-right min-w-[5ch]">
                                   {row.modality ? (
                                     <UnitRateText
                                       modality={row.modality}
@@ -1494,12 +1521,12 @@ export function Requests({
                                 )}
                               </Td>
                               <Td className="whitespace-nowrap pl-1 text-right">
-                                <div className="flex items-center justify-end gap-0.5">
+                                <div className="flex items-center justify-end gap-0.5 max-md:flex-col max-md:gap-0">
                                   {/* The menu slot is always 28 px wide (a placeholder once a row completes), so the column never changes width as live rows come and go. */}
                                   {row.phase === "complete" ? (
                                     <span
                                       aria-hidden="true"
-                                      className="inline-block h-7 w-7"
+                                      className="inline-block h-7 w-7 max-md:hidden"
                                     />
                                   ) : (
                                     <Suspense
@@ -1535,7 +1562,7 @@ export function Requests({
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7"
+                                    className="shrink-0 h-7 w-7"
                                     data-open-detail=""
                                     aria-label={t("requests.list.details")}
                                     title={t("requests.list.details")}
@@ -1558,11 +1585,7 @@ export function Requests({
                 </TooltipProvider>
                 {!shown.length && (
                   <TableState
-                    className={
-                      filter === "active"
-                        ? "absolute inset-x-0 top-12"
-                        : undefined
-                    }
+                    className="absolute inset-x-0 top-12"
                     loading={!engine.status && recent.supported == null}
                   >
                     {engine.status || recent.supported != null
@@ -1688,7 +1711,7 @@ export function Requests({
                     />
                   </Details>
                 )}
-                {speed !== "all" && (
+                {speedOn !== "all" && (
                   <p data-testid="slow-rule">
                     {t(
                       rule.basis === "p90"

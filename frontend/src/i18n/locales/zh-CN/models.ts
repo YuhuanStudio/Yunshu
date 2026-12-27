@@ -452,7 +452,6 @@ const models: Shape<typeof zh> = {
   "detail.card.show": "显示原始模型卡",
   "detail.card.hide": "收起原始模型卡",
   "detail.card.copy": "复制",
-  "detail.card.copied": "已复制",
   "detail.facts.state": "状态",
   "detail.facts.capabilities": "能力",
   "detail.cap.vision": "视觉",

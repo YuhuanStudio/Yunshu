@@ -1,5 +1,5 @@
 import { lazyPart } from "../lazy-page";
-import { Button } from "@yuhuanowo/yunui";
+import { Button, CopyButton } from "@yuhuanowo/yunui";
 import { Link2 } from "lucide-react";
 import { t } from "../i18n";
 import { type ComponentProps, type ReactNode } from "react";
@@ -98,17 +98,18 @@ export function mdxComponents(slug: string) {
           {children}
         </a>
         {id && (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="ml-1 opacity-0 group-hover/heading:opacity-100 focus-visible:opacity-100"
-            aria-label={t("docs.copyLink")}
-            onClick={() =>
+          <CopyButton
+            iconOnly
+            className="shrink-0 ml-1 opacity-0 group-hover/heading:opacity-100 focus-visible:opacity-100"
+            value={() =>
               copyText(new URL(docHref(slug, id), location.href).href)
             }
-          >
-            <Link2 size={14} />
-          </Button>
+            labels={{
+              copy: t("docs.copyLink"),
+              copied: t("common.copied"),
+              failed: t("common.copyFailed"),
+            }}
+          />
         )}
       </Tag>
     );

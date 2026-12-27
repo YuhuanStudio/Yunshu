@@ -1,5 +1,5 @@
+import { NavTabs } from "@yuhuanowo/yunui";
 import { memo, Suspense, useState } from "react";
-import { ScrollTabs } from "./ScrollTabs";
 import { PageHead } from "./PageHead";
 import type { Connection } from "./api";
 import { t, useLocale } from "./i18n/index.ts";
@@ -75,8 +75,7 @@ function StudioPage({
   return (
     <div data-testid="studio" className="space-y-4">
       <PageHead title={t("shell.page.studio")} description={t("studio.page.desc")} />
-      <ScrollTabs
-        className="[&_nav]:[scrollbar-width:none] [&_nav::-webkit-scrollbar]:hidden"
+      <NavTabs
         ariaLabel={t("studio.sections")}
         activeKey={section}
         onChange={(key) => navigate("studio", key)}

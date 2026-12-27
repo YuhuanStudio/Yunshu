@@ -505,7 +505,10 @@ test("service status, restart confirmation and CORS validation", async ({
   await expect(svc).toContainText("4242");
   await expect(svc).toContainText("由 launchd 管理");
   await svc.getByRole("button", { name: "重新啟動" }).click();
-  await page.getByRole("button", { name: "重新啟動" }).last().click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "重新啟動" })
+    .click();
   await expect(svc.getByText("已安排重新啟動")).toBeVisible();
   expect(calls.some((c) => c.path === "/service/restart")).toBe(true);
   await page.goto("/console/#/settings/network");
@@ -605,9 +608,10 @@ test("keys: list with quotas, secret shown once on create, rotate, delete confir
   await page.getByRole("button", { name: "建立", exact: true }).click();
   const secret = page.getByTestId("key-secret");
   await expect(secret).toContainText("唯一一次");
-  await expect(secret.getByRole("textbox")).toHaveValue(
-    "ysk-zz99-secret-value",
-  );
+  // dots until asked for
+  await expect(secret).not.toContainText("ysk-zz99-secret-value");
+  await secret.getByRole("button", { name: "顯示金鑰" }).click();
+  await expect(secret).toContainText("ysk-zz99-secret-value");
   expect(created).toBe(true);
   // an infer key is not offered to the console itself: it would close the console's own pages
   await expect(
@@ -827,7 +831,8 @@ test("search providers page: licence and health per source, switch, key entry ne
   await expect(wttr).toContainText("wttr.in");
   await expect(wttr).toContainText("100%");
   const ddg = root.getByTestId("search-provider-ddg_html");
-  await expect(ddg).toContainText("too_many_requests");
+  // the last answer in the reader's words, with its HTTP status (not the engine's error code)
+  await expect(ddg).toContainText("請求太頻繁 (HTTP 429)");
   await expect(root.getByTestId("search-provider-wikipedia")).toContainText(
     "CC BY-SA 4.0",
   );
@@ -877,4 +882,50 @@ test("search providers page: licence and health per source, switch, key entry ne
   expect(
     (keyCall!.body as { settings: Record<string, unknown> }).settings,
   ).toEqual({ YUNSHU_BRAVE_API_KEY: "sk-test-123" });
+});
+
+test("keys: where nothing can copy, the new key is shown whole to select by hand", async ({
+  page,
+}) => {
+  await install(page);
+  // plain HTTP from another device: no Clipboard API, and execCommand refuses
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    document.execCommand = () => false;
+  });
+  const secret = "ysk-zz99-" + "abcdefgh".repeat(8);
+  await page.route("**/v1/yunshu/keys", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    return json(
+      route,
+      {
+        id: "key_new",
+        name: "new",
+        prefix: "ysk-zz99",
+        created: 1,
+        enabled: true,
+        scopes: ["inference"],
+        quotas: {},
+        window: {},
+        secret,
+      },
+      201,
+    );
+  });
+  await page.goto(KEYS_URL, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "建立金鑰" }).click();
+  await page.getByTestId("key-form").getByRole("textbox").first().fill("new");
+  await page.getByRole("button", { name: "建立", exact: true }).click();
+  const card = page.getByTestId("key-secret");
+  await expect(card).toContainText("唯一一次");
+  await expect(card).not.toContainText(secret);
+  await card.getByRole("button", { name: "複製", exact: true }).click();
+  const shown = card.getByText(secret, { exact: true });
+  await expect(shown).toBeVisible();
+  expect(
+    await shown.evaluate((e) => e.scrollWidth - e.clientWidth),
+  ).toBeLessThanOrEqual(0);
 });

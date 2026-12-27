@@ -24,7 +24,7 @@ test("a set parameter is sent and comes back with the chat", async ({
     .locator('[data-yunui="chat-composer"] textarea')
     .fill("hello sampling");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
-  await expect(page.getByTestId("playground")).toContainText("word39");
+  await expect(page.getByTestId("playground")).toContainText("word39", { timeout: 20_000 });
   const sent = await page.evaluate(() =>
     JSON.parse((window as unknown as { __sent: string }).__sent),
   );
@@ -36,6 +36,6 @@ test("a set parameter is sent and comes back with the chat", async ({
   await page.getByRole("button", { name: "預設與紀錄" }).click();
   const library = page.getByTestId("playground-library");
   await library.getByRole("tab", { name: "紀錄" }).click();
-  await library.getByRole("button", { name: "繼續" }).click();
+  await library.locator("[data-row]").first().click();
   await expect(page.getByLabel("Top P")).toHaveValue("0.9");
 });

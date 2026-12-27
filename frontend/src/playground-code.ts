@@ -1,3 +1,4 @@
+import { DIALECT_LABEL } from "./playground-ui-state.ts";
 import {
   buildPayload,
   endpointUrl,
@@ -7,11 +8,7 @@ import {
 
 export type CodeLanguage = "curl" | "python" | "javascript";
 
-export const DIALECT_LABEL: Record<Dialect, string> = {
-  chat: "Chat Completions",
-  responses: "Responses",
-  messages: "Anthropic Messages",
-};
+export { DIALECT_LABEL };
 
 const MAX_INLINE = 160;
 

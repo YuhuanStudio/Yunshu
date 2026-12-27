@@ -468,7 +468,6 @@ const models: Shape<typeof zh> = {
   "detail.card.show": "Show raw card",
   "detail.card.hide": "Hide raw card",
   "detail.card.copy": "Copy",
-  "detail.card.copied": "Copied",
   "detail.facts.state": "Status",
   "detail.facts.capabilities": "Capabilities",
   "detail.cap.vision": "Vision",

@@ -1,8 +1,8 @@
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useState } from "react";
-import { Button } from "@yuhuanowo/yunui";
+import { Button, CopyButton } from "@yuhuanowo/yunui";
 import { SettingRow } from "@yuhuanowo/yunui/patterns";
-import { Check, Copy, Download, LifeBuoy } from "lucide-react";
+import { Download, LifeBuoy } from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import { downloadBundle } from "./admin-logs-api";
 import { copyText } from "./secure-context.ts";
@@ -42,7 +42,6 @@ export function SupportBundle({
 }) {
   useLocale();
   const [open, setOpen] = useState(false),
-    [copied, setCopied] = useState<"idle" | "done" | "failed">("idle"),
     [bundle, setBundle] = useState<{
       state: "idle" | "busy" | "done" | "missing" | "denied" | "failed";
       name?: string;
@@ -62,15 +61,6 @@ export function SupportBundle({
               : "failed",
       });
     }
-  }
-  async function copy() {
-    try {
-      await copyText(pageData());
-      setCopied("done");
-    } catch {
-      setCopied("failed");
-    }
-    setTimeout(() => setCopied("idle"), 2500);
   }
   return (
     <SectionCard
@@ -179,21 +169,15 @@ export function SupportBundle({
             </>
           }
           control={
-            <Button
-              size="sm"
-              variant="secondary"
+            <CopyButton
               disabled={loading}
-              onClick={() => void copy()}
-            >
-              {copied === "done" ? <Check size={13} /> : <Copy size={13} />}
-              {t(
-                copied === "done"
-                  ? "diagnostics.action.copied"
-                  : copied === "failed"
-                    ? "diagnostics.action.copyFailed"
-                    : "diagnostics.action.copy",
-              )}
-            </Button>
+              value={() => copyText(pageData())}
+              labels={{
+                copy: t("diagnostics.action.copy"),
+                copied: t("diagnostics.action.copied"),
+                failed: t("diagnostics.action.copyFailed"),
+              }}
+            />
           }
           divider={false}
         />

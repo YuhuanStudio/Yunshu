@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { copyLabels } from "./copy-labels.ts";
 import {
   Button,
   Dialog,
@@ -6,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
   PasswordInput,
+  CopyButton,
 } from "@yuhuanowo/yunui";
 import {
   answerKeyRequest,
@@ -15,7 +17,6 @@ import {
 import type { Refusal } from "./admin-key.ts";
 import { refusalKind } from "./refusal-kind.ts";
 import { t, useLocale } from "./i18n/index.ts";
-import { copyText } from "./secure-context.ts";
 
 /** For a server older than `key-help`. */
 const FALLBACK = "yunshu keys create console --scope admin";
@@ -55,12 +56,10 @@ export default function AdminKeyDialog() {
   const request = useSyncExternalStore(subscribeKeyRequest, pendingKeyRequest);
   const [key, setKey] = useState("");
   const [help, setHelp] = useState<Help | null>(null);
-  const [copied, setCopied] = useState(false);
   const base = request?.base;
   useEffect(() => {
     if (base === undefined) return;
     const controller = new AbortController();
-    setCopied(false);
     void keyHelp(base, controller.signal).then((found) => {
       if (!controller.signal.aborted) setHelp(found);
     });
@@ -99,19 +98,7 @@ export default function AdminKeyDialog() {
             >
               {command}
             </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                void copyText(command).then(
-                  () => setCopied(true),
-                  () => setCopied(false),
-                )
-              }
-            >
-              {t(copied ? "common.copied" : "common.copy")}
-            </Button>
+            <CopyButton value={command} labels={copyLabels()} />
           </div>
           <PasswordInput
             aria-label={t("parts.adminKey.field")}

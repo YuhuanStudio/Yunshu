@@ -13,7 +13,7 @@ for (const [hash, label] of [
     await installEngine(page);
     await page.goto(`/console/#/${hash}`);
     const tab = page.locator("nav .nav-tab.active").filter({ hasText: label });
-    await expect(tab).toBeInViewport({ ratio: 1 });
+    await expect(tab).toBeInViewport({ ratio: 0.99 }) /* NavTabs centres the tab: a sub-pixel may stay outside */;
   });
 
 test("the send button sits at the composer's right edge", async ({ page }) => {

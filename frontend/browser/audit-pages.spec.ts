@@ -30,6 +30,10 @@ const PAGES: Target[] = [
   { name: "cache", hash: "cache" },
   { name: "playground", hash: "playground" },
   { name: "api", hash: "api" },
+  { name: "studio-image", hash: "studio/image" },
+  { name: "studio-video", hash: "studio/video" },
+  { name: "studio-speech", hash: "studio/speech" },
+  { name: "agent", hash: "agent" },
   { name: "keys", hash: "keys" },
   { name: "settings", hash: "settings" },
   { name: "settings-config", hash: "settings/config" },
@@ -104,6 +108,25 @@ const EXPECTED: { page?: string; check: string; match: string; why: string }[] =
       match: "live-panel",
       why: "a dense live lane: icon + display name, the id in the tooltip; the model cards on the same page carry icon + name + id",
     },
+    // YunUI's own, each pinned by page, element and measure so that anything else still fails.
+    {
+      page: "settings-config",
+      check: "row-height",
+      match: "config-view > button.inline-flex.shrink-0=24, =34, =24",
+      why: "YunUI NumberInput is one bordered field: its 24 px steppers stand inside it, beside the 34 px input",
+    },
+    {
+      page: "dialog-command-palette",
+      check: "row-height",
+      match: "input.h-full.min-w-0=36, =28",
+      why: "YunUI CommandPalette: the search line is as tall as its bar, its close button is a 28 px IconButton in it",
+    },
+    {
+      page: "api",
+      check: "truncated",
+      match: "integration-opencode > span.min-w-0.truncate可橫向捲動 →",
+      why: "YunUI CodeBlock header cuts its scroll hint in a narrow column (YUNUI_REPORT.md: CodeBlock hint)",
+    },
   ];
 
 const REPORT = process.env.AUDIT_REPORT;
@@ -169,3 +192,31 @@ test("the API reference has one name: the nav, the breadcrumb and the page title
   expect(await page.getByText(name).count()).toBeGreaterThanOrEqual(2);
   await expect(page.getByText(/自動產生的|Generated API/)).toHaveCount(0);
 });
+
+for (const width of [1024, 1100, 1280, 1366, 1440])
+  test(`the overview's live rows keep their words apart @${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await installTables(page.context());
+    await page.route("**/v1/yunshu/status", (r) => r.fulfill(json(status)));
+    await page.goto("/console/#/overview");
+    const rows = page.locator(".live-row-inner > .grid");
+    await rows.first().waitFor();
+    const spill = await rows.evaluateAll((all) =>
+      all.flatMap((row) => {
+        const [left, right] = [...row.children].map((c) =>
+          c.getBoundingClientRect(),
+        );
+        const last = Math.max(
+          ...[...row.children[0].children].map(
+            (c) => c.getBoundingClientRect().right,
+          ),
+        );
+        return last > right.left || left.right > right.left
+          ? [`${last} > ${right.left}`]
+          : [];
+      }),
+    );
+    expect(spill).toEqual([]);
+  });

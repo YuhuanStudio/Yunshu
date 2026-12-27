@@ -17,5 +17,6 @@ export const TIMING_SPECS: string[] = [
   "logs-tail.spec.ts",
   "real-load-replay.spec.ts",
   "request-story.spec.ts",
+  "requests-views.spec.ts",
   "tablet-motion.spec.ts",
 ];

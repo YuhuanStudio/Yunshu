@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { installEngine } from "./support/chat-fixture";
 
@@ -102,7 +103,7 @@ test("the exported file carries the per-model defaults and import restores them"
   await page
     .getByTestId("library-transfer")
     .locator('input[type="file"]')
-    .setInputFiles(file);
+    .setInputFiles({ name: "library.json", mimeType: "application/json", buffer: readFileSync(file!) });
   await expect
     .poll(() =>
       page.evaluate(() =>

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Switch } from "@yuhuanowo/yunui";
+import {
+  Switch,
+  Field,
+} from "@yuhuanowo/yunui";
 import { requestJson, setRequestClass, type Connection } from "../api";
 import { t } from "../i18n/index.ts";
 
@@ -64,14 +67,18 @@ export function useCanWait(connection: Connection, busy: boolean) {
 /** The switch above a section's button. */
 export function CanWaitSwitch({ wait }: { wait: ReturnType<typeof useCanWait> }) {
   return (
-    <div className="flex items-start justify-between gap-3" data-testid="can-wait">
-      <div>
-        <p className="text-sm font-medium">{t("studio.canWait")}</p>
-        <p className={`text-xs ${wait.error ? "text-error" : "text-muted-foreground"}`}>
-          {t(wait.error ? "studio.canWaitFailed" : "studio.canWaitHint")}
-        </p>
-      </div>
-      <Switch checked={wait.on} onCheckedChange={wait.change} label={t("studio.canWait")} />
+    <div data-testid="can-wait">
+      <Field
+        layout="row"
+        label={t("studio.canWait")}
+        hint={
+          <span className={wait.error ? "text-error" : undefined}>
+            {t(wait.error ? "studio.canWaitFailed" : "studio.canWaitHint")}
+          </span>
+        }
+      >
+        <Switch checked={wait.on} onCheckedChange={wait.change} />
+      </Field>
     </div>
   );
 }

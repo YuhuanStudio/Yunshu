@@ -19,6 +19,8 @@ const keys: Shape<typeof zh> = {
   "secret.titleRotate": 'Key "{name}" rotated',
   "secret.warning":
     "This is the only time the full key is shown. You cannot view it again after leaving this page, so copy and store it now. After a rotation the old key stops working immediately.",
+  "secret.show": "Show key",
+  "secret.hide": "Hide key",
   "secret.label": "Full key",
   "secret.use":
     "Clients send it as Authorization: Bearer, or set it as the {env} environment variable.",
@@ -77,6 +79,12 @@ const keys: Shape<typeof zh> = {
   "class.interactive": "Normal",
   "class.background": "Can wait",
   "class.help": "Requests that can wait run only while nothing else is served. Use it for batch jobs and worker agents.",
+  "form.date.clear": "Clear",
+  "form.date.done": "Done",
+  "form.date.time": "Time",
+  "form.date.previous": "Previous month",
+  "form.date.next": "Next month",
+  "form.date.today": "Today",
   "form.expires": "Expires (leave empty for never)",
   "usage.title": "Usage",
   "usage.description": "Counted per day (UTC); days without records show 0.",

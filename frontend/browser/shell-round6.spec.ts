@@ -306,7 +306,7 @@ test("playground: an unloaded model offers Load in place; compare says why there
   await page.goto("/console/#/playground");
   const load = page.getByTestId("load-inline");
   await expect(load).toContainText("載入 Qwen3.5-9B");
-  await load.click();
+  await load.getByRole("button").click();
   await expect.poll(() => w.loadCalls).toEqual(["Qwen3.5-9B"]);
   await page.getByRole("tab", { name: "比較" }).click();
   await expect(page.getByTestId("spec-note")).toContainText("沒有逐次開關");

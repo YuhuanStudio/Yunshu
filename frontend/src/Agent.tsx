@@ -1,3 +1,4 @@
+import { useMinWidth } from "./ui";
 import {
   Suspense,
   useCallback,
@@ -6,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, CustomSelect, Switch } from "@yuhuanowo/yunui";
+import { Button, CustomSelect, Switch, Field } from "@yuhuanowo/yunui";
 import { AgentChat, type AgentChatMessage } from "@yuhuanowo/yunui/ai";
 import { ChatHeader } from "@yuhuanowo/yunui/chat";
 import { Bot } from "lucide-react";
@@ -237,12 +238,23 @@ export function Agent({ connection }: { connection: Connection }) {
     [view, running, label, session?.id, session?.project],
   );
 
+  const phone = !useMinWidth(640);
+  const startButton = (
+    <Button
+      size="sm"
+      disabled={starting || !current?.installed || !project}
+      onClick={() => void start()}
+    >
+      {t("agent.start")}
+    </Button>
+  );
   const header = (
     <ChatHeader
-      className="sm:h-auto sm:min-h-[62px] sm:flex-wrap sm:py-2.5"
+      // YunUI keeps its empty status and action slots in the row: on a phone their gaps would hold the toolbar 24 px short
+      className="max-sm:gap-x-0 sm:h-auto sm:min-h-[62px] sm:flex-wrap sm:py-2.5"
       left={
         <div
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 max-sm:flex-col max-sm:items-stretch"
           data-testid="agent-toolbar"
         >
           {live ? (
@@ -260,7 +272,7 @@ export function Agent({ connection }: { connection: Connection }) {
               <div
                 role="group"
                 aria-label={t("agent.harness")}
-                className="w-40"
+                className="w-40 max-sm:w-full"
               >
                 <CustomSelect
                   className="w-full [&>div>button]:h-8 [&>div>button]:text-xs"
@@ -277,7 +289,7 @@ export function Agent({ connection }: { connection: Connection }) {
               <div
                 role="group"
                 aria-label={t("agent.project")}
-                className="w-56 max-w-full"
+                className="w-56 max-w-full max-sm:w-full"
               >
                 <CustomSelect
                   className="w-full [&>div>button]:h-8 [&>div>button]:text-xs"
@@ -289,14 +301,17 @@ export function Agent({ connection }: { connection: Connection }) {
                   }))}
                 />
               </div>
-              <label className="flex items-center gap-2 text-xs">
-                <Switch
-                  checked={autoEdits}
-                  onCheckedChange={setAutoEdits}
-                  aria-label={t("agent.autoEdits")}
-                />
-                {t("agent.autoEdits")}
-              </label>
+              {/* a phone: the switch and the start button share the last row, under the two selects */}
+              <div className="contents max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-3">
+                <Field
+                  layout="check"
+                  label={t("agent.autoEdits")}
+                  className="w-auto"
+                >
+                  <Switch checked={autoEdits} onCheckedChange={setAutoEdits} />
+                </Field>
+                {phone && startButton}
+              </div>
             </>
           )}
         </div>
@@ -307,13 +322,7 @@ export function Agent({ connection }: { connection: Connection }) {
             {t("agent.close")}
           </Button>
         ) : (
-          <Button
-            size="sm"
-            disabled={starting || !current?.installed || !project}
-            onClick={() => void start()}
-          >
-            {t("agent.start")}
-          </Button>
+          !phone && startButton
         )
       }
     />
@@ -361,7 +370,7 @@ export function Agent({ connection }: { connection: Connection }) {
     >
       <AgentChat
         data-testid="agent-chat"
-        dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))]"
+        dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))] md:px-[calc(1.5rem+var(--yunui-scrollbar,0px))]"
         header={header}
         assistantAvatar={<BrandMark size={20} />}
         jumpToLatestLabel={t("playground.jumpLatest")}

@@ -34,7 +34,8 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
     await page.getByTestId("docs-ask-open")
       .click();
     const dialog = page.getByTestId("docs-ask");
-    await expect(dialog).toBeVisible();
+    // a cold dev server compiles the docs on the first visit
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
     const input = dialog.locator("textarea");
     await input.fill("How do I enable APC?");
     await input.press("Enter");
@@ -115,7 +116,7 @@ test("no engine and paused states show clear guidance; palette opens Ask AI", as
   await page.goto("/console/#/docs");
   await expect(
     page.getByTestId("docs-article").getByRole("heading", { level: 1 }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("Meta+k");
   await page.getByRole("dialog").locator("input").first().fill("Ask AI");
   await page.getByRole("option").filter({ hasText: "Ask AI" }).first().click();

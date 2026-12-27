@@ -1,8 +1,9 @@
+import { dropLabels } from "./drop-labels.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
   Button,
-  ConfirmModal,
+  confirm,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -142,7 +143,7 @@ function ItemRow({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8"
+              className="shrink-0 h-8 w-8"
               aria-label={t("requests.list.moreActions")}
             >
               <MoreHorizontal size={16} />
@@ -221,6 +222,7 @@ function Upload({
         </DialogDescription>
         <div className="mt-4 space-y-4">
           <FileDropzone
+            labels={dropLabels()}
             accept="application/json,.json"
             onFiles={(files) => void choose(files[0])}
             label={
@@ -238,12 +240,7 @@ function Upload({
           />
           {error && <Alert variant="error">{error}</Alert>}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="-ml-3 mr-auto min-h-[34px]"
-              asChild
-            >
+            <Button size="sm" variant="ghost" className="-ml-3 mr-auto" asChild>
               <a
                 href="/console/#/docs/api/evals"
                 target="_blank"
@@ -375,11 +372,7 @@ export default function Quality({ connection }: { connection: Connection }) {
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [version, setVersion] = useState(0),
-    [uploading, setUploading] = useState(false),
-    [confirm, setConfirm] = useState<{
-      path: string;
-      method: "POST" | "DELETE";
-    } | null>(null);
+    [uploading, setUploading] = useState(false);
   const refresh = () => setVersion((n) => n + 1),
     fail = (e: unknown) => setError(message(e));
   useEffect(() => {
@@ -436,10 +429,16 @@ export default function Quality({ connection }: { connection: Connection }) {
       live = false;
     };
   }, [connection.baseUrl, connection.token, selected, run, version]);
-  async function act() {
-    if (!confirm) return;
-    const { path, method } = confirm;
-    setConfirm(null);
+  async function act(path: string, method: "POST" | "DELETE") {
+    const stop = method === "POST";
+    const sure = await confirm({
+      variant: "warning",
+      title: t(stop ? "qa.eval.confirmCancel" : "qa.eval.confirmDelete"),
+      message: t(stop ? "qa.eval.cancelNote" : "qa.eval.deleteNote"),
+      confirmText: t(stop ? "qa.eval.cancel" : "qa.eval.delete"),
+      cancelText: t("settings.admin.cancel"),
+    });
+    if (!sure) return;
     try {
       await requestJsonAsCaller(connection, path, { method });
       if (method === "DELETE" && selected) {
@@ -465,26 +464,6 @@ export default function Quality({ connection }: { connection: Connection }) {
     );
   return (
     <div className="space-y-6" data-testid="quality-page">
-      <ConfirmModal
-        isOpen={confirm !== null}
-        variant="warning"
-        title={t(
-          confirm?.method === "POST"
-            ? "qa.eval.confirmCancel"
-            : "qa.eval.confirmDelete",
-        )}
-        message={t(
-          confirm?.method === "POST"
-            ? "qa.eval.cancelNote"
-            : "qa.eval.deleteNote",
-        )}
-        confirmText={t(
-          confirm?.method === "POST" ? "qa.eval.cancel" : "qa.eval.delete",
-        )}
-        cancelText={t("settings.admin.cancel")}
-        onConfirm={() => void act()}
-        onClose={() => setConfirm(null)}
-      />
       {uploading && (
         <Upload
           connection={connection}
@@ -523,7 +502,7 @@ export default function Quality({ connection }: { connection: Connection }) {
             <Button
               size="icon"
               variant="ghost"
-              className="h-8 w-8"
+              className="shrink-0 h-8 w-8"
               aria-label={t("diagnostics.action.refresh")}
               title={t("diagnostics.action.refresh")}
               disabled={loading}
@@ -594,18 +573,10 @@ export default function Quality({ connection }: { connection: Connection }) {
                         onCancel={
                           ["queued", "in_progress"].includes(r.status ?? "")
                             ? () =>
-                                setConfirm({
-                                  path: `${at(selected, r.id)}/cancel`,
-                                  method: "POST",
-                                })
+                                void act(`${at(selected, r.id)}/cancel`, "POST")
                             : undefined
                         }
-                        onDelete={() =>
-                          setConfirm({
-                            path: at(selected, r.id),
-                            method: "DELETE",
-                          })
-                        }
+                        onDelete={() => void act(at(selected, r.id), "DELETE")}
                       />
                     );
                   })
@@ -618,9 +589,7 @@ export default function Quality({ connection }: { connection: Connection }) {
                       wideFigure
                       figure={number(summaries[e.id]?.length ?? 0, 0)}
                       onOpen={() => setSelected(e.id)}
-                      onDelete={() =>
-                        setConfirm({ path: at(e.id), method: "DELETE" })
-                      }
+                      onDelete={() => void act(at(e.id), "DELETE")}
                     />
                   ))}
             </Tbody>

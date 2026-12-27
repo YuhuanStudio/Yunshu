@@ -260,8 +260,8 @@ test.describe("logs page", () => {
       const m = await mock(p, { logs: mode });
       await p.goto(LOGS_URL);
       await expect(p.getByText(text)).toBeVisible();
-      // A missing token is fixed in Settings: the notice links there (and only then).
-      await expect(p.getByTestId("unavailable-to-settings")).toHaveCount(
+      // A missing admin key is given where it is missed: the notice has the button (and only then).
+      await expect(p.getByTestId("enter-admin-key")).toHaveCount(
         mode === 403 ? 1 : 0,
       );
       expect(m.pageErrors).toEqual([]);

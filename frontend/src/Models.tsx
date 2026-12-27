@@ -337,30 +337,31 @@ export function Models({
         <Card className="hidden overflow-hidden md:block">
           <Table
             scrollLabel={title}
-            className={`table-auto min-w-[640px] ${TABLE_CLASS}`}
+            // fixed widths: the two tables (loaded, available) line their columns up
+            className={`table-fixed min-w-[640px] ${TABLE_CLASS}`}
           >
             <Thead>
               <Tr>
-                <Th className={ENTITY_CELL}>{t("models.list.col.model")}</Th>
-                <Th className="text-center w-[1%] whitespace-nowrap">
+                <Th>{t("models.list.col.model")}</Th>
+                <Th className="w-24 text-center whitespace-nowrap">
                   {t("models.list.col.state")}
                 </Th>
                 <Th
                   align="right"
-                  className="hidden xl:table-cell w-[1%] whitespace-nowrap"
+                  className="hidden w-28 whitespace-nowrap xl:table-cell"
                 >
                   {t("models.list.col.size")}
                 </Th>
-                <Th className="w-[1%] whitespace-nowrap">
+                <Th className="w-44 whitespace-nowrap">
                   {t("models.list.col.activity")}
                 </Th>
                 <Th
                   align="right"
-                  className="hidden min-[1400px]:table-cell w-[1%] whitespace-nowrap"
+                  className="hidden w-44 whitespace-nowrap min-[1400px]:table-cell"
                 >
                   {t("models.list.col.keep")}
                 </Th>
-                <Th className="w-[1%] whitespace-nowrap">
+                <Th className="w-32 whitespace-nowrap">
                   <span className="sr-only">
                     {t("models.list.col.actions")}
                   </span>
@@ -463,7 +464,7 @@ export function Models({
                     >
                       {retention(model)}
                     </Td>
-                    <Td className="w-px whitespace-nowrap pl-1 text-right">
+                    <Td className="whitespace-nowrap pl-1 text-right">
                       <ModelActions
                         compact
                         model={model}
@@ -862,7 +863,6 @@ export function Models({
             <Button
               size="sm"
               variant="ghost"
-              className="min-h-[34px]"
               onClick={() => setUnloading(null)}
             >
               {t("models.unload.keep")}

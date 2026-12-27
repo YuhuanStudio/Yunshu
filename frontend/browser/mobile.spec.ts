@@ -281,7 +281,7 @@ test("overview: stat cards are 2-up and short; the phase strip is not cut", asyn
   );
   await expect(page.getByTestId("overview-stats")).toBeVisible();
   const boxes = await page.getByTestId("overview-stats").evaluate((grid) =>
-    [...grid.querySelectorAll(".card")].map((c) => {
+    [...grid.querySelectorAll(".stat-card")].map((c) => {
       const r = c.getBoundingClientRect();
       return {
         x: Math.round(r.left),
@@ -308,7 +308,7 @@ test("playground toolbar: one row (mode, settings, more) with the new-test and c
   await page.goto("/console/#/playground");
   await expect(page.getByRole("group", { name: "測試模型" })).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "測試模型", exact: true }),
+    page.getByRole("button", { name: /^測試模型/ }),
   ).toBeVisible();
   const mode = await page
     .getByRole("tablist", { name: "測試模式" })

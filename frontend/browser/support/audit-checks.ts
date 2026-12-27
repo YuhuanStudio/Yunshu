@@ -82,6 +82,15 @@ export const AUDIT_SCRIPT = `((scope) => {
       if (w > 4 && h > 4) out.push({ check: "overlap", where: label(a) + " x " + label(b), detail: text(a) + " | " + text(b) });
     }
 
+  // a flex row never squeezes a control: an icon-only button stays at least square, a switch keeps its track
+  for (const c of controls) {
+    const r = c.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    if (c.matches("[role=switch]")) {
+      if (r.width / r.height < 1.75) out.push({ check: "squeezed", where: label(c), detail: Math.round(r.width) + "x" + Math.round(r.height) });
+    } else if (c.matches("button") && !text(c) && c.querySelector("svg") && r.width < r.height - 1)
+      out.push({ check: "squeezed", where: label(c), detail: (c.getAttribute("aria-label") || "") + " " + Math.round(r.width) + "x" + Math.round(r.height) });
+  }
   // 4. controls in one row are the same: height, radius, border width
   // a text link is not a control with a box: only elements the eye reads as a button, field or pill
   const boxed = (c) => { if (c.matches("button, input, select, textarea, [role=combobox]")) return true; const cs = getComputedStyle(c); return parseFloat(cs.borderTopWidth) > 0; };

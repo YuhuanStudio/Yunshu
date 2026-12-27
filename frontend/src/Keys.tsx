@@ -1,4 +1,5 @@
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
+import { copyLabels } from "./copy-labels.ts";
 import { useRouteAction } from "./useRouteAction";
 import { PageHead } from "./PageHead";
 import { DocLink } from "./docs/DocLink";
@@ -13,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Checkbox,
-  ConfirmModal,
+  confirm,
   EmptyState,
   Input,
   Modal,
@@ -35,6 +36,9 @@ import {
   ScrollFade,
   Tag,
   IconTile,
+  Field,
+  CopyField,
+  DatePicker,
 } from "@yuhuanowo/yunui";
 import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
 import {
@@ -79,7 +83,6 @@ import { keepMadeKey } from "./admin-key.ts";
 import { ErrorNote } from "./error-note";
 import { t, useLocale } from "./i18n/index.ts";
 import {
-  CopyField,
   SectionCard,
   UnavailableNotice,
   dateOnly,
@@ -119,8 +122,6 @@ export default function Keys({
       what: "create" | "rotate";
       made: CreatedKey;
     } | null>(null),
-    [deleting, setDeleting] = useState<ApiKey | null>(null),
-    [rotating, setRotating] = useState<ApiKey | null>(null),
     [notice, setNotice] = useState(""),
     [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((n) => n + 1), []);
@@ -168,6 +169,31 @@ export default function Keys({
     return () => controller.abort();
   }, [connection.baseUrl, connection.token, tick, keyEpoch]);
 
+  async function askRotate(k: ApiKey) {
+    const sure = await confirm({
+      variant: "warning",
+      title: t("keys.rotate.title"),
+      message: t("keys.rotate.body", { name: k.name }),
+      confirmText: t("keys.rotate.confirm"),
+      cancelText: t("settings.admin.cancel"),
+    });
+    if (sure)
+      await act(async () => {
+        const made = await rotateKey(connection, k.id);
+        keepMadeKey(connection.baseUrl, made);
+        setCreated({ what: "rotate", made });
+      });
+  }
+  async function askDelete(k: ApiKey) {
+    const sure = await confirm({
+      variant: "danger",
+      title: t("keys.delete.title"),
+      message: t("keys.delete.body", { name: k.name }),
+      confirmText: t("keys.delete.confirm"),
+      cancelText: t("settings.admin.cancel"),
+    });
+    if (sure) await act(() => deleteKey(connection, k.id));
+  }
   async function act(run: () => Promise<void>) {
     setNotice("");
     try {
@@ -303,8 +329,8 @@ export default function Keys({
                           )
                         }
                         onEdit={() => setEditing(k)}
-                        onRotate={() => setRotating(k)}
-                        onDelete={() => setDeleting(k)}
+                        onRotate={() => void askRotate(k)}
+                        onDelete={() => void askDelete(k)}
                       />
                     ))}
                   </Tbody>
@@ -328,8 +354,8 @@ export default function Keys({
                       )
                     }
                     onEdit={() => setEditing(k)}
-                    onRotate={() => setRotating(k)}
-                    onDelete={() => setDeleting(k)}
+                    onRotate={() => void askRotate(k)}
+                    onDelete={() => void askDelete(k)}
                   />
                 ))}
               </ul>
@@ -352,39 +378,6 @@ export default function Keys({
           }
           setEditing(null);
           refresh();
-        }}
-      />
-      <ConfirmModal
-        isOpen={rotating !== null}
-        variant="warning"
-        title={t("keys.rotate.title")}
-        message={t("keys.rotate.body", { name: rotating?.name ?? "" })}
-        confirmText={t("keys.rotate.confirm")}
-        cancelText={t("settings.admin.cancel")}
-        onClose={() => setRotating(null)}
-        onConfirm={() => {
-          const k = rotating;
-          setRotating(null);
-          if (k)
-            void act(async () => {
-              const made = await rotateKey(connection, k.id);
-              keepMadeKey(connection.baseUrl, made);
-              setCreated({ what: "rotate", made });
-            });
-        }}
-      />
-      <ConfirmModal
-        isOpen={deleting !== null}
-        variant="danger"
-        title={t("keys.delete.title")}
-        message={t("keys.delete.body", { name: deleting?.name ?? "" })}
-        confirmText={t("keys.delete.confirm")}
-        cancelText={t("settings.admin.cancel")}
-        onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          const k = deleting;
-          setDeleting(null);
-          if (k) void act(() => deleteKey(connection, k.id));
         }}
       />
     </DashboardPage>
@@ -412,9 +405,21 @@ function SecretCard({
             ? t("keys.secret.titleCreate", { name: made.key.name })
             : t("keys.secret.titleRotate", { name: made.key.name })
         }
-        description={t("keys.secret.warning")}
       />
-      <CopyField label={t("keys.secret.label")} value={made.secret} />
+      <Field label={t("keys.secret.label")}>
+        {/* YunUI's one-time secret: dots until shown; where copying fails it shows the whole key to select by hand */}
+        <CopyField
+          secret
+          showOnce
+          value={made.secret}
+          labels={{
+            ...copyLabels(),
+            show: t("keys.secret.show"),
+            hide: t("keys.secret.hide"),
+            warning: t("keys.secret.warning"),
+          }}
+        />
+      </Field>
       <p className="text-xs text-muted-foreground">
         {t("keys.secret.use", { env: "YUNSHU_AUTH_TOKEN" })}
       </p>
@@ -670,7 +675,7 @@ function KeyRow({
           <Button
             size="icon"
             variant="ghost"
-            className="h-8 w-8"
+            className="shrink-0 h-8 w-8"
             aria-label={`${t("keys.edit")} ${k.name}`}
             title={t("keys.edit")}
             onClick={onEdit}
@@ -682,7 +687,7 @@ function KeyRow({
               <Button
                 size="icon"
                 variant="ghost"
-                className="h-8 w-8"
+                className="shrink-0 h-8 w-8"
                 aria-label={t("keys.moreActions", { name: k.name })}
               >
                 <MoreHorizontal size={16} />
@@ -715,6 +720,7 @@ function KeyForm({
   onClose: () => void;
   onSubmit: (draft: KeyDraft) => Promise<void>;
 }) {
+  const locale = useLocale();
   const key = target && target !== "new" ? target : null;
   const [name, setName] = useState(key?.name ?? ""),
     [scopes, setScopes] = useState<Scope[]>(key?.scopes ?? ["infer"]),
@@ -766,45 +772,44 @@ function KeyForm({
       }
     >
       <div className="space-y-4" data-testid="key-form">
-        <label className="block text-xs text-muted-foreground">
-          {t("keys.form.name")}
+        <Field label={t("keys.form.name")}>
           <Input
-            className="mt-1.5 text-sm"
             value={name}
             maxLength={80}
             placeholder={t("keys.form.namePlaceholder")}
             onChange={(e) => setName(e.target.value)}
           />
-        </label>
-        <fieldset className="space-y-2">
-          <legend className="text-xs text-muted-foreground">
-            {t("keys.form.scopes")}
-          </legend>
-          {SCOPES.map((s) => (
-            <label key={s} className="flex items-start gap-2 text-sm">
-              <Checkbox
-                aria-label={t(`keys.scope.${s}`)}
-                checked={scopes.includes(s)}
-                onCheckedChange={(on) => toggle(s, on)}
-              />
-              <span>
-                {t(`keys.scope.${s}`)}
-                <span className="block text-xs text-muted-foreground">
-                  {t(`keys.scope.${s}Help`)}
-                </span>
-              </span>
-            </label>
-          ))}
-          {scopes.includes("admin") && (
-            <p className="text-xs text-error">{t("keys.form.adminWarning")}</p>
-          )}
-        </fieldset>
+        </Field>
+        <Field label={t("keys.form.scopes")}>
+          <div
+            role="group"
+            aria-label={t("keys.form.scopes")}
+            className="space-y-2"
+          >
+            {SCOPES.map((s) => (
+              <Field
+                key={s}
+                layout="check"
+                label={t(`keys.scope.${s}`)}
+                hint={t(`keys.scope.${s}Help`)}
+              >
+                <Checkbox
+                  checked={scopes.includes(s)}
+                  onCheckedChange={(on) => toggle(s, on)}
+                />
+              </Field>
+            ))}
+            {scopes.includes("admin") && (
+              <p className="text-xs text-error">
+                {t("keys.form.adminWarning")}
+              </p>
+            )}
+          </div>
+        </Field>
         <div className="grid gap-3 sm:grid-cols-3">
           {QUOTA_FIELDS.map((f) => (
-            <label key={f} className="block text-xs text-muted-foreground">
-              {t(`keys.quota.${f}`)}
+            <Field key={f} label={t(`keys.quota.${f}`)}>
               <NumberInput
-                className="mt-1.5"
                 min={0}
                 step={f === "max_concurrent" ? 1 : 100}
                 value={quotas[f] ?? 0}
@@ -814,33 +819,42 @@ function KeyForm({
                 }}
                 onChange={(v) => setQuotas({ ...quotas, [f]: v || null })}
               />
-            </label>
+            </Field>
           ))}
         </div>
         <p className="text-xs text-muted-foreground">
           {t("keys.form.quotaHelp")}
         </p>
-        <div className="space-y-1.5 text-xs text-muted-foreground">
-          <span className="block">{t("keys.form.class")}</span>
-          <SegmentedSelect
-            options={KEY_CLASSES.map((c) => ({
-              value: c,
-              label: t(`keys.class.${c}`),
-            }))}
-            value={requestClass}
-            onChange={setRequestClass}
-          />
-          <p>{t("keys.class.help")}</p>
-        </div>
-        <label className="block text-xs text-muted-foreground">
-          {t("keys.form.expires")}
-          <Input
-            type="datetime-local"
-            className="mt-1.5 text-sm sm:w-64"
+        <Field label={t("keys.form.class")} hint={t("keys.class.help")}>
+          <div>
+            <SegmentedSelect
+              options={KEY_CLASSES.map((c) => ({
+                value: c,
+                label: t(`keys.class.${c}`),
+              }))}
+              value={requestClass}
+              onChange={setRequestClass}
+            />
+          </div>
+        </Field>
+        <Field label={t("keys.form.expires")}>
+          <DatePicker
+            withTime
+            clearable
+            className="sm:w-64"
+            locale={locale}
             value={expires}
-            onChange={(e) => setExpires(e.target.value)}
+            onChange={setExpires}
+            labels={{
+              clear: t("keys.form.date.clear"),
+              done: t("keys.form.date.done"),
+              time: t("keys.form.date.time"),
+              previous: t("keys.form.date.previous"),
+              next: t("keys.form.date.next"),
+              today: t("keys.form.date.today"),
+            }}
           />
-        </label>
+        </Field>
         {error && (
           <p role="alert" className="text-sm text-error">
             {error}

@@ -16,6 +16,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  Field,
 } from "@yuhuanowo/yunui";
 import { MoreHorizontal, Copy, Trash2 } from "lucide-react";
 import type { Connection } from "./api";
@@ -109,7 +110,7 @@ export function ModelManagement({
               ref={opener}
               variant="ghost"
               size="icon"
-              className={`h-8 w-8 ${triggerClassName}`}
+              className={`h-8 w-8 shrink-0 ${triggerClassName}`}
               disabled={busy}
               aria-label={t("models.manage.moreActions", { id: modelId })}
             >
@@ -190,23 +191,20 @@ export function ModelManagement({
             {t("models.manage.pull.description")}
           </DialogDescription>
           <form className="space-y-4" onSubmit={submitPull}>
-            <div>
-              <label htmlFor="model-repository" className="text-sm">
-                {t("models.manage.pull.repoLabel")}
-              </label>
+            <Field
+              id="model-repository"
+              label={t("models.manage.pull.repoLabel")}
+              hint={t("models.manage.pull.hint")}
+            >
               <Input
-                id="model-repository"
-                className="mt-2 font-mono"
+                className="font-mono"
                 value={repository}
                 onChange={(event) => setRepository(event.target.value)}
                 placeholder="mlx-community/model-name"
                 autoComplete="off"
                 required
               />
-              <p className="mt-2 text-xs text-muted-foreground">
-                {t("models.manage.pull.hint")}
-              </p>
-            </div>
+            </Field>
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
@@ -238,20 +236,16 @@ export function ModelManagement({
             {t("models.manage.copy.description", { id: modelId ?? "" })}
           </DialogDescription>
           <form className="space-y-4" onSubmit={submitCopy}>
-            <div>
-              <label htmlFor="model-alias" className="text-sm">
-                {t("models.manage.copy.newId")}
-              </label>
+            <Field id="model-alias" label={t("models.manage.copy.newId")}>
               <Input
-                id="model-alias"
-                className="mt-2 font-mono"
+                className="font-mono"
                 value={alias}
                 onChange={(event) => setAlias(event.target.value)}
                 placeholder="team/model-alias"
                 autoComplete="off"
                 required
               />
-            </div>
+            </Field>
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
@@ -286,19 +280,18 @@ export function ModelManagement({
             {t("models.manage.delete.description", { id: modelId ?? "" })}
           </DialogDescription>
           <form className="space-y-4" onSubmit={submitDelete}>
-            <div>
-              <label htmlFor="delete-model-confirm" className="text-sm">
-                {t("models.manage.delete.confirmLabel")}
-              </label>
+            <Field
+              id="delete-model-confirm"
+              label={t("models.manage.delete.confirmLabel")}
+            >
               <Input
-                id="delete-model-confirm"
-                className="mt-2 font-mono"
+                className="font-mono"
                 value={confirmation}
                 onChange={(event) => setConfirmation(event.target.value)}
                 autoComplete="off"
                 required
               />
-            </div>
+            </Field>
             <div className="flex justify-end gap-2">
               <Button
                 type="button"

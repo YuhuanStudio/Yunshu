@@ -137,7 +137,6 @@ export function HostPanel({
           >
             <StatCard
               compact
-              valueFirst
               icon={Zap}
               label={t("overview.host.gpuPower")}
               value={
@@ -158,7 +157,6 @@ export function HostPanel({
             />
             <StatCard
               compact
-              valueFirst
               icon={Activity}
               label={t("overview.host.gpuClock")}
               value={
@@ -178,7 +176,6 @@ export function HostPanel({
             />
             <StatCard
               compact
-              valueFirst
               icon={Thermometer}
               label={t("overview.host.die")}
               value={
@@ -198,7 +195,6 @@ export function HostPanel({
             />
             <StatCard
               compact
-              valueFirst
               icon={Cpu}
               label={t("overview.host.thermal")}
               value={

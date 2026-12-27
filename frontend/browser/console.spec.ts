@@ -147,6 +147,12 @@ function createApiFixture() {
       (request.headers()["authorization"] ?? "") === `Bearer ${token}`;
     apiCalls.push({ method, path, sourcePath: url.pathname, authorized });
 
+    // public on the server: the key dialog asks for the command before it has a key
+    if (method === "GET" && path === "/yunshu/key-help")
+      return json(route, {
+        command: "yunshu keys create console --scope admin",
+        same_machine: true,
+      });
     if (!authorized) {
       expectedResponses.push({ status: 401, method, sourcePath: url.pathname });
       return json(
@@ -384,7 +390,10 @@ async function installDiagnostics(
     const path = new URL(request.url()).pathname;
     if (
       /ERR_ABORTED|cancelled/i.test(request.failure()?.errorText ?? "") &&
-      (path.endsWith("/v1/yunshu/status") || OPTIONAL_ROUTE.test(path))
+      (path.endsWith("/v1/yunshu/status") ||
+        // the key dialog stops asking for the command when it closes
+        path.endsWith("/v1/yunshu/key-help") ||
+        OPTIONAL_ROUTE.test(path))
     )
       return;
     failures.push(`${request.url()} ${request.failure()?.errorText}`);

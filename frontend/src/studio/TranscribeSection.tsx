@@ -1,3 +1,5 @@
+import { dropLabels } from "../drop-labels.ts";
+import { copyLabels } from "../copy-labels.ts";
 import { useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -5,29 +7,18 @@ import {
   Input,
   SegmentedTray,
   Switch,
+  CopyButton,
+  Field,
 } from "@yuhuanowo/yunui";
-import { Copy, Download, Mic, Square } from "lucide-react";
+import { Download, Mic, Square } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
-import {
-  Field,
-  KINDS,
-  ResultSlot,
-  StudioLayout,
-  StudioModelField,
-  TextHistory,
-  ensureLoaded,
-  useChosenModel,
-  useRun,
-  useStudioHistory,
-  useStudioModels,
-} from "./studio-parts";
+import { KINDS, ResultSlot, StudioLayout, StudioModelField, TextHistory, ensureLoaded, useChosenModel, useRun, useStudioHistory, useStudioModels } from "./studio-parts";
 import { ClipPlayer, useRecorder } from "./studio-audio";
 import { clock, parseTranscript, segmentAt, toSrt, toVtt, type Segment } from "./studio-lib";
 import { postJson } from "./studio-net";
-import { copyText } from "../secure-context.ts";
 
 interface Shown {
   id: string | null;
@@ -138,7 +129,7 @@ export function TranscribeSection({ connection, engine, visible = true }: { conn
           )}
         </div>
         {rec.error && <p className="text-xs text-error">{t(rec.error === "insecure" ? "studio.rec.insecure" : "studio.rec.denied")}</p>}
-        <FileDropzone accept="audio/*,video/*" onFiles={(f) => f[0] && (setShown(null), setInput({ blob: f[0], name: f[0].name }))} label={t("studio.rec.upload")} />
+        <FileDropzone labels={dropLabels()} accept="audio/*,video/*" onFiles={(f) => f[0] && (setShown(null), setInput({ blob: f[0], name: f[0].name }))} label={t("studio.rec.upload")} />
       </Field>
       {task === "transcriptions" && (
         <Field label={t("studio.transcribe.language")} hint={t("studio.transcribe.languageHint")}>
@@ -170,10 +161,7 @@ export function TranscribeSection({ connection, engine, visible = true }: { conn
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {shown.language && <span>{shown.language}</span>}
-              <Button size="sm" variant="outline" onClick={() => void copyText(shown.text)}>
-                <Copy className="size-4" />
-                {t("studio.copy")}
-              </Button>
+              <CopyButton value={shown.text} labels={copyLabels(t("studio.copy"))} />
               <Button size="sm" variant="outline" onClick={() => exportAs("txt")}>
                 <Download className="size-4" />
                 TXT

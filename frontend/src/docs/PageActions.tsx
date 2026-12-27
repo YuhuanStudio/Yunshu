@@ -1,12 +1,11 @@
+import { CopyButton } from "@yuhuanowo/yunui";
 import { useState } from "react";
-import { Button } from "@yuhuanowo/yunui";
-import { Copy, Check, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { t, useLocale } from "../i18n";
 import { copyText } from "../secure-context.ts";
 
 export function PageActions({ slug }: { slug: string }) {
   const locale = useLocale();
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const markdown = `${location.origin}/console/docs-assets/${locale}/${slug}.md`;
   const prompt = encodeURIComponent(
@@ -14,25 +13,24 @@ export function PageActions({ slug }: { slug: string }) {
   );
   return (
     <div className="not-prose flex flex-wrap items-center gap-2 text-xs">
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={async () => {
+      <CopyButton
+        value={async () => {
           setError("");
           try {
             const res = await fetch(markdown);
             if (!res.ok) throw new Error(String(res.status));
             await copyText(await res.text());
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-          } catch {
+          } catch (e) {
             setError(t("docs.actions.failed"));
+            throw e;
           }
         }}
-      >
-        {copied ? <Check size={14} /> : <Copy size={14} />}
-        {t(copied ? "docs.actions.copied" : "docs.actions.copy")}
-      </Button>
+        labels={{
+          copy: t("docs.actions.copy"),
+          copied: t("docs.actions.copied"),
+          failed: t("docs.actions.failed"),
+        }}
+      />
       <a
         href={`https://chatgpt.com/?q=${prompt}`}
         target="_blank"

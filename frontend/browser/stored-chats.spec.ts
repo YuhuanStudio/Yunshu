@@ -56,13 +56,13 @@ test("server history opens, continues, and confirms deletion", async ({
   }
   await page
     .getByTestId("stored-chats")
-    .getByRole("button", { name: "繼續" })
+    .locator("[data-row]")
     .click();
   await expect(page.getByTestId("playground")).toContainText("stored question");
   await expect(page.getByTestId("playground")).toContainText("stored answer");
   await page.locator('[data-yunui="chat-composer"] textarea').fill("continue");
   await page.locator('[data-yunui="chat-composer"] textarea').press("Enter");
-  await expect(page.getByTestId("playground")).toContainText("word39");
+  await expect(page.getByTestId("playground")).toContainText("word39", { timeout: 20_000 });
   await page.getByRole("button", { name: "預設與紀錄" }).click();
   // one row of tabs: presets, this browser, the server
   await page

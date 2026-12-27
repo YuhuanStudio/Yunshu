@@ -17,6 +17,8 @@ const keys: Shape<typeof zh> = {
   "secret.titleRotate": "密钥“{name}”已轮换",
   "secret.warning":
     "这是唯一一次显示完整密钥，离开此页后无法再查看。请现在复制并妥善保存；旧密钥（若是轮换）已立即失效。",
+  "secret.show": "显示密钥",
+  "secret.hide": "隐藏密钥",
   "secret.label": "完整密钥",
   "secret.use":
     "客户端通过 Authorization: Bearer 发送，或设置为环境变量 {env}。",
@@ -73,6 +75,12 @@ const keys: Shape<typeof zh> = {
   "class.interactive": "普通",
   "class.background": "可以等",
   "class.help": "可以等的请求只在没有其他请求时运行，适合批量任务和后台代理。",
+  "form.date.clear": "清除",
+  "form.date.done": "完成",
+  "form.date.time": "时间",
+  "form.date.previous": "上一个月",
+  "form.date.next": "下一个月",
+  "form.date.today": "今天",
   "form.expires": "到期时间（留空为不会到期）",
   "usage.title": "用量",
   "usage.description": "按日期（UTC）统计；没有记录的日子显示为 0。",

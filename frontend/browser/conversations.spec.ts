@@ -12,13 +12,14 @@ async function send(page: Page, text: string, last = "word39") {
   await composer(page).press("Enter");
   await expect(
     page.getByTestId("playground").getByText(last).last(),
-  ).toBeVisible();
+    // the fixture streams a word every 30 ms or more; a throttled browser takes longer
+  ).toBeVisible({ timeout: 20_000 });
 }
 async function history(page: Page) {
   await page.getByRole("button", { name: "預設與紀錄" }).click();
   await page
     .getByTestId("playground-library")
-    .getByText("紀錄", { exact: true })
+    .getByRole("tab", { name: /^紀錄/ })
     .click();
   return page.getByTestId("history-list");
 }
@@ -31,7 +32,8 @@ test("two tabs keep each other's conversations (FE-02)", async ({
   for (const page of [a, b]) {
     await installEngine(page);
     await page.goto(PLAYGROUND);
-    await expect(composer(page)).toBeVisible();
+    // a cold dev server compiles the page on the first visit
+    await expect(composer(page)).toBeVisible({ timeout: 20_000 });
   }
   await send(a, "first tab question");
   await expect(a.getByRole("button", { name: "停止" })).toHaveCount(0);
@@ -50,10 +52,8 @@ test("a resumed conversation still has its long answer and its attachment (FE-03
     current: { words: 5, every: 5, tail: ` ${"long ".repeat(5000)}ENDMARK` },
   });
   await page.goto(PLAYGROUND);
-  await page.getByRole("button", { name: "加入文件" }).click();
   await page
-    .locator('input[type="file"]')
-    .last()
+    .locator('[data-yunui="chat-composer"] input[type="file"]')
     .setInputFiles({
       name: "notes.txt",
       mimeType: "text/plain",
@@ -64,7 +64,7 @@ test("a resumed conversation still has its long answer and its attachment (FE-03
   await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0);
   await page.reload();
   const list = await history(page);
-  await list.getByRole("button", { name: "繼續" }).click();
+  await list.locator("[data-row]").first().click();
   await expect(page.getByTestId("playground")).toContainText("ENDMARK");
   await expect(page.getByTestId("playground")).toContainText("notes.txt");
 });
@@ -91,13 +91,17 @@ test("a stopped answer stays in the chat, in history and in the next request (FE
   await page.getByRole("button", { name: "停止" }).click();
   await setPlan(page, { words: 3, every: 5 });
   await send(page, "continue", "word2");
-  const second = await page.evaluate(
-    () => (window as unknown as { __sent: string[] }).__sent[1],
-  );
-  expect(second).toContain("word5");
+  // "word2" is also in the first reply: wait for the second request itself
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __sent: string[] }).__sent[1] ?? "",
+      ),
+    )
+    .toContain("word5");
   await page.reload();
   const list = await history(page);
-  await list.getByRole("button", { name: "繼續" }).click();
+  await list.locator("[data-row]").first().click();
   await expect(page.getByTestId("playground")).toContainText("word5");
 });
 
@@ -135,7 +139,10 @@ test("a reload comes back to the open chat, with the part that had arrived (FE-0
   await page.goto(PLAYGROUND);
   await composer(page).fill("hello again");
   await composer(page).press("Enter");
-  await expect(page.getByTestId("playground")).toContainText("word60");
+  // the sixtieth word of a stream that sends about thirty a second: longer than the default wait on a slow core
+  await expect(page.getByTestId("playground")).toContainText("word60", {
+    timeout: 20_000,
+  });
   await page.reload();
   await expect(page.getByTestId("playground")).toContainText("hello again");
   await expect(page.getByTestId("playground")).toContainText("word20");
@@ -224,7 +231,7 @@ test("two tabs continuing one conversation both keep their turns (H33 B)", async
   await send(a, "shared start", "word2");
   await finished(a);
   await b.goto(PLAYGROUND);
-  await (await history(b)).getByRole("button", { name: "繼續" }).click();
+  await (await history(b)).locator("[data-row]").first().click();
   await send(a, "added by the first tab", "word2");
   await finished(a);
   await send(b, "added by the second tab", "word2");
