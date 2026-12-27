@@ -322,7 +322,8 @@ def test_each_part_of_a_server_keeps_its_own_switches(tmp_path, monkeypatch):
     serve("1", "8")
     kept = [json.loads((tmp_path / f).read_text()) for f in ("_env.json", "_env.1.json")]  # fmt: skip
     assert [k["YUNSHU_APC_MEMORY_GB"] for k in kept] == ["0.1", "8"]
-    assert not any("MLX_SOME_TOKEN" in k for k in kept)
+    assert all(k["MLX_SOME_TOKEN"]["set"] is True for k in kept)
+    assert all(set(k["MLX_SOME_TOKEN"]) == {"set", "hmac_sha256"} for k in kept)
     (tmp_path / "_env.1.json").write_text(json.dumps(kept[1] | {"gpuq_device": "m5"}))
     serve("0", "0.1")  # another shard of the same part
     serve("1", "8")
@@ -403,3 +404,15 @@ def test_a_client_leaves_in_the_reply_and_not_at_a_keep_alive(monkeypatch):
     open_, left = client(": keep-alive", ": keep-alive", empty, word, word, "data: [DONE]")  # fmt: skip
     assert open_ and left[1:] == [word + "\n", "\n", "data: [DONE]\n", "\n"]
     assert client(": keep-alive", empty, "data: [DONE]") == (False, [])
+
+
+def test_effective_settings_follow_each_server_home_without_refusing_a_resume(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("YUNSHU_HOME", raising=False)
+    monkeypatch.delenv("YUNSHU_TTS_CACHE_DIR", raising=False)
+    for home in (tmp_path / "home-a", tmp_path / "home-b"):
+        monkeypatch.setenv("HOME", str(home))
+        qhooks.Recorder(tmp_path, ("id",)).note_switches()
+    got = json.loads((tmp_path / "_settings.json").read_text())
+    assert str(tmp_path / "home-b") in got["YUNSHU_TTS_CACHE_DIR"]

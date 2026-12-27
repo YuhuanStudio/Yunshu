@@ -1048,6 +1048,10 @@ It starts from the environment launchd gives the installed server (`yunshu_cli.s
 has run is written to `_env.json` beside the records, and arms whose servers had other values are refused unless an arm asks for the value by name. The same goes for the place of Qwen4's n-gram table.
 A server that is started twice with settings of its own (J of the hand-over suite) has one record for each part (`_env.json`, `_env.1.json`), and each part is compared with the same part of the base. The short, busy and hand-over suites are compared like the main captures.
 
+Switch names containing `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `BEARER` or `AUTH` remain in `_env*.json`: credentials carry presence and an HMAC-SHA-256 digest, never their value. A setting registered as nonsecret is kept in full even when its name contains one of those words. Arms and shards share the cache's 0600 `_switch_salt` outside the arm records; the key is never written into a record. Changing a secret changes the comparison. The tool version stays at 2 so stored arm keys remain valid.
+
+Each server part also writes `_settings.json` / `_settings.1.json`, including CLI overrides and defaults (secrets are digests). The verdict reads the installed service's plist and follows its `--config` or its own `YUNSHU_HOME/config.toml`, independently of the submitting shell's config. Its plist environment is included, overriding the file. Differences are printed and saved as `installed_settings` in the verdict JSON: values are shown only for registered numbers, switches and fixed choices. Paths, URLs, free text, unregistered settings and secrets are named without values; config and capture paths are omitted from this evidence. This is a limit of what was measured, not an instruction to inherit the installation's state. A missing effective-settings record is reported once per arm as “not recorded”; repeated differences are grouped. Unreadable or malformed evidence costs the note, never the verdict.
+
 **Captures before this are void as production's arithmetic.** From 2026-12-24 09:43 to 2026-12-25 (short, busy and handover captures from 12-23 14:02) every capture server ran with `MLX_ENABLE_TF32=0`. The exact teacher needs that; the tool
 imported the teacher's module and handed its own environment on. The arms compared with each other had the same value, so what was equal is equal, but the numbers in this chapter marked with those dates (neutral arms, planted losses, caps, the
 anchor's table) are not those of the installed server and are being measured again.
@@ -1312,6 +1316,20 @@ INCONCLUSIVE. `python -m kldcap.qrule` does the same on captures that are alread
 fails `prefill` at t 3.6): it needs more neutral arms before that model can PASS. A synthetic Monte Carlo of the statistics is `scripts/kldcap/qmontecarlo.py`.
 
 Cost on a 35B-A3B: six capture jobs per candidate; the statistics take about ten seconds of CPU.
+
+### CPU fault audit of existing captures
+
+`kldcap.qfaults` reads stored captures without changing them and runs the same CPU score and verdict functions against faults injected into memory. It reports Gaussian noise at several strengths, a wrong input token or canonical position, NaN, truncation, a row assigned to another position, corruption confined to decode or to one long text, and the reverse comparison. A permutation that preserves each row's canonical position is a sound control. Noise is an approximation over the retained top-K logits plus one residual-probability bucket; full-vocabulary logits are not stored. Small losses within the published margins may PASS. A substantial planted loss that unexpectedly PASSES is flagged as a finding; the script changes no threshold.
+
+```bash
+HOME=$(mktemp -d) PYTHONPATH=python:scripts scripts/dev/cputest /path/to/venv/bin/python -m kldcap.qfaults \
+  --base /Volumes/Micron/yunshu-kld-cache/qgate/anchors/Qwen4-35B-A3B-oQ4e-mtp-20261226 \
+  --ref /Volumes/Micron/yunshu-kld-cache/qgate/teacher-main-5295f9a6f205cba8 \
+  --texts-ref /Volumes/Micron/yunshu-kld-cache/qgate/teacher-texts-06942008ca60a3b0 \
+  --out /tmp/quality-faults.json
+```
+
+The reference and base must score the same checkpoint and tokens. `--texts-ref` includes the forty stored long texts and judges the single-text fault together with the two long windows. The JSON records source directories, seed, bootstrap count, rule version and verdicts; stdout is the fault / strength / verdict table. This audit checks the verdict's detection behavior, not the quality of a new engine revision.
 
 ### Rules
 
