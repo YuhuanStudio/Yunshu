@@ -1108,3 +1108,30 @@ def test_records_that_were_moved_are_still_known_by_the_job_that_made_them(tmp_p
     assert quality.capture_health(gq, [arm.parent])[0] == []
     marker.write_text("{}")
     assert quality.capture_health(gq, [arm.parent])[0]
+
+
+def test_a_declared_secret_is_not_written_to_the_verdict(tmp_path, monkeypatch, capsys):
+    from kldcap import qswitches
+
+    original = _spec
+
+    def spec(name, *args, **kwargs):
+        got = original(name, *args, **kwargs)
+        if name == "cand":
+            got.env = {
+                "MLX_SOME_TOKEN": "private-credential",
+                "YUNSHU_DEFAULT_MAX_TOKENS": "123",
+            }
+        return got
+
+    monkeypatch.setitem(globals(), "_spec", spec)
+    _, _, result = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    assert "private-credential" not in result.read_text()
+    env = _stored(result)["cand_env"]
+    assert qswitches.matches(
+        "MLX_SOME_TOKEN",
+        "private-credential",
+        env["MLX_SOME_TOKEN"],
+        qswitches.salt(quality.ROOT),
+    )
+    assert env["YUNSHU_DEFAULT_MAX_TOKENS"] == "123"

@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qask, qbusy, qhand, qlevel, qlong, qplan, ran
+from . import qask, qbusy, qhand, qlevel, qlong, qplan, qswitches, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -409,8 +409,11 @@ def main(argv=None) -> int:
         "127.0.0.1",
     ]
     tree = Path(a.tree)
+    from yunshu_verify import paths
+
     proc_env = {
         "QG_DIR": str(out),
+        "QG_SWITCH_SALT": qswitches.salt(paths.KLD_CACHE / "qgate"),
         "QG_TREE": str(tree),
         "PYTHONPATH": f"{tree / 'python'}:{tree}:{HERE.parent}",
         **env,
