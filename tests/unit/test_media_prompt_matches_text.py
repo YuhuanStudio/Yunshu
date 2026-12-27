@@ -300,3 +300,32 @@ def test_tool_history_reasoning_and_ids_reach_the_media_messages():
     # a token count prepares the same way, so a template that iterates the arguments renders it
     prepared = engine._prepare_template_messages(messages)
     assert prepared[1]["tool_calls"][0]["function"]["arguments"] == {"n": 3}
+
+
+def test_the_template_cache_gives_one_clips_render_to_no_other():
+    """Two clips of the same length reach the template as the same number of frames and the same placeholder, so
+    only when each frame was tells them apart. That rides in the template cache key, and the prompt it renders
+    carries it, so the served prefix cache sees it too (SPEC-144 round 2 item 1)."""
+    from yunshu_engine.video_input import FrameGroup
+
+    engine = _engine(_Tok(TEMPLATES["qwen3_8"]))
+    engine._config["model_type"] = "qwen3_vl"  # the family that says "<2.0 seconds>"
+    messages = [
+        {
+            "role": "user",
+            "content": [{"type": "video_url", "video_url": {"url": "file:///x.mp4"}}],
+        }
+    ]
+
+    def render(times: tuple[float, ...]) -> str:
+        return engine._apply_vlm_template_with_cache(
+            messages,
+            frame_groups=[FrameGroup(count=2, times=times, paths=("f1", "f2"))],
+        )
+
+    first = render((0.0, 2.0))
+    assert "<0.0 seconds>" in first and "<2.0 seconds>" in first, first
+    assert render((0.0, 2.0)) == first, "the same clip again is its own render"
+    other = render((1.5, 3.5))
+    assert other != first, "another clip of the same length renders differently"
+    assert "<1.5 seconds>" in other and len(other) == len(first)

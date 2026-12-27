@@ -104,16 +104,18 @@ def test_video_frames_come_from_opencv(tmp_path):
     saw. OpenCV (a locked dependency) decodes it, in process."""
     mp4 = tmp_path / "v.mp4"
     _write_mp4(mp4)
-    frames = asyncio.run(
+    group = asyncio.run(
         _engine()._extract_frames_from_file(str(mp4), fps=1.0, max_frames=4)
     )
-    assert 1 <= len(frames) <= 4 and all(f.endswith(".jpg") for f in frames)
+    assert 1 <= group.count <= 4
+    assert all(f.endswith(".jpg") for f in group.paths)
+    assert group.count == len(group.paths) == len(group.times)
 
 
 def test_undecodable_video_fails_loud_not_silent(tmp_path):
     bad = tmp_path / "bad.mp4"
     bad.write_bytes(b"not a video")
-    with pytest.raises(ValueError, match="frames"):
+    with pytest.raises(ValueError, match="cannot open video"):
         asyncio.run(
             _engine()._extract_frames_from_file(str(bad), fps=1.0, max_frames=4)
         )

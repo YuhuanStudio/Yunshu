@@ -66,8 +66,14 @@ PREFILL_ONLY_CACHES: dict[str, PrefillOnlyCaches] = {
     "glm5_next": PrefillOnlyCaches(slots=(-1,)),
 }
 
+# The wording the Qwen3-VL processor gives a frame's time (``mlx_vlm/models/qwen3_vl/processing_qwen3_vl.py``
+# ``_timestamped_video_placeholder``); Qwen3.5, Qwen4 and their MoE variants all load that same processor.
+QWEN_FRAME_TIME = "<{seconds:.1f} seconds>"
+
 # Families that run the generic layer but differ by declared data (prefix match on the config model_type).
 TRAITS: dict[str, Traits] = {
+    # Qwen3-VL and its MoE variant: the Qwen3-VL processor's own words for a frame's time
+    "qwen3_vl": Traits(frame_time_pattern=QWEN_FRAME_TIME),
     # Qwen3 embedding checkpoints: queries take an instruction prefix (selected by model name)
     "qwen3-embedding": Traits(
         name_hints=("qwen3-embedding",),
@@ -77,21 +83,26 @@ TRAITS: dict[str, Traits] = {
     # banded_additive_mask) and a second copy when it appends the sink column: a 2048-token chunk against 131K keys is
     # 24 heads x 2048 x 131K x 2 B = 12.9 GB twice. The atom size bounds that transient (measured 11-30, see HANDOFF).
     "inkling": Traits(prefill_chunk=512),
-    # Qwen3.5: the backbone the Clef joint schema head is defined on
-    "qwen3_5": Traits(joint_head=True),
+    # Qwen3.5: the backbone the Clef joint schema head is defined on; its VLM checkpoints load the Qwen3-VL processor
+    "qwen3_5": Traits(joint_head=True, frame_time_pattern=QWEN_FRAME_TIME),
     # DeepSeek V4: the official 0731 chat encoder replaces the template and owns message shaping
     "deepseek_v4": Traits(chat_encoder="deepseek_v4_chat", adapt_messages=False),
-    # Gemma 4: thinking off unless asked (its template opens a thought channel otherwise); assistant drafter
+    # Gemma 4: thinking off unless asked (its template opens a thought channel otherwise); assistant drafter; its
+    # processor writes ``mm:ss `` before each frame's block (mlx_vlm gemma4 and transformers agree)
     "gemma4": Traits(
         thinking_default=False,
         assistant_setting="YUNSHU_GEMMA4_ASSISTANT",
+        frame_time_pattern="{mm:02d}:{ss:02d} ",
     ),
-    # GLM-5.3: a one-layer MTP head (num_nextn_predict_layers=1): eh_proj / enorm / hnorm / norm + one decoder block
+    # GLM-5.3: a one-layer MTP head (num_nextn_predict_layers=1): eh_proj / enorm / hnorm / norm + one decoder block;
+    # its processor writes the seconds after the frame's image block
     "glm5_next": Traits(
         mtp_head=MtpHead(
             "glm5_next_mtp",
             rules=((r"^block\.", "mtp_block."), (r"^norm\.", "shared_head_norm.")),
-        )
+        ),
+        frame_time_pattern="{seconds:.1f} seconds",
+        frame_time_after=True,
     ),
 }
 
