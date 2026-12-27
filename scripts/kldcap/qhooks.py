@@ -484,8 +484,11 @@ def install_removal_count(rec: Recorder) -> None:
 
 
 def install_adoption_count() -> None:
-    """Counts the lookups that found the checkpoint to take over in place and too little room in its buffers for the prompt (``qhand.TOO_SMALL``). The engine declines
-    these without a trace, so a cell without a takeover could not say whether the way was broken or not there."""
+    """Counts every lookup of a takeover in place that took nothing, and the reason it took nothing: too little room in the buffers of the checkpoint it found
+    (``qhand.TOO_SMALL``), no checkpoint of that length at all (``qhand.NO_ENTRY``), or the checkpoint is the conversation's own fresh tip and the row is meant to get a copy
+    (``qhand.FRESH_TIP``). The engine declines all three without a trace, so a cell without a takeover could not say whether the way was broken, not reached, or simply not
+    reachable on that checkpoint. The reasons are counted in the engine's own order, and the hook never raises: a refusal it cannot name is left uncounted, and
+    ``qhand.entered`` fails the cell on that."""
     from kldcap import qhand
     from yunshu_engine import apc_manager, engagement
 
@@ -497,18 +500,30 @@ def install_adoption_count() -> None:
     def adopt(self, token_ids, args, kwargs, n):
         got = original(self, token_ids, args, kwargs, n)
         if got is None and n > 0:
-            tokens, extra = tuple(map(int, token_ids)), int(self._extra_of(args, kwargs))  # fmt: skip
-            with self.lock:
-                held = [
-                    e
-                    for e in self._exact_cache.values()
-                    if len(e.token_ids) == n
-                    and int(getattr(e, "extra_hash", 0) or 0) == extra
-                    and tuple(e.token_ids) == tokens[:n]
-                ]
-            room = [int(c.keys.shape[2]) for e in held[:1] for c in apc_manager._kv_cells(e.prompt_cache)]  # fmt: skip
-            if room and min(room) < len(tokens):
-                engagement.count(qhand.TOO_SMALL)
+            engagement.count(qhand.ATTEMPTED)
+            try:
+                tokens, extra = tuple(map(int, token_ids)), int(self._extra_of(args, kwargs))  # fmt: skip
+                with self.lock:
+                    held = [
+                        (k, e)
+                        for k, e in self._exact_cache.items()
+                        if len(e.token_ids) == n
+                        and int(getattr(e, "extra_hash", 0) or 0) == extra
+                        and tuple(e.token_ids) == tokens[:n]
+                    ]
+                if not held:  # the engine's own loop found nothing to take either
+                    engagement.count(qhand.NO_ENTRY)
+                elif apc_manager._BACKGROUND.get() and self._is_fresh_tip(held[0][0]):
+                    engagement.count(qhand.FRESH_TIP)
+                else:
+                    room = [
+                        int(c.keys.shape[2])
+                        for c in apc_manager._kv_cells(held[0][1].prompt_cache)
+                    ]  # fmt: skip
+                    if room and min(room) < len(tokens):
+                        engagement.count(qhand.TOO_SMALL)
+            except Exception:  # advisory: an uncounted refusal is what fails the cell, never a crash of the server
+                pass
         return got
 
     manager._try_adopt_exact_entry = adopt

@@ -822,7 +822,7 @@ def test_a_capture_declares_what_captures_like_it_used(tmp_path):
     assert quality.declared_gb(gq, argv("A"), 33.0) == 66.0  # upwards too
     assert quality.declared_gb(gq, argv("A", level="release"), 107.0) == 107.0
     assert quality.declared_gb(gq, argv("ref", shard="0/5"), 107.0) == 107.0
-    # stopped at 85 GB: it needs at least that; alone it proves nothing
+    # stopped at 85 GB: it needs at least that, so the declaration goes up with it
     job(6, argv("A"), 85.0, "failed")
     assert quality.declared_gb(gq, argv("A"), 107.0) == 94.0
     # other settings are another need: a table on the SSD says nothing about one in memory
@@ -830,8 +830,15 @@ def test_a_capture_declares_what_captures_like_it_used(tmp_path):
     job(8, ssd, 40.0)
     assert quality.declared_gb(gq, argv("D"), 107.0) == 107.0
     assert quality.declared_gb(gq, ssd, 107.0) == 44.0
+    # a kind whose every job failed still says what it used: SPEC-148 step 1 measured the 27B hand cell declaring
+    # the 33 GB weights estimate on five successive rounds (peaks 41.7, 44.7, 43.7) because no job of that kind was
+    # ever ``done``, and swapping 15.9 and 27.1 GB while it waited. A failed capture was stopped by memory, so its
+    # peak is the one that counts.
     job(7, argv("C"), 20.0, "failed")
-    assert quality.declared_gb(gq, argv("C"), 107.0) == 107.0
+    assert quality.declared_gb(gq, argv("C"), 107.0) == 22.0
+    # the measured peak wins over the estimate downwards too
+    job(9, argv("ref", shard="2/5"), 30.0)
+    assert quality.declared_gb(gq, argv("ref", shard="2/5"), 40.0) == 33.0
 
 
 def _short_trace(tmp_path, monkeypatch, level):
