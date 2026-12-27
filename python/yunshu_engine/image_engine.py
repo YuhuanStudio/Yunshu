@@ -127,42 +127,108 @@ def repaint_mask(data: bytes) -> Any:
         return ImageOps.invert(im.convert("RGBA").getchannel("A"))
 
 
+_DTYPE_BITS = {"bfloat16": 16, "float16": 16, "float32": 32, "float64": 64}
+
+
+def _leaf_bits(leaf: Any) -> int | None:
+    """The bit width one leaf module runs at: the bits a quantized leaf carries, else the width of its dtype."""
+    bits = getattr(leaf, "bits", None)
+    if isinstance(bits, int):
+        return bits
+    dtype = getattr(getattr(leaf, "weight", None), "dtype", None)
+    if dtype is None:
+        return None
+    # str(mx.float32) is "mlx.core.float32", not "float32"
+    return _DTYPE_BITS.get(str(dtype).rsplit(".", 1)[-1])
+
+
+def _widths_label(widths: dict[int, int]) -> str:
+    return "/".join(f"{bits} bits" for bits in sorted(widths))
+
+
+def bits_each_part_runs_at(model: Any) -> dict[str, dict[int, int]]:
+    """What each part of a loaded picture model really runs at, read off the modules mflux built:
+    ``{part: {bits: leaves}}``, the part being the model's own top-level attribute (``vae``, ``transformer``,
+    ``text_encoder``).
+
+    ``model.bits`` is not this. It is the level mflux's *resolution* settled on, and that resolution reads the
+    stored level off the **first** component whose file carries quantization metadata
+    (``weight_loader.WeightLoader.load`` keeps the first one it sees and applies it to the whole model). On a
+    mixed checkpoint — an 8-bit VAE beside a full-precision transformer — it therefore names a width the
+    transformer does not run at, and the stored predicate quantizes nothing there because those files hold no
+    scales. The modules do not guess: a quantized leaf carries its bits, an unquantized one its dtype.
+    """
+    named_modules = getattr(model, "named_modules", None)
+    if not callable(named_modules):
+        return {}
+    parts: dict[str, dict[int, int]] = {}
+    for path, module in named_modules():
+        part = path.split(".", 1)[0] if path else ""
+        if not part:
+            continue  # the model itself: no weights of its own to read
+        bits = _leaf_bits(module)
+        if bits is None:
+            continue  # an intermediate container: nothing to weight
+        widths = parts.setdefault(part, {})
+        widths[bits] = widths.get(bits, 0) + 1
+    return parts
+
+
 def say_bits_what_runs(name: str, asked: int | None, model: Any) -> None:
-    """What the weights really run at, said out loud. The number asked for is not the number that runs: a
-    checkpoint already made smaller keeps its own bits and mflux ignores the request
-    (``QuantizationResolution``: stored wins, with a warning). ``model.bits`` is what mflux's initializer reports
-    it applied (``z_image_initializer._apply_weights``, ``qwen21_initializer``)."""
-    runs_at = getattr(model, "bits", None)
-    if not asked:
-        if runs_at:
+    """What the weights really run at, said out loud. Three numbers, and only the last is a measurement: what was
+    asked (``YUNSHU_IMAGE_QUANTIZE``, or the checkpoint's own ``model_settings.json``), what mflux's resolution
+    settled on (``model.bits``), and what each part's modules run at (``bits_each_part_runs_at``)."""
+    parts = bits_each_part_runs_at(model)
+    claimed = getattr(model, "bits", None)
+    if not parts:
+        if claimed:
             logger.info(
-                "%s: runs at %d bits, the checkpoint's own; nothing was asked for smaller",
+                "%s: runs at %d bits, the number mflux reports; the model has no leaves here to read",
                 name,
-                runs_at,
+                claimed,
+            )
+        else:
+            logger.info(
+                "%s: the model reports no bit width, so %s is what was asked, not what runs",
+                name,
+                asked if asked else "nothing",
             )
         return
-    if runs_at is None:
+
+    ran = "; ".join(
+        f"{part}: {_widths_label(widths)}" for part, widths in sorted(parts.items())
+    )
+    if not asked:
         logger.info(
-            "%s: asked for %d bits; the model reports no bit width, so this is what was asked, not what runs",
+            "%s: runs at %s, the checkpoint's own; nothing was asked for smaller",
             name,
-            asked,
+            ran,
         )
-    elif runs_at != asked:
-        logger.warning(
-            "%s: asked for %d bits but the checkpoint is %d bits already; mflux keeps its own, so it runs at %d",
-            name,
-            asked,
-            runs_at,
-            runs_at,
-        )
-    else:
-        # the file on disk is read at full precision and quantized after, so the peak of a load is the
-        # checkpoint's own size and what stays resident is the smaller one
+        return
+    off = [
+        f"{part} runs at {_widths_label(parts[part])}"
+        for part in sorted(parts)
+        if asked not in parts[part]
+    ]
+    if not off:
+        # WeightApplier._quantize with no stored level: the file is read at its own width and made smaller after,
+        # so a load peaks at the file's width and what stays resident is the smaller one
         logger.info(
-            "%s: loaded at %d bits as asked; the load peak was the checkpoint's own size",
+            "%s: every part runs at %d bits as asked (%s); mflux read the file at its own width and made it "
+            "smaller after, so the load peaked at that width",
             name,
             asked,
+            ran,
         )
+        return
+    logger.warning(
+        "%s: asked for %d bits, but %s — mflux keeps what each file carries, so the request did not reach them. "
+        "mflux's own report is %s, the level it settled on and not a measurement of every part",
+        name,
+        asked,
+        "; ".join(off),
+        claimed if claimed is not None else "none",
+    )
 
 
 class ImageGenEngine(ModalityEngine):

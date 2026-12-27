@@ -187,24 +187,73 @@ class TestCreatePipeline:
 #: a fake model that reports no bit width at all (an older mflux, or a family that does not store it)
 _NO_BITS = object()
 
+#: the shape of a real picture model: three parts, each a handful of leaves, in bfloat16 as a checkpoint is
+_PARTS = ("vae", "transformer", "text_encoder")
 
-def _load_with_fake_mflux(tmp_path, *, engine: str, quantize, bits):
-    """One picture engine's ``_load_sync`` against a fake mflux whose model reports ``bits``; returns its log
-    records. The gates venv has no mflux — the real load is measured through gpuq (``rsi/READY-S145.md``) — so what
-    a CPU test can prove is the wiring and the words: which number the engine says runs."""
+#: checkpoint shapes as ``{part: (leaves left at their file's width, leaves made smaller, bits)}``
+_MADE_AT_4 = {name: (0, 1, 4) for name in _PARTS}
+_MADE_AT_8 = {name: (0, 1, 8) for name in _PARTS}
+_AT_ITS_FILE = {name: (1, 0, None) for name in _PARTS}
+#: the mixed checkpoint that broke the claim: an 8-bit VAE beside a full-precision transformer and text encoder
+_MIXED = {"vae": (0, 1, 8), "transformer": (1, 0, None), "text_encoder": (1, 0, None)}
+
+
+def _fake_picture_model(*, bits, parts):
+    """An invented tiny picture model in **real** mlx, the shape mflux builds: the parts named in ``parts``, each
+    ``(leaves left at their file's width, leaves made smaller, bits)``; ``bits`` is what mflux's resolution
+    reported on the model.
+
+    Real ``nn.Linear`` and real ``nn.quantize``, because the bits the engine reads are the bits mlx puts on a
+    module — ``QuantizedLinear.bits`` for a quantized leaf, the dtype of the weight for the rest — and a hand-made
+    fake would only prove the fake agrees with itself."""
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    class Part(nn.Module):
+        def __init__(self, plain, smaller):
+            super().__init__()
+            for i in range(plain):
+                leaf = nn.Linear(64, 64, bias=False)
+                leaf.weight = mx.random.normal((64, 64)).astype(mx.bfloat16)
+                setattr(self, f"p{i}", leaf)
+            for i in range(smaller):
+                leaf = nn.Linear(64, 64, bias=False)
+                leaf.weight = mx.random.normal((64, 64)).astype(mx.bfloat16)
+                setattr(self, f"q{i}", leaf)
+
+    class FakeModel(nn.Module):
+        def __init__(self):
+            super().__init__()
+            for name, (plain, smaller, _bits) in parts.items():
+                setattr(self, name, Part(plain, smaller))
+            if bits is not _NO_BITS:
+                self.bits = bits
+
+    model = FakeModel()
+    for name, (_, smaller, bits) in parts.items():
+        if smaller:
+            # from the root, so the predicate sees the same dotted paths mflux's own does ("vae.q0")
+            nn.quantize(
+                model,
+                group_size=64,
+                bits=bits,
+                class_predicate=lambda path, module: path.startswith(f"{name}.q"),
+            )
+    return model
+
+
+def _load_with_fake_mflux(tmp_path, *, engine: str, quantize, bits, parts):
+    """One picture engine's ``_load_sync`` against a fake mflux model; returns its log records. The gates venv has
+    no mflux — the real load is measured through gpuq (``rsi/READY-S145.md``) — so what a CPU test can prove is the
+    wiring and the words: which number the engine says runs, and whether it read it off the modules."""
     import sys
     import types
 
-    class FakeModel:
-        def parameters(self):
-            return []
-
-    if bits is not _NO_BITS:
-        FakeModel.bits = bits
+    model = _fake_picture_model(bits=bits, parts=parts)
 
     if engine == "z-image":
         module = types.ModuleType("mflux.models.z_image.variants.z_image")
-        module.ZImage = lambda **kw: FakeModel()
+        module.ZImage = lambda **kw: model
         config = types.ModuleType("mflux.models.common.config.model_config")
         config.ModelConfig = types.SimpleNamespace(
             z_image_turbo=lambda: None, z_image=lambda: None
@@ -218,7 +267,7 @@ def _load_with_fake_mflux(tmp_path, *, engine: str, quantize, bits):
         module = types.ModuleType(
             "mflux.models.qwen21.variants.edit.qwen_image_21_edit"
         )
-        module.QwenImage21Edit = lambda **kw: FakeModel()
+        module.QwenImage21Edit = lambda **kw: model
         config = types.ModuleType("mflux.models.common.config")
         config.ModelConfig = types.SimpleNamespace(
             qwen_image_21_turbo=lambda: None, qwen_image_21=lambda: None
@@ -346,41 +395,92 @@ class TestQuantizeAtLoad:
                 sys.modules[k] = v
         assert seen.get("quantize") == 8
 
+    def test_the_bits_are_read_off_the_modules_not_off_the_report(self):
+        """The measurement itself, on real mlx modules: a model whose leaves disagree with what mflux reported."""
+        from yunshu_engine.image_engine import bits_each_part_runs_at
+
+        assert bits_each_part_runs_at(_fake_picture_model(bits=8, parts=_MIXED)) == {
+            "vae": {8: 1},
+            "transformer": {16: 1},
+            "text_encoder": {16: 1},
+        }
+
     def test_a_smaller_checkpoint_keeps_its_own_bits_and_says_so(self, tmp_path):
         """Asked 8 of a checkpoint made at 4: mflux keeps the stored level and ignores the request
         (``QuantizationResolution``), so the log must say 4 runs, at warning level, and must not claim 8."""
-        records = _load_with_fake_mflux(tmp_path, engine="z-image", quantize=8, bits=4)
-        assert "runs at 4" in _said(records)
-        assert "loaded at 8 bits as asked" not in _said(records)
+        records = _load_with_fake_mflux(
+            tmp_path, engine="z-image", quantize=8, bits=4, parts=_MADE_AT_4
+        )
+        assert "transformer runs at 4 bits" in _said(records)
+        assert "every part runs at 8 bits as asked" not in _said(records)
         assert [
-            record.levelno for record in records if "runs at 4" in record.getMessage()
+            record.levelno
+            for record in records
+            if "runs at 4 bits" in record.getMessage()
         ] == [logging.WARNING]
 
     def test_what_was_asked_is_what_runs_when_the_file_was_full_precision(
         self, tmp_path
     ):
-        records = _load_with_fake_mflux(tmp_path, engine="z-image", quantize=8, bits=8)
+        """The spec's own example, 8 bit of a bf16 file: the file carries no level, mflux quantizes on load,
+        and every part really is 8 — so this is the one case that may say the request reached."""
+        records = _load_with_fake_mflux(
+            tmp_path, engine="z-image", quantize=8, bits=8, parts=_MADE_AT_8
+        )
         said = _said(records)
-        assert "loaded at 8 bits as asked" in said
+        assert "every part runs at 8 bits as asked" in said
         assert all(record.levelno < logging.WARNING for record in records)
+
+    def test_a_mixed_checkpoint_says_which_part_did_not_get_the_bits(self, tmp_path):
+        """The defect: an 8-bit VAE beside a full-precision transformer. mflux reads the stored level off the
+        first component whose file carries it and applies it to the whole model, so ``model.bits`` says 8 while
+        the transformer runs at its file's width — and the picture comes out the full-precision one."""
+        records = _load_with_fake_mflux(
+            tmp_path, engine="z-image", quantize=8, bits=8, parts=_MIXED
+        )
+        said = _said(records)
+        assert (
+            "asked for 8 bits, but text_encoder runs at 16 bits; transformer runs at 16 bits"
+            in said
+        )
+        assert [
+            record.levelno
+            for record in records
+            if "did not reach them" in record.getMessage()
+        ] == [logging.WARNING]
 
     def test_nothing_asked_names_the_bits_the_checkpoint_has(self, tmp_path):
         """The default: a checkpoint served as it stands. Its own bits are worth saying, and nothing was asked."""
         records = _load_with_fake_mflux(
-            tmp_path, engine="z-image", quantize=None, bits=4
+            tmp_path, engine="z-image", quantize=None, bits=4, parts=_MADE_AT_4
         )
-        assert "runs at 4 bits, the checkpoint's own" in _said(records)
+        said = _said(records)
+        assert "the checkpoint's own" in said
+        assert "transformer: 4 bits" in said
 
     def test_a_model_that_reports_no_bit_width_claims_none(self, tmp_path):
-        """No ``bits`` on the model: say what was asked and that it is not confirmed, rather than claim a width."""
+        """No ``bits`` on the model: the modules are still read, and mflux's own report is said to be nothing
+        rather than a width invented for it."""
         records = _load_with_fake_mflux(
-            tmp_path, engine="z-image", quantize=8, bits=_NO_BITS
+            tmp_path, engine="z-image", quantize=8, bits=_NO_BITS, parts=_AT_ITS_FILE
+        )
+        said = _said(records)
+        assert "transformer runs at 16 bits" in said
+        assert "mflux's own report is none" in said
+        assert "every part runs at 8 bits as asked" not in said
+
+    def test_a_model_with_no_leaves_at_all_claims_none(self, tmp_path):
+        """Nothing to read: say what was asked and that it is not confirmed, rather than claim a width."""
+        records = _load_with_fake_mflux(
+            tmp_path, engine="z-image", quantize=8, bits=_NO_BITS, parts={}
         )
         said = _said(records)
         assert "reports no bit width" in said
-        assert "loaded at 8 bits as asked" not in said
+        assert "every part runs at 8 bits as asked" not in said
 
     def test_the_qwen_engine_says_what_runs_too(self, tmp_path):
         """One defect, the whole class: both picture engines went through the same claim."""
-        records = _load_with_fake_mflux(tmp_path, engine="qwen", quantize=8, bits=4)
-        assert "runs at 4" in _said(records)
+        records = _load_with_fake_mflux(
+            tmp_path, engine="qwen", quantize=8, bits=8, parts=_MIXED
+        )
+        assert "transformer runs at 16 bits" in _said(records)
