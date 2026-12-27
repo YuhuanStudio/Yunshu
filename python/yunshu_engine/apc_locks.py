@@ -28,7 +28,8 @@ ORDER = (
     "file_tier",  # FileTier._lock
     "profiles",  # ProfileStore._lock
     "warm",  # the WARM tier
-    "prefetch",  # the prefetch thread's table
+    "prefetch",  # the prefetch thread's table; held while a read is handed to the pool
+    "read_pool",  # the read pool's queue
     "cache_check",  # the cache checker
     "registry",  # disk_budget._REG_LOCK: one budget per root
     "shares",  # SharedBudget._lock: which caches share the RAM budget
@@ -40,7 +41,7 @@ SITES: dict[str, tuple[str, ...]] = {
     "apc_chunks.py": ("lineage", "chunk_refs"),
     "apc_storage.py": ("profiles", "file_tier", "lease"),
     "apc_warm.py": ("warm",),
-    "apc_prefetch.py": ("prefetch",),
+    "apc_prefetch.py": ("read_pool", "prefetch"),
     "apc_cache_check.py": ("cache_check",),
     "apc/disk_budget.py": ("budget", "hold", "registry"),
     "apc/shared_budget.py": ("shares",),

@@ -98,8 +98,8 @@ What the doc missed was never tested: a real server, the official field lists, a
 | chat `tool_choice: {"type": "allowed_tools"}` 400; Responses form silently degraded to a prompt-injected tool call | not modelled | folded into `tools` + mode on both routes |
 | Responses `usage.input_tokens_details` lacked `cache_write_tokens`, which the current `openai` `Response` type requires | field added upstream | present (0; real writes are in `x_yunshu`) |
 
-Known gaps (listed with reasons in `test_spec_field_inventory.py`): chat `functions` / `function_call` (deprecated), custom
-tools in chat, Responses `prompt` templates, messages with no `user` turn, Responses `input` omitted. Yunshu ends Responses streams
+Known gaps (listed with reasons in `test_spec_field_inventory.py`): custom
+tools with a grammar in chat (plain text input works), Responses `prompt` templates, messages with no `user` turn, Responses `input` omitted. Yunshu ends Responses streams
 with `data: [DONE]` (the real API does not); every SDK and Codex stop on it, so the validator tolerates it.
 
 ## Verifying the claims: `scripts/dev/agentcompat`
