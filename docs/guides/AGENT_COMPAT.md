@@ -64,8 +64,8 @@ window; the cost line is Claude Code's own arithmetic and cannot be corrected fr
 ## Drift against the latest CLIs
 
 The tables above describe the pinned census CLIs. `scripts/dev/agentcompat` (below) reruns the census with
-the newest releases and fails when anything new is not written down here. Last run: Claude Code 2.1.316,
-Codex 0.166.0, opencode 1.19.5.
+the newest releases and fails when anything new is not written down here. Last run: 2026-12-27 —
+Claude Code 2.1.358, Codex 0.180.0, opencode 1.19.6 (the newest published at that date).
 
 | New item | Seen in | Yunshu |
 |---|---|---|
@@ -83,6 +83,7 @@ Codex 0.166.0, opencode 1.19.5.
 | headers `x-codex-exclude`, `x-codex-exclude-stream-fields` | Codex 0.180.0 | ignored: the full response is sent |
 | header `x-codex-beta-features: remote_compaction_v2` (input item `compaction_trigger`) | Codex 0.180.0 | supported: the turn answers with one `compaction` item. Codex asks for it only from a provider named `OpenAI` (also when pointed here with `openai_base_url`), an Azure one, or one with `capabilities.remote_compaction = "v2"`; any other custom provider compacts itself |
 | `/v1/responses` tools: namespaces `goals`, `message_user`; functions `list_agent_models`, `view_image` | Codex 0.180.0 | accepted, as other namespace and function tools |
+| `/v1/responses` `client_metadata.originator` (and the other sub-fields `session_id`, `thread_id`, `root_turn_id`, `turn_id`, `x-codex-window-id`, `x-codex-installation-id`, `x-codex-turn-metadata`) | Codex 0.180.0 (census 2026-12-27; the same values the `originator` / `session-id` / `thread-id` headers carry) | accepted and ignored: `client_metadata` is a free-form dict on the request model |
 
 ### Found by the latest-CLI run and the SDK-field inventory (2026-10-06)
 

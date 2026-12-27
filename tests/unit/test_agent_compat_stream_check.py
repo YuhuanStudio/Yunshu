@@ -213,6 +213,77 @@ def test_body_checks_use_sdk_models():
     assert sc.check_body("/v1/chat/completions", ok) == []
 
 
+def test_anthropic_max_tokens_truncation_is_valid():
+    # a replay caps generation at a few tokens: the server stops mid tool_use with stop_reason
+    # max_tokens and partial input JSON — exactly what the real API does, not a violation
+    ev = copy.deepcopy(_anth(tool=True))
+    ev[4][1]["delta"]["partial_json"] = ""  # '{"a":' never closed
+    ev[-2][1]["delta"]["stop_reason"] = "max_tokens"
+    assert sc.check_anthropic_stream(ev) == []
+    # the same cut without the truncation stop reason is still a violation
+    ev[-2][1]["delta"]["stop_reason"] = "end_turn"
+    assert any("JSON" in x for x in sc.check_anthropic_stream(ev))
+
+
+def test_chat_length_truncation_is_valid():
+    tool = [
+        _chunk(
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "i",
+                        "type": "function",
+                        "function": {"name": "f", "arguments": ""},
+                    }
+                ],
+            }
+        ),
+        _chunk({"tool_calls": [{"index": 0, "function": {"arguments": '{"a":'}}]}),
+        _chunk({}, "length"),
+        (None, "[DONE]"),
+    ]
+    assert sc.check_chat_stream(tool) == []
+    tool[2] = _chunk({}, "stop")
+    assert any("arguments" in x for x in sc.check_chat_stream(tool))
+
+
+def test_responses_incomplete_max_output_tokens_is_valid():
+    item = {
+        "type": "function_call",
+        "id": "fc",
+        "call_id": "c",
+        "name": "f",
+        "arguments": '{"a":',
+    }
+    incomplete = {
+        "id": "r",
+        "object": "response",
+        "status": "incomplete",
+        "incomplete_details": {"reason": "max_output_tokens"},
+        "model": "m",
+        "output": [item],
+        "usage": {},
+    }
+    ev = [
+        _r("response.created", 0, response=incomplete),
+        _r("response.output_item.added", 1, output_index=0, item=item),
+        _r("response.output_item.done", 2, output_index=0, item=item),
+        _r("response.incomplete", 3, response=incomplete),
+    ]
+    assert sc.check_responses_stream(ev) == []
+    completed = {k: v for k, v in incomplete.items() if k != "incomplete_details"}
+    completed["status"] = "completed"
+    ev2 = [
+        _r("response.created", 0, response=completed),
+        _r("response.output_item.added", 1, output_index=0, item=item),
+        _r("response.output_item.done", 2, output_index=0, item=item),
+        _r("response.completed", 3, response=completed),
+    ]
+    assert any("arguments" in x for x in sc.check_responses_stream(ev2))
+
+
 def test_responses_trailing_done_is_tolerated():
     resp = {
         "id": "r",

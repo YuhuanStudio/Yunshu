@@ -73,6 +73,17 @@ def test_replay_thin_keeps_last_request():
     assert replay.thin(list(range(6)), 0) == list(range(6))
 
 
+def test_submit_env_drops_yvp_and_leads_the_harness_python(monkeypatch):
+    monkeypatch.setattr(ac, "PY", "/opt/harness-venv/bin/python")
+    monkeypatch.setenv("YVP_GATE_PORT", "9")
+    monkeypatch.setenv("KEEP_ME", "1")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    env = ac._submit_env()
+    assert "YVP_GATE_PORT" not in env and env["KEEP_ME"] == "1"
+    head, _, rest = env["PATH"].partition(":")
+    assert head == "/opt/harness-venv/bin" and rest == "/usr/bin:/bin"
+
+
 def test_m3_log_tail_keeps_the_whole_job_log(tmp_path, monkeypatch):
     class R:
         stdout = "\n".join(f"l{i}" for i in range(100))
