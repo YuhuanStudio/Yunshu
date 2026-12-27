@@ -600,6 +600,19 @@ class PrometheusMetrics:
             ("apc_exact_stores", "APC exact checkpoints stored"),
             ("apc_disk_hits", "APC SSD tier hits"),
             ("apc_disk_writes", "APC SSD tier writes"),
+            (
+                "apc_disk_written_bytes",
+                "Published exact checkpoint and chunk bytes since this store opened; excludes torn temp files",
+            ),
+            (
+                "apc_disk_write_avoided_estimate_bytes",
+                "Estimated payload bytes avoided by gain deferrals; excludes headers and assumes matching prefix chunks are shared",
+            ),
+            ("apc_disk_persist_deferred", "APC writes deferred by the token gain rule"),
+            (
+                "apc_dropped_unpersisted_lost",
+                "Evicted checkpoints lost at the writer handoff bound or memory reserve",
+            ),
             ("apc_memory_evictions", "APC RAM evictions"),
             ("apc_memory_skips", "APC checkpoints skipped by the RAM budget"),
             ("apc_warm_demotions", "Checkpoints demoted from RAM to the WARM tier"),

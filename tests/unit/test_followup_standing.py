@@ -181,13 +181,21 @@ def test_an_unstored_reply_is_not_held(monkeypatch):
     assert coord.standing == [] and offered == [caches]
 
 
-def test_a_reply_the_store_refuses_stays_held_while_the_runner_is_idle(monkeypatch):
+@pytest.mark.parametrize("deferred", (False, True))
+def test_a_reply_the_store_refuses_stays_held_while_the_runner_is_idle(
+    monkeypatch, deferred
+):
     """B-641: over the RAM budget the store says no; dropped, every later turn read a longer tail."""
     offered, coord, group = _setup(monkeypatch, stored=False)
     coord.manager.NO_ROOM_REFUSALS = {"no room in the memory budget"}
 
     def refuse(*a, **k):
-        coord.manager.last_store_refusal = "no room in the memory budget"
+        coord.manager.last_store_refusal = (
+            "deferred, the disk has 32 tokens fewer"
+            if deferred
+            else "no room in the memory budget"
+        )
+        coord.manager.last_store_deferred = deferred
         return False
 
     monkeypatch.setattr(BatchRunner, "_store_decode_cache", staticmethod(refuse))
