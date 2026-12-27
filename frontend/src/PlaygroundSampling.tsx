@@ -5,6 +5,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  Field,
   Input,
 } from "@yuhuanowo/yunui";
 import { t } from "./i18n";
@@ -46,20 +47,18 @@ export default function PlaygroundSampling({
       <CollapsibleContent className="-mx-1">
         <div className="space-y-2 px-1 pb-1 pt-2">
           {SAMPLING_FIELDS.map((f) => (
-            <div
+            <Field
               key={f.key}
-              className="flex items-center justify-between gap-3 text-xs"
+              layout="row"
+              label={t(`playground.params.${f.key}`)}
             >
-              <label htmlFor={`sampling-${f.key}`}>
-                {t(`playground.params.${f.key}`)}
-              </label>
               <Input
                 id={`sampling-${f.key}`}
                 type="number"
                 min={0}
                 max={f.key === "seed" ? undefined : f.max}
                 step={f.step}
-                className="h-8 w-36 text-right text-xs"
+                className="w-36 text-right"
                 placeholder={t("playground.params.thinkAuto")}
                 value={value[f.key] ?? ""}
                 onChange={(e) =>
@@ -74,7 +73,7 @@ export default function PlaygroundSampling({
                   )
                 }
               />
-            </div>
+            </Field>
           ))}
         </div>
       </CollapsibleContent>

@@ -117,7 +117,6 @@ export function ModelActions({
           <Button
             size="sm"
             variant="ghost"
-            className="min-h-[34px]"
             onClick={() => setReview(null)}
           >
             {t("models.fit.cancel")}
@@ -185,7 +184,7 @@ export function ModelActions({
           <Button
             size="icon"
             variant="ghost"
-            className="h-8 w-8"
+            className="shrink-0 h-8 w-8"
             disabled={!online || !supportsChat(model)}
             aria-label={t("models.actions.test")}
             title={
@@ -202,7 +201,7 @@ export function ModelActions({
             <Button
               size="icon"
               variant="ghost"
-              className="h-8 w-8"
+              className="shrink-0 h-8 w-8"
               disabled={!online || !!busy || model.loading || checking}
               aria-label={t("models.actions.load")}
               title={fit?.text ?? t("models.actions.load")}
@@ -403,7 +402,6 @@ export function ModelActions({
           modelId={model.id}
           disabled={!online || !!busy || model.loading}
           perform={perform}
-          triggerClassName="rounded-[11px]"
         />
       </div>
       <FitHint fit={fit} className="basis-full" />

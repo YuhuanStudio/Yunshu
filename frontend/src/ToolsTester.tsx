@@ -8,6 +8,7 @@ import {
   SegmentedTray,
   StatusIndicator,
   Textarea,
+  Field,
 } from "@yuhuanowo/yunui";
 import { ToolCall } from "@yuhuanowo/yunui/ai";
 import { ApiError, requestJson, type Connection } from "./api";
@@ -265,19 +266,14 @@ export function ToolsTester({
         />
         {tab === "tools" ? (
           <div className="space-y-1.5">
-            <label
-              className="text-xs text-muted-foreground"
-              htmlFor="tools-defs"
-            >
-              {t("playground.tools.defs.label")}
-            </label>
-            <Textarea
-              id="tools-defs"
+            <Field id="tools-defs" label={t("playground.tools.defs.label")}>
+              <Textarea autoGrow maxRows={16}
               className="min-h-40 font-mono text-xs"
               value={defs}
               spellCheck={false}
               onChange={(e) => setDefs(e.target.value)}
             />
+            </Field>
             <p
               className={`text-xs ${checked.ok ? "text-muted-foreground" : "text-error"}`}
               data-testid="defs-status"
@@ -290,19 +286,14 @@ export function ToolsTester({
           </div>
         ) : (
           <div className="space-y-1.5">
-            <label
-              className="text-xs text-muted-foreground"
-              htmlFor="tools-schema"
-            >
-              {t("playground.tools.schema.label")}
-            </label>
-            <Textarea
-              id="tools-schema"
+            <Field id="tools-schema" label={t("playground.tools.schema.label")}>
+              <Textarea autoGrow maxRows={16}
               className="min-h-40 font-mono text-xs"
               value={schemaText}
               spellCheck={false}
               onChange={(e) => setSchemaText(e.target.value)}
             />
+            </Field>
             {"error" in schema && (
               <p
                 className="text-xs text-error"
@@ -322,18 +313,13 @@ export function ToolsTester({
           </div>
         )}
         <div className="space-y-1.5">
-          <label
-            className="text-xs text-muted-foreground"
-            htmlFor="tools-prompt"
-          >
-            {t("playground.tools.prompt.label")}
-          </label>
-          <Textarea
-            id="tools-prompt"
+          <Field id="tools-prompt" label={t("playground.tools.prompt.label")}>
+            <Textarea autoGrow maxRows={16}
             className="min-h-16 text-sm"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
           />
+          </Field>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span title={sendBlock ?? undefined}>
@@ -452,16 +438,10 @@ export function ToolsTester({
                       )}
                       {i === rounds.length - 1 && waiting && (
                         <>
-                          <label
-                            className="text-xs text-muted-foreground"
-                            htmlFor={`res-${c.id}`}
-                          >
-                            {t("playground.tools.call.result", {
+                          <Field id={`res-${c.id}`} label={t("playground.tools.call.result", {
                               name: c.name,
-                            })}
-                          </label>
-                          <Textarea
-                            id={`res-${c.id}`}
+                            })}>
+                            <Textarea autoGrow maxRows={16}
                             className="min-h-12 font-mono text-xs"
                             value={d.results[c.id] ?? ""}
                             spellCheck={false}
@@ -481,6 +461,7 @@ export function ToolsTester({
                               )
                             }
                           />
+                          </Field>
                         </>
                       )}
                     </div>

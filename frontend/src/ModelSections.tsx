@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { copyLabels } from "./copy-labels.ts";
 import {
   AreaChart,
   Button,
@@ -11,12 +12,11 @@ import {
   Thead,
   Tr,
   Tag,
+  CopyButton,
 } from "@yuhuanowo/yunui";
 import {
   Activity,
-  Check,
   ChevronDown,
-  Copy,
   Database,
   FastForward,
   HardDrive,
@@ -49,7 +49,6 @@ import { unitLabel } from "./unit-label";
 import type { Row } from "./RequestTrace";
 import { useSignals } from "./signals";
 import { number, useNow } from "./ui";
-import { copyText } from "./secure-context.ts";
 
 /** Yunxin's section heading: h2 + a one-line muted hint, optional right-aligned meta. */
 export function Section({
@@ -693,7 +692,7 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
                     ] as const
                   ).map(([k, v]) => (
                     <div key={k} className="flex min-w-0 flex-col gap-0.5">
-                      <span className="truncate text-[10px] uppercase tracking-wide text-muted-foreground">
+                      <span className="truncate text-[10px] text-muted-foreground">
                         {t(`models.detail.live.col.${k}`)}
                       </span>
                       <span className="break-words font-mono text-sm tabular-nums">
@@ -741,7 +740,6 @@ export function ModelCardRaw({
   online: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const text = card ? JSON.stringify(card, null, 2) : "";
   return (
     <Section
@@ -764,22 +762,10 @@ export function ModelCardRaw({
           />
         </Button>
         {open && text && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-auto px-1"
-            onClick={() => {
-              void copyText(text).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              });
-            }}
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied
-              ? t("models.detail.card.copied")
-              : t("models.detail.card.copy")}
-          </Button>
+          <CopyButton
+            value={text}
+            labels={copyLabels(t("models.detail.card.copy"))}
+          />
         )}
       </div>
       {open && (

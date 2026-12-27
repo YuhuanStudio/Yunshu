@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, ConfirmModal } from "@yuhuanowo/yunui";
+import { Button, confirm } from "@yuhuanowo/yunui";
 import { requestJson, type Connection } from "./api.ts";
 import { t } from "./i18n/index.ts";
 
@@ -8,10 +8,17 @@ import { t } from "./i18n/index.ts";
  * usually somebody's measurement or upgrade, and resuming reloads the models under it.
  */
 export function ResumeServing({ connection }: { connection: Connection }) {
-  const [open, setOpen] = useState(false),
-    [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   async function resume() {
-    setOpen(false);
+    setError(null);
+    const sure = await confirm({
+      variant: "warning",
+      title: t("overview.resume.title"),
+      message: t("overview.resume.description"),
+      confirmText: t("overview.resume.action"),
+      cancelText: t("overview.resume.keep"),
+    });
+    if (!sure) return;
     try {
       await requestJson(connection, "/yunshu/maintenance", {
         method: "POST",
@@ -27,10 +34,7 @@ export function ResumeServing({ connection }: { connection: Connection }) {
         className="shrink-0"
         size="sm"
         variant="outline"
-        onClick={() => {
-          setError(null);
-          setOpen(true);
-        }}
+        onClick={() => void resume()}
       >
         {t("overview.resume.action")}
       </Button>
@@ -39,16 +43,6 @@ export function ResumeServing({ connection }: { connection: Connection }) {
           {error}
         </span>
       )}
-      <ConfirmModal
-        isOpen={open}
-        variant="warning"
-        title={t("overview.resume.title")}
-        message={t("overview.resume.description")}
-        confirmText={t("overview.resume.action")}
-        cancelText={t("overview.resume.keep")}
-        onConfirm={() => void resume()}
-        onClose={() => setOpen(false)}
-      />
     </>
   );
 }

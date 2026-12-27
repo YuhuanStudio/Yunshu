@@ -8,25 +8,14 @@ import {
   Slider,
   Switch,
   Textarea,
+  Field,
 } from "@yuhuanowo/yunui";
 import { Download, RotateCcw, Trash2, X } from "lucide-react";
 import { setRequestClass, type Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
-import {
-  Field,
-  KINDS,
-  StudioLayout,
-  StudioModelField,
-  errText,
-  ensureLoaded,
-  useBlobUrls,
-  useChosenModel,
-  useRun,
-  useStudioHistory,
-  useStudioModels,
-} from "./studio-parts";
+import { KINDS, StudioLayout, StudioModelField, errText, ensureLoaded, useBlobUrls, useChosenModel, useRun, useStudioHistory, useStudioModels } from "./studio-parts";
 import { CanWaitSwitch, standsStill, useCanWait } from "./can-wait";
 import { clock, etaSeconds, parseVideoJob } from "./studio-lib";
 import { deleteJson, getBlob, getJson, postJson } from "./studio-net";
@@ -166,7 +155,7 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
     <>
       <StudioModelField models={models} value={model} onChange={setModel} label={t("studio.model")} />
       <Field label={t("studio.video.prompt")}>
-        <Textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t("studio.video.placeholder")} data-testid="video-prompt" />
+        <Textarea autoGrow maxRows={16} rows={5} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t("studio.video.placeholder")} data-testid="video-prompt" />
       </Field>
       <Field label={t("studio.video.seconds", { s: seconds })}>
         <Slider min={5} max={15} step={1} value={[seconds]} onValueChange={(v) => setSeconds(v[0] ?? 5)} label={t("studio.video.seconds", { s: seconds })} />
@@ -229,18 +218,18 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
                     </Button>
                   ) : (
                     <>
-                      <Button size="icon" variant="ghost" aria-label={t("studio.video.again")} onClick={() => { setPrompt(e.title); setSeconds(m.seconds); setSize(m.size); setTurbo(m.turbo); }}>
+                      <Button size="icon" className="shrink-0" variant="ghost" aria-label={t("studio.video.again")} onClick={() => { setPrompt(e.title); setSeconds(m.seconds); setSize(m.size); setTurbo(m.turbo); }}>
                         <RotateCcw className="size-4" />
                       </Button>
                       {e.blob && (
-                        <Button size="icon" variant="ghost" aria-label={t("studio.download")} onClick={() => saveBlob(`yunshu-${m.jobId}.mp4`, e.blob as Blob)}>
+                        <Button size="icon" className="shrink-0" variant="ghost" aria-label={t("studio.download")} onClick={() => saveBlob(`yunshu-${m.jobId}.mp4`, e.blob as Blob)}>
                           <Download className="size-4" />
                         </Button>
                       )}
                     </>
                   )}
                   {!active && (
-                    <Button size="icon" variant="ghost" aria-label={t("studio.delete")} onClick={() => void discard(e)}>
+                    <Button size="icon" className="shrink-0" variant="ghost" aria-label={t("studio.delete")} onClick={() => void discard(e)}>
                       <Trash2 className="size-4" />
                     </Button>
                   )}

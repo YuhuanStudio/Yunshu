@@ -65,7 +65,7 @@ test("paused with nothing saved: the Playground picker is disabled and says why"
   // The composer's model menu (YunUI's ChatComposer) has no model to offer: opened, it says why.
   await page.locator("[data-model-trigger]").click();
   await expect(
-    page.getByRole("status", { name: "測試模型" }).filter({ hasText: "因量測暫停" }),
+    page.getByRole("option").filter({ hasText: "因量測暫停" }),
   ).toBeVisible();
   await expect(page.getByTestId("playground")).not.toContainText("選擇模型");
 });

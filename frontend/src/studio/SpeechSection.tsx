@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AudioPlayer } from "@yuhuanowo/yunui/patterns";
 import {
   Button,
   Input,
@@ -11,26 +12,14 @@ import {
   Slider,
   Switch,
   Textarea,
+  Field,
 } from "@yuhuanowo/yunui";
-import { Download, Pause, Play, Plus, Volume2 } from "lucide-react";
+import { Plus, Volume2 } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
-import {
-  Field,
-  KINDS,
-  MediaHistory,
-  ResultSlot,
-  StudioLayout,
-  StudioModelField,
-  ensureLoaded,
-  useBlobUrls,
-  useChosenModel,
-  useRun,
-  useStudioHistory,
-  useStudioModels,
-} from "./studio-parts";
+import { KINDS, MediaHistory, ResultSlot, StudioLayout, StudioModelField, ensureLoaded, useChosenModel, useRun, useStudioHistory, useStudioModels } from "./studio-parts";
 import { CanWaitSwitch, useCanWait } from "./can-wait";
 import { StreamPlayer, Waveform, blobPeaks } from "./studio-audio";
 import { floatToWav, parseVoices, pcm16ToFloat, peaks, voiceLabel } from "./studio-lib";
@@ -54,14 +43,10 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
   const [clone, setClone] = useState(false);
   const [result, setResult] = useState<{ blob: Blob; url: string; peaks: number[]; duration: number } | null>(null);
   const [livePeaks, setLivePeaks] = useState<number[]>([]);
-  const [progress, setProgress] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const audio = useRef<HTMLAudioElement | null>(null);
   const player = useRef<StreamPlayer | null>(null);
   const run = useRun();
   const wait = useCanWait(connection, run.busy);
   const history = useStudioHistory("speech");
-  const urls = useBlobUrls(history.entries);
   const resultRef = useRef(result);
   resultRef.current = result;
 
@@ -99,7 +84,6 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
     const p = known ?? (await blobPeaks(blob, BARS));
     if (resultRef.current) URL.revokeObjectURL(resultRef.current.url);
     setResult({ blob, url: URL.createObjectURL(blob), peaks: p.peaks, duration: p.duration });
-    setProgress(0);
     await history.add({ title, model, meta: { voice, speed, format: blob.type }, blob });
   }
 
@@ -165,18 +149,12 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
     }, t("studio.speech.failed"));
   }
 
-  const toggle = () => {
-    const a = audio.current;
-    if (!a) return;
-    if (a.paused) void a.play();
-    else a.pause();
-  };
 
   const controls = (
     <>
       <StudioModelField models={models} value={model} onChange={setModel} label={t("studio.model")} />
       <Field label={t("studio.speech.text")}>
-        <Textarea
+        <Textarea autoGrow maxRows={16}
           rows={6}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -199,10 +177,10 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
               ))}
             </SelectContent>
           </Select>
-          <Button size="icon" variant="outline" aria-label={t("studio.speech.preview")} disabled={!voice || !model || run.busy} onClick={() => void preview()}>
+          <Button size="icon" className="shrink-0" variant="outline" aria-label={t("studio.speech.preview")} disabled={!voice || !model || run.busy} onClick={() => void preview()}>
             <Volume2 className="size-4" />
           </Button>
-          <Button size="icon" variant="outline" aria-label={t("studio.clone.title")} onClick={() => setClone(true)} data-testid="clone-open">
+          <Button size="icon" className="shrink-0" variant="outline" aria-label={t("studio.clone.title")} onClick={() => setClone(true)} data-testid="clone-open">
             <Plus className="size-4" />
           </Button>
         </div>
@@ -221,13 +199,9 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
           <Input inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value.replace(/\D/g, ""))} placeholder={t("studio.random")} />
         </Field>
       </div>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium">{t("studio.speech.stream")}</p>
-          <p className="text-xs text-muted-foreground">{t("studio.speech.streamHint")}</p>
-        </div>
-        <Switch checked={stream} onCheckedChange={setStream} label={t("studio.speech.stream")} />
-      </div>
+      <Field layout="row" label={t("studio.speech.stream")} hint={t("studio.speech.streamHint")}>
+        <Switch checked={stream} onCheckedChange={setStream} />
+      </Field>
       {!stream && (
         <Field label={t("studio.speech.format")}>
           <SegmentedTray aria-label={t("studio.speech.format")} value={format} onChange={setFormat} options={[{ value: "wav", label: "WAV" }, { value: "mp3", label: "MP3" }]} />
@@ -259,34 +233,24 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
       >
         {bars.length || result ? (
           <div className="space-y-3">
-            <Waveform
-              peaks={bars}
-              progress={run.busy ? 1 : progress}
-              label={t("studio.speech.wave")}
-              onSeek={(f) => {
-                if (audio.current && result?.duration) audio.current.currentTime = f * result.duration;
-              }}
-            />
-            {result && !run.busy && (
-              <div className="flex flex-wrap items-center gap-2">
-                <audio
-                  ref={audio}
-                  src={result.url}
-                  onTimeUpdate={(e) => setProgress(result.duration ? e.currentTarget.currentTime / result.duration : 0)}
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onEnded={() => setPlaying(false)}
-                  data-testid="speech-audio"
-                />
-                <Button size="sm" onClick={toggle}>
-                  {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-                  {playing ? t("studio.pause") : t("studio.play")}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => saveBlob(`yunshu-speech.${result.blob.type.includes("mpeg") ? "mp3" : "wav"}`, result.blob)}>
-                  <Download className="size-4" />
-                  {t("studio.download")}
-                </Button>
-              </div>
+            {result && !run.busy ? (
+              <AudioPlayer
+                // the result card is the frame
+                className="border-0 bg-transparent p-0"
+                src={result.url}
+                // the loudest moment is full height, as in the live waveform
+                peaks={result.peaks.map((p) => p / Math.max(...result.peaks, 1e-6))}
+                downloadName={`yunshu-speech.${result.blob.type.includes("mpeg") ? "mp3" : "wav"}`}
+                labels={{
+                  play: t("studio.play"),
+                  pause: t("studio.pause"),
+                  seek: t("studio.speech.wave"),
+                  download: t("studio.download"),
+                  error: t("studio.failed"),
+                }}
+              />
+            ) : (
+              <Waveform peaks={bars} progress={1} label={t("studio.speech.wave")} onSeek={() => {}} />
             )}
           </div>
         ) : (
@@ -296,7 +260,6 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
       <MediaHistory
         kind="audio"
         entries={history.entries}
-        urls={urls}
         onRemove={(id) => void history.remove(id)}
         onClear={() => void history.clear()}
         onDownload={(e) => e.blob && saveBlob(`yunshu-${e.id}.${e.blob.type.includes("mpeg") ? "mp3" : "wav"}`, e.blob)}

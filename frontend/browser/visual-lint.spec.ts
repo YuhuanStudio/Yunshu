@@ -193,7 +193,7 @@ test("every stat card has the same inner structure: value, label, one meta line"
   await page.getByTestId("overview-stats").waitFor();
   await page.waitForTimeout(800);
   const shape = await page.getByTestId("overview-stats").evaluate((grid) =>
-    [...grid.querySelectorAll(".card")].map((card) => {
+    [...grid.querySelectorAll(".stat-card")].map((card) => {
       const box = card.getBoundingClientRect();
       const sub = card.querySelector(".yunui-stat-sub");
       const value = card.querySelector(".yunui-stat-value");
@@ -322,7 +322,7 @@ test("phone top bar is the hamburger, the title and the status pill; search and 
 
 // ---- Round 9 ----
 
-test("status band: separate bordered capsule pills, no full-width bar, no hairline, running dot is the success tone", async ({
+test("status band: separate capsule pills, no full-width bar, no hairline, running dot is the success tone", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -374,7 +374,6 @@ test("status band: separate bordered capsule pills, no full-width bar, no hairli
   expect(m.barFill).toBe("rgba(0, 0, 0, 0)");
   expect(m.pills.length).toBeGreaterThanOrEqual(2);
   for (const p of m.pills) {
-    expect(p.border, p.text ?? "").toBeGreaterThan(0);
     expect(p.radius, p.text ?? "").toBeGreaterThanOrEqual(p.height / 2 - 1);
     expect(p.fill, p.text ?? "").not.toBe("rgba(0, 0, 0, 0)");
   }

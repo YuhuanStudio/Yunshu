@@ -1,4 +1,4 @@
-import { Button, Switch } from "@yuhuanowo/yunui";
+import { Button, Switch, Field } from "@yuhuanowo/yunui";
 import { Download, Trash2 } from "lucide-react";
 import { saveBlob } from "./save-blob";
 import { t, useLocale } from "./i18n/index.ts";
@@ -31,14 +31,16 @@ export function ArchiveControls({
     );
   return (
     <div className="space-y-2" data-testid="archive-controls">
-      <label className="flex items-center gap-2 text-sm text-foreground">
+      <Field
+        layout="check"
+        label={t("requests.archive.label")}
+        className="w-auto"
+      >
         <Switch
           checked={archive.enabled}
           onCheckedChange={archive.setEnabled}
-          aria-label={t("requests.archive.label")}
         />
-        {t("requests.archive.label")}
-      </label>
+      </Field>
       <p className="max-w-3xl">
         {t("requests.archive.help", {
           rows: number(ARCHIVE_MAX_ROWS, 0),

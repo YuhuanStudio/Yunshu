@@ -201,7 +201,7 @@ export function ClipPlayer({
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
       />
-      <Button size="icon" variant="outline" aria-label={playing ? t("studio.pause") : t("studio.play")} onClick={() => (playing ? own.current?.pause() : void own.current?.play())}>
+      <Button size="icon" className="shrink-0" variant="outline" aria-label={playing ? t("studio.pause") : t("studio.play")} onClick={() => (playing ? own.current?.pause() : void own.current?.play())}>
         {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
       </Button>
       <Slider

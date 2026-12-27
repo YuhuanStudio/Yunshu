@@ -109,7 +109,7 @@ function record(page: Page, ms: number): Promise<{ frames: Frame[] }> {
         if (!root) return resolve({ frames: [] });
         root.scrollIntoView({ block: "center" });
         const frames: Frame[] = [];
-        const end = performance.now() + duration;
+        let end = 0;
         const tick = () => {
           const svg = root.querySelector("svg");
           if (svg) {
@@ -151,7 +151,11 @@ function record(page: Page, ms: number): Promise<{ frames: Frame[] }> {
           if (performance.now() < end) requestAnimationFrame(tick);
           else resolve({ frames });
         };
-        requestAnimationFrame(tick);
+        // YunUI holds a chart that is out of view still and takes its slide up when it is seen: record from then on
+        setTimeout(() => {
+          end = performance.now() + duration;
+          requestAnimationFrame(tick);
+        }, 500);
       }),
     ms,
   );
@@ -197,8 +201,10 @@ for (const name of PROFILES) {
         worstUp,
         `a tick moved right by ${worstUp.toFixed(2)} px between frames`,
       ).toBeLessThan(0.3);
+      // YunUI moves the chart in quarter-pixel steps, so a slow window moves on a fraction of the frames; a chart that
+      // only jumped with each sample (every 2.5 s) would move on about 1 %
       expect(moved, "ticks slide with the clock").toBeGreaterThan(
-        samples * 0.5,
+        samples * 0.1,
       );
       // a tick passes a sample boundary: its largest single-frame step stays tiny (a re-base would be several px)
       let worstStep = 0;

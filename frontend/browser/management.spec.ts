@@ -459,6 +459,16 @@ test.describe("fixture-only API controls", () => {
     await expect(dialog.getByText("55", { exact: true })).toBeVisible();
     expect(fixture.detailCalls()).toBe(1);
 
+    // YunUI's Sheet takes the focus a moment after it opens (longer in WebKit) and ignores Escape until then (report D10)
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            !document.querySelector('[role="dialog"]') ||
+            !!document.activeElement?.closest('[role="dialog"]'),
+        ),
+      )
+      .toBe(true);
     await page.keyboard.press("Escape");
     await expect(dialog.getByText("777", { exact: true })).toHaveCount(0);
     await expect(detailsButton).toBeFocused();
@@ -506,20 +516,20 @@ test.describe("fixture-only API controls", () => {
     const playground = page.getByTestId("playground");
     await expect(playground).toBeVisible();
 
-    await playground
-      .getByRole("button", { name: "加入圖片", exact: true })
-      .click();
-    await expect(page.getByRole("dialog", { name: "圖片輸入" })).toBeVisible();
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW1sAAAAASUVORK5CYII=",
       "base64",
     );
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.locator('[data-yunui="chat-composer"] input[type="file"]').setInputFiles({
       name: "fixture.png",
       mimeType: "image/png",
       buffer: png,
     });
-    await expect(page.getByRole("dialog", { name: "圖片輸入" })).toHaveCount(0);
+    await expect(playground.getByTestId("image-pending")).toBeVisible();
+    // thinking is the composer's effort control: the first step is off
+    await playground.getByRole("button", { name: /^思考模式:/ }).click();
+    await page.getByRole("slider", { name: "思考模式" }).press("Home");
+    await page.keyboard.press("Escape");
     const prompt = playground.getByPlaceholder("輸入測試提示詞…");
     await prompt.fill("Describe this fixture image");
 
@@ -532,7 +542,6 @@ test.describe("fixture-only API controls", () => {
     const settings = sheet
       ? page.getByRole("dialog", { name: "生成參數" })
       : page.getByTestId("playground-panel");
-    await settings.getByRole("tab", { name: "關閉", exact: true }).click();
     await settings.getByRole("tab", { name: "JSON", exact: true }).click();
     if (sheet)
       await settings

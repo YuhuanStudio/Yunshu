@@ -50,7 +50,9 @@ async function audit(page: Page) {
         const cb = c.getBoundingClientRect();
         for (const el of c.querySelectorAll<HTMLElement>("*")) {
           const r = el.getBoundingClientRect();
-          if (r.width === 0) continue;
+          // the sizer of YunUI's middle cut is clipped by its own box; that box is checked
+          if (r.width === 0 || el.closest("[aria-hidden=true],.sr-only"))
+            continue;
           if (r.right > cb.right + 1 || r.left < cb.left - 1)
             out.push(
               `${id}: cell ${i} content ${el.tagName}.${String(el.className).slice(0, 30)} leaves the cell (${r.left}-${r.right} vs ${cb.left}-${cb.right})`,

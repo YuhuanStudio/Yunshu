@@ -275,6 +275,9 @@ export function FooterStatus({
             {pills.map((p, i) => (
               <StatusPill
                 key={p.key}
+                // each reading is a capsule of its own (YunUI's row draws them as one line of words): the capsule is
+                // the button the island grows from, and it floats over the page's text
+                flat={false}
                 label={
                   <>
                     <PillText pill={p} />
@@ -284,6 +287,8 @@ export function FooterStatus({
                       aria-haspopup="dialog"
                       aria-expanded={open && openKey === p.key}
                       aria-label={`${t("shell.island.trigger")}: ${p.label}`}
+                      // not the pill's `help`: its tooltip layer takes the island's Esc and outside press
+                      aria-description={p.help}
                       data-testid={
                         i === 0 ? "footer-trigger" : `footer-trigger-${p.key}`
                       }
@@ -296,7 +301,6 @@ export function FooterStatus({
                 }
                 tone={p.tone}
                 dot={p.dot}
-                help={p.help}
                 className={`${NARROW_HIDES[p.key] ?? ""} ${ISLAND_CAPSULE} transition-[translate,box-shadow] duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-px hover:shadow-[0_10px_24px_-8px_rgb(0_0_0/0.4)] ${open && openKey === p.key ? "-translate-y-px" : ""}`}
               />
             ))}

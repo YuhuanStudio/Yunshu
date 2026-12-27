@@ -1,3 +1,4 @@
+import { dropLabels } from "../drop-labels.ts";
 import { useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -12,28 +13,14 @@ import {
   SelectValue,
   Switch,
   Textarea,
+  Field,
 } from "@yuhuanowo/yunui";
 import { Copy, Download, ImagePlus, Shuffle, X } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
-import {
-  Field,
-  KINDS,
-  MediaHistory,
-  ResultSlot,
-  StudioLayout,
-  StudioModelField,
-  b64Blob,
-  blobToB64,
-  ensureLoaded,
-  useBlobUrls,
-  useChosenModel,
-  useRun,
-  useStudioHistory,
-  useStudioModels,
-} from "./studio-parts";
+import { KINDS, MediaHistory, ResultSlot, StudioLayout, StudioModelField, b64Blob, blobToB64, ensureLoaded, useChosenModel, useRun, useStudioHistory, useStudioModels } from "./studio-parts";
 import { CanWaitSwitch, useCanWait } from "./can-wait";
 import { IMAGE_SIZES, imageStreamStep, pngHasAlpha } from "./studio-lib";
 import { postJson, postStream } from "./studio-net";
@@ -76,7 +63,6 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
   const run = useRun();
   const wait = useCanWait(connection, run.busy);
   const history = useStudioHistory("image");
-  const urls = useBlobUrls(history.entries);
   const refsRef = useRef(refs);
   refsRef.current = refs;
   const shownRef = useRef(shown);
@@ -214,7 +200,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
       />
       <StudioModelField models={models} value={model} onChange={setModel} label={t("studio.model")} />
       <Field label={t("studio.image.prompt")}>
-        <Textarea
+        <Textarea autoGrow maxRows={16}
           value={prompt}
           rows={4}
           onChange={(e) => setPrompt(e.target.value)}
@@ -232,7 +218,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
                   size="icon"
                   variant="ghost"
                   aria-label={t("studio.remove")}
-                  className="absolute right-0 top-0 size-5 min-h-0 rounded-bl bg-background/80 p-0"
+                  className="shrink-0 absolute right-0 top-0 size-5 min-h-0 rounded-bl bg-background/80 p-0"
                   onClick={() => {
                     URL.revokeObjectURL(r.url);
                     setRefs(refs.filter((x) => x.id !== r.id));
@@ -244,7 +230,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
             ))}
           </div>
           {refs.length < MAX_REFS && (
-            <FileDropzone
+            <FileDropzone labels={dropLabels()}
               accept="image/*"
               multiple
               onFiles={addRefs}
@@ -287,7 +273,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
               onChange={(e) => setSeed(e.target.value.replace(/\D/g, ""))}
               placeholder={t("studio.random")}
             />
-            <Button size="icon" variant="outline" aria-label={t("studio.random")} onClick={() => setSeed(String(Math.floor(Math.random() * 2 ** 31)))}>
+            <Button size="icon" className="shrink-0" variant="outline" aria-label={t("studio.random")} onClick={() => setSeed(String(Math.floor(Math.random() * 2 ** 31)))}>
               <Shuffle className="size-4" />
             </Button>
           </div>
@@ -301,13 +287,9 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
           options={[1, 2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
         />
       </Field>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium">{t("studio.image.transparent")}</p>
-          <p className="text-xs text-muted-foreground">{t("studio.image.transparentHint")}</p>
-        </div>
-        <Switch checked={transparent} onCheckedChange={setTransparent} label={t("studio.image.transparent")} />
-      </div>
+      <Field layout="row" label={t("studio.image.transparent")} hint={t("studio.image.transparentHint")}>
+        <Switch checked={transparent} onCheckedChange={setTransparent} />
+      </Field>
       <CanWaitSwitch wait={wait} />
       <Button className="w-full" disabled={!canGo || run.busy} onClick={() => void go()} data-testid="image-go">
         {mode === "edit" ? t("studio.image.runEdit") : t("studio.image.run")}
@@ -370,7 +352,6 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
       <MediaHistory
         kind="image"
         entries={history.entries}
-        urls={urls}
         onRemove={(id) => void history.remove(id)}
         onClear={() => void history.clear()}
         onDownload={(e) => e.blob && saveBlob(`yunshu-${e.id}.png`, e.blob)}

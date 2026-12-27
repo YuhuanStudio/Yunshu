@@ -8,10 +8,8 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  IconButton,
   Spinner,
 } from "@yuhuanowo/yunui";
-import { Copy, Check, ThumbsUp, ThumbsDown } from "lucide-react";
 import { BrandMark } from "../BrandMark";
 import type { Connection } from "../api";
 import { t, tr, useLocale } from "../i18n";
@@ -26,7 +24,6 @@ import {
 } from "./ask-api";
 import { ChatHeader, type ChatComposerProps } from "@yuhuanowo/yunui/chat";
 import { AgentChat, type AgentChatMessage } from "@yuhuanowo/yunui/ai";
-import { copyText } from "../secure-context.ts";
 
 const Markdown = lazyPart(() =>
   import("@yuhuanowo/yunui/content").then((m) => ({
@@ -79,7 +76,6 @@ export default function AskAI({
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [copied, setCopied] = useState<number | null>(null);
   const controller = useRef<AbortController | null>(null);
   const [tabId] = useState(makeTabId);
   const stop = () => controller.current?.abort();
@@ -272,38 +268,30 @@ export default function AskAI({
             </Suspense>
           </div>
         ),
-        actions: turn.answer ? (
-          <>
-            <IconButton
-              icon={copied === i ? <Check size={14} /> : <Copy size={14} />}
-              label={t("docs.ask.copy")}
-              onClick={async () => {
-                try {
-                  await copyText(turn.answer);
-                  setCopied(i);
-                } catch {
-                  setError("copy_failed");
-                }
-              }}
-            />
-            {turn.complete && (
-              <>
-                <IconButton
-                  icon={<ThumbsUp size={14} />}
-                  label={t("docs.ask.good")}
-                  aria-pressed={turn.feedback === "good"}
-                  onClick={() => void feedback(turn, "good")}
-                />
-                <IconButton
-                  icon={<ThumbsDown size={14} />}
-                  label={t("docs.ask.bad")}
-                  aria-pressed={turn.feedback === "bad"}
-                  onClick={() => void feedback(turn, "bad")}
-                />
-              </>
-            )}
-          </>
-        ) : undefined,
+        actionBar: turn.answer
+          ? {
+              copy: turn.answer,
+              // thumbs once the answer is whole; a rating cannot be taken back
+              rating:
+                turn.feedback === "good"
+                  ? ("up" as const)
+                  : turn.feedback === "bad"
+                    ? ("down" as const)
+                    : null,
+              onRate: turn.complete
+                ? (rating) => {
+                    if (rating)
+                      void feedback(turn, rating === "up" ? "good" : "bad");
+                  }
+                : undefined,
+              labels: {
+                copy: t("docs.ask.copy"),
+                up: t("docs.ask.good"),
+                down: t("docs.ask.bad"),
+              },
+              quiet: false,
+            }
+          : undefined,
         footer:
           turn.sources.length > 0 ? (
             <nav

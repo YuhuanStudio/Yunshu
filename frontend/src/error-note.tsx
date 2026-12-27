@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { Button } from "@yuhuanowo/yunui";
-import { Check, Copy } from "lucide-react";
 import { t } from "./i18n/index.ts";
 import { detailText } from "./errors.ts";
-import { copyText } from "./secure-context.ts";
 import { Details } from "./Details";
 
 /** One calm line with the raw backend text tucked behind the details. */
@@ -39,35 +37,5 @@ export function ErrorNote({
         </Details>
       )}
     </div>
-  );
-}
-
-/** Icon-only copy button for a URL or path. */
-export function CopyIconButton({
-  value,
-  label,
-}: {
-  value: string;
-  label: string;
-}) {
-  const [done, setDone] = useState(false);
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={() => {
-        void copyText(value)
-          .then(() => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1800);
-          })
-          .catch(() => undefined);
-      }}
-    >
-      {done ? <Check size={13} /> : <Copy size={13} />}
-    </Button>
   );
 }

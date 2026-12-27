@@ -286,7 +286,7 @@ test.describe("desktop", () => {
     // The panel carries system prompt, sampling and tools; the model is the composer's own menu.
     await expect(panel.getByRole("group", { name: "測試模型" })).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "測試模型", exact: true }),
+      page.getByRole("button", { name: /^測試模型/ }),
     ).toBeVisible();
     await expect(panel.locator("#system")).toBeVisible();
     await expect(
@@ -330,4 +330,25 @@ test.describe("desktop", () => {
       .boundingBox())!;
     expect(composer.height).toBeLessThan(150);
   });
+});
+
+test("the chat header stands on the page's own surface, light and dark", async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  for (const theme of ["light", "dark"]) {
+    await page.addInitScript(
+      (t) => localStorage.setItem("yunshu.console.theme", t),
+      theme,
+    );
+    await openPlayground(page);
+    await page.reload();
+    const header = page.locator('[data-yunui="chat-header"]').first();
+    await header.waitFor();
+    const [bar, body] = await header.evaluate((e) => [
+      getComputedStyle(e).backgroundColor,
+      getComputedStyle(document.body).backgroundColor,
+    ]);
+    expect(bar).toBe(body);
+  }
 });

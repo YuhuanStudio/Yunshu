@@ -19,7 +19,6 @@ const logs: Shape<typeof zh> = {
   "previous.aria": "上一个引擎进程的日志",
   "previous.ended": "进程于 {at} 结束（{count} 行）",
   "previous.copy": "复制这些行",
-  copiedLine: "已复制这一行",
   copyFailed: "无法写入剪贴板",
   "search.aria": "搜索日志",
   "search.placeholder": "搜索消息或模块",

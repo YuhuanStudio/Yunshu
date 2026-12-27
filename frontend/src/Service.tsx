@@ -1,13 +1,16 @@
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
+import { copyLabels } from "./copy-labels.ts";
 import { useCallback, useEffect, useState } from "react";
 import {
   Button,
-  ConfirmModal,
+  confirm,
   EmptyState,
   Input,
   StatusIndicator,
   Switch,
   Tag,
+  Field,
+  CopyField,
 } from "@yuhuanowo/yunui";
 import { CodeBlock } from "./LazyCodeBlock";
 import { Banner, SettingRow } from "@yuhuanowo/yunui/patterns";
@@ -28,7 +31,7 @@ import {
 } from "./admin-settings-api";
 import { uptimeText } from "./footer-status";
 import { t } from "./i18n/index.ts";
-import { CopyField, SectionCard, UnavailableNotice } from "./ui";
+import { SectionCard, UnavailableNotice } from "./ui";
 
 /** One-click restart (launchd only): confirm, then drain and kickstart. A 409 shows the manual command. */
 export function RestartControl({
@@ -39,12 +42,23 @@ export function RestartControl({
   /** Shown in the confirmation when known. */
   drainTimeoutS?: number | null;
 }) {
-  const [open, setOpen] = useState(false),
-    [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle"),
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">(
+      "idle",
+    ),
     [accepted, setAccepted] = useState<RestartAccepted | null>(null),
     [manual, setManual] = useState<string | null>(null);
   async function go() {
-    setOpen(false);
+    const sure = await confirm({
+      variant: "warning",
+      title: t("service.restart.confirmTitle"),
+      message:
+        drainTimeoutS != null
+          ? t("service.restart.confirmBody", { seconds: drainTimeoutS })
+          : t("service.restart.confirmBodyUnknown"),
+      confirmText: t("service.restart.confirm"),
+      cancelText: t("settings.admin.cancel"),
+    });
+    if (!sure) return;
     setState("busy");
     try {
       setAccepted(await restartService(connection));
@@ -61,7 +75,7 @@ export function RestartControl({
         size="sm"
         variant="secondary"
         disabled={state === "busy" || state === "done"}
-        onClick={() => setOpen(true)}
+        onClick={() => void go()}
       >
         {t("service.restart.button")}
       </Button>
@@ -83,23 +97,11 @@ export function RestartControl({
           <p role="alert" className="text-xs text-muted-foreground">
             {t("service.restart.notLaunchd")}
           </p>
-          <CopyField label={t("service.restart.manual")} value={manual} />
+          <Field label={t("service.restart.manual")}>
+            <CopyField value={manual} labels={copyLabels()} />
+          </Field>
         </div>
       )}
-      <ConfirmModal
-        isOpen={open}
-        variant="warning"
-        title={t("service.restart.confirmTitle")}
-        message={
-          drainTimeoutS != null
-            ? t("service.restart.confirmBody", { seconds: drainTimeoutS })
-            : t("service.restart.confirmBodyUnknown")
-        }
-        confirmText={t("service.restart.confirm")}
-        cancelText={t("settings.admin.cancel")}
-        onConfirm={() => void go()}
-        onClose={() => setOpen(false)}
-      />
     </div>
   );
 }
@@ -278,10 +280,12 @@ function ServiceBody({
             <p className="text-sm text-muted-foreground">
               {t("service.restart.notLaunchd")}
             </p>
-            <CopyField
-              label={t("service.restart.cli")}
-              value={info.installed ? info.cli.restart : info.cli.install}
-            />
+            <Field label={t("service.restart.cli")}>
+              <CopyField
+                value={info.installed ? info.cli.restart : info.cli.install}
+                labels={copyLabels()}
+              />
+            </Field>
           </div>
         )}
       </div>

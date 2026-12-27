@@ -282,7 +282,7 @@ test.describe("requests page trace", () => {
       .getByRole("dialog", { name: "請求詳情" })
       .or(page.getByRole("complementary", { name: "請求詳情" }));
     await expect(dialog.getByText("佇列位置")).toBeVisible();
-    await expect(dialog).toContainText("1,800ms");
+    await expect(dialog).toContainText("1.8 s");
     await expect(dialog.getByText(/尚未回報 prompt token 數/)).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
@@ -409,7 +409,8 @@ test.describe("requests page finished-request ring", () => {
     await expect(timeline).toBeVisible();
     await expect(timeline).toContainText("預填");
     await expect(timeline).toContainText("解碼");
-    await expect(panel.getByRole("tab")).toHaveCount(0);
+    // the only tabs are the timeline's chart / table switch (YunUI draws it as tabs): no invented text tabs
+    await expect(panel.getByRole("tab", { name: /提示|輸出|回覆|文字/ })).toHaveCount(0);
     await expect(panel.getByText(/引擎不保存 prompt 與輸出文字/)).toBeVisible();
     expect(pageErrors).toEqual([]);
   });

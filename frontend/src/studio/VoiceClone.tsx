@@ -1,3 +1,4 @@
+import { dropLabels } from "../drop-labels.ts";
 import { useState } from "react";
 import {
   Alert,
@@ -10,11 +11,12 @@ import {
   FileDropzone,
   Input,
   Textarea,
+  Field,
 } from "@yuhuanowo/yunui";
 import { Mic, Square } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
-import { Field, errText } from "./studio-parts";
+import { errText } from "./studio-parts";
 import { useRecorder } from "./studio-audio";
 import { postJson } from "./studio-net";
 
@@ -50,7 +52,7 @@ function Take({
         </span>
       </div>
       {rec.error && <p className="text-xs text-error">{t("studio.rec.denied")}</p>}
-      <FileDropzone accept="audio/*" onFiles={(f) => f[0] && onBlob(f[0])} label={t("studio.rec.upload")} className="mt-2" />
+      <FileDropzone labels={dropLabels()} accept="audio/*" onFiles={(f) => f[0] && onBlob(f[0])} label={t("studio.rec.upload")} className="mt-2" />
     </Field>
   );
 }
@@ -118,12 +120,14 @@ export function VoiceCloneDialog({
           <Take label={t("studio.clone.consent")} hint={t("studio.clone.consentHint")} blob={consent} onBlob={setConsent} />
           <Take label={t("studio.clone.sample")} hint={t("studio.clone.sampleHint")} blob={sample} onBlob={setSample} />
           <Field label={t("studio.clone.refText")} hint={t("studio.clone.refTextHint")}>
-            <Textarea rows={2} value={refText} onChange={(e) => setRefText(e.target.value)} />
+            <Textarea autoGrow maxRows={16} rows={2} value={refText} onChange={(e) => setRefText(e.target.value)} />
           </Field>
-          <label className="flex items-start gap-2 text-sm">
-            <Checkbox aria-label={t("studio.clone.agree")} checked={agree} onCheckedChange={(on) => setAgree(on === true)} />
-            <span>{t("studio.clone.agree")}</span>
-          </label>
+          <Field layout="check" label={t("studio.clone.agree")}>
+            <Checkbox
+              checked={agree}
+              onCheckedChange={(on) => setAgree(on === true)}
+            />
+          </Field>
           {error && <Alert variant="error">{error}</Alert>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={onClose}>

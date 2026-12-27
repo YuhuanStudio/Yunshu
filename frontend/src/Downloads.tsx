@@ -16,7 +16,6 @@ import {
   Card,
   EmptyState,
   Input,
-  Label,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -27,6 +26,7 @@ import {
   Th,
   Thead,
   Tr,
+  Field,
 } from "@yuhuanowo/yunui";
 import { IDBadge } from "@yuhuanowo/yunui/model";
 import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
@@ -122,7 +122,7 @@ function RowAction({
     <Button
       size="icon"
       variant="ghost"
-      className="h-8 w-8"
+      className="shrink-0 h-8 w-8"
       disabled={busy}
       aria-label={`${label} ${repo}`}
       title={label}
@@ -214,7 +214,7 @@ function JobRow({
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="h-6 w-6"
+                  className="shrink-0 h-6 w-6"
                   aria-label={t("downloads.details")}
                   title={t("downloads.details")}
                 >
@@ -337,7 +337,7 @@ function JobRow({
             <Button
               size="icon"
               variant="ghost"
-              className="h-8 w-8"
+              className="shrink-0 h-8 w-8"
               disabled={busy}
               aria-label={`${t("downloads.resume")} ${job.repo}`}
               title={t("downloads.resume")}
@@ -351,7 +351,7 @@ function JobRow({
             asChild
             size="icon"
             variant="ghost"
-            className="h-8 w-8"
+            className="shrink-0 h-8 w-8"
             title={t("downloads.openModel")}
           >
             <a
@@ -511,49 +511,46 @@ export default function Downloads({
             }}
           />
           <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            <div className="space-y-1.5">
-              <Label htmlFor="dl-repo">{t("downloads.add.repo")}</Label>
+            <Field
+              id="dl-repo"
+              label={t("downloads.add.repo")}
+              error={
+                repo.length > 0 && !valid
+                  ? t("downloads.add.repoInvalid")
+                  : undefined
+              }
+            >
               <Input
-                id="dl-repo"
                 value={repo}
                 onChange={(e) => setRepo(e.target.value)}
                 placeholder="mlx-community/Qwen3-4B-4bit" // i18n-ignore
                 autoComplete="off"
                 spellCheck={false}
-                aria-invalid={repo.length > 0 && !valid}
               />
-              {repo.length > 0 && !valid && (
-                <p className="text-xs text-error">
-                  {t("downloads.add.repoInvalid")}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="dl-rev">{t("downloads.add.revision")}</Label>
+            </Field>
+            <Field id="dl-rev" label={t("downloads.add.revision")}>
               <Input
-                id="dl-rev"
                 value={revision}
                 onChange={(e) => setRevision(e.target.value)}
                 placeholder="main" // i18n-ignore
                 autoComplete="off"
                 spellCheck={false}
               />
-            </div>
+            </Field>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="dl-patterns">{t("downloads.add.patterns")}</Label>
+          <Field
+            id="dl-patterns"
+            label={t("downloads.add.patterns")}
+            hint={t("downloads.add.patternsHint")}
+          >
             <Input
-              id="dl-patterns"
               value={patterns}
               onChange={(e) => setPatterns(e.target.value)}
               placeholder="*.safetensors, *.json" // i18n-ignore
               autoComplete="off"
               spellCheck={false}
             />
-            <p className="text-xs text-muted-foreground">
-              {t("downloads.add.patternsHint")}
-            </p>
-          </div>
+          </Field>
           {fit && <FitLines fit={fit} />}
           <div className="flex flex-wrap items-center gap-3">
             <Reasoned

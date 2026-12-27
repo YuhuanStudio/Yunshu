@@ -22,7 +22,6 @@ const logs: Shape<typeof zh> = {
   "previous.ended":
     "Process ended {at} ({count, plural, one {# line} other {# lines}})",
   "previous.copy": "Copy these lines",
-  copiedLine: "Line copied",
   copyFailed: "Could not write to the clipboard",
   "search.aria": "Search logs",
   "search.placeholder": "Search message or module",

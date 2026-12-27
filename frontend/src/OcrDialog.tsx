@@ -1,3 +1,4 @@
+import { dropLabels } from "./drop-labels.ts";
 import { useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -96,6 +97,7 @@ export function OcrDialog({
         </DialogDescription>
         {!file ? (
           <FileDropzone
+            labels={dropLabels()}
             accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp"
             onFiles={(files: File[]) => setFile(files[0] ?? null)}
             label={t("playground.ocr.drop")}

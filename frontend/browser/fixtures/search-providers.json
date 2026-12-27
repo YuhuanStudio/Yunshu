@@ -19,6 +19,8 @@
     "success_rate": 0.0,
     "latency_ms": 900.0,
     "last_error": "too_many_requests",
+    "last_reason": "throttled",
+    "last_status": 429,
     "backoff_seconds": 240.0
    }
   },

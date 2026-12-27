@@ -28,7 +28,8 @@ const open = async (page: Page, theme: "light" | "dark" = "light") => {
   await page.goto("/console/#/overview");
   await page.getByRole("navigation").first().waitFor();
 };
-const rail = (page: Page) => page.getByRole("navigation").first();
+// by name: the folded sidebar is out of the accessibility tree, and "the first navigation" would be the breadcrumb
+const rail = (page: Page) => page.locator('nav[aria-label="控制台導覽"]');
 const block = (page: Page) => rail(page).locator("a").first();
 
 test("the asset set is declared and every file resolves", async ({
@@ -99,7 +100,7 @@ test("the tab icon is the YuhuanStudio icon, and the theme switch moves the brow
 });
 
 for (const theme of ["light", "dark"] as const) {
-  test(`sidebar brand block (${theme}): one link, Yunxin's sizes, hover, collapse`, async ({
+  test(`sidebar brand block (${theme}): one link, YunUI's sizes, hover, collapse`, async ({
     page,
   }) => {
     await open(page, theme);
@@ -136,13 +137,13 @@ for (const theme of ["light", "dark"] as const) {
         railWidth: r(nav).width,
       };
     });
-    expect(m.img).toEqual([36, 36]);
-    expect(m.font).toEqual(["18px", "600"]);
-    expect(m.padLeft).toBe("12px");
-    expect(m.padY).toEqual(["6px", "6px"]);
-    expect(m.radius).toBe("8px");
-    expect(m.gap).toBe("10px");
-    expect(m.rowGap).toBe("8px");
+    expect(m.img).toEqual([28, 28]);
+    expect(m.font).toEqual(["14px", "600"]);
+    expect(m.padLeft).toBe("14px"); // YunUI's row padding (--row-x)
+    expect(m.padY).toEqual(["0px", "0px"]); // YunUI: the row is a 44 px minimum height, no padding
+    expect(m.radius).toBe("12px");
+    expect(m.gap).toBe("8px");
+    expect(m.rowGap).toBe("4px");
     expect(["pointer", "auto"]).toContain(m.cursor); // WebKit reports a link's UA cursor as auto
     expect(m.btnAfterLink).toBe(true);
     expect(m.btnLabel).toBeTruthy();
@@ -226,6 +227,10 @@ test("the same tile marks the docs title, the Ask AI dialog and the assistant's 
     .first();
   await expect(title).toBeVisible();
   await shot(page, "docs-nav", { x: 256, y: 0, width: 1184, height: 200 });
+  // the button answers once the docs have loaded; a cold dev server compiles them on the first visit
+  await expect(
+    page.getByTestId("docs-article").getByRole("heading", { level: 1 }),
+  ).toBeVisible({ timeout: 20_000 });
   await page.getByTestId("docs-ask-open").click();
   const dialog = page.getByTestId("docs-ask");
   await expect(

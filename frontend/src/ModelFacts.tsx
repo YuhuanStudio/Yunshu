@@ -30,7 +30,7 @@ const KEEP = ["5m", "15m", "1h", "-1"] as const;
 
 // Yunxin's quick-facts heading.
 const heading =
-  "text-xs uppercase tracking-wide text-muted-foreground font-medium";
+  "text-xs text-muted-foreground font-medium";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (

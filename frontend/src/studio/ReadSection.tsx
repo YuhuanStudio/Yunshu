@@ -1,26 +1,20 @@
+import { dropLabels } from "../drop-labels.ts";
+import { copyLabels } from "../copy-labels.ts";
 import { useEffect, useState } from "react";
-import { Button, FileDropzone } from "@yuhuanowo/yunui";
-import { Copy, Download } from "lucide-react";
+import {
+  Button,
+  FileDropzone,
+  CopyButton,
+  Field,
+} from "@yuhuanowo/yunui";
+import { Download } from "lucide-react";
 import type { Connection } from "../api";
 import { number } from "../i18n/format";
 import { t } from "../i18n/index.ts";
 import { runOcr } from "../ocr-api";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
-import {
-  Field,
-  KINDS,
-  ResultSlot,
-  StudioLayout,
-  StudioModelField,
-  TextHistory,
-  ensureLoaded,
-  useChosenModel,
-  useRun,
-  useStudioHistory,
-  useStudioModels,
-} from "./studio-parts";
-import { copyText } from "../secure-context.ts";
+import { KINDS, ResultSlot, StudioLayout, StudioModelField, TextHistory, ensureLoaded, useChosenModel, useRun, useStudioHistory, useStudioModels } from "./studio-parts";
 
 interface Shown {
   id: string | null;
@@ -61,7 +55,7 @@ export function ReadSection({ connection, engine }: { connection: Connection; en
     <>
       <StudioModelField models={models} value={model} onChange={setModel} label={t("studio.model")} />
       <Field label={t("studio.read.image")} hint={t("studio.read.hint")}>
-        <FileDropzone
+        <FileDropzone labels={dropLabels()}
           accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp"
           onFiles={(f) => {
             setFile(f[0] ?? null);
@@ -88,10 +82,7 @@ export function ReadSection({ connection, engine }: { connection: Connection; en
                 <>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {shown.seconds != null && <span>{t("studio.read.took", { s: number(shown.seconds, 1) })}</span>}
-                    <Button size="sm" variant="outline" onClick={() => void copyText(shown.text)}>
-                      <Copy className="size-4" />
-                      {t("studio.copy")}
-                    </Button>
+                    <CopyButton value={shown.text} labels={copyLabels(t("studio.copy"))} />
                     <Button size="sm" variant="outline" onClick={() => saveBlob("yunshu-read.txt", new Blob([shown.text], { type: "text/plain;charset=utf-8" }))}>
                       <Download className="size-4" />
                       TXT

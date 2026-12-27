@@ -10,11 +10,10 @@ import { loadFailure } from "./load-failure.ts";
 import { pauseText } from "./pause-text.ts";
 import { LeaseRows } from "./LeaseRows";
 import { ResumeServing } from "./ResumeServing";
-import { ScrollTabs } from "./ScrollTabs";
 import {
   Button,
   Card,
-  ConfirmModal,
+  confirm,
   EmptyState,
   SegmentedBar,
   StableHeight,
@@ -25,6 +24,7 @@ import {
   Th,
   Thead,
   Tr,
+  NavTabs,
 } from "@yuhuanowo/yunui";
 import { PageHead } from "./PageHead";
 import { isCalm } from "./outage-view";
@@ -357,14 +357,18 @@ export function Diagnostics({
   engine: Engine;
 }) {
   const status = engine.status;
-  const [repairModel, setRepairModel] = useState<string | null>(null);
   const [repairState, setRepairState] = useState<
     "idle" | "busy" | "done" | "failed"
   >("idle");
-  async function repair() {
-    if (!repairModel) return;
-    const id = repairModel;
-    setRepairModel(null);
+  async function repair(id: string) {
+    const sure = await confirm({
+      variant: "warning",
+      title: t("diagnostics.repair.title"),
+      message: t("diagnostics.repair.message", { model: id }),
+      confirmText: t("settings.config.reloadModel"),
+      cancelText: t("settings.admin.cancel"),
+    });
+    if (!sure) return;
     setRepairState("busy");
     try {
       await reloadModel(connection, id);
@@ -550,16 +554,6 @@ export function Diagnostics({
             },
           },
         ]}
-      />
-      <ConfirmModal
-        isOpen={repairModel !== null}
-        variant="warning"
-        title={t("diagnostics.repair.title")}
-        message={t("diagnostics.repair.message", { model: repairModel ?? "" })}
-        confirmText={t("settings.config.reloadModel")}
-        cancelText={t("settings.admin.cancel")}
-        onConfirm={() => void repair()}
-        onClose={() => setRepairModel(null)}
       />
       {/* Without /debug there is one tile at most; that figure is already a health row. */}
       {hasSystem && (
@@ -765,7 +759,7 @@ export function Diagnostics({
                         size="sm"
                         variant="secondary"
                         disabled={repairState === "busy"}
-                        onClick={() => setRepairModel(m.id)}
+                        onClick={() => void repair(m.id)}
                       >
                         {t("settings.config.reloadModel")}: {m.id}
                       </Button>
@@ -854,7 +848,7 @@ export function Diagnostics({
             }
           />
           <div>
-            <ScrollTabs
+            <NavTabs
               ariaLabel={t("diagnostics.tabs.aria")}
               activeKey={group}
               onChange={(value) => setGroup(value as Group)}

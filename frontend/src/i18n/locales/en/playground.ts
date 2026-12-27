@@ -45,7 +45,7 @@ const playground: Shape<typeof zh> = {
   "error.imageType": "Choose a PNG, JPEG or WebP image under 8 MB.",
   "error.imageRead": "Could not read the image",
   "error.memoryWait": "Waiting for memory, tries again in {s} s",
-  "error.stopped": "Generation stopped. The partial reply is kept below.",
+  "error.stopped": "Generation stopped. The partial reply is kept.",
   "model.groupLoaded": "Loaded",
   "model.groupLoadable": "Available to load",
   "model.loadingShort": "Loading…",
@@ -100,16 +100,19 @@ const playground: Shape<typeof zh> = {
   "composer.placeholder": "Enter a test prompt…",
   "composer.send": "Send test",
   "composer.stop": "Stop generating",
-  "composer.addImage": "Add image",
+  "message.branched": "Branched from here",
+  "error.dismiss": "Dismiss",
+  "library.history.today": "Today",
+  "library.history.yesterday": "Yesterday",
+  "library.history.week": "Previous 7 days",
+  "library.history.month": "Previous 30 days",
+  "composer.addFiles": "Add files",
+  "composer.addFilesAndTools": "Add files and tools",
+  "params.effortOff": "No thinking",
+  "params.effortAuto": "Auto thinking",
+  "params.effortOn": "Thinking",
   "composer.params": "Generation settings",
-  "composer.addDocument": "Add document",
   "composer.removeDocument": "Remove document",
-  "doc.title": "Document input",
-  "doc.close": "Close document input",
-  "doc.reading": "Reading…",
-  "doc.pick": "Choose or drop a PDF or text file",
-  "doc.hint":
-    "PDF, TXT, MD, CSV or JSON, up to 20 MB. A PDF gives its text; a vision model also gets the page images.",
   "error.docType": "Choose a PDF, TXT, MD, CSV or JSON file under 20 MB.",
   "composer.unstored":
     "The last change is not saved yet: this browser refused to store it. It will be tried again.",
@@ -180,12 +183,6 @@ const playground: Shape<typeof zh> = {
   "code.shortened":
     "The image data is shortened here. Replace it with a real file.",
   "code.noJson": "Messages has no JSON mode, so it is not sent.",
-  "image.title": "Image input",
-  "image.close": "Close image input",
-  "image.reading": "Reading…",
-  "image.pick": "Choose or drop an image",
-  "image.hint":
-    "PNG, JPEG or WebP, up to 8 MB. The image is sent with the prompt to the selected VLM.",
   "model.loadAction": "Load {name} ({size})",
   "model.loadingNow": "Loading {name}…",
   "compare.specNote":
@@ -208,9 +205,6 @@ const playground: Shape<typeof zh> = {
   "library.preset.applied": "Applied preset “{name}”.",
   "library.preset.empty":
     "No custom presets yet. They stay in this browser and apply to this service address only.",
-  "library.history.messages":
-    "{count, plural, one {# message} other {# messages}}",
-  "library.history.resume": "Resume",
   "library.history.clear": "Clear all history",
   "library.history.empty": "No conversations yet",
   "library.history.untitled": "(untitled)",
@@ -222,8 +216,6 @@ const playground: Shape<typeof zh> = {
   "library.preset.overwrite": "Overwrite with current settings",
   "library.preset.updated": "Updated preset “{name}”",
   "library.history.branch": "Branch",
-  "library.history.branchAt": "Branch after turn {n}",
-  "library.history.branchCreate": "Create branch",
   "library.history.branchTitle": "{title} (branch)",
   "library.history.branched":
     "Branch created; continue it from the history list.",
@@ -366,6 +358,5 @@ const playground: Shape<typeof zh> = {
   "server.loading": "Loading…",
   "server.empty": "No conversations stored on the server.",
   "library.history.export": "Export {format}",
-  "library.history.emptyNote": "Finished conversations stay in this browser and are not sent to the server.",
 };
 export default playground;

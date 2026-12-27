@@ -151,6 +151,15 @@ export default defineConfig({
               test: /node_modules\/(?:react\/(?:index\.js|jsx-runtime\.js|cjs\/react(?:-jsx-runtime)?\.production\.js)|react-dom\/(?:client\.js|index\.js|cjs\/react-dom(?:-client)?\.production\.js)|scheduler\/(?:index\.js|cjs\/scheduler\.production\.js))$/,
               priority: 30,
             },
+            // What every page loads before first paint anyway, in one file: YunUI ships a module per component, and
+            // about 180 small files compressed one by one cost each route 15-40 KB more. Nothing moves in or out of
+            // the first load ($initial is exactly the entry's static closure).
+            {
+              name: "vendor-shell",
+              test: /node_modules/,
+              tags: ["$initial"],
+              priority: 20,
+            },
             { name: "vendor", test: /node_modules/, entriesAware: true },
           ],
         },

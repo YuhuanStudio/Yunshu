@@ -1,32 +1,30 @@
+import { dropLabels } from "./drop-labels.ts";
 import { useState } from "react";
 import type { Connection } from "./api.ts";
 import StoredChats from "./StoredChats.tsx";
 import {
   Button,
-  EmptyState,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   FileDropzone,
   Input,
   SegmentedTray,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Sheet,
 } from "@yuhuanowo/yunui";
-import { Download, Upload } from "lucide-react";
-import { LibraryRow } from "./LibraryRow.tsx";
+import { Download, MoreHorizontal, Upload } from "lucide-react";
+import { ConversationList } from "@yuhuanowo/yunui/conversations";
+import { SettingRow } from "@yuhuanowo/yunui/patterns";
+import { conversationLabels } from "./conversation-labels.ts";
 import { fixed, number } from "./ui";
-import { relative } from "./i18n/format.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import {
   BUILTIN_PRESETS,
   newId,
-  searchHistory,
   type HistoryEntry,
   type Preset,
 } from "./playground-library.ts";
-import { searchSnippet } from "./playground-snippet.ts";
 
 // i18n-keys: playground.library.builtin.
 const builtinName = (id: string) => tr(`playground.library.builtin.${id}`);
@@ -82,17 +80,11 @@ export function PlaygroundLibrary({
   onExport: () => void;
   onImport: (file: File) => void;
 }) {
-  useLocale();
+  const locale = useLocale();
   const [tab, setTab] = useState<Tab>("presets");
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
-  const [branching, setBranching] = useState<string | null>(null);
-  const [branchKeep, setBranchKeep] = useState("");
-  const [query, setQuery] = useState("");
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [renameTitle, setRenameTitle] = useState("");
-  const shown = searchHistory(history, query);
   const save = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -125,53 +117,82 @@ export function PlaygroundLibrary({
         )}
         {tab === "presets" ? (
           <>
-            <ul
-              className="[&>li:first-child]:pt-0 [&>li:last-child]:pb-0"
-              aria-label={t("playground.library.tab.presets")}
-            >
+            <div aria-label={t("playground.library.tab.presets")} role="list">
               {BUILTIN_PRESETS.map((p) => (
-                <LibraryRow
-                  key={p.id}
-                  title={builtinName(p.id)}
-                  meta={t("playground.library.builtin.summary", {
-                    temperature: fixed(p.temperature, 1),
-                  })}
-                  action={t("playground.library.preset.apply")}
-                  onAction={() => onApplyBuiltin(p.id)}
-                />
+                <div role="listitem" key={p.id}>
+                  <SettingRow
+                    stack={false}
+                    title={builtinName(p.id)}
+                    description={t("playground.library.builtin.summary", {
+                      temperature: fixed(p.temperature, 1),
+                    })}
+                    control={
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onApplyBuiltin(p.id)}
+                      >
+                        {t("playground.library.preset.apply")}
+                      </Button>
+                    }
+                  />
+                </div>
               ))}
               {presets.map((p) => (
-                <LibraryRow
-                  key={p.id}
-                  data-testid="saved-preset"
-                  title={p.name}
-                  meta={
-                    p.maxTokens == null
-                      ? t("playground.library.preset.summaryAuto", {
-                          temperature: fixed(p.temperature, 1),
-                        })
-                      : t("playground.library.preset.summary", {
-                          temperature: fixed(p.temperature, 1),
-                          tokens: number(p.maxTokens, 0),
-                        })
-                  }
-                  action={t("playground.library.preset.apply")}
-                  onAction={() => onApply(p)}
-                  menu={[
-                    {
-                      label: t("playground.library.preset.edit"),
-                      onSelect: () => {
-                        setEditing(editing === p.id ? null : p.id);
-                        setEditName(p.name);
-                      },
-                    },
-                    {
-                      label: t("playground.server.delete"),
-                      danger: true,
-                      onSelect: () => onDeletePreset(p.id),
-                    },
-                  ]}
-                >
+                <div role="listitem" key={p.id} data-testid="saved-preset">
+                  <SettingRow
+                    stack={false}
+                    title={p.name}
+                    description={
+                      p.maxTokens == null
+                        ? t("playground.library.preset.summaryAuto", {
+                            temperature: fixed(p.temperature, 1),
+                          })
+                        : t("playground.library.preset.summary", {
+                            temperature: fixed(p.temperature, 1),
+                            tokens: number(p.maxTokens, 0),
+                          })
+                    }
+                    control={
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onApply(p)}
+                        >
+                          {t("playground.library.preset.apply")}
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 shrink-0"
+                              aria-label={t("requests.list.moreActions")}
+                            >
+                              <MoreHorizontal size={16} />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                setEditing(editing === p.id ? null : p.id);
+                                setEditName(p.name);
+                              }}
+                            >
+                              {t("playground.library.preset.edit")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="text-error"
+                              onSelect={() => onDeletePreset(p.id)}
+                            >
+                              {t("playground.server.delete")}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    }
+                  />
                   {editing === p.id && (
                     <form
                       className="mt-2 flex flex-wrap items-center gap-2"
@@ -213,9 +234,9 @@ export function PlaygroundLibrary({
                       </Button>
                     </form>
                   )}
-                </LibraryRow>
+                </div>
               ))}
-            </ul>
+            </div>
             {!presets.length && (
               <p className="text-xs text-muted-foreground">
                 {t("playground.library.preset.empty")}
@@ -243,176 +264,52 @@ export function PlaygroundLibrary({
         ) : tab === "server" ? (
           <StoredChats connection={connection} onResume={onResume} />
         ) : (
-          <>
-            {history.length > 1 && (
-              <Input
-                type="search"
-                aria-label={t("playground.library.history.search")}
-                placeholder={t("playground.library.history.search")}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            )}
-            {history.length && !shown.length ? (
-              <p
-                role="status"
-                className="text-xs text-muted-foreground"
-                data-testid="history-no-match"
-              >
-                {t("playground.library.history.noMatch")}
-              </p>
-            ) : history.length ? (
-              <ul
-                className="[&>li:first-child]:pt-0 [&>li:last-child]:pb-0"
-                data-testid="history-list"
-              >
-                {shown.map((h) => (
-                  <LibraryRow
-                    key={h.id}
-                    title={h.title || t("playground.library.history.untitled")}
-                    meta={
-                      <>
-                        <Snippet
-                          parts={searchSnippet(h.title, h.messages, query)}
-                        />
-                        {t("playground.library.history.messages", {
-                          count: h.messages.length,
-                        })}
-                        {" · "}
-                        {relative((Date.now() - h.at) / 1000)}
-                      </>
-                    }
-                    action={t("playground.library.history.resume")}
-                    onAction={() => onResume(h)}
-                    menu={[
-                      {
-                        label: t("playground.library.history.rename"),
-                        onSelect: () => {
-                          setRenaming(renaming === h.id ? null : h.id);
-                          setRenameTitle(h.title);
-                        },
-                      },
-                      {
-                        label: t("playground.library.history.branch"),
-                        onSelect: () => {
-                          setBranching(branching === h.id ? null : h.id);
-                          setBranchKeep(String(h.messages.length));
-                        },
-                      },
-                      ...(["md", "json"] as const).map((format) => ({
-                        label: t("playground.library.history.export", {
-                          format: format === "md" ? "Markdown" : "JSON",
-                        }),
-                        onSelect: () => onExportConversation(h, format),
-                      })),
-                      {
-                        label: t("playground.server.delete"),
-                        danger: true,
-                        onSelect: () => onDeleteHistory(h.id),
-                      },
-                    ]}
-                  >
-                    {renaming === h.id && (
-                      <form
-                        className="mt-2 flex flex-wrap items-center gap-2"
-                        data-testid="history-editor"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!renameTitle.trim()) return;
-                          onRenameHistory(h.id, renameTitle.trim());
-                          setRenaming(null);
-                        }}
-                      >
-                        <Input
-                          className="min-w-0 flex-1"
-                          aria-label={t(
-                            "playground.library.history.renameField",
-                          )}
-                          value={renameTitle}
-                          maxLength={120}
-                          onChange={(e) => setRenameTitle(e.target.value)}
-                        />
-                        <Button
-                          type="submit"
-                          size="sm"
-                          variant="ghost"
-                          disabled={
-                            !renameTitle.trim() ||
-                            renameTitle.trim() === h.title
-                          }
-                        >
-                          {t("playground.library.preset.renameSave")}
-                        </Button>
-                      </form>
-                    )}
-                    {branching === h.id && (
-                      <div
-                        className="mt-2 flex flex-wrap items-center gap-2"
-                        data-testid="branch-editor"
-                      >
-                        <Select
-                          value={branchKeep}
-                          onValueChange={setBranchKeep}
-                        >
-                          <SelectTrigger
-                            aria-label={t(
-                              "playground.library.history.branchAt",
-                              { n: "" },
-                            )}
-                            className="w-44"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {h.messages.flatMap((m, i) =>
-                              m.role === "assistant"
-                                ? [
-                                    <SelectItem key={i} value={String(i + 1)}>
-                                      {t(
-                                        "playground.library.history.branchAt",
-                                        {
-                                          n: (i + 1) / 2,
-                                        },
-                                      )}
-                                    </SelectItem>,
-                                  ]
-                                : [],
-                            )}
-                          </SelectContent>
-                        </Select>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            onBranch(h, Number(branchKeep));
-                            setBranching(null);
-                          }}
-                        >
-                          {t("playground.library.history.branchCreate")}
-                        </Button>
-                      </div>
-                    )}
-                  </LibraryRow>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState
-                size="inline"
-                title={t("playground.library.history.empty")}
-                description={t("playground.library.history.emptyNote")}
-              />
-            )}
+          <div data-testid="history-list">
+            <ConversationList
+              items={history.map((h) => ({
+                id: h.id,
+                title: h.title || t("playground.library.history.untitled"),
+                updatedAt: h.at,
+                text: h.messages.map((m) => m.content).join("\n"),
+              }))}
+              searchable={history.length > 1}
+              locale={locale}
+              onSelect={(id) => {
+                const entry = history.find((h) => h.id === id);
+                if (entry) onResume(entry);
+              }}
+              onRename={onRenameHistory}
+              onDelete={onDeleteHistory}
+              actions={(row) => {
+                const entry = history.find((h) => h.id === row.id)!;
+                return [
+                  {
+                    id: "branch",
+                    label: t("playground.library.history.branch"),
+                    onSelect: () => onBranch(entry, entry.messages.length),
+                  },
+                  ...(["md", "json"] as const).map((format) => ({
+                    id: format,
+                    label: t("playground.library.history.export", {
+                      format: format === "md" ? "Markdown" : "JSON",
+                    }),
+                    onSelect: () => onExportConversation(entry, format),
+                  })),
+                ];
+              }}
+              labels={conversationLabels()}
+            />
             {history.length > 0 && (
               <Button
                 size="sm"
-                variant="ghost"
-                className="-ml-3"
+                variant="secondary"
+                className="mt-3"
                 onClick={onClearHistory}
               >
                 {t("playground.library.history.clear")}
               </Button>
             )}
-          </>
+          </div>
         )}
         {tab !== "server" && (
           <div className="space-y-2" data-testid="library-transfer">
@@ -427,6 +324,7 @@ export function PlaygroundLibrary({
                 {t("playground.library.transfer.export")}
               </Button>
               <FileDropzone
+                labels={dropLabels()}
                 accept="application/json,.json"
                 onFiles={(files) => files[0] && onImport(files[0])}
                 className="btn btn-ghost btn-sm h-[34px] w-fit flex-row gap-1.5 border-0 px-3 py-0"
@@ -442,20 +340,5 @@ export function PlaygroundLibrary({
         )}
       </div>
     </Sheet>
-  );
-}
-
-/** Where the search matched inside the conversation. */
-function Snippet({ parts }: { parts: [string, string, string] | null }) {
-  if (!parts) return null;
-  return (
-    <span
-      className="block truncate text-xs text-muted-foreground"
-      data-testid="history-snippet"
-    >
-      {parts[0]}
-      <span className="font-semibold text-foreground">{parts[1]}</span>
-      {parts[2]}
-    </span>
   );
 }

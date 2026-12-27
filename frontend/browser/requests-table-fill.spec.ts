@@ -48,6 +48,7 @@ for (const width of [1440, 1512, 1728, 1920]) {
       };
     });
     for (const gap of g.gaps) expect(Math.abs(gap)).toBeLessThanOrEqual(1);
-    expect(g.table).toBeGreaterThanOrEqual(g.card - 4);
+    // YunUI's Table stands 4 px in from its card on each side, inside the 1 px border
+    expect(g.table).toBeGreaterThanOrEqual(g.card - 10);
   });
 }

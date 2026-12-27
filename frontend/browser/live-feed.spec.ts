@@ -173,24 +173,24 @@ test("a cache hit is its own segment in the prefill bar, then the computed part 
     "aria-valuetext",
     /快取 8,000 \+ 已計算 1,000 \/ 共 10,000 tokens/,
   );
-  const segs = bar.locator("span");
-  await expect(segs.nth(0)).toHaveAttribute("data-tone", "info");
-  // 80% of the prompt is the cache hit: the bar does not start part-way along by being drawn from there.
-  await expect
-    .poll(
-      async () =>
-        (await segs.nth(0).evaluate((e) => e.getBoundingClientRect().width)) /
-        (await bar.evaluate((e) => e.getBoundingClientRect().width)),
-    )
-    .toBeCloseTo(0.8, 1);
-  await expect(segs.nth(1)).toHaveAttribute("data-tone", "neutral");
-  await expect
-    .poll(
-      async () =>
-        (await segs.nth(1).evaluate((e) => e.getBoundingClientRect().width)) /
-        (await bar.evaluate((e) => e.getBoundingClientRect().width)),
-    )
-    .toBeCloseTo(0.1, 1);
+  // YunUI draws the computed part as one fill from the start and lays the fixed (cached) segment over its start
+  const cached = bar.locator('span[data-tone="info"]');
+  const computed = bar.locator('span[data-tone="neutral"]');
+  const share = () =>
+    bar.evaluate((b) => {
+      const box = b.getBoundingClientRect();
+      const at = (tone: string) =>
+        b.querySelector(`span[data-tone="${tone}"]`)!.getBoundingClientRect();
+      return {
+        cached: at("info").width / box.width,
+        end: (at("neutral").right - box.left) / box.width,
+      };
+    });
+  await expect(cached).toHaveCount(1);
+  await expect(computed).toHaveCount(1);
+  // 80% of the prompt is the cache hit, and the computed tenth ends at 90%
+  await expect.poll(async () => (await share()).cached).toBeCloseTo(0.8, 1);
+  await expect.poll(async () => (await share()).end).toBeCloseTo(0.9, 1);
 });
 
 test("the status is read about four times a second while a request runs and calmly when idle", async ({

@@ -17,6 +17,7 @@ import {
   Th,
   Thead,
   Tr,
+  Field,
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
@@ -415,58 +416,58 @@ function TrendChart({
       description={t("qa.chart.description")}
     >
       <div className="mb-3 flex flex-wrap gap-4 text-xs">
-        <label className="flex items-center gap-2">
-          <span className="text-muted-foreground">{t("qa.chart.series")}</span>
-          <Select
-            value={String(Math.min(pick, series.length - 1))}
-            onValueChange={(v) => {
-              setPick(Number(v));
-              setCtxPick(null);
-            }}
-          >
-            <SelectTrigger
-              aria-label={t("qa.chart.series")}
-              className="h-8 font-mono"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {series.map((s, i) => (
-                <SelectItem
-                  key={`${s.model}.${s.cell}.${s.metric}`}
-                  value={String(i)}
-                >
-                  {s.cell} / {s.metric}
-                  {s.model ? ` · ${s.model}` : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-        {contexts.length > 1 && (
-          <label className="flex items-center gap-2">
-            <span className="text-muted-foreground">
-              {t("qa.chart.context")}
-            </span>
+        <Field layout="row" label={t("qa.chart.series")} className="w-auto">
+          <div>
             <Select
-              value={String(ctx ?? "")}
-              onValueChange={(v) => setCtxPick(Number(v))}
+              value={String(Math.min(pick, series.length - 1))}
+              onValueChange={(v) => {
+                setPick(Number(v));
+                setCtxPick(null);
+              }}
             >
               <SelectTrigger
-                aria-label={t("qa.chart.context")}
-                className="h-8 tabular-nums"
+                aria-label={t("qa.chart.series")}
+                className="h-8 font-mono"
               >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {contexts.map((c) => (
-                  <SelectItem key={c} value={String(c)}>
-                    {c}
+                {series.map((s, i) => (
+                  <SelectItem
+                    key={`${s.model}.${s.cell}.${s.metric}`}
+                    value={String(i)}
+                  >
+                    {s.cell} / {s.metric}
+                    {s.model ? ` · ${s.model}` : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          </label>
+          </div>
+        </Field>
+        {contexts.length > 1 && (
+          <Field layout="row" label={t("qa.chart.context")} className="w-auto">
+            <div>
+              <Select
+                value={String(ctx ?? "")}
+                onValueChange={(v) => setCtxPick(Number(v))}
+              >
+                <SelectTrigger
+                  aria-label={t("qa.chart.context")}
+                  className="h-8 tabular-nums"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {contexts.map((c) => (
+                    <SelectItem key={c} value={String(c)}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </Field>
         )}
       </div>
       {!data ? (
