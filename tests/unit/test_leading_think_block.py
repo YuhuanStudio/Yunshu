@@ -75,6 +75,35 @@ def _split(events):
 
 
 class TestParserSurface:
+    def test_answer_text_locks_the_block_like_the_engine(self):
+        from yunshu_engine.reasoning_parser import get_reasoning_parser
+        from yunshu_gateway.streaming import extract_thinking
+
+        for answer in (
+            f"Use `{T}plan{C}` to mark reasoning.",
+            f"```python\npattern = '{T}.*?{C}'\n```",
+            f"answer before {T}unclosed example",
+        ):
+            out = get_reasoning_parser("Qwen3.8-27B").parse(answer)
+            assert (out.reasoning, out.content) == (None, answer)
+            assert extract_thinking(answer, "Qwen3.8-27B") == ("", answer)
+
+    def test_empty_block_does_not_trigger_a_second_generic_parse(self):
+        from yunshu_gateway.streaming import extract_thinking
+
+        answer = f"Use `{T}plan{C}` to mark reasoning."
+        assert extract_thinking(f"{T}{C}" + answer, "Qwen3.8-27B") == (
+            "",
+            answer,
+        )
+
+    def test_plain_answer_whitespace_stays_verbatim(self):
+        from yunshu_gateway.streaming import extract_thinking
+
+        for model in ("Qwen3.8-27B", "gemma-4-e4b-it", "gpt-oss-20b", "MiniMax-M2"):
+            answer = " \nAnswer with whitespace.\n  "
+            assert extract_thinking(answer, model) == ("", answer)
+
     def test_quoted_tags_stay_in_the_answer_verbatim(self):
         from yunshu_engine.reasoning_parser import get_reasoning_parser
 

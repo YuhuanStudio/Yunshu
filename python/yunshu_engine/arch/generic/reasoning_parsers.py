@@ -44,6 +44,20 @@ class DeepSeekReasoningParser(ReasoningParser):
         return "deepseek"
 
 
+class KimiReasoningParser(QwenReasoningParser):
+    """Kimi's leading <think> block (the prompt may supply its opening)."""
+
+    def family_name(self) -> str:
+        return "kimi"
+
+
+class MiniMaxReasoningParser(QwenReasoningParser):
+    """MiniMax's leading <think> block (the prompt may supply its opening)."""
+
+    def family_name(self) -> str:
+        return "minimax"
+
+
 class GLMReasoningParser(ReasoningParser):
     """GLM-4/5: <think/>...</think/> with specific newline patterns."""
 
@@ -94,10 +108,10 @@ class HarmonyReasoningParser(ReasoningParser):
                 return text[:-n]
         return text
 
-    def parse(self, text: str) -> ReasoningOutput:
+    def parse(self, text: str, *, prompt_opens_think: bool = False) -> ReasoningOutput:
         text = self._drop_partial_token(text)
         if not self._FRAMED.search(text):
-            return super().parse(text)
+            return super().parse(text, prompt_opens_think=prompt_opens_think)
         text = self._DANGLING.sub("", text) if not text.endswith("|>") else text
         reasoning: list[str] = []
         content: list[str] = []
@@ -109,7 +123,9 @@ class HarmonyReasoningParser(ReasoningParser):
             reasoning.append((lead[: cut.start()] if cut else lead).strip())
         elif not headers:
             cut = self._BOUNDARY.search(lead)
-            content.append(lead[: cut.start()] if cut else lead)
+            (reasoning if prompt_opens_think else content).append(
+                lead[: cut.start()] if cut else lead
+            )
         for m in headers:
             stop = self._BOUNDARY.search(text, m.end())
             body = text[m.end() : stop.start() if stop else len(text)]
@@ -128,6 +144,9 @@ class HarmonyReasoningParser(ReasoningParser):
 class GemmaReasoningParser(ReasoningParser):
     """Gemma4: <start_think/>...</end_think/> tags."""
 
+    # Channel tokens are structural even after visible answer text.
+    LEADING_BLOCK_ONLY = False
+
     # Gemma 4 text form: <|channel>thought\n ... <channel|> (vLLM tests/reasoning/
     # test_gemma4_reasoning_parser.py); the older <start_think> form stays accepted.
     _OPEN_RE = re.compile(r"<start_think\s*(?:/\s*)?>|<\|channel>(?:thought\n)?")
@@ -140,6 +159,7 @@ class GemmaReasoningParser(ReasoningParser):
 class MistralReasoningParser(ReasoningParser):
     """Mistral/Codestral: [THINK]...[/THINK] markers."""
 
+    LEADING_BLOCK_ONLY = False
     _OPEN_RE = _BRACKET_THINK_OPEN
     _CLOSE_RE = _BRACKET_THINK_CLOSE
 
@@ -160,6 +180,7 @@ class PhiReasoningParser(ReasoningParser):
 class CohereReasoningParser(ReasoningParser):
     """Cohere Command-R: <|START_THINKING|>...<|END_THINKING|> markers."""
 
+    LEADING_BLOCK_ONLY = False
     _OPEN_RE = _COHERE_OPEN
     _CLOSE_RE = _COHERE_CLOSE
 
@@ -190,6 +211,8 @@ class InternVLReasoningParser(ReasoningParser):
 _REGISTRY: dict[str, type[ReasoningParser]] = {
     "qwen": QwenReasoningParser,
     "deepseek": DeepSeekReasoningParser,
+    "kimi": KimiReasoningParser,
+    "minimax": MiniMaxReasoningParser,
     "glm": GLMReasoningParser,
     "harmony": HarmonyReasoningParser,
     "gemma": GemmaReasoningParser,
@@ -229,6 +252,9 @@ _TEMPLATE_MARKERS: tuple[tuple[str, str], ...] = (
 _MODEL_TYPES: tuple[tuple[str, str], ...] = (
     ("qwen", "qwen"),
     ("deepseek", "deepseek"),
+    ("kimi", "kimi"),
+    ("moonshot", "kimi"),
+    ("minimax", "minimax"),
     ("glm", "glm"),
     ("gemma", "gemma"),
     ("gpt_oss", "harmony"),
@@ -243,6 +269,8 @@ _MODEL_TYPES: tuple[tuple[str, str], ...] = (
 _MODEL_FAMILY_HINTS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"qwen", re.IGNORECASE), "qwen"),
     (re.compile(r"deepseek", re.IGNORECASE), "deepseek"),
+    (re.compile(r"kimi|moonshot", re.IGNORECASE), "kimi"),
+    (re.compile(r"minimax", re.IGNORECASE), "minimax"),
     (re.compile(r"glm", re.IGNORECASE), "glm"),
     (re.compile(r"gemma", re.IGNORECASE), "gemma"),
     (re.compile(r"harmony|gpt.?oss|yunmo", re.IGNORECASE), "harmony"),
