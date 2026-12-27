@@ -54,6 +54,7 @@ def test_cut_call_over_chat_has_no_tool_calls(monkeypatch, stream):
     )
     assert r.status_code == 200
     if stream:
-        assert "get_weather" not in r.text.split(": yunshu-stats")[0]
+        assert '"tool_calls"' not in r.text  # it is text, as in vLLM
+        assert '"finish_reason": "stop"' in r.text
     else:
         assert not r.json()["choices"][0]["message"].get("tool_calls")

@@ -843,6 +843,7 @@ def _open_response_stream(
             ),
         ),
         tool_streamer=_resp_tool_streamer,
+        require_tool_call=rd.forced_by_grammar(req),
         drop_tool_calls=req.tool_choice == "none" or bool(req._answer_only),
         charge_prompt=charge_prompt,
     )

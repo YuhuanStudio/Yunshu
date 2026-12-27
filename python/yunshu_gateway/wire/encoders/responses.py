@@ -687,12 +687,37 @@ class ResponsesEncoder:
         )
         return out
 
+    def _abandon_call(self) -> list[dict]:
+        """Close an unreadable call with exactly the arguments already sent."""
+        if self._live_call is None:
+            return []
+        index = self._live_call[1]
+        call = self._calls[index]
+        self._live_call = None
+        return [
+            {
+                "type": "response.function_call_arguments.done",
+                "item_id": call["id"],
+                "output_index": index,
+                "arguments": call["arguments"],
+                "call_id": call["call_id"],
+                "name": call["name"],
+                "sequence_number": self.next_seq(),
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": index,
+                "item": dict(call),
+                "sequence_number": self.next_seq(),
+            },
+        ]
+
     def _end_message(self) -> list[dict]:
         """End the open message before the item that follows it: clients record items in the
         order they end."""
         if not self.item_added:
             return []
-        text = "".join(self._msg_text).strip()  # as the message of a finished reply
+        text = "".join(self._msg_text)
         out = [
             responses_text_done_event(
                 text=text,
@@ -783,6 +808,8 @@ class ResponsesEncoder:
             out.extend(self._open_call(ev.tool))
         elif kind == "tool_args":
             out.extend(self._call_delta(ev.text))
+        elif kind == "tool_end":
+            out.extend(self._abandon_call())
         elif kind == "tool_call":
             out.extend(self._close_call(ev.tool))
         elif kind == "reasoning":
@@ -837,6 +864,18 @@ class ResponsesEncoder:
             out.extend(self.start())
         out.extend(self._close_reasoning())
         out.extend(self._close_message_with(self.text))
+        if self._live_call is not None:
+            index = self._live_call[1]
+            out.append(
+                {
+                    "type": "response.output_item.done",
+                    "output_index": index,
+                    "item": dict(self._calls[index]),
+                    "sequence_number": self.next_seq(),
+                }
+            )
+            self._live_call = None
+
         out.append(
             responses_failed_event(
                 self.response_id,
@@ -865,7 +904,7 @@ class ResponsesEncoder:
             c for c in self._calls.values() if c["status"] == "completed"
         ] or (late)
         if (
-            self._ended
+            self._ended or self._calls
         ):  # the text before the calls is closed; only text after one is left
             drop_msg = True
             out.extend(self._end_message())

@@ -189,7 +189,7 @@ def test_non_streaming_shapes_become_tool_use(engine, shape):
     _check(msg, expected)
 
 
-def test_unreadable_call_never_leaks_streaming(engine):
+def test_unreadable_call_is_text_for_the_sdk(engine):
     text = 'Sure.\n<tool_call>\n{"broken": [1,\n</tool_call>\nDone.'
     with patch.object(engine, "generate_stream", new=_tokens(text, 3)):
         with _sdk().messages.stream(
@@ -198,11 +198,14 @@ def test_unreadable_call_never_leaks_streaming(engine):
             tools=TOOLS,
             messages=[{"role": "user", "content": "go"}],
         ) as stream:
-            final = stream.get_final_message()
-    joined = "".join(b.text for b in final.content if b.type == "text")
-    assert "tool_call" not in joined and "broken" not in joined
-    # the only call of the reply was dropped: not a normal end (R2-API A1)
-    assert final.stop_reason == "max_tokens"
+            msg = stream.get_final_message()
+    assert msg.stop_reason == "end_turn"
+    assert "".join(b.text for b in msg.content if b.type == "text") == text
+    events = _raw_events(engine, text)
+    assert not any(kind == "error" for kind, _ in events)
+    assert [
+        data["index"] for kind, data in events if kind == "content_block_start"
+    ] == [data["index"] for kind, data in events if kind == "content_block_stop"]
 
 
 def _raw_events(engine, text, n=3, **extra):
@@ -467,3 +470,48 @@ def test_large_tool_input_streams_as_it_is_written(engine):
     names = [n for n, _ in events]
     assert names.index("content_block_start") < names.index("content_block_delta")
     assert names[-3:] == ["content_block_stop", "message_delta", "message_stop"]
+
+
+def test_sdk_keeps_repeated_parameters_on_the_opened_call(engine):
+    bad = WELL_FORMED.replace("/a.py", "private-file-contents-" * 100).replace(
+        "</function>", "<parameter=file_path>other</parameter></function>"
+    )
+    good = '<tool_call>{"name":"Bash","arguments":{"command":"ls"}}</tool_call>'
+    with patch.object(engine, "generate_stream", new=_tokens(bad + good, 7)):
+        with _sdk().messages.stream(
+            model="claude-test",
+            max_tokens=4096,
+            tools=TOOLS,
+            messages=[{"role": "user", "content": "go"}],
+        ) as stream:
+            msg = stream.get_final_message()
+    assert msg.stop_reason == "tool_use"
+    assert bad not in "".join(b.text for b in msg.content if b.type == "text")
+    reads = [b for b in msg.content if b.type == "tool_use" and b.name == "Read"]
+    assert len(reads) == 1
+    assert reads[0].input == {"file_path": "other", "limit": 50}
+    assert any(
+        b.type == "tool_use" and b.name == "Bash" and b.input == {"command": "ls"}
+        for b in msg.content
+    )
+
+
+@pytest.mark.parametrize("step", [1, 7])
+def test_sdk_keeps_the_known_header_and_actual_later_parameters(engine, step):
+    bad = "<tool_call><function=Read><parameter=file_path>x</parameter><parameter=file_path>y</parameter></function></tool_call>"
+    good = '<tool_call>{"name":"Bash","arguments":{"command":"ls"}}</tool_call>'
+    with patch.object(engine, "generate_stream", new=_tokens(bad + good, step)):
+        with _sdk().messages.stream(
+            model="claude-test",
+            max_tokens=4096,
+            tools=TOOLS,
+            tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+            messages=[{"role": "user", "content": "go"}],
+        ) as stream:
+            msg = stream.get_final_message()
+    assert msg.stop_reason == "tool_use"
+    calls = [b for b in msg.content if b.type == "tool_use"]
+    assert len(calls) == 1
+    assert calls[0].name == "Read"
+    assert calls[0].input == {"file_path": "y"}
+    assert bad not in "".join(b.text for b in msg.content if b.type == "text")

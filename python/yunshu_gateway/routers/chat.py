@@ -853,6 +853,7 @@ def _open_chat_stream(
             # a call id is unique in the conversation (a later turn must not reuse `call_0`)
             call_id_prefix=f"call_{uuid.uuid4().hex[:20]}",
             incremental=bool(req.stream),
+            recover_text=True,
         )
         if req.tools
         else None
@@ -907,6 +908,8 @@ def _open_chat_stream(
         keep_all_text=json_schema is not None,
         on_error=engine_refusal,
         on_output=_sync_usage,
+        require_tool_call=req.tool_choice == "required"
+        or isinstance(req.tool_choice, ToolChoiceFunction),
         drop_tool_calls=req.tool_choice == "none",
         charge_prompt=index == 0,
     )

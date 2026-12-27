@@ -39,7 +39,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .tool_arguments import coerce_tool_calls, parser_tools
+from .tool_arguments import (
+    ArgumentObject,
+    coerce_tool_calls,
+    object_arguments,
+    parser_tools,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +94,8 @@ class SpanRule:
     raw_parameter: tuple[str, ...] = ()
     json_end: bool = False
     values: ValueGrammar | None = None
+    # independently framed calls inside an outer envelope
+    member: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -218,6 +225,12 @@ _SPAN_RULES: dict[str, SpanRule] = {
         n: SpanRule(quote="string")
         for n in ("hermes", "yunshu_json", "harmony", "deepseek", "kimi_k2")
     },
+    "kimi_k2": SpanRule(
+        quote="string", member=("<|tool_call_begin|>", "<|tool_call_end|>")
+    ),
+    "deepseek": SpanRule(
+        quote="string", member=("<｜tool▁call▁begin｜>", "<｜tool▁call▁end｜>")
+    ),
     "pythonic": SpanRule(quote="pythonic"),
     "glm47": SpanRule(
         raw_parameter=("<arg_value>", "</arg_value>"), values=_GLM_VALUES
@@ -245,6 +258,13 @@ _GEMMA_Q = '<|"|>'
 def _strip_key_delimiters(value: Any) -> Any:
     """Gemma 4 may wrap an argument key in its string delimiter (``<|"|>name<|"|>:...``); vLLM
     tests/tool_parsers/test_gemma4_tool_parser.py::test_delimited_keys_stripped. Strip it, recursively."""
+    if isinstance(value, ArgumentObject):
+        return ArgumentObject(
+            [
+                (key.replace(_GEMMA_Q, ""), _strip_key_delimiters(item))
+                for key, item in value.pairs
+            ]
+        )
     if isinstance(value, dict):
         return {
             (
@@ -264,17 +284,17 @@ def _call(name: Any, arguments: Any) -> Call:
         arguments = {}
     if isinstance(arguments, str):
         stripped = arguments.strip() or "{}"
-        parsed = json.loads(stripped)  # raises on non-JSON strings
+        parsed = json.loads(stripped, object_pairs_hook=ArgumentObject)
         if not isinstance(parsed, dict):
             raise ValueError("tool arguments are not an object")
         if "<|" in stripped:
-            stripped = json.dumps(_strip_key_delimiters(parsed), ensure_ascii=False)
+            stripped = object_arguments(_strip_key_delimiters(parsed))
         return {"name": name.strip(), "arguments": stripped}
     if not isinstance(arguments, dict):
         raise ValueError("tool arguments are not an object")
     return {
         "name": name.strip(),
-        "arguments": json.dumps(_strip_key_delimiters(arguments), ensure_ascii=False),
+        "arguments": object_arguments(_strip_key_delimiters(arguments)),
     }
 
 
@@ -357,6 +377,9 @@ def _upstream(name: str) -> ToolFormat | None:
         return None
 
     def parse(body: str, tools: Any) -> list[Call]:
+        values = _SPAN_RULES.get(name, _NO_RULE).values
+        if values and values.delimiter:
+            return _families.delimited(body, tools, values.delimiter)
         body = _unwrap_doubled_braces(body)
         original_tools = tools
         if mark := _NAMESPACED.get(name):
@@ -739,7 +762,7 @@ def _json_candidates(body: str):
 
 
 def _parse_yunshu_json(body: str, tools: Any) -> list[Call]:
-    decoder = json.JSONDecoder()
+    decoder = json.JSONDecoder(object_pairs_hook=ArgumentObject)
     last: Exception = ValueError("empty tool call")
     for cand in _json_candidates(body):
         try:
@@ -1345,7 +1368,9 @@ _PARAMETER_KEY = re.compile(r"arg_key>([^<]*)</[\w]*arg_key>\s*$")
 _OBJECT_KEY = re.compile(r"([\w-]+):\s*$")
 
 
-def _quoted_values(body: str, grammar: ValueGrammar) -> list[tuple[int, int, str]]:
+def _quoted_values(
+    body: str, grammar: ValueGrammar, *, check_duplicates: bool = True
+) -> list[tuple[int, int, str]]:
     """``(start, end, open tag)`` of the values that hold a marker. Raises :class:`AmbiguousCallError`
     when what is left after the values still has a delimiter in it."""
     if body.lstrip().startswith(("{", "[")):
@@ -1363,12 +1388,12 @@ def _quoted_values(body: str, grammar: ValueGrammar) -> list[tuple[int, int, str
         if grammar.delimiter and before.rstrip()[-1:] not in (":", "{", "[", ","):
             raise AmbiguousCallError("a quote where no value can start")
         named = (
-            (body.count("{") == 1 and _OBJECT_KEY.search(before))
+            None
             if grammar.delimiter
             else _PARAMETER_NAME.search(found[0]) or _PARAMETER_KEY.search(before)
         )
         if named:
-            if named[1] in names:
+            if check_duplicates and named[1] in names:
                 raise AmbiguousCallError("the same parameter twice in one call")
             names.add(named[1])
         end = _value_close(body, found.end(), grammar)
@@ -1434,6 +1459,8 @@ def _read_call(fmt: ToolFormat, body: str, tools: Any) -> list[Call]:
             for placed, (value, _tag) in values.items():
                 node = node.replace(placed, value)
             return node
+        if isinstance(node, ArgumentObject):
+            return ArgumentObject([(k, restore(v, name, k)) for k, v in node.pairs])
         if isinstance(node, dict):
             return {k: restore(v, name, k) for k, v in node.items()}
         if isinstance(node, list):
@@ -1443,8 +1470,12 @@ def _read_call(fmt: ToolFormat, body: str, tools: Any) -> list[Call]:
     restored = [
         {
             "name": c["name"],
-            "arguments": json.dumps(
-                restore(json.loads(c["arguments"]), c["name"], ""), ensure_ascii=False
+            "arguments": object_arguments(
+                restore(
+                    json.loads(c["arguments"], object_pairs_hook=ArgumentObject),
+                    c["name"],
+                    "",
+                )
             ),
         }
         for c in calls
@@ -1482,6 +1513,16 @@ def _marker_in_value(before: str, grammar: ValueGrammar) -> bool:
             return True
         if before.count(grammar.delimiter) % 2 == 0:
             return False
+        # A literal delimiter inside a string makes parity odd even when all values
+        # are closed. Resolve the strings, including when the last argument is numeric.
+        opener = re.compile(grammar.open)
+        at = 0
+        while found := opener.search(before, at):
+            end = _value_close(before, found.end(), grammar)
+            if end is None:
+                return True
+            at = end + len(grammar.close)
+        return False
     return not re.search(grammar.before_end, before)
 
 
@@ -1545,7 +1586,7 @@ def _span_end(
         offset += leading
         try:
             _, size = json.JSONDecoder().raw_decode(body, offset)
-        except ValueError:
+        except (ValueError, RecursionError):
             return None
         return body_start + size, body_start + size
     idx = text.find("\n", body_start)
@@ -1655,7 +1696,7 @@ def _json_units(text: str) -> list[str]:
             start += len(text[start:]) - len(text[start:].lstrip())
             try:
                 _, end = decoder.raw_decode(text, start)
-            except ValueError:
+            except (ValueError, RecursionError):
                 return []
             return [text[:end]]
     listed = text.startswith("[")
@@ -1670,7 +1711,7 @@ def _json_units(text: str) -> list[str]:
             break
         try:
             _, i = decoder.raw_decode(text, i)
-        except ValueError:
+        except (ValueError, RecursionError):
             break
         out.append(text[:i] + ("]" if listed else ""))
     return out[::-1]
@@ -1780,6 +1821,7 @@ def parse_block(
     *,
     cut: bool = False,
     lost: list | None = None,
+    recover: bool = False,
 ) -> tuple[list[Call], int, bool] | None:
     """Parse the call whose start marker sits at ``marker_at``.
 
@@ -1796,6 +1838,7 @@ def parse_block(
     """
     open_span = False
     truncated = False
+    rejected_end: int | None = None
     unfinished: str | None = None
     unreadable: tuple[str, int] | None = None
     for fmt in group:
@@ -1833,14 +1876,15 @@ def parse_block(
         body = text[body_start : span[0]]
         try:
             calls = _read_call(fmt, body, tools)
-        except AmbiguousCallError as exc:
-            logger.warning("dropped a %s call: %s", fmt.name, exc)
+        except AmbiguousCallError:
+            logger.warning("rejected %s tool call (%d chars)", fmt.name, len(body))
             if lost is not None:
                 lost.append(AMBIGUOUS)
             truncated = True
+            rejected_end = span[1]
             continue
-        except Exception as exc:  # noqa: BLE001 - any parser failure = not this format
-            logger.debug("%s parser rejected a call: %s", fmt.name, exc)
+        except Exception:  # noqa: BLE001 - any parser failure = not this format
+            logger.debug("rejected %s tool call (%d chars)", fmt.name, len(body))
             if unreadable is None:
                 unreadable = (body, span[1])
             continue
@@ -1856,18 +1900,162 @@ def parse_block(
         logger.warning("dropped a tool call cut off before its end")
         if lost is not None:
             lost.append(group[0].name)
-        return [], len(text), True
-    if unreadable is not None and _CALL_LOOK.match(unreadable[0]):
+        return (
+            [],
+            rejected_end if recover and rejected_end is not None else len(text),
+            True,
+        )
+    if unreadable is not None and (
+        _CALL_LOOK.match(unreadable[0]) or _cut_call_text(unreadable[0], tools)
+    ):
         logger.warning(
-            "dropped an unreadable tool call (%d chars): %.200r",
+            "rejected %s tool call (%d chars)",
+            group[0].name,
             len(unreadable[0]),
-            unreadable[0],
         )
         if lost is not None:
             lost.append(group[0].name)
         return [], unreadable[1], True
     # Not a call (prose): skip past the marker, keeping the text visible.
     return [], marker_at + len(group[0].start), False
+
+
+def _outer_members(body: str, *, pythonic: bool) -> list[tuple[int, int]]:
+    """Lexically separate balanced top-level values, never values inside strings.
+
+    A damaged member may be invalid JSON/Python but must still balance: guessing
+    through an open string or bracket could turn argument data into another call.
+    """
+    start, stop = 0, len(body)
+    if body.startswith("[") and body.endswith("]"):
+        start, stop = 1, stop - 1
+    spans = []
+    stack: list[str] = []
+    quote = ""
+    at = first = start
+    while at < stop:
+        char = body[at]
+        if quote:
+            if char == "\\":
+                at += 2
+                continue
+            if body.startswith(quote, at):
+                at += len(quote)
+                quote = ""
+                continue
+        elif char == '"' or pythonic and char == "'":
+            quote = char
+            if pythonic and body.startswith(char * 3, at):
+                quote *= 3
+            at += len(quote)
+            continue
+        elif char in "([{":
+            stack.append(char)
+        elif char in ")]}":
+            if not stack or "([{"[")]}".index(char)] != stack.pop():
+                return []
+            if not stack:
+                spans.append((first, at + 1))
+                first = at + 1
+        elif not stack and char in ",; \t\r\n":
+            if first == at:
+                first += 1
+        at += 1
+    return spans
+
+
+def recover_block_members(
+    text: str, fmt: ToolFormat, tools: Any, *, include_rejected: bool = False
+) -> list[tuple[str, list[Call]]]:
+    """Read independent members of a rejected envelope, preserving rejected text.
+
+    Boundaries come only from top-level syntax or unquoted native markers.
+    Never resynchronize through unbalanced arguments or guess a missing wrapper.
+    """
+    raw = text[len(fmt.start) :].removesuffix(fmt.end)
+    body = raw.strip()
+    leading, trailing = raw[: len(raw) - len(raw.lstrip())], raw[len(raw.rstrip()) :]
+    if fmt.whole:
+        body = body.removeprefix("<|python_tag|>").lstrip()
+    grammar = fmt.span.values
+    spans: list[tuple[int, int, str]] = []
+    markers: tuple[str, ...]
+    if body.startswith("<function="):
+        markers = ("<function=", "</function>")
+        declared = {
+            p
+            for t in openai_tools(tools) or []
+            for p in (t["function"].get("parameters") or {}).get("properties", {})
+        }
+        at = 0
+        while found := _PARAM_OPEN.search(body, at):
+            end = _value_end(body, found.end(), declared - {found[1].strip()})
+            if end is None:
+                return []
+            spans.append((found.end(), end, found[0]))
+            at = end + len("</parameter>")
+    elif grammar and grammar.call_start and grammar.call_close:
+        markers = (grammar.call_start, grammar.call_close)
+        try:
+            spans = _quoted_values(body, grammar, check_duplicates=False)
+        except AmbiguousCallError:
+            return []
+    else:
+        markers = fmt.span.member
+
+    bounds: list[tuple[int, int]] = []
+    if markers:
+        protected = iter(spans)
+        span = next(protected, None)
+        start = None
+        scan_at, quote = 0, ""
+        pattern = re.compile(re.escape(markers[0]) + "|" + re.escape(markers[1]))
+        for match in pattern.finditer(body):
+            while span is not None and span[1] <= match.start():
+                span = next(protected, None)
+            if span is not None and span[0] <= match.start():
+                continue
+            if fmt.span.quote:
+                scan_at, quote = _scan_string(
+                    body,
+                    scan_at,
+                    quote,
+                    match.start(),
+                    pythonic=fmt.span.quote == "pythonic",
+                )
+                if quote:
+                    continue
+            if match[0] == markers[0] and start is None:
+                start = match.start()
+            elif match[0] == markers[1] and start is not None:
+                bounds.append((start, match.end()))
+                start = None
+    else:
+        bounds = _outer_members(body, pythonic=fmt.parse is _families.pythonic)
+        if len(bounds) < 2:
+            return []
+        # Array brackets frame the shared envelope, rather than a member.
+        if body.startswith("[") and body.endswith("]"):
+            body = body[1:-1]
+            bounds = [(start - 1, end - 1) for start, end in bounds]
+
+    members: list[tuple[str, list[Call]]] = []
+    copied = 0
+    for start, end in bounds:
+        if copied < start:
+            members.append((body[copied:start], []))
+        wire = body[start:end]
+        try:
+            calls = _only_declared(_read_call(fmt, wire, tools), tools)
+        except Exception:  # noqa: BLE001 - rejected member stays text
+            calls = []
+        members.append((wire, calls))
+        copied = end
+    if copied < len(body):
+        members.append((body[copied:], []))
+    if not any(calls for _, calls in members) and not include_rejected:
+        return []
+    return [(leading, []), *members, (trailing, [])]
 
 
 def _only_declared(calls: list[Call], tools: Any) -> list[Call]:
@@ -1901,10 +2089,10 @@ def _only_declared(calls: list[Call], tools: Any) -> list[Call]:
             dropped.add(name)
     if mapped:
         logger.warning(
-            "mapped model-emitted tool name(s) to declared tools: %s", mapped
+            "mapped %d model-emitted tool name(s) to declared tools", len(mapped)
         )
     if dropped:
-        logger.warning("dropped call(s) to undeclared tool(s): %s", sorted(dropped))
+        logger.warning("dropped calls to %d undeclared tool(s)", len(dropped))
     return kept
 
 
