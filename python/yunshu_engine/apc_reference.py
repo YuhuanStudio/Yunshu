@@ -34,7 +34,9 @@ _REGISTRY: dict[str, ReferenceSupport] = {}
 
 # Below this size the extra tail forward can cost more than the restore clone
 # (B-637: 30K loses, 80K starts winning). Only the newest checkpoint gets room.
-TIP_REFERENCE_MIN_BYTES = 5 << 28  # 1.25 GiB; Qwen4: 65,536 tokens
+# 1.25 GiB (Qwen4: 65,536 tokens) wins on speed; its quality verdict is open, so the
+# tip follows REFERENCE_MIN_GB's default until the whole gate says PASS (12-27).
+TIP_REFERENCE_MIN_BYTES = 4 << 30
 
 
 def wants_reference(
