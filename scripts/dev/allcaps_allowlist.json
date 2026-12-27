@@ -927,5 +927,8 @@
   "yunshu_engine/apc_prefetch.py:PAUSE_MIN_S": "SPEC-139 R3/P3 minimum three-second allowance for startup calibration and a pause without bytes",
   "yunshu_engine/apc_prefetch.py:PAUSE_GAIN_SHARE": "SPEC-139 R3/P3 gives startup calibration and pauses twenty percent of the saved prefill time",
   "yunshu_engine/apc_prefetch.py:PROGRESS_GAP_S": "SPEC-139 separates a quarter second without delivery from active reads for the pause budget; normal 4 MiB reads at 59 MiB/s deliver every 68 ms",
-  "yunshu_engine/arch/generic/__init__.py:QWEN_FRAME_TIME": "the Qwen3-VL processor's own wording for a frame's time (mlx_vlm/models/qwen3_vl/processing_qwen3_vl.py _timestamped_video_placeholder); copied from upstream, not a tunable"
+  "yunshu_engine/arch/generic/__init__.py:QWEN_FRAME_TIME": "the Qwen3-VL processor's own wording for a frame's time (mlx_vlm/models/qwen3_vl/processing_qwen3_vl.py _timestamped_video_placeholder); copied from upstream, not a tunable",
+  "yunshu_engine/image_metadata.py:PARAMETERS_CHUNK": "AUTOMATIC1111 webui's own PNG text-chunk name; a protocol word other tools read, not a tunable (SPEC-145)",
+  "yunshu_engine/image_metadata.py:RECIPE_CHUNK": "the chunk this server writes the exact recipe in, next to the parameters line (SPEC-145); a protocol word, not a tunable",
+  "yunshu_engine/image_metadata.py:USER_COMMENT_TAG": "EXIF tag 0x9286 UserComment, the tag mflux writes its recipe into (SPEC-145); an identifier, not a tunable"
 }

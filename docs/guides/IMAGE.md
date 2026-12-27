@@ -120,6 +120,34 @@ Yunshu depends on mflux for the model code and forks none of it. The stepped dri
 runs mflux's own `QwenImage21Edit.generate_image` inside a greenlet whose in-loop callback hands control back after each
 step, so a fixed-seed image is bit-identical to mflux's and no model file is forked.
 
+## The settings inside the picture
+
+Off unless asked. A picture carries the settings that made it — the prompt, the negative prompt, the seed, the steps, the
+guidance, the size, the model and its LoRAs — and that text travels with the file to everybody it is shared with. So you
+ask for it, per request or for the whole server:
+
+```bash
+curl localhost:8000/v1/images/generations -H 'content-type: application/json' -d '{
+  "model": "Z-Image-Turbo", "prompt": "a red panda sticker", "seed": 42, "embed_metadata": true}'
+
+YUNSHU_IMAGE_METADATA=1 yunshu serve      # every picture, unless a request says "embed_metadata": false
+```
+
+What lands in the file, and why that shape:
+
+| Where | What | Who reads it |
+|---|---|---|
+| PNG text chunk `parameters` | the prompt, then `Negative prompt: …`, `Steps: 40, CFG scale: 4.0, Seed: 42, Size: 1024x1024, Model: …, LoRA: name: 0.8` | AUTOMATIC1111's web UI and the tools that copied it — the form most picture tools look for |
+| PNG text chunk `yunshu:recipe` | the same settings as exact JSON | anything that needs the seed or a prompt with a comma in it; the `parameters` line splits on commas and loses those |
+| EXIF `UserComment` (tag `0x9286`) | the same JSON, for a JPEG or WebP reply | `response_format: jpeg` / `webp` have no text chunks, so the settings move into EXIF; mflux writes this tag the same way |
+
+The LoRA is named by its file, never by a path on this machine. A preview of a halfway step carries no settings — only the
+picture that is returned does. mflux's own metadata writer is not used: its XMP packet and IPTC records name MFLUX as the
+creator, the credit and the by-line, which is not a claim this server makes.
+
+Reading settings back out is `yunshu_engine.image_metadata.read(bytes)` — the PNG chunk first, then EXIF; a picture with no
+settings, or one another tool wrote as a bare `parameters` line, reads as `None`. There is no HTTP route for it yet.
+
 ## Not yet served
 
 - **MiniMax H3-Image** (33B, 4K output, six distilled steps): fits in memory beside the LLM but has no MLX Python port
@@ -176,12 +204,7 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | a limit on memory | `--low-ram`, `--mlx-cache-limit-gb` | no — the engine's memory ledger and the picture layer's cache limit do this for every model |
 | stop making pictures when the battery runs low | `--battery-percentage-stop-limit` | not yet |
 | write the picture to a file you name | `--format`, `--dir`, `--output`, `--save-full-image` | no — the reply carries the picture (b64_json or url); a server does not write to a path a caller names |
-| the settings saved inside the picture | `--config-from-metadata`, `--no-metadata` | not yet — the picture carries no settings |
+| the settings saved inside the picture | `--config-from-metadata`, `--no-metadata` | yes — `embed_metadata` on a picture request, or `YUNSHU_IMAGE_METADATA`; off unless asked, because a prompt inside a file somebody shares is told to everybody |
 | pictures of the halfway steps | `--stepwise-image-output-dir` | yes for Z-Image-Turbo — a stream of halfway pictures; Qwen-Image-2.1 answers `501` |
 | mflux's own command-line tools | `--command`, `--fix`, `--print`, `--update`, `--check`, `--make-conf`, `--paths`, `--hf-symlink`, `--config`, `--resume`, `--dry-run` | no — options of mflux's own commands (completions, checks, library, conversion, training) |
 <!-- END mflux-surface -->
-
-
-
-
-

@@ -373,7 +373,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | `stream`, `stream_options.include_usage` | implemented; the usage chunk has empty `choices` | real 2026-10-06: `wire` + `routes` (usage-only chunk, usage equal to the non-stream call) |
 | `reasoning_effort`, `enable_thinking` | implemented; `reasoning_content` carries the reasoning | real 2026-10-06: thinking on Qwen3.5 (`wire` usage `reasoning_tokens`). Effort levels and template mapping: unit |
 | `store`, `metadata` | implemented: `store: true` keeps the completion for the stored-completions routes (at most 16 string `metadata` pairs) | unit `test_chat_stored_completions.py` |
-| `service_tier` | accepts tier strings; unknown words are named in `ignored_fields`; response reports actual processing tier `default`, streamed too | CPU `test_wire_usage_invariants.py` |
+| `service_tier` | accepts tier strings; unknown words are named in `ignored_fields`; response reports actual processing tier `default`, streamed too | unit `test_wire_usage_invariants.py` |
 | `audio` output modality | not applicable here (use `/v1/audio/speech` or Realtime) | not applicable |
 | Finish reasons `stop`, `length`, `tool_calls` | implemented | real 2026-10-06: `wire` (`stop`, `length`, `tool_calls`; stop sequences on Messages) |
 | Errors `{error:{message,type,param,code}}`, 400 / 401 / 404 / 429 / 500 / 503 | implemented, also for streaming errors before the first chunk and for malformed JSON | real 2026-10-06: `wire` error requests (all four dialects, status and shape) and every `routes` error answer; 401 / 404 / 400 seen. 429 / 500 / 503 shapes: unit |
@@ -645,7 +645,7 @@ Request fields beyond the specs, implemented on the route named:
 | Route | Fields |
 |---|---|
 | `POST /v1/audio/speech`, `/v1/audio/speech/stream` | `instruct` (voice description for VoiceDesign models), `repetition_penalty` (0 - 2, default 1.0), `top_k` (50), `top_p` (0.95), `max_tokens` (4096), `ref_audio` / `ref_text` (voice cloning), `language`, `seed`, `segment_size` (50 - 2000 characters, default 300: long input is synthesised in segments) |
-| `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.6 for edits, image-to-image models only; see the Images guide), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), inline `<lora:name:weight>` in the prompt |
+| `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.6 for edits, image-to-image models only; see the Images guide), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), `embed_metadata` (write the settings that made the picture into the picture: AUTOMATIC1111's `parameters` chunk and the exact recipe as JSON, EXIF for jpeg / webp; off unless asked — see the Images guide), inline `<lora:name:weight>` in the prompt |
 | `POST /v1/score` | `scoring_type` (`cosine` default, `dot`, `euclidean`), `use_activation`, `instruction` |
 | `POST /detokenize` | `skip_special_tokens` (default true) |
 | `POST /v1/omni/speech/stream` | `thinker_max_new_tokens` (0 - 512), `history` (earlier text turns), `temperature` / `top_p` / `top_k` / `min_p` / `seed` (the Thinker row's sampler; greedy when absent) |

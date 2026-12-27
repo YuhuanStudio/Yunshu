@@ -96,9 +96,13 @@ def put_terminal(q, item) -> None:
                 q.get_nowait()
 
 
-def png_bytes(picture: Any) -> bytes:
+def png_bytes(picture: Any, recipe: dict[str, Any] | None = None) -> bytes:
+    """The picture as PNG, with ``recipe`` written into it when there is one (off by default: see
+    ``image_metadata``). One pass either way — the chunks ride along with the encode, so nothing is re-encoded."""
+    from .image_metadata import png_info
+
     buf = io.BytesIO()
-    picture.convert("RGB").save(buf, format="PNG")
+    picture.convert("RGB").save(buf, format="PNG", pnginfo=png_info(recipe))
     return buf.getvalue()
 
 
@@ -318,6 +322,7 @@ class ImageGenEngine(ModalityEngine):
         files: list[tuple[str, float]],
         control: tuple[Any, float] | None = None,
         on_step: Callable[[int, Any], None] | None = None,
+        recipe: dict[str, Any] | None = None,
         **kw: Any,
     ) -> Generator[Any, None, bytes]:
         from . import mflux_layer
@@ -347,7 +352,7 @@ class ImageGenEngine(ModalityEngine):
                 on_step=on_step,
                 **kw,
             )
-        return png_bytes(picture)
+        return png_bytes(picture, recipe)
 
     @property
     def _picture_lock(self) -> OneAtATime:
@@ -418,6 +423,37 @@ class ImageGenEngine(ModalityEngine):
             }
         return out
 
+    def _embed_asked(self, kwargs: dict[str, Any]) -> bool:
+        """Whether this picture carries its recipe: ``embed_metadata`` of the request, else the setting. Off by
+        default: a prompt inside a picture somebody shares is told to everybody who opens it, so the person sharing
+        it is the one who wants that."""
+        asked = kwargs.get("embed_metadata")
+        if asked is None:
+            from . import settings
+
+            asked = settings.get("YUNSHU_IMAGE_METADATA")
+        return bool(asked)
+
+    def _sign(self, args: dict[str, Any], kwargs: dict[str, Any]) -> dict[str, Any]:
+        """``args`` with the recipe the picture is written with, when it was asked for."""
+        if not self._embed_asked(kwargs):
+            return args
+        from .image_metadata import recipe_of
+
+        return args | {
+            "recipe": recipe_of(
+                prompt=args["prompt"],
+                negative_prompt=args.get("negative_prompt"),
+                seed=args["seed"],
+                steps=args["steps"],
+                guidance=args.get("guidance"),
+                width=args["width"],
+                height=args["height"],
+                model=self.model_name,
+                loras=args["files"],
+            )
+        }
+
     def _make(
         self,
         args: dict[str, Any],
@@ -457,6 +493,7 @@ class ImageGenEngine(ModalityEngine):
             guidance_scale=guidance_scale,
             seed=seed,
         )
+        args = self._sign(args, kwargs)
         t0 = time.monotonic()
         png = await self._run(self._make(args, cancel_event), cancel_event)
         logger.info("Z-Image: %.2fs, %d bytes", time.monotonic() - t0, len(png))
@@ -500,6 +537,7 @@ class ImageGenEngine(ModalityEngine):
             guidance_scale=guidance_scale,
             seed=seed,
         )
+        args = self._sign(args, kwargs)
         mask = kwargs.get("mask")
         extra: dict[str, Any] = {
             "source": picture_of(image),
@@ -559,9 +597,10 @@ class ImageGenEngine(ModalityEngine):
             guidance_scale=None,
             seed=seed,
         )
-        args = {
-            k: v for k, v in args.items() if k not in ("guidance", "negative_prompt")
-        }
+        args = self._sign(
+            {k: v for k, v in args.items() if k not in ("guidance", "negative_prompt")},
+            kwargs,
+        )
         # 0.9: what the official Turbo example of the Union 2.1 weights uses (the model card: 0.65 to 1.00)
         control = (
             picture_of(control_image),
@@ -616,6 +655,7 @@ class ImageGenEngine(ModalityEngine):
             guidance_scale=guidance_scale,
             seed=seed,
         )
+        args = self._sign(args, kwargs)
         total = args["steps"]
         events: queue.Queue = queue.Queue(maxsize=64)
 
