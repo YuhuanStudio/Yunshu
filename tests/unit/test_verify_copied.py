@@ -174,3 +174,26 @@ def test_timed_wire_preserves_exact_reply_ids(monkeypatch):
         result = timed_stream(client, "fixture", "original prompt")
     assert result["reply_ids"] == [23]
     assert result["prompt"] == "original prompt"
+
+
+def test_a_checkpoint_without_a_usable_tokenizer_json_is_unknown_not_a_crash(
+    tmp_path, monkeypatch
+):
+    """Qwen4 brings tiktoken.model only: its first paired speed run ended on the label (12-27)."""
+    from yunshu_verify import copied, session
+    from yunshu_verify.sources import models
+
+    ck = tmp_path / "tiktoken-only"
+    ck.mkdir()
+    (ck / "tiktoken.model").write_bytes(b"x")
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {"dir": str(ck)})
+    monkeypatch.setattr(session, "model_dirs", lambda: [])
+    monkeypatch.setattr(session, "resolve_model_dir", lambda e, d: ck)
+    monkeypatch.setattr(models, "load_catalog", lambda: [])
+    copied.local_tokenizer.cache_clear()
+    assert copied.local_tokenizer(str(ck)) is None
+    (ck / "tokenizer.json").write_text("not a tokenizer")
+    copied.local_tokenizer.cache_clear()
+    assert copied.local_tokenizer(str(ck)) is None
+    assert copied.measure("a b", "a b", model=str(ck))["copied"] == copied.unknown
+    copied.local_tokenizer.cache_clear()
