@@ -309,7 +309,7 @@ WITH_US: dict[str, str] = {
     "concept": "not yet",
     "try_on": "not yet",
     "preset": "not yet",
-    "quantize": "not yet — load a picture model already made 4- or 8-bit (`mflux-save` makes one)",
+    "quantize": "yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a checkpoint already made smaller keeps its own bits",
     "metadata": "not yet — the picture carries no settings",
     "battery": "not yet",
 }

@@ -181,3 +181,89 @@ class TestCreatePipeline:
 
         pipeline = create_pipeline_for_path("/models/flux-dev")
         assert isinstance(pipeline, ImageGenEngine)
+
+
+class TestQuantizeAtLoad:
+    """SPEC-145 item 1: a person can ask for a smaller picture model without making a copy first. Lossy, so it
+    is off unless asked, and a checkpoint's own model_settings.json wins over the server-wide setting."""
+
+    def _model(self, tmp_path, settings: dict | None = None) -> str:
+        d = tmp_path / "Z-Image-Turbo"
+        d.mkdir()
+        if settings is not None:
+            (d / "model_settings.json").write_text(json.dumps(settings))
+        return str(d)
+
+    def test_off_unless_asked(self, tmp_path, monkeypatch):
+        from yunshu_engine import settings as cfg
+        from yunshu_engine.image_pipeline import image_quantize_bits
+
+        monkeypatch.delenv("YUNSHU_IMAGE_QUANTIZE", raising=False)
+        cfg.clear_overrides()
+        assert image_quantize_bits(self._model(tmp_path)) is None
+
+    def test_the_setting_applies_to_every_picture_model(self, tmp_path, monkeypatch):
+        from yunshu_engine import settings as cfg
+        from yunshu_engine.image_pipeline import image_quantize_bits
+
+        monkeypatch.setenv("YUNSHU_IMAGE_QUANTIZE", "8")
+        cfg.clear_overrides()
+        assert image_quantize_bits(self._model(tmp_path)) == 8
+
+    def test_the_checkpoint_outranks_the_setting(self, tmp_path, monkeypatch):
+        from yunshu_engine import settings as cfg
+        from yunshu_engine.image_pipeline import image_quantize_bits
+
+        monkeypatch.setenv("YUNSHU_IMAGE_QUANTIZE", "8")
+        cfg.clear_overrides()
+        path = self._model(tmp_path, {"quantize": 4})
+        assert image_quantize_bits(path) == 4
+
+    def test_both_engines_take_it(self, tmp_path):
+        """The kwarg reaches mflux on either engine: the Z-Image constructor and the Qwen one both have it."""
+        import inspect
+
+        from yunshu_engine.image_engine import ImageGenEngine
+        from yunshu_engine.qwen21_image_engine import Qwen21ImageEngine
+
+        assert "quantize" in inspect.signature(ImageGenEngine.__init__).parameters
+        assert "quantize" in inspect.signature(Qwen21ImageEngine.__init__).parameters
+
+    def test_the_engine_passes_it_to_mflux(self, tmp_path):
+        """A construction that drops the bits would be a silent no-op for a person who asked for 8."""
+        from yunshu_engine import image_engine
+
+        seen = {}
+
+        class FakeZ:
+            def __init__(self, **kw):
+                seen.update(kw)
+
+            def parameters(self):
+                return []
+
+        import sys
+        import types
+
+        z_image = types.ModuleType("mflux.models.z_image.variants.z_image")
+        z_image.ZImage = FakeZ
+        config = types.ModuleType("mflux.models.common.config.model_config")
+        config.ModelConfig = types.SimpleNamespace(
+            z_image_turbo=lambda: None, z_image=lambda: None
+        )
+        saved = {
+            k: sys.modules.get(k)
+            for k in (
+                "mflux.models.z_image.variants.z_image",
+                "mflux.models.common.config.model_config",
+            )
+        }
+        sys.modules["mflux.models.z_image.variants.z_image"] = z_image
+        sys.modules["mflux.models.common.config.model_config"] = config
+        try:
+            eng = image_engine.ImageGenEngine(str(tmp_path), quantize=8)
+            eng._load_sync()
+        finally:
+            for k, v in saved.items():
+                sys.modules[k] = v
+        assert seen.get("quantize") == 8

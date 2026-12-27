@@ -149,9 +149,17 @@ class ImageGenEngine(ModalityEngine):
     #: which family's ControlNet weights (the file name says it)
     control_family = "z-image"
 
-    def __init__(self, model_path: str, config: EngineConfig | None = None) -> None:
+    def __init__(
+        self,
+        model_path: str,
+        config: EngineConfig | None = None,
+        *,
+        quantize: int | None = None,
+    ) -> None:
         super().__init__(model_path)
         self.turbo = "turbo" in Path(model_path).name.lower()
+        #: bits the weights are quantized to as they load (None/0: the checkpoint's own). LOSSY, off by default
+        self._quantize = int(quantize) if quantize else None
         #: classifier-free guidance and a negative prompt change the picture
         self.supports_guidance = not self.turbo
         if not self.turbo:
@@ -194,10 +202,20 @@ class ImageGenEngine(ModalityEngine):
             model_config=ModelConfig.z_image_turbo()
             if self.turbo
             else ModelConfig.z_image(),
+            quantize=self._quantize,
         )
         # mflux maps the weights lazily: read them now, not in the first request's engine task
         mx.eval(model.parameters())
         self._model = model
+        if self._quantize:
+            # what runs, said out loud: the file on disk is read at full precision and quantized after, so the
+            # peak of a load is the checkpoint's own size and what stays resident is the smaller one
+            logger.info(
+                "%s: loaded at %d bits as asked (%s); the load peak was the checkpoint's own size",
+                name,
+                self._quantize,
+                Path(self._model_path).name,
+            )
 
     def _release(self) -> None:
         self._model = self._controlled = None

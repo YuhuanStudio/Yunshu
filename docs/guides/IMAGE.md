@@ -56,6 +56,21 @@ Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 ar
 Files are looked for in the configured models directory (`YUNSHU_MODELS_DIR`, else `~/.yunshu/models`) and beside the
 served model; symlinks are followed. The working directory is not searched.
 
+### A smaller model, without making a copy first
+
+A picture model is normally served as it stands on disk, and a smaller copy means running `mflux-save` first — a second
+tool and a second download. Ask for the smaller one instead:
+
+```bash
+YUNSHU_IMAGE_QUANTIZE=8 yunshu serve      # or "quantize": 8 in the checkpoint's own model_settings.json
+```
+
+`8` keeps composition and colour (measured against the original bf16 over six prompts at one seed: 6.2 of 255 mean pixel
+difference); `4` composes differently. **It is a lossy choice and nothing turns it on by itself.** A checkpoint that is
+already made smaller keeps its own bits and says so. The memory a load peaks at is the size of the file on disk, not the
+smaller size: the weights are read at full precision and made smaller afterwards — so this saves what stays in memory
+afterwards, not what a load needs.
+
 ## Qwen-Image-2.1
 
 A 7.1B block-causal transformer with a 64-channel causal VAE and a Qwen3-VL text encoder: one model for generation and
@@ -157,7 +172,7 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | trying clothes on a photo of you | `--person-image`, `--person-mask`, `--garment-image` | not yet |
 | a named set of settings | `--preset` | not yet |
 | which model file | `--base-model`, `--model-reference`, `--model`, `--path` | yes — `model` |
-| shrink the model's weights as it loads | `--quantize` | not yet — load a picture model already made 4- or 8-bit (`mflux-save` makes one) |
+| shrink the model's weights as it loads | `--quantize` | yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a checkpoint already made smaller keeps its own bits |
 | a limit on memory | `--low-ram`, `--mlx-cache-limit-gb` | no — the engine's memory ledger and the picture layer's cache limit do this for every model |
 | stop making pictures when the battery runs low | `--battery-percentage-stop-limit` | not yet |
 | write the picture to a file you name | `--format`, `--dir`, `--output`, `--save-full-image` | no — the reply carries the picture (b64_json or url); a server does not write to a path a caller names |
@@ -165,6 +180,7 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | pictures of the halfway steps | `--stepwise-image-output-dir` | yes for Z-Image-Turbo — a stream of halfway pictures; Qwen-Image-2.1 answers `501` |
 | mflux's own command-line tools | `--command`, `--fix`, `--print`, `--update`, `--check`, `--make-conf`, `--paths`, `--hf-symlink`, `--config`, `--resume`, `--dry-run` | no — options of mflux's own commands (completions, checks, library, conversion, training) |
 <!-- END mflux-surface -->
+
 
 
 
