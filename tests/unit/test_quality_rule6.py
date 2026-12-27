@@ -296,7 +296,9 @@ def test_condition_one_the_five_neutral_arms_never_fail():
     clause 0.0367 * 0.0052 = 0.000191 < N so a FAIL cannot come from the size clause at all, the upper
     bound exp(0.036 + 2.05 * 0.026458) - 1 = 9.44 % inside the 25 % of a decode path, and the largest
     kind exp(0.036 + 0.067 * 0.14) - 1 = 4.65 % inside the 50 % cap. On the long corpus the same arm
-    has se 0.14/sqrt(42) = 0.021602, t 1.6665, upper 8.29 % inside the 10 % of a long path.
+    has se 0.14/sqrt(42) = 0.021602, t 1.6665, upper 8.29 % inside the 10 % of a long path. On `rows`
+    the error carries the factor 1.6 of section 3, so the same arm has t 1.36068 / 1.6 = 0.85042 and
+    n-qsa-dense has 0.21166 / 1.6 = 0.13229.
     """
     mod = _rule6()
     for name, (m, s, um, us) in NEUTRAL.items():
@@ -314,7 +316,10 @@ def test_condition_one_the_five_neutral_arms_never_fail():
                 name
             )  # the size clause cannot fire
             got = mod.measure(rec, path)
-            assert got["kld"]["t"] == pytest_approx(hand["t"]), (
+            factor = (
+                ROWS if path == "rows" else 1.0
+            )  # section 3: the factor stays on the error
+            assert got["kld"]["t"] == pytest_approx(hand["t"] / factor), (
                 name,
                 path,
                 got["kld"]["t"],
@@ -480,7 +485,14 @@ def test_condition_four_a_loss_in_one_kind_and_a_text_from_another_prompt():
         )  # exactly, for a kind of seven of 28
         assert rec["parts"][kind]["loss"] == pytest_approx(0.46, 1e-6)
         assert rec["parts"][kind]["kld_t"] == pytest_approx(400.5, 1e-1)
-        assert mod.judge(rec, "decode").verdict != "PASS", kind  # section 6.4, HELP (d)
+        # section 6.4 is NOT MET and is reported, not fixed (HELP (d), answered 12-28): rule 6 is a
+        # report beside rule 5, so a PASS here leaves rule 5's verdict standing and names the condition.
+        assert mod.judge(rec, "decode").verdict == "PASS", kind
+        # 6.4 is NOT MET by the draft as written (HELP (d), answered 12-28): a kind 46 % worse is inside
+        # the 50 % cap of section 5, so no FAIL clause of section 4 sees it. The report says so out loud
+        # and rule 5 stays the verdict; no threshold was moved.
+        said = mod.report(rec, "decode")["measure"]["not_met"]
+        assert len(said) == 1 and said[0].startswith(f"6.4 {kind}:"), (kind, said)
         for size in (0.80, 1.20):
             big = _kind_planted("decode", math.log(1 + size), "code")
             assert big["parts"]["code"]["loss"] == pytest_approx(size, 1e-6)
@@ -503,7 +515,9 @@ def test_condition_four_a_loss_in_one_kind_and_a_text_from_another_prompt():
         1.0, 1e-12
     )  # one text of 28: sd = x / sqrt(28), se = x / 28
     assert math.exp(got["mean"] + T28 * got["se"]) - 1 == pytest_approx(0.078427, 1e-5)
-    assert rec["_rs"][0] / BLOCK_SE == pytest_approx(277.3, 1e-4)
+    assert rec["_rs"][0] / BLOCK_SE == pytest_approx(
+        277.25887, 1e-6
+    )  # the text's own t
     assert mod.judge(rec, "decode").verdict == "FAIL", "one text from another prompt"
 
 
@@ -631,15 +645,17 @@ def test_condition_seven_exchanging_base_and_candidate_gives_the_same_answer():
     Worked out by hand for c-int8 on decode. Exchanging turns every r_i into -r_i exactly: mean 0.385263
     becomes -0.385263, sd stays 0.26453, se stays 0.049992 and t goes from 7.7065 to -7.7065. The loss
     does not turn: exp(-0.385263) - 1 = -31.97 %, which is 1 / 1.47 - 1, not -47.0 %. The upper bound
-    turns into exp(-0.385263 - 2.05 * 0.049992) - 1 = -24.63 %.
+    turns into exp(-0.385263 + 2.05 * 0.049992) - 1 = -24.63 % (the bound is mean + T * se, so only
+    the mean turns).
 
-    So the statistics turn exactly and the verdict does not: the turned record has t below 3.5, a loss
-    below 0.3 % and a negative size, so nothing in section 4 fails it and it PASSes, where the same
-    comparison the other way round FAILs. The condition as written cannot hold under the one-sided size
-    clauses of section 4; HELP carries both readings and chooses nothing. The statistic half of this
-    test is what the rule must deliver; the verdict half is the sentence that cannot be met.
+    The condition is therefore restated, by the lead on 12-28 (HELP (b1)): *exchange turns the sign of
+    the statistic; the verdict is one-sided on purpose*. That is what this test holds: the statistics
+    above turn exactly, and the verdict does not -- the turned record has t below 3.5, a loss below
+    0.3 % and a negative size, so nothing in section 4 fails it, where the same comparison the other way
+    round FAILs. A neutral arm PASSes both ways, and one planted loss FAILs one way only.
     """
     mod = _rule6()
+    fails: list[str] = []
     for name, (m, s) in LOSS28.items():
         rec = _whole("decode", m, s)
         turned = _exchange(rec)
@@ -653,15 +669,28 @@ def test_condition_seven_exchanging_base_and_candidate_gives_the_same_answer():
         got_b = mod.measure(turned, "decode")["kld"]
         assert got_b["t"] == pytest_approx(-got_f["t"], 1e-9)
         assert got_b["upper"] == pytest_approx(
-            math.exp(-m - T28 * front["se"]) - 1, 1e-9
-        )
+            math.exp(-m + T28 * front["se"]) - 1, 1e-9
+        )  # the bound is mean + T * se; exchanging turns the mean only, giving -24.63 %
         for part in rec["parts"]:
             assert turned["parts"][part]["kld_t"] == pytest_approx(
                 -rec["parts"][part]["kld_t"], 1e-9
             )
-        assert (
-            mod.judge(rec, "decode").verdict == mod.judge(turned, "decode").verdict
-        ), (
-            name,
-            "section 6.7 cannot hold under the one-sided size clauses of section 4; HELP (b)",
+        front_v, back_v = (
+            mod.judge(rec, "decode").verdict,
+            mod.judge(turned, "decode").verdict,
         )
+        assert back_v != "FAIL", (
+            name,
+            "the verdict is one-sided on purpose (lead 12-28, restating 6.7)",
+        )
+        if front_v == "FAIL":
+            assert back_v == "PASS", (
+                name,
+                "a FAIL cannot survive the exchange as a FAIL",
+            )
+            fails.append(name)
+        else:
+            assert (front_v, back_v) == ("PASS", "PASS"), (name, front_v, back_v)
+    assert fails, (
+        "no planted loss FAILs forward, so the one-sidedness above proves nothing"
+    )

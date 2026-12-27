@@ -121,6 +121,9 @@ def compare(
     be of two capture levels, whose windows end at different places; what both have is compared."""
     names, rows, same, moved, tokens = kinds(), [], [], [], 0
     parts: dict[str, dict] = {}
+    tp_of: dict[
+        str, tuple
+    ] = {}  # a text's own part, kept for ``qrule6``: its KLDs and their errors
     for name in names:
         mine = [
             {w: r for w, r in recs.items() if qplan.ref_wid(w) == name}
@@ -137,8 +140,10 @@ def compare(
         rows.append([f(x) for x in (b, a) for f in (_kld, _top1, _nll)])
         same.append(b.identical(a))
         kind = "windows" if name in WINDOWS else names[name]
-        parts[name] = dict(of="text", texts=[_part(b, a)])
-        parts.setdefault(kind, dict(of="kind", texts=[]))["texts"] += [_part(b, a)]
+        tp = _part(b, a)
+        tp_of[name] = tp
+        parts[name] = dict(of="text", texts=[tp])
+        parts.setdefault(kind, dict(of="kind", texts=[]))["texts"] += [tp]
         assert b.keys is not None
         pos = b.keys % 10_000_000
         ends = pos.max() + 1
@@ -175,6 +180,15 @@ def compare(
                 base=float(r[0]),
                 kld=float(np.expm1(loss["kld"][i])),
                 top1=float(loss["top1"][i]),
+                arm=float(
+                    r[3]
+                ),  # both arms' own KLD and top-1, and the error of this text alone:
+                top1_base=float(
+                    r[1]
+                ),  # what ``qrule6`` reads to put N on the ratio of section 2
+                top1_arm=float(r[4]),  # without changing anything rule 5 judges
+                block_se=float(tp_of[n][1]),
+                top1_se=float(tp_of[n][3]),
             )
             for i, ((n, k), r) in enumerate(zip(names.items(), v, strict=True))
         },
