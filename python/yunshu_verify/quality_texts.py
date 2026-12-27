@@ -39,6 +39,13 @@ def ensure(ctx: Ctx, arms: list[ArmSpec]) -> Path:
     return quality_teacher.ensure(ctx, "texts")
 
 
+def reference(ctx: Ctx, only: tuple, texts: Path | None) -> Path | None:
+    """The teacher's records of the texts. The long cache server captures them too, so ``--paths apclong`` alone needs them."""
+    if texts or ctx.older_ref or "apclong" not in only:
+        return texts
+    return quality_teacher.ensure(ctx, "texts")
+
+
 def beside(arm: Path) -> Path:
     from kldcap import qlong
 

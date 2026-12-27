@@ -861,6 +861,7 @@ def run(a) -> int:
     if cand and (not only or "rows" in only):
         ensure(ctx, again(base), ("rows",))
     texts = quality_texts.ensure(ctx, need) if quality_texts.wanted(ctx, only) else None
+    texts_ref = quality_texts.reference(ctx, only, texts)
     short = (
         cand is not None
         and (not only or "short" in only)
@@ -886,7 +887,9 @@ def run(a) -> int:
         ctx.jobs = short_jobs
         short_bad = collect(ctx)
     try:
-        ref = qjudge.load_ref(ref_root) | (qjudge.load_ref(texts) if texts else {})
+        ref = qjudge.load_ref(ref_root) | (
+            qjudge.load_ref(texts_ref) if texts_ref else {}
+        )
         dirs = {s.name: s.dir(ctx) for s in need}
         beside_texts = (
             [texts, *(quality_texts.beside(d) for d in dirs.values())] if texts else []

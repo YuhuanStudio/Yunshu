@@ -1168,3 +1168,17 @@ def test_the_command_finds_its_capture_modules_from_a_bare_path(tmp_path):
         env={**os.environ, "PYTHONPATH": str(root / "python"), "HOME": str(tmp_path)},
     )
     assert got.stdout.strip() == "reached", got.stderr[-600:]
+
+
+def test_the_long_cache_path_alone_has_the_reference_of_its_texts(monkeypatch):
+    """Its server captures the texts too; without their reference 12 minutes of capture had no verdict."""
+    from types import SimpleNamespace
+
+    from yunshu_verify import quality_teacher, quality_texts
+
+    monkeypatch.setattr(quality_teacher, "ensure", lambda ctx, suite: suite)
+    ctx, old = SimpleNamespace(older_ref=""), SimpleNamespace(older_ref="too large")
+    assert quality_texts.reference(ctx, ("apc", "apclong"), None) == "texts"
+    assert quality_texts.reference(ctx, ("apc",), None) is None
+    assert quality_texts.reference(old, ("apclong",), None) is None
+    assert quality_texts.reference(ctx, (), "had") == "had"
