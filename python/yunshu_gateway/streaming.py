@@ -299,7 +299,9 @@ _HARMONY_PATTERN = re.compile(
 )
 
 
-def extract_thinking(text: str, model_name: str | None = None) -> tuple[str, str]:
+def extract_thinking(
+    text: str, model_name: str | None = None, *, prompt_opens_think: bool = False
+) -> tuple[str, str]:
     """Extract thinking and content from complete text.
 
     Handles:
@@ -318,15 +320,18 @@ def extract_thinking(text: str, model_name: str | None = None) -> tuple[str, str
         return ("", "")
 
     # Try model-specific reasoning parser (Gemma, Harmony, etc.)
-    if model_name:
+    if model_name or prompt_opens_think:
         try:
             from yunshu_engine.reasoning_parser import get_reasoning_parser
 
             parser = get_reasoning_parser(model_name)
-            if parser.family_name() != "generic":
-                out = parser.parse(text)
-                if out.reasoning:
-                    return (out.reasoning, out.content)
+            if parser.family_name() != "generic" or prompt_opens_think:
+                out = parser.parse(text, prompt_opens_think=prompt_opens_think)
+                if out.reasoning is None and out.content == text.strip():
+                    # Plain answer text historically passes through byte-for-byte;
+                    # parser whitespace normalization is only for a real split.
+                    return ("", text)
+                return (out.reasoning or "", out.content)
         except Exception:
             logger.debug("reasoning parser failed", exc_info=True)
 

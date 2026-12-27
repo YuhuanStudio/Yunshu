@@ -121,3 +121,47 @@ def test_close_tag_inside_json_without_thinking_is_content():
 def test_existing_reasoning_split_behaviour_is_preserved(text, reasoning, content):
     out = get_reasoning_parser(QWEN).parse(text)
     assert (out.reasoning, out.content) == (reasoning, content)
+
+
+@pytest.mark.parametrize("tail", ["ST", "龍", "😀S"])
+@pytest.mark.parametrize("close_analysis", [False, True])
+def test_harmony_releases_pending_final_text_before_analysis(tail, close_analysis):
+    from tests.support.reasoning_engine import runner_events, split_events
+
+    raw = ("answer " + tail).encode()
+    for cut in range(len(raw) + 1):
+        pieces = [
+            "<|channel|>",
+            "final",
+            "<|message|>",
+            raw[:cut],
+            raw[cut:],
+            "<|end|>",
+            "<|start|>",
+            "assistant",
+            "<|channel|>",
+            "analysis",
+            "<|message|>",
+            "private",
+        ]
+        if close_analysis:
+            pieces += ["<|end|>", "<|channel|>", "final", "<|message|>", "done"]
+        events = runner_events(
+            pieces,
+            model="gpt-oss-20b",
+            frame="harmony",
+            opening="<unused-think>",
+            closing="<unused-close>",
+            channel=False,
+            stop=[tail + "OP"],
+        )
+        assert split_events(events) == (
+            "private",
+            "answer " + tail + ("done" if close_analysis else ""),
+        ), (cut, events)
+        # The held suffix precedes the analysis body on the wire as well.
+        visible = [(e[0], e[2]) for e in events if e[0]]
+        thought_at = next(
+            i for i, (_, state) in enumerate(visible) if state == "reasoning"
+        )
+        assert "".join(t for t, _ in visible[:thought_at]) == "answer " + tail

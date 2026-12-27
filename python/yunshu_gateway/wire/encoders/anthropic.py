@@ -246,6 +246,13 @@ class AnthropicEncoder:
             if not ev.text:
                 return out
             if not self.thinking_open:
+                # Control-channel thoughts may follow visible text. Finish
+                # that text block before assigning the next index, otherwise
+                # a Messages accumulator replaces it with the thinking block.
+                if self.text_open:
+                    out.append(_stop(self._text_idx))
+                    self.block_index += 1
+                    self.text_open = False
                 out.append(
                     {
                         "type": "content_block_start",

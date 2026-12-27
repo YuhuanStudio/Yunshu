@@ -1098,6 +1098,7 @@ class LoadMixin:
             str(self._model_path),
             template_text(self._tokenizer, getattr(self, "_processor", None)),
             str(self._config.get("model_type") or ""),
+            profile=self._chat_profile(),
         )
 
         # Large VLMs (e.g. 30B-MoE) GPU-hang under sustained load unless the MLX
