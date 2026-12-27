@@ -33,11 +33,19 @@ ORDER = (
     "cache_check",  # the cache checker
     "registry",  # disk_budget._REG_LOCK: one budget per root
     "shares",  # SharedBudget._lock: which caches share the RAM budget
+    "written_bytes",  # SpillDiskStore: the count of published bytes; the budget is told after it is released
 )
 
 # module -> the locks it creates, one name per ``threading.Lock`` / ``RLock`` / ``Condition`` call in it
 SITES: dict[str, tuple[str, ...]] = {
-    "apc_manager.py": ("handoff", "serve", "meta_parse", "plock", "persist"),
+    "apc_manager.py": (
+        "handoff",
+        "serve",
+        "meta_parse",
+        "plock",
+        "persist",
+        "written_bytes",
+    ),
     "apc_chunks.py": ("lineage", "chunk_refs"),
     "apc_storage.py": ("profiles", "file_tier", "lease"),
     "apc_warm.py": ("warm",),
