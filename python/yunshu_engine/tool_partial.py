@@ -4,7 +4,8 @@ While a call is open the streamer asks :func:`partial_arguments` for the longest
 final arguments JSON that can no longer change. Only declared string arguments stream: numbers,
 objects and undeclared values wait for the whole call. The finished call is parsed as always; the
 streamer sends what is left of its arguments only if they start with what was already sent, so a
-wrong prefix leaves a call unclosed (the client fails on it) and never a changed one.
+wrong prefix never replaces bytes already sent. Gateway recovery keeps an opened call on its
+original index, retaining raw JSON and repeated tagged members as vLLM does.
 
 A format that has no entry here sends its calls whole (``WHOLE`` names them and why)."""
 
@@ -15,6 +16,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
+
+from .tool_arguments import coerce_tool_arguments
 
 
 @dataclass(frozen=True)
@@ -29,21 +32,28 @@ class _Tags:
     trim: str | None = None
     # the reader decodes a value that looks like JSON, so such a value waits
     decodes: bool = False
+    tail: str = ""
 
 
 _QWEN = _Tags(
-    r"<function=([^>\n]+)>", r"<parameter=([^>\n]+)>", "</parameter>", trim="newline"
+    r"^\s*<function=([^>\n]+)>",
+    r"<parameter=([^>\n]+)>",
+    "</parameter>",
+    trim="newline",
+    tail="</function>",
 )
 _ATEM = _Tags(
     r'<atem:invoke\b[^>]*?\bname="([^"]+)">',
     r'<atem:parameter\b[^>]*?\bname="([^"]+)"[^>\n]*>',
     "</atem:parameter>",
     decodes=True,
+    tail="</atem:invoke>",
 )
 _DSML = _Tags(
-    r'<｜DSML｜invoke name="([^"]+)">',
+    r'^\s*<｜DSML｜invoke name="([^"]+)">',
     r'<｜DSML｜parameter name="([^"]+)" string="true">',
     "</｜DSML｜parameter>",
+    tail="</｜DSML｜invoke>",
 )
 _GLM = _Tags(
     r"^\s*([\w.\-]+)(?=\s*<arg_key>)",
@@ -57,6 +67,7 @@ TAG_FORMATS: dict[str, _Tags] = {
         r'<invoke name="?([^">]+)"?>',
         r'<parameter name="?([^">]+)"?>',
         "</parameter>",
+        tail="</invoke>",
     ),
     "atem": _ATEM,
     "muse_spark": _ATEM,
@@ -75,6 +86,7 @@ TAG_FORMATS: dict[str, _Tags] = {
         r'<\|open\|>call tool="([^"]+)"[^<]*<\|sep\|>',
         r'<\|open\|>argument key="([^"]+)"[^<]*<\|sep\|>',
         "<|close|>argument<|sep|>",
+        tail="<|close|>call<|sep|>",
     ),
 }
 
@@ -172,13 +184,14 @@ class _Arguments:
 
 
 def _tag_arguments(spec: _Tags, body: str, types_of) -> tuple[str, str] | None:
-    head = re.search(spec.name, body)
+    leading = len(body) - len(body.lstrip())
+    head = re.match(spec.name, body.lstrip())
     if not head:
         return None
     name = head[1].strip()
     out = _Arguments(types_of(name))
     param = re.compile(r"\s*,?\s*" + spec.param)
-    at = head.end()
+    at = head.end() + leading
     # markers that may be the value's end, or the start of markup: nothing from them on is sent
     opener = re.match(r"<[\w:｜]+", spec.param)
     guards = (spec.close, *((opener[0],) if opener else ()))
@@ -278,7 +291,7 @@ def _json_arguments(body: str, types_of) -> tuple[str, str] | None:
         if key not in ("arguments", "parameters") or name is None:
             return None
         if body[at : at + 1] != "{":
-            return name, "{"
+            return None
         out = _Arguments(types_of(name))
         at = skip(at + 1)
         while inner := key_at(at):
@@ -298,7 +311,9 @@ def _json_arguments(body: str, types_of) -> tuple[str, str] | None:
     return None
 
 
-def partial_arguments(fmt_name: str, body: str, types_of) -> tuple[str, str] | None:
+def partial_arguments(
+    fmt_name: str, body: str, types_of, *, verbatim: bool = False
+) -> tuple[str, str] | None:
     """``(function name, stable prefix of its arguments JSON)`` of an open call body, or None when
     the name is not certain yet or the format sends calls whole.
 
@@ -308,7 +323,13 @@ def partial_arguments(fmt_name: str, body: str, types_of) -> tuple[str, str] | N
         if head.startswith("<function="):
             return _tag_arguments(_QWEN, body, types_of)
         if head.startswith("{"):
-            return _json_arguments(body, types_of)
+            if not verbatim:
+                return _json_arguments(body, types_of)
+            seen = _json_call_wire(body, final=False)
+            if seen:
+                name, prefix = seen
+                return name, _stable_json_strings(prefix, types_of(name))
+            return None
     if spec := TAG_FORMATS.get(fmt_name):
         return _tag_arguments(spec, body, types_of)
     if header := RAW_JSON_FORMATS.get(fmt_name):
@@ -318,5 +339,207 @@ def partial_arguments(fmt_name: str, body: str, types_of) -> tuple[str, str] | N
         text = body[found.end() :].lstrip()
         if not text.startswith("{"):
             return None  # a name with no arguments after it reads as a call of {}
-        return found[1], _unclosed(_hold_partial(text, ("<|", "[TOOL_CALLS]")).rstrip())
+        prefix = _unclosed(_hold_partial(text, ("<|", "[TOOL_CALLS]")).rstrip())
+        return found[1], prefix
     return None
+
+
+def _stable_json_strings(text: str, types: Mapping[str, object]) -> str:
+    """Only declared literal string values are immune to later schema coercion.
+
+    Keep their original JSON bytes, holding a nonstring parameter and everything
+    after it just as the canonical JSON incremental reader does.
+    """
+    decoder = json.JSONDecoder()
+    space = re.compile(r"\s*")
+    at, stable = 1, 1
+    try:
+        while True:
+            at = space.match(text, at).end()  # type: ignore[union-attr]
+            key, at = decoder.raw_decode(text, at)
+            if not isinstance(key, str) or types.get(key) != "string":
+                break
+            at = space.match(text, at).end()  # type: ignore[union-attr]
+            if text[at : at + 1] != ":":
+                break
+            at = space.match(text, at + 1).end()  # type: ignore[union-attr]
+            if text[at : at + 1] != '"':
+                break
+            try:
+                _, at = decoder.raw_decode(text, at)
+            except json.JSONDecodeError as exc:
+                if exc.msg.startswith("Unterminated string"):
+                    return text
+                break
+            stable = at
+            at = space.match(text, at).end()  # type: ignore[union-attr]
+            if text[at : at + 1] != ",":
+                break
+            at += 1
+    except (ValueError, RecursionError):
+        pass
+    return text[:stable]
+
+
+def _json_call_wire(body: str, *, final: bool) -> tuple[str, str] | None:
+    """A complete JSON header followed by the model's actual argument bytes.
+
+    As in vLLM Hermes, later malformed JSON remains in this same call. Never
+    open from a regex match in a quoted string, a wrong separator or a scalar
+    arguments value. Withhold the argument object's closer until completion.
+    """
+    decoder = json.JSONDecoder()
+    space = re.compile(r"\s*")
+
+    def skip(at: int) -> int:
+        return space.match(body, at).end()  # type: ignore[union-attr]
+
+    at = skip(0)
+    if body[at : at + 1] != "{":
+        return None
+    at += 1
+    name = None
+    try:
+        while True:
+            at = skip(at)
+            key, at = decoder.raw_decode(body, at)
+            at = skip(at)
+            if body[at : at + 1] != ":":
+                return None
+            at += 1
+            at = skip(at)
+            if key in ("arguments", "parameters"):
+                if not name or body[at : at + 1] != "{":
+                    return None
+                raw = body[at:]
+                if final:
+                    try:
+                        _, end = decoder.raw_decode(raw)
+                    except (ValueError, RecursionError):
+                        # Match vLLM's JSON stream: remove the outer call's
+                        # brace, preserving malformed arguments without repair.
+                        return name, raw.rstrip().removesuffix("}").rstrip()
+                    return name, raw[:end]
+                try:
+                    _, end = decoder.raw_decode(raw)
+                    return name, raw[: end - 1].rstrip()
+                except json.JSONDecodeError as exc:
+                    tail = raw[exc.pos :].strip()
+                    if (
+                        not exc.msg.startswith("Unterminated string")
+                        and tail
+                        and not any(
+                            word.startswith(tail) for word in ("true", "false", "null")
+                        )
+                    ):
+                        return None
+                except RecursionError:
+                    return None
+                return name, raw
+            if key != "name":
+                return None
+            name, at = decoder.raw_decode(body, at)
+            if not isinstance(name, str) or not name:
+                return None
+            at = skip(at)
+            if body[at : at + 1] != ",":
+                return None
+            at += 1
+    except (ValueError, RecursionError):
+        return None
+
+
+def finished_arguments(fmt_name: str, body: str, types_of) -> tuple[str, str] | None:
+    """Finish already opened arguments; never manufactures an empty replacement.
+
+    JSON bytes pass through as vLLM streams them. For a repeated tagged string
+    parameter, keep the repeated JSON member on that same call (last value wins
+    when clients decode it). This does not relax whole-message parsing.
+    """
+    if body.lstrip().startswith("{"):
+        return _json_call_wire(body, final=True)
+    if header := RAW_JSON_FORMATS.get(fmt_name):
+        found = re.search(header, body)
+        if found:
+            raw = body[found.end() :].removesuffix(
+                "<|tool_call_end|>" if fmt_name == "kimi_k2" else ""
+            )
+            return _json_call_wire(
+                '{"name":' + _json(found[1]) + ',"arguments":' + raw + "}",
+                final=True,
+            )
+    spec = (
+        _QWEN if body.lstrip().startswith("<function=") else TAG_FORMATS.get(fmt_name)
+    )
+    if spec is None:
+        return None
+    head = re.match(spec.name, body)
+    if not head:
+        return None
+    name = head[1].strip()
+    if spec.close in ('<|"|>', "<escape>"):
+        raw = body[head.end() - 1 :].strip()
+        if not raw.endswith("}"):
+            return None
+        pieces = []
+        at = 0
+        while True:
+            opened = raw.find(spec.close, at)
+            if opened < 0:
+                pieces.append(raw[at:])
+                break
+            closed = raw.find(spec.close, opened + len(spec.close))
+            if closed < 0:
+                return None
+            pieces.extend(
+                (raw[at:opened], _json(raw[opened + len(spec.close) : closed]))
+            )
+            at = closed + len(spec.close)
+        # JSON strings hide every colon/comma/brace they contain. Only native
+        # object keys need translation, including the last key with no value.
+        key_pattern = re.compile(r'"(?:\\.|[^"\\])*"|([{,]\s*)(\w+)\s*:\s*')
+        wire = key_pattern.sub(
+            lambda m: (
+                m[0]
+                if m[1] is None
+                else m[1].strip()
+                + (" " if m[1].strip() == "," else "")
+                + _json(m[2])
+                + ": "
+            ),
+            "".join(pieces),
+        )
+        return name, wire
+    at = head.end()
+    pattern = spec.param.replace('string="true"', 'string="(?:true|false)"')
+    param = re.compile(r"\s*,?\s*" + pattern)
+    parts = []
+    while found := param.match(body, at):
+        key = found[1].strip()
+        end = body.find(spec.close, found.end())
+        if end < 0:
+            return None
+        value = body[found.end() : end]
+        if spec.trim == "newline":
+            value = value.removeprefix("\n").removesuffix("\n")
+        elif value != value.strip():
+            return None
+        typed: object = value
+        if 'string="false"' in found[0] or spec.decodes:
+            try:
+                typed = json.loads(value)
+            except (ValueError, RecursionError):
+                if 'string="false"' in found[0]:
+                    return None
+        types = types_of(name)
+        converted = coerce_tool_arguments(
+            name,
+            json.dumps({key: typed}, ensure_ascii=False),
+            {name: {"type": "object", "properties": {key: {"type": types.get(key)}}}},
+            raw_text_values=True,
+        )
+        parts.append(converted[1:-1])
+        at = end + len(spec.close)
+    if not parts or body[at:].strip() != spec.tail:
+        return None
+    return name, "{" + ", ".join(parts) + "}"

@@ -14,6 +14,7 @@ Event kinds:
 ``text``        visible text: a raw token, or a clean piece the tool streamer released
 ``logprobs``    a target report the tool streamer separated from its text (chat only uses it)
 ``tool_start`` / ``tool_args`` / ``tool_call``   the streamer's tool-call stages
+``tool_end``   close a rejected partial call with exactly what was already sent
 ``text`` / ``tool_*`` events from the end-of-stream flush carry ``flushed=True``.
 """
 
@@ -55,8 +56,10 @@ class OutputEvents:
         on_output: Callable[[OutputState], None] | None = None,
         drop_tool_calls: bool = False,
         charge_prompt: bool = True,
+        require_tool_call: bool = False,
     ):
         self._drop_tools = drop_tool_calls
+        self._require_tool_call = require_tool_call
         self._showed_text = False
         self._charge_prompt = charge_prompt
         self._stream = stream
@@ -145,19 +148,30 @@ class OutputEvents:
             info.ending = s.ending  # type: ignore[attr-defined]  # the logs report it
 
     def _mark_undelivered(self, s: OutputState, cut: bool) -> None:
-        """A call that was not delivered never leaves a turn looking like a normal end with
-        nothing in it: ``s.call_cut`` then reads as max_tokens / incomplete, and why is in
-        ``x_yunshu`` and the log. At the model's own stop a reply that did deliver a call keeps
-        its tool_use ending (the client would not run it otherwise), and filtered calls change
-        nothing beside delivered text."""
+        """Only required calls fail on unreadable output; ordinary calls recover as text.
+
+        Real engine cuts retain their limit ending and undelivered-call telemetry.
+        """
         streamer = self._streamer
         why = list(streamer.not_delivered)
         delivered = streamer.delivered_call and not self._drop_tools
         if self._drop_tools and streamer.delivered_call:
             why.append("tool_choice")
-        if streamer.broken_call and not self._drop_tools:
-            # pieces of a call went out and it will not be completed: never a normal end
-            s.call_cut = True
+        if (
+            not cut
+            and self._require_tool_call
+            and not self._drop_tools
+            and (streamer.broken_call or streamer.lost_call)
+        ):
+            from ..error_envelope import EngineStreamError
+
+            # The client required a call. Keep the structured error without putting
+            # model output (which can contain private files) in errors or logs.
+            raise EngineStreamError(
+                f"Model output could not be read as a tool call "
+                f"(family={streamer.family}, length={len(s.text)})",
+                code="server_error",
+            )
         if not why:
             return
         info = current_request_info.get()
@@ -167,7 +181,7 @@ class OutputEvents:
         lost = streamer.lost_call and not self._drop_tools and (cut or not delivered)
         # a call the request's own limits filtered is not a cut one: the model stopped by itself
         cut_or_unknown = set(why) & {"unreadable_or_cut", AMBIGUOUS, UNDECLARED}
-        if (lost or empty) and cut_or_unknown and not s.matched_stop:
+        if cut and (lost or empty) and cut_or_unknown and not s.matched_stop:
             s.call_cut = True
             logger.warning(
                 "tool call not delivered (%s); the reply reports it was not complete",
@@ -207,6 +221,8 @@ class OutputEvents:
             or getattr(so, "tool_call", None)
         ):
             return
+        elif getattr(so, "tool_call_end", None):
+            yield Event("tool_end", tool=so.tool_call_end, flushed=flushed)
         elif getattr(so, "tool_call_start", None):
             yield Event(
                 "tool_start",

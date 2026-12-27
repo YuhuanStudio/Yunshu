@@ -15,6 +15,30 @@ import json
 from typing import Any, cast
 
 
+class ArgumentObject(dict):
+    """Normal last-value-wins mapping, retaining members for a streamed JSON wire."""
+
+    def __init__(self, pairs):
+        super().__init__(pairs)
+        self.pairs = pairs
+
+
+def object_arguments(value: Any) -> str:
+    """Canonical JSON spacing without removing repeated object members already streamed."""
+    if isinstance(value, ArgumentObject):
+        return (
+            "{"
+            + ", ".join(
+                json.dumps(key, ensure_ascii=False) + ": " + object_arguments(item)
+                for key, item in value.pairs
+            )
+            + "}"
+        )
+    if isinstance(value, list):
+        return "[" + ", ".join(object_arguments(item) for item in value) + "]"
+    return json.dumps(value, ensure_ascii=False)
+
+
 def tool_schemas(tools: Any) -> dict[str, dict]:
     """Map function name -> parameters schema from tool definitions: OpenAI
     chat (``{"function": {...}}``), Responses (flat) and Anthropic
@@ -191,6 +215,7 @@ def coerce_tool_arguments(
     schemas: dict[str, dict],
     *,
     raw_text_values: bool = False,
+    preserve_format: bool = False,
 ) -> str:
     """Return ``arguments`` (a JSON object string) with string values converted
     to the types declared in ``schemas[name]``. Never raises; returns the input
@@ -200,7 +225,7 @@ def coerce_tool_arguments(
         return arguments
     try:
         args = json.loads(arguments)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return arguments
     if not isinstance(args, dict):
         return arguments
@@ -236,6 +261,47 @@ def coerce_tool_arguments(
     out = json.dumps(coerced, ensure_ascii=False)
     if out == json.dumps(original, ensure_ascii=False):
         return arguments
+    if preserve_format and not raw_text_values:
+        # A streamed literal string prefix cannot be reformatted when a later
+        # value needs coercion. Replace only changed values of this outer object.
+        decoder = json.JSONDecoder()
+        parts: list[str] = []
+        at, copied = arguments.index("{") + 1, 0
+        props = schema.get("properties") or {}
+        try:
+            while True:
+                while arguments[at].isspace():
+                    at += 1
+                if arguments[at] == "}":
+                    break
+                key, at = decoder.raw_decode(arguments, at)
+                while arguments[at].isspace():
+                    at += 1
+                if arguments[at] != ":":
+                    return out
+                at += 1
+                while arguments[at].isspace():
+                    at += 1
+                start = at
+                value, at = decoder.raw_decode(arguments, at)
+                changed = _coerce(value, props.get(key))
+                if changed != value:
+                    parts.extend(
+                        (
+                            arguments[copied:start],
+                            json.dumps(changed, ensure_ascii=False),
+                        )
+                    )
+                    copied = at
+                while arguments[at].isspace():
+                    at += 1
+                if arguments[at] != ",":
+                    break
+                at += 1
+        except (ValueError, TypeError, IndexError, RecursionError):
+            return out
+        parts.append(arguments[copied:])
+        return "".join(parts)
     return out
 
 

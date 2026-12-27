@@ -194,3 +194,31 @@ def test_a_cut_inside_the_start_of_a_second_call_keeps_the_first(name):
             continue
         _st, _pieces, done = _run(formats, text, cut=True)
         assert list(done.values()) == want, (end, text)
+
+
+@pytest.mark.parametrize("name", STREAMS)
+def test_long_call_argument_updates_have_short_token_gaps(name):
+    fmt, case = cut_cases._format(name)
+    value = "ordinary file contents " * 1000
+    text = case.head + case.block("Read", {"path": value}) + case.tail
+    st = ToolCallStreamer((fmt,), tools=TOOLS, incremental=True, recover_text=True)
+    updates = []
+    for token, at in enumerate(range(0, len(text), 4)):
+        events = st.process_token(text[at : at + 4])
+        if any(e.tool_call_args_delta for e in events):
+            updates.append(token)
+    if any(e.tool_call_args_delta for e in st.flush()):
+        updates.append(token + 1)
+    assert len(updates) > 100
+    data_end = text.index(value) + len(value)
+    body_updates = [t for t in updates if t * 4 < data_end]
+    assert (
+        max(b - a for a, b in zip(body_updates, body_updates[1:], strict=False)) <= 12
+    )
+    # Count the final flush too. Native parameter / invocation / envelope closers
+    # take a fixed number of synthetic tokens after the last value character.
+    native_tail = (len(text) - data_end + 3) // 4
+    assert (
+        max(b - a for a, b in zip(updates, updates[1:], strict=False))
+        <= native_tail + 12
+    )

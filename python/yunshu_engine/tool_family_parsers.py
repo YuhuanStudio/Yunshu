@@ -8,6 +8,8 @@ import json
 import re
 from typing import Any
 
+from .tool_arguments import ArgumentObject
+
 
 def pythonic(body: str, tools: Any) -> list[dict[str, str]]:
     from .tool_format import _call
@@ -152,3 +154,75 @@ def phi(body: str, tools: Any) -> list[dict[str, str]]:
     from .tool_format import _calls_from
 
     return _calls_from(json.loads(body.strip()))
+
+
+def delimited(body: str, tools: Any, delimiter: str) -> list[dict[str, str]]:
+    """Gemma objects in one forward scan, including damaged/unbalanced input.
+
+    Upstream readers copy the remaining tail at each character or retry recursive
+    brace matches on failure. Consume each candidate once; strings hide their braces.
+    """
+    from .tool_format import _call
+
+    body = body.strip()
+    if body.startswith(":"):
+        body = "call" + body
+    elif not body.startswith("call:") and re.match(r"^[\w.:-]+\{", body):
+        body = "call:" + body
+    header = re.compile(r"call:([\w.:-]+)\s*\{")
+    key = re.compile(r'"(?:\\.|[^"\\])*"|([{,]\s*)(\w+)(\s*:)')
+    calls = []
+    at = 0
+    while match := header.search(body, at):
+        start = at = match.end() - 1
+        depth = 0
+        parts: list[str] = []
+        plain = start
+        while at < len(body):
+            if body.startswith(delimiter, at):
+                end = body.find(delimiter, at + len(delimiter))
+                if end < 0:
+                    raise ValueError("unfinished native string")
+                parts.extend(
+                    (
+                        body[plain:at],
+                        json.dumps(body[at + len(delimiter) : end], ensure_ascii=False),
+                    )
+                )
+                at = plain = end + len(delimiter)
+                continue
+            char = body[at]
+            if char == '"':
+                # Also accept ordinary JSON strings, as the previous reader did.
+                at += 1
+                while at < len(body):
+                    if body[at] == "\\":
+                        at += 2
+                    elif body[at] == '"':
+                        at += 1
+                        break
+                    else:
+                        at += 1
+                continue
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    at += 1
+                    break
+            at += 1
+        if depth:
+            raise ValueError("unfinished native object")
+        parts.append(body[plain:at])
+        text = key.sub(
+            lambda m: m[0] if m[1] is None else m[1] + json.dumps(m[2]) + m[3],
+            "".join(parts),
+        )
+
+        # Preserve members already sent on a stream; clients decode the last value.
+        args = json.loads(text, object_pairs_hook=ArgumentObject)
+        calls.append(_call(match[1], args))
+    if not calls:
+        raise ValueError("missing native call")
+    return calls

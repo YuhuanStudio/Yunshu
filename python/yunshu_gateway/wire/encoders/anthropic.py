@@ -144,7 +144,6 @@ class AnthropicEncoder:
             self.text_open = self.thinking_open = False
         self.tool_open = True
         self._tool_idx = self.block_index
-        self.has_tool_calls = True
         tool_id = self._tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
         block = {"type": "tool_use", "id": tool_id, "name": tool.name, "input": {}}
         if tool.name in self._toolsets:
@@ -171,6 +170,7 @@ class AnthropicEncoder:
             tool, "id", None
         )
         out = [] if live else self._open_tool(tool)
+        self.has_tool_calls = True
         # only a finished call is recorded: an open one has no arguments yet, a cut one never gets them
         tool_echo.remember(self._tool_id, tool.name, tool.arguments or "{}")
         sent = self._tool_sent if live else 0
@@ -299,6 +299,8 @@ class AnthropicEncoder:
                 if self.resumption:
                     self._tool_json += ev.text
                 out.append(self._input_delta(ev.text))
+        elif kind == "tool_end":
+            out.extend(self._close_tool())
         elif kind == "tool_call":
             out.extend(self._tool_use(ev.tool))
         return out

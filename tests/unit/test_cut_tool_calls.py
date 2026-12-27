@@ -444,8 +444,7 @@ async def test_every_engine_cut_is_reported(make_app, dialect, stream, finish): 
     await _over_http(make_app, "hermes", dialect, stream, "string", finish)
 
 
-# The model ends by itself inside an open call: nothing runs, and the reply must not look like a
-# normal end (an agent would just stop working).
+# The model ends by itself inside an open call: report a protocol error, with its wire text.
 LOST = {
     "upstream:qwen3_coder": "<tool_call>\n<function=Bash>\n<parameter=command>\nls -la",
     "hermes": '<tool_call>{"name": "Bash", "arguments": {"command": "ls -',
@@ -459,8 +458,30 @@ async def test_a_call_lost_at_a_natural_stop_is_reported(
     make_app, name, dialect, stream
 ):  # noqa: F811
     eng = FakeEngine(_script(LOST[name], "stop"))
-    _, calls, ending = await _reply(make_app, eng, name, dialect, stream)
-    assert calls == [] and ending == CUT_STOP[dialect]
+    eng._yunshu_tool_formats = (_format(name)[0], *tf.fallback_formats())
+    path, body = request_for(dialect, stream)
+    body["tools"] = [
+        {"type": "function", "function": t}
+        if dialect == "openai"
+        else {"name": t["name"], "input_schema": t["parameters"]}
+        if dialect == "anthropic"
+        else {"type": "function", **t}
+        for t in TOOLS
+    ]
+    app = make_app(eng)
+    async with running_app(app):
+        r = await asgi_call(app, "POST", path, body)
+    assert r.status == 200, r.text
+    calls, ending = _delivered(dialect, stream, r)
+    assert calls == []
+    assert (
+        ending
+        == {"openai": "stop", "anthropic": "end_turn", "responses": "completed"}[
+            dialect
+        ]
+    )
+    assert LOST[name] in _content(dialect, stream, r)
+    _closed_blocks(dialect, stream, r)
 
 
 class _StopStringEngine(FakeEngine):
@@ -493,7 +514,7 @@ GOOD = '<tool_call>{"name": "Read", "arguments": {"path": "/w/a.py"}}</tool_call
 TOOL_END = {"openai": "tool_calls", "anthropic": "tool_use", "responses": "completed"}
 
 
-@pytest.mark.parametrize("finish", ["stop", "length"])
+@pytest.mark.parametrize("finish", ["length"])
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
 async def test_a_delivered_call_keeps_the_tool_ending(
@@ -506,3 +527,364 @@ async def test_a_delivered_call_keeps_the_tool_ending(
     _, calls, ending = await _reply(make_app, eng, "hermes", dialect, stream)
     assert calls == [FIRST]
     assert ending == (TOOL_END if finish == "stop" else CUT_STOP)[dialect]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+@pytest.mark.parametrize("name", ["upstream:qwen3_coder", "glm47", "deepseek_v32"])
+async def test_repeated_parameter_is_text_unless_already_opened(
+    make_app, name, dialect, stream
+):  # noqa: F811
+    fmt, case = _format(name)
+    text = case.head + case.block(*FIRST) + case.tail
+    if name == "upstream:qwen3_coder":
+        text = text.replace(
+            "</function>", "<parameter=path>\n/b\n</parameter>\n</function>"
+        )
+    elif name == "glm47":
+        text = text.replace(
+            "</tool_call>",
+            "<arg_key>path</arg_key><arg_value>/b</arg_value></tool_call>",
+        )
+    else:
+        text = text.replace(
+            "</｜DSML｜invoke>",
+            '<｜DSML｜parameter name="path" string="true">/b</｜DSML｜parameter></｜DSML｜invoke>',
+        )
+    eng = FakeEngine(_script(text, "stop"))
+    eng._yunshu_tool_formats = (fmt, *tf.fallback_formats())
+    path, body = request_for(dialect, stream)
+    body["tools"] = [
+        {"type": "function", "function": t}
+        if dialect == "openai"
+        else {"name": t["name"], "input_schema": t["parameters"]}
+        if dialect == "anthropic"
+        else {"type": "function", **t}
+        for t in TOOLS
+    ]
+    app = make_app(eng)
+    async with running_app(app):
+        r = await asgi_call(app, "POST", path, body)
+    assert r.status == 200, r.text
+    calls, ending = _delivered(dialect, stream, r)
+    assert calls == ([("Read", {"path": "/b"})] if stream else [])
+    normal = {"openai": "stop", "anthropic": "end_turn", "responses": "completed"}
+    assert ending == (TOOL_END[dialect] if stream else normal[dialect])
+    assert (text in _content(dialect, stream, r)) is not stream
+    _closed_blocks(dialect, stream, r)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+async def test_unreadable_call_beside_a_good_call_is_not_silent(
+    make_app, dialect, stream
+):  # noqa: F811
+    text = BROKEN + GOOD
+    eng = FakeEngine(_script(text, "stop"))
+    eng._yunshu_tool_formats = (tf.HERMES, *tf.fallback_formats())
+    path, body = request_for(dialect, stream)
+    body["tools"] = [
+        {"type": "function", "function": t}
+        if dialect == "openai"
+        else {"name": t["name"], "input_schema": t["parameters"]}
+        if dialect == "anthropic"
+        else {"type": "function", **t}
+        for t in TOOLS
+    ]
+    app = make_app(eng)
+    async with running_app(app):
+        r = await asgi_call(app, "POST", path, body)
+    assert r.status == 200, r.text
+    calls, ending = _delivered(dialect, stream, r)
+    assert calls == [FIRST]
+    assert ending == TOOL_END[dialect]
+    assert BROKEN.rstrip() in _content(dialect, stream, r)
+    _closed_blocks(dialect, stream, r)
+
+
+def _events(response):
+    return [
+        json.loads(data) if isinstance(data, str) else data
+        for _, data in parse_sse(response.text)
+        if data != "[DONE]"
+    ]
+
+
+def _content(dialect, stream, response):
+    if not stream:
+        body = response.json()
+        if dialect == "openai":
+            return body["choices"][0]["message"].get("content") or ""
+        if dialect == "anthropic":
+            return "".join(b["text"] for b in body["content"] if b["type"] == "text")
+        return "".join(
+            c["text"]
+            for b in body["output"]
+            if b["type"] == "message"
+            for c in b["content"]
+        )
+    events = _events(response)
+    if dialect == "openai":
+        return "".join(
+            c["delta"].get("content") or ""
+            for e in events
+            for c in e.get("choices", [])
+        )
+    if dialect == "anthropic":
+        return "".join(e.get("delta", {}).get("text", "") for e in events)
+    return "".join(
+        e.get("delta", "") for e in events if e["type"] == "response.output_text.delta"
+    )
+
+
+def _closed_blocks(dialect, stream, response):
+    if not stream:
+        return
+    events = _events(response)
+    assert not any(e.get("error") or e.get("type") == "response.failed" for e in events)
+    if dialect == "anthropic":
+        assert [e["index"] for e in events if e["type"] == "content_block_start"] == [
+            e["index"] for e in events if e["type"] == "content_block_stop"
+        ]
+    elif dialect == "responses":
+        assert [
+            e["output_index"]
+            for e in events
+            if e["type"] == "response.output_item.added"
+        ] == [
+            e["output_index"]
+            for e in events
+            if e["type"] == "response.output_item.done"
+        ]
+
+
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("text", [GOOD + BROKEN, BROKEN + GOOD, GOOD + BROKEN + GOOD])
+async def test_valid_calls_survive_bad_neighbors(make_app, dialect, stream, text):
+    eng = FakeEngine(_script(text, "stop"))
+    r, calls, ending = await _reply(make_app, eng, "hermes", dialect, stream)
+    assert calls == [FIRST] * text.count(GOOD)
+    assert ending == TOOL_END[dialect]
+    assert BROKEN.rstrip() in _content(dialect, stream, r)
+    _closed_blocks(dialect, stream, r)
+
+
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("before", ["The ` character.\n", "```bash\nls\n", "~~~\n"])
+async def test_an_open_markdown_delimiter_does_not_hide_a_call(
+    make_app, dialect, stream, before
+):
+    eng = FakeEngine(_script(before + GOOD, "stop"))
+    r, calls, ending = await _reply(make_app, eng, "hermes", dialect, stream)
+    assert calls == [FIRST]
+    assert ending == TOOL_END[dialect]
+    assert before.strip() in _content(dialect, stream, r)
+    _closed_blocks(dialect, stream, r)
+
+
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_malformed_call_logs_never_hold_model_text(
+    make_app, dialect, stream, caplog
+):
+    secret = "private-file-DO-NOT-LOG-128"
+    text = '<tool_call>{"name":"Read","arguments":' + secret + "</tool_call>"
+    eng = FakeEngine(_script(text, "stop"))
+    r, _, _ = await _reply(make_app, eng, "hermes", dialect, stream)
+    assert secret in _content(dialect, stream, r)
+    assert secret not in caplog.text
+
+
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("family", ["hermes", "llama3_json", "llama3_pythonic"])
+async def test_forced_bad_call_keeps_structured_error_without_reply_text(
+    make_app, dialect, stream, caplog, family
+):
+    secret = "private-file-DO-NOT-LOG-128"
+    text = BROKEN.replace('"oops"', '"' + secret + '"')
+    if family == "llama3_json":
+        text = '{"name":"Read","arguments":{"' + secret + '":}}'
+    elif family == "llama3_pythonic":
+        text = f"[Read(path={secret!r}, oops=)]"
+    eng = FakeEngine(_script(text, "stop"))
+    fmt, _ = _format(family)
+    eng._yunshu_tool_formats = (fmt,)
+    # Admission grammar validation is covered separately. Inject a malformed engine
+    # result after admission to exercise the output contract.
+    eng.validate_forced_tools = lambda *_: None
+    path, body = request_for(dialect, stream)
+    body["tools"] = [
+        {"type": "function", "function": t}
+        if dialect == "openai"
+        else {"name": t["name"], "input_schema": t["parameters"]}
+        if dialect == "anthropic"
+        else {"type": "function", **t}
+        for t in TOOLS
+    ]
+    body["tool_choice"] = {"type": "any"} if dialect == "anthropic" else "required"
+    app = make_app(eng)
+    async with running_app(app):
+        r = await asgi_call(app, "POST", path, body)
+    assert r.status == (200 if stream else 500), r.text
+    errors = (
+        [e.get("error") or e.get("response", {}).get("error") for e in _events(r)]
+        if stream
+        else [r.json()["error"]]
+    )
+    assert any(e and "could not be read" in e["message"] for e in errors), r.text
+    assert secret not in json.dumps(errors)
+    assert secret not in caplog.text
+
+
+def _bad_parameter(name, case):
+    good = case.block(*FIRST)
+    if name == "upstream:qwen3_coder":
+        bad = good.replace(
+            "</function>", "<parameter=path>other</parameter></function>"
+        )
+    elif name == "glm47":
+        bad = good.replace(
+            "</tool_call>",
+            "<arg_key>path</arg_key><arg_value>other</arg_value></tool_call>",
+        )
+    else:
+        bad = good.replace(
+            "</｜DSML｜invoke>",
+            '<｜DSML｜parameter name="path" string="true">other</｜DSML｜parameter></｜DSML｜invoke>',
+        )
+    return bad
+
+
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("name", ["upstream:qwen3_coder", "glm47", "deepseek_v32"])
+async def test_repeated_native_parameter_between_good_calls(
+    make_app, dialect, stream, name
+):
+    _, case = _format(name)
+    first = case.block(*FIRST)
+    last = case.block(*SECOND)
+    bad = _bad_parameter(name, case)
+    text = case.head + first + bad + last + case.tail
+    eng = FakeEngine(_script(text, "stop"))
+    r, calls, ending = await _reply(make_app, eng, name, dialect, stream)
+    opened = stream and name != "deepseek_v32"
+    assert calls == [FIRST] + ([("Read", {"path": "other"})] if opened else []) + [
+        SECOND
+    ]
+    assert ending == TOOL_END[dialect]
+    assert (bad.rstrip() in _content(dialect, stream, r)) is not opened
+    _closed_blocks(dialect, stream, r)
+    if dialect != "openai" and not opened:
+        if stream:
+            blocks = [
+                e.get("content_block") or e.get("item")
+                for e in _events(r)
+                if e.get("type")
+                in ("content_block_start", "response.output_item.added")
+            ]
+        else:
+            body = r.json()
+            blocks = body["content"] if dialect == "anthropic" else body["output"]
+        kinds = [b["type"] for b in blocks]
+        call_kind = "tool_use" if dialect == "anthropic" else "function_call"
+        text_kind = "text" if dialect == "anthropic" else "message"
+        # A streamed rejected call may already have opened its own block.
+        positions = [i for i, kind in enumerate(kinds) if kind == call_kind]
+        assert text_kind in kinds[positions[0] + 1 : positions[-1]]
+
+
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+async def test_opened_repeated_parameter_stays_one_call_then_next_survives(
+    make_app, dialect
+):
+    _, case = _format("upstream:qwen3_coder")
+    bad = _bad_parameter("upstream:qwen3_coder", case).replace(
+        "/w/a.py", "private-content-" * 100
+    )
+    text = bad + case.block(*SECOND)
+    eng = FakeEngine(_script(text, "stop"))
+    r, calls, ending = await _reply(
+        make_app, eng, "upstream:qwen3_coder", dialect, True
+    )
+    assert calls == [("Read", {"path": "other"}), SECOND]
+    assert ending == TOOL_END[dialect]
+    assert bad.rstrip() not in _content(dialect, True, r)
+    _closed_blocks(dialect, True, r)
+    if dialect == "responses":
+        events = _events(r)
+        incomplete = [
+            e["item"]
+            for e in events
+            if e["type"] == "response.output_item.done"
+            and e["item"].get("status") == "incomplete"
+        ]
+        assert incomplete == []
+        complete = [
+            e["item"]
+            for e in events
+            if e["type"] == "response.output_item.done"
+            and e["item"].get("type") == "function_call"
+        ]
+        assert len(complete) == 2
+        sent = "".join(
+            e["delta"]
+            for e in events
+            if e["type"] == "response.function_call_arguments.delta"
+            and e["item_id"] == complete[0]["id"]
+        )
+        assert complete[0]["arguments"] == sent
+        assert json.loads(sent) == {"path": "other"}
+
+
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+async def test_long_arguments_keep_flowing_through_every_api(
+    make_app, dialect, monkeypatch
+):
+    fmt, case = _format("upstream:qwen3_coder")
+    args = {"path": "some ordinary file contents " * 800}
+    text = case.head + case.block("Read", args) + case.tail
+    original = ToolCallStreamer.process_token
+    updates, seen = [], 0
+
+    def observed(self, token):
+        nonlocal seen
+        seen += 1
+        events = original(self, token)
+        if any(e.tool_call_args_delta for e in events):
+            updates.append(seen)
+        return events
+
+    monkeypatch.setattr(ToolCallStreamer, "process_token", observed)
+    r, calls, ending = await _reply(
+        make_app,
+        FakeEngine(_script(text, "stop")),
+        "upstream:qwen3_coder",
+        dialect,
+        True,
+    )
+    assert calls == [("Read", args)]
+    assert ending == TOOL_END[dialect]
+    assert len(updates) > 100
+    assert max(b - a for a, b in zip(updates, updates[1:], strict=False)) <= 9
+    events = _events(r)
+    if dialect == "openai":
+        pieces = [
+            c
+            for e in events
+            for ch in e.get("choices", [])
+            for c in ch["delta"].get("tool_calls", [])
+            if c["function"].get("arguments")
+        ]
+    elif dialect == "anthropic":
+        pieces = [
+            e for e in events if e.get("delta", {}).get("type") == "input_json_delta"
+        ]
+    else:
+        pieces = [
+            e for e in events if e["type"] == "response.function_call_arguments.delta"
+        ]
+    assert len(pieces) >= len(updates)

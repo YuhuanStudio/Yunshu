@@ -532,6 +532,7 @@ def _open_stream(
             allow_parallel=_allow_parallel,
             tools=req.tools,
             incremental=bool(req.stream),
+            recover_text=True,
         )
         if has_tools
         else None
@@ -576,6 +577,7 @@ def _open_stream(
         ),
         tool_streamer=_tool_streamer if has_tools else None,
         want_logprobs=bool(req.logprobs),
+        require_tool_call=ad.forced_by_grammar(req.tool_choice),
         drop_tool_calls=suppress or bool(req._answer_only),
     )
 
