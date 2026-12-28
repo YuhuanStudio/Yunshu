@@ -1042,8 +1042,16 @@ async def sign_out(
 class OAuthProvider:
     """The :class:`~yunshu_engine.mcp_connection.McpAuth` of one configured server."""
 
-    def __init__(self, server: str, url: str, store: TokenStore | None = None) -> None:
+    def __init__(
+        self,
+        server: str,
+        url: str,
+        store: TokenStore | None = None,
+        *,
+        issuer: str = "",
+    ) -> None:
         self.server, self.url = server, url
+        self.issuer = issuer
         self.store = store or TokenStore()
         self._made: Credentials | None = None
         self._stamp = -1
@@ -1053,6 +1061,12 @@ class OAuthProvider:
         stamp = self.store.stamp(self.server, self.url)
         if stamp != self._stamp:
             self._made = self.store.load(self.server, self.url)
+            if (
+                self._made is not None
+                and self.issuer
+                and self._made.issuer != self.issuer
+            ):
+                self._made = None
             self._stamp = stamp
         return self._made
 

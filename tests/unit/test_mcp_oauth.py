@@ -901,3 +901,14 @@ async def test_authorization_endpoint_cannot_override_the_selected_parameters(
             await flow.start()
     finally:
         await flow.close()
+
+
+async def test_a_provider_refuses_credentials_from_a_different_pinned_issuer(
+    server, store
+):
+    s = server()
+    await signed_in(s, store)
+    assert (
+        await OAuthProvider("s", s.url, store, issuer=s.issuer + "/changed").headers()
+        == {}
+    )
