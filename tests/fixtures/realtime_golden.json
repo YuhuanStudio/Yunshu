@@ -218,7 +218,7 @@
    "item_id": "item_ID",
    "output_index": 0,
    "part": {
-    "text": "",
+    "text": "par",
     "type": "text"
    },
    "response_id": "resp_ID",
@@ -229,7 +229,7 @@
    "item": {
     "content": [
      {
-      "text": "",
+      "text": "par",
       "type": "text"
      }
     ],
@@ -245,16 +245,35 @@
   {
    "event_id": "evt_ID",
    "response": {
-    "error": "Generation failed",
     "id": "resp_ID",
     "object": "realtime.response",
+    "output": [
+     {
+      "content": [
+       {
+        "text": "par",
+        "type": "text"
+       }
+      ],
+      "id": "item_ID",
+      "role": "assistant",
+      "status": "incomplete",
+      "type": "message"
+     }
+    ],
     "status": "failed",
     "status_details": {
      "error": {
       "code": "generation_failed",
+      "message": "boom",
       "type": "server_error"
      },
      "type": "failed"
+    },
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1,
+     "total_tokens": 5
     }
    },
    "type": "response.done"

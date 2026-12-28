@@ -307,6 +307,7 @@ class McpConnection:
         self._own = client is None
         self._sid: str | None = None
         self._id = 0
+        self.connected = False
         self._legacy_post: str | None = None
         self._legacy_task: asyncio.Task | None = None
         self._legacy_waiters: dict[int, asyncio.Future] = {}
@@ -335,6 +336,7 @@ class McpConnection:
         is closed before the exception propagates."""
         try:
             await self._connect()
+            self.connected = True
         except BaseException:
             await self.close()
             raise
@@ -419,6 +421,7 @@ class McpConnection:
         return True
 
     async def close(self):
+        self.connected = False
         if self._legacy_task:
             self._legacy_task.cancel()
             with contextlib.suppress(BaseException):
@@ -563,6 +566,21 @@ class McpConnection:
                 timeout=self.timeout,
             )
 
+    async def _cancel_pending(self, rid: int, method: str) -> None:
+        # 2026 HTTP closes its per-request stream to cancel; earlier versions need the notification.
+        # initialize cannot be cancelled. Never let an unavailable server hold up cancellation.
+        if method == "initialize" or self.stateless:
+            return
+        with contextlib.suppress(Exception):
+            async with asyncio.timeout(1.0):
+                await self._notify(
+                    "notifications/cancelled",
+                    {
+                        "requestId": rid,
+                        "reason": "The caller cancelled or timed out",
+                    },
+                )
+
     async def _request(self, method: str, params: dict):
         try:
             async with asyncio.timeout(self.timeout):
@@ -572,6 +590,8 @@ class McpConnection:
                 f"MCP {method} timed out after {self.timeout:g}s", uncertain=True
             ) from e
         except httpx.HTTPError as e:
+            self.connected = False
+            self._targets.clear()
             raise McpError(
                 f"MCP {method} failed: {type(e).__name__}: {e}",
                 uncertain=not isinstance(e, _NOT_SENT),
@@ -600,7 +620,13 @@ class McpConnection:
                 if connected:
                     raise
                 connected = True
+            except (asyncio.CancelledError, httpx.TimeoutException):
+                await self._cancel_pending(rid, method)
+                raise
             except McpError as e:
+                if e.uncertain and e.status is None:
+                    self.connected = False
+                    self._targets.clear()
                 if e.status == 401 and self.auth and not signed_in:
                     signed_in = True
                     if await self.auth.refused(e):
