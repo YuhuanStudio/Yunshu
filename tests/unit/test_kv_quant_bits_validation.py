@@ -80,6 +80,32 @@ def test_model_settings_apply_overrides_and_export():
     }
 
 
+def test_a_spelled_out_enable_thinking_is_read_as_it_is_written():
+    """``bool()`` of the value is the trap: ``bool("false")`` is True, so a file that spells the
+    setting the way a shell spells it turned thinking ON — the opposite of what it says."""
+    from yunshu_engine.model_settings import ModelSettings
+
+    off, on = ModelSettings(), ModelSettings(enable_thinking=True)
+    assert off.apply_overrides({"enable_thinking": "false"}) == ["enable_thinking"]
+    assert off.enable_thinking is False
+    assert on.apply_overrides({"enable_thinking": "TRUE"}) == ["enable_thinking"]
+    assert on.enable_thinking is True
+
+
+def test_a_value_that_is_not_a_boolean_is_refused_not_guessed(caplog):
+    """Same rule as an unknown key: a value that means nothing is logged and leaves the field
+    alone, instead of becoming ``True``."""
+    import logging
+
+    from yunshu_engine.model_settings import ModelSettings
+
+    s = ModelSettings(enable_thinking=True)
+    with caplog.at_level(logging.WARNING):
+        changed = s.apply_overrides({"enable_thinking": "maybe"})
+    assert changed == [] and s.enable_thinking is True
+    assert "enable_thinking" in caplog.text
+
+
 def test_model_settings_carries_only_fields_the_engine_reads(tmp_path, caplog):
     import json
     import logging

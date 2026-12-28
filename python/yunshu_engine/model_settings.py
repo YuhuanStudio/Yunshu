@@ -61,12 +61,36 @@ class ModelSettings:
             if key in ("moe_top_k", "quantize"):
                 value = int(value)
             elif key == "enable_thinking":
-                value = bool(value)
+                flag = _as_bool(value)
+                if flag is None:
+                    logger.warning(
+                        "model_settings.json: %s must be true or false, got %r — ignored",
+                        key,
+                        value,
+                    )
+                    continue
+                value = flag
             elif key == "kv_precision":
                 value = str(value)
             setattr(self, key, value)
             changed.append(key)
         return changed
+
+
+def _as_bool(value: Any) -> bool | None:
+    """The boolean a ``model_settings.json`` value means, or ``None`` when it means nothing.
+
+    ``bool(value)`` is not it: ``bool("false")`` is True, so a file that spells the setting the way
+    a shell or an environment file does would turn it on. The JSON spellings (and the two integers)
+    are read; anything else is refused by the caller with a log line rather than guessed.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return bool(value)
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    return None
 
 
 def load_model_settings(model_path: str, model_id: str) -> ModelSettings:

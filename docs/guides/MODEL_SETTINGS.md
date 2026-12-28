@@ -20,7 +20,10 @@ Global `YUNSHU_*` settings are documented in [CONFIGURATION.md](../CONFIGURATION
 - A file that cannot be parsed is logged as a warning and the defaults are used.
 - A key that is not one of the fields above is logged as a warning and ignored (it is never silently applied).
 - A value of `null` is ignored and leaves the default in place.
-- `moe_top_k` values are converted to `int`, and `enable_thinking` values to `bool`, before use.
+- `moe_top_k` values are converted to `int` before use.
+- `enable_thinking` is read as the boolean it is: `true`/`false` (any case, and the strings `"true"`/`"false"`),
+  `0`/`1`. Any other value is logged as a warning and leaves the default in place — it is never read as "on", so a
+  file that spells the setting `"false"` does not turn thinking on.
 
 ## Example
 
