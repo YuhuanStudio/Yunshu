@@ -199,16 +199,26 @@ def check_vision(c):
 
 
 def check_reasoning(c):
-    """A thinking request (the card's default): reasoning in reasoning_content, answer in content."""
+    """A thinking request: reasoning in reasoning_content, answer in content.
+
+    The switch is asked for, not left to the card: several cards (MiniCPM5-2B among them) keep
+    their think block closed until ``enable_thinking`` is true, so a request that only hopes for
+    thinking measures the default instead of the split. The question needs a step to answer."""
     r = c.oa.chat.completions.create(
         model=c.model,
         messages=[
             {
                 "role": "user",
-                "content": "What is 17 times 3? Answer with the number only.",
+                "content": "A farmer has 17 sheep and all but 9 die. How many are left? Think it through.",
             }
         ],
         max_tokens=1200,
+        # both spellings the gateway reads (sampling_defaults.thinking_flag): top level, then the
+        # chat-template kwargs a template of its own looks in
+        extra_body={
+            "enable_thinking": True,
+            "chat_template_kwargs": {"enable_thinking": True},
+        },
     )
     ch = r.choices[0]
     fields = message_fields(ch.message)
