@@ -87,7 +87,7 @@ Without the file the `test_cpu_*` tests skip (CI is unaffected). Helpers: `tests
   back-end`), `test_mtp_lane_tool_guide::test_two_calls_and_text_between` (`QuantizedLinear` where
   `LaneLinear` is expected).
 - **Scripts that need the Mac**: `apc_restore_identity.py` (through `tfbench.py`: hard-coded
-  `/Volumes/P5Plus` model and `/Users/yuhuan` binary and prompt corpus), `smoke_sampler_features.py`
+  `/Volumes/P5Plus` model and home-directory binary and prompt corpus), `smoke_sampler_features.py`
   ("baseline prompt did not stop early", needs a model that answers), `smoke_jump_forward.py` (the
   random model rambles inside a JSON string until `max_tokens`), `smoke_kv_quant_autogate.py` (asserts the
   2 GiB length gate for Qwen2.5-0.5B dimensions), `servedev_identity.py` at 32K (the `GPUQ_RC`/`GPUQ_DEVICE`

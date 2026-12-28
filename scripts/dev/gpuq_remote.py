@@ -690,7 +690,7 @@ class Remote:
                     "-C",
                     top,
                     "-c",
-                    "user.name=yuhuanowo",
+                    "user.name=gpuq",
                     "-c",
                     "user.email=gpuq@localhost",
                     "commit-tree",
