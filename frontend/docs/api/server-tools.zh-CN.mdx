@@ -58,6 +58,7 @@ Anthropic 与 OpenAI 的 API 中，有些工具是由服务器执行，而不是
 | `max_uses` | 支持 | 单一请求中达到此调用次数后，后续调用会得到 `max_uses_exceeded` 错误结果。 |
 | `allowed_domains`、`blocked_domains` | 支持 | 依网域过滤结果（网域也会比对其子网域）。 |
 | `user_location` | 支持 | 作为位置提示传给搜索提供者。 |
+| `response_inclusion` | 接受但忽略 | 仅 `web_search_20260318`。上游用它决定代码执行（code execution）在消费结果时产生的嵌套 `server_tool_use` / `web_search_tool_result` 是否返回；模型直接进行的搜索一律完整返回，而这里的搜索都是直接的，因此默认值就是本服务器送出的内容。 |
 | `cache_control`、`allowed_callers`、`defer_loading` | 接受但忽略 | |
 
 响应内容会交错出现下列区块：

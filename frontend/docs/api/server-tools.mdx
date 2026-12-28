@@ -58,6 +58,7 @@ Declare the tool in `tools`:
 | `max_uses` | supported | After this many calls in one request, further calls return a `max_uses_exceeded` error result. |
 | `allowed_domains`, `blocked_domains` | supported | Filter results by domain (a domain also matches its subdomains). |
 | `user_location` | supported | Passed to the search provider as a location hint. |
+| `response_inclusion` | accepted and ignored | `web_search_20260318` only. Upstream it decides whether the nested `server_tool_use` / `web_search_tool_result` pairs a code-execution call produced while consuming a result come back; a search the model made directly always comes back in full, and every search here is one, so the default is what this server emits. |
 | `cache_control`, `allowed_callers`, `defer_loading` | accepted and ignored | |
 
 The response content interleaves these blocks:
