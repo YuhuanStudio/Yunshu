@@ -26,11 +26,12 @@ import hmac
 import html
 import json
 import logging
+import math
 import os
 import re
 import secrets
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
@@ -137,10 +138,24 @@ class Credentials:
     expires_at: float | None = None  # wall clock; None: the server did not say
     sign_in_id: str = ""
 
-    def usable(self, now: float) -> bool:
-        return bool(self.access_token) and (
-            self.expires_at is None or now < self.expires_at
-        )
+    issued_at: float | None = None
+    issued_steady: float | None = None
+    lifetime_s: float | None = None
+
+    def usable(self, now: float, before: float = 0) -> bool:
+        if not self.access_token or (
+            self.issued_at is not None and now < self.issued_at
+        ):
+            return False
+        if self.expires_at is not None and now + before >= self.expires_at:
+            return False
+        if self.issued_steady is not None:
+            elapsed = time.monotonic() - self.issued_steady
+            if elapsed < 0 or (
+                self.lifetime_s is not None and elapsed + before >= self.lifetime_s
+            ):
+                return False
+        return True
 
 
 class TokenStore:
@@ -551,11 +566,16 @@ async def _token_request(c: Credentials, form: dict[str, str]) -> None:
     lasts = found.get("expires_in")
     if isinstance(lasts, str) and lasts.isdigit():
         lasts = int(lasts)
-    c.expires_at = (
-        time.time() + lasts
-        if isinstance(lasts, (int, float)) and not isinstance(lasts, bool)
-        else None
-    )
+    if "expires_in" in found and (
+        not isinstance(lasts, (int, float))
+        or isinstance(lasts, bool)
+        or not math.isfinite(lasts)
+        or lasts < 0
+    ):
+        raise SignInError("the authorization server gave an invalid token expiry")
+    c.issued_at, c.issued_steady = time.time(), time.monotonic()
+    c.lifetime_s = lasts
+    c.expires_at = c.issued_at + lasts if lasts is not None else None
     if isinstance(found.get("scope"), str):
         c.scopes = found["scope"].split()
 
@@ -1014,14 +1034,10 @@ class OAuthProvider:
         made = self._load()
         if made is None or not made.access_token:
             return {}
-        if (
-            made.refresh_token
-            and made.expires_at is not None
-            and time.time() > made.expires_at - _RENEW_BEFORE_S
-        ):
+        if made.refresh_token and not made.usable(time.time(), _RENEW_BEFORE_S):
             await self._renew(made.access_token)
             made = self._load()
-        if made is None or not made.access_token:
+        if made is None or not made.usable(time.time()):
             return {}
         return {"Authorization": f"Bearer {made.access_token}"}
 
@@ -1042,6 +1058,9 @@ class OAuthProvider:
                 return True
             if not made.refresh_token:
                 return False
+            # Do not mutate the cached credentials before the new file is durable.
+            made = replace(made)
+            self._stamp = -1
             try:
                 await _token_request(
                     made,
@@ -1057,10 +1076,8 @@ class OAuthProvider:
                     self.server,
                     e,
                 )
-                if e.code in ("invalid_grant", "invalid_client", "unauthorized_client"):
+                if e.code == "invalid_grant":
                     made.access_token = made.refresh_token = ""
-                    if e.code != "invalid_grant":
-                        made.client_id = made.client_secret = ""
                     self.store.save(made)
                 return False
             # kept before it is used: with rotation the old refresh token is dead already

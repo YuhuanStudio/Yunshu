@@ -711,3 +711,73 @@ async def test_a_cancelled_old_attempt_cannot_cancel_a_new_one(server, store):
         await first.close()
         await second.cancel()
         await second.close()
+
+
+async def test_full_disk_does_not_publish_a_rotated_token_from_memory(
+    server, store, monkeypatch
+):
+    s = server()
+    before = await signed_in(s, store)
+    age(store, s)
+    p = OAuthProvider("s", s.url, store)
+
+    def full(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "save", full)
+    with pytest.raises(OSError):
+        await p.headers()
+    assert p._made is None or p._made.access_token == before.access_token
+    assert store.load("s", s.url).access_token == before.access_token
+
+
+@pytest.mark.parametrize("code", ["invalid_client", "unauthorized_client"])
+async def test_only_invalid_grant_clears_refresh_credentials(server, store, code):
+    s = server()
+    before = await signed_in(s, store)
+    s.token_answer = (400, {"error": code})
+    assert not await OAuthProvider("s", s.url, store).refused(None)
+    assert store.load("s", s.url) == before
+
+
+async def test_an_expired_token_without_refresh_is_not_sent(server, store):
+    s = server()
+    made = await signed_in(s, store)
+    made.refresh_token, made.expires_at = "", time.time() - 1
+    store.save(made)
+    assert await OAuthProvider("s", s.url, store).headers() == {}
+
+
+async def test_a_token_does_not_gain_lifetime_when_the_wall_clock_goes_back(
+    server, store, monkeypatch
+):
+    s = server()
+    made = await signed_in(s, store)
+    now = time.time()
+    monkeypatch.setattr(mcp_oauth.time, "time", lambda: now - 3600)
+    assert not made.usable(time.time())
+
+
+@pytest.mark.parametrize("lasts", [float("inf"), float("nan"), -1, "nonsense"])
+async def test_invalid_expiry_never_creates_an_unbounded_token(server, store, lasts):
+    s = server()
+    s.token_answer = (200, {"access_token": "fake", "expires_in": lasts})
+    with pytest.raises(SignInError, match="expiry"):
+        await signed_in(s, store)
+    assert store.load("s", s.url) is None
+
+
+async def test_refresh_finishes_before_sign_out_deletes_and_revokes_the_latest_pair(
+    server, store
+):
+    s = server()
+    await signed_in(s, store)
+    age(store, s)
+    s.token_delay = 0.05
+    refreshing = asyncio.create_task(OAuthProvider("s", s.url, store).headers())
+    await until(lambda: len(s.bodies("/auth/token")) == 2)
+    await asyncio.wait_for(sign_out("s", s.url, store), 2)
+    await refreshing
+    assert store.load("s", s.url) is None
+    assert not s.access or set(s.access) <= set(s.revoked) | {"access-3"}
+    assert "refresh-6" in s.revoked and "access-5" in s.revoked
