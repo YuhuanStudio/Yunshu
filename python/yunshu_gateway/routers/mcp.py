@@ -898,6 +898,18 @@ def _reply(message: dict, stateless: bool, method: str) -> JSONResponse:
     return JSONResponse(_stamped(message, method), status_code=status)
 
 
+def _unparsed_reply(request: Request, code: int, message: str) -> JSONResponse:
+    """An error about a body that never became an object (invalid JSON, an array, a scalar).
+
+    A 2026-07-28 caller is told by its HTTP status too, and the generation is known from the
+    protocol-version header — the body is the thing that is broken, so it cannot say."""
+    return _reply(
+        _rpc_error(code, message, None),
+        protocol.is_stateless({}, _headers(request).get("mcp-protocol-version")),
+        "",
+    )
+
+
 async def _mcp_message(request: Request, stream_to: tuple | None = None):
     """MCP JSON-RPC endpoint.
 
@@ -932,20 +944,18 @@ async def _mcp_message(request: Request, stream_to: tuple | None = None):
     try:
         body = await request.json()
     except Exception:
-        return JSONResponse(
-            _rpc_error(JSONRPCError.PARSE_ERROR, "Parse error: invalid JSON", None)
+        return _unparsed_reply(
+            request, JSONRPCError.PARSE_ERROR, "Parse error: invalid JSON"
         )
     if isinstance(body, dict) and "method" not in body:
         if "result" in body or "error" in body:
             return Response(status_code=202)  # an answer of the client: nothing waits
     if not isinstance(body, dict):
         # Batch arrays / scalars are not supported — respond with a single error.
-        return JSONResponse(
-            _rpc_error(
-                JSONRPCError.INVALID_REQUEST,
-                "Invalid Request: expected a JSON-RPC object",
-                None,
-            )
+        return _unparsed_reply(
+            request,
+            JSONRPCError.INVALID_REQUEST,
+            "Invalid Request: expected a JSON-RPC object",
         )
     # Per JSON-RPC 2.0 an explicit `id: null` is a REQUEST; only an OMITTED id is a
     # notification. pydantic collapses both to None, so read the RAW body to tell
