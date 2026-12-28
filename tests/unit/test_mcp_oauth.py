@@ -615,3 +615,99 @@ async def test_callback_listener_refuses_a_foreign_host(server, store):
         assert not flow._answer.done()
     finally:
         await flow.close()
+
+
+async def test_waiting_sign_in_keeps_its_id(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    await flow.start()
+    await flow.put_aside()
+    resumed = await SignIn.resume("s", s.url, store)
+    assert resumed.id == flow.id
+
+
+async def test_sign_out_cancels_an_unfinished_sign_in(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    await sign_out("s", s.url, store)
+    flow.submit(back)
+    try:
+        with pytest.raises(SignInError, match="no longer waiting"):
+            await flow.wait()
+        assert not s.bodies("/auth/token") and store.load("s", s.url) is None
+    finally:
+        await flow.close()
+
+
+async def test_two_resumers_exchange_only_once(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    await flow.put_aside()
+    one, two = (
+        await SignIn.resume("s", s.url, store),
+        await SignIn.resume("s", s.url, store),
+    )
+    one.submit(back)
+    two.submit(back)
+    outcomes = await asyncio.gather(one.wait(), two.wait(), return_exceptions=True)
+    assert sum(isinstance(x, SignInError) for x in outcomes) == 1
+    assert len(s.bodies("/auth/token")) == 1
+
+
+async def test_waiting_sign_in_does_not_gain_time_when_the_wall_clock_goes_back(
+    server, store, monkeypatch
+):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    await flow.start()
+    await flow.put_aside()
+    before = time.time()
+    monkeypatch.setattr(mcp_oauth.time, "time", lambda: before - 3600)
+    with pytest.raises(SignInError, match="ten minutes"):
+        await SignIn.resume("s", s.url, store)
+
+
+async def test_cancelling_a_lock_waiter_does_not_take_the_lock_later(store):
+    async def acquire():
+        async with store.lock("s", "https://example.test/mcp"):
+            return True
+
+    async with store.lock("s", "https://example.test/mcp"):
+        waiting = asyncio.create_task(acquire())
+        await asyncio.sleep(0.01)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+    assert await asyncio.wait_for(acquire(), 1)
+
+
+async def test_disk_full_while_starting_closes_the_callback_listener(
+    server, store, monkeypatch
+):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+
+    def full(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "save_waiting", full)
+    with pytest.raises(OSError):
+        await flow.start()
+    assert not flow._servers
+    assert not store.waiting("s", s.url).exists()
+
+
+async def test_a_cancelled_old_attempt_cannot_cancel_a_new_one(server, store):
+    s = server()
+    first, second = SignIn("s", s.url, store=store), SignIn("s", s.url, store=store)
+    await first.start()
+    try:
+        await second.start()
+        await first.cancel()
+        assert (await SignIn.resume("s", s.url, store)).id == second.id
+    finally:
+        await first.close()
+        await second.cancel()
+        await second.close()

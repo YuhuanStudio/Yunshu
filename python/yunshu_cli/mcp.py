@@ -307,7 +307,7 @@ def login(
 
     async def run() -> tuple[str, str, int]:
         if finish:
-            sign_in = SignIn.resume(name, server.url)
+            sign_in = await SignIn.resume(name, server.url)
             if fd is not None:
                 await _browser_or_paste(
                     sign_in, fd, "Paste the address the browser ended on (not shown):"

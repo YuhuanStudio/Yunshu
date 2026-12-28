@@ -135,6 +135,7 @@ class Credentials:
     access_token: str = ""
     refresh_token: str = ""
     expires_at: float | None = None  # wall clock; None: the server did not say
+    sign_in_id: str = ""
 
     def usable(self, now: float) -> bool:
         return bool(self.access_token) and (
@@ -680,6 +681,25 @@ class SignIn:
         p = urlsplit(at)
         joined = "&".join(q for q in (p.query, urlencode(query)) if q)
         self.url = urlunsplit((p.scheme, p.netloc, p.path, joined, ""))
+        async with self.store.lock(self.server, self.url_of_server):
+            self.store.save_waiting(
+                self.server,
+                self.url_of_server,
+                {
+                    "id": self.id,
+                    "made": asdict(made),
+                    "state": self._state,
+                    "verifier": self._verifier,
+                    "says_issuer": found.metadata.get(
+                        "authorization_response_iss_parameter_supported"
+                    )
+                    is True,
+                    "began": time.time(),
+                    "until": time.time() + _SIGN_IN_S,
+                    "steady": time.monotonic(),
+                    "steady_until": time.monotonic() + _SIGN_IN_S,
+                },
+            )
         return self.url
 
     async def _get_client(self, made: Credentials) -> None:
@@ -776,7 +796,6 @@ class SignIn:
         if self._answer is None or self._answer.done():
             raise SignInError("This sign-in already has its answer.")
         self._answer.set_result(got)
-        self.store.waiting(self.server, self.url_of_server).unlink(missing_ok=True)
 
     def submit(self, callback_url: str) -> None:
         """The address the browser ended on, when it could not reach this machine."""
@@ -803,26 +822,19 @@ class SignIn:
     async def put_aside(self) -> None:
         """Stop listening and keep what is needed to finish, for :meth:`resume`. The file is the owner's alone: with it
         and the browser's answer somebody could finish the sign-in."""
-        assert self._made is not None and self._found is not None
-        left = self._deadline - asyncio.get_running_loop().time()
-        self.store.save_waiting(
-            self.server,
-            self.url_of_server,
-            {
-                "made": asdict(self._made),
-                "state": self._state,
-                "verifier": self._verifier,
-                "says_issuer": self._found.metadata.get(
-                    "authorization_response_iss_parameter_supported"
-                )
-                is True,
-                "until": time.time() + left,
-            },
-        )
         await self.close()
 
     @classmethod
-    def resume(cls, server: str, url: str, store: TokenStore | None = None) -> SignIn:
+    async def resume(
+        cls, server: str, url: str, store: TokenStore | None = None
+    ) -> SignIn:
+        """Restore an attempt under the same lock as its completion, cancellation and sign-out."""
+        store = store or TokenStore()
+        async with store.lock(server, url):
+            return cls._restore(server, url, store)
+
+    @classmethod
+    def _restore(cls, server: str, url: str, store: TokenStore) -> SignIn:
         """The sign-in put aside for this server; then ``submit()`` and ``wait()``. It stays until it has its answer."""
         self = cls(server, url, store=store)
         path = self.store.waiting(server, url)
@@ -830,7 +842,15 @@ class SignIn:
             kept = json.loads(path.read_text("utf-8"))
             made = Credentials(**kept["made"])
             self._state, self._verifier = str(kept["state"]), str(kept["verifier"])
-            left = min(float(kept["until"]) - time.time(), _SIGN_IN_S)
+            self.id = kept["id"]
+            now, steady = time.time(), time.monotonic()
+            left = min(
+                float(kept["until"]) - now,
+                float(kept["steady_until"]) - steady,
+                _SIGN_IN_S,
+            )
+            if now < float(kept["began"]) or steady < float(kept["steady"]):
+                left = 0
             says = kept["says_issuer"] is True
         except (OSError, ValueError, TypeError, KeyError):
             raise SignInError("no sign-in is waiting: begin a new one") from None
@@ -877,20 +897,50 @@ class SignIn:
                 raise SignInError(f"the authorization server refused: {code}", code)
             if not got.get("code"):
                 raise SignInError("the authorization server's answer holds no code")
-            await _token_request(
-                self._made,
-                {
-                    "grant_type": "authorization_code",
-                    "code": got["code"],
-                    "redirect_uri": self._made.redirect_uri,
-                    "code_verifier": self._verifier,
-                },
-            )
             async with self.store.lock(self.server, self.url_of_server):
+                try:
+                    current = self._restore(self.server, self.url_of_server, self.store)
+                except SignInError:
+                    raise SignInError(
+                        "This sign-in is no longer waiting: begin a new one."
+                    ) from None
+                if current.id != self.id:
+                    raise SignInError(
+                        "This sign-in is no longer waiting: begin a new one."
+                    )
+                # Claimed before exchange: a crash cannot cause a second process to replay the code.
+                self.store.waiting(self.server, self.url_of_server).unlink()
+                await _token_request(
+                    self._made,
+                    {
+                        "grant_type": "authorization_code",
+                        "code": got["code"],
+                        "redirect_uri": self._made.redirect_uri,
+                        "code_verifier": self._verifier,
+                    },
+                )
+                self._made.sign_in_id = self.id
                 self.store.save(self._made)
             return self._made
         finally:
             await self.close()
+            await self.cancel()
+
+    async def cancel(self) -> None:
+        """Cancel only this attempt, including one begun by another process."""
+        async with self.store.lock(self.server, self.url_of_server):
+            try:
+                kept = json.loads(
+                    self.store.waiting(self.server, self.url_of_server).read_text(
+                        "utf-8"
+                    )
+                )
+            except (OSError, ValueError):
+                return
+            if kept.get("id") == self.id:
+                self.store.waiting(self.server, self.url_of_server).unlink(
+                    missing_ok=True
+                )
 
     async def close(self) -> None:
         for server in self._servers:
