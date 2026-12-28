@@ -29,6 +29,8 @@ const settingdesc = {
     "TOML config file with `YUNSHU_*` settings (lower precedence than the environment).",
   YUNSHU_DECODE_TAIL_SHARE:
     "Share of GPU time owed to running replies after each prefill atom of a newcomer (once they are past their first 48 tokens). Higher keeps a running reply faster; lower gives the newcomer its first token sooner. Measured on the 27B: 0.25 gave 5.0 tok/s, 0.5 (default) 7.6 tok/s, for a first token about 0.8 s later at 4K.",
+  YUNSHU_BACKGROUND_LINGER_S:
+    "Seconds after the last interactive request before a new background turn may start, leaving the GPU free for an agent's next tool call. Running background replies continue whenever no interactive request is being served. 0 = start at once.",
   YUNSHU_QUEUE_LIMIT:
     "Generation requests in flight at once, running and waiting together, for each request class on its own; the next one is refused at once with 429, `Retry-After` and the queue depth in `error.x_yunshu`. 0 = no limit.",
   YUNSHU_ORPHAN_GRACE_SECONDS:
@@ -298,7 +300,7 @@ const settingdesc = {
     "Realtime: conversation items kept per session.",
   YUNSHU_DIFFUSION_SCHEDULER:
     "Image generation sampler override (empty uses the pipeline’s own).",
-  YUNSHU_MCP_CONFIG: "MCP client config file (JSON/YAML) listing tool servers.",
+  YUNSHU_MCP_CONFIG: "MCP client config file (JSON) listing tool servers. Unset: `~/.yunshu/mcp.json` when it exists.",
   YUNSHU_MCP_SERVERS:
     "MCP tool servers as a JSON array (alternative to `YUNSHU_MCP_CONFIG`).",
   YUNSHU_WEB_SEARCH_PROVIDER:

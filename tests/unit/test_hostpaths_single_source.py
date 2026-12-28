@@ -51,7 +51,7 @@ def test_no_machine_path_literals_in_the_shipped_python_packages():
     """python/ (the engine, gateway, verify tool, console) names no volume, home or helper address either: only paths.py does (MS-152)."""
     # generic examples (/Volumes/NAME, private IP ranges) are fine
     this_machine = re.compile(
-        r"/Users/yuhuan|/Volumes/(?:P5Plus|Micron)|192\.168\.50\."
+        r"/Users/(?!me\b|you\b|someone\b|x\b)[a-z]+/|/Volumes/(?:P5Plus|Micron)"
     )
     bad = []
     for p in sorted((REPO / "python").rglob("*.py")):

@@ -9,11 +9,16 @@ import { installTables } from "./support/tables-fixture";
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
 const MODEL = "Qwen4-35B-A3B-oQ4e-mtp";
-const WIDTHS = [1024, 1440, 2000];
+const WIDTHS = [1024, 1280, 1440, 2000];
 
-async function open(page: Page, width: number, filter: string) {
+async function open(
+  page: Page,
+  width: number,
+  filter: string,
+  model = MODEL,
+) {
   await page.setViewportSize({ width, height: 1000 });
-  await installTables(page.context(), { real: { model: MODEL } });
+  await installTables(page.context(), { real: { model } });
   await page.goto("/console/#/requests");
   await expect(page.getByTestId("request-identity").first()).toBeVisible({
     timeout: 25_000,
@@ -50,7 +55,9 @@ async function audit(page: Page) {
         const cb = c.getBoundingClientRect();
         for (const el of c.querySelectorAll<HTMLElement>("*")) {
           const r = el.getBoundingClientRect();
-          if (r.width === 0) continue;
+          // the sizer of YunUI's middle cut is clipped by its own box; that box is checked
+          if (r.width === 0 || el.closest("[aria-hidden=true],.sr-only"))
+            continue;
           if (r.right > cb.right + 1 || r.left < cb.left - 1)
             out.push(
               `${id}: cell ${i} content ${el.tagName}.${String(el.className).slice(0, 30)} leaves the cell (${r.left}-${r.right} vs ${cb.left}-${cb.right})`,
@@ -69,6 +76,16 @@ async function audit(page: Page) {
           "none"
       )
         out.push(`${id}: no status dot`);
+      // the figures and a name of usual length are read whole
+      for (const el of tr.querySelectorAll<HTMLElement>(
+        "td .truncate, [data-entity-name]",
+      ))
+        if (
+          el.offsetWidth &&
+          el.scrollWidth > el.clientWidth + 1 &&
+          (el.dataset.entityName === undefined || el.textContent!.length < 16)
+        )
+          out.push(`${id}: "${el.textContent}" is cut`);
       const last = cells[cells.length - 1].getBoundingClientRect();
       if (last.right > cardBox.right + 0.5)
         out.push(
@@ -112,3 +129,15 @@ for (const width of WIDTHS)
       if (width >= 1440 && label === "finished")
         expect(a.tones.length).toBeGreaterThanOrEqual(3);
     });
+
+test("at 1440 a name of usual length is whole beside long conversations", async ({
+  page,
+}) => {
+  await open(page, 1440, "已結束", "Qwen4-35B-A3B");
+  await expect(page.locator("[data-entity-name]").first()).toHaveText(
+    /^Qwen4.35B.A3B/,
+  );
+  expect((await audit(page)).out).toEqual([]);
+  if (process.env.AUDIT_SHOTS)
+    await page.screenshot({ path: `${process.env.AUDIT_SHOTS}/req1440.png` });
+});

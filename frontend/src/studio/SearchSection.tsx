@@ -1,9 +1,15 @@
 import { useState } from "react";
-import { Button, Input, Progress, Textarea } from "@yuhuanowo/yunui";
+import {
+  Button,
+  Input,
+  Progress,
+  Textarea,
+  Field,
+} from "@yuhuanowo/yunui";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import type { Engine } from "../ui";
-import { Field, KINDS, ResultSlot, StudioLayout, StudioModelField, ensureLoaded, useChosenModel, useRun, useStudioModels } from "./studio-parts";
+import { KINDS, ResultSlot, StudioLayout, StudioModelField, ensureLoaded, useChosenModel, useRun, useStudioModels } from "./studio-parts";
 import { cosine, parseRerank } from "./studio-lib";
 import { postJson } from "./studio-net";
 
@@ -66,7 +72,7 @@ export function SearchSection({ connection, engine }: { connection: Connection; 
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("studio.search.queryPlaceholder")} data-testid="search-query" />
       </Field>
       <Field label={t("studio.search.docs", { n: lines.length })} hint={t("studio.search.docsHint")}>
-        <Textarea rows={8} value={docs} onChange={(e) => setDocs(e.target.value)} data-testid="search-docs" />
+        <Textarea autoGrow maxRows={16} rows={8} value={docs} onChange={(e) => setDocs(e.target.value)} data-testid="search-docs" />
       </Field>
       <StudioModelField models={embedModels} value={embedModel} onChange={setEmbedModel} label={t("studio.search.embedModel")} />
       <Button className="w-full" variant="outline" disabled={!ready || !embedModel || embedRun.busy} onClick={() => void embed()} data-testid="search-embed">

@@ -8,7 +8,6 @@ const docs: Shape<typeof zh> = {
   "ask.welcome": "Ask anything about Yunshu",
   "ask.local": "Retrieved from these docs. Generated on your attached engine.",
   "ask.waiting": "Reading the docs…",
-  "ask.sources": "Sources",
   "ask.copy": "Copy answer",
   "ask.good": "Helpful answer",
   "ask.bad": "Unhelpful answer",

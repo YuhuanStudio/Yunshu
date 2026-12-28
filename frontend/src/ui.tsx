@@ -1,3 +1,4 @@
+import { Figure } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { cleanKey } from "./key-text.ts";
 import { lazyPart } from "./lazy-page";
@@ -11,6 +12,7 @@ import {
   Input,
   PasswordInput,
   Switch,
+  Field,
 } from "@yuhuanowo/yunui";
 import { Check, Copy, type LucideIcon } from "lucide-react";
 import {
@@ -39,7 +41,6 @@ export {
   dateOnly,
 } from "./i18n/format.ts";
 import { clock, clockShort, elapsed, number } from "./i18n/format.ts";
-import { copyText } from "./secure-context.ts";
 /**
  * A numeric slot that keeps its width: tabular figures plus a reserved minimum
  * width in `ch`, so a value that changes length (or is briefly "—") never moves
@@ -109,14 +110,13 @@ export function TokenPrompt({
           hide: t("settings.connection.hideToken"),
         }}
       />
-      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Switch
-          label={t("common.unlock.remember")}
-          checked={remember}
-          onCheckedChange={setRemember}
-        />
-        {t("common.unlock.remember")}
-      </label>
+      <Field
+        layout="check"
+        label={t("common.unlock.remember")}
+        className="w-auto"
+      >
+        <Switch checked={remember} onCheckedChange={setRemember} />
+      </Field>
       <Button size="sm" type="submit" disabled={!token.trim()}>
         {t("common.unlock.submit")}
       </Button>
@@ -259,15 +259,8 @@ export function Readout({
 }) {
   return (
     <div className="min-w-0">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 truncate text-base font-semibold tabular-nums">
-        {value}
-        {unit && (
-          <span className="ml-1 text-xs font-normal text-muted-foreground">
-            {unit}
-          </span>
-        )}
-      </p>
+      <Figure label={label} value={value} unit={unit} />
+      {/* one line kept, so a hint that arrives moves nothing */}
       <p className="mt-0.5 min-h-[1.125rem] truncate text-xs text-muted-foreground">
         {hint}
       </p>
@@ -321,60 +314,6 @@ export function useStoredChoice<T extends string>(
     }
   };
   return [value, set] as const;
-}
-
-/** A read-only mono field with a copy button; the copy outcome is announced, never assumed. */
-export function CopyField({
-  label,
-  value,
-  className,
-}: {
-  label: string;
-  value: string;
-  className?: string;
-}) {
-  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
-  async function copy() {
-    try {
-      await copyText(value);
-      setState("done");
-    } catch {
-      setState("failed");
-    }
-    setTimeout(() => setState("idle"), 2000);
-  }
-  return (
-    <div className={className}>
-      <label className="block text-xs text-muted-foreground">
-        {label}
-        <div className="mt-1.5 flex items-center gap-2">
-          {/* the input's own wrapper is what the row sizes: without this the value is cut with room to spare */}
-          <div className="min-w-0 flex-1">
-            <Input
-              readOnly
-              className="w-full font-mono text-sm"
-              value={value}
-              onFocus={(e) => e.currentTarget.select()}
-            />
-          </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            type="button"
-            aria-label={t("common.copyLabel", { label })}
-            onClick={() => void copy()}
-          >
-            {state === "done" ? <Check size={13} /> : <Copy size={13} />}
-            {state === "done"
-              ? t("common.copied")
-              : state === "failed"
-                ? t("common.copyFailed")
-                : t("common.copy")}
-          </Button>
-        </div>
-      </label>
-    </div>
-  );
 }
 
 /**

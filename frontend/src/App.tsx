@@ -1,5 +1,4 @@
 import { IconConnection } from "./icon-connection";
-import { ScrollTabs } from "./ScrollTabs";
 import {
   Fragment,
   Suspense,
@@ -29,6 +28,8 @@ import {
   type CommandPaletteItem,
   ScrollFade,
   ThemeToggle,
+  NavTabs,
+  ConfirmHost,
 } from "@yuhuanowo/yunui";
 import { AlertLayer } from "./AlertLayer.tsx";
 import { Sidebar } from "@yuhuanowo/yunui/patterns";
@@ -365,7 +366,7 @@ function PageTabs({
       : "connection";
     return (
       <div className="mb-4" data-testid="page-tabs">
-        <ScrollTabs
+        <NavTabs
           ariaLabel={t("shell.nav.tabs")}
           activeKey={page === "settings" ? section : page}
           onChange={(key) =>
@@ -395,7 +396,7 @@ function PageTabs({
   }
   return (
     <div className="mb-4" data-testid="page-tabs">
-      <ScrollTabs
+      <NavTabs
         ariaLabel={t("shell.nav.tabs")}
         activeKey={page}
         onChange={navigate}
@@ -1025,6 +1026,7 @@ export default function App() {
               }
             />
             <div
+              data-chat={page === "playground" || page === "agent" || undefined}
               className={`relative flex h-dvh min-w-0 flex-col shell-column [--island-clear:0px] sm:[--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
             >
               <header
@@ -1054,7 +1056,7 @@ export default function App() {
                   inert={!collapsed || undefined}
                   onClick={() => setCollapsed(false)}
                   aria-label={t("shell.nav.expand")}
-                  className={`hidden shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[max-width,margin,padding,opacity,background-color,color] duration-(--dur-base) ease-(--ease-standard) hover:bg-muted hover:text-foreground lg:flex ${collapsed ? "card -ml-2 max-w-12 p-2 opacity-100" : "pointer-events-none -ml-4 max-w-0 overflow-hidden p-0 opacity-0"}`}
+                  className={`hidden shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[max-width,margin,padding,opacity,background-color,color] duration-(--dur-base) ease-(--ease-standard) hover:bg-muted hover:text-foreground lg:flex ${collapsed ? "card -ml-2 max-w-12 p-2 opacity-100" : "pointer-events-none -ml-4 max-w-0 overflow-hidden border-0 p-0 opacity-0"}`}
                 >
                   <PanelLeftOpen size={18} className="shrink-0" />
                 </Button>
@@ -1213,7 +1215,8 @@ export default function App() {
                   <div
                     className={
                       page === "playground"
-                        ? "flex min-h-0 flex-1 flex-col pt-(--bar-clear)"
+                        // a chat page is one surface, YunUI's --background, up to the window's top
+                        ? "flex min-h-0 flex-1 flex-col bg-background pt-(--bar-clear)"
                         : "hidden"
                     }
                   >
@@ -1455,6 +1458,8 @@ export default function App() {
               }
             />
           </div>
+          {/* last, so its dialog is above what asked for it */}
+          <ConfirmHost />
         </SignalsProvider>
       </YunUIProvider>
     </IconConnection.Provider>

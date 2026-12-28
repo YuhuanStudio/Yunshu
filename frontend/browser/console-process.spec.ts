@@ -12,10 +12,14 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // origin and records the history. These tests run the REAL console process (python -m yunshu_console)
 // against a stand-in engine process that they kill and restart, with a browser attached throughout.
 //
-// Needs a Python with the repo's dependencies: YUNSHU_TEST_PYTHON, else <repo>/.venv/bin/python.
+// Needs a Python with the repo's dependencies: YUNSHU_TEST_PYTHON, else DOCS_PYTHON, else <repo>/.venv/bin/python.
 
 const REPO = resolve(__dirname, "../..");
-const PYTHON = process.env.YUNSHU_TEST_PYTHON ?? join(REPO, ".venv/bin/python");
+// a worktree has no .venv of its own: the Python the docs are built with will do
+const PYTHON =
+  process.env.YUNSHU_TEST_PYTHON ??
+  process.env.DOCS_PYTHON ??
+  join(REPO, ".venv/bin/python");
 const ENV = {
   ...process.env,
   PYTHONPATH: join(REPO, "python"),

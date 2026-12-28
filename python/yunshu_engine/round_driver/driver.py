@@ -86,7 +86,7 @@ from ..constrained_spec import (
 )
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
-from ..memory_admission import HalfWrittenError
+from ..memory_admission import HalfWrittenError, out_of_memory
 from ..prompt_ids import ids_array
 from ..repeat_watch import RepeatWatch
 from ..serving.work_scheduler import (
@@ -145,8 +145,8 @@ ACCEPT_EMA = 0.15
 # 32768 tokens cover the next user turn (production edits observed at ~11.5K — a 2.8x margin;
 # the reply is already inside the end-mode logical length). The serialize paths slice
 # keys[..., :offset, :], so the pad tail never lands on disk; the guard reads keys.shape[2],
-# which the pad lifts above the next prompt. END mode only: join mode publishes at the join,
-# on the first-token critical path — padding there would stall TTFT (a separate measured call).
+# which the pad lifts above the next prompt. End mode publishes at reply release;
+# join mode publishes in _finish_join, on the step AFTER its first token was handed out.
 REFERENCE_HEADROOM_TOKENS = 32768
 
 
@@ -157,6 +157,25 @@ def _padded_rows(a, allowance):
     width = [(0, 0)] * a.ndim
     width[-2] = (0, int(allowance))
     return mx.pad(a, width)
+
+
+def _reference_room(keys, values, short):
+    """Optional room: commit both evaluated arrays together, or keep both originals.
+
+    A refused allocation touched no live work. A failed Metal command may have
+    invalidated work beside it and must still reach step recovery.
+    """
+    try:
+        padded_keys = _padded_rows(keys, short)
+        padded_values = _padded_rows(values, short)
+        mx.eval(padded_keys, padded_values)
+    except Exception as exc:
+        if not out_of_memory(exc) or command_failed(exc):
+            raise
+        engagement.count("apc_reference_headroom_allocation_refused")
+        logger.info("APC: optional reference room allocation refused: %s", exc)
+        return keys, values, False
+    return padded_keys, padded_values, True
 
 
 def _affordable_headroom(
@@ -1436,6 +1455,10 @@ class RoundDriver:
         slots without republishing (the 27B with its MTP head) copies its checkpoints, and a request must not be admitted as if it did not."""
         return self._republishes() or not self.layer.caps.slot_decode
 
+    def reference_tip_supported(self) -> bool:
+        """Whether a smaller conversation tip can carry next-turn room off the first-token path."""
+        return self.reference_supported()
+
     def _reference_capture(
         self, row: _Row, end: int, *, restored: bool = False
     ) -> bool:
@@ -1494,7 +1517,13 @@ class RoundDriver:
                 size += int(
                     (c.keys.nbytes + c.values.nbytes) * end / max(1, c.keys.shape[-2])
                 )
-        if size < min_bytes:
+        padded = size * (end + REFERENCE_HEADROOM_TOKENS) // max(1, end)
+        budget = getattr(row.apc.manager, "memory_max_bytes", None)
+        if not apc_reference.wants_reference(size, padded, budget):
+            return False
+        if size < min_bytes and not _affordable_headroom(
+            row, caches, list(row.mtp_cache or ()), end, REFERENCE_HEADROOM_TOKENS
+        ):
             return False
         point = self._capture_point(row, end, caches)
         if point is None:
@@ -1556,10 +1585,9 @@ class RoundDriver:
             )
             return
         captured, heads, targets = point
+        row.adopted_point = (prefix, captured, heads, targets, "end")
         if self._republishes():  # slot decode: the buffers are free at the join
             row.reference_point = (prefix, captured, heads, targets, "join")
-        else:
-            row.adopted_point = (prefix, captured, heads, targets, "end")
 
     def _republish_reference(self, row: _Row, caches: list) -> None:
         """Store the checkpoint ``_reference_capture`` took, made of the row's prefill K/V buffers (``caches``: the decode batch has just
@@ -1579,9 +1607,9 @@ class RoundDriver:
         from mlx_vlm.models.cache import ArraysCache, KVCache
 
         prefix, captured, heads, targets, _mode = point
-        # OPTION A: the end-mode reference carries next-turn headroom (the constant's evidence);
-        # join mode publishes at the join — the first-token critical path — and keeps its shape.
-        headroom = REFERENCE_HEADROOM_TOKENS if _mode == "end" else 0
+        # Both publication points are past the first token: _finish_join runs on
+        # the following step, or the row is leaving at reply end.
+        headroom = REFERENCE_HEADROOM_TOKENS
         n = len(captured)
         if len(caches) < n:
             return
@@ -1628,8 +1656,11 @@ class RoundDriver:
                     # a buffer that already carries headroom (an adopted tip put back) is not padded again
                     short = max(0, prefix + headroom - kv.keys.shape[-2])
                     if short:
-                        kv.keys = _padded_rows(kv.keys, short)
-                        kv.values = _padded_rows(kv.values, short)
+                        kv.keys, kv.values, padded = _reference_room(
+                            kv.keys, kv.values, short
+                        )
+                        if not padded:
+                            headroom = 0
                     # one layer at a time: the old buffer is free before the next layer's padded one exists
                     mx.eval(kv.keys, kv.values)
             moved += [kv.keys, kv.values]
@@ -1648,8 +1679,11 @@ class RoundDriver:
                 if getattr(head_cell, "k_scales", None) is None:
                     short = max(0, prefix + headroom - keys.shape[-2])
                     if short:
-                        head_cell.keys = _padded_rows(keys, short)
-                        head_cell.values = _padded_rows(values, short)
+                        head_cell.keys, head_cell.values, padded = _reference_room(
+                            keys, values, short
+                        )
+                        if not padded:
+                            headroom = 0
                     moved.extend((head_cell.keys, head_cell.values))
             head_cell._yunshu_apc_head = True
         out += heads
@@ -2068,7 +2102,13 @@ class RoundDriver:
                 keys, values = getattr(c, "keys", None), getattr(c, "values", None)
                 if isinstance(keys, mx.array) and isinstance(values, mx.array):
                     size += (keys.nbytes + values.nbytes) * n / max(1, keys.shape[-2])
-            if size < min_gb * (1 << 30):
+            from ..apc_reference import wants_reference
+
+            padded = int(size * (n + REFERENCE_HEADROOM_TOKENS) / max(1, n))
+            budget = getattr(r.apc.manager, "memory_max_bytes", None)
+            if not wants_reference(
+                int(size), padded, budget, tip=self.reference_tip_supported()
+            ):
                 return None
             if self._republishes():
                 return "join"
@@ -2771,23 +2811,50 @@ class RoundDriver:
             if r.restore_point is not None
             or (r.reference_point is not None and r.reference_point[4] == "join")
         ]
-        with self._writing():
-            self.batch.join(live)
-            arrays = list(self.batch.arrays())
-            ready = [r for r in live if r.drafting] if self.head is not None else []
-            if ready:
-                self.head.join(ready)
-                arrays += self.head.slots.arrays()
-                # The first draft waits for the next decode step: the row's first token is out
-                # already, and drafting (a chain of head forwards) would only delay it.
-                for r in ready:
-                    r.head_state = heads[id(r)]
-                    arrays.append(r.head_state)
-            mx.eval(*arrays)
+        try:
+            with self._writing():
+                self.batch.join(live)
+                arrays = list(self.batch.arrays())
+                ready = [r for r in live if r.drafting] if self.head is not None else []
+                if ready:
+                    self.head.join(ready)
+                    arrays += self.head.slots.arrays()
+                    # The first draft waits for the next decode step: the row's first token is out
+                    # already, and drafting (a chain of head forwards) would only delay it.
+                    for r in ready:
+                        r.head_state = heads[id(r)]
+                        arrays.append(r.head_state)
+                mx.eval(*arrays)
+        except Exception as exc:
+            if not device_failure(exc) or (
+                out_of_memory(exc) and not command_failed(exc)
+            ):
+                # The join only reads the prefill buffers. A refused allocation or
+                # host error leaves those sources intact, even if join has already
+                # cleared row.cache. Return an adopted tip before recovery forgets
+                # the row. A failed command still invalidates device state as usual.
+                for r, caches in points:
+                    if r.adopted_point is not None:
+                        r.reference_point, r.adopted_point = r.adopted_point, None
+                        try:
+                            self._republish_reference(r, caches)
+                        except Exception as publish_error:
+                            logger.warning(
+                                "APC: the adopted join tip could not be put back",
+                                exc_info=True,
+                            )
+                            fallbacks.record(
+                                "apc_adopted_tip_unprotected", repr(publish_error)
+                            )
+                            self.recovery.saw(publish_error)
+                        finally:
+                            r.cache = r.mtp_cache = None
+            raise
         for r, caches in points:
             if r.cache is None and r.mtp_cache is None:  # both copied into slots
                 self._republish_restore(r, caches)
                 self._republish_reference(r, caches)
+                r.adopted_point = None
             else:
                 r.restore_point = None
                 if r.reference_point is not None and r.reference_point[4] == "join":

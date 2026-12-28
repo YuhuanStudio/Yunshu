@@ -101,8 +101,9 @@ const watch = (page: Page, selector: string, ms: number, read: string) =>
 
 const DECODE = '[data-testid="speed-decode"] .tabular-nums';
 const BAR_FILL = '[data-yunui="live-bar"] > span:last-child';
+// YunUI's LiveBar moves a full-width fill (translateX), so its round end stays round: the share is what shows
 const scale =
-  "Number(/scaleX\\(([^)]+)\\)/.exec(el.style.transform)?.[1] ?? 0)";
+  "(el.style.transform ? 1 + Number(/translateX\\(([-\\d.]+)%\\)/.exec(el.style.transform)?.[1] ?? -100) / 100 : 0)";
 
 test("a text number shows only reported samples, at a readable pace (no per-frame glide)", async ({
   page,
@@ -230,7 +231,8 @@ test("the island sparkline slides with the clock between samples", async ({
       "el.style.transform",
     )
   ).map((s) => Number(/translateX\(([-\d.]+)px\)/.exec(s)?.[1] ?? NaN));
-  expect(new Set(xs).size).toBeGreaterThan(10);
+  // it moves in quarter-pixel steps: a 160 px wide minute gives one step about every 100 ms
+  expect(new Set(xs).size).toBeGreaterThan(5);
 });
 
 test.describe("phone", () => {
@@ -280,7 +282,8 @@ test("the hero chart's series slide continuously and re-base when a sample lands
   const shifts = (
     await watch(
       page,
-      '[data-yunui="metric-chart"][data-live]',
+      // the variable is on the two groups that move, not on the chart
+      '[data-yunui="metric-chart"][data-live] [data-live-layer]',
       6000,
       'Number(el.style.getPropertyValue("--live-shift") || 0)',
     )
@@ -312,7 +315,7 @@ test("reduced motion: the hero chart does not slide", async ({ browser }) => {
   const shifts = (
     await watch(
       page,
-      '[data-yunui="metric-chart"][data-live]',
+      '[data-yunui="metric-chart"][data-live] [data-live-layer]',
       2000,
       'Number(el.style.getPropertyValue("--live-shift") || 0)',
     )

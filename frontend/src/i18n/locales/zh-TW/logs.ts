@@ -16,7 +16,6 @@ const logs = {
   "previous.aria": "前一個引擎行程的日誌",
   "previous.ended": "行程於 {at} 結束（{count} 行）",
   "previous.copy": "複製這些行",
-  copiedLine: "已複製這一行",
   copyFailed: "無法寫入剪貼簿",
   "search.aria": "搜尋日誌",
   "search.placeholder": "搜尋訊息或模組",

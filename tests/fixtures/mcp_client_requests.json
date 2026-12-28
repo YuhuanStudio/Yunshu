@@ -1,0 +1,224 @@
+{
+ "claude-code": {
+  "user_agent": "claude-code/2.1.358 (sdk-cli)",
+  "requests": [
+   {
+    "method": "POST",
+    "headers": {
+     "accept": "application/json, text/event-stream",
+     "mcp-method": "server/discover",
+     "mcp-protocol-version": "2026-07-28"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": "server-discover-probe-1",
+     "method": "server/discover",
+     "params": {
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientInfo": {
+        "name": "claude-code",
+        "title": "Claude Code",
+        "version": "2.1.358",
+        "description": "Anthropic's agentic coding tool",
+        "websiteUrl": "https://claude.com/claude-code"
+       },
+       "io.modelcontextprotocol/clientCapabilities": {
+        "roots": {
+         "listChanged": true
+        },
+        "elicitation": {
+         "form": {},
+         "url": {}
+        }
+       }
+      }
+     }
+    },
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "headers": {
+     "accept": "application/json, text/event-stream",
+     "mcp-method": "tools/list",
+     "mcp-protocol-version": "2026-07-28"
+    },
+    "body": {
+     "method": "tools/list",
+     "params": {
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientInfo": {
+        "name": "claude-code",
+        "title": "Claude Code",
+        "version": "2.1.358",
+        "description": "Anthropic's agentic coding tool",
+        "websiteUrl": "https://claude.com/claude-code"
+       },
+       "io.modelcontextprotocol/clientCapabilities": {
+        "roots": {
+         "listChanged": true
+        },
+        "elicitation": {
+         "form": {},
+         "url": {}
+        }
+       }
+      }
+     },
+     "jsonrpc": "2.0",
+     "id": 0
+    },
+    "status": 200
+   }
+  ]
+ },
+ "opencode": {
+  "user_agent": "opencode/1.18.34",
+  "requests": [
+   {
+    "method": "POST",
+    "headers": {
+     "accept": "application/json, text/event-stream"
+    },
+    "body": {
+     "method": "initialize",
+     "params": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "roots": {}
+      },
+      "clientInfo": {
+       "name": "opencode",
+       "version": "1.18.34"
+      }
+     },
+     "jsonrpc": "2.0",
+     "id": 0
+    },
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "headers": {
+     "accept": "application/json, text/event-stream",
+     "mcp-protocol-version": "2025-11-25",
+     "mcp-session-id": "$SESSION"
+    },
+    "body": {
+     "method": "notifications/initialized",
+     "jsonrpc": "2.0"
+    },
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "headers": {
+     "accept": "text/event-stream",
+     "mcp-protocol-version": "2025-11-25",
+     "mcp-session-id": "$SESSION"
+    },
+    "body": null,
+    "status": 405
+   },
+   {
+    "method": "POST",
+    "headers": {
+     "accept": "application/json, text/event-stream",
+     "mcp-protocol-version": "2025-11-25",
+     "mcp-session-id": "$SESSION"
+    },
+    "body": {
+     "method": "tools/list",
+     "jsonrpc": "2.0",
+     "id": 1
+    },
+    "status": 200
+   }
+  ]
+ },
+ "codex": {
+  "user_agent": "codex-mcp-client/0.180.0",
+  "requests": [
+   {
+    "method": "POST",
+    "headers": {
+     "accept": "text/event-stream, application/json"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 0,
+     "method": "initialize",
+     "params": {
+      "protocolVersion": "2025-06-18",
+      "capabilities": {
+       "elicitation": {
+        "form": {},
+        "url": {}
+       }
+      },
+      "clientInfo": {
+       "name": "codex-mcp-client",
+       "title": "Codex",
+       "version": "0.180.0"
+      }
+     }
+    },
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "headers": {
+     "mcp-protocol-version": "2025-06-18",
+     "accept": "text/event-stream, application/json",
+     "mcp-session-id": "$SESSION"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "method": "notifications/initialized"
+    },
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "headers": {
+     "mcp-protocol-version": "2025-06-18",
+     "accept": "text/event-stream, application/json",
+     "mcp-session-id": "$SESSION"
+    },
+    "body": null,
+    "status": 405
+   },
+   {
+    "method": "POST",
+    "headers": {
+     "mcp-protocol-version": "2025-06-18",
+     "accept": "text/event-stream, application/json",
+     "mcp-session-id": "$SESSION"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/list",
+     "params": {
+      "_meta": {
+       "progressToken": 0
+      }
+     }
+    },
+    "status": 200
+   },
+   {
+    "method": "DELETE",
+    "headers": {
+     "mcp-protocol-version": "2025-06-18",
+     "mcp-session-id": "$SESSION",
+     "accept": "*/*"
+    },
+    "body": null,
+    "status": 204
+   }
+  ]
+ }
+}

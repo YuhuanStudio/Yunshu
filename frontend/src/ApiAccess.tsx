@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { copyLabels } from "./copy-labels.ts";
 import { PageHead } from "./PageHead";
 import { DocLink } from "./docs/DocLink";
 import {
@@ -7,6 +8,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Field,
+  CopyField,
 } from "@yuhuanowo/yunui";
 import { CodeBlock } from "./LazyCodeBlock";
 import { DashboardPage, SectionRow } from "@yuhuanowo/yunui/patterns";
@@ -27,13 +30,7 @@ import {
   buildIntegrations,
   engineRoot,
 } from "./integrations";
-import {
-  CopyField,
-  SectionCard,
-  modelLabel,
-  supportsChat,
-  type Engine,
-} from "./ui";
+import { SectionCard, modelLabel, supportsChat, type Engine } from "./ui";
 
 const integrationIcon: Record<string, LucideIcon> = {
   "claude-code": Bot,
@@ -128,32 +125,35 @@ export function ApiView({
         description={t("api.address.description")}
       >
         <div className="grid gap-5 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
-          <CopyField label={t("api.address.openai")} value={`${root}/v1`} />
-          <CopyField label={t("api.address.anthropic")} value={root} />
-          <div className="min-w-0">
-            <p className="mb-1.5 text-xs text-muted-foreground">
-              {t("api.address.modelLabel")}
-            </p>
-            <Select
-              value={model || undefined}
-              onValueChange={setModel}
-              disabled={!models.length}
-            >
-              <SelectTrigger
-                aria-label={t("api.address.modelAria")}
-                className="w-full lg:w-56"
+          <Field label={t("api.address.openai")}>
+            <CopyField value={`${root}/v1`} labels={copyLabels()} />
+          </Field>
+          <Field label={t("api.address.anthropic")}>
+            <CopyField value={root} labels={copyLabels()} />
+          </Field>
+          <Field label={t("api.address.modelLabel")} className="min-w-0">
+            <div>
+              <Select
+                value={model || undefined}
+                onValueChange={setModel}
+                disabled={!models.length}
               >
-                <SelectValue placeholder="local" />
-              </SelectTrigger>
-              <SelectContent>
-                {models.map((id) => (
-                  <SelectItem key={id} value={id}>
-                    {modelLabel(id)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+                <SelectTrigger
+                  aria-label={t("api.address.modelAria")}
+                  className="w-full lg:w-56"
+                >
+                  <SelectValue placeholder="local" />
+                </SelectTrigger>
+                <SelectContent>
+                  {models.map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {modelLabel(id)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </Field>
         </div>
       </SectionCard>
       <SectionRow title={t("api.clients.title")} />

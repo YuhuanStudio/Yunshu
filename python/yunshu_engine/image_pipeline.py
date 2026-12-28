@@ -275,7 +275,9 @@ def create_pipeline_for_path(model_path: str, config=None):
     if pipeline_type == PipelineType.Z_IMAGE:
         from .image_engine import ImageGenEngine
 
-        return ImageGenEngine(model_path, config)
+        return ImageGenEngine(
+            model_path, config, quantize=image_quantize_bits(model_path)
+        )
 
     if pipeline_type in (PipelineType.FLUX, PipelineType.FLUX2):
         logger.warning(
@@ -284,16 +286,31 @@ def create_pipeline_for_path(model_path: str, config=None):
         )
         from .image_engine import ImageGenEngine
 
-        return ImageGenEngine(model_path, config)
+        return ImageGenEngine(
+            model_path, config, quantize=image_quantize_bits(model_path)
+        )
 
     if pipeline_type == PipelineType.QWEN_IMAGE:
-        return image_engine_class(model_path)(model_path, config)
+        return image_engine_class(model_path)(
+            model_path, config, quantize=image_quantize_bits(model_path)
+        )
 
     # Unknown type — try Z-Image engine as best effort
     logger.warning(f"Unknown pipeline type for {model_path}, attempting Z-Image engine")
     from .image_engine import ImageGenEngine
 
-    return ImageGenEngine(model_path, config)
+    return ImageGenEngine(model_path, config, quantize=image_quantize_bits(model_path))
+
+
+def image_quantize_bits(model_path: str) -> int | None:
+    """Bits a picture checkpoint is quantized to as it loads: the checkpoint's own ``model_settings.json``, else
+    ``YUNSHU_IMAGE_QUANTIZE``, else None (as it stands on disk). Lossy, so nothing turns it on by itself."""
+    from . import settings
+    from .model_settings import load_model_settings
+
+    per_model = load_model_settings(model_path, Path(model_path).name).quantize
+    bits = int(per_model or settings.get("YUNSHU_IMAGE_QUANTIZE") or 0)
+    return bits or None
 
 
 def image_engine_class(model_path: str):

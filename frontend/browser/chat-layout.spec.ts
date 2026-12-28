@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installAsk, installEngine, setPlan } from "./support/chat-fixture";
+import { openParams, regenerate } from "./support/playground-ui";
 
 // The conversation surfaces (Playground and Ask AI) share one layout: a transcript that scrolls and sticks
 // to the bottom, one column for messages and composer, and a composer pinned under it. These specs fail on
@@ -97,8 +98,9 @@ test.describe("phone", () => {
     const turn = page
       .locator('[data-yunui="chat-message"][data-role="assistant"]')
       .last();
+    // a phone: one quiet button on the name line, every figure in its detail
     const stats = (await turn
-      .locator("[data-generation-stats]")
+      .locator('[data-yunui="generation-stats"][data-compact]')
       .boundingBox())!;
     const name = (await turn
       .getByText("Qwen3.8-27B", { exact: true })
@@ -117,7 +119,7 @@ test.describe("phone", () => {
     test.skip(browserName !== "webkit");
     await openPlayground(page);
     await expect(page.getByTestId("playground-panel")).toHaveCount(0);
-    await page.getByRole("button", { name: "生成參數", exact: true }).click();
+    await openParams(page);
     const sheet = page.getByRole("dialog", { name: "生成參數" });
     await expect(sheet.locator("#system")).toBeVisible();
     await expect(sheet.getByText("最近一次請求")).toHaveCount(0);
@@ -204,17 +206,21 @@ test.describe("desktop", () => {
     browserName,
   }) => {
     test.skip(browserName !== "chromium");
-    const input = await openPlayground(page, { words: 500, every: 12 });
+    // the column is YunUI's full width now: the reply needs more words to outgrow the window
+    test.slow();
+    const input = await openPlayground(page, { words: 1500, every: 8 });
     await ask(page, input, "Write a lot");
     const list = scroller(page);
     await expect
-      .poll(() =>
-        list.evaluate((el) => el.scrollHeight - el.clientHeight > 200),
+      .poll(
+        () => list.evaluate((el) => el.scrollHeight - el.clientHeight > 200),
+        { timeout: 60_000 },
       )
       .toBe(true);
     const atBottom = () =>
       list.evaluate(
-        (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 8,
+        // the follow is eased: under a fast stream it runs a line or two behind
+        (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 64,
       );
     await expect.poll(atBottom).toBe(true);
     await list.hover();
@@ -247,7 +253,7 @@ test.describe("desktop", () => {
     await stop(page).waitFor({ state: "detached" });
     await expect(page.getByRole("button", { name: "複製回覆" })).toBeVisible();
     await setPlan(page, { words: 8, every: 5 });
-    await page.getByRole("button", { name: "重新生成" }).click();
+    await regenerate(page);
     await stop(page).waitFor({ state: "detached" });
     await expect(page.getByText("word7")).toBeVisible();
     await expect(page.locator('[data-role="user"]')).toHaveCount(1);
@@ -275,39 +281,32 @@ test.describe("desktop", () => {
     await expect(dialog.getByTestId("docs-ask-answer")).toContainText("APC");
     await expect(field).toHaveValue("");
   });
-  test("playground: YunUI's composer, a readable column, and a settings panel that owns the freed space", async ({
+  test("playground: YunUI's composer, a readable column, and a parameters sheet closed at first", async ({
     page,
     browserName,
   }) => {
     test.skip(browserName !== "chromium");
     const input = await openPlayground(page);
+    // YunUI's workspace: history beside the chat; the parameters open from the header and are closed at first
+    await expect(page.getByTestId("history-list")).toBeVisible();
     const panel = page.getByTestId("playground-panel");
-    await expect(panel).toBeVisible();
-    // The panel carries system prompt, sampling and tools; the model is the composer's own menu.
-    await expect(panel.getByRole("group", { name: "測試模型" })).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "測試模型", exact: true }),
-    ).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await page.getByRole("button", { name: "生成參數", exact: true }).click();
     await expect(panel.locator("#system")).toBeVisible();
-    await expect(
-      panel.getByRole("slider", { name: "溫度" }),
-    ).toBeVisible();
-    await expect(panel.getByRole("button", { name: "工具測試" })).toBeVisible();
+    await expect(panel.getByRole("slider", { name: "溫度" })).toBeVisible();
+    await expect(panel.getByRole("group", { name: "測試模型" })).toHaveCount(0);
     // request numbers live on the reply line, not repeated here
     await expect(panel.getByText("最近一次請求")).toHaveCount(0);
-    const p = (await panel.boundingBox())!;
-    expect(p.width).toBeGreaterThanOrEqual(300);
-    expect(p.width).toBeLessThanOrEqual(340);
-    expect(p.x + p.width).toBeLessThanOrEqual(DESKTOP.width);
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole("button", { name: /^測試模型/ })).toBeVisible();
     // YunUI's own composer (textarea over a toolbar row), not a flattened one: a bounded box under the column.
     const composer = await box(page, '[data-yunui="chat-composer"]');
     expect(composer.height).toBeLessThan(180);
     await ask(page, input, "Explain the KV cache");
     await stop(page).waitFor({ state: "detached" });
     const column = await box(page, "[data-chat-column]");
-    expect(column.width).toBeLessThanOrEqual(820);
-    // the request numbers sit on the reply's name line only; the panel does not repeat them
-    await expect(page.getByTestId("panel-metrics")).toHaveCount(0);
+    expect(column.width).toBeLessThanOrEqual(900);
     await noOverflow(page);
   });
 
@@ -331,3 +330,4 @@ test.describe("desktop", () => {
     expect(composer.height).toBeLessThan(150);
   });
 });
+

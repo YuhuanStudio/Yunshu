@@ -1,17 +1,11 @@
-from __future__ import annotations
-
 """MCP (Model Context Protocol) gateway router.
 
-Implements MCP server protocol (2024-11-05 spec) for LLM tool use:
-- JSON-RPC 2.0 over HTTP+SSE
-- tools/list: advertise available tools
-- tools/call: execute tool calls via the engine
-- resources/list + resources/read: expose model info
-- prompts/list: expose built-in prompts
-
-MCP allows external agents to use Yunshu's inference capabilities
-through a standardized protocol, enabling tool-calling workflows.
+Yunshu as an MCP server: ``POST /v1/mcp`` (streamable HTTP, and the replies of the older HTTP+SSE transport
+opened on ``/v1/mcp/sse``), protocol versions ``2024-11-05`` to ``2026-07-28``; the transport rules are in
+:mod:`yunshu_gateway.mcp_protocol`. The ``/mcp/client`` routes report the servers Yunshu connects to itself.
 """
+
+from __future__ import annotations
 
 import asyncio
 import json
@@ -27,6 +21,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from yunshu_engine.version import yunshu_version
+from yunshu_gateway import mcp_protocol as protocol
+from yunshu_gateway.middleware.host_guard import origin_ok
 from yunshu_gateway.streaming import run_with_disconnect_guard
 
 if TYPE_CHECKING:
@@ -40,6 +36,13 @@ router = APIRouter(tags=["mcp"])
 _cancel_event: ContextVar[threading.Event | None] = ContextVar(
     "mcp_cancel_event", default=None
 )
+
+_SESSIONS = protocol.Sessions()
+_IN_FLIGHT = protocol.InFlight()
+_QUICK_S = (
+    0.5  # a call done within this is answered as plain JSON, with a real HTTP status
+)
+_PROGRESS_S = 5.0
 
 # ── Safety limits ──
 
@@ -146,23 +149,64 @@ def _rpc_error(code: int, message: str, req_id: int | str | None = None) -> dict
 # ── MCP Methods ──
 
 
+_CAPABILITIES = {
+    "tools": {"listChanged": False},
+    "resources": {"subscribe": False, "listChanged": False},
+    "prompts": {"listChanged": False},
+}
+
+
+def _server_info() -> dict:
+    return {"name": "yunshu", "version": yunshu_version()}
+
+
 async def _handle_initialize(params: dict | None, req_id: int | str | None) -> dict:
-    """MCP initialize — server capabilities."""
+    """MCP initialize — version negotiation and server capabilities."""
+    requested = params.get("protocolVersion") if isinstance(params, dict) else None
     return _rpc_response(
         {
-            "protocolVersion": "2024-11-05",
-            "capabilities": {
-                "tools": {"listChanged": False},
-                "resources": {"subscribe": False, "listChanged": False},
-                "prompts": {"listChanged": False},
-            },
-            "serverInfo": {
-                "name": "yunshu",
-                "version": yunshu_version(),
-            },
+            "protocolVersion": protocol.handshake_version(requested),
+            "capabilities": _CAPABILITIES,
+            "serverInfo": _server_info(),
         },
         req_id,
     )
+
+
+async def _handle_discover(params: dict | None, req_id: int | str | None) -> dict:
+    """``server/discover`` of 2026-07-28."""
+    return _rpc_response(
+        {
+            "supportedVersions": list(protocol.ALL_VERSIONS),
+            "capabilities": _CAPABILITIES,
+        },
+        req_id,
+    )
+
+
+async def _handle_templates_list(params: dict | None, req_id: int | str | None) -> dict:
+    return _rpc_response({"resourceTemplates": []}, req_id)
+
+
+# every tool makes new content and changes nothing: not on this machine, not outside it
+_ANNOTATIONS = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": False,
+    "openWorldHint": False,
+}
+# only the text tool has structured content: clients show it to their model in place of the content blocks,
+# which would lose an image or a sound
+_GENERATE_OUTPUT = {
+    "type": "object",
+    "properties": {
+        "text": {"type": "string"},
+        "finish_reason": {"type": "string"},
+        "prompt_tokens": {"type": "integer"},
+        "completion_tokens": {"type": "integer"},
+    },
+    "required": ["text"],
+}
 
 
 async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> dict:
@@ -170,11 +214,17 @@ async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> d
     tools = [
         {
             "name": "generate",
-            "description": "Generate text using an LLM. Supports streaming.",
+            "title": "Generate text",
+            "description": "Generate text with a model served by this machine.",
+            "annotations": _ANNOTATIONS,
+            "outputSchema": _GENERATE_OUTPUT,
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "model": {"type": "string", "description": "Model ID"},
+                    "model": {
+                        "type": "string",
+                        "description": "A served model. Omitted: the server's default.",
+                    },
                     "messages": {
                         "type": "array",
                         "items": {
@@ -204,12 +254,14 @@ async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> d
                     "seed": {"type": "integer"},
                     "stop": {"type": "array", "items": {"type": "string"}},
                 },
-                "required": ["model", "messages"],
+                "required": ["messages"],
             },
         },
         {
             "name": "synthesize_speech",
+            "title": "Speak text",
             "description": "Convert text to speech audio.",
+            "annotations": _ANNOTATIONS,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -224,7 +276,9 @@ async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> d
         },
         {
             "name": "generate_image",
+            "title": "Generate an image",
             "description": "Generate an image from a text prompt.",
+            "annotations": _ANNOTATIONS,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -248,7 +302,13 @@ async def _handle_tools_call(
         return _rpc_error(JSONRPCError.INVALID_PARAMS, "Missing params", req_id)
 
     tool_name = params.get("name", "")
-    arguments = params.get("arguments", {})
+    arguments = params.get("arguments")
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return _rpc_error(
+            JSONRPCError.INVALID_PARAMS, "'arguments' must be an object", req_id
+        )
 
     if tool_name == "generate":
         return await _tool_generate(registry, arguments, req_id)
@@ -258,7 +318,7 @@ async def _handle_tools_call(
         return await _tool_generate_image(registry, arguments, req_id)
     else:
         return _rpc_error(
-            JSONRPCError.METHOD_NOT_FOUND, f"Unknown tool: {tool_name}", req_id
+            JSONRPCError.INVALID_PARAMS, f"Unknown tool: {tool_name}", req_id
         )
 
 
@@ -335,13 +395,18 @@ async def _tool_generate(
         )
         text = state.get("text", "")
 
-        content = [{"type": "text", "text": _truncate_tool_result(text)}]
+        text = _truncate_tool_result(text)
+        content = [{"type": "text", "text": text}]
+        structured: dict[str, Any] = {"text": text}
+        for key in ("finish_reason", "prompt_tokens", "completion_tokens"):
+            if state.get(key) is not None:
+                structured[key] = state[key]
         if state.get("finish_reason") == "length":
             note = f"[cut off at max_tokens={max_tokens}; ask for more to get the rest]"
             content.append({"type": "text", "text": note})
 
         return _rpc_response(
-            {"content": content, "isError": False},
+            {"content": content, "structuredContent": structured, "isError": False},
             req_id,
         )
 
@@ -628,6 +693,8 @@ _METHODS: dict[str, Any] = {
     "resources/list": _handle_resources_list,
     "resources/read": _handle_resources_read,
     "prompts/list": _handle_prompts_list,
+    "resources/templates/list": _handle_templates_list,
+    "server/discover": _handle_discover,
     "ping": _noop_handler,
 }
 # the handlers that read engines / models take the registry first (the route reads it from app.state)
@@ -747,9 +814,28 @@ _METHODS["prompts/get"] = _handle_prompts_get
 _SSE_SESSIONS: dict[str, tuple[str, asyncio.Queue]] = {}
 
 
+def _headers(request: Request) -> Any:
+    return getattr(request, "headers", None) or {}
+
+
+def _foreign_origin(request: Request) -> Response | None:
+    """403 for a browser page that is neither local nor listed: MCP servers must check ``Origin`` on every
+    request, with a credential or without (DNS rebinding)."""
+    headers = _headers(request)
+    origin = headers.get("origin")
+    if not origin or origin_ok(origin, headers.get("host")):
+        return None
+    return JSONResponse(
+        _rpc_error(JSONRPCError.INVALID_REQUEST, "Forbidden: Origin not allowed"),
+        status_code=403,
+    )
+
+
 @router.post("/mcp", response_model=None)
 async def mcp_endpoint(request: Request):
     """MCP over one POST (the reply in its response), or a message of an SSE session."""
+    if refused := _foreign_origin(request):
+        return refused
     session_id = getattr(request, "query_params", {}).get("session")
     if session_id is None:
         return await _mcp_message(request)
@@ -758,7 +844,7 @@ async def mcp_endpoint(request: Request):
     session = _SSE_SESSIONS.get(session_id)
     if session is None or session[0] != resolve_owner(request):
         return Response(status_code=404)
-    reply = await _mcp_message(request)
+    reply = await _mcp_message(request, stream_to=(session_id, session[1]))
     if reply.status_code >= 400:
         return reply  # refused: the caller reads it here
     if reply.body:
@@ -766,7 +852,53 @@ async def mcp_endpoint(request: Request):
     return Response(status_code=202)
 
 
-async def _mcp_message(request: Request):
+@router.delete("/mcp", response_model=None)
+async def mcp_end_session(request: Request):
+    """A client ends its session."""
+    from ..auth_guard import check_permission as _check_permission
+    from ..auth_guard import resolve_owner
+
+    if refused := _foreign_origin(request):
+        return refused
+    _check_permission(request, "can_infer")
+    sid = _headers(request).get(protocol.Wire.SESSION_HEADER)
+    if not sid:
+        return Response(status_code=405, headers={"Allow": "POST"})
+    owner = resolve_owner(request)
+    if not _SESSIONS.holds(sid, owner):
+        return Response(status_code=404)
+    _IN_FLIGHT.cancel_session(owner, sid)
+    _SESSIONS.close(sid)
+    return Response(status_code=204)
+
+
+def _stamped(message: dict, method: str) -> dict:
+    """What 2026-07-28 asks of every result."""
+    result = message.get("result")
+    if isinstance(result, dict):
+        result.setdefault("resultType", "complete")
+        result.setdefault("_meta", {})[f"{protocol.Wire.META}serverInfo"] = (
+            _server_info()
+        )
+        if method == "server/discover" or method.endswith("list"):
+            static = not method.startswith("resources/")
+            result.setdefault("ttlMs", 300_000 if static else 0)
+            result.setdefault("cacheScope", "private")
+        elif method == "resources/read":
+            result.setdefault("ttlMs", 0)
+            result.setdefault("cacheScope", "private")
+    return message
+
+
+def _reply(message: dict, stateless: bool, method: str) -> JSONResponse:
+    if not stateless:
+        return JSONResponse(message)
+    error = message.get("error")
+    status = protocol.STATELESS_STATUS.get(error["code"], 200) if error else 200
+    return JSONResponse(_stamped(message, method), status_code=status)
+
+
+async def _mcp_message(request: Request, stream_to: tuple | None = None):
     """MCP JSON-RPC endpoint.
 
     Per JSON-RPC 2.0 spec, notifications (requests without an 'id') MUST NOT
@@ -803,6 +935,9 @@ async def _mcp_message(request: Request):
         return JSONResponse(
             _rpc_error(JSONRPCError.PARSE_ERROR, "Parse error: invalid JSON", None)
         )
+    if isinstance(body, dict) and "method" not in body:
+        if "result" in body or "error" in body:
+            return Response(status_code=202)  # an answer of the client: nothing waits
     if not isinstance(body, dict):
         # Batch arrays / scalars are not supported — respond with a single error.
         return JSONResponse(
@@ -821,7 +956,7 @@ async def _mcp_message(request: Request):
         req = JSONRPCRequest(**body)
     except ValidationError as e:
         if is_notification:
-            return Response(status_code=204)
+            return Response(status_code=202)
         _msg = (
             e.errors()[0].get("msg", "validation error")
             if e.errors()
@@ -891,7 +1026,7 @@ async def _mcp_message(request: Request):
                 check_model_access(request, _uri.replace("yunshu://models/", "", 1))
     except HTTPException as _acc_err:
         if is_notification:
-            return Response(status_code=204)
+            return Response(status_code=202)
         return JSONResponse(
             _rpc_error(
                 JSONRPCError.INVALID_REQUEST, f"Forbidden: {_acc_err.detail}", _raw_id
@@ -903,49 +1038,148 @@ async def _mcp_message(request: Request):
 
     if req.jsonrpc != "2.0":
         if is_notification:
-            return Response(status_code=204)
+            return Response(status_code=202)
         return JSONResponse(
             _rpc_error(JSONRPCError.INVALID_REQUEST, "Invalid jsonrpc version", req.id)
         )
 
+    from ..auth_guard import resolve_owner
+
+    headers = _headers(request)
+    owner = resolve_owner(request)
+    stateless = protocol.is_stateless(body, headers.get("mcp-protocol-version"))
+    session = None
+    if stateless:
+        # no client notification exists over this transport (closing the response cancels): take and drop
+        if is_notification:
+            return Response(status_code=202)
+        if refusal := protocol.stateless_refusal(body, headers):
+            code, reason, data = refusal
+            error = _rpc_error(code, reason, req.id)
+            if data is not None:
+                error["error"]["data"] = data
+            return _reply(error, True, req.method)
+        session = (
+            "stateless"  # so that no notification of a handshake client can name it
+        )
+    elif stream_to is not None:
+        session = f"sse:{stream_to[0]}"
+    elif req.method != "initialize":
+        session = headers.get(protocol.Wire.SESSION_HEADER)
+        if session and not _SESSIONS.holds(session, owner):
+            return JSONResponse(
+                _rpc_error(JSONRPCError.INVALID_REQUEST, "Session not found", _raw_id),
+                status_code=404,
+            )
+
+    if req.method == "notifications/cancelled" and is_notification:
+        _IN_FLIGHT.cancel(owner, session, (req.params or {}).get("requestId"))
+        return Response(status_code=202)
+
     handler = _METHODS.get(req.method)
+    # 2026-07-28 removed the handshake and ping, and added server/discover
+    removed = (
+        ("initialize", "ping", "notifications/initialized")
+        if stateless
+        else ("server/discover",)
+    )
+    if req.method in removed:
+        handler = None
     if handler is None:
         if is_notification:
-            return Response(status_code=204)
-        return JSONResponse(
+            return Response(status_code=202)
+        return _reply(
             _rpc_error(
                 JSONRPCError.METHOD_NOT_FOUND, f"Method not found: {req.method}", req.id
-            )
+            ),
+            stateless,
+            req.method,
         )
 
-    try:
-        # a tools/call generation stops when the client goes away: the engine's decode loop only polls its cancel event
-        cancel = threading.Event()
-        token = _cancel_event.set(cancel)
+    failed = _rpc_error(JSONRPCError.INTERNAL_ERROR, "Internal error", req.id)
+
+    async def _outcome(task: asyncio.Task) -> dict:
         try:
-            call = (
-                handler(registry, req.params, req.id)
-                if handler in _REGISTRY_METHODS
-                else handler(req.params, req.id)
-            )
-            result = await run_with_disconnect_guard(request, call, cancel_event=cancel)
-        finally:
-            _cancel_event.reset(token)
-        if result is None:  # the client disconnected
-            return Response(status_code=204)
-        if is_notification:
-            return Response(status_code=204)
-        return JSONResponse(result)
-    except Exception as e:
-        logger.error(f"MCP handler error for {req.method}: {e}", exc_info=True)
-        if is_notification:
-            return Response(status_code=204)
-        # do NOT echo the raw exception string (str(e)) to the client — it can
-        # carry a file/model path or internal detail. The traceback is logged above;
-        # return a generic message (mirrors the global exception handler's non-leak policy).
-        return JSONResponse(
-            _rpc_error(JSONRPCError.INTERNAL_ERROR, "Internal error", req.id)
+            message = task.result()
+        except Exception as e:
+            logger.error(f"MCP handler error for {req.method}: {e}", exc_info=True)
+            # not str(e): it can carry a file or model path (the log above has it)
+            message = failed
+        return _stamped(message, req.method) if stateless else message
+
+    params = req.params if isinstance(req.params, dict) else None
+    meta = params.get("_meta") if params else None
+    token = meta.get("progressToken") if isinstance(meta, dict) else None
+    # a tools/call generation stops when the client goes away: the engine's decode loop only polls its cancel event
+    cancel = threading.Event()
+    context = _cancel_event.set(cancel)
+    try:
+        call = (
+            handler(registry, req.params, req.id)
+            if handler in _REGISTRY_METHODS
+            else handler(req.params, req.id)
         )
+        task = asyncio.create_task(call)  # carries the cancel event with it
+    finally:
+        _cancel_event.reset(context)
+    if not is_notification:
+        _IN_FLIGHT.add(owner, session, req.id, task, cancel)
+
+    long_call = req.method == "tools/call" and not is_notification
+    pusher = None
+    if long_call and stream_to is not None and token is not None:
+        pusher = asyncio.create_task(_push_progress(stream_to[1], token, task))
+    elif long_call and "text/event-stream" in headers.get("accept", ""):
+        done, _ = await asyncio.wait({task}, timeout=_QUICK_S)
+        if not done:
+            return StreamingResponse(
+                protocol.answer_stream(
+                    task, cancel, token=token, every_s=_PROGRESS_S, result=_outcome
+                ),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+
+    async def _finished() -> bool:
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        return not task.cancelled()
+
+    try:
+        finished = await run_with_disconnect_guard(
+            request, _finished(), cancel_event=cancel
+        )
+    finally:
+        if pusher is not None:
+            pusher.cancel()
+    if not finished or is_notification:  # the client left or cancelled: no response
+        return Response(status_code=202)
+    message = await _outcome(task)
+    response = _reply(message, stateless, req.method)
+    if (
+        req.method == "initialize"
+        and not stateless
+        and stream_to is None
+        and "result" in message
+        and message["result"]["protocolVersion"] != "2024-11-05"
+    ):
+        response.headers["Mcp-Session-Id"] = _SESSIONS.open(owner)
+    return response
+
+
+async def _push_progress(queue: asyncio.Queue, token: Any, task: asyncio.Task) -> None:
+    """Progress of a call whose reply goes to an HTTP+SSE stream."""
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    ticks = 0
+    while not task.done():
+        message = protocol.progress_message(token, ticks, loop.time() - start)
+        await queue.put(json.dumps(message))
+        ticks += 1
+        await asyncio.wait({task}, timeout=_PROGRESS_S)
 
 
 @router.get("/mcp/tools")
@@ -963,6 +1197,8 @@ async def mcp_sse_endpoint(request: Request):
     """MCP SSE endpoint for streaming connections."""
     from ..auth_guard import check_permission as _check_permission
 
+    if refused := _foreign_origin(request):
+        return refused
     _check_permission(request, "can_infer")
 
     from ..auth_guard import resolve_owner
@@ -998,6 +1234,7 @@ async def mcp_sse_endpoint(request: Request):
                     yield "event: ping\ndata: {}\n\n"
         finally:
             _SSE_SESSIONS.pop(session_id, None)
+            _IN_FLIGHT.cancel_session(owner, f"sse:{session_id}")
 
     return StreamingResponse(
         _event_stream(),

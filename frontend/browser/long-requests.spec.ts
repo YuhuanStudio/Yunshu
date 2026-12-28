@@ -109,7 +109,7 @@ test("the model page shows the last measured prefill with its age when the windo
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText("prefill only");
   await expect(rows.first()).toContainText("112 tok/s");
-  await expect(rows.first()).toContainText("73 s");
+  await expect(rows.first()).toContainText("1m\u00a013s");
   await expect(rows.first()).not.toContainText("n/a");
 });
 

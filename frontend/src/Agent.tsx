@@ -6,10 +6,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, CustomSelect, Switch } from "@yuhuanowo/yunui";
+import { Button, CustomSelect, IconButton } from "@yuhuanowo/yunui";
 import { AgentChat, type AgentChatMessage } from "@yuhuanowo/yunui/ai";
-import { ChatHeader } from "@yuhuanowo/yunui/chat";
-import { Bot } from "lucide-react";
+import { ChatEmptyState, ChatHeader } from "@yuhuanowo/yunui/chat";
+import { Hand, History, ShieldCheck, SquarePen, X } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import { lazyPart } from "./lazy-page";
 import { Details } from "./Details";
@@ -28,11 +28,16 @@ import {
   type Project,
   type SessionSummary,
 } from "./agent/api.ts";
+import { useComposerExtras } from "./use-composer-extras.ts";
 import { timelineEntries } from "./agent/timeline.ts";
 import { initialView, reduce, type SessionView } from "./agent/view.ts";
 import type { Connection } from "./api";
 
 const Markdown = lazyPart(() => import("./chat/AnswerMarkdown"));
+const AgentSessions = lazyPart(() => import("./AgentSessions"));
+const AgentSessionsSheet = lazyPart(() =>
+  import("./AgentSessions").then((m) => ({ default: m.AgentSessionsSheet })),
+);
 
 const RUNNING = new Set(["running", "waiting_approval"]);
 
@@ -50,7 +55,10 @@ export function Agent({ connection }: { connection: Connection }) {
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
   const lastSeq = useRef(0);
+  const extras = useComposerExtras<null>();
 
   // What can be started: harnesses found, projects inside the configured roots, and sessions already running (another device's).
   useEffect(() => {
@@ -75,6 +83,7 @@ export function Agent({ connection }: { connection: Connection }) {
         setProject(
           (cur) => cur || (p.projects[1] ?? p.projects[0])?.path || "",
         );
+        setSessions(s.data.filter((x) => x.state !== "closed"));
         const live = s.data.find((x) => x.state !== "closed");
         if (live) setSession((cur) => cur ?? live);
       } catch (e) {
@@ -124,28 +133,30 @@ export function Agent({ connection }: { connection: Connection }) {
     setStarting(true);
     setProblem(null);
     try {
-      setSession(
-        await createSession(connection, {
-          harness,
-          project,
-          auto_approve_edits: autoEdits,
-        }),
-      );
+      const made = await createSession(connection, {
+        harness,
+        project,
+        auto_approve_edits: autoEdits,
+      });
+      setSession(made);
+      setSessions((all) => [made, ...all.filter((x) => x.id !== made.id)]);
     } catch (e) {
       fail(e);
     } finally {
       setStarting(false);
     }
   }
-  async function end() {
-    if (!session) return;
+  async function end(id: string) {
     try {
-      await closeSession(connection, session.id);
+      await closeSession(connection, id);
     } catch (e) {
       fail(e);
     }
-    setSession(null);
-    setView(initialView());
+    setSessions((all) => all.filter((x) => x.id !== id));
+    if (session?.id === id) {
+      setSession(null);
+      setView(initialView());
+    }
   }
   const answer = (id: string, decision: "once" | "always" | "reject") => {
     if (session)
@@ -154,11 +165,27 @@ export function Agent({ connection }: { connection: Connection }) {
 
   const running = RUNNING.has(view.state);
   const live = session && !["closed", "error"].includes(view.state);
-  const label =
-    harnesses.find((h) => h.harness === session?.harness)?.label ??
-    session?.harness ??
-    "";
+  const labelOf = useCallback(
+    (id: string) => harnesses.find((h) => h.harness === id)?.label ?? id,
+    [harnesses],
+  );
+  const label = session ? labelOf(session.harness) : "";
   const current = harnesses.find((h) => h.harness === harness);
+
+  function deliver(text: string) {
+    if (!session) return;
+    void sendMessage(connection, session.id, text).catch((e) => {
+      setDraft(text);
+      fail(e);
+    });
+  }
+  // what waited goes when the turn ends
+  useEffect(() => {
+    if (running || !live) return;
+    const head = extras.next();
+    if (head) deliver(head.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, live, extras.queue]);
 
   const messages: AgentChatMessage[] = useMemo(
     () =>
@@ -205,6 +232,16 @@ export function Agent({ connection }: { connection: Connection }) {
                 }
               : undefined,
             tools,
+            actionBar:
+              turn.text && !(last && running)
+                ? {
+                    copy: turn.text,
+                    labels: {
+                      copy: t("playground.reply.copy"),
+                      copied: t("playground.reply.copied"),
+                    },
+                  }
+                : undefined,
             toolsLabels: {
               summary: ({ tools: n }: { tools: number }) =>
                 t("agent.toolCalls", { n }),
@@ -239,85 +276,123 @@ export function Agent({ connection }: { connection: Connection }) {
 
   const header = (
     <ChatHeader
-      className="sm:h-auto sm:min-h-[62px] sm:flex-wrap sm:py-2.5"
       left={
-        <div
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2"
-          data-testid="agent-toolbar"
-        >
-          {live ? (
-            <>
-              <span className="text-sm font-medium">{label}</span>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="shrink-0">
+            <BrandMark size={16} />
+          </span>
+          <div className="min-w-0">
+            <span className="block truncate text-sm font-medium">
+              {session
+                ? session.project.split("/").pop() || session.project
+                : t("agent.new")}
+            </span>
+            {session && (
               <span
-                className="min-w-0 truncate text-xs text-muted-foreground"
+                className="block truncate text-xs text-muted-foreground max-sm:hidden"
                 title={session.project}
               >
-                {session.project}
+                {label} · {session.project}
               </span>
-            </>
-          ) : (
-            <>
-              <div
-                role="group"
-                aria-label={t("agent.harness")}
-                className="w-40"
-              >
-                <CustomSelect
-                  className="w-full [&>div>button]:h-8 [&>div>button]:text-xs"
-                  value={harness}
-                  onChange={setHarness}
-                  options={harnesses.map((h) => ({
-                    value: h.harness,
-                    label: h.installed
-                      ? `${h.label}${h.version ? ` ${h.version}` : ""}`
-                      : `${h.label} · ${t("agent.notInstalled")}`,
-                  }))}
-                />
-              </div>
-              <div
-                role="group"
-                aria-label={t("agent.project")}
-                className="w-56 max-w-full"
-              >
-                <CustomSelect
-                  className="w-full [&>div>button]:h-8 [&>div>button]:text-xs"
-                  value={project}
-                  onChange={setProject}
-                  options={projects.map((p) => ({
-                    value: p.path,
-                    label: p.name,
-                  }))}
-                />
-              </div>
-              <label className="flex items-center gap-2 text-xs">
-                <Switch
-                  checked={autoEdits}
-                  onCheckedChange={setAutoEdits}
-                  aria-label={t("agent.autoEdits")}
-                />
-                {t("agent.autoEdits")}
-              </label>
-            </>
-          )}
+            )}
+          </div>
         </div>
       }
       actions={
-        live ? (
-          <Button size="sm" variant="outline" onClick={() => void end()}>
-            {t("agent.close")}
-          </Button>
-        ) : (
-          <Button
+        <div className="flex items-center gap-1">
+          <IconButton
             size="sm"
+            className="lg:hidden"
+            label={t("agent.sessions")}
+            icon={<History size={16} />}
+            onClick={() => setSessionsOpen(true)}
+          />
+          {live && (
+            <IconButton
+              size="sm"
+              label={t("agent.close")}
+              icon={<X size={16} />}
+              onClick={() => void end(session.id)}
+            />
+          )}
+          <IconButton
+            size="sm"
+            label={t("agent.new")}
+            icon={<SquarePen size={16} />}
+            onClick={() => {
+              setSession(null);
+              setView(initialView());
+            }}
+          />
+        </div>
+      }
+    />
+  );
+
+  // before a session: what to start and where, under the greeting
+  const empty = (
+    <div className="flex w-full flex-col items-center gap-4">
+      <ChatEmptyState
+        title={t("agent.empty.title")}
+        subtitle={t("agent.empty.body")}
+      />
+      {!session && (
+        <div
+          className="flex w-full max-w-xl flex-wrap items-center justify-center gap-2 max-sm:flex-col max-sm:items-stretch"
+          data-testid="agent-toolbar"
+        >
+          <div className="w-40 max-sm:w-full">
+            <div role="group" aria-label={t("agent.harness")}>
+              <CustomSelect
+                className="w-full"
+                value={harness}
+                onChange={setHarness}
+                options={harnesses.map((h) => ({
+                  value: h.harness,
+                  label: h.installed
+                    ? `${h.label}${h.version ? ` ${h.version}` : ""}`
+                    : `${h.label} · ${t("agent.notInstalled")}`,
+                }))}
+              />
+            </div>
+          </div>
+          <div
+            role="group"
+            aria-label={t("agent.project")}
+            className="w-56 max-w-full max-sm:w-full"
+          >
+            <CustomSelect
+              className="w-full"
+              value={project}
+              onChange={setProject}
+              options={projects.map((p) => ({
+                value: p.path,
+                label: p.name,
+              }))}
+            />
+          </div>
+          <Button
             disabled={starting || !current?.installed || !project}
             onClick={() => void start()}
           >
             {t("agent.start")}
           </Button>
-        )
-      }
-    />
+        </div>
+      )}
+    </div>
   );
+
+  const sessionList = {
+    sessions,
+    activeId: session?.id,
+    running,
+    labelOf,
+    onOpen: (s: SessionSummary) => {
+      setSessionsOpen(false);
+      setSession(s);
+    },
+    onClose: (id: string) => void end(id),
+  };
 
   const notices = (
     <>
@@ -356,44 +431,92 @@ export function Agent({ connection }: { connection: Connection }) {
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col pt-(--bar-clear)"
+      className="flex min-h-0 flex-1 bg-background pt-(--bar-clear) text-left"
       data-testid="agent"
     >
-      <AgentChat
-        data-testid="agent-chat"
-        dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))]"
-        header={header}
-        assistantAvatar={<BrandMark size={20} />}
-        jumpToLatestLabel={t("playground.jumpLatest")}
-        empty={{
-          icon: <Bot size={22} />,
-          title: t("agent.empty.title"),
-          description: t("agent.empty.body"),
-        }}
-        messages={messages}
-        notices={notices}
-        composer={{
-          value: draft,
-          onChange: setDraft,
-          onSend: () => {
-            const text = draft.trim();
-            if (!text || !live || running) return;
-            setDraft("");
-            void sendMessage(connection, session.id, text).catch((e) => {
-              setDraft(text);
-              fail(e);
-            });
-          },
-          onStop: () => {
-            if (session) void cancelSession(connection, session.id).catch(fail);
-          },
-          loading: running,
-          disabled: !live,
-          sendDisabled: !live || running || !draft.trim(),
-          placeholder: t(live ? "agent.placeholder" : "agent.placeholderIdle"),
-          labels: { send: t("agent.send"), stop: t("agent.cancel") },
-        }}
-      />
+      <div className="w-60 shrink-0 bg-muted-soft p-2 pb-[var(--island-clear,0px)] max-lg:hidden">
+        <Suspense fallback={null}>
+          <AgentSessions {...sessionList} />
+        </Suspense>
+      </div>
+      {sessionsOpen && (
+        <Suspense fallback={null}>
+          <AgentSessionsSheet
+            open
+            onDismiss={() => setSessionsOpen(false)}
+            {...sessionList}
+          />
+        </Suspense>
+      )}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <AgentChat
+          data-testid="agent-chat"
+          dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))] md:px-[calc(1.5rem+var(--yunui-scrollbar,0px))]"
+          header={header}
+          assistantAvatar={<BrandMark size={20} />}
+          jumpToLatestLabel={t("playground.jumpLatest")}
+          empty={empty}
+          list={{
+            onQuote: live ? extras.onQuote : undefined,
+            labels: { quote: t("playground.message.quote") },
+          }}
+          messages={messages}
+          notices={notices}
+          composer={{
+            value: draft,
+            onChange: setDraft,
+            onSend: () => {
+              const text = extras.compose(draft);
+              if (!text || !live) return;
+              setDraft("");
+              extras.taken();
+              if (running) extras.wait(text, null);
+              else deliver(text);
+            },
+            onStop: () => {
+              const waiting = extras.drain().map((q) => q.text);
+              if (waiting.length)
+                setDraft((d) => [...waiting, d].filter(Boolean).join("\n\n"));
+              if (session)
+                void cancelSession(connection, session.id).catch(fail);
+            },
+            loading: running,
+            minRows: 1,
+            // the permission is chosen before the session starts; a running one keeps what it started with
+            modes: session
+              ? undefined
+              : {
+                  value: autoEdits ? "auto" : "ask",
+                  label: t("agent.permission"),
+                  onChange: (v: string) => setAutoEdits(v === "auto"),
+                  options: [
+                    {
+                      value: "ask",
+                      label: t("agent.askEdits"),
+                      icon: <Hand />,
+                    },
+                    {
+                      value: "auto",
+                      label: t("agent.autoEdits"),
+                      icon: <ShieldCheck />,
+                      caution: true,
+                    },
+                  ],
+                },
+            // typing and the permission work before the session; sending needs one
+            sendDisabled: !live || (!draft.trim() && !extras.hasPastes),
+            sendWhileLoading: true,
+            allowSendEmpty: extras.hasPastes,
+            queue: extras.queueProps,
+            longPaste: extras.longPaste,
+            quote: extras.quoteProps,
+            placeholder: t(
+              live ? "agent.placeholder" : "agent.placeholderIdle",
+            ),
+            labels: { send: t("agent.send"), stop: t("agent.cancel") },
+          }}
+        />
+      </div>
     </div>
   );
 }

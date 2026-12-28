@@ -1045,6 +1045,7 @@ def tool_streamer_for(req, engine: GatewayEngine):
         max_calls=req.max_tool_calls,
         tools=req.tools,
         incremental=bool(req.stream),
+        recover_text=True,
     )
 
 
@@ -1054,7 +1055,10 @@ def resolve_tool_calls(
     """The end-of-stream tool calls and the visible text (a forced choice with no call fails)."""
     tool_calls = None
     clean_text = text
-    if req.tools:
+    if req.tools and streamer is not None:
+        tool_calls = streamer.calls
+        clean_text = "".join(streamer.text_parts)
+    elif req.tools:
         from yunshu_engine.tool_format import (
             output_was_cut,
             parse_tool_output,
@@ -1071,8 +1075,8 @@ def resolve_tool_calls(
         )
         # dropped markup leaves the text even when no call survived (unchanged text otherwise)
         clean_text = _clean
-        if tool_calls:
-            tool_calls = enforce_tool_choice(req, tool_calls)
+    if tool_calls:
+        tool_calls = enforce_tool_choice(req, tool_calls)
     require_forced_call(req, tool_calls, finish_reason)
     return tool_calls, clean_text
 

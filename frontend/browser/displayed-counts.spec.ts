@@ -116,7 +116,9 @@ test("the live token count is always a count the engine reported, within one rea
 });
 
 for (const width of [1440, 390]) {
-  test(`running request ID layout at ${width}px`, async ({ page }) => {
+  test(`a running request names its model before its ID at ${width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.route("**/v1/**", (route) =>
       route.fulfill({
@@ -130,16 +132,16 @@ for (const width of [1440, 390]) {
       }),
     );
     await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
-    const id = page.locator('[title="req_honest_decode_0001"]');
+    const list = page.locator("[data-live-list]");
+    await expect(list.getByRole("button")).toBeVisible();
+    // both do not fit beside the figures: the ID (full on the Requests page) goes, not the name
+    await expect(page.locator('[title="req_honest_decode_0001"]')).toBeHidden();
     if (width === 1440) {
-      await expect(id).toBeVisible();
-      const metrics = await id.evaluate((el) => ({
-        width: el.getBoundingClientRect().width,
-        ch: parseFloat(getComputedStyle(el).fontSize) * 0.6,
-      }));
-      expect(metrics.width).toBeGreaterThanOrEqual(metrics.ch * 9 - 1);
-    } else {
-      await expect(id).toBeHidden();
+      const name = list.getByText(/^Qwen3\.5/).first();
+      await expect(name).toBeVisible();
+      expect(
+        await name.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
     }
     if (process.env.DASHBOARD_SHOTS) {
       await page.screenshot({

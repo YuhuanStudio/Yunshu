@@ -219,3 +219,24 @@ def test_a_hung_holder_of_the_key_lock_gives_an_error_and_reads_go_on(monkeypatc
     finally:
         os.close(fd)
     store.create("second", ["infer"])
+
+
+@pytest.mark.parametrize("origin", [b"https://localhost", b"http://localhost."])
+def test_console_proxy_keeps_cross_scheme_writes_untrusted(origin):
+    from starlette.requests import Request
+
+    from yunshu_console.app import proxy_headers
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/v1/yunshu/mcp/servers",
+            "query_string": b"",
+            "server": ("127.0.0.1", 80),
+            "client": ("127.0.0.1", 1234),
+            "headers": [(b"host", b"localhost"), (b"origin", origin)],
+        }
+    )
+    assert ("forwarded", "for=unknown") in proxy_headers(request)

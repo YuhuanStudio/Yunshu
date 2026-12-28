@@ -89,7 +89,7 @@ test("asked once per tab, and a rotated key does not break the reads", async ({
       path: `${shots}/admin-key-dialog-${info.project.name}.png`,
     });
   await dialog.getByLabel("管理員金鑰", { exact: true }).fill("admin-key");
-  await dialog.getByRole("button", { name: "重新送出" }).click();
+  await dialog.getByRole("button", { name: "送出", exact: true }).click();
   await expect(saved(page)).toBeVisible();
   expect(state.writes).toEqual([undefined, "Bearer admin-key"]);
 

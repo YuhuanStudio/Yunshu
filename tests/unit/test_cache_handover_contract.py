@@ -409,7 +409,9 @@ def _standing(env, caches, spare):
     env.occupy_writer()
     owned = plan == "copy"
     limit = buffer_cache._STATE["limit"]
-    buffer_cache._STATE["limit"] = 1 << 30
+    buffer_cache._STATE["limit"] = (
+        0  # the one standing reply is independent of the allocator pool
+    )
     try:
         assert br.BatchRunner._store_decode_cache(
             group, job, caches=caches, salt=0, owned=owned
@@ -761,6 +763,8 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager._settle_warm": DROPS,
     "apc_manager:YunshuAPCManager._share_anchor_rows": "anchor_views",
     "apc_manager:YunshuAPCManager._skip_media_restore": READS,
+    # tells the gain rule the shapes only (the size a deferred write saves)
+    "apc_manager:YunshuAPCManager._persist_behind": READS,
     "apc_manager:YunshuAPCManager._spill": "queued_write",
     "apc_manager:YunshuAPCManager._spill_on_close": "queued_write",
     "apc_manager:YunshuAPCManager._try_adopt_exact_entry": "adoption",

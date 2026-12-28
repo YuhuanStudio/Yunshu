@@ -461,3 +461,37 @@ def install(
             vplan.describe(),
         )
     return kernels, block
+
+
+# B-362: the status route shows these beside the internal kernel names so an operator can read which
+# fast path a loaded model carries, in words. Only the compute paths an operator would recognise;
+# ``device`` (a hardware fingerprint), ``variants`` (an internal kernel plan) and ``prefill_matmul`` (the name of the
+# prompt's arithmetic, set on every model) are not user paths.
+_PATH_WORDS = {
+    "nax_prefill": "Reads the prompt on the M5's matrix units",
+    "attn_prefill": "Reads the prompt with one fused attention kernel",
+    "split_prefill": "A prompt read in pieces, or continued from the cache, takes the kernels of one read at once",
+    "invariant": "One request and several at once take the same decode kernels",
+    "lane_linear": "Decodes on the M5's matrix units",
+    "draft_vocab": "Drafts over a smaller vocabulary",
+    "sgate_rowwise": "Weighs the shared expert row by row",
+    "ane_ffn_split": "The Neural Engine takes part of the prompt (opt-in, lossy)",
+}
+
+
+def describe(kernels: dict | None, block: int | None) -> dict | None:
+    """The per-model fast-path inventory for the status route (B-362): which serving kernels are
+    installed on this model, each with a line of user words beside its internal name. ``None`` when
+    the family installed nothing, so the model row carries no inventory. No cost: it reads the dict
+    ``install`` already returned, nothing per token."""
+    if not kernels:
+        return None
+    installed = [
+        {"path": name, "what": words}
+        for name, words in _PATH_WORDS.items()
+        if kernels.get(name)
+    ]
+    report: dict[str, Any] = {"installed": installed}
+    if block:
+        report["block"] = int(block)
+    return report

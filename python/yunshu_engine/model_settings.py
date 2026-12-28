@@ -26,6 +26,15 @@ class ModelSettings:
     enable_thinking: bool | None = None
     # override the routed-expert count of a MoE checkpoint (0 = the model's own)
     moe_top_k: int = 0
+    # bits a picture checkpoint is quantized to as it loads (0 = the checkpoint's own, i.e. as it stands on disk).
+    # LOSSY: 8 keeps composition and colour (READY-S145 measured 1.8 of 255 mean pixel difference against the
+    # same checkpoint with nothing asked, over one prompt at one seed), 4 composes differently (27.9). It spares a
+    # person the second tool and the second download of making a smaller copy first. A level the checkpoint's own
+    # files already carry wins over this, per component, and nothing is refused or rewritten on disk; the engine
+    # warns per part and the stats say what runs (image_engine.quantize_stats). The peak of a load is measured, not
+    # the file's size: an already-quantized checkpoint peaks at its own size, and one quantized at load peaks below
+    # it (READY-S145).
+    quantize: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Export the set fields as a flat dict."""
@@ -49,7 +58,7 @@ class ModelSettings:
                 continue
             if value is None or getattr(self, key) == value:
                 continue
-            if key == "moe_top_k":
+            if key in ("moe_top_k", "quantize"):
                 value = int(value)
             elif key == "enable_thinking":
                 value = bool(value)

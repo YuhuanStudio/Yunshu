@@ -259,7 +259,12 @@ def anthropic_error(exc: BaseException) -> tuple[int, dict]:
         }
     return 500, {
         "type": "error",
-        "error": {"type": "api_error", "message": "Internal server error"},
+        "error": {
+            "type": "api_error",
+            "message": info.message
+            if info.kind == "engine" and getattr(exc, "code", None) == "server_error"
+            else "Internal server error",
+        },
     }
 
 

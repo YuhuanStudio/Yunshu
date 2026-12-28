@@ -449,7 +449,6 @@ const models = {
   "detail.card.show": "顯示原始模型卡",
   "detail.card.hide": "收合原始模型卡",
   "detail.card.copy": "複製",
-  "detail.card.copied": "已複製",
   "detail.facts.state": "狀態",
   "detail.facts.capabilities": "能力",
   "detail.cap.vision": "視覺",

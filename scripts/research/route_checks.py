@@ -2632,6 +2632,7 @@ def _omni(c: Ctx):
     "POST /v1/mcp",
     "GET /v1/mcp/tools",
     "GET /v1/mcp/sse",
+    "DELETE /v1/mcp",
     served=True,
 )
 def _mcp(c: Ctx):
@@ -2705,6 +2706,23 @@ def _mcp(c: Ctx):
             "result" in tc or "error" in tc,
             f"tools/call neither result nor error: {tc}",
         )
+    # a session is opened by initialize and ended by DELETE
+    opened = c.req(
+        "POST",
+        "/v1/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25", "capabilities": {}},
+        },
+    )
+    sid = opened.headers.get("mcp-session-id")
+    expect(bool(sid), f"no session id: {opened.status_code} {opened.text[:100]}")
+    ended = c.http.request(
+        "DELETE", "/v1/mcp", headers={**c.auth(), "Mcp-Session-Id": sid}, timeout=30
+    )
+    expect(ended.status_code == 204, f"end session -> {ended.status_code}")
     cs = c.req("GET", "/v1/mcp/client/status")
     expect(
         cs.status_code == 200 and "enabled" in cs.json(),
@@ -3854,3 +3872,78 @@ def console_backend_gaps(c):
         "structured_output": stats["structured_output"],
         "speculative": stats["speculative"],
     }
+
+
+@check(
+    "configured_mcp_management",
+    "GET /v1/yunshu/mcp/servers",
+    "POST /v1/yunshu/mcp/servers",
+    "PUT /v1/yunshu/mcp/servers/{name}",
+    "DELETE /v1/yunshu/mcp/servers/{name}",
+    "POST /v1/yunshu/mcp/servers/{name}/reconnect",
+    "POST /v1/yunshu/mcp/servers/{name}/login",
+    "GET /v1/yunshu/mcp/servers/{name}/login/{attempt_id}",
+    "POST /v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish",
+    "DELETE /v1/yunshu/mcp/servers/{name}/login/{attempt_id}",
+    "POST /v1/yunshu/mcp/servers/{name}/logout",
+    served=True,
+)
+def _configured_mcp_management(c: Ctx):
+    """Only a fake authorization server, and only the real-server harness's disposable HOME."""
+    import uuid
+
+    from tests.support.oauth_mcp import OAuthMcp
+
+    if not c.home:
+        skip("MCP management needs the harness's disposable HOME")
+    fake = OAuthMcp()
+    name = "routecheck-" + uuid.uuid4().hex[:10]
+    base = "/v1/yunshu/mcp/servers"
+    server = base + "/" + name
+
+    def request(method, path, **kw):
+        result = c.req(method, path, **kw)
+        expect(result.status_code == 200, f"{method} {path}: HTTP {result.status_code}")
+        return result.json()
+
+    try:
+        request("POST", base, json={"name": name, "config": {"url": fake.url}})
+        expect(
+            any(r["name"] == name for r in request("GET", base)["servers"]),
+            "added MCP server absent",
+        )
+        request("PUT", server, json={"url": fake.url, "timeout": 5})
+        request("POST", server + "/reconnect")
+        flow = request("POST", server + "/login", json={"scopes": ["read"]})
+        attempt = server + "/login/" + flow["id"]
+        expect(request("GET", attempt)["state"] == "waiting", "sign-in not persisted")
+        answer = request(
+            "POST",
+            attempt + "/finish",
+            json={"callback_url": fake.approve(flow["url"])},
+        )
+        expect(
+            answer["server"]["state"] == "connected",
+            "signed-in MCP server not connected",
+        )
+        expect(
+            request("GET", attempt)["state"] == "completed",
+            "completed sign-in not recorded",
+        )
+        expect(request("POST", server + "/logout")["revoked"], "fake token not revoked")
+        flow = request("POST", server + "/login", json={})
+        request("DELETE", server + "/login/" + flow["id"])
+        request("DELETE", server)
+        expect(
+            not any(r["name"] == name for r in request("GET", base)["servers"]),
+            "removed MCP server remains",
+        )
+        c.notes["configured_mcp_management"] = {
+            "fake_server": True,
+            "sign_in": "completed",
+            "revoked": True,
+            "cancelled": True,
+        }
+    finally:
+        c.req("DELETE", server)
+        fake.stop()

@@ -11,10 +11,21 @@ Yunshu 在两个方向上支持 Model Context Protocol。
 在 Messages 或 Responses 请求中调用远程 MCP 服务器（`mcp_servers` 与 `mcp` 工具功能）是另一项功能，见[服务器端工具](/docs/api/server-tools)。
 
 <Endpoint method="POST" path="/v1/mcp" />
+<Endpoint method="DELETE" path="/v1/mcp" />
 <Endpoint method="GET" path="/v1/mcp/sse" />
 <Endpoint method="GET" path="/v1/mcp/tools" />
 <Endpoint method="GET" path="/v1/mcp/client/status" />
 <Endpoint method="GET" path="/v1/mcp/client/tools" />
+<Endpoint method="GET" path="/v1/yunshu/mcp/servers" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers" />
+<Endpoint method="PUT" path="/v1/yunshu/mcp/servers/{name}" />
+<Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/reconnect" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/login" />
+<Endpoint method="GET" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish" />
+<Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/logout" />
 
 <Callout type="info">
 只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证；请发送 `Authorization: Bearer <token>` 或 `x-api-key`。`POST /v1/mcp` 上的验证或权限失败，会以 JSON-RPC 错误对象（code `-32600`）加上 HTTP 状态码返回，让 MCP 客户端能解析。限定只能使用特定模型的密钥，在使用 `generate`、`synthesize_speech` 与 `generate_image` 工具时也会被检查。
@@ -22,39 +33,42 @@ Yunshu 在两个方向上支持 Model Context Protocol。
 
 ## MCP 服务器
 
-### 实作的协定
+### 协议
 
-- 传输：每个 `POST /v1/mcp` 带一则 JSON-RPC 2.0 消息，以单一 `application/json` 响应作答。不支持批量数组（会返回错误对象）。服务器是无状态的：不发放 session id，也不保留每个客户端的状态。
-- 没有 `id` 的消息是通知，响应 `204 No Content`。明确写成 `id: null` 的视为请求。
-- `initialize` 报告 `protocolVersion` 为 `2024-11-05`、`serverInfo` 为 `{"name": "yunshu", "version": ...}`，以及 `tools`、`resources`、`prompts` 能力（都没有 `listChanged` 或 `subscribe`）。
-- 由服务器主动发起的消息（sampling、roots、logging、进度通知、资源订阅）尚未实作。
+只有一个端点 `POST /v1/mcp`（streamable HTTP），支持下列协议版本。客户端提出的版本只要受支持就照用。
+
+| 版本 | 工作方式 |
+| --- | --- |
+| `2026-07-28` | 不需握手，也没有 session。每个请求在 `params._meta` 写明版本与能力，并在 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` 标头重复一次。`server/discover` 列出服务器提供什么。 |
+| `2025-03-26`, `2025-06-18`, `2025-11-25` | 先调用 `initialize`。响应带 `Mcp-Session-Id` 标头；session 属于开启它的密钥，`DELETE /v1/mcp` 结束它。不认识或已结束的 session 返回 `404`，客户端随后重新 initialize（服务器重启后也一样）。没带这个标头的请求照样处理。 |
+| `2024-11-05` | `initialize`，没有 session。旧的 HTTP+SSE 形式也能用：`GET /v1/mcp/sse` 告知要 POST 的地址，回复从这条流送回。`initialize` 给了不认识的版本时，回复 `2025-11-25`。 |
+
+- `tools/call` 超过半秒，且客户端接受 `text/event-stream` 时，以事件流回复：请求带有 `progressToken` 就每隔几秒发一条 `notifications/progress`（已经过的时间；总量未知），否则发注释行保持连接，最后送出结果。
+- 取消方式：关闭响应，或发送 `notifications/cancelled`（有握手的版本，需同一密钥、同一 session）。模型会停止生成。
+- 来自网页的请求，除非 `Origin` 是本机、服务器自身或列在 `YUNSHU_CORS_ORIGINS`，否则返回 `403`。
+- 没有 `id` 的消息是通知，响应 `202 Accepted`。
 
 方法：
 
 | 方法 | 行为 |
 | --- | --- |
-| `initialize` | 返回上述能力。 |
-| `notifications/initialized` | 接受。 |
-| `ping` | 返回 `{}`。 |
-| `tools/list` | 列出下列工具，以及嵌入代码在进程内注册的任何工具。 |
-| `tools/call` | 执行工具。未知的工具：错误 `-32601`。 |
-| `resources/list` | 每个已注册的模型一笔资源，`yunshu://models/<model id>`，MIME 为 `application/json`。单模型模式下为空。 |
-| `resources/read` | 读取上述 URI（以 JSON 文本返回模型消息）。未知的 URI：错误 `-32602`。 |
-| `prompts/list`、`prompts/get` | 四个内置提示模板：`summarize`（`text`）、`translate`（`text`、`target_language`）、`code_review`（`code`、`language`）与 `explain`（`concept`）。缺少必要参数：错误 `-32602`。 |
+| `initialize`、`notifications/initialized`、`ping` | 只有需要握手的版本。 |
+| `server/discover` | 只有 `2026-07-28`。 |
+| `tools/list`、`tools/call` | 下列工具。未知的工具是错误 `-32602`。 |
+| `resources/list`、`resources/read`、`resources/templates/list` | 每个已注册的模型一条资源 `yunshu://models/<model id>`（以 JSON 文本返回模型信息）；单模型模式下没有。没有模板。 |
+| `prompts/list`、`prompts/get` | 四个内置提示模板：`summarize`（`text`）、`translate`（`text`、`target_language`）、`code_review`（`code`、`language`）与 `explain`（`concept`）。 |
 
-其他方法返回错误 `-32601`（找不到方法）。JSON 无效是 `-32700`，报文格式错误是 `-32600`，参数错误是 `-32602`，非预期的失败是 `-32603`，消息固定为 `Internal error`。
+不支持批量（JSON 数组）。服务器不会主动向客户端发请求（没有 sampling、elicitation、roots），没有列表变更或资源订阅，中断的流也不能续传。
 
 ### 工具
 
 | 工具 | 参数 | 结果 |
 | --- | --- | --- |
-| `generate` | `model`（schema 中为必填；省略时使用默认模型）、`messages`（`{role, content}` 数组，必填）、`max_tokens`（512）、`temperature`（0.7）、`top_p`、`top_k`、`min_p`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`enable_thinking`、`seed`、`stop` | 一个 `text` 内容条目，内容为生成的文本。 |
-| `synthesize_speech` | `text`（必填）、`voice`（默认 `alloy`） | 一个 `text` 条目与一个 `audio` 条目（base64 WAV，`audio/wav`）。需要多模型模式并已加载 TTS 模型。 |
-| `generate_image` | `prompt`（必填）、`width`、`height`（默认 512）、`num_inference_steps`（默认 4）、`seed` | 一个 `image` 条目（base64 PNG，`image/png`）与一个 `text` 条目。需要多模型模式并已加载图片模型。 |
+| `generate` | `messages`（`{role, content}` 数组，必填）、`model`（省略时用默认模型）、`max_tokens`（512，最多 8192）、`temperature`（省略时用模型自己的值，否则 1.0）、`top_p`、`top_k`、`min_p`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`enable_thinking`、`seed`、`stop` | 生成的文本，同时以结构化内容附上 `finish_reason` 与 token 数。 |
+| `synthesize_speech` | `text`（必填）、`voice`（默认 `alloy`） | 一个 `text` 条目与一个 `audio` 条目（base64 WAV）。需要已加载语音模型。 |
+| `generate_image` | `prompt`（必填）、`width`、`height`（默认 512）、`num_inference_steps`（默认 4）、`seed` | 一个 `image` 条目（base64 PNG）与一个 `text` 条目。需要已加载图片模型。 |
 
-结果采标准格式 `{"content": [...], "isError": false}`。工具执行时失败（模型未加载、引擎错误）是一般结果，带有 `isError: true`，消息在 `text` 条目中；缺少必要参数则是 JSON-RPC 错误 `-32602`。文本与 base64 内容会在约 1 MB 处截断。
-
-`generate` 的参数比 Chat Completions 少：没有工具、没有流式，也没有结构化输出。需要这些功能请用 [Chat Completions](/docs/api/chat-completions)。
+三个工具都标注为只读、无破坏性、不接触外部：只生成新内容，不改动任何东西。工具执行中失败时，结果带 `isError: true`。超过 1 MB 的文本会截断；超过 32 MiB 的图片或声音会拒绝。`generate` 没有工具调用、逐 token 流式或自定义输出结构；需要这些请用 [Chat Completions](/docs/api/chat-completions)。
 
 ### 示例
 
@@ -66,7 +80,7 @@ curl http://localhost:8000/v1/mcp \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
        "params": {"name": "generate",
-                  "arguments": {"model": "local", "max_tokens": 64,
+                  "arguments": {"max_tokens": 64,
                                 "messages": [{"role": "user", "content": "Say hello."}]}}}'
 ```
 
@@ -85,7 +99,6 @@ def rpc(method, params=None, id=1):
     )
     return r.json()
 
-print(rpc("initialize")["result"]["serverInfo"])
 print([t["name"] for t in rpc("tools/list")["result"]["tools"]])
 out = rpc("tools/call", {"name": "generate", "arguments": {"messages": [{"role": "user", "content": "Hi"}]}})
 print(out["result"]["content"][0]["text"])
@@ -97,18 +110,37 @@ print(out["result"]["content"][0]["text"])
 `tools/call` 的响应：
 
 ```json
-{ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": "Hello!" }], "isError": false } }
+{ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": "Hello!" }],
+  "structuredContent": { "text": "Hello!", "finish_reason": "stop", "prompt_tokens": 12, "completion_tokens": 3 },
+  "isError": false } }
 ```
 
 ### REST 探索
 
-`GET /v1/mcp/tools` 返回与 `tools/list` 相同的工具列表，但没有 JSON-RPC 外层：`{"tools": [{name, description, inputSchema}]}`。
-
-`GET /v1/mcp/sse` 打开一条 Server-Sent Events 流式，先发送一次 `event: endpoint`，内容为 `data: /v1/mcp`，之后大约每 15 秒发送一次 `event: ping`，直到客户端中断连接。它只负责声明该往哪里 POST：响应仍然在每个 `POST /v1/mcp` 的正文中，而不是这条流式。因此期待在事件流式上收到回复的旧式 HTTP+SSE 客户端会收不到；请使用接受 POST 返回纯 JSON 响应的客户端。
+`GET /v1/mcp/tools` 返回不含 JSON-RPC 外层的工具列表：`{"tools": [...]}`。
 
 ### 连接客户端
 
-支持 HTTP 服务器、且接受每次 POST 以 JSON 回复的 MCP 客户端，可以把 `http://localhost:8000/v1/mcp` 当成服务器 URL；打开验证时，以 `Authorization` 标头带上 bearer token。Claude Code 的作法是 `claude mcp add` 的 HTTP 传输；Codex 与其他智能体在各自的 MCP 配置中有对应的选项。由于服务器实作的是协定版本 `2024-11-05` 与上述工具，预期的用途是「把我的本机模型当成工具来调用」，而不是取代智能体自己的工具。以 Yunshu 作为模型端点的程序开发智能体（见[智能体](/docs/guides/agents)）并不需要这个服务器：它们自己连到自己的 MCP 服务器，工具会以一般函数工具的形式交给模型。
+把客户端指向 `http://localhost:8000/v1/mcp`。只有开启验证时才需要标头。Claude Code、Codex 与 opencode（`opencode.json`）：
+
+```bash
+claude mcp add --transport http yunshu http://localhost:8000/v1/mcp \
+  --header "Authorization: Bearer $YUNSHU_API_KEY"
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[mcp_servers.yunshu]
+url = "http://localhost:8000/v1/mcp"
+bearer_token_env_var = "YUNSHU_API_KEY"
+```
+
+```json
+{ "mcp": { "yunshu": { "type": "remote", "url": "http://localhost:8000/v1/mcp",
+  "headers": { "Authorization": "Bearer {env:YUNSHU_API_KEY}" } } } }
+```
+
+这个服务器没有 OAuth 登录，请用密钥。以 Yunshu 作为模型的编程智能体（见[智能体](/docs/guides/agents)）不需要这个服务器：它们自己连到自己的 MCP 服务器。
 
 ## MCP 客户端连接池
 
@@ -117,12 +149,63 @@ Yunshu 可以在启动时连到 MCP 工具服务器，来源可以是文件（`Y
 | 键 | 说明 |
 | --- | --- |
 | `id`／`name` | 服务器 id（`mcpServers` 为对象时，就是键名）。 |
-| `transport` | `stdio`（默认）、`sse` 或 `streamable_http`。 |
-| `command`、`args` | `stdio` 要启动的进程。 |
+| `transport` | `stdio`、`sse` 或 `streamable_http`。没写时，有 `url` 的条目用 `streamable_http`，其他用 `stdio`。也接受其他程序惯用的 `type`。 |
+| `command`、`args`、`env` | `stdio` 要启动的进程，以及加进它环境的变量。 |
 | `url`、`headers` | `sse` 与 `streamable_http` 的端点与标头。 |
 | `enabled` | 默认为 `true`。 |
+| `allowed_tools` | 这台服务器只有这些工具可以列出并替请求执行。默认：全部。 |
+| `timeout` | 单次调用最多几秒。默认：`YUNSHU_MCP_CONNECTOR_TIMEOUT`。 |
+| `auto_approve` | 操作者允许免审批的工具；默认没有。 |
+| `min_interval_s` | 每个工具重复调用的最短间隔，单位为秒。 |
+| `max_concurrent_calls` | 每台服务器共用的同时调用上限；默认 4。 |
+| `max_result_chars` | 每个结果进入模型 context 的字符上限；默认 16000。 |
 
-服务器只在启动时连接一次（修改配置后需要重启），连接失败的服务器会被略过。非流式的 Chat Completions 响应中，若有工具调用的名称符合连接池中的工具，Yunshu 会执行它，并把输出以 `mcp_tool_results`（`{tool_call_id, output}` 列表）加到响应正文；结果不会自动回馈给模型，而且只有请求自己声明了某个工具，模型才会看到它。不符合任何连接池工具的工具调用，照常返回给你的客户端。
+服务器在后台同时连接，引擎不必等它们。连不上的服务器会在 2 秒后重试，间隔逐渐拉长到 5 分钟；有请求要用时会立刻再试。某个条目写错，只有那台服务器不能用。运行中的引擎约两秒内会读取文件更改，包括启动后才创建的配置文件。Yunshu 支持 MCP `2024-11-05` 到 `2025-11-25` 以及 `2026-07-28` 版，工具列表有变动时会重新读取。
+
+### 在对话中使用已配置的服务器
+
+用名称选择已配置的服务器，不必发送网址或凭证：
+
+```json
+{"mcp_servers":["design"]}
+```
+
+这是 Chat Completions 的扩展。Responses 用 `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]`；Messages 用 `"mcp_servers":[{"type":"url","name":"design"}]`。流式和非流式都沿用现有循环，可同时搭配网络搜索与客户端函数工具。只有管理员密钥或本机操作者可以借用已配置的服务器，对外／局域网工具的权限检查仍然适用。
+
+`allowed_tools` 限制列出与执行的工具。`auto_approve` 是操作者允许免审批的上限（默认没有），请求不能扩大。Responses 以 `mcp_approval_request` 要求审批；Messages 和 Chat 不提供需要审批的工具，并在回答里说明。普通客户端函数仍由客户端执行。
+
+`max_concurrent_calls` 默认为 4，同一台已配置服务器的所有请求共用这个上限。`max_result_chars` 默认让每个结果的 16000 个字符进入模型 context；省略标记会列出省略字数，并指向完整原始结果或范围较小的工具查询。以 URL 指定的服务器也用 16000 个字符（原本为 100000），每个请求对每台服务器最多同时调用 4 次。客户端可在 `mcp_call`／`mcp_tool_result` 获取完整原始内容与 `result`；Chat 将 MCP 条目放在 `x_yunshu.mcp`，流式时放在结果块。HTTP 传输另有默认 8 MiB 的单次回复上限。
+
+需要几分钟的工作，通常由一个工具开始，再用另一个工具查询进度。模型用只读工具重复查询同一件事，而上次的回答是仍在进行时，由 Yunshu 代为等待：每 5 到 15 秒查询一次，状态改变才回复模型，最多等四分钟。`min_interval_s`（例如 `{"poll":15}`）可以把间隔设得更长。结果未知时会说明动作可能已执行并扣款，循环不会重发。服务器以 HTTP 200 返回的 `isError` 文本，包括缺少权限或限流，都原样交给客户端。工具执行期间，流式约每 10 秒持续发送事件。
+
+Ollama 和 Gemini 使用单次生成管线，不会进入这个循环。Realtime 会话的工具只发出客户端函数调用，不执行 MCP 工具。
+
+### 需要登录的服务器
+
+远程服务器如果响应 401，并遵循 MCP 授权规范（OAuth 2.1），就不必在文件里放密钥。`yunshu mcp add design https://mcp.example.com/mcp` 会把它写进 `~/.yunshu/mcp.json`，`yunshu mcp login design` 会打开浏览器登录。Yunshu 把令牌存在只有你能读的文件，并自动更新；运行中的服务器几秒内就会连上。`yunshu mcp status` 显示每台服务器的响应，`yunshu mcp logout design` 登出。登录链接也能在其他设备打开：通过 SSH 运行时，命令只显示链接。登录后浏览器会停在打不开的 `127.0.0.1` 页面，把那一页的网址复制下来，贴回等待中的命令即可。`--link` 和 `--finish` 把同一件事拆成两个命令，适合由 coding agent 运行。
+
+手动注册的 `client_id` 必须搭配正确的 `auth.issuer`；Yunshu 不会把它发给另一个 issuer。可用 `yunshu mcp add --client-id ID --issuer ISSUER` 配置两者。其他情况只有需要 `scopes`（列表；默认是服务器要求的权限）、`client_id`、`client_secret`、`redirect_port` 或 `issuer` 时，才要在条目里写 `auth`。`headers` 里如果已有 `Authorization`，就用它而不登录。模型发给远程服务器的内容会离开这台 Mac，也可能用掉该账号的点数。
+
+### 通过 HTTP 管理主控台配置
+
+这些路由都检查 `is_admin`：需要管理密钥，未配置验证时则限本机操作者。其他浏览器来源的写入即使携带管理密钥也会被拒绝。通过 HTTP 添加、更改、移除或重新连接 stdio 服务器，需要先在主机配置 `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true`。远程服务器与 `yunshu mcp` 共用配置编辑器和登录实现。
+
+| 方法 | 路由 | 正文／结果 |
+| --- | --- | --- |
+| GET | `/v1/yunshu/mcp/servers` | `servers`：名称、传输方式、启用状态、连接状态、工具数量与登录状态。 |
+| POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`；添加服务器。 |
+| PUT | `/v1/yunshu/mcp/servers/{name}` | 完整替换的配置对象，例如 `{"url":"https://mcp.example.com/mcp","enabled":false}`。 |
+| DELETE | `/v1/yunshu/mcp/servers/{name}` | 移除条目及已保存的登录，并尝试撤销令牌。 |
+| POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | 立即重新尝试连接，返回当前状态。 |
+| POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` 或 `{"scopes":["files:read"]}`；返回 `url`、`id`、`state: "waiting"` 与 `expires_in: 600`。 |
+| GET | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | `state`：`waiting`、`completed`、`expired` 或 `not_waiting`。 |
+| POST | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish` | `{"callback_url":"<浏览器最后停留的网址>"}`；返回 `completed` 与连接状态。 |
+| DELETE | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | 取消该次登录，返回 `cancelled`。 |
+| POST | `/v1/yunshu/mcp/servers/{name}/logout` | 清除凭据与等待中的登录；`revoked` 表示远程服务器是否确认撤销。 |
+
+在任何设备打开返回的 `url`，再把浏览器最后的回调地址粘贴到完成请求的正文。另一台电脑的浏览器无法连接这台 Mac 的 `127.0.0.1`；通过 HTTP 开始的登录一律以粘贴地址完成。私有等待文件可跨引擎重启保留，最长十分钟。新登录会替换旧登录。错误的回调或 id 不会消耗当前的登录；已完成、取消或过期的登录无法复用（完成请求返回 `409`）。取消或退出登录后，查询返回 `not_waiting`。
+
+响应不含标头值、令牌或客户端密钥，只有开始登录的响应会提供授权页面链接。不要把粘贴的回调地址放进 URL、日志或命令历史。HTTP 编辑立即生效，CLI 编辑约两秒内生效。手动编辑的文件格式错误时，保留上一份有效连接；管理 API 会请你修复文件。`PUT` 会替换整个条目，包括可选的标头与登录配置，因此要发送所有想保留的字段。配置文件与备份都是私有文件；更改端点或登录配置会清除先前的登录。
 
 ### 状态与工具
 
@@ -133,11 +216,15 @@ Yunshu 可以在启动时连到 MCP 工具服务器，来源可以是文件（`Y
   "enabled": true,
   "connected_servers": 1,
   "total_tools": 3,
-  "servers": { "files": { "connected": true, "tools": 3 } }
+  "servers": {
+    "files": { "connected": true, "state": "connected", "transport": "stdio", "tools": 3 }
+  }
 }
 ```
 
-没有配置连接池时返回 `{"enabled": false, "connected_servers": 0, "total_tools": 0}`。
+`state` 可能是 `connecting`、`connected`、`auth_required`（服务器要求登录）、`failed`、`invalid`（条目写错）或 `disabled`；`reason` 说明原因。只有管理密钥看得到 `servers`。
+
+运行中的空连接池报告已连接服务器与工具数量均为零。没有 manager 的嵌入式应用则报告 `enabled: false`。
 
 `GET /v1/mcp/client/tools` 返回 `{"tools": [{name, description, server_id, input_schema}], "openai_format": [{type: "function", function: {name, description, parameters}}]}`；没有连接池时两个列表都是空的。`openai_format` 列表可以直接当作 Chat Completions 请求的 `tools` 使用。
 
@@ -147,7 +234,9 @@ Yunshu 可以在启动时连到 MCP 工具服务器，来源可以是文件（`Y
 | --- | --- |
 | JSON 无效 | HTTP 200，JSON-RPC 错误 `-32700`。 |
 | 不是 JSON 对象、报文格式错误、`jsonrpc` 不对 | JSON-RPC 错误 `-32600`。 |
-| 未知的方法或工具 | JSON-RPC 错误 `-32601`。 |
+| 未知的方法 | JSON-RPC 错误 `-32601`（`2026-07-28` 为 HTTP `404`）。 |
+| 未知的工具 | JSON-RPC 错误 `-32602`。 |
+| 缺标头或 `_meta`、版本不受支持（`2026-07-28`） | HTTP `400`，`-32602`、`-32020` 或 `-32022`。 |
 | 缺少或无效的参数 | JSON-RPC 错误 `-32602`。 |
 | 非预期的失败 | JSON-RPC 错误 `-32603`，消息 `Internal error`。 |
 | 验证或权限失败 | JSON-RPC 错误 `-32600`，HTTP `401` 或 `403`。 |
@@ -159,9 +248,10 @@ Yunshu 可以在启动时连到 MCP 工具服务器，来源可以是文件（`Y
 | --- | --- |
 | `POST /v1/mcp` 的 `initialize`、工具、资源、提示、`ping` | <Support status="supported">支持</Support> |
 | `generate`、`synthesize_speech`、`generate_image` 工具 | <Support status="supported">支持（后两者需要已加载的 TTS 或图片模型）</Support> |
-| Session、JSON-RPC 批量、服务器对客户端的请求、进度、订阅 | <Support status="unsupported">暂不支持</Support> |
-| 在旧式 SSE 流式上回复 | <Support status="unsupported">暂不支持（回复在 POST 正文中）</Support> |
-| MCP 客户端连接池（stdio、SSE、streamable HTTP）、状态路由 | <Support status="partial">启动时配置；结果只报告，不回馈给模型</Support> |
+| 版本协商、session、SSE 回复、进度、取消、结构化结果、工具注解 | <Support status="supported">支持</Support> |
+| 批量、服务器对客户端的请求、订阅、流续传、本服务器的 OAuth | <Support status="unsupported">暂不支持</Support> |
+| 在旧式 HTTP+SSE 流上回复 | <Support status="supported">支持</Support> |
+| MCP 客户端连接池（stdio、SSE、streamable HTTP）、状态路由 | <Support status="partial">实时配置与 OAuth；模型循环内的工具执行见服务器端工具</Support> |
 
 ## 相关页面
 

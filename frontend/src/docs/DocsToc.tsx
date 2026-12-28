@@ -12,7 +12,7 @@ import type { Heading } from "./types";
 
 // Same small-caps label as the model page's quick facts.
 const label =
-  "text-xs uppercase tracking-wide text-muted-foreground font-medium";
+  "text-xs text-muted-foreground font-medium";
 
 /** The heading the reader is at: the last one whose top has passed the bar under the console's top bar. */
 function useActiveHeading(ids: string[], ready: boolean) {

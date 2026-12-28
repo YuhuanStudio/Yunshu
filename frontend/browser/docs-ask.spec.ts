@@ -34,13 +34,17 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
     await page.getByTestId("docs-ask-open")
       .click();
     const dialog = page.getByTestId("docs-ask");
-    await expect(dialog).toBeVisible();
+    // a cold dev server compiles the docs on the first visit
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
     const input = dialog.locator("textarea");
     await input.fill("How do I enable APC?");
     await input.press("Enter");
     await expect(
       dialog.getByTestId("docs-ask-answer").locator("strong"),
     ).toHaveText("APC");
+    await dialog
+      .getByRole("button", { name: /1 個來源|1 个来源|1 sources?/ })
+      .click();
     await expect(
       dialog.getByRole("link", { name: /Prompt caching/ }),
     ).toHaveAttribute("href", "#/docs/guides/prompt-caching?h=apc");
@@ -115,7 +119,7 @@ test("no engine and paused states show clear guidance; palette opens Ask AI", as
   await page.goto("/console/#/docs");
   await expect(
     page.getByTestId("docs-article").getByRole("heading", { level: 1 }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("Meta+k");
   await page.getByRole("dialog").locator("input").first().fill("Ask AI");
   await page.getByRole("option").filter({ hasText: "Ask AI" }).first().click();
@@ -178,6 +182,8 @@ test("stop cancels a pending answer and prevents a second request in the tab", a
   await expect(
     dialog.getByRole("log").getByText("Second question", { exact: true }),
   ).toHaveCount(0);
+  // stopping sends nothing unasked: the waiting question is back in the composer
+  await expect(input).toHaveValue("Second question");
   release();
 });
 

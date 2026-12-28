@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { copyLabels } from "./copy-labels.ts";
 import {
   Button,
   EmptyState,
@@ -16,13 +17,14 @@ import {
   Th,
   Thead,
   Tr,
+  CopyButton,
 } from "@yuhuanowo/yunui";
 import { ExternalLink, ListTree, Search } from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import { requestServerJson } from "./management-api";
 import { t } from "./i18n/index.ts";
 import { SectionCard } from "./ui";
-import { CopyIconButton, ErrorNote } from "./error-note";
+import { ErrorNote } from "./error-note";
 import { ENTITY_CELL, TABLE_CLASS } from "./table-parts";
 type Operation = {
   method: string;
@@ -194,12 +196,15 @@ export function ApiCatalog({ connection }: { connection: Connection }) {
                     >
                       {item.path}
                     </a>
-                    <CopyIconButton
+                    <CopyButton
+                      iconOnly
                       value={root + item.path}
-                      label={t("api.catalog.copy", {
-                        method: item.method,
-                        path: item.path,
-                      })}
+                      labels={copyLabels(
+                        t("api.catalog.copy", {
+                          method: item.method,
+                          path: item.path,
+                        }),
+                      )}
                     />
                   </span>
                 </Td>

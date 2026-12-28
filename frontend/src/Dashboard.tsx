@@ -33,6 +33,9 @@ import {
   Th,
   Thead,
   Tr,
+  Pressable,
+  useCopy,
+  Field,
 } from "@yuhuanowo/yunui";
 import { rangeSeconds, sinceStartId, useRangeHistory } from "./useRangeHistory";
 import type {
@@ -64,7 +67,6 @@ import {
   DashboardPage,
   DetailList,
   DetailRow,
-  HoverRow,
   SectionRow,
   StatCard,
   StatGrid,
@@ -116,7 +118,6 @@ import { familyOfKind, shownKind } from "./model-activity";
 import { parseMemory } from "./model-activity.ts";
 import { useHostTelemetry } from "./host-hook";
 import { NUM_CELL, TABLE_CLASS } from "./table-classes";
-import { copyText } from "./secure-context.ts";
 // Color follows the entity: decode is slot 1 and prefill slot 2 on every chart of the page; context
 // series (the sum, the reserve pool) are the de-emphasis gray.
 const memorySeries = (): MetricSeries[] => [
@@ -250,7 +251,8 @@ function RequestLane({
       data-leaving={leaving ? "" : undefined}
       aria-hidden={leaving ? true : undefined}
     >
-      <div className="live-row-inner">
+      {/* what a row can name depends on the panel's width, not the window's: beside the chart it is narrow on a wide screen */}
+      <div className="live-row-inner @container">
         <div
           className={`${appear ? "live-appear " : ""}grid h-16 grid-cols-[minmax(0,1fr)_auto] grid-rows-[1.25rem_1rem] content-center items-center gap-x-4 gap-y-1 max-sm:gap-y-2`}
         >
@@ -264,12 +266,12 @@ function RequestLane({
             </Slot>
             <span
               title={row.request_id}
-              className="hidden min-w-[10ch] max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground sm:block"
+              className="hidden min-w-[10ch] max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground @[42rem]:block"
             >
               {row.request_id}
             </span>
             {row.model && (
-              <span className="hidden min-w-[9rem] flex-1 text-xs text-muted-foreground sm:inline-flex">
+              <span className="hidden min-w-0 flex-1 text-xs text-muted-foreground @[30rem]:inline-flex">
                 <ModelInline id={row.model} />
               </span>
             )}
@@ -395,23 +397,19 @@ function QuickAction({
   onClick: () => void;
 }) {
   return (
-    // One outline: the row fills the card (no inner rounded fill inside the card's own border), the
-    // focus ring is the card's, and a press nudges the whole card.
-    <Card className="min-w-0 overflow-hidden p-0 transition-[box-shadow,transform] duration-(--dur-fast) ease-out has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-(--border-strong) active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100">
-      <HoverRow
-        onClick={onClick}
-        className="flex w-full items-center gap-3 rounded-none px-4 py-4 text-left focus-visible:ring-0"
-      >
-        <span className="text-muted-foreground">{icon}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{title}</span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {caption}
-          </span>
+    // YunUI's quick link: one interactive card, the whole of it the button
+    <Pressable
+      onClick={onClick}
+      className="card card-interactive focus-ring flex min-w-0 items-center gap-3 p-4 text-left"
+    >
+      <span className="text-muted-foreground">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{title}</span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {caption}
         </span>
-        <ArrowRight size={14} className="shrink-0 text-muted-foreground/60" />
-      </HoverRow>
-    </Card>
+      </span>
+    </Pressable>
   );
 }
 
@@ -429,8 +427,7 @@ export function Dashboard({
     [metric, setMetric] = useState("decode"),
     [heroMetric, setHeroMetric] = useState("decode"),
     [heroWindow, setHeroWindow] = useState("60"),
-    [table, setTable] = useState(false),
-    [copied, setCopied] = useState<string | null>(null);
+    [table, setTable] = useState(false);
   const status = engine.status,
     online = engine.phase === "online";
   const { verdict, recent: recentRequests } = useSignals();
@@ -576,6 +573,7 @@ export function Dashboard({
   });
   const baseUrl = serviceRoot(connection.baseUrl);
   const chatLoaded = loaded.filter(supportsChat);
+  const quickCopy = useCopy();
   const [quickChoice, setQuickChoice] = useState("");
   const quickModel =
     chatLoaded.find((m) => m.id === quickChoice)?.id ??
@@ -584,15 +582,6 @@ export function Dashboard({
   const curl =
     buildIntegrations(baseUrl, quickModel).find((i) => i.id === "curl")?.code ??
     "";
-  const copy = (id: string, text: string) => {
-    void copyText(text).then(
-      () => {
-        setCopied(id);
-        setTimeout(() => setCopied((c) => (c === id ? null : c)), 2000);
-      },
-      () => undefined,
-    );
-  };
   const chooseRange = (next: string) => setRange(next);
   function exportData() {
     const rows = engine.history.filter((s) => s.at >= start && s.at <= end);
@@ -835,14 +824,13 @@ export function Dashboard({
                 </p>
               )}
               <div
-                className={`grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5 max-sm:[&>:last-child]:col-span-2 ${dim}`}
+                className={`grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5 max-xl:[&>:last-child]:col-span-2 ${dim}`}
                 data-testid="overview-stats"
                 data-stat-grid=""
               >
                 <SpeedPair status={status} />
                 <StatCard
                   compact
-                  valueFirst
                   icon={Timer}
                   label={t("overview.stats.ttft")}
                   value={
@@ -866,7 +854,6 @@ export function Dashboard({
                 />
                 <StatCard
                   compact
-                  valueFirst
                   icon={Gauge}
                   label={t("overview.stats.prefixRate")}
                   value={
@@ -892,7 +879,6 @@ export function Dashboard({
                 />
                 <StatCard
                   compact
-                  valueFirst
                   icon={HardDrive}
                   label={t("overview.stats.metal")}
                   value={
@@ -924,7 +910,7 @@ export function Dashboard({
 
       {/* Live: what the engine is doing right now. Idle collapses to one compact card. */}
       <Card
-        className={`relative grid min-w-0 overflow-hidden p-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] ${dim}`}
+        className={`relative grid min-w-0 overflow-hidden p-0 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] ${dim}`}
         data-testid="live-panel"
         data-quiet={quiet ? "true" : undefined}
       >
@@ -940,7 +926,7 @@ export function Dashboard({
           </div>
         )}
         <div
-          className={`flex min-w-0 flex-col justify-between gap-5 p-4 max-lg:order-2 ${quiet ? "invisible max-lg:hidden" : ""}`}
+          className={`flex min-w-0 flex-col justify-between gap-5 p-4 max-xl:order-2 ${quiet ? "invisible max-xl:hidden" : ""}`}
         >
           <div className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1015,7 +1001,7 @@ export function Dashboard({
           </div>
         </div>
         <div
-          className={`flex min-w-0 flex-col gap-3 p-4 max-lg:order-1 ${quiet ? "invisible" : ""}`}
+          className={`flex min-w-0 flex-col gap-3 p-4 max-xl:order-1 ${quiet ? "invisible" : ""}`}
         >
           <div className="flex items-center justify-between gap-3">
             <h2 className="yunui-section-title text-base font-semibold">
@@ -1110,19 +1096,19 @@ export function Dashboard({
           />
           <QuickAction
             icon={
-              copied === "url" ? (
+              quickCopy.state === "copied" ? (
                 <Check size={18} strokeWidth={1.5} />
               ) : (
                 <Link2 size={18} strokeWidth={1.5} />
               )
             }
             title={
-              copied === "url"
+              quickCopy.state === "copied"
                 ? t("overview.quick.url.copied")
                 : t("overview.quick.url.title")
             }
             caption={`${baseUrl}/v1`}
-            onClick={() => copy("url", `${baseUrl}/v1`)}
+            onClick={() => void quickCopy.copy(`${baseUrl}/v1`)}
           />
           <QuickAction
             icon={<Stethoscope size={18} strokeWidth={1.5} />}
@@ -1131,21 +1117,24 @@ export function Dashboard({
             onClick={() => navigate("diagnostics")}
           />
         </div>
-        {chatLoaded.length > 1 && (
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm text-muted-foreground">
-              {t("overview.quick.snippetModel")}
-            </span>
-            <ModelPicker
+        {/* YunUI's "getting started" card: the request to copy, for the model picked here */}
+        <Card className="space-y-3 p-5">
+          {chatLoaded.length > 1 && (
+            <Field
               label={t("overview.quick.snippetModel")}
-              models={chatLoaded}
-              value={quickModel}
-              onChange={setQuickChoice}
-              className="w-72 max-w-full"
-            />
-          </div>
-        )}
-        <CodeBlock code={curl} language="bash" filename="curl" />
+              className="max-w-72"
+            >
+              <ModelPicker
+                label={t("overview.quick.snippetModel")}
+                models={chatLoaded}
+                value={quickModel}
+                onChange={setQuickChoice}
+                className="w-72 max-w-full"
+              />
+            </Field>
+          )}
+          <CodeBlock code={curl} language="bash" filename="curl" />
+        </Card>
       </FoldSection>
 
       <FoldSection title={t("overview.perf.title")}>

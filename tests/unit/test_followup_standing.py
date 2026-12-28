@@ -5,8 +5,9 @@
   before becomes the standing copy, with STANDING_ROOM spare keys;
 - caches with room already (a DFlash row decoded in place): copied into the APC as before, and they stand.
 
-A reply the pool would not keep, an unstored reply, an unclaimed standing cache and the idle trim all
-return the buffers as before. The cut-out itself never carries room (+7 GiB at 96K, fu-mem-attrib)."""
+The one reply can stand beyond the allocator pool's limit. An unstored reply, an unclaimed standing
+cache and the idle trim return the buffers as before. The cut-out itself never carries room
+(+7 GiB at 96K, fu-mem-attrib)."""
 
 from types import SimpleNamespace
 
@@ -85,6 +86,7 @@ def _setup(monkeypatch, *, accepts=True, stored=True):
 
 def _flush(group, caches, generated=(10, 11, 12)):
     r = _runner()
+    r.apc_manager = group.gen.apc.manager
     r._decode_pending = (group, _job([1, 2, 3, 4], list(generated)), caches, None)
     r._flush_decode_cache()
     return r
@@ -120,14 +122,56 @@ def test_caches_with_room_are_copied_into_the_apc_and_stand(monkeypatch):
     assert offered == []
 
 
-def test_a_reply_the_pool_would_not_keep_is_not_held(monkeypatch):
+def test_the_one_reply_stands_even_when_the_pool_would_not_keep_it(monkeypatch):
     offered, coord, group = _setup(monkeypatch, accepts=False)
     exact = [_kv(6)]
     _flush(group, exact)
-    assert coord.standing == [] and offered == []  # stored as is: the APC's
+    assert len(coord.standing) == 1 and offered == []
     roomy = [_kv(6, spare=vbr.STANDING_ROOM)]
     _flush(group, roomy)
-    assert coord.standing == [] and offered == [roomy]  # copied: pooled as before
+    assert len(coord.standing) == 2 and offered == []
+    assert coord.manager._standing[1][0] is roomy[0]
+
+
+@pytest.mark.parametrize("spare", [0, vbr.STANDING_ROOM], ids=["cutout", "own"])
+def test_standing_has_no_second_handover_charge(monkeypatch, spare):
+    offered, coord, group = _setup(monkeypatch, accepts=False)
+    r = _runner()
+    r.apc_manager = coord.manager
+    r.memory_gate = SimpleNamespace(kv_per_token=1)
+    r._driver_jobs = {}
+    caches = [_kv(6, spare=spare), _gdn()]
+    r._decode_pending = (group, _job([1, 2, 3, 4], [10, 11, 12]), caches, None)
+    held = r.held_decode_bytes()
+    assert held > 0 and r.handover_bytes() == r.committed_now() == held
+    store = BatchRunner._store_decode_cache
+    room = (
+        sum(a.nbytes for a in (caches[0].keys, caches[0].values))
+        * vbr.STANDING_ROOM
+        // 6
+        if spare == 0
+        else 0
+    )
+
+    def recording_store(*args, **kwargs):
+        # The popped pending reply and the in-progress store are one promise.
+        assert r.held_decode_bytes() == 0
+        assert r.handover_bytes() == r.committed_now() == held + room
+        return store(*args, **kwargs)
+
+    monkeypatch.setattr(
+        BatchRunner, "_store_decode_cache", staticmethod(recording_store)
+    )
+    r._flush_decode_cache()
+    assert coord.manager._standing is not None and offered == []
+    assert r.held_decode_bytes() == r.handover_bytes() == r.committed_now() == 0
+    # The allocated standing set remains reclaimable through the same ledger
+    # source, even with a disabled allocator pool. Releasing it creates no copy.
+    standing_bytes = r.retained_reply_bytes()
+    assert standing_bytes > 0
+    assert r.release_held_decode() == standing_bytes
+    assert r.retained_reply_bytes() == 0 and offered == []
+    assert "_standing" not in coord.manager.__dict__
 
 
 def test_an_unstored_reply_is_not_held(monkeypatch):
@@ -137,13 +181,21 @@ def test_an_unstored_reply_is_not_held(monkeypatch):
     assert coord.standing == [] and offered == [caches]
 
 
-def test_a_reply_the_store_refuses_stays_held_while_the_runner_is_idle(monkeypatch):
+@pytest.mark.parametrize("deferred", (False, True))
+def test_a_reply_the_store_refuses_stays_held_while_the_runner_is_idle(
+    monkeypatch, deferred
+):
     """B-641: over the RAM budget the store says no; dropped, every later turn read a longer tail."""
     offered, coord, group = _setup(monkeypatch, stored=False)
     coord.manager.NO_ROOM_REFUSALS = {"no room in the memory budget"}
 
     def refuse(*a, **k):
-        coord.manager.last_store_refusal = "no room in the memory budget"
+        coord.manager.last_store_refusal = (
+            "deferred, the disk has 32 tokens fewer"
+            if deferred
+            else "no room in the memory budget"
+        )
+        coord.manager.last_store_deferred = deferred
         return False
 
     monkeypatch.setattr(BatchRunner, "_store_decode_cache", staticmethod(refuse))

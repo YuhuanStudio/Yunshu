@@ -265,9 +265,12 @@ function ModelCacheCard({
                       <Td label={t("cache.tiers.tier")} className={ENTITY_CELL}>
                         <Entity
                           icon={
-                            <IconTile size="sm" shape="circle">
-                              <Icon size={14} />
-                            </IconTile>
+                            // a phone keeps the room for the tier's name
+                            <span className="hidden sm:contents">
+                              <IconTile size="sm" shape="circle">
+                                <Icon size={14} />
+                              </IconTile>
+                            </span>
                           }
                           name={tierLabel(tier.name)}
                           title={tierHelp(tier.name)}
@@ -317,7 +320,7 @@ function ModelCacheCard({
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="h-8 w-8"
+                            className="shrink-0 h-8 w-8"
                             disabled={!!reason}
                             aria-label={`${t("cache.clear.button")} ${tierLabel(tier.name)}`}
                             title={t("cache.clear.button")}

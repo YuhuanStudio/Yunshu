@@ -8,7 +8,6 @@ const docs: Shape<typeof zh> = {
   "ask.welcome": "询问关于 Yunshu 的任何问题",
   "ask.local": "从这份文档检索，由当前连接的引擎生成回答。",
   "ask.waiting": "正在阅读文档…",
-  "ask.sources": "参考来源",
   "ask.copy": "复制回答",
   "ask.good": "回答有帮助",
   "ask.bad": "回答没有帮助",

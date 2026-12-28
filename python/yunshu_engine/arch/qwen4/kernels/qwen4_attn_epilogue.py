@@ -26,6 +26,7 @@ from yunshu_engine.kernels import gdn_flavor, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 _C_ATTN_CHAIN_EPILOGUE = engagement.cheap("attn_chain.epilogue")
+_CELLS: dict[str, list[int]] = {}  # per-branch cells, created on first use
 
 _PATCHES = PatchSet()
 
@@ -117,8 +118,12 @@ def gated(output: mx.array, q_proj: mx.array, attention: Any, branch: str) -> mx
     before = _C_ATTN_CHAIN_EPILOGUE[0]
     result = attn_chain.gated_output(output, ref)
     if _C_ATTN_CHAIN_EPILOGUE[0] > before:
-        engagement.bump(f"qsa.epilogue.{branch}")
-        if engagement.value(f"qsa.epilogue.{branch}") == 1:
+        branch_cell = _CELLS.get(branch)
+        if branch_cell is None:
+            branch_cell = _CELLS[branch] = engagement.cheap(f"qsa.epilogue.{branch}")
+        branch_cell[0] += 1
+        # first fuse for this branch; a reset() in a test does not re-log
+        if branch_cell[0] == 1:
             logger.info(
                 "Qwen4 attention epilogue fused (%s attention: transpose + sigmoid gate, one launch)",
                 branch,
@@ -150,15 +155,22 @@ def rebuilt(func: Any, q_name: str, branch: str) -> Any:
                 "arch/qwen4/kernels/qwen4_attn_epilogue.py: review it against the new upstream source (just vendor-check)"
             )
         source = source.replace(_PAIR_OLD, _PAIR_NEW)
-    namespace = dict(func.__globals__)
-    namespace["_yunshu_gated"] = gated
-    namespace["_yunshu_dense_window"] = dense_window
-    namespace["_yunshu_window_attention"] = window_attention
-    namespace["_yunshu_one_call"] = one_call
-    exec(
-        compile(source, f"<yunshu epilogue of {func.__qualname__}>", "exec"), namespace
-    )  # noqa: S102
-    new = namespace[func.__name__]
+    # the module's own names, not a copy: a dispatcher installed or put back later must reach this method too (a copy kept
+    # upstream's, which cannot read the two-segment K / V the cache hands out once ours is in the module)
+    names = func.__globals__
+    names.update(
+        _yunshu_gated=gated,
+        _yunshu_dense_window=dense_window,
+        _yunshu_window_attention=window_attention,
+        _yunshu_one_call=one_call,
+    )
+    made: dict[str, Any] = {}
+    exec(  # noqa: S102
+        compile(source, f"<yunshu epilogue of {func.__qualname__}>", "exec"),
+        names,
+        made,
+    )
+    new = made[func.__name__]
     new._yunshu_epilogue = True
     return new
 

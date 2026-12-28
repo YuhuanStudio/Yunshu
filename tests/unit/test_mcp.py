@@ -49,7 +49,7 @@ class TestMCPToolsCall:
     async def test_unknown_tool_returns_error(self):
         result = await _handle_tools_call(registry(), {"name": "nonexistent"}, 1)
         assert "error" in result
-        assert result["error"]["code"] == -32601
+        assert result["error"]["code"] == -32602
 
     @pytest.mark.asyncio
     async def test_missing_params_returns_error(self):

@@ -18,7 +18,7 @@ INFO:     Uvicorn running on http://127.0.0.1:18990 (Press CTRL+C to quit)
 INFO:     Started server process [73772]
 INFO:     Waiting for application startup.
 2026-11-04 03:50:20,588 - omlx.settings - INFO - Saved settings to /Volumes/Micron/yunshu-fullcmp/wire-1106d-work/all/tfout/home/fullcmp-SMOKE-omlx-0.7.3rc1-q27-4bit-th-off-p2-r0/omlx-base/settings.json
-2026-11-04 03:50:20,588 - omlx.server - INFO - Auto-detected server aliases: ['localhost', '127.0.0.1', 'YuhuandacStudio', 'YuhuandacStudio.local', '192.168.50.35', '192.168.50.153']
+2026-11-04 03:50:20,588 - omlx.server - INFO - Auto-detected server aliases: ['localhost', '127.0.0.1', 'mac', 'mac.local', '192.0.2.35', '192.0.2.153']
 2026-11-04 03:50:20,588 - omlx.cluster.worker_shim - INFO - Published ~/.omlx/bin/omlx-cluster-python -> /Volumes/P5Plus/yunshu-build/competitors/venvs/omlx-0.7.3rc1/bin/python
 2026-11-04 03:50:20,597 - omlx.process_memory_enforcer - WARNING - Metal cap (107.5GB, Apple max_recommended_working_set_size) is below the oMLX static ceiling (126.0GB); leaving Apple's default Metal cap active because iogpu.wired_limit_mb is unset. Raise it with: sudo sysctl iogpu.wired_limit_mb=124518
 2026-11-04 03:50:20,597 - omlx.process_memory_enforcer - INFO - Process memory enforcer started (tier=custom, ceiling=96.0GB, interval=1.0s)

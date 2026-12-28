@@ -7,6 +7,23 @@ export const disk = { records: new Map() as Records, full: false };
 export const local = new Map<string, string>();
 const QUOTA = 5_000_000;
 
+let running = 0;
+/** One step of the fake disk, on the next turn of the event loop. */
+const later = (run: () => void) => {
+  running++;
+  setTimeout(() => {
+    running--;
+    run();
+  });
+};
+/** The disk has had nothing to do for a while. A fixed wait is too short on a busy machine. */
+export async function settled(quietMs = 40) {
+  for (let quiet = 0; quiet < quietMs; quiet += 5) {
+    await new Promise((r) => setTimeout(r, 5));
+    if (running) quiet = -5;
+  }
+}
+
 const quota = () => new DOMException("full", "QuotaExceededError");
 
 function transaction() {
@@ -15,7 +32,7 @@ function transaction() {
     failed: unknown = null;
   const tx: Record<string, any> = {};
   const settle = () =>
-    setTimeout(() => {
+    later(() => {
       if (pending) return;
       if (failed) {
         tx.error = failed;
@@ -30,7 +47,7 @@ function transaction() {
   const request = (run: () => unknown) => {
     const r: Record<string, any> = {};
     pending++;
-    setTimeout(() => {
+    later(() => {
       r.result = run();
       pending--;
       r.onsuccess?.();
@@ -69,7 +86,7 @@ export function installStorage() {
   g.indexedDB = {
     open: () => {
       const r: Record<string, any> = {};
-      setTimeout(() => {
+      later(() => {
         r.result = { transaction, close: () => {} };
         r.onsuccess?.();
       });

@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { librarySync, type LibrarySync } from "../src/library-sync.ts";
 import type { HistoryEntry, Library } from "../src/playground-library.ts";
-import { disk, installStorage, local } from "./support/fake-storage.ts";
+import { disk, installStorage, local, settled } from "./support/fake-storage.ts";
 
 const BASE = "http://engine.test";
-const sleep = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const chat = (id: string, at: number, text = id): HistoryEntry => ({
   id,
   title: id,
@@ -25,7 +24,7 @@ async function tab() {
     forked: () => {},
   });
   tabs.push(sync);
-  await sleep();
+  await settled();
   return {
     sync,
     view,
@@ -33,7 +32,7 @@ async function tab() {
       const before = view.library;
       view.library = { ...before, history: [entry, ...before.history] };
       sync.save(before, view.library, entry.id);
-      await sleep();
+      await settled();
     },
   };
 }
@@ -90,7 +89,7 @@ test("reloads on a disk that stays full do not multiply an unstored chat", async
       history: [entry, ...before.history.filter((h) => h.id !== "first")],
     };
     last.sync.save(before, last.view.library, "first");
-    await sleep();
+    await settled();
   };
   for (let at = 1; at <= 5; at++) {
     await go(at);
@@ -130,7 +129,7 @@ test("what an old tab adds after the migration is taken in, and deleted chats st
     history: before.history.filter((h) => h.id !== "deleted"),
   };
   a.sync.save(before, a.view.library);
-  await sleep();
+  await settled();
   // the old tab goes on: a new chat, and a later turn in an old one
   legacy(
     chat("kept", 1),
@@ -156,7 +155,7 @@ test("a chat changed on both sides is kept twice, once however often the old tab
     history: [chat("c", Date.now(), "new console")],
   };
   a.sync.save(before, a.view.library, "c");
-  await sleep();
+  await settled();
   legacy(chat("c", Date.now() + 1000, "old console"));
   await reload();
   legacy(chat("c", Date.now() + 2000, "old console, more"));
@@ -187,7 +186,7 @@ test("a chat an old tab imports after the upgrade, with an old date, is taken in
     history: before.history.filter((h) => h.id !== "deleted"),
   };
   a.sync.save(before, a.view.library);
-  await sleep();
+  await settled();
   legacy(chat("kept", 5), chat("deleted", 6), chat("imported", 1));
   const b = await reload();
   assert.deepEqual(texts(b.view.library), ["imported", "kept"]);

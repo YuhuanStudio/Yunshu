@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openParams, closeParams } from "./support/playground-ui";
 
 const status = {
   object: "yunshu.status",
@@ -102,10 +103,9 @@ async function install(
 async function ask(page: Page, logprobs: boolean) {
   await page.goto("/console/#/playground", { waitUntil: "domcontentloaded" });
   if (logprobs) {
-    const open = page.getByRole("button", { name: "生成參數", exact: true });
-    if (await open.isVisible()) await open.click();
+    await openParams(page);
     await page.getByRole("switch", { name: "Token 信心（logprobs）" }).click();
-    if (await open.isVisible()) await page.keyboard.press("Escape");
+    await closeParams(page);
   }
   await page.getByPlaceholder("輸入測試提示詞…").fill("hi");
   await page.keyboard.press("Enter");

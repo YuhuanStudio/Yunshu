@@ -61,6 +61,7 @@ export function ModelFilter({
   onChange,
   className = "",
   reserve = false,
+  always = false,
 }: {
   models: readonly string[];
   selected: readonly string[];
@@ -68,10 +69,12 @@ export function ModelFilter({
   className?: string;
   /** Hold the filter's row while there is nothing to pick (it has a row of its own). */
   reserve?: boolean;
+  /** Show the picker whatever there is to pick, so nothing beside it moves when the second model arrives. */
+  always?: boolean;
 }) {
   // On a row of its own the row is held while there is nothing to pick, so the filter arriving with the second
   // model's first request does not push the list down.
-  if (models.length < 2)
+  if (!always && models.length < 2)
     return reserve ? (
       <div
         aria-hidden="true"
@@ -91,7 +94,7 @@ export function ModelFilter({
         onChange={onChange}
         compact
         // the toolbar's 32 px row: the trigger is as tall as the controls around it, so the filter arriving moves nothing
-        className="w-full sm:w-60 [&_[data-yunui=model-multi-select-trigger]]:min-h-8 [&_[data-yunui=model-multi-select-trigger]]:py-0.5"
+        className={`w-full ${always ? "sm:w-48" : "sm:w-60"} [&_[data-yunui=model-multi-select-trigger]]:min-h-8 [&_[data-yunui=model-multi-select-trigger]]:py-0.5`}
       />
     </div>
   );

@@ -62,18 +62,13 @@ def _ending(dialect, stream, r):
     return end, stats
 
 
-NOT_COMPLETE = {
-    "openai": "length",
-    "anthropic": "max_tokens",
-    "responses": "incomplete",
-}
 NORMAL = {"openai": "stop", "anthropic": "end_turn", "responses": "completed"}
 
 
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
 @pytest.mark.parametrize("words", ["", "Here you go. "])
-async def test_an_undeclared_call_alone_is_not_a_normal_end(
+async def test_an_undeclared_call_alone_is_text(
     make_app,
     dialect,
     stream,
@@ -85,7 +80,9 @@ async def test_an_undeclared_call_alone_is_not_a_normal_end(
     path, body = _request(dialect, stream)
     async with running_app(app):
         r = await asgi_call(app, "POST", path, body)
-    assert r.status == 200 and "nope" not in r.text.split("x_yunshu")[0], r.text
+    # nothing is lost: what cannot be delivered as a call is text, and the reason is in the stats
+    assert r.status == 200 and "nope" in r.text.split("x_yunshu")[0], r.text
+    assert '"tool_calls"' not in r.text and '"tool_use"' not in r.text, r.text
     end, stats = _ending(dialect, stream, r)
-    assert end == (NORMAL if words else NOT_COMPLETE)[dialect], r.text
+    assert end == NORMAL[dialect], r.text
     assert stats["tool_calls_not_delivered"] == ["undeclared_tool"], r.text

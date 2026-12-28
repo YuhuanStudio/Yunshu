@@ -4538,9 +4538,11 @@
    "server_tool": "web_fetch"
   },
   "server_mcp": {
-   "what": "MCP connector run by the server (Anthropic mcp_servers + mcp_toolset, Responses {type: mcp})",
+   "what": "MCP connector in the existing loops: Responses mcp, Messages mcp_servers, Chat mcp_servers extension; configured names and request URLs",
    "fields": {
-    "c": [],
+    "c": [
+     "mcp_servers"
+    ],
     "r": [],
     "m": [
      "mcp_servers"
@@ -4550,12 +4552,34 @@
    "probes": [],
    "cells": {
     "chat/nonstream": {
-     "s": "na",
-     "why": "chat.completions has no MCP connector tool (OpenAI reference)"
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/server_tools/configured_mcp.py",
+       "connect"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_configured_mcp_loops.py",
+       "test_named_servers_roundtrip_original_results_and_context_limit"
+      ]
+     ]
     },
     "chat/stream": {
-     "s": "na",
-     "why": "chat.completions has no MCP connector tool (OpenAI reference)"
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/server_tools/configured_mcp.py",
+       "connect"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_configured_mcp_loops.py",
+       "test_named_servers_roundtrip_original_results_and_context_limit"
+      ]
+     ]
     },
     "completions/nonstream": {
      "s": "na",
@@ -4577,6 +4601,10 @@
       [
        "tests/unit/test_server_tools_responses.py",
        "test_mcp_never_approval_flow"
+      ],
+      [
+       "tests/unit/test_configured_mcp_loops.py",
+       "test_named_servers_roundtrip_original_results_and_context_limit"
       ]
      ]
     },
@@ -4592,6 +4620,10 @@
       [
        "tests/unit/test_server_tools_responses.py",
        "test_mcp_stream_events"
+      ],
+      [
+       "tests/unit/test_configured_mcp_loops.py",
+       "test_named_servers_roundtrip_original_results_and_context_limit"
       ]
      ]
     },
@@ -4620,19 +4652,25 @@
       [
        "tests/unit/test_server_tools_anthropic.py",
        "test_mcp_servers_connector"
+      ],
+      [
+       "tests/unit/test_configured_mcp_loops.py",
+       "test_named_servers_roundtrip_original_results_and_context_limit"
       ]
      ]
     },
     "messages/stream": {
-     "s": "partial",
-     "why": "streamed MCP blocks are not driven by a Messages test",
-     "kind": "untested",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/wire/parsers/anthropic.py",
-       "mcp_servers"
+       "python/yunshu_gateway/server_tools/configured_mcp.py",
+       "connect"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_configured_mcp_loops.py",
+       "test_named_servers_roundtrip_original_results_and_context_limit"
       ]
      ]
     }
@@ -7550,15 +7588,36 @@
   "python/yunshu_gateway/server_tools/metasearch.py": "search provider backend behind web_search",
   "python/yunshu_gateway/server_tools/research": "deep-research helper behind web_search",
   "python/yunshu_gateway/server_tools/__init__.py": "package status() for /v1/models",
-  "python/yunshu_gateway/server_tools/chat_bridge.py": "Chat Completions web_search_options: rewrites the chat request to the Responses loop and the result back to chat shape (row server_web_search)",
+  "python/yunshu_gateway/server_tools/chat_bridge.py": "Chat web_search_options and mcp_servers: rewrites requests to the existing Responses loop and results to chat, preserving original MCP results (rows server_web_search and server_mcp)",
   "python/yunshu_gateway/server_tools/catalog.py": "provider catalog (licences, key settings) and live rows for the console's search providers page (admin_search.py); no request path",
   "python/yunshu_gateway/server_tools/livedata.py": "keyless live-data providers (wttr.in weather, Google News RSS) in auto metasearch for the web_search tools; no request path of its own",
-  "python/yunshu_gateway/server_tools/filesearch.py": "file_search tool: retrieval over uploaded files for the Responses server-tool loop (no request path of its own)"
+  "python/yunshu_gateway/server_tools/filesearch.py": "file_search tool: retrieval over uploaded files for the Responses server-tool loop (no request path of its own)",
+  "python/yunshu_gateway/server_tools/configured_mcp.py": "shared admin/outward authority check and connection borrowing for configured MCP servers in both loops (row server_mcp)"
  },
  "owners": [
   "apimatrix",
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 45
+ "gap_budget": 44,
+ "admin_surfaces": {
+  "mcp_management": {
+   "module": "python/yunshu_gateway/routers/admin_mcp.py",
+   "routes": [
+    "GET /v1/yunshu/mcp/servers",
+    "POST /v1/yunshu/mcp/servers",
+    "PUT /v1/yunshu/mcp/servers/{name}",
+    "DELETE /v1/yunshu/mcp/servers/{name}",
+    "POST /v1/yunshu/mcp/servers/{name}/reconnect",
+    "POST /v1/yunshu/mcp/servers/{name}/login",
+    "GET /v1/yunshu/mcp/servers/{name}/login/{attempt_id}",
+    "POST /v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish",
+    "DELETE /v1/yunshu/mcp/servers/{name}/login/{attempt_id}",
+    "POST /v1/yunshu/mcp/servers/{name}/logout"
+   ],
+   "access": "is_admin; no cross-origin writes; stdio writes/reconnect gated by YUNSHU_ADMIN_WRITE_EXEC_SETTINGS",
+   "evidence": "tests/unit/test_admin_mcp.py; scripts/research/route_checks.py configured_mcp_management",
+   "secrets": "only start returns the authorization URL; configuration/header/token/client-secret values are not returned"
+  }
+ }
 }

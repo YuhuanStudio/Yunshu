@@ -28,6 +28,10 @@ export interface HistoryMessage {
   incomplete?: boolean;
   /** Images and documents sent with a prompt (data URLs). */
   files?: HistoryFile[];
+  /** A prompt: when it was sent (epoch ms), for the day line. */
+  at?: number;
+  /** A reply: the model that wrote it, for the "model changed" line. */
+  model?: string;
 }
 export interface HistoryFile {
   kind: "image" | "doc";
@@ -55,6 +59,8 @@ export interface HistoryEntry {
   settings?: HistorySettings;
   /** The title was typed by the user: it is no longer derived from the first prompt. */
   custom?: boolean;
+  /** Kept at the top of the list. */
+  pinned?: boolean;
   /** Other versions of replies and prompts, keyed by the id of the message before the place ("root" = the start). */
   branches?: Record<string, HistoryBranch>;
 }
@@ -162,6 +168,10 @@ function parseMessages(list: unknown): HistoryMessage[] {
             content: m.content,
             ...(m.incomplete === true ? { incomplete: true } : {}),
             ...parseFiles(m.files),
+            ...(typeof m.at === "number" ? { at: m.at } : {}),
+            ...(typeof m.model === "string"
+              ? { model: str(m.model, 200) }
+              : {}),
           },
         ]
       : [],
@@ -194,6 +204,7 @@ function parseEntry(v: unknown): HistoryEntry | null {
     messages,
     ...(settings ? { settings } : {}),
     ...(v.custom === true ? { custom: true } : {}),
+    ...(v.pinned === true ? { pinned: true } : {}),
     ...(branches ? { branches } : {}),
   };
 }

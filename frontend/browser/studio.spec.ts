@@ -3,6 +3,10 @@ import { gradientPng, installStudio, sinePcm, wav } from "./support/studio-fixtu
 
 const open = (page: import("@playwright/test").Page, section: string) => page.goto(`/console/#/studio/${section}`, { waitUntil: "domcontentloaded" });
 
+/** The gallery makes a tile's address when it comes near the view. */
+const seeHistory = (page: import("@playwright/test").Page) =>
+  page.getByTestId("studio-history").scrollIntoViewIfNeeded();
+
 test("the sidebar opens the Studio and every section has a tab", async ({ page }) => {
   await installStudio(page);
   await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
@@ -17,8 +21,10 @@ test("image: generate shows the picture, history survives a reload", async ({ pa
   await page.getByTestId("image-prompt").fill("an orange cat");
   await page.getByTestId("image-go").click();
   await expect(page.getByTestId("image-shown").locator("img")).toBeVisible();
+  await seeHistory(page);
   await expect(page.getByTestId("studio-history").locator("img, audio, video")).toHaveCount(1);
   await page.reload();
+  await seeHistory(page);
   await expect(page.getByTestId("studio-history").locator("img, audio, video")).toHaveCount(1);
   await page.getByTestId("studio-clear").click();
   await expect(page.getByTestId("studio-history").locator("img, audio, video")).toHaveCount(0);
@@ -51,7 +57,9 @@ test("speech: streamed synthesis ends with a waveform and a history entry", asyn
   await open(page, "speech");
   await page.getByTestId("speech-text").fill("你好");
   await page.getByTestId("speech-go").click();
-  await expect(page.getByTestId("waveform")).toBeVisible();
+  // the live waveform while it streams, then YunUI's player with the same peaks
+  await expect(page.getByTestId("speech-result").locator("audio")).toBeAttached({ timeout: 20_000 });
+  await seeHistory(page);
   await expect(page.getByTestId("studio-history").locator("img, audio, video")).toHaveCount(1);
 });
 

@@ -279,21 +279,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Initialize MCP client manager (LLM → external MCP tool servers)
     mcp_config_path = settings.get("YUNSHU_MCP_CONFIG")
-    if mcp_config_path or settings.is_set("YUNSHU_MCP_SERVERS"):
-        try:
-            from yunshu_engine.mcp_client import init_mcp_client
+    from yunshu_engine.mcp_client import init_mcp_client
 
-            mcp_mgr = await init_mcp_client(config_path=mcp_config_path)
-            if mcp_mgr and hasattr(app, "state"):
-                app.state.mcp_client = mcp_mgr
-            stats = mcp_mgr.get_stats()
-            logger.info(
-                "MCP client manager initialized: %d servers, %d tools",
-                stats["connected_servers"],
-                stats["total_tools"],
-            )
-        except Exception:
-            logger.warning("MCP client initialization failed", exc_info=True)
+    try:
+        mcp_mgr = await init_mcp_client(config_path=mcp_config_path)
+        app.state.mcp_client = mcp_mgr
+        logger.info(
+            "MCP: connecting to %d configured servers",
+            len(mcp_mgr.get_stats()["servers"]),
+        )
+    except Exception:
+        logger.warning("MCP client initialization failed", exc_info=True)
 
     # Preload + warm the native-omni model so the first voice request is warm
     # (~4s) instead of cold (~30s). Opt out with YUNSHU_OMNI_PRELOAD=0.

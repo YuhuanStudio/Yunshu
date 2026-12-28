@@ -56,7 +56,9 @@ STATUSES = ("active", "frozen", "rewritten")
 
 
 def scan_dir() -> Path:
-    return Path(os.environ.get("VENDOR_SCAN_DIR") or host.UPSTREAM_SCAN)  # read at call time
+    return Path(
+        os.environ.get("VENDOR_SCAN_DIR") or host.UPSTREAM_SCAN
+    )  # read at call time
 
 
 def clone_dir(rel: str) -> Path:
@@ -64,7 +66,7 @@ def clone_dir(rel: str) -> Path:
     scanned = scan_dir() / Path(rel).name
     if (scanned / ".git").exists():
         return scanned
-    here = ROOT / rel
+    here = ROOT / Path(rel).expanduser()
     if here.exists():
         return here
     common = subprocess.run(

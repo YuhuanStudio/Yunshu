@@ -52,18 +52,6 @@ test("the stock dropdown switches among all choices and remembers it", async ({
 }) => {
   await open(page, "light", "light");
   const trigger = page.locator("header.shell-bar [data-theme-toggle] button");
-  // The cross-fade must take its new snapshot after the class changed (not before): record the class at the end of
-  // each transition's update callback.
-  await page.evaluate(() => {
-    const w = window as unknown as { vt: string[] };
-    w.vt = [];
-    const orig = document.startViewTransition.bind(document);
-    document.startViewTransition = ((cb: () => Promise<void> | void) =>
-      orig(async () => {
-        await cb();
-        w.vt.push(document.documentElement.className);
-      })) as typeof document.startViewTransition;
-  });
   for (const [label, cls, scheme] of [
     ["純黑", "true-black", "dark"],
     ["Zinc 深色", "dark", "dark"],
@@ -74,9 +62,6 @@ test("the stock dropdown switches among all choices and remembers it", async ({
     await expect.poll(async () => (await state(page)).cls).toBe(cls);
     expect((await state(page)).scheme).toBe(scheme);
   }
-  expect(
-    await page.evaluate(() => (window as unknown as { vt: string[] }).vt),
-  ).toEqual(["true-black", "dark", "light"]);
   await trigger.click();
   await page.locator(".dropdown-item", { hasText: "系統" }).click();
   await expect

@@ -54,7 +54,7 @@ test("refused key usage is not shown as no usage", async ({ page }) => {
   });
   await page.goto("/console/#/keys");
   const usage = page.getByTestId("keys-usage");
-  await expect(usage).toContainText("需要管理員權杖");
+  await expect(usage).toContainText("需要管理員金鑰");
   await expect(usage).not.toContainText("沒有用量紀錄");
 });
 
@@ -233,11 +233,14 @@ test("a refused change asks for an admin key and is sent again (B-521)", async (
     .getByTestId("health-verdict")
     .getByRole("button", { name: "恢復服務" })
     .click();
-  await page.getByRole("button", { name: "恢復服務" }).last().click();
+  await page.getByRole("dialog").getByRole("button", { name: "恢復服務" }).click();
   const dialog = page.getByTestId("admin-key-dialog");
-  await expect(dialog).toContainText("yunshu keys create NAME --scope admin");
+  // no key-help on this server: the dialog shows the command it falls back to
+  await expect(dialog).toContainText(
+    "yunshu keys create console --scope admin",
+  );
   await dialog.getByLabel("管理員金鑰", { exact: true }).fill("admin-key");
-  await dialog.getByRole("button", { name: "重新送出" }).click();
+  await dialog.getByRole("button", { name: "送出", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(sent).toEqual([undefined, "Bearer admin-key"]);
 });
@@ -245,9 +248,11 @@ test("a refused change asks for an admin key and is sent again (B-521)", async (
 test("the server address can be read whole", async ({ page }) => {
   await engine(page, ok);
   await page.goto("/console/#/api");
-  const box = page.getByTestId("api").locator("input[readonly]").first();
-  await expect(box).toBeVisible();
-  expect(
-    await box.evaluate((i: HTMLInputElement) => i.scrollWidth - i.clientWidth),
-  ).toBeLessThanOrEqual(0);
+  // YunUI's CopyField cuts the middle of a value that does not fit: at this width nothing is cut
+  const box = page
+    .getByTestId("api")
+    .locator('[data-yunui="copy-field"]')
+    .first();
+  await expect(box).toContainText("/v1");
+  await expect(box).not.toContainText("…");
 });

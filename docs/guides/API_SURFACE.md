@@ -181,6 +181,17 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | POST | `/v1/images/generations/stream` | OpenAI | extension | SSE previews (`preview_interval`) |
 | POST | `/v1/images/variations` | OpenAI | gaps | Local diffusion models; `size`, `n`, `response_format` per spec, plus `num_inference_steps`, `seed`, `denoise_strength`, `control_scale` |
 | POST | `/v1/mcp` | MCP | spec | MCP server (JSON-RPC over streamable HTTP; legacy SSE) |
+| DELETE | `/v1/mcp` | MCP | spec | MCP server: end a session |
+| GET | `/v1/yunshu/mcp/servers` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| PUT | `/v1/yunshu/mcp/servers/{name}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| DELETE | `/v1/yunshu/mcp/servers/{name}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers/{name}/login` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| GET | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| DELETE | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers/{name}/logout` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
 | GET | `/v1/mcp/client/status` | MCP | extension | Gateway-side MCP client state |
 | GET | `/v1/mcp/client/tools` | MCP | extension | Gateway-side MCP client state |
 | GET | `/v1/mcp/sse` | MCP | spec | MCP server (JSON-RPC over streamable HTTP; legacy SSE) |
@@ -362,7 +373,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | `stream`, `stream_options.include_usage` | implemented; the usage chunk has empty `choices` | real 2026-10-06: `wire` + `routes` (usage-only chunk, usage equal to the non-stream call) |
 | `reasoning_effort`, `enable_thinking` | implemented; `reasoning_content` carries the reasoning | real 2026-10-06: thinking on Qwen3.5 (`wire` usage `reasoning_tokens`). Effort levels and template mapping: unit |
 | `store`, `metadata` | implemented: `store: true` keeps the completion for the stored-completions routes (at most 16 string `metadata` pairs) | unit `test_chat_stored_completions.py` |
-| `service_tier` | accepts tier strings; unknown words are named in `ignored_fields`; response reports actual processing tier `default`, streamed too | CPU `test_wire_usage_invariants.py` |
+| `service_tier` | accepts tier strings; unknown words are named in `ignored_fields`; response reports actual processing tier `default`, streamed too | unit `test_wire_usage_invariants.py` |
 | `audio` output modality | not applicable here (use `/v1/audio/speech` or Realtime) | not applicable |
 | Finish reasons `stop`, `length`, `tool_calls` | implemented | real 2026-10-06: `wire` (`stop`, `length`, `tool_calls`; stop sequences on Messages) |
 | Errors `{error:{message,type,param,code}}`, 400 / 401 / 404 / 429 / 500 / 503 | implemented, also for streaming errors before the first chunk and for malformed JSON | real 2026-10-06: `wire` error requests (all four dialects, status and shape) and every `routes` error answer; 401 / 404 / 400 seen. 429 / 500 / 503 shapes: unit |
@@ -401,6 +412,16 @@ cache serves the shared prefix and a continuation prefills only the new tokens (
 | Web fetch | `web_fetch_20250910` | not part of the API |
 | MCP connector | `mcp_servers` + `mcp_toolset` | `{type: "mcp"}` |
 | Code execution (opt-in, [guide](CODE_EXECUTION.md)) | `code_execution_20250522` and later | `code_interpreter`, hosted `shell` |
+
+Configured MCP servers can be selected without a URL: Responses `{type:"mcp",server_label:"design"}`,
+Messages `mcp_servers:[{type:"url",name:"design"}]`, Chat extension `mcp_servers:["design"]`. Streaming and non-streaming
+use the existing loops, alongside web search and client tools. Admin rights and the outward gate are required.
+`allowed_tools` applies at discovery and execution; `auto_approve` is the operator ceiling. Responses asks for approval;
+Messages and Chat withhold tools needing it and explain why. Full original results reach the client (Chat:
+`x_yunshu.mcp`); model context defaults to 16000 characters with an omission notice. Configured servers have per-server
+`max_result_chars` and shared `max_concurrent_calls` (default 4). URL servers use 16000 characters and 4 concurrent
+calls per server per request. Repeated identical polls respect `min_interval_s` without sleeping; unknown results
+are never resent within the loop. See [MCP](MCP.md). Ollama, Gemini and Realtime have no hosted MCP loop.
 
 Zero-config best-effort DDG/Wikipedia; queries leave the machine. Configured providers take precedence (settings, see [AGENT_COMPAT.md](AGENT_COMPAT.md#server-side-tools)): a self-hosted SearXNG,
 Brave, Tavily or Exa for search; `web_fetch` needs no provider and blocks private, loopback and link-local
@@ -586,7 +607,7 @@ Gemini CLI: it speaks this API with `GOOGLE_GEMINI_BASE_URL` set to the server, 
 | `GET /debug/*` (`engine`, `system`, `models`, `requests`, `kv-cache`, `spec-decode`, `memory-guard`, `memory-census`, `optimizations`, `weight-residency`, `kernel-fallbacks`, `ssd-cache`, `per-model`, `prometheus`, `all`) | kept, off by default | Mounted only with `YUNSHU_DEBUG_ROUTES=1`; they need the token (or `YUNSHU_AUTH_DISABLED`). `yunshu status` uses them when enabled. | unit (off by default) |
 | `POST /v1/cancel`, `GET /v1/active-generations` | kept | Cancel an in-flight generation by request id. | real 2026-10-24: `routes` checks `cancel_live`, `operations` (M5, gpuq job `1024-112350-00-realcheck-routes`; Qwen2.5-3B, Qwen3.5-0.8B); earlier: real 2026-10-06: `routes` (a real stream cancelled by `X-Request-Id`, ends early, disappears from the list) |
 | `POST /v1/models/load`, `/v1/models/unload/{id}` | kept | Multi-model mode; token required. | real 2026-10-24: `routes` checks `models_multi` (M5, gpuq job `1024-112350-00-realcheck-routes`; multi); earlier: real 2026-10-06: `routes` on a token-protected `--models-dir` server (0.8B + 3B): load, chat, unload, unload again, unknown model 404, empty 400, reload by chat; refused without a token (401) |
-| `POST /v1/mcp`, `GET /v1/mcp/sse`, `/v1/mcp/tools`, `/v1/mcp/client/*` | kept | JSON-RPC; `tools/list` answers. | real 2026-10-06: `routes` (initialize, tools/list, unknown method is a JSON-RPC error, notification, `GET /v1/mcp/tools` equals tools/list, SSE endpoint event, client status and tools) |
+| `POST /v1/mcp`, `GET /v1/mcp/sse`, `/v1/mcp/tools`, `/v1/mcp/client/*` | kept | JSON-RPC; protocol versions `2024-11-05` to `2026-07-28`; sessions, SSE answers with progress, cancellation, `Origin` check. | real 2026-10-06: `routes` (initialize, tools/list, unknown method is a JSON-RPC error, notification, `GET /v1/mcp/tools` equals tools/list, SSE endpoint event, client status and tools); 2026-12-28: official Python and TypeScript SDK clients, Claude Code, Codex and opencode against the server with a stand-in engine |
 | `POST /v1/omni/speech/stream` | kept | Qwen3-Omni Thinker to Talker over SSE. A client disconnect stops the generation before its next step (it used to run to the end of the turn). | real 2026-10-06: Qwen3-Omni-30B-A3B-Instruct-4bit (M5, the only small-enough-to-test speech-out checkpoint Yunshu serves; 20 GB, never on the M3): text in, audio-in ("pineapple" answered) and image-in ("Red") each stream `text` + 24 kHz `audio` + `done` + `[DONE]`; unknown speaker is a 400 |
 
 ## Known divergences
@@ -624,7 +645,7 @@ Request fields beyond the specs, implemented on the route named:
 | Route | Fields |
 |---|---|
 | `POST /v1/audio/speech`, `/v1/audio/speech/stream` | `instruct` (voice description for VoiceDesign models), `repetition_penalty` (0 - 2, default 1.0), `top_k` (50), `top_p` (0.95), `max_tokens` (4096), `ref_audio` / `ref_text` (voice cloning), `language`, `seed`, `segment_size` (50 - 2000 characters, default 300: long input is synthesised in segments) |
-| `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.6 for edits, image-to-image models only; see the Images guide), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), inline `<lora:name:weight>` in the prompt |
+| `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.6 for edits, image-to-image models only; see the Images guide), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), `embed_metadata` (write the settings that made the picture into the picture: AUTOMATIC1111's `parameters` chunk and the exact recipe as JSON, EXIF for jpeg / webp; off unless asked — see the Images guide), inline `<lora:name:weight>` in the prompt |
 | `POST /v1/score` | `scoring_type` (`cosine` default, `dot`, `euclidean`), `use_activation`, `instruction` |
 | `POST /detokenize` | `skip_special_tokens` (default true) |
 | `POST /v1/omni/speech/stream` | `thinker_max_new_tokens` (0 - 512), `history` (earlier text turns), `temperature` / `top_p` / `top_k` / `min_p` / `seed` (the Thinker row's sampler; greedy when absent) |

@@ -184,7 +184,6 @@ test("playground: 5xx is zh-TW with details, clearing offers 復原, reasoning f
   await pg.getByRole("button", { name: "傳送測試" }).click();
   await expect(pg).toContainText("引擎內部錯誤");
   await expect(pg).not.toContainText("OpenAI API request failed");
-  await pg.getByText("詳細資訊").click();
   await expect(pg).toContainText("kaboom engine exploded");
   fail = false;
   await box.fill("again");

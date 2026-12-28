@@ -262,7 +262,7 @@ test.describe("requests: find the slow one", () => {
     page,
   }) => {
     const { requests } = await open(page);
-    await requests.getByRole("button", { name: /^速度：/ }).click();
+    await requests.getByRole("button", { name: /速度：/ }).click();
     await page.getByRole("option", { name: "速度：慢請求" }).click();
     const rows = requests.getByTestId("request-identity");
     await expect(rows.filter({ hasText: id("cold").slice(0, 9) })).toHaveCount(
@@ -297,6 +297,16 @@ test.describe("requests: find the slow one", () => {
       /^#\/playground\?action=use&model=/,
     );
     await expect(tryIt).toHaveAttribute("title", /提示詞本身/);
+    // YunUI's Sheet takes the focus a moment after it opens (longer in WebKit) and ignores Escape until then (report D10)
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            !document.querySelector('[role="dialog"]') ||
+            !!document.activeElement?.closest('[role="dialog"]'),
+        ),
+      )
+      .toBe(true);
     await page.keyboard.press("Escape");
     await requests
       .getByRole("row")
@@ -325,15 +335,20 @@ test.describe("requests: phone profile (402x874)", () => {
     const { errors, requests } = await open(page, { running: true });
     await expect(requests.getByTestId("requests-footer")).toBeVisible();
     const search = requests.getByRole("textbox", { name: "搜尋請求" });
-    const sbox = (await search.boundingBox())!;
+    // the field as drawn: YunUI's clearable field holds the icon, the text and the clear button side by side
+    const sbox = (await search.locator("xpath=..").boundingBox())!;
     expect(sbox.width).toBeGreaterThan(402 - 2 * 24);
     const tray = (await requests.getByRole("tablist").first().boundingBox())!;
     const sort = (await requests
-      .getByRole("button", { name: /^排序：/ })
+      .getByRole("button", { name: /排序：/ })
       .boundingBox())!;
-    // An even grid: the scope tray owns a row, the sort select spans the next one.
+    // An even grid: the scope tray owns a row, the four selects stand two by two under it.
     expect(sort.y).toBeGreaterThan(tray.y + 20);
-    expect(sort.width).toBeGreaterThan(402 - 2 * 24);
+    const speed = (await requests
+      .getByRole("button", { name: /速度：/ })
+      .boundingBox())!;
+    expect(speed.y).toBeGreaterThan(sort.y + 20);
+    expect(Math.abs(speed.width - sort.width)).toBeLessThanOrEqual(1);
     // Stat cards keep their content: no clipped sub-line, short cards.
     const card = requests.getByTestId("request-stats").locator("> *").first();
     expect((await card.boundingBox())!.height).toBeLessThan(180);

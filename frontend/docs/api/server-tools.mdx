@@ -148,6 +148,24 @@ The containers behind them have the OpenAI containers API. `expires_after` is th
 <Endpoint method="GET" path="/v1/containers/{container_id}/files/{file_id}/content" />
 <Endpoint method="DELETE" path="/v1/containers/{container_id}/files/{file_id}" />
 
+### Configured servers in a conversation
+
+Select a configured server by name, without sending its URL or credentials:
+
+```json
+{"mcp_servers":["design"]}
+```
+
+That is the Chat Completions extension. Responses uses `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]`; Messages uses `"mcp_servers":[{"type":"url","name":"design"}]`. Streaming and non-streaming use the existing loops, together with web search and client function tools. Only an admin key or the local operator can borrow configured servers, and the outward/LAN tools gate still applies.
+
+Set `allowed_tools` to limit discovery and execution. `auto_approve` is the operator's ceiling (default: none); a request cannot widen it. Responses asks with `mcp_approval_request`. Messages and Chat withhold tools that need approval and explain that in the answer. Plain client functions remain client-side.
+
+`max_concurrent_calls` defaults to 4 and is shared across requests using a configured server. `max_result_chars` defaults to 16000 characters of each result in model context; an omission notice gives the count and points to the full original or a narrower tool query. URL servers use 16000 characters too (previously 100000) and 4 simultaneous calls per server per request. Clients receive full original content and the complete `result` payload in `mcp_call` / `mcp_tool_result`; Chat carries the MCP items under `x_yunshu.mcp`, including result chunks while streaming. The HTTP transport's separate default reply limit is 8 MiB.
+
+Work that takes minutes is usually started by one tool and asked about with another. When the model asks a read-only tool the same question again and the last answer said that the work is still running, Yunshu does the waiting: it asks again every 5 to 15 seconds and answers the model when the state changes, or after four minutes at most. `min_interval_s`, such as `{"poll":15}`, sets a longer interval. An unknown result says the action “may have been carried out and charged” and the loop does not resend it. A server's `isError` text, including missing permissions or rate limits in HTTP 200 replies, reaches the client unchanged. Streams keep sending events while tools run, about every 10 seconds.
+
+Ollama and Gemini use a single-round pipeline that does not enter this loop. Realtime session tools only emit client function calls; they do not execute MCP tools.
+
 ### MCP connector
 
 Declare remote MCP servers in the top-level `mcp_servers` and, optionally, one `mcp_toolset` entry per server in `tools`:
@@ -165,14 +183,14 @@ Declare remote MCP servers in the top-level `mcp_servers` and, optionally, one `
 
 | Field | Status | Description |
 | --- | --- | --- |
-| `mcp_servers[].name`, `url` | supported | Both required. |
+| `mcp_servers[].name`, `url` | supported | Name required; omit URL to borrow a configured server. |
 | `mcp_servers[].authorization_token` | supported | Sent as a bearer token. |
 | `mcp_servers[].headers` | extension | Extra request headers. |
 | `mcp_servers[].tool_configuration` | supported | The earlier beta form: `enabled` and `allowed_tools`. |
 | `mcp_toolset.default_config.enabled`, `configs.{tool}.enabled` | supported | Enable or disable tools. |
 | `defer_loading`, `cache_control` in a toolset | accepted and ignored | |
 
-The gateway connects when the request starts (streamable HTTP, falling back to the older HTTP+SSE transport), lists the tools and shows the enabled ones to the model as `<server>__<tool>`. A tool call produces `mcp_tool_use` (with `server_name`) and `mcp_tool_result` (with `is_error` and text `content`). Tool results are cut to 100000 characters. Calls in the same turn run concurrently. There is no approval step. An unreachable server is a `400 invalid_request_error`.
+The gateway connects when the request starts (streamable HTTP, falling back to the older HTTP+SSE transport), lists the tools and shows the enabled ones to the model as `<server>__<tool>`. A tool call produces `mcp_tool_use` (with `server_name`) and `mcp_tool_result` (with `is_error` and text `content`). Model context is bounded as described above; clients receive the original result. Calls in the same turn run concurrently. Tools of configured servers that need approval are withheld. An unreachable server is a `400 invalid_request_error`.
 
 ## OpenAI Responses
 
@@ -199,7 +217,7 @@ The gateway connects when the request starts (streamable HTTP, falling back to t
 
 | Field | Status | Description |
 | --- | --- | --- |
-| `server_label`, `server_url` | supported | Both required (`400` otherwise). |
+| `server_label`, `server_url` | supported | Label required; omit URL to borrow a configured server. |
 | `authorization`, `headers` | supported | Credentials for the MCP server; they are not echoed back in the response `tools`. |
 | `allowed_tools` | supported | A list of names, or `{"tool_names": [...]}`. |
 | `require_approval` | supported | `"never"` runs tools immediately. The default (`"always"`), or an object listing `never.tool_names`, makes the model's call stop at an `mcp_approval_request` item; send an `mcp_approval_response` item (`approval_request_id`, `approve`, `reason`) in the next request (with `previous_response_id`) to run or refuse it. |
@@ -211,7 +229,7 @@ The first response for a server includes an `mcp_list_tools` item; a later reque
 
 - `web_fetch` resolves the hostname itself and refuses private, loopback and link-local addresses, including cloud metadata addresses, before connecting, and again for every redirect (at most 5, each re-validated). The connection is pinned to the validated address, so a DNS answer cannot change between the check and the request. Cookies are not sent. `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1` lifts the restriction.
 - Image and PDF `url` sources on Messages are checked the same way.
-- The MCP connector is the exception by default: it can reach private and loopback servers (`YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE`), because local tool servers are the normal case. Turn that off if untrusted clients can reach your server.
+- URL MCP servers block private and loopback addresses by default; `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE=1` permits them. Configured servers can reach operator-configured local addresses under the admin and outward gates.
 - Search queries and fetched pages are model-controlled input. Fetched text reaches the model as tool output, so a page can try to steer it; treat server tools as you would any tool that reads the open web.
 
 ## Limits and what is not supported

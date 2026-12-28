@@ -202,7 +202,6 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
     <div className="contents" data-testid={testId} title={tip}>
       <StatCard
         compact
-        valueFirst
         icon={icon}
         label={term}
         value={
@@ -229,7 +228,7 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
             {/* one text node and two lines held for it: nothing is cut, and the card keeps its
                 height and its boxes while the words change. keep-all breaks CJK only between terms */}
             <div
-              className="min-h-8 break-keep [overflow-wrap:anywhere]"
+              className="min-h-9 break-keep [overflow-wrap:anywhere]"
               data-testid={testId + "-label"}
               title={headline.note || undefined}
             >

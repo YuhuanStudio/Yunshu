@@ -54,9 +54,25 @@ def _main_checkout() -> str:
 
 MAIN_CHECKOUT = _main_checkout()
 
+
+def _helper() -> str:
+    """Whose Mac helps is this machine's business: ``git config yunshu.m3-host user@address``, never a file of the repository."""
+    try:
+        import subprocess
+
+        return subprocess.run(
+            ["git", "-C", MAIN_CHECKOUT, "config", "--get", "yunshu.m3-host"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip()
+    except Exception:
+        return ""
+
+
 # Helper Mac (m3run / gpuq_remote). The helper keeps its Yunshu checkout at the same path as this machine's.
-M3_HOST = os.environ.get("M3_HOST", "yuhuan@192.0.2.55")
-M3_REPO = os.environ.get("M3_REPO", "~/Yunshu")
+M3_HOST = os.environ.get("M3_HOST") or _helper()
+M3_REPO = os.environ.get("M3_REPO", MAIN_CHECKOUT)
 MODEL_ROOTS = (str(MODELS_PRIMARY), str(MODELS_SECONDARY))
 DATASETS = Path(os.environ.get("YV_DATASETS", "/Volumes/P5Plus/datasets"))
 TINY_ROOT = MODELS_SECONDARY / "tiny"  # `tiny://<arch>` resolves to TINY_ROOT/<arch>

@@ -24,7 +24,10 @@ def modules():
 
 def beside(directory: Path) -> Path:
     """The suite's directory of an arm. One per arm, whether or not its main captures had to be taken again with a trace (``<arm>.ran``)."""
+    from kldcap import qidentity
+
     qask, _ = modules()
+    directory = qidentity.stem(directory)
     return directory.with_name(
         f"{directory.name.removesuffix('.ran')}.short-{qask.sha()}"
     )

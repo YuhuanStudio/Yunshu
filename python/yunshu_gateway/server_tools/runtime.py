@@ -18,12 +18,13 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
 from yunshu_engine import settings
+from yunshu_engine.mcp_client import MCPServerHandle
 from yunshu_engine.mcp_connection import McpConnection, McpError, McpTool
 
 from .search import MAX_QUERY_LEN, SETUP_HINT, SearchError, SearchResult, run_search
@@ -433,6 +434,9 @@ class ServerToolDef:
     spec: dict = field(
         default_factory=dict
     )  # the client's tool declaration (domains, max_uses, ...)
+    mcp_read_only: bool = (
+        False  # an explicit readOnlyHint permits retry after an isError result
+    )
 
 
 @dataclass
@@ -448,6 +452,10 @@ class ToolOutcome:
     provider: str | None = None
     fetched: FetchResult | None = None  # web_fetch
     mcp_content: list[dict] = field(default_factory=list)  # mcp
+    mcp_result: dict | None = None  # complete server payload for the client
+    mcp_output: str | None = (
+        None  # original text for the client, before the model-context cap
+    )
     code: ExecResult | None = None  # code_execution: the sandbox ExecResult
     shell: list[dict] = field(default_factory=list)  # shell: one entry per command
     files: list[dict] = field(
@@ -549,6 +557,26 @@ def hosted_name_clash(defs: list, client_tools: list[dict]) -> str | None:
     return f"Tool names must be unique: {clash!r} is both a hosted tool and one of your tools."
 
 
+# an answer that says its work goes on, in the words such services use
+_RUNNING = re.compile(
+    r"""["']?(?:status|state)["']?\s*[:=]\s*["']?(queu|pending|submitted|running|processing|in[ _-]?progress|working|"""
+    r"""waiting|started|starting|generating)""",
+    re.I,
+)
+
+
+def _running(text: str) -> str | None:
+    """The state an answer gives when that state is not an end."""
+    m = _RUNNING.search(text)
+    return m[1].lower() if m else None
+
+
+_POLL_FIRST_S, _POLL_MOST_S = 5.0, 15.0
+_POLL_HOLD_S = 240.0  # then the model hears that it still runs
+
+last_round_note = "No more tools can be used for this request. Answer now from what is known, and say what is not finished."
+
+
 class ServerToolRuntime:
     """Per-request state: defs, use counters, one MCP connection per server."""
 
@@ -557,7 +585,12 @@ class ServerToolRuntime:
         # The app's EngineRegistry (resident embedder for web research ranking); None ranks by BM25 only.
         self.engines = engines
         self.uses: dict[str, int] = {}
-        self._mcp: dict[str, McpConnection] = {}
+        self._mcp: dict[str, McpConnection | MCPServerHandle] = {}
+        self._mcp_slots: dict[str, asyncio.Semaphore] = {}
+        self._mcp_last: dict[tuple[str, str, str], float] = {}
+        self._mcp_seen: dict[tuple[str, str, str], str] = {}  # the last answer
+        self._mcp_unknown: set[tuple[str, str, str]] = set()
+        self._mcp_failed: dict[tuple[str, str, str], ToolOutcome] = {}
         self._http: httpx.AsyncClient | None = None
         self.counts = {
             "web_search": 0,
@@ -631,7 +664,7 @@ class ServerToolRuntime:
     # ── connections ──────────────────────────────────────────────────────────
     async def mcp_connect(
         self, key: str, url: str, *, headers=None, authorization=None
-    ) -> McpConnection:
+    ) -> McpConnection | MCPServerHandle:
         conn = self._mcp.get(key)
         if conn is None:
             conn = McpConnection(url, headers=headers, authorization=authorization)
@@ -639,10 +672,16 @@ class ServerToolRuntime:
             self._mcp[key] = conn
         return conn
 
+    def mcp_borrow(self, key: str, server: MCPServerHandle) -> MCPServerHandle:
+        """Use a server of the operator's configuration in this request; it stays connected afterwards."""
+        self._mcp[key] = server
+        return server
+
     async def aclose(self):
         for c in self._mcp.values():
-            with contextlib.suppress(Exception):
-                await c.close()
+            if isinstance(c, McpConnection):  # a borrowed server is not ours to close
+                with contextlib.suppress(Exception):
+                    await c.close()
         self._mcp.clear()
         if self._http:
             with contextlib.suppress(Exception):
@@ -714,7 +753,14 @@ class ServerToolRuntime:
                 if d.kind in ("code_execution", "code_interpreter", "shell")
                 else "unavailable"
             )
-            out = ToolOutcome(d.kind, f"Error: {msg}", True, code, msg)
+            if d.kind == "mcp":
+                out = self._unknown_mcp()
+                out.text = f"Error: {msg}. {out.text}"
+                out.error_message = out.text
+                # Keep the existing deadline vocabulary for clients of execute().
+                out.error_code = "unavailable"
+            else:
+                out = ToolOutcome(d.kind, f"Error: {msg}", True, code, msg)
         except Exception as e:  # noqa: BLE001 - a tool must never break the generation loop
             out = ToolOutcome(
                 d.kind, f"Error: {type(e).__name__}: {e}", True, "unavailable", str(e)
@@ -1179,23 +1225,114 @@ class ServerToolRuntime:
         if not isinstance(args, dict) or _UNPARSED in args:
             why = "the arguments are not a JSON object, so the tool was not run"
             return ToolOutcome("mcp", f"Error: {why}", True, "invalid_input", why)
+        key = (
+            d.server_name or "",
+            d.tool_name or "",
+            json.dumps(args, sort_keys=True, ensure_ascii=False),
+        )
+        if key in self._mcp_unknown:
+            return self._unknown_mcp()
+        if key in self._mcp_failed:
+            return self._failed_mcp(key)
+        config = getattr(conn, "config", None)
+        interval = config.min_interval_s.get(d.tool_name or "", 0) if config else 0
+        seen = self._mcp_seen.get(key)
+        if d.mcp_read_only or interval:
+            if seen is not None and (interval or _running(seen)):
+                return await self._mcp_poll(d, conn, args, key, seen, interval)
+        return await self._mcp_send(d, conn, args, key)
+
+    async def _mcp_poll(
+        self, d: ServerToolDef, conn, args: dict, key, seen: str, interval: float
+    ) -> ToolOutcome:
+        """The model asks again for the state of something that takes minutes. It cannot wait by itself: told to come
+        back later it gave up, and the person never got the result. So the asking again happens here, spaced apart,
+        until the answer names another state than the last one."""
+        # inside the wall-clock limit of one call, which ends a call without an answer
+        limit = float(settings.get("YUNSHU_SERVER_TOOL_DEADLINE"))
+        end = time.monotonic() + min(_POLL_HOLD_S, limit * 0.8)
+        pause = max(interval, _POLL_FIRST_S)
+        while True:
+            # a due time for each call: identical polls of one round are spaced too
+            due = max(time.monotonic(), self._mcp_last.get(key, 0.0) + pause)
+            self._mcp_last[key] = due
+            await asyncio.sleep(due - time.monotonic())
+            out = await self._mcp_send(d, conn, args, key)
+            state = _running(seen)
+            if (
+                out.is_error
+                or state is None
+                or _running(out.mcp_output or "") != state
+                or time.monotonic() + pause > end
+            ):
+                return out
+            pause = max(interval, min(pause * 1.5, _POLL_MOST_S))
+
+    async def _mcp_send(self, d: ServerToolDef, conn, args: dict, key) -> ToolOutcome:
+        config = getattr(conn, "config", None)
+        self._mcp_last[key] = max(time.monotonic(), self._mcp_last.get(key, 0.0))
+        slots = self._mcp_slots.setdefault(
+            d.server_name or "",
+            asyncio.Semaphore(config.max_concurrent_calls if config else 4),
+        )
+        sent = False
         try:
-            r = await conn.call_tool(d.tool_name or "", args)
+            async with slots:
+                if key in self._mcp_unknown:
+                    return self._unknown_mcp()
+                if key in self._mcp_failed:
+                    return self._failed_mcp(key)
+                sent = True
+                r = await conn.call_tool(d.tool_name or "", args)
+        except asyncio.CancelledError:
+            if sent:
+                self._mcp_unknown.add(key)
+            raise
         except McpError as e:
+            if e.uncertain:
+                self._mcp_unknown.add(key)
+                return self._unknown_mcp()
             return ToolOutcome(
                 "mcp", f"Error: {e.message}", True, "mcp_error", e.message
             )
-        cap = 100_000
-        text = r.text if len(r.text) <= cap else r.text[:cap] + "\n...[truncated]"
+        except (
+            Exception
+        ):  # a malformed/lost reply may follow an action that already ran
+            if sent:
+                self._mcp_unknown.add(key)
+                return self._unknown_mcp()
+            raise
+        cap = config.max_result_chars if config else 16_000
+        text = mcp_context(r.text, cap)
         content = r.content or [{"type": "text", "text": r.text}]
-        return ToolOutcome(
+        out = ToolOutcome(
             "mcp",
             text,
             r.is_error,
             "tool_error" if r.is_error else None,
-            text if r.is_error else None,
+            r.text if r.is_error else None,
             mcp_content=content,
+            mcp_output=r.text,
+            mcp_result=r.raw,
         )
+        if r.is_error and not d.mcp_read_only:
+            self._mcp_failed[key] = out
+        if not r.is_error:
+            self._mcp_seen[key] = r.text
+        return out
+
+    def _failed_mcp(self, key: tuple[str, str, str]) -> ToolOutcome:
+        out = self._mcp_failed[key]
+        return replace(
+            out,
+            text=out.text
+            + "\nThis action is not declared read-only. The failed call was not sent again; ask the user before trying in a new request.",
+        )
+
+    @staticmethod
+    def _unknown_mcp() -> ToolOutcome:
+        message = "MCP result unknown: the action may have been carried out and charged. It was not sent again. Check its status with a read-only tool or the server before trying again."
+        return ToolOutcome("mcp", message, True, "result_unknown", message)
 
 
 async def run_all(
@@ -1213,4 +1350,17 @@ def mcp_tool_to_def(server_name: str, t: McpTool, fname: str) -> ServerToolDef:
         schema=t.input_schema or {"type": "object", "properties": {}},
         server_name=server_name,
         tool_name=t.name,
+        mcp_read_only=(t.annotations or {}).get("readOnlyHint") is True,
+    )
+
+
+def mcp_context(text: str, cap: int = 16_000) -> str:
+    """Bound only the model's context, including untrusted results replayed by a client."""
+    if len(text) <= cap:
+        return text
+    omitted = len(text) - cap
+    return text[:cap] + (
+        f"\n[MCP result: {omitted} characters omitted from model context. "
+        "The client has the complete original result in the MCP result item "
+        "(Chat: x_yunshu.mcp). Read it there; ask the tool for a narrower range if supported.]"
     )

@@ -76,7 +76,7 @@ test("request list at phone and desktop widths", async ({ page }, testInfo) => {
   await waitingEngine(page);
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/console/#/requests");
-  await expect(page.getByTestId("request-class").first()).toBeVisible();
+  await expect(page.getByRole("img", { name: /可以等/ }).filter({ visible: true }).first()).toBeVisible();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     if (width === 1440) {

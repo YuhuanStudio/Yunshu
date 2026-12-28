@@ -42,7 +42,7 @@ function Action({ action }: { action: CapsuleAction }) {
           <Button
             variant="link"
             size="xs"
-            className="shrink-0 whitespace-nowrap"
+            className="h-4 shrink-0 whitespace-nowrap"
             data-testid={action.testid}
             data-capsule-action=""
           >
@@ -58,7 +58,7 @@ function Action({ action }: { action: CapsuleAction }) {
     <Button
       variant="link"
       size="xs"
-      className="shrink-0 whitespace-nowrap"
+      className="h-4 shrink-0 whitespace-nowrap"
       data-testid={action.testid}
       data-capsule-action=""
       onClick={action.onClick}
@@ -109,12 +109,13 @@ export function AlertCapsule({
       data-kind={kind}
       data-tone={tone}
       title={tip}
-      className="!w-fit max-w-full self-end"
+      className="flex !w-fit max-w-full self-end"
     >
       <StatusPill
         tone={tone}
         dot={!busy}
-        icon={busy ? <Spinner size="sm" /> : undefined}
+        // `xs` is YunUI's size beside small text: a larger one made this capsule taller than the others
+        icon={busy ? <Spinner size="xs" /> : undefined}
         label={
           <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
             <span

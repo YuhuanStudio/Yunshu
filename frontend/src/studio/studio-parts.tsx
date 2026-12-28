@@ -1,12 +1,10 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { Button, Card, Label, Spinner } from "@yuhuanowo/yunui";
+  Button,
+  Card,
+  Spinner,
+  Field,
+} from "@yuhuanowo/yunui";
 import { Hourglass, Trash2, X } from "lucide-react";
 import { ApiError, loadModel, type Connection } from "../api";
 import { ModelPicker } from "../LazyModelPicker";
@@ -116,27 +114,6 @@ export function useRun() {
   );
   const cancel = useCallback(() => ctl.current?.abort(), []);
   return { busy, error, cancelled, start, cancel, setError };
-}
-
-/** A labelled form row. */
-export function Field({
-  label,
-  hint,
-  children,
-  htmlFor,
-}: {
-  label: string;
-  hint?: string;
-  children: ReactNode;
-  htmlFor?: string;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={htmlFor}>{label}</Label>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
-  );
 }
 
 /** The kind-filtered picker; with no model of the kind it says where to get one. */
@@ -323,7 +300,6 @@ export function useBlobUrls(entries: readonly StudioEntry[]) {
 export function MediaHistory({
   kind,
   entries,
-  urls,
   onRemove,
   onClear,
   onPreview,
@@ -332,7 +308,6 @@ export function MediaHistory({
 }: {
   kind: "image" | "video" | "audio";
   entries: readonly StudioEntry[];
-  urls: Record<string, string>;
   onRemove: (id: string) => void;
   onClear: () => void;
   onPreview?: (e: StudioEntry) => void;
@@ -341,8 +316,23 @@ export function MediaHistory({
 }) {
   const byId = new Map(entries.map((e) => [e.id, e]));
   const items: MediaResult[] = entries
-    .filter((e) => urls[e.id])
-    .map((e) => ({ id: e.id, url: urls[e.id], kind, prompt: e.title, model: e.model, meta: meta?.(e) }));
+    .filter((e) => e.blob)
+    .map((e) => ({ id: e.id, url: "", kind, prompt: e.title, model: e.model, meta: meta?.(e) }));
+  // the gallery asks for an address when a tile comes near the view; each is made once and released with the page
+  const made = useRef(new Map<string, string>());
+  useEffect(() => {
+    const urls = made.current;
+    return () => {
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.clear();
+    };
+  }, []);
+  const loadSrc = (i: MediaResult) => {
+    let url = made.current.get(i.id);
+    const blob = byId.get(i.id)?.blob;
+    if (!url && blob) made.current.set(i.id, (url = URL.createObjectURL(blob)));
+    return url ?? "";
+  };
   const pick = (f: ((e: StudioEntry) => void) | undefined) =>
     f ? (i: MediaResult) => { const e = byId.get(i.id); if (e) f(e); } : undefined;
   return (
@@ -358,6 +348,7 @@ export function MediaHistory({
       </div>
       <MediaGallery
         items={items}
+        loadSrc={loadSrc}
         {...(kind === "audio" ? { viewMode: "list" as const } : {})}
         onDelete={(i) => onRemove(i.id)}
         onDownload={pick(onDownload)}
@@ -437,7 +428,7 @@ export function TextHistory({
                   </span>
                 </span>
               </Button>
-              <Button size="icon" variant="ghost" aria-label={t("studio.delete")} onClick={() => onRemove(e.id)}>
+              <Button size="icon" className="shrink-0" variant="ghost" aria-label={t("studio.delete")} onClick={() => onRemove(e.id)}>
                 <Trash2 className="size-4" />
               </Button>
             </li>

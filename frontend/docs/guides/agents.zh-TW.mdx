@@ -167,6 +167,80 @@ codex
 
 在代理中設定的 MCP 伺服器屬於用戶端：代理自己連線，並把它們的工具當作一般 function tool 傳給模型，因此 Yunshu 只需要能正常運作的工具呼叫。Claude Code 的 WebFetch 同樣在用戶端執行。伺服器端的 MCP connector（Messages 的 `mcp_servers`、Responses 的 `{type: mcp}` 工具）是另一項功能，見[伺服器工具](/docs/api/server-tools)。
 
+### 需要登入的遠端 MCP 伺服器
+
+代理可以自行管理遠端 MCP 連線，包括瀏覽器登入與權杖更新。請求明確以名稱選取設定好的伺服器時，Yunshu 也能處理登入並執行工具：Chat `mcp_servers: ["design"]`、Messages `mcp_servers: [{"type":"url","name":"design"}]`、Responses `tools: [{"type":"mcp","server_label":"design"}]`。這需要管理員權限，並受操作者的工具核准上限限制，見 [MCP](/docs/api/mcp)。下方由代理連線的步驟適用任何 OAuth 伺服器。這裡以 Kling AI 作為文件範例：海外帳號用 `https://kling.ai/mcp/plugin`，中國大陸帳號用 `https://klingai.com/mcp/plugin`。
+
+你的提示詞和上傳的媒體會送到 Kling AI，生成會扣該帳號的點數。請先用唯讀的 `who_am_i` 工具確認連線。海外與中國大陸的帳號、點數和任務互不相通，請使用你平常登入的那個網站的端點。
+
+<Tabs items={["Claude Code", "Codex", "opencode"]}>
+<Tab value="Claude Code">
+
+```bash
+# 中國大陸帳號：https://klingai.com/mcp/plugin
+claude mcp add --transport http kling-ai https://kling.ai/mcp/plugin
+yunshu launch claude
+```
+
+在 Claude Code 裡輸入 `/mcp`，選擇 `kling-ai` 並登入；在終端機執行 `claude mcp login kling-ai` 效果相同。`claude mcp add` 預設只對目前的專案目錄有效，請從同一個目錄啟動，或加上 `--scope user`。
+
+</Tab>
+<Tab value="Codex">
+
+把伺服器加進 `~/.codex/config.toml`：
+
+```toml
+[mcp_servers.kling_ai]
+# 中國大陸帳號：https://klingai.com/mcp/plugin
+url = "https://kling.ai/mcp/plugin"
+```
+
+```bash
+codex mcp login kling_ai
+yunshu launch codex
+```
+
+</Tab>
+<Tab value="opencode">
+
+把這段合併進 `~/.config/opencode/opencode.json`：
+
+```json
+{
+  "mcp": {
+    "kling-ai": {
+      "type": "remote",
+      "url": "https://kling.ai/mcp/plugin"
+    }
+  }
+}
+```
+
+以上是 opencode v1 的格式；v2 把伺服器放在 `mcp.servers.<name>` 底下：
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "kling-ai": {
+        "type": "remote",
+        "url": "https://kling.ai/mcp/plugin"
+      }
+    }
+  }
+}
+```
+
+接著登入並啟動：
+
+```bash
+opencode mcp auth kling-ai
+yunshu launch opencode
+```
+
+</Tab>
+</Tabs>
+
 ## 哪些可用、哪些不可用
 
 | 功能 | Claude Code | Codex | opencode | 狀態 |

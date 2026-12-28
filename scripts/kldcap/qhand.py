@@ -10,7 +10,9 @@ Server ``J`` runs four phases, each a server of its own, over the two long windo
 * ``serve``: 0.1 GiB of cache, so a long checkpoint lives only in its disk write. A prompt, then two longer ones at once that start with it (``hand_serve``).
 * ``adopt``: 8 GiB. A turn, then at once the next one, which takes over its checkpoint while it is still being written (``hand_adopt_prefill``, ``hand_adopt``). Then the
   server is killed, so the files are those of the first turns.
-* ``disk``: the same home again. What was written during the handover is restored and continued (``hand_disk_prefill``, ``hand_disk``).
+* ``disk``: the same home again. What was written during the handover is restored and continued (``hand_disk_prefill``, ``hand_disk``). A restored prefix is not computed, so a disk request
+  scores exactly what the restore left of its prompt (``qhooks.prefill_segment`` scores ``[restored, prompt end)``): the prompt has to outlast the longest checkpoint of the phase before it
+  (``AFTER``), or the two arms score different amounts of the same text and one of them scores a handful.
 
 How it is judged is ``qhandover.py``, which can change without new captures. ``entered`` fails the capture when a way the arm's code has was not taken (its engagement counter is 0),
 except the takeover in place where no request could take it: a checkpoint is taken over only when its buffers have room for the whole next prompt, and a model whose
@@ -18,14 +20,12 @@ rows are copied into the decode batch (the packed Qwen3.5 layer) stores it with 
 
 from __future__ import annotations
 
-import hashlib
-import inspect
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import qplan
 
-HOOKS = 1  # raise it when ``qhooks.py`` or ``qrun.py`` ask or count for this server in another way
+HOOKS = 1  # legacy marker; qidentity now fingerprints the capture dependencies
 SERVER = "J"
 GROUPS = ("handcold", "handseed", "handserve", "handadopt", "handdisk")
 RECORDED = {  # request group -> the paths of its records
@@ -50,14 +50,21 @@ TOO_SMALL = "quality_adoption_too_small"  # counted by the hooks: the checkpoint
 NO_ENTRY = "quality_adoption_no_entry"  # the lookup found no checkpoint of that length to take over
 FRESH_TIP = "quality_adoption_fresh_tip"  # the checkpoint is the conversation's own fresh tip, so the row is meant to get a copy
 ATTEMPTED = "quality_adoption_attempted"  # every lookup that asked for a takeover and took nothing, whatever the reason
-REFUSED = (TOO_SMALL, NO_ENTRY, FRESH_TIP)  # the reasons the engine declines with and no trace of its own
+REFUSED = (
+    TOO_SMALL,
+    NO_ENTRY,
+    FRESH_TIP,
+)  # the reasons the engine declines with and no trace of its own
 CUTS = (0.55, 0.88)  # where the shared prefixes end, as shares of a window
 REPLY = 4  # forced tokens of a first turn: the next request must come while its checkpoint is being written
 SLOW_WRITE = 2.0  # seconds a disk write waits before it starts, in the hooks: as behind a busy disk. A short prompt is written in 0.15 s
 STEPS = 384  # forced tokens of a scored request: four of them pass the 1,500 tokens a mean needs
 SIBLINGS = (300, 700)  # tokens the two concurrent prompts add to the shared prefix
 NEXT_TURN = 400  # tokens the next turn adds to the last reply
-AFTER = 200  # tokens a prompt adds to a restored file
+DISK_NEW = 512  # tokens of the disk prompt no checkpoint of the phase before it can hold, so what a disk request scores whatever it restores
+AFTER = (
+    REPLY + NEXT_TURN + STEPS + DISK_NEW
+)  # the adopt phase's own prompt (cut + REPLY + NEXT_TURN), the reply it generates (STEPS), then DISK_NEW more
 MIN_SHARE = 0.9  # of the prefix that must have come from the cache
 _COMMON = {
     "YUNSHU_DRAFT": "off",
@@ -83,17 +90,18 @@ class Phase:
     name: str = field(default="")
 
 
-def sha() -> str:
-    h = hashlib.sha256(Path(__file__).read_bytes())
-    h.update(qplan.CORPUS_FILE.read_bytes())
-    for f in (qplan.canonical, qplan.stable_cut):
-        h.update(inspect.getsource(f).encode())
-    return h.hexdigest()[:12]
+def sha(*, teacher: bool = False) -> str:
+    from . import qidentity
+
+    return qidentity.sha("hand", teacher=teacher)
 
 
 def beside(arm: Path) -> Path:
     """The directory of this server's captures of an arm."""
-    return arm.with_name(f"{arm.name.removesuffix('.ran')}.hand-{sha()}")
+    from . import qidentity
+
+    arm = qidentity.stem(arm)
+    return arm.with_name(f"{arm.name}.hand-{sha()}")
 
 
 # ---- what is asked -----------------------------------------------------------------------------------------------------------------
@@ -163,6 +171,12 @@ def phases(tok, rows: list[dict]) -> list[Phase]:
                     ],
                 )
             )
+            if cut + AFTER + STEPS + 1 > len(ids):
+                raise RuntimeError(
+                    f"handover: the disk prompt of {w['id']}@d{k} ends at {cut + AFTER} of "
+                    f"{len(ids)} tokens and leaves {len(ids) - cut - AFTER} for the {STEPS} it "
+                    f"must generate: DISK_NEW does not fit this window"
+                )
             disk.append(
                 qplan.Group(
                     "handdisk",

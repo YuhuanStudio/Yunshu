@@ -1,15 +1,8 @@
-"""Chat Completions ``web_search_options``: the server-side search loop of the Responses path, answered in chat shape.
+"""Chat web_search_options and mcp_servers use the existing Responses tool loop.
 
-OpenAI's ``web_search_options`` makes a search model search before it answers and returns
-``message.annotations`` (``url_citation``). Here the chat request is rewritten into a Responses request that
-declares the ``web_search`` tool and runs through :func:`responses_loop.create_with_server_tools_responses`
-(one search loop for every API); the finished response, or its event stream, is translated back into a
-``chat.completion`` / ``chat.completion.chunk``.
-
-Stream extras (a chat client that does not know them ignores them): a chunk with ``x_yunshu.web_search``
-(``status`` ``searching`` / ``completed``, ``query``) per search, and one delta with ``annotations`` before the
-final chunk (the citations of the whole reply, indices into the streamed ``content``; without ``[n]`` markers the
-sources sit at the end of the content, start_index == end_index == len(content)).
+Requests opt into web search, named configured MCP servers or URL MCP servers, alongside
+client function tools. The Responses JSON or SSE is translated to chat shape, with original
+MCP result items in x_yunshu.mcp and URL citations in message.annotations.
 """
 
 from __future__ import annotations
@@ -130,7 +123,7 @@ def _text_format(rf: dict | None) -> dict | None:
 
 
 def to_responses_request(req, messages: list[dict], *, web_search: bool = True):
-    """The Responses request equivalent to a chat request that carries ``web_search_options``."""
+    """The Responses equivalent of a Chat request with hosted search or MCP tools."""
     from ..wire.parsers.responses import ResponsesRequest
 
     opts = dict(req.web_search_options or {})
@@ -149,6 +142,9 @@ def to_responses_request(req, messages: list[dict], *, web_search: bool = True):
                 "parameters": fn.parameters,
             }
         )
+    for server in req.mcp_servers or []:
+        spec = {"server_label": server} if isinstance(server, str) else dict(server)
+        tools.append({**spec, "type": "mcp", "require_approval": "never"})
     body: dict[str, Any] = {
         "model": req.model,
         "input": messages_to_input(messages),
@@ -251,6 +247,7 @@ def completion_from_response(resp: dict, model: str) -> dict:
     reasoning: list[str] = []
     tool_calls: list[dict] = []
     searches: list[dict] = []
+    mcp: list[dict] = []
     logprobs: list[dict] = []
     for it in resp.get("output") or []:
         ty = it.get("type")
@@ -279,6 +276,8 @@ def completion_from_response(resp: dict, model: str) -> dict:
                     },
                 }
             )
+        elif ty in ("mcp_call", "mcp_list_tools"):
+            mcp.append(it)
         elif ty == "web_search_call":
             searches.append(
                 {
@@ -319,7 +318,11 @@ def completion_from_response(resp: dict, model: str) -> dict:
         ],
         "usage": _usage(resp.get("usage")),
         # the usage is the context held; the sums over the search rounds are under server_tools
-        "x_yunshu": {**(resp.get("x_yunshu") or {}), "web_search": searches},
+        "x_yunshu": {
+            **(resp.get("x_yunshu") or {}),
+            "web_search": searches,
+            **({"mcp": mcp} if mcp else {}),
+        },
     }
 
 
@@ -448,6 +451,12 @@ class _ChunkWriter:
             it = ev.get("item") or {}
             if it.get("type") == "web_search_call":
                 self.items[oi] = it
+            elif it.get("type") in ("mcp_call", "mcp_list_tools"):
+                out.append(self._delta({}, extra={"mcp": [it]}))
+        elif t == "response.in_progress":
+            out.append(
+                self._delta({})
+            )  # parsed chat traffic also keeps idle timers alive
         elif t in ("response.completed", "response.incomplete"):
             r = ev.get("response") or {}
             if self.annotations:
@@ -495,15 +504,15 @@ class _ChunkWriter:
 
 
 async def chat_with_web_search(req, messages: list[dict], request):
-    """Run a chat request that carries ``web_search_options``; returns a chat-shaped Response."""
+    """Run the shared hosted-tool loop and return a chat-shaped response."""
     from fastapi import HTTPException
 
     from .responses_loop import create_with_server_tools_responses
 
     if req.n != 1:
         raise HTTPException(400, "web_search_options does not support n > 1")
-    rreq = to_responses_request(req, messages)
-    resp = await create_with_server_tools_responses(rreq, request)
+    rreq = to_responses_request(req, messages, web_search=wants_web_search(req))
+    resp = await create_with_server_tools_responses(rreq, request, allow_approval=False)
     if not req.stream:
         if not isinstance(resp, JSONResponse) or resp.status_code != 200:
             return resp

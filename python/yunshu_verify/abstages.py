@@ -102,6 +102,7 @@ def engaged_specs(items: list[str]) -> tuple[list[str], list[str]]:
 DECLARED_FALLBACKS = {
     "qwen4_qsa_unplanned": "QSA plan declined; per-row selection",
     "qwen4_segment_eager": "Flash-Next segment remains eager",
+    "moe_prefill_grouped_refused": "a routed block that never took the grouped prefill says so since 12-27; the path is unchanged",
     "gdn_verify_gate": "GDN verify uses upstream path",
     "spec_cache_cannot_trim": "Draft cache cannot roll back",
     "ragged_attention_dtype": "the MTP head's fp16 / fp32 attention runs masked SDPA (the ragged Metal kernels take bf16 only); draft-only, identity 0 mismatches, no cast (it would be lossy)",

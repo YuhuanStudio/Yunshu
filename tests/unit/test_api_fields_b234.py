@@ -44,7 +44,7 @@ async def test_an_old_sse_client_gets_its_reply_on_the_stream(monkeypatch):
     monkeypatch.setattr("yunshu_gateway.auth_guard.check_permission", lambda *a: None)
     monkeypatch.setattr("yunshu_gateway.auth_guard.resolve_owner", lambda r: "me")
 
-    async def answer(request):
+    async def answer(request, stream_to=None):
         return mcp.JSONResponse({"jsonrpc": "2.0", "id": 1, "result": {}})
 
     monkeypatch.setattr(mcp, "_mcp_message", answer)

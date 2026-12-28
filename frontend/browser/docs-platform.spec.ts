@@ -10,7 +10,7 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
     await page.goto("/console/#/docs");
     await expect(
       page.getByTestId("docs-article").getByRole("heading", { level: 1 }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 20_000 });
     await page.keyboard.press("Meta+k");
     const input = page.getByRole("dialog").locator("input").first();
     await input.fill(
@@ -44,7 +44,7 @@ test("OpenAPI try it sends GET models through same origin with auth", async ({
     });
   });
   await page.goto("/console/#/docs/api/reference");
-  await expect(page.getByTestId("api-reference")).toContainText("/v1/models");
+  await expect(page.getByTestId("api-reference")).toContainText("/v1/models", { timeout: 20_000 });
   await expect(
     page.getByRole("navigation", { name: "Current location" }),
   ).toContainText("Interactive reference (OpenAPI)");

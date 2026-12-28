@@ -44,84 +44,9 @@ output {
   font-variant-numeric: tabular-nums;
 }
 
-/*
- * Type scale (YunDesign): the whole console uses eight styles, each size / weight / line-height.
- *   12/400/16 caption     12/500/16 label     12/400/16 mono (ids, code)
- *   13/400/20 body        13/500/20 button    14/600/20 section heading
- *   20/600/28 page title  22/600/28 stat value
- * Wrapper classes (text-sm, font-medium, leading-snug ...) cannot add a ninth: every element's
- * line-height snaps to the 4px grid (round(1.45em): 12 -> 16, 13 -> 20, 14 -> 20, 20 -> 28) and the
- * named classes below pin theirs. Unlayered on purpose, so it beats the utilities layer.
- */
-:where([data-yunui-density="compact"]) * {
-  line-height: round(nearest, 1.45em, 4px);
-}
-[data-yunui-density="compact"] .text-caption,
-[data-yunui-density="compact"] .text-label,
-[data-yunui-density="compact"] .yunui-table .yunui-th {
-  line-height: 16px;
-}
-[data-yunui-density="compact"] .text-body,
-[data-yunui-density="compact"] .yunui-table,
-[data-yunui-density="compact"] .nav-item,
-[data-yunui-density="compact"] .nav-tab {
-  line-height: 20px;
-}
-/* Buttons follow their own size: 13 -> 20, 12 -> 16. A Button size="xs" keeps YunUI's 11 px line box. */
-[data-yunui-density="compact"] .btn:not(.btn-xs) {
-  line-height: round(nearest, 1.45em, 4px);
-}
-[data-yunui-density="compact"] .heading-md,
-[data-yunui-density="compact"] .yunui-section-title,
-[data-yunui-density="compact"] .yunui-card-title {
-  line-height: 20px;
-}
-:where(.font-mono, code, kbd, samp, pre, pre *) {
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 16px;
-}
-[data-yunui-density="compact"] .nav-section,
-.text-xs.font-medium {
-  font-weight: 400;
-}
-.nav-item,
-.btn:not(.btn-xs),
-.nav-tab {
-  font-size: 13px;
-  font-weight: 500;
-}
-/* Page title 20/600/28; stat value 22/600/28. Descendants keep the pinned line-height. */
-.text-2xl *,
-.text-3xl *,
-:where([data-yunui-density="compact"]) .yunui-stat-value *,
-:where([data-yunui-density="compact"]) .heading-xl * {
-  line-height: inherit;
-}
-/* ...except where a descendant sets its own size: that size's line-height wins again. */
-.text-xs {
-  line-height: 16px;
-}
-.text-sm,
-.text-base {
-  line-height: 20px;
-}
-[data-yunui-density="compact"] .heading-xl {
-  font-size: 20px;
-  line-height: 28px;
-}
-.text-3xl,
-.text-2xl,
-/* ModelEntity's header name is YunUI's heading-lg, which compact density shrinks to 16: the console lifts it to its 22/28 step. */
-[data-yunui-density="compact"] .heading-lg,
-[data-yunui-density="compact"] .yunui-stat-value {
-  font-size: 22px;
-  line-height: 28px;
-}
-.text-sm.font-semibold,
-.text-base.font-semibold,
-.text-lg.font-semibold {
-  font-size: 14px;
+/* A flex row never squeezes a control: YunUI's Switch and Button size="icon" may shrink (YUNUI_REPORT.md). */
+[role="switch"] {
+  flex-shrink: 0;
 }
 
 /* Skip link: first in the tab order, visible only while focused. */
@@ -143,64 +68,14 @@ output {
   transform: none;
 }
 
-/* The inline empty state is 260 px wide in any card: a sentence broke with one character on its last line. */
-[data-yunui="empty-state"][data-size="inline"] {
-  max-width: min(28rem, 100%);
-  text-wrap: balance;
-}
-
-/* YunUI's menu item sets no space between its icon and its words. */
-[role="menuitem"] {
-  gap: 0.5rem;
-}
-
-/* A visible keyboard ring that wrapper classes (pill buttons, cards) cannot remove. Text fields that
-   live inside a host which draws its own focus state (the command palette, the chat composer, a message's own editor bubble) and
-   list options (which highlight their row) are left out: a square ring inside a rounded card clashes. */
-:where(a, button, select, summary, [role="button"], [tabindex]):not(
-    [role="option"],
-    [role="menuitem"]
-  ):focus-visible,
-:where(input, textarea):not(
-    [role="combobox"],
-    [data-yunui="chat-composer"] *,
-    [data-yunui="message-editor"] *
-  ):focus-visible {
-  outline: 2px solid var(--text-primary);
-  outline-offset: 2px;
-  /* One ring per control: YunUI controls also draw a Tailwind box-shadow ring on focus; this outline replaces it. */
-  --tw-ring-shadow: 0 0 #0000;
-  --tw-ring-offset-shadow: 0 0 #0000;
-}
-/* A chart you can focus to read it by keyboard: YunUI sets the outline inline, so the ring needs !important. */
-[data-yunui="column-chart"]:focus-visible,
-[data-yunui="sparkline-tip"]:focus-visible,
-[data-testid="metric-plot"]:focus-visible {
-  outline: 2px solid var(--text-primary) !important;
-  outline-offset: 2px;
-}
-
-/* The active theme is declared to the browser, so Safari's automatic dark appearance and the UA's own form controls,
-   scrollbars and canvas follow the console's choice instead of the system setting. */
-:root {
-  color-scheme: light;
-}
-/* true-black is YunUI's second dark theme (its stylesheet scopes dark rules to both). */
-:root:is(.dark, .true-black) {
-  color-scheme: dark;
-}
-/* The engine pill carries a model name, which is prose, not a measurement: sans, not mono. */
-.pill-sans .font-mono {
-  font-family: var(--font-sans);
-}
-
 /* The top bar's pills float over the page; the page pads past them with --bar-clear (safe area or 16 px, plus the pill row). */
 .shell-column {
   --bar-clear: calc(max(1rem, env(safe-area-inset-top)) + 2.5rem);
 }
 
 /* Each pill of the floating top bar sits on its own surface, the one the status capsules at the bottom use
-   (elevated fill, hairline border, soft shadow), so scrolled content never shows through or behind it. */
+   (the card fill, hairline border, soft shadow), so scrolled content never shows through or behind it. The whole
+   bar is one surface. */
 /* One height for every pill in the top bar (breadcrumb, title, live and status pills, docs / ask / search /
    language, and the round icon buttons), so they cannot drift apart. */
 :root {
@@ -215,10 +90,14 @@ output {
 .shell-bar .card.bar-pill-icon {
   border: 1px solid var(--border-default, var(--border));
 }
+/* YunUI's theme toggle stands in a 44 px wrapper: in the bar it is one pill's height. */
+.shell-bar [data-theme-toggle] > div {
+  height: var(--bar-pill-h);
+}
 /* YunUI's language pill is a wrapper around a fixed h-9 trigger. */
 .shell-bar .bar-pill button {
   height: var(--bar-pill-h);
-  background: var(--bg-elevated);
+  background: var(--bg-card);
   border: 1px solid var(--border-default, var(--border));
   box-shadow: 0 6px 20px -8px rgb(0 0 0 / 0.35);
 }
@@ -230,7 +109,7 @@ output {
   padding: 0;
 }
 .shell-bar .card {
-  background: var(--bg-elevated);
+  background: var(--bg-card);
   border-color: var(--border-default, var(--border));
   box-shadow: 0 6px 20px -8px rgb(0 0 0 / 0.35);
 }
@@ -261,43 +140,20 @@ h1[tabindex="-1"]:focus-visible {
   outline: none;
 }
 
-/* Phone: stat cards are compact 2-up tiles (icon, number, label); the sub-lines live in the strip and on Requests. */
-@media (max-width: 639px) {
-  [data-stat-grid] .card {
-    padding: 0.75rem;
-  }
-  [data-stat-grid] .yunui-stat-toprow {
-    display: none;
-  }
-  [data-stat-grid] .yunui-stat-icon {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-  }
-  [data-stat-grid] .yunui-stat-sub {
-    display: none;
-  }
-}
-
-/* One stat value size app-wide (the YunDesign 22). */
-.yunui-stat-value {
-  font-size: 1.375rem;
-  line-height: 28px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Ages, counts and rates in a stat sub-line keep equal digit widths. */
-.yunui-stat-sub {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Stat sub-lines wrap instead of ending in an ellipsis: the copy is short enough, and a clipped number is worse than a second line. */
-[data-yunui-density="compact"] [data-stat-grid] .yunui-stat-sub {
+/* A stat card's sub-line carries readings: it wraps (YunUI cuts it with an ellipsis, and a cut number is lost),
+   keeps two lines of room so a wrap moves nothing below, and its digits have one width. */
+[data-yunui-density="compact"] .yunui-stat-sub {
+  min-height: 2lh;
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
-  /* Two lines reserved, so a sub-line that wraps for one reading never moves the row below. */
-  min-height: 2lh;
+  font-variant-numeric: tabular-nums;
+}
+/* Phone: 2-up tiles carry the label and the number; the sub-lines live in the strip and on Requests. */
+@media (max-width: 639px) {
+  [data-stat-grid] .yunui-stat-sub {
+    display: none;
+  }
 }
 
 /* No pull-to-refresh and no rubber-band on the page itself: the console scrolls inside its own
@@ -373,11 +229,6 @@ body {
   }
 }
 
-/* A stat card's meta line keeps two lines of room: it may wrap, the card does not change height. */
-[data-stat-grid] .yunui-stat-sub {
-  min-height: 2lh;
-}
-
 /* YunUI's timeline is at least 32 rem wide; in the detail column (20 rem) its second half was out of sight. The whole axis fits here, and a
    very short span is as wide as its time, not as its padding, so it does not lie on the next one. */
 .request-trace .overflow-x-auto > div {
@@ -403,23 +254,19 @@ body {
     color-mix(in srgb, var(--color-foreground) 30%, transparent);
 }
 
-/* YunUI's toast gives its action no hover. */
-[data-sonner-toast] [data-button] {
-  transition: opacity 0.12s;
-}
-[data-sonner-toast] [data-button]:hover {
-  opacity: 0.85;
-}
-
-/* Fixed live lanes: a completion frees its lane without moving surviving requests. */
-/* A lane keeps one height whether it holds a request or is vacant, or the rows below it move when a request ends. Below 768 px a
-   row's own height is 76.5-77 px (two lines in the request cell, padding, border): the slot must be at least that, or the lane
-   shrank by 5 px when it emptied (the phone Requests page, real-load-replay). The table row height is a minimum. */
-.live-request-slot {
-  height: 4.875rem;
+/* Request rows have one height in every view, whatever they hold, and a vacant live lane is as tall as a filled one, or the
+   rows below it move when a request ends. Below 1040 px a row has two lines; on a phone its two buttons stand one over
+   the other. */
+.request-slot {
+  height: 4rem;
 }
 @media (min-width: 768px) {
-  .live-request-slot {
+  .request-slot {
+    height: 3.5rem;
+  }
+}
+@media (min-width: 1040px) {
+  .request-slot {
     height: 2.75rem;
   }
 }
@@ -491,21 +338,18 @@ body {
 
 @media (hover: hover) {
   @layer components {
-    /* YunUI lights every `.card` on hover as if it were clickable (`.card:hover` border step). A card is a
-     panel; only `.card-interactive` (a clickable card) answers the pointer. YunUI should scope
-     `.card:hover` to `.card-interactive`; until then the panel keeps its resting border and shadow. */
+    /* YunUI steps the border of every `.card` on hover, clickable or not. A panel does not answer the pointer. */
     .card:not(.card-interactive):hover {
-      border-color: var(--border-hairline);
-      box-shadow: var(--shadow-xs);
+      border-color: var(--border-subtle);
     }
   }
 
-  /* YunUI's table row highlights on hover. Only a row that opens something (`data-opens`, the request list) keeps
-     that: elsewhere the actions are the buttons inside, and a highlight would promise a click that does nothing. */
+  /* YunUI fills every table row on hover. Only a row that opens something (`data-opens`) keeps that. */
   tr:not([data-state="selected"], [data-opens]):hover {
-    background-color: transparent;
+    --row-fill: transparent;
   }
 
+  /* YunUI gives a text field, a switch and a check box no hover of their own: these say they can be pressed. */
   /* Fields: the border steps up one notch (the outline button's hover border). A focused or invalid
      field keeps its own border. */
   :where(
@@ -622,7 +466,10 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
     transition:
       clip-path 90ms var(--ease-in),
       translate 90ms var(--ease-in),
-      opacity 0s linear 90ms;
+      opacity 0s linear 90ms,
+      /* nothing changes it: YunUI keeps the island mounted for its longest duration (delays not counted), and the
+         clip must reach the capsule before it goes */
+      visibility 160ms;
   }
   html[data-island-from="bottom"]
     [data-yunui="status-island"][data-state="closed"]
@@ -636,7 +483,10 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
     transition:
       clip-path 90ms var(--ease-in),
       translate 90ms var(--ease-in),
-      opacity 0s linear 90ms;
+      opacity 0s linear 90ms,
+      /* nothing changes it: YunUI keeps the island mounted for its longest duration (delays not counted), and the
+         clip must reach the capsule before it goes */
+      visibility 160ms;
   }
   [data-yunui="status-island-scrim"] {
     transition-duration: 200ms !important;
@@ -664,14 +514,6 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
   }
 }
 
-/* The page tab strip (settings, API, keys, diagnostics ...) fits its row from a tablet up: eight tabs at the default padding were 5 px
-   wider than the column at 1024 px and the strip scrolled. On a phone it scrolls by design (swipe). */
-@media (min-width: 640px) {
-  [data-testid="page-tabs"] .nav-tab {
-    padding-inline: 0.875rem;
-  }
-}
-
 /* A model entity whose display name may wrap (a table row) while its mono id chip keeps its one line with an ellipsis: YunUI's `truncate`
    prop covers both, so the name alone is released here. */
 .wrap-name > div > div:first-child > :first-child {
@@ -681,15 +523,15 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
   overflow-wrap: break-word;
 }
 
-/* A live lane has one fixed height (a vacant lane is as tall as a filled one, or the rows below it move when a request ends): its entity
+/* A request row has one fixed height (a vacant lane is as tall as a filled one, or the rows below it move when a request ends): its entity
    keeps the name and the status badge on one line, the name ellipsised. Tables elsewhere let the name wrap. */
-.live-request-slot [data-entity-row] {
+.request-slot [data-entity-row] {
   flex-wrap: nowrap;
 }
-.live-request-slot [data-entity-name] wbr {
+.request-slot [data-entity-name] wbr {
   display: none; /* a <wbr> is a break opportunity even under nowrap */
 }
-.live-request-slot [data-entity-name] {
+.request-slot [data-entity-name] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -713,10 +555,27 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
   mask-image: linear-gradient(to top, #000 70%, transparent);
 }
 
-/* The composer's model menu and send button stay at the right edge when its toolbar wraps (a phone). */
-[data-yunui="chat-composer"] textarea ~ div > div:last-child,
-[data-yunui="chat-composer"] > div:last-child > div:last-child {
-  margin-left: auto;
+/* The top bar floats the same way: what scrolls under it (a page's tabs) is veiled, never read between the capsules. */
+/* A chat page is one surface to its edges and nothing of it scrolls under the bars: no veil of the window colour,
+   the capsules float on the chat itself. */
+[data-chat] .shell-bar::before,
+[data-chat] [data-testid="status-band"]::before {
+  display: none;
+}
+.shell-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: calc(var(--bar-clear) + 0.75rem);
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(
+    to bottom,
+    var(--bg-window) 84%,
+    color-mix(in srgb, var(--bg-window) 0%, transparent)
+  );
+  backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to bottom, #000 90%, transparent);
 }
 
 /* Light theme: the third chart colour (teal) is 2.8:1 on a white card, below the 3:1 a line needs. The same hue a

@@ -33,6 +33,13 @@ export const number = (v: number | null | undefined, digits = 1) =>
 /** Fixed decimals, so a polled value keeps the same number of characters. */
 export const fixed = (v: number | null | undefined, digits = 1) =>
   missing(v) ? "—" : numberFormat(digits, digits).format(v);
+/** A count for a narrow column: exact below 10,000, then `88.3k`, `246k`, `1.2M`. The exact figure belongs in a title. */
+export const shortCount = (v: number | null | undefined) => {
+  if (missing(v) || Math.abs(v) < 10_000) return number(v, 0);
+  if (Math.abs(v) < 999_500)
+    return `${number(v / 1000, Math.abs(v) < 99_950 ? 1 : 0)}k`;
+  return `${number(v / 1_000_000, 1)}M`;
+};
 /** `0.42` -> `42%`, without locale-specific spacing surprises. */
 export const percent = (ratio: number | null | undefined, digits = 0) => {
   if (missing(ratio)) return "—";

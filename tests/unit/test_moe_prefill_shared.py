@@ -236,7 +236,7 @@ def test_a_module_is_found_by_its_shape_and_another_activation_takes_the_grouped
 
 @metal
 def test_what_cannot_enter_is_counted_with_its_reason(monkeypatch, admitted):
-    from yunshu_engine import engagement
+    from yunshu_engine import engagement, fallbacks
 
     class SwitchMLP:  # two projections, no gate
         def __call__(self, x, inds):
@@ -259,6 +259,7 @@ def test_what_cannot_enter_is_counted_with_its_reason(monkeypatch, admitted):
     )
     monkeypatch.setattr(moe_prefill, "routed_rows", boom)
     engagement.reset()
+    fallbacks.reset()
     got = moe_prefill.certify_model(lm)
     assert got["certified"] == 0
     assert got["refused"] == {
@@ -267,6 +268,8 @@ def test_what_cannot_enter_is_counted_with_its_reason(monkeypatch, admitted):
         "self_test_error:TypeError": 1,
     }
     assert engagement.snapshot()["moe_prefill_grouped.refused.own_call"]["count"] == 1
+    recorded = fallbacks.counts()["moe_prefill_grouped_refused"]
+    assert recorded["count"] == 3  # every refusal recorded, not just the first (B-506)
     assert not moe_prefill.certified(raising)
 
 
@@ -295,7 +298,6 @@ def test_installing_again_updates_the_short_kernel_mark_of_an_owned_module():
         owned.disown(sw)
 
 
-@metal
 @pytest.mark.parametrize(
     "module,cls",
     [("moondream3", "MoEMLP"), ("diffusion_gemma", "Experts"), ("ergo", "Experts")],
@@ -314,8 +316,14 @@ def test_a_block_that_runs_its_own_switch_projections_is_counted(module, cls):
     block.second = SwitchLinear(16, 8, 2, bias=False)
     lm = SimpleNamespace(named_modules=lambda: [("m", block)])
     assert moe_prefill.routed_modules(lm) == [(block, block)]
+    from yunshu_engine import fallbacks
+
+    fallbacks.reset()
     got = moe_prefill.certify_model(lm)
     assert (got["certified"], got["refused"]) == (0, {"switch_layout": 1})
+    recorded = fallbacks.counts()["moe_prefill_grouped_refused"]
+    assert recorded["count"] == 1  # the family gets its reason (B-506)
+    assert recorded["first"] == f"{cls}: switch_layout"
 
 
 @metal
@@ -355,3 +363,118 @@ def test_llama4s_routed_block_gives_the_stock_bits_on_the_short_kernel():
         assert mlp_experts.STATS["calls"] == before + len(inputs)
     finally:
         owned.disown(block.experts)
+
+
+def test_which_of_the_five_routed_families_take_the_short_expert_kernel():
+    """llama4, dots1, klear and afmoe take the short expert kernel, muse_spark's PreciseSwiGLU refuses it
+    (B-506 G2). The bit comparison against upstream needs mx.quantize, which commits a Metal buffer, so a
+    CPU run can only list (the spec's else clause) and the llama4 comparison stays with the Metal test
+    above. rule() reads attributes only, so the real blocks are built here and only the affine 4-bit
+    state is faked: the verdicts are the ones the real quantization gives (step 0 reproduced them)."""
+    import importlib
+
+    import mlx.nn as nn
+
+    class FakeAffine(nn.Module):
+        """An affine 4-bit projection as attributes only: what rule() reads, nothing more."""
+
+        mode = "affine"
+        bits = 4
+        group_size = 64
+
+        def __init__(self, weight):
+            super().__init__()
+            self.weight = weight
+            self.scales = mx.zeros(
+                (*weight.shape[:-1], weight.shape[-1] // self.group_size),
+                dtype=mx.bfloat16,
+            )
+            self.biases = self.scales
+
+    recipes = {
+        "llama4": (
+            "MoE",
+            SimpleNamespace(
+                hidden_size=64,
+                intermediate_size=128,
+                num_local_experts=8,
+                num_experts_per_tok=1,
+            ),
+        ),
+        "dots1": (
+            "Dots1MoE",
+            SimpleNamespace(
+                num_experts_per_tok=1,
+                n_shared_experts=1,
+                hidden_size=64,
+                moe_intermediate_size=64,
+                n_routed_experts=8,
+                norm_topk_prob=True,
+                routed_scaling_factor=1.0,
+                n_group=1,
+                topk_group=1,
+                mlp_bias=False,
+            ),
+        ),
+        "klear": (
+            "KlearSparseMoeBlock",
+            SimpleNamespace(
+                norm_topk_prob=True,
+                num_experts=8,
+                num_experts_per_tok=1,
+                hidden_size=64,
+                moe_intermediate_size=64,
+                n_shared_experts=1,
+            ),
+        ),
+        "afmoe": (
+            "AfmoeMoE",
+            SimpleNamespace(
+                num_experts=8,
+                num_experts_per_tok=1,
+                route_norm=True,
+                route_scale=1.0,
+                score_func="softmax",
+                n_group=1,
+                topk_group=1,
+                hidden_size=64,
+                moe_intermediate_size=64,
+                num_shared_experts=1,
+            ),
+        ),
+        "muse_spark": (
+            "MoE",
+            SimpleNamespace(
+                hidden_size=64,
+                moe_hidden_size=32,
+                num_local_experts=8,
+                num_experts_per_tok=1,
+                routed_scaling_factor=1.0,
+                output_multiplier=1.0,
+                rms_norm_eps=1e-5,
+                moe_intermediate_size=64,
+                post_norm_eps=1e-5,
+            ),
+        ),
+    }
+    verdicts = {}
+    for family, (cls, config) in recipes.items():
+        kind = getattr(
+            importlib.import_module(f"mlx_vlm.models.{family}.language"), cls
+        )
+        block = kind(config)
+        sw = block.experts
+        listed = moe_prefill.routed_modules(
+            SimpleNamespace(named_modules=lambda: [("m", block)])
+        )
+        assert any(value is sw for _, value in listed), (family, listed)
+        for name in ("gate_proj", "up_proj", "down_proj"):
+            setattr(sw, name, FakeAffine(getattr(sw, name).weight))
+        verdicts[family] = mlp_experts.rule(sw)
+    assert verdicts == {
+        "llama4": None,
+        "dots1": None,
+        "klear": None,
+        "afmoe": None,
+        "muse_spark": "activation",
+    }

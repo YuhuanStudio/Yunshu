@@ -13,7 +13,6 @@ Everything lies in directories of its own: adding or changing this suite never t
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -63,11 +62,10 @@ def corpus() -> tuple[list[dict], str]:
     return [json.loads(x) for x in raw.decode().splitlines() if x.strip()], sha()
 
 
-def sha() -> str:
-    h = hashlib.sha256(CORPUS_FILE.read_bytes())
-    for f in (Path(__file__), Path(qplan.__file__)):
-        h.update(f.read_bytes())
-    return h.hexdigest()[:12]
+def sha(*, teacher: bool = False) -> str:
+    from . import qidentity
+
+    return qidentity.sha("short", teacher=teacher)
 
 
 def wrong_draft(forced: list[int], at: int, k: int, turn: int) -> tuple[list[int], int]:

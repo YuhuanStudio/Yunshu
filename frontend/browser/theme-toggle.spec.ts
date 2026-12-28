@@ -37,9 +37,9 @@ for (const width of [1440, 1280])
           .filter((r) => r.width > 0);
         const l = lefts.reduce((a, b) => (b.left < a.left ? b : a));
         // the page scroller owns the visible classic scrollbar: its content edge is its border box minus the bar
-        const scroller = Array.from(
-          document.querySelectorAll<HTMLElement>("div"),
-        ).find((e) => getComputedStyle(e).overflowY === "scroll")!;
+        const scroller = document.querySelector<HTMLElement>(
+          '[data-testid="page-scroll"]',
+        )!;
         const sr = scroller.getBoundingClientRect();
         const scrollbar = scroller.offsetWidth - scroller.clientWidth;
         const contentRight = sr.right - scrollbar;

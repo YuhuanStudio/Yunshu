@@ -9,6 +9,7 @@ import {
   Th,
   Thead,
   Tr,
+  Field,
 } from "@yuhuanowo/yunui";
 import { Bug } from "lucide-react";
 import { t, useLocale } from "./i18n/index.ts";
@@ -140,15 +141,17 @@ export function ObservePanel({
             </span>
           )}
         </div>
-        <label className="flex items-center gap-2 text-sm">
+        <Field
+          layout="check"
+          label={t("requests.debug.toggle")}
+          className="w-auto"
+        >
           <Switch
             checked={open}
             onCheckedChange={toggle}
-            aria-label={t("requests.debug.toggle")}
             data-testid="observe-toggle"
           />
-          {t("requests.debug.toggle")}
-        </label>
+        </Field>
       </div>
       <Presence show={open && !quiet}>
         <p className="mb-2 text-xs text-muted-foreground">
@@ -193,7 +196,7 @@ export function ObservePanel({
                   >
                     <Td className={ENTITY_CELL} title={row.id}>
                       <div className="max-w-[16rem]">
-                        <IDBadge text={row.id.slice(-10)} truncate />
+                        <IDBadge text={row.id} />
                       </div>
                     </Td>
                     {cells.map((c) => (

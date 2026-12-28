@@ -254,7 +254,7 @@
      "execution_device": "m5",
      "gpu_us": 10033.8,
      "predicted_us": 9911.3,
-     "remote_host": "mac",
+     "remote_host": "m3",
      "roofline_pct": 98.8,
      "top_gpu": [
       [
@@ -287,7 +287,7 @@
      "execution_device": "m5",
      "gpu_us": 267658.7,
      "predicted_us": 28931.3,
-     "remote_host": "mac",
+     "remote_host": "m3",
      "roofline_pct": 10.8,
      "top_gpu": [
       [
@@ -566,7 +566,7 @@
      "execution_device": "m5",
      "gpu_us": 953.4,
      "predicted_us": 1171.3,
-     "remote_host": "mac",
+     "remote_host": "m3",
      "roofline_pct": 122.9,
      "top_gpu": [
       [
@@ -599,7 +599,7 @@
      "execution_device": "m5",
      "gpu_us": 10041.4,
      "predicted_us": 1946.3,
-     "remote_host": "mac",
+     "remote_host": "m3",
      "roofline_pct": 19.4,
      "top_gpu": [
       [

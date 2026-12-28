@@ -32,6 +32,35 @@ class ReferenceSupport:
 
 _REGISTRY: dict[str, ReferenceSupport] = {}
 
+# Below this size the extra tail forward can cost more than the restore clone
+# (B-637: 30K loses, 80K starts winning). Only the newest checkpoint gets room.
+# 1.25 GiB (Qwen4: 65,536 tokens) wins on speed; its quality verdict is open, so the
+# tip follows REFERENCE_MIN_GB's default until the whole gate says PASS (12-27).
+TIP_REFERENCE_MIN_BYTES = 4 << 30
+
+
+def wants_reference(
+    kv_bytes: int, padded_bytes: int, budget: int | None, *, tip: bool = True
+) -> bool:
+    """Keep the large-prompt copy-avoidance rule, plus an affordable conversation tip.
+
+    REFERENCE_MIN_GB still selects large checkpoints even when padding cannot fit;
+    zero still disables references. The smaller tip must fit, including its room,
+    in the existing RAM budget. Eviction at store remains authoritative.
+    """
+    from . import settings
+
+    minimum = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
+    return minimum > 0 and (
+        kv_bytes >= minimum
+        or (
+            tip
+            and kv_bytes >= TIP_REFERENCE_MIN_BYTES
+            and budget is not None
+            and padded_bytes <= budget
+        )
+    )
+
 
 def declare(name: str, ready: bool, reason: str) -> None:
     """Declare a cache type by its ``module.qualname`` (matched along the class's MRO)."""

@@ -1,4 +1,5 @@
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
+import { copyLabels } from "./copy-labels.ts";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
 import { PageHead } from "./PageHead";
 import {
@@ -14,9 +15,9 @@ import {
   Card,
   CustomSelect,
   EmptyState,
-  IconButton,
   Input,
   SegmentedTray,
+  CopyButton,
 } from "@yuhuanowo/yunui";
 import { DashboardPage } from "@yuhuanowo/yunui/patterns";
 import {
@@ -91,11 +92,9 @@ const stamp = (r: LogRecord) =>
 const LogRow = memo(function LogRow({
   r,
   isFresh,
-  onCopy,
 }: {
   r: LogRecord;
   isFresh: boolean;
-  onCopy: (value: string, message: string) => void;
 }) {
   return (
     <div
@@ -114,10 +113,10 @@ const LogRow = memo(function LogRow({
       >
         {r.logger}
       </span>
-      <IconButton
-        icon={<Copy size={12} />}
-        label={t("logs.action.copyLine")}
-        onClick={() => onCopy(formatLine(r), t("logs.copiedLine"))}
+      <CopyButton
+        iconOnly
+        value={formatLine(r)}
+        labels={copyLabels(t("logs.action.copyLine"))}
         className="order-2 ml-auto h-5 w-5 min-h-0 min-w-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 max-sm:w-8 md:order-last [@media(hover:none)]:opacity-60"
       />
       <span className="order-3 min-w-0 basis-full break-words font-mono md:order-none md:basis-0 md:flex-1">
@@ -585,29 +584,13 @@ export default function Logs({ connection }: { connection: Connection }) {
                           count: number(block.records.length, 0),
                         })}
                       </span>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() =>
-                          copy(
-                            block.records.map(formatLine).join("\n"),
-                            t("logs.copiedAll", {
-                              count: block.records.length,
-                            }),
-                          )
-                        }
-                      >
-                        <Copy size={13} />
-                        {t("logs.previous.copy")}
-                      </Button>
+                      <CopyButton
+                        value={block.records.map(formatLine).join("\n")}
+                        labels={copyLabels(t("logs.previous.copy"))}
+                      />
                     </div>
                     {block.records.slice(-WINDOW_ROWS).map((r) => (
-                      <LogRow
-                        key={`p${i}-${r.id}`}
-                        r={r}
-                        isFresh={false}
-                        onCopy={copy}
-                      />
+                      <LogRow key={`p${i}-${r.id}`} r={r} isFresh={false} />
                     ))}
                   </div>
                 ))}
@@ -635,12 +618,7 @@ export default function Logs({ connection }: { connection: Connection }) {
               </div>
             )}
             {visible.map((r) => (
-              <LogRow
-                key={r.id}
-                r={r}
-                isFresh={fresh(String(r.id))}
-                onCopy={copy}
-              />
+              <LogRow key={r.id} r={r} isFresh={fresh(String(r.id))} />
             ))}
           </div>
         ) : (

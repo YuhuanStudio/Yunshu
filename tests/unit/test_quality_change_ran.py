@@ -569,6 +569,107 @@ def test_a_change_without_a_counter_says_so(tmp_path):
     assert any("no counter in the change" in x for x in diffrun.lines_of(got))
 
 
+SETTINGS_PY = "import os\n\n\ndef get(name):\n    return os.environ.get(name)\n"
+
+# one commit, two environments (SPEC-165 point 3): the difference is a setting, not code. YUNSHU_DRAFT is read by
+# code every scored request runs; YUNSHU_TOWER by code no request reaches.
+DRAFT = (
+    BASE.replace(
+        "from yunshu_engine import engagement\n",
+        "from yunshu_engine import engagement, settings\n",
+    )
+    .replace(
+        "def lookup(store, key):\n",
+        "def lookup(store, key):\n"
+        '    if settings.get("YUNSHU_DRAFT") == "mtp":\n'
+        '        engagement.count("draft_mtp")\n',
+    )
+    .replace(
+        "def idle():\n",
+        "def tower():\n"
+        '    engagement.count("tower_vision")\n'
+        '    if settings.get("YUNSHU_TOWER") == "on":\n'
+        "        return True\n"
+        "    return False\n\n\n"
+        "def idle():\n",
+    )
+)
+
+WARM = BASE.replace(
+    "from yunshu_engine import engagement\n",
+    "from yunshu_engine import engagement, settings\n",
+).replace(
+    "def idle():\n",
+    'def warm():\n    return settings.get("YUNSHU_WARM") == "1"\n\n\ndef idle():\n',
+)
+
+
+def _env_judge(tmp_path, engine, switches, requests=REQUESTS, load="", differ=True):
+    """``--base X --cand X --cand-env ...``: the same tree on both sides, the candidate running another environment."""
+    files = {"settings.py": SETTINGS_PY}
+    base = _tree(tmp_path / "base", engine, **files)
+    cand = _tree(tmp_path / "cand", engine, **files)
+    arm = _capture(tmp_path, cand, requests, load)
+    return diffrun.judge(base, cand, arm, records_differ=differ, settings=switches)
+
+
+def test_an_environment_only_difference_is_answered_with_settings_and_counters(
+    tmp_path, monkeypatch
+):
+    """SPEC-165 point 3: "351 of 412 changed blocks never ran" was thirty merged changes read as one. With one commit on both
+    sides the candidate has no changed block at all, so the check has to name the settings that switch and the counters that move."""
+    monkeypatch.setenv("YUNSHU_DRAFT", "mtp")
+    got = _env_judge(tmp_path, DRAFT, (("YUNSHU_DRAFT", "mtp"),))
+    assert got.ok, got.reasons
+    assert got.change.units and not got.reasons
+    lines = diffrun.lines_of(got)
+    assert not any("changed engine blocks" in x for x in lines)
+    assert any("YUNSHU_DRAFT=mtp" in x for x in lines)
+    assert any("counters the captures moved" in x and "draft_mtp=3" in x for x in lines)
+    assert any(
+        "tower_vision" in x for x in lines
+    )  # of the files they ran, this one none moved
+
+
+def test_a_setting_the_captures_did_not_take_is_a_reason_of_its_own(
+    tmp_path, monkeypatch
+):
+    """The switch is named with its value, and a test that covers it is the way out."""
+    monkeypatch.setenv("YUNSHU_DRAFT", "mtp")
+    got = _env_judge(tmp_path, DRAFT, (("YUNSHU_DRAFT", "mtp"), ("YUNSHU_TOWER", "on")))
+    assert not got.ok
+    assert got.not_taken == {"YUNSHU_TOWER": "on"}
+    assert any("YUNSHU_TOWER=on" in r for r in got.reasons)
+    assert any("YUNSHU_TOWER=on" in x for x in diffrun.lines_of(got))
+
+
+def test_a_setting_read_only_while_the_server_loads_is_taken(tmp_path, monkeypatch):
+    """A setting is read where the run is built, so the code that names it counts while loading too."""
+    monkeypatch.setenv("YUNSHU_WARM", "1")
+    got = _env_judge(tmp_path, WARM, (("YUNSHU_WARM", "1"),), load="cache.warm()")
+    assert got.ok, got.reasons
+    assert got.settings == {"YUNSHU_WARM": "1"}
+
+
+def test_the_same_setting_read_nowhere_is_not_taken_even_when_it_was_switched(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("YUNSHU_DRAFT", "plain")
+    got = _env_judge(tmp_path, WARM, (("YUNSHU_WARM", "1"),))
+    assert not got.ok and got.not_taken == {"YUNSHU_WARM": "1"}
+
+
+def test_a_changed_block_beside_a_switched_setting_is_still_a_block(
+    tmp_path, monkeypatch
+):
+    """Rule 7 takes the setting out of the block count, not the code change out of the check."""
+    monkeypatch.setenv("YUNSHU_DRAFT", "mtp")
+    got = _judge(tmp_path, ADOPTION, settings=(("YUNSHU_DRAFT", "mtp"),))
+    assert not got.change.units[0].setting
+    assert got.settings == {"YUNSHU_DRAFT": "mtp"}
+    assert any("changed engine blocks" in x for x in diffrun.lines_of(got))
+
+
 def test_every_function_of_the_engine_that_counts_is_known():
     """``engagement.bump`` was missing: a change whose only new counter used it was not asked to move it."""
     import ast

@@ -27,6 +27,8 @@ const settingdesc = {
   YUNSHU_CONFIG: "含 `YUNSHU_*` 設定的 TOML 設定檔（優先順序低於環境變數）。",
   YUNSHU_DECODE_TAIL_SHARE:
     "新請求預填時，每個預填原子之後要還給正在回覆的請求多少 GPU 時間（對方已輸出超過 48 個 token 後才適用）。調高讓正在回覆的請求較快，調低讓新請求較早拿到第一個 token。27B 實測：0.25 為 5.0 tok/s，0.5（預設）為 7.6 tok/s，4K 新請求的第一個 token 約晚 0.8 秒。",
+  YUNSHU_BACKGROUND_LINGER_S:
+    "最後一次互動請求之後，要等待多少秒才可開始新的背景回合，為代理程式下一次工具呼叫保留空閒 GPU。已在執行的背景回覆會在沒有互動請求接受服務時繼續。0 表示立即開始。",
   YUNSHU_QUEUE_LIMIT:
     "同時進行的生成請求數（執行中與等待中合計，互動與背景各自計算）；超出時立即以 429 拒絕，並在 `error.x_yunshu` 附上 `Retry-After` 與佇列深度。0 表示不限制。",
   YUNSHU_ORPHAN_GRACE_SECONDS:
@@ -283,7 +285,7 @@ const settingdesc = {
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
     "Realtime：每個工作階段保留的對話項目數。",
   YUNSHU_DIFFUSION_SCHEDULER: "圖像生成取樣器覆寫（留空則使用管線自帶的）。",
-  YUNSHU_MCP_CONFIG: "列出工具伺服器的 MCP 用戶端設定檔（JSON／YAML）。",
+  YUNSHU_MCP_CONFIG: "列出工具伺服器的 MCP 用戶端設定檔（JSON）。未設定時讀取 `~/.yunshu/mcp.json`（如果存在）。",
   YUNSHU_MCP_SERVERS:
     "以 JSON 陣列指定的 MCP 工具伺服器（`YUNSHU_MCP_CONFIG` 的替代方式）。",
   YUNSHU_WEB_SEARCH_PROVIDER:

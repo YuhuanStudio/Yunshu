@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Input, Label, ListItem } from "@yuhuanowo/yunui";
+import { Input, ListItem, Field } from "@yuhuanowo/yunui";
 import { Search } from "lucide-react";
 import { type Connection } from "./api";
 import { isUnsupported, searchHub, type HubResult } from "./admin-models-api";
@@ -48,25 +48,19 @@ export function HubSearch({
   }, [q, online, connection]);
   if (missing) return null;
   return (
-    <div className="space-y-1.5" data-testid="hub-search">
-      <Label htmlFor="dl-hub-search">{t("downloads.hub.label")}</Label>
-      <div className="relative">
-        <Search
-          size={14}
-          aria-hidden="true"
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-        />
+    <div data-testid="hub-search">
+      <Field id="dl-hub-search" label={t("downloads.hub.label")}>
+        {/* YunUI's own icon slot: the field's label and ids reach the input itself */}
         <Input
-          id="dl-hub-search"
+          icon={<Search size={14} />}
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={t("downloads.hub.placeholder")}
           autoComplete="off"
           spellCheck={false}
-          className="pl-9"
           disabled={!online}
         />
-      </div>
+      </Field>
       {error != null && (
         <p className="text-xs text-error" role="status">
           {detailText(error) || t("downloads.hub.failed")}

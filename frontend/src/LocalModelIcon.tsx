@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { identityOf, modalitiesOf } from "./model-directory";
+import { GlyphTile } from "./GlyphTile";
 import { ModelIcon, getModelIconPath } from "@yuhuanowo/yunui/model";
 
 // YunUI's ModelIcon defaults to jsDelivr; the console is local-first, so
@@ -115,15 +116,5 @@ function ModalityTile({ id, size }: { id: string; size: number }) {
   const { outputs, inputs } = modalitiesOf(identity);
   // A speech or image model is drawn by what it makes; a text model by chat.
   const out = outputs.find((m) => m !== "text") ?? outputs[0] ?? inputs[0];
-  const Glyph = (out && GLYPH[out]) || Box;
-  return (
-    <span
-      data-icon-slot=""
-      aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground"
-      style={{ width: size, height: size }}
-    >
-      <Glyph size={Math.round(size * 0.5)} strokeWidth={1.75} />
-    </span>
-  );
+  return <GlyphTile glyph={(out && GLYPH[out]) || Box} size={size} />;
 }

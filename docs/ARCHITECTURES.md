@@ -27,6 +27,7 @@ drift from the code. An unsupported entry always carries its reason.
 | `copy_draft` | yes | yes | yes | yes | yes | yes |
 | `kv_int8` | yes | no | yes | yes | yes | yes |
 | `split_invariant_prefill` | yes | yes | no | no | no | no |
+| `cuts_change_no_bit` | yes | no | no | no | no | no |
 | `replay_slots` | yes | no | no | no | no | no |
 | `slot_decode` | yes | no | no | no | no | no |
 | `lazy_head` | yes | yes | no | no | no | no |
@@ -44,6 +45,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `copy_draft`: yes, MTP head rows (window at most MAX_WINDOW - 1) and DFlash rows (sampled / guided rows too)
 - `kv_int8`: yes, slot buffers bf16 or int8
 - `split_invariant_prefill`: yes, 64-aligned APC checkpoints, atoms merge
+- `cuts_change_no_bit`: yes, with the split plan installed: the projections run the row-invariant lane matmul
 - `identity_logits`: no, the layer returns hidden rows; the lane head makes logits
 - `fn_trace`: no, Flash-Next telemetry only
 - `row_adapters`: no, packed rows share one forward; LoRA is rejected for the packed layer
@@ -57,6 +59,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `copy_draft`: yes, MTP head rows and DFlash rows, chains of at most COPY_DEPTH (the width the chain verify is certified for)
 - `kv_int8`: no, Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)
 - `split_invariant_prefill`: yes, install_split_prefill: stock quantized matmul with the step GDN kernel, 64-aligned checkpoints, the last checkpoint captured inside the final span (NAX devices; without NAX the spans keep the stock prefill)
+- `cuts_change_no_bit`: no, its split prefill runs MLX's stock quantized matmul, which picks a kernel by the row count
 - `replay_slots`: no, its prefill is not split-invariant: a stored tail holds the numbers of the path that came first (cold or restored), and a repeat of a prompt is rare (about 1 % of real prompts over 1K tokens) and saves about 55 ms
 - `slot_decode`: no, rows keep their own caches
 - `identity_logits`: no, the layer returns hidden rows; HC mix + head make logits
@@ -72,6 +75,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `copy_draft`: yes, model-free n-gram rows (opt-in speculation), one upstream window
 - `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
 - `split_invariant_prefill`: no, the generic layer runs the model's own stock prefill: the split (padding to the stock floor) was measured and deleted, its warm TTFT cost was too high
+- `cuts_change_no_bit`: no, the model's own forward: its matmul picks a kernel by the row count
 - `replay_slots`: no, no replay capture for upstream caches
 - `slot_decode`: no, rows keep their caches until a second row merges into a batch cache
 - `lazy_head`: no, the model's forward returns logits
@@ -88,6 +92,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `copy_draft`: yes, model-free n-gram rows (opt-in speculation), one upstream window
 - `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
 - `split_invariant_prefill`: no, the generic layer runs the model's own stock prefill: the split (padding to the stock floor) was measured and deleted, its warm TTFT cost was too high
+- `cuts_change_no_bit`: no, the model's own forward: its matmul picks a kernel by the row count
 - `replay_slots`: no, no replay capture for upstream caches
 - `slot_decode`: no, rows keep their caches until a second row merges into a batch cache
 - `lazy_head`: no, the model's forward returns logits
@@ -104,6 +109,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `copy_draft`: yes, model-free n-gram rows (opt-in speculation), one upstream window
 - `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
 - `split_invariant_prefill`: no, the generic layer runs the model's own stock prefill: the split (padding to the stock floor) was measured and deleted, its warm TTFT cost was too high
+- `cuts_change_no_bit`: no, the model's own forward: its matmul picks a kernel by the row count
 - `replay_slots`: no, no replay capture for upstream caches
 - `slot_decode`: no, rows keep their caches until a second row merges into a batch cache
 - `lazy_head`: no, the model's forward returns logits
@@ -120,6 +126,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `copy_draft`: yes, model-free n-gram rows (opt-in speculation), one upstream window
 - `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
 - `split_invariant_prefill`: no, upstream prefill: grid spans only
+- `cuts_change_no_bit`: no, the model's own forward: its matmul picks a kernel by the row count
 - `replay_slots`: no, no replay capture for upstream caches
 - `slot_decode`: no, rows keep their caches until a second row merges into a batch cache
 - `lazy_head`: no, the model's forward returns logits

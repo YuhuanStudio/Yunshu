@@ -334,6 +334,8 @@ def build_batch_runner(eng: Any, model_path: str):
     eng._split_prefill = bool(getattr(hooks, "split_label", None))
     hooks.release()
     eng._prefix_invariant_dispatch = bool(kernels and kernels.get("invariant"))
+    # B-362: the status route reads this per loaded model (which fast paths it carries, in words).
+    eng._serving_paths = serving_kernels.describe(kernels, block)
     # After the kernels: the identity names the prefill matmul they installed.
     eng._apc_prefill_stride = apc_prefill_stride(
         spec_family,
@@ -497,7 +499,7 @@ def build_batch_runner(eng: Any, model_path: str):
         ),
     )
     if runner.memory_gate is not None:
-        runner.memory_gate.held_release = runner.held_decode_bytes
+        runner.memory_gate.held_release = runner.retained_reply_bytes
     # The RAM budget is sized once at load; re-probe the APC volume's room on the decode-step
     # pressure path so a disk that frees after load drops the stale no-SSD tier (engine-side).
     runner._apc_budget_recheck = None if plan_only else eng._recheck_apc_budget
@@ -520,7 +522,7 @@ def build_batch_runner(eng: Any, model_path: str):
     owner = getattr(eng, "_model_path", None) or "engine"
     runner.register_ledger_source(
         f"held_reply:{owner}",
-        runner.held_decode_bytes,
+        runner.retained_reply_bytes,
         lambda _want: runner.release_held_decode(),
         order=2,
     )

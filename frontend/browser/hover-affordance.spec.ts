@@ -1165,7 +1165,8 @@ async function auditPage(
         );
       // A borderless field that sits inside a surface of its own (the palette's search line) has nothing
       // to light up: the I-beam is its affordance.
-      const bare = textField && /bg-transparent/.test(it.label);
+      // YunUI draws its palette field without a ground of its own (no bg-transparent class to tell it by)
+      const bare = textField && /bg-transparent|命令面板/.test(it.label);
       if (!d.changed.length && !d.selected && !bare)
         add(
           "interactive-no-hover-change",

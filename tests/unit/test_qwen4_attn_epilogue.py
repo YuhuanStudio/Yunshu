@@ -215,6 +215,21 @@ def test_a_two_position_window_no_longer_takes_the_single_masked_call():
         epi.rebuilt(_dense_like(False), "q", "sparse")
 
 
+def test_the_rebuilt_method_follows_its_module():
+    """A dispatcher put into the module after the rebuild is the one called: with a copy of the module's names the method
+    kept upstream's, which cannot read the two-segment K / V our dispatcher makes the cache hand out."""
+    import types
+
+    module = types.ModuleType("fake_language")
+    source = _dense_like(True)
+    module.dispatch = lambda: "upstream"
+    dense = types.FunctionType(source.__code__, module.__dict__, source.__name__)
+    new = epi.rebuilt(dense, "q", "dense")
+    assert new.__globals__ is module.__dict__
+    module.dispatch = lambda: "ours"
+    assert new.__globals__["dispatch"]() == "ours"
+
+
 def test_dense_window_records_keys_only_while_the_prefix_fits_the_budget():
     from types import SimpleNamespace
 

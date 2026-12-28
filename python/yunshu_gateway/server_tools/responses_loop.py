@@ -37,7 +37,7 @@ from yunshu_engine.mcp_connection import McpError
 
 from ..security import outward
 from ..x_yunshu import stamp_event
-from . import replay_texts
+from . import configured_mcp, replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -53,7 +53,9 @@ from .runtime import (
     ServerToolRuntime,
     format_search_text,
     hosted_name_clash,
+    last_round_note,
     mcp_args,
+    mcp_context,
     mcp_fname,
     mcp_tool_to_def,
     parse_tool_args,
@@ -240,8 +242,10 @@ def _json_text(v: Any) -> str:
 
 def _mcp_result(item: dict) -> str:
     if item.get("error"):
-        return f"Error: {_json_text(item['error'])}"
-    return _json_text(item.get("output") if item.get("output") is not None else "")
+        return mcp_context(f"Error: {_json_text(item['error'])}")
+    return mcp_context(
+        _json_text(item.get("output") if item.get("output") is not None else "")
+    )
 
 
 def _as_listed(item, defs: dict) -> list:
@@ -551,6 +555,7 @@ class _Setup:
         self.rt: ServerToolRuntime | None = None
         self.mcp_specs: dict[str, dict] = {}
         self.mcp_lists: dict[str, list[dict]] = {}
+        self.notices: list[str] = []
 
 
 def _input_items(req) -> list[dict]:
@@ -576,7 +581,9 @@ def _stored_chain(req, request) -> list[dict]:
     return out
 
 
-async def _setup(req, request=None) -> _Setup | JSONResponse:
+async def _setup(
+    req, request=None, *, allow_approval: bool = True
+) -> _Setup | JSONResponse:
     s = _Setup()
     code_specs: list[dict] = []
     for t in (_dump(x) for x in (req.tools or [])):
@@ -666,10 +673,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                     "tools",
                 )
             label = t.get("server_label") or ""
-            if not label or not t.get("server_url"):
+            if not label:
                 return _err(
                     400,
-                    "mcp tool: server_label and server_url are required.",
+                    "mcp tool: server_label is required; omit server_url to use a configured server.",
                     "missing_required_parameter",
                     "tools",
                 )
@@ -694,17 +701,28 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         return _err(400, clash, "invalid_value", "tools")
     for label, t in s.mcp_specs.items():
         try:
-            conn = await s.rt.mcp_connect(
+            conn, operator = await configured_mcp.connect(
+                s.rt,
                 label,
-                t["server_url"],
+                t.get("server_url") or "",
+                request,
                 authorization=t.get("authorization"),
                 headers=t.get("headers"),
             )
+            if operator is not None:
+                t = {
+                    **t,
+                    "require_approval": {
+                        "never": [
+                            n for n in operator.auto_approve if not needs_approval(t, n)
+                        ]
+                    },
+                }
             tools_ = await conn.list_tools()
         except McpError as e:
             await s.rt.aclose()
             return JSONResponse(
-                status_code=424,
+                status_code=e.status if e.status in (400, 403) else 424,
                 content={
                     "error": {
                         "message": f"Error retrieving tool list from MCP server: '{label}'. "
@@ -719,6 +737,11 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         listed = []
         for mt in tools_:
             if allowed is not None and mt.name not in allowed:
+                continue
+            if not allow_approval and needs_approval(t, mt.name):
+                notice = configured_mcp.approval_notice(label)
+                if notice not in s.notices:
+                    s.notices.append(notice)
                 continue
             if any((d.server_name, d.tool_name) == (label, mt.name) for d in s.defs):
                 continue
@@ -1207,6 +1230,53 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             "response.in_progress", response=run.envelope("in_progress", [], False)
         )
 
+        for notice in setup.notices:
+            notice_part: dict[str, Any] = {
+                "type": "output_text",
+                "text": notice,
+                "annotations": [],
+            }
+            notice_item: dict[str, Any] = {
+                "id": _new_id("msg_"),
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [notice_part],
+            }
+            notice_index = run.add_item(notice_item)
+            yield run.ev(
+                "response.output_item.added",
+                output_index=notice_index,
+                item={**notice_item, "content": []},
+            )
+            yield run.ev(
+                "response.content_part.added",
+                output_index=notice_index,
+                content_index=0,
+                part={**notice_part, "text": ""},
+            )
+            yield run.ev(
+                "response.output_text.delta",
+                output_index=notice_index,
+                content_index=0,
+                delta=notice,
+            )
+            yield run.ev(
+                "response.output_text.done",
+                output_index=notice_index,
+                content_index=0,
+                text=notice,
+            )
+            yield run.ev(
+                "response.content_part.done",
+                output_index=notice_index,
+                content_index=0,
+                part=notice_part,
+            )
+            yield run.ev(
+                "response.output_item.done", output_index=notice_index, item=notice_item
+            )
+
         # mcp_list_tools for servers whose list the client has not already seen
         decisions, known, _ = _approval_items(req, request)
         for label, listed in setup.mcp_lists.items():
@@ -1298,7 +1368,10 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 tools = setup.client_tools + fn_tools
             inner_req = _inner_request(
                 req,
-                hist,
+                # without it a model in the middle of its calls writes the next one as text
+                [*hist, {"type": "message", "role": "user", "content": last_round_note}]
+                if (final_round or capped) and rnd and fn_tools
+                else hist,
                 tools,
                 first=(rnd == 0 and not hist),
                 used_output=used,
@@ -1921,7 +1994,11 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     item = {
                         **item,
                         "status": "failed" if oc.is_error else "completed",
-                        "output": None if oc.is_error else oc.text,
+                        "output": None
+                        if oc.is_error
+                        else (oc.mcp_output if oc.mcp_output is not None else oc.text),
+                        "content": oc.mcp_content,
+                        "result": oc.mcp_result,
                         "error": (oc.error_message or oc.text) if oc.is_error else None,
                     }
                     run.output[idx] = item
@@ -2012,7 +2089,11 @@ async def _finish_mcp(run: _Run, rt, idx: int, call: dict, fname: str, cap):
     call = {
         **call,
         "status": "failed" if oc.is_error else "completed",
-        "output": None if oc.is_error else oc.text,
+        "output": None
+        if oc.is_error
+        else (oc.mcp_output if oc.mcp_output is not None else oc.text),
+        "content": oc.mcp_content,
+        "result": oc.mcp_result,
         "error": (oc.error_message or oc.text) if oc.is_error else None,
     }
     run.output[idx] = call
@@ -2084,9 +2165,11 @@ async def _with_live_events(gen, request, run: _Run):
         yield chunk.encode() if isinstance(chunk, str) else chunk
 
 
-async def create_with_server_tools_responses(req, request):
+async def create_with_server_tools_responses(
+    req, request, *, allow_approval: bool = True
+):
     """Entry point from the Responses handler; returns a Response."""
-    setup = await _setup(req, request)
+    setup = await _setup(req, request, allow_approval=allow_approval)
     if isinstance(setup, JSONResponse):
         return setup
     run = _Run(req, setup, request)

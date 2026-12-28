@@ -32,7 +32,7 @@ flux	mflux-concept	steps	steps	todo	to do (family not served yet)
 flux	mflux-concept	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-concept	height	size	todo	to do (family not served yet)	
 flux	mflux-concept	width	size	todo	to do (family not served yet)	
-flux	mflux-concept	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-concept	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-concept	image	strength	todo	to do (family not served yet)	
 flux	mflux-concept	image_path	strength	todo	to do (family not served yet)	
 flux	mflux-concept	image_strength	strength	todo	to do (family not served yet)	
@@ -68,7 +68,7 @@ flux	mflux-concept-from-image	steps	steps	todo	to do (family not served yet)
 flux	mflux-concept-from-image	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-concept-from-image	height	size	todo	to do (family not served yet)	
 flux	mflux-concept-from-image	width	size	todo	to do (family not served yet)	
-flux	mflux-concept-from-image	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-concept-from-image	image	strength	todo	to do (family not served yet)	
 flux	mflux-concept-from-image	image_path	strength	todo	to do (family not served yet)	
 flux	mflux-concept-from-image	image_strength	strength	todo	to do (family not served yet)	
@@ -104,7 +104,7 @@ flux	mflux-generate	steps	steps	todo	to do (family not served yet)
 flux	mflux-generate	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate	height	size	todo	to do (family not served yet)	
 flux	mflux-generate	width	size	todo	to do (family not served yet)	
-flux	mflux-generate	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate	image	strength	todo	to do (family not served yet)	
 flux	mflux-generate	image_path	strength	todo	to do (family not served yet)	
 flux	mflux-generate	image_strength	strength	todo	to do (family not served yet)	
@@ -138,7 +138,7 @@ anima	mflux-generate-anima	steps	steps	todo	to do (family not served yet)
 anima	mflux-generate-anima	guidance	guidance	todo	to do (family not served yet)	
 anima	mflux-generate-anima	height	size	todo	to do (family not served yet)	
 anima	mflux-generate-anima	width	size	todo	to do (family not served yet)	
-anima	mflux-generate-anima	config_from_metadata	metadata	todo	to do (family not served yet)	
+anima	mflux-generate-anima	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 anima	mflux-generate-anima	compute_precision	precision	todo	to do (family not served yet)	
 anima	mflux-generate-anima	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 anima	mflux-generate-anima	no_metadata	metadata	todo	to do (family not served yet)	
@@ -163,7 +163,7 @@ boogu	mflux-generate-boogu	steps	steps	todo	to do (family not served yet)
 boogu	mflux-generate-boogu	guidance	guidance	todo	to do (family not served yet)	
 boogu	mflux-generate-boogu	height	size	todo	to do (family not served yet)	
 boogu	mflux-generate-boogu	width	size	todo	to do (family not served yet)	
-boogu	mflux-generate-boogu	config_from_metadata	metadata	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 boogu	mflux-generate-boogu	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 boogu	mflux-generate-boogu	no_metadata	metadata	todo	to do (family not served yet)	
 boogu	mflux-generate-boogu	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
@@ -192,7 +192,7 @@ flux	mflux-generate-controlnet	steps	steps	todo	to do (family not served yet)
 flux	mflux-generate-controlnet	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate-controlnet	height	size	todo	to do (family not served yet)	
 flux	mflux-generate-controlnet	width	size	todo	to do (family not served yet)	
-flux	mflux-generate-controlnet	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate-controlnet	controlnet_image_path	control	todo	to do (family not served yet)	
 flux	mflux-generate-controlnet	controlnet_strength	control	todo	to do (family not served yet)	
 flux	mflux-generate-controlnet	controlnet_save_canny	control_output	todo	to do (family not served yet)	
@@ -224,7 +224,7 @@ flux	mflux-generate-depth	steps	steps	todo	to do (family not served yet)
 flux	mflux-generate-depth	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate-depth	height	size	todo	to do (family not served yet)	
 flux	mflux-generate-depth	width	size	todo	to do (family not served yet)	
-flux	mflux-generate-depth	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-depth	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate-depth	image_path	strength	todo	to do (family not served yet)	
 flux	mflux-generate-depth	depth_image_path	depth	todo	to do (family not served yet)	
 flux	mflux-generate-depth	save_depth_map	depth	todo	to do (family not served yet)	
@@ -256,7 +256,7 @@ ernie_image	mflux-generate-ernie-image	steps	steps	todo	to do (family not served
 ernie_image	mflux-generate-ernie-image	guidance	guidance	todo	to do (family not served yet)	
 ernie_image	mflux-generate-ernie-image	height	size	todo	to do (family not served yet)	
 ernie_image	mflux-generate-ernie-image	width	size	todo	to do (family not served yet)	
-ernie_image	mflux-generate-ernie-image	config_from_metadata	metadata	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 ernie_image	mflux-generate-ernie-image	image	strength	todo	to do (family not served yet)	
 ernie_image	mflux-generate-ernie-image	image_path	strength	todo	to do (family not served yet)	
 ernie_image	mflux-generate-ernie-image	image_strength	strength	todo	to do (family not served yet)	
@@ -291,7 +291,7 @@ ernie_image	mflux-generate-ernie-image-turbo	steps	steps	todo	to do (family not 
 ernie_image	mflux-generate-ernie-image-turbo	guidance	guidance	todo	to do (family not served yet)	
 ernie_image	mflux-generate-ernie-image-turbo	height	size	todo	to do (family not served yet)	
 ernie_image	mflux-generate-ernie-image-turbo	width	size	todo	to do (family not served yet)	
-ernie_image	mflux-generate-ernie-image-turbo	config_from_metadata	metadata	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 ernie_image	mflux-generate-ernie-image-turbo	image	strength	todo	to do (family not served yet)	
 ernie_image	mflux-generate-ernie-image-turbo	image_path	strength	todo	to do (family not served yet)	
 ernie_image	mflux-generate-ernie-image-turbo	image_strength	strength	todo	to do (family not served yet)	
@@ -321,7 +321,7 @@ fibo	mflux-generate-fibo	steps	steps	todo	to do (family not served yet)
 fibo	mflux-generate-fibo	guidance	guidance	todo	to do (family not served yet)	
 fibo	mflux-generate-fibo	height	size	todo	to do (family not served yet)	
 fibo	mflux-generate-fibo	width	size	todo	to do (family not served yet)	
-fibo	mflux-generate-fibo	config_from_metadata	metadata	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 fibo	mflux-generate-fibo	image	strength	todo	to do (family not served yet)	
 fibo	mflux-generate-fibo	image_path	strength	todo	to do (family not served yet)	
 fibo	mflux-generate-fibo	image_strength	strength	todo	to do (family not served yet)	
@@ -348,7 +348,7 @@ fibo	mflux-generate-fibo-edit	steps	steps	todo	to do (family not served yet)
 fibo	mflux-generate-fibo-edit	guidance	guidance	todo	to do (family not served yet)	
 fibo	mflux-generate-fibo-edit	height	size	todo	to do (family not served yet)	
 fibo	mflux-generate-fibo-edit	width	size	todo	to do (family not served yet)	
-fibo	mflux-generate-fibo-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 fibo	mflux-generate-fibo-edit	image_path	strength	todo	to do (family not served yet)	
 fibo	mflux-generate-fibo-edit	mask_path	mask	todo	to do (family not served yet)	
 fibo	mflux-generate-fibo-edit	matte_output	alpha	todo	to do (family not served yet)	
@@ -375,7 +375,7 @@ fibo2	mflux-generate-fibo2	steps	steps	todo	to do (family not served yet)
 fibo2	mflux-generate-fibo2	guidance	guidance	todo	to do (family not served yet)	
 fibo2	mflux-generate-fibo2	height	size	todo	to do (family not served yet)	
 fibo2	mflux-generate-fibo2	width	size	todo	to do (family not served yet)	
-fibo2	mflux-generate-fibo2	config_from_metadata	metadata	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 fibo2	mflux-generate-fibo2	expand_prompt	prompt_enhance	todo	to do (family not served yet)	
 fibo2	mflux-generate-fibo2	text_images	captions	todo	to do (family not served yet)	
 fibo2	mflux-generate-fibo2	lora_style	lora	todo	to do (family not served yet)	
@@ -411,7 +411,7 @@ fibo2	mflux-generate-fibo2-edit	steps	steps	todo	to do (family not served yet)
 fibo2	mflux-generate-fibo2-edit	guidance	guidance	todo	to do (family not served yet)	
 fibo2	mflux-generate-fibo2-edit	height	size	todo	to do (family not served yet)	
 fibo2	mflux-generate-fibo2-edit	width	size	todo	to do (family not served yet)	
-fibo2	mflux-generate-fibo2-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 fibo2	mflux-generate-fibo2-edit	text_images	captions	todo	to do (family not served yet)	
 fibo2	mflux-generate-fibo2-edit	lora_style	lora	todo	to do (family not served yet)	
 fibo2	mflux-generate-fibo2-edit	lora	lora	todo	to do (family not served yet)	
@@ -449,7 +449,7 @@ flux	mflux-generate-fill	steps	steps	todo	to do (family not served yet)
 flux	mflux-generate-fill	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate-fill	height	size	todo	to do (family not served yet)	
 flux	mflux-generate-fill	width	size	todo	to do (family not served yet)	
-flux	mflux-generate-fill	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-fill	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate-fill	image_path	strength	todo	to do (family not served yet)	
 flux	mflux-generate-fill	masked_image_path	mask	todo	to do (family not served yet)	
 flux	mflux-generate-fill	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
@@ -482,7 +482,7 @@ flux2	mflux-generate-flux2	steps	steps	todo	to do (family not served yet)
 flux2	mflux-generate-flux2	guidance	guidance	todo	to do (family not served yet)	
 flux2	mflux-generate-flux2	height	size	todo	to do (family not served yet)	
 flux2	mflux-generate-flux2	width	size	todo	to do (family not served yet)	
-flux2	mflux-generate-flux2	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux2	mflux-generate-flux2	image	strength	todo	to do (family not served yet)	
 flux2	mflux-generate-flux2	image_path	strength	todo	to do (family not served yet)	
 flux2	mflux-generate-flux2	image_strength	strength	todo	to do (family not served yet)	
@@ -521,7 +521,7 @@ flux2	mflux-generate-flux2-edit	steps	steps	todo	to do (family not served yet)
 flux2	mflux-generate-flux2-edit	guidance	guidance	todo	to do (family not served yet)	
 flux2	mflux-generate-flux2-edit	height	size	todo	to do (family not served yet)	
 flux2	mflux-generate-flux2-edit	width	size	todo	to do (family not served yet)	
-flux2	mflux-generate-flux2-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux2	mflux-generate-flux2-edit	small_decoder	small_parts	todo	to do (family not served yet)	
 flux2	mflux-generate-flux2-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 flux2	mflux-generate-flux2-edit	no_metadata	metadata	todo	to do (family not served yet)	
@@ -547,7 +547,7 @@ flux3	mflux-generate-flux3	steps	steps	todo	to do (family not served yet)
 flux3	mflux-generate-flux3	guidance	guidance	todo	to do (family not served yet)	
 flux3	mflux-generate-flux3	height	size	todo	to do (family not served yet)	
 flux3	mflux-generate-flux3	width	size	todo	to do (family not served yet)	
-flux3	mflux-generate-flux3	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux3	mflux-generate-flux3	compute_precision	precision	todo	to do (family not served yet)	
 flux3	mflux-generate-flux3	lora_style	lora	todo	to do (family not served yet)	
 flux3	mflux-generate-flux3	lora	lora	todo	to do (family not served yet)	
@@ -579,7 +579,7 @@ flux3	mflux-generate-flux3-edit	steps	steps	todo	to do (family not served yet)
 flux3	mflux-generate-flux3-edit	guidance	guidance	todo	to do (family not served yet)	
 flux3	mflux-generate-flux3-edit	height	size	todo	to do (family not served yet)	
 flux3	mflux-generate-flux3-edit	width	size	todo	to do (family not served yet)	
-flux3	mflux-generate-flux3-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux3	mflux-generate-flux3-edit	compute_precision	precision	todo	to do (family not served yet)	
 flux3	mflux-generate-flux3-edit	lora_style	lora	todo	to do (family not served yet)	
 flux3	mflux-generate-flux3-edit	lora	lora	todo	to do (family not served yet)	
@@ -615,7 +615,7 @@ ideogram4	mflux-generate-ideogram4	steps	steps	todo	to do (family not served yet
 ideogram4	mflux-generate-ideogram4	guidance	guidance	todo	to do (family not served yet)	
 ideogram4	mflux-generate-ideogram4	height	size	todo	to do (family not served yet)	
 ideogram4	mflux-generate-ideogram4	width	size	todo	to do (family not served yet)	
-ideogram4	mflux-generate-ideogram4	config_from_metadata	metadata	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 ideogram4	mflux-generate-ideogram4	pid_decode	pixel_decode	todo	to do (family not served yet)	
 ideogram4	mflux-generate-ideogram4	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
 ideogram4	mflux-generate-ideogram4	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
@@ -650,7 +650,7 @@ flux	mflux-generate-in-context	steps	steps	todo	to do (family not served yet)
 flux	mflux-generate-in-context	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate-in-context	height	size	todo	to do (family not served yet)	
 flux	mflux-generate-in-context	width	size	todo	to do (family not served yet)	
-flux	mflux-generate-in-context	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate-in-context	reference_image	references	todo	to do (family not served yet)	
 flux	mflux-generate-in-context	save_full_image	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
 flux	mflux-generate-in-context	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
@@ -681,7 +681,7 @@ flux	mflux-generate-in-context-catvton	steps	steps	todo	to do (family not served
 flux	mflux-generate-in-context-catvton	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate-in-context-catvton	height	size	todo	to do (family not served yet)	
 flux	mflux-generate-in-context-catvton	width	size	todo	to do (family not served yet)	
-flux	mflux-generate-in-context-catvton	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate-in-context-catvton	person_image	try_on	todo	to do (family not served yet)	
 flux	mflux-generate-in-context-catvton	person_mask	try_on	todo	to do (family not served yet)	
 flux	mflux-generate-in-context-catvton	garment_image	try_on	todo	to do (family not served yet)	
@@ -714,7 +714,7 @@ flux	mflux-generate-in-context-edit	steps	steps	todo	to do (family not served ye
 flux	mflux-generate-in-context-edit	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate-in-context-edit	height	size	todo	to do (family not served yet)	
 flux	mflux-generate-in-context-edit	width	size	todo	to do (family not served yet)	
-flux	mflux-generate-in-context-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate-in-context-edit	reference_image	references	todo	to do (family not served yet)	
 flux	mflux-generate-in-context-edit	instruction	prompt_enhance	todo	to do (family not served yet)	
 flux	mflux-generate-in-context-edit	save_full_image	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
@@ -741,7 +741,7 @@ iris	mflux-generate-iris	steps	steps	todo	to do (family not served yet)
 iris	mflux-generate-iris	guidance	guidance	todo	to do (family not served yet)	
 iris	mflux-generate-iris	height	size	todo	to do (family not served yet)	
 iris	mflux-generate-iris	width	size	todo	to do (family not served yet)	
-iris	mflux-generate-iris	config_from_metadata	metadata	todo	to do (family not served yet)	
+iris	mflux-generate-iris	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 iris	mflux-generate-iris	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 iris	mflux-generate-iris	no_metadata	metadata	todo	to do (family not served yet)	
 iris	mflux-generate-iris	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
@@ -770,7 +770,7 @@ flux	mflux-generate-kontext	steps	steps	todo	to do (family not served yet)
 flux	mflux-generate-kontext	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate-kontext	height	size	todo	to do (family not served yet)	
 flux	mflux-generate-kontext	width	size	todo	to do (family not served yet)	
-flux	mflux-generate-kontext	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate-kontext	image	strength	todo	to do (family not served yet)	
 flux	mflux-generate-kontext	image_path	strength	todo	to do (family not served yet)	
 flux	mflux-generate-kontext	image_strength	strength	todo	to do (family not served yet)	
@@ -802,7 +802,7 @@ krea2	mflux-generate-krea2	steps	steps	todo	to do (family not served yet)
 krea2	mflux-generate-krea2	guidance	guidance	todo	to do (family not served yet)	
 krea2	mflux-generate-krea2	height	size	todo	to do (family not served yet)	
 krea2	mflux-generate-krea2	width	size	todo	to do (family not served yet)	
-krea2	mflux-generate-krea2	config_from_metadata	metadata	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 krea2	mflux-generate-krea2	image	strength	todo	to do (family not served yet)	
 krea2	mflux-generate-krea2	image_path	strength	todo	to do (family not served yet)	
 krea2	mflux-generate-krea2	image_strength	strength	todo	to do (family not served yet)	
@@ -836,7 +836,7 @@ krea2	mflux-generate-krea2-controlnet	steps	steps	todo	to do (family not served 
 krea2	mflux-generate-krea2-controlnet	guidance	guidance	todo	to do (family not served yet)	
 krea2	mflux-generate-krea2-controlnet	height	size	todo	to do (family not served yet)	
 krea2	mflux-generate-krea2-controlnet	width	size	todo	to do (family not served yet)	
-krea2	mflux-generate-krea2-controlnet	config_from_metadata	metadata	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 krea2	mflux-generate-krea2-controlnet	image_path	strength	todo	to do (family not served yet)	
 krea2	mflux-generate-krea2-controlnet	depth_image_path	depth	todo	to do (family not served yet)	
 krea2	mflux-generate-krea2-controlnet	save_depth_map	depth	todo	to do (family not served yet)	
@@ -865,7 +865,7 @@ lens	mflux-generate-lens	steps	steps	todo	to do (family not served yet)
 lens	mflux-generate-lens	guidance	guidance	todo	to do (family not served yet)	
 lens	mflux-generate-lens	height	size	todo	to do (family not served yet)	
 lens	mflux-generate-lens	width	size	todo	to do (family not served yet)	
-lens	mflux-generate-lens	config_from_metadata	metadata	todo	to do (family not served yet)	
+lens	mflux-generate-lens	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 lens	mflux-generate-lens	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 lens	mflux-generate-lens	no_metadata	metadata	todo	to do (family not served yet)	
 lens	mflux-generate-lens	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
@@ -890,7 +890,7 @@ ming_image	mflux-generate-ming	steps	steps	todo	to do (family not served yet)
 ming_image	mflux-generate-ming	guidance	guidance	todo	to do (family not served yet)	
 ming_image	mflux-generate-ming	height	size	todo	to do (family not served yet)	
 ming_image	mflux-generate-ming	width	size	todo	to do (family not served yet)	
-ming_image	mflux-generate-ming	config_from_metadata	metadata	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 ming_image	mflux-generate-ming	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 ming_image	mflux-generate-ming	no_metadata	metadata	todo	to do (family not served yet)	
 ming_image	mflux-generate-ming	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
@@ -921,7 +921,7 @@ moss_image	mflux-generate-moss-image	steps	steps	todo	to do (family not served y
 moss_image	mflux-generate-moss-image	guidance	guidance	todo	to do (family not served yet)	
 moss_image	mflux-generate-moss-image	height	size	todo	to do (family not served yet)	
 moss_image	mflux-generate-moss-image	width	size	todo	to do (family not served yet)	
-moss_image	mflux-generate-moss-image	config_from_metadata	metadata	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 moss_image	mflux-generate-moss-image	step_cache_ratio	step_cache	todo	to do (family not served yet)	
 moss_image	mflux-generate-moss-image	uncond_skip_layers	guidance	todo	to do (family not served yet)	
 moss_image	mflux-generate-moss-image	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
@@ -952,7 +952,7 @@ qwen	mflux-generate-qwen	steps	steps	todo	to do (family not served yet)
 qwen	mflux-generate-qwen	guidance	guidance	todo	to do (family not served yet)	
 qwen	mflux-generate-qwen	height	size	todo	to do (family not served yet)	
 qwen	mflux-generate-qwen	width	size	todo	to do (family not served yet)	
-qwen	mflux-generate-qwen	config_from_metadata	metadata	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 qwen	mflux-generate-qwen	image	strength	todo	to do (family not served yet)	
 qwen	mflux-generate-qwen	image_path	strength	todo	to do (family not served yet)	
 qwen	mflux-generate-qwen	image_strength	strength	todo	to do (family not served yet)	
@@ -988,12 +988,12 @@ qwen21	mflux-generate-qwen-2.1	steps	steps	offered	HTTP:num_inference_steps (ima
 qwen21	mflux-generate-qwen-2.1	guidance	guidance	offered	HTTP:guidance_scale (not Turbo) (images.py:227)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1	height	size	offered	HTTP:size (images.py:191)	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	width	size	offered	HTTP:size (images.py:191)	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	mflux-generate-qwen-2.1	config_from_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 qwen21	mflux-generate-qwen-2.1	image	strength	offered	HTTP:denoise_strength (images.py:898)	tests/unit/test_mflux_layer_qwen.py
 qwen21	mflux-generate-qwen-2.1	image_path	strength	offered	HTTP:denoise_strength (images.py:898)	tests/unit/test_mflux_layer_qwen.py
 qwen21	mflux-generate-qwen-2.1	image_strength	strength	offered	HTTP:denoise_strength (images.py:898)	tests/unit/test_mflux_layer_qwen.py
 qwen21	mflux-generate-qwen-2.1	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
-qwen21	mflux-generate-qwen-2.1	no_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1	no_metadata	metadata	offered	HTTP:embed_metadata (images.py:230, :663, :904), YUNSHU_IMAGE_METADATA	tests/unit/test_image_metadata.py
 qwen21	mflux-generate-qwen-2.1	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
 qwen21	mflux-generate-qwen-2.1	stepwise_image_output_dir	preview	todo	to do	
 qwen21	mflux-generate-qwen-2.1	step_cache_ratio	step_cache	todo	to do	
@@ -1022,7 +1022,7 @@ qwen21	mflux-generate-qwen-2.1-controlnet	steps	steps	offered	HTTP:num_inference
 qwen21	mflux-generate-qwen-2.1-controlnet	guidance	guidance	offered	HTTP:guidance_scale (not Turbo) (images.py:227)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	height	size	offered	HTTP:size (images.py:191)	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	width	size	offered	HTTP:size (images.py:191)	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	mflux-generate-qwen-2.1-controlnet	config_from_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_image_path	control	offered	HTTP:control_image, HTTP:control_scale (images.py:222-223)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale (images.py:222-223)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_save_canny	control_output	todo	to do	
@@ -1030,7 +1030,7 @@ qwen21	mflux-generate-qwen-2.1-controlnet	image_path	strength	offered	HTTP:denoi
 qwen21	mflux-generate-qwen-2.1-controlnet	mask_image	mask	offered	HTTP:mask (images.py:910)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	output_resolution	size	offered	HTTP:size (images.py:191)	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
-qwen21	mflux-generate-qwen-2.1-controlnet	no_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	no_metadata	metadata	offered	HTTP:embed_metadata (images.py:230, :663, :904), YUNSHU_IMAGE_METADATA	tests/unit/test_image_metadata.py
 qwen21	mflux-generate-qwen-2.1-controlnet	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
 qwen21	mflux-generate-qwen-2.1-controlnet	stepwise_image_output_dir	preview	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	battery_percentage_stop_limit	battery	todo	to do	
@@ -1059,10 +1059,10 @@ qwen21	mflux-generate-qwen-2.1-edit	steps	steps	offered	HTTP:num_inference_steps
 qwen21	mflux-generate-qwen-2.1-edit	guidance	guidance	offered	HTTP:guidance_scale (not Turbo) (images.py:227)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-edit	height	size	offered	HTTP:size (images.py:191)	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	width	size	offered	HTTP:size (images.py:191)	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	mflux-generate-qwen-2.1-edit	config_from_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 qwen21	mflux-generate-qwen-2.1-edit	image_paths	references	offered	HTTP:image, HTTP:images (images.py:905)	tests/unit/test_images_route_qwen21.py
 qwen21	mflux-generate-qwen-2.1-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
-qwen21	mflux-generate-qwen-2.1-edit	no_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	no_metadata	metadata	offered	HTTP:embed_metadata (images.py:230, :663, :904), YUNSHU_IMAGE_METADATA	tests/unit/test_image_metadata.py
 qwen21	mflux-generate-qwen-2.1-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
 qwen21	mflux-generate-qwen-2.1-edit	stepwise_image_output_dir	preview	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	output_resolution	size	offered	HTTP:size (images.py:191)	picture READY-108-shots/qwen-turbo-first/1-text
@@ -1099,7 +1099,7 @@ qwen	mflux-generate-qwen-edit	steps	steps	todo	to do (family not served yet)
 qwen	mflux-generate-qwen-edit	guidance	guidance	todo	to do (family not served yet)	
 qwen	mflux-generate-qwen-edit	height	size	todo	to do (family not served yet)	
 qwen	mflux-generate-qwen-edit	width	size	todo	to do (family not served yet)	
-qwen	mflux-generate-qwen-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 qwen	mflux-generate-qwen-edit	image_paths	references	todo	to do (family not served yet)	
 qwen	mflux-generate-qwen-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 qwen	mflux-generate-qwen-edit	no_metadata	metadata	todo	to do (family not served yet)	
@@ -1129,7 +1129,7 @@ flux	mflux-generate-redux	steps	steps	todo	to do (family not served yet)
 flux	mflux-generate-redux	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-generate-redux	height	size	todo	to do (family not served yet)	
 flux	mflux-generate-redux	width	size	todo	to do (family not served yet)	
-flux	mflux-generate-redux	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-redux	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-generate-redux	redux_image_paths	references_redux	todo	to do (family not served yet)	
 flux	mflux-generate-redux	redux_image_strengths	references_redux	todo	to do (family not served yet)	
 flux	mflux-generate-redux	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
@@ -1161,7 +1161,7 @@ z_image	mflux-generate-z-image	steps	steps	offered	HTTP:num_inference_steps (ima
 z_image	mflux-generate-z-image	guidance	guidance	todo	to do	
 z_image	mflux-generate-z-image	height	size	offered	HTTP:size (images.py:191)	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
 z_image	mflux-generate-z-image	width	size	offered	HTTP:size (images.py:191)	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
-z_image	mflux-generate-z-image	config_from_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 z_image	mflux-generate-z-image	image	strength	offered	HTTP:denoise_strength (images.py:663, :898)	tests/unit/test_mflux_layer.py
 z_image	mflux-generate-z-image	image_path	strength	offered	HTTP:denoise_strength (images.py:663, :898)	tests/unit/test_mflux_layer.py
 z_image	mflux-generate-z-image	image_strength	strength	offered	HTTP:denoise_strength (images.py:663, :898)	tests/unit/test_mflux_layer.py
@@ -1169,7 +1169,7 @@ z_image	mflux-generate-z-image	pid_decode	pixel_decode	todo	to do
 z_image	mflux-generate-z-image	pid_degrade_sigma	pixel_decode	todo	to do	
 z_image	mflux-generate-z-image	float32	precision	todo	to do	
 z_image	mflux-generate-z-image	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
-z_image	mflux-generate-z-image	no_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image	no_metadata	metadata	offered	HTTP:embed_metadata (images.py:230, :663, :904), YUNSHU_IMAGE_METADATA	tests/unit/test_image_metadata.py
 z_image	mflux-generate-z-image	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
 z_image	mflux-generate-z-image	stepwise_image_output_dir	preview	offered	HTTP:stream, HTTP:partial_images, HTTP:preview_interval (images.py:196-197, :213, :394)	tests/unit/test_image_engine.py
 z_image	mflux-generate-z-image	vae_full_precision	precision	todo	to do	
@@ -1197,12 +1197,12 @@ z_image	mflux-generate-z-image-controlnet	steps	steps	offered	HTTP:num_inference
 z_image	mflux-generate-z-image-controlnet	guidance	guidance	todo	to do	
 z_image	mflux-generate-z-image-controlnet	height	size	offered	HTTP:size (images.py:191)	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
 z_image	mflux-generate-z-image-controlnet	width	size	offered	HTTP:size (images.py:191)	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
-z_image	mflux-generate-z-image-controlnet	config_from_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image-controlnet	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 z_image	mflux-generate-z-image-controlnet	control	control	offered	HTTP:control_image, HTTP:control_scale (images.py:222-223)	picture READY-108-shots/mflux-routes/4-controlnet
 z_image	mflux-generate-z-image-controlnet	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale (images.py:222-223)	picture READY-108-shots/mflux-routes/4-controlnet
 z_image	mflux-generate-z-image-controlnet	float32	precision	todo	to do	
 z_image	mflux-generate-z-image-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
-z_image	mflux-generate-z-image-controlnet	no_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image-controlnet	no_metadata	metadata	offered	HTTP:embed_metadata (images.py:230, :663, :904), YUNSHU_IMAGE_METADATA	tests/unit/test_image_metadata.py
 z_image	mflux-generate-z-image-controlnet	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
 z_image	mflux-generate-z-image-controlnet	stepwise_image_output_dir	preview	offered	HTTP:stream, HTTP:partial_images, HTTP:preview_interval (images.py:196-197, :213, :394)	tests/unit/test_image_engine.py
 z_image	mflux-generate-z-image-controlnet	vae_full_precision	precision	todo	to do	
@@ -1231,7 +1231,7 @@ z_image	mflux-generate-z-image-turbo	steps	steps	offered	HTTP:num_inference_step
 z_image	mflux-generate-z-image-turbo	guidance	guidance	todo	to do	
 z_image	mflux-generate-z-image-turbo	height	size	offered	HTTP:size (images.py:191)	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
 z_image	mflux-generate-z-image-turbo	width	size	offered	HTTP:size (images.py:191)	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
-z_image	mflux-generate-z-image-turbo	config_from_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image-turbo	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 z_image	mflux-generate-z-image-turbo	image	strength	offered	HTTP:denoise_strength (images.py:663, :898)	tests/unit/test_mflux_layer.py
 z_image	mflux-generate-z-image-turbo	image_path	strength	offered	HTTP:denoise_strength (images.py:663, :898)	tests/unit/test_mflux_layer.py
 z_image	mflux-generate-z-image-turbo	image_strength	strength	offered	HTTP:denoise_strength (images.py:663, :898)	tests/unit/test_mflux_layer.py
@@ -1239,7 +1239,7 @@ z_image	mflux-generate-z-image-turbo	pid_decode	pixel_decode	todo	to do
 z_image	mflux-generate-z-image-turbo	pid_degrade_sigma	pixel_decode	todo	to do	
 z_image	mflux-generate-z-image-turbo	float32	precision	todo	to do	
 z_image	mflux-generate-z-image-turbo	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
-z_image	mflux-generate-z-image-turbo	no_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image-turbo	no_metadata	metadata	offered	HTTP:embed_metadata (images.py:230, :663, :904), YUNSHU_IMAGE_METADATA	tests/unit/test_image_metadata.py
 z_image	mflux-generate-z-image-turbo	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
 z_image	mflux-generate-z-image-turbo	stepwise_image_output_dir	preview	offered	HTTP:stream, HTTP:partial_images, HTTP:preview_interval (images.py:196-197, :213, :394)	tests/unit/test_image_engine.py
 z_image	mflux-generate-z-image-turbo	vae_full_precision	precision	todo	to do	
@@ -1309,7 +1309,7 @@ flux	mflux-upscale-controlnet	steps	steps	todo	to do (family not served yet)
 flux	mflux-upscale-controlnet	guidance	guidance	todo	to do (family not served yet)	
 flux	mflux-upscale-controlnet	height	size	todo	to do (family not served yet)	
 flux	mflux-upscale-controlnet	width	size	todo	to do (family not served yet)	
-flux	mflux-upscale-controlnet	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	config_from_metadata	metadata	refused	the request carries the settings; a server does not read a settings file a caller names	
 flux	mflux-upscale-controlnet	controlnet_image_path	control	todo	to do (family not served yet)	
 flux	mflux-upscale-controlnet	controlnet_strength	control	todo	to do (family not served yet)	
 flux	mflux-upscale-controlnet	controlnet_save_canny	control_output	todo	to do (family not served yet)	

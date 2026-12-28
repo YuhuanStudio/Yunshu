@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { headerMenu } from "./support/playground-ui";
 
 const model = (id: string, kind: string) => ({
   id,
@@ -73,7 +74,7 @@ test("image to text: preview beside the text, no boxes and no confidence claimed
     },
   });
   await page.goto("/console/#/playground", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "圖片辨識" }).click();
+  await headerMenu(page, "圖片辨識");
   const dialog = page.getByTestId("ocr-dialog");
   await dialog
     .locator('input[type="file"]')
@@ -94,7 +95,7 @@ test("image to text: an engine error is shown, not swallowed", async ({
     body: { detail: "not an image" },
   });
   await page.goto("/console/#/playground", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "圖片辨識" }).click();
+  await headerMenu(page, "圖片辨識");
   const dialog = page.getByTestId("ocr-dialog");
   await dialog
     .locator('input[type="file"]')
@@ -108,7 +109,8 @@ test("image to text: disabled with the reason when no OCR or vision model is loa
 }) => {
   await install(page, [model("Qwen3.8-27B", "llm")], { code: 404, body: {} });
   await page.goto("/console/#/playground", { waitUntil: "domcontentloaded" });
-  const button = page.getByRole("button", { name: "圖片辨識" });
+  await page.getByRole("button", { name: "更多操作" }).click();
+  const button = page.getByRole("menuitem", { name: "圖片辨識" });
   await expect(button).toBeDisabled();
   await expect(button).toHaveAttribute("title", /沒有載入 OCR 或視覺模型/);
 });

@@ -3,7 +3,9 @@ import { t, tr, useLocale } from "./i18n/index.ts";
 import { age } from "./i18n/format.ts";
 import { loadFailure } from "./load-failure.ts";
 import { isCalm } from "./outage-view";
-import { Button } from "@yuhuanowo/yunui";
+import {
+  Pressable,
+} from "@yuhuanowo/yunui";
 import { StatusPill } from "@yuhuanowo/yunui/patterns";
 import { AlertCapsule, ConnectionCapsule } from "./AlertCapsule.tsx";
 import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui.tsx";
@@ -327,13 +329,8 @@ export function AlertLayer({
           }
           className={ISLAND_CAPSULE}
         >
-          <Button
-            variant="ghost"
-            size="xs"
-            type="button"
-            data-testid="alerts-more"
-            onClick={() => setAll(true)}
-          />
+          {/* unstyled: the pill is the look, and a Button's border and padding made the chip taller than a capsule */}
+          <Pressable data-testid="alerts-more" onClick={() => setAll(true)} />
         </StatusPill>
       )}
     </div>

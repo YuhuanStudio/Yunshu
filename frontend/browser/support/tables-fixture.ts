@@ -32,6 +32,8 @@ const pad = (v: unknown): unknown =>
             typeof x === "string" &&
             x.length > 0 &&
             x.length < 60 &&
+            // a model of usual length stays as the test named it
+            !(x === real.model && x.length < 16) &&
             !x.startsWith("req_")
               ? x + TAIL
               : pad(x),
@@ -155,9 +157,10 @@ const ring = (i: number) => ({
   },
   queue_wait_ms: 40,
   ttft_ms: 300 + i * 11,
-  prompt_tokens: real ? 8063 : 4000,
-  cached_tokens: real ? 0 : 1000,
-  completion_tokens: real ? 129 : 80,
+  // long agent conversations are the usual load: five and six digit prompts, all cached
+  prompt_tokens: real ? (i % 2 ? 88_336 : 246_120) : 4000,
+  cached_tokens: real ? (i % 2 ? 88_300 : 246_100) : 1000,
+  completion_tokens: real ? 9_782 : 80,
   prefill_tps: 800,
   decode_tps: 40,
   cache: { tier: "ram", reload_ms: null },

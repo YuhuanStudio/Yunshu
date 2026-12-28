@@ -45,7 +45,7 @@ def test_the_part_stands_apart_from_every_other_capture(monkeypatch):
     here = qlong.beside(arm)
     assert here.name.startswith("abc.texts-") and here not in others
     assert qlong.SERVER not in (*quality.SERVERS, qhand.SERVER, "G", "H", "I")
-    monkeypatch.setattr(qlong, "sha", lambda: "changed")
+    monkeypatch.setattr(qlong, "sha", lambda **kw: "changed")
     assert qlong.beside(arm) != here
     assert (quality_teacher.root(ctx, "main"), quality_teacher.root(ctx, "short")) == (
         main,
@@ -494,7 +494,7 @@ def test_windows_that_are_only_undecided_take_a_pass_away_too():
 def test_other_long_texts_need_a_noise_check_of_their_own(monkeypatch):
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
     before = quality.noise_file(ctx)
-    monkeypatch.setattr(qlong, "sha", lambda: "changed")
+    monkeypatch.setattr(qlong, "sha", lambda **kw: "changed")
     assert quality.noise_file(ctx) != before
 
 

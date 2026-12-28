@@ -1,3 +1,4 @@
+import { ActionBar } from "@yuhuanowo/yunui/patterns";
 import {
   useEffect,
   useLayoutEffect,
@@ -6,10 +7,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { copyLabels } from "./copy-labels.ts";
 import { Banner } from "@yuhuanowo/yunui/patterns";
 import {
   Button,
-  ConfirmModal,
+  confirm,
   EmptyState,
   Input,
   NumberInput,
@@ -30,6 +32,8 @@ import {
   Th,
   Thead,
   Tr,
+  Field,
+  CopyField,
 } from "@yuhuanowo/yunui";
 import {
   CheckCircle2,
@@ -74,7 +78,7 @@ import { has, t, tr } from "./i18n/index.ts";
 import { Details } from "./Details";
 import { ErrorNote } from "./error-note";
 import { RestartControl } from "./Service";
-import { CopyField, SectionCard } from "./ui";
+import { SectionCard } from "./ui";
 
 /** Effective settings from GET /v1/yunshu/config, editable through PATCH (admin). */
 /** The localized description of a registry setting; a setting this console predates keeps the engine's own text. */
@@ -144,9 +148,7 @@ export function ConfigView({
     [errors, setErrors] = useState<Record<string, string>>({}),
     [busy, setBusy] = useState<"" | "preview" | "save">(""),
     [saveFailure, setSaveFailure] = useState<AdminError | null>(null),
-    [result, setResult] = useState<PatchResult | null>(null),
-    [confirmExp, setConfirmExp] = useState(false),
-    [confirmSens, setConfirmSens] = useState(false);
+    [result, setResult] = useState<PatchResult | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     setState((s) => (s === "ok" ? s : "loading"));
@@ -201,17 +203,42 @@ export function ConfigView({
   }
 
   async function submit(dryRun: boolean, confirmed = false, sure = false) {
+    /** A dangerous save asks first, naming the settings. */
+    const ask = (title: string, body: string, names: string[], yes: string) =>
+      confirm({
+        variant: "warning",
+        title,
+        message: (
+          <span>
+            {body}
+            <span className="mt-2 block break-all font-mono text-xs">
+              {names.join(", ")}
+            </span>
+          </span>
+        ),
+        confirmText: yes,
+        cancelText: t("settings.admin.cancel"),
+      });
     if (!dryRun && experimental.length && !confirmed) {
-      setConfirmExp(true);
+      const yes = await ask(
+        t("settings.config.experimentalTitle"),
+        t("settings.config.experimentalBody"),
+        experimental,
+        t("settings.config.experimentalConfirm"),
+      );
+      if (yes) await submit(dryRun, true, sure);
       return;
     }
     if (!dryRun && sensitive.length && !sure) {
-      setConfirmExp(false);
-      setConfirmSens(true);
+      const yes = await ask(
+        t("settings.config.sensitiveTitle"),
+        t("settings.config.sensitiveBody"),
+        sensitive,
+        t("settings.config.sensitiveConfirm"),
+      );
+      if (yes) await submit(dryRun, true, true);
       return;
     }
-    setConfirmExp(false);
-    setConfirmSens(false);
     setBusy(dryRun ? "preview" : "save");
     setSaveFailure(null);
     setErrors({});
@@ -244,242 +271,220 @@ export function ConfigView({
 
   const unsupported = saveFailure?.unsupported === true;
   return (
-    <SectionCard
-      icon={SlidersHorizontal}
-      title={t("diagnostics.config.title")}
-      description={
-        state === "ok"
-          ? t("diagnostics.config.description", {
-              count: data?.rows.length ?? 0,
-              changed,
-            })
-          : t("diagnostics.config.descriptionShort")
-      }
-      data-testid="config-view"
-      className="min-w-0 overflow-hidden"
-      bodyClassName="p-0"
-    >
-      {state === "missing" && (
-        <EmptyState
-          size="inline"
-          title={t("diagnostics.config.missing.title")}
-          description={t("diagnostics.config.missing.description")}
-        />
-      )}
-      {state === "error" && (
-        <div className="px-5 pb-5">
-          <ErrorNote
-            tone="warning"
-            message={
-              failure instanceof ApiError
-                ? failure.publicMessage
-                : t("diagnostics.config.error")
-            }
-            error={failure}
+    <div data-testid="config-view">
+      <SectionCard
+        icon={SlidersHorizontal}
+        title={t("diagnostics.config.title")}
+        description={
+          state === "ok"
+            ? t("diagnostics.config.description", {
+                count: data?.rows.length ?? 0,
+                changed,
+              })
+            : t("diagnostics.config.descriptionShort")
+        }
+        className="min-w-0 overflow-hidden"
+        bodyClassName="p-0"
+      >
+        {state === "missing" && (
+          <EmptyState
+            size="inline"
+            title={t("diagnostics.config.missing.title")}
+            description={t("diagnostics.config.missing.description")}
           />
-        </div>
-      )}
-      {state === "loading" && (
-        <p role="status" className="px-5 pb-5 text-sm text-muted-foreground">
-          {t("diagnostics.config.loading")}
-        </p>
-      )}
-      {state === "ok" && data && (
-        <>
-          <div className="flex flex-wrap items-center gap-4 px-5 pb-4 pt-3">
-            <Input
-              className="sm:max-w-sm"
-              icon={<Search size={13} />}
-              aria-label={t("diagnostics.config.search.aria")}
-              placeholder={t("diagnostics.config.search.placeholder")}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+        )}
+        {state === "error" && (
+          <div className="px-5 pb-5">
+            <ErrorNote
+              tone="warning"
+              message={
+                failure instanceof ApiError
+                  ? failure.publicMessage
+                  : t("diagnostics.config.error")
+              }
+              error={failure}
             />
-            <span className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Switch
-                label={t("diagnostics.config.changedOnly")}
-                checked={changedOnly}
-                onCheckedChange={setChangedOnly}
+          </div>
+        )}
+        {state === "loading" && (
+          <p role="status" className="px-5 pb-5 text-sm text-muted-foreground">
+            {t("diagnostics.config.loading")}
+          </p>
+        )}
+        {state === "ok" && data && (
+          <>
+            <div className="flex flex-wrap items-center gap-4 px-5 pb-4 pt-3">
+              <Input
+                className="sm:max-w-sm"
+                icon={<Search size={13} />}
+                aria-label={t("diagnostics.config.search.aria")}
+                placeholder={t("diagnostics.config.search.placeholder")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
-              {t("diagnostics.config.changedOnly")}
-            </span>
-            <span className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Switch
-                label={t("diagnostics.config.includeAll")}
-                checked={all}
-                onCheckedChange={setAll}
-              />
-              {t("diagnostics.config.includeAll")}
-            </span>
-            {all && (
-              <span className="text-xs text-muted-foreground">
-                {t("diagnostics.config.experimental", {
-                  count: data.experimentalCount,
-                  max: data.experimentalMax,
-                })}
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch
+                  label={t("diagnostics.config.changedOnly")}
+                  checked={changedOnly}
+                  onCheckedChange={setChangedOnly}
+                />
+                {t("diagnostics.config.changedOnly")}
               </span>
-            )}
-            {/* what there is to do with a change appears with the first one, in the same row */}
-            {dirty.length > 0 && (
-              <div
-                className="flex flex-wrap items-center gap-2 sm:ml-auto"
-                data-testid="config-actions"
-              >
-                <span className="mr-1 text-xs text-muted-foreground tabular-nums">
-                  {t("settings.config.pending", { count: dirty.length })}
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch
+                  label={t("diagnostics.config.includeAll")}
+                  checked={all}
+                  onCheckedChange={setAll}
+                />
+                {t("diagnostics.config.includeAll")}
+              </span>
+              {all && (
+                <span className="text-xs text-muted-foreground">
+                  {t("diagnostics.config.experimental", {
+                    count: data.experimentalCount,
+                    max: data.experimentalMax,
+                  })}
                 </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="min-h-[34px]"
-                  disabled={busy !== ""}
-                  onClick={() => {
-                    setDrafts({});
-                    setErrors({});
-                    setSaveFailure(null);
-                  }}
-                >
-                  {t("settings.config.discard")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={invalid.length > 0 || busy !== ""}
-                  title={
-                    invalid.length ? t("settings.config.fixFirst") : undefined
-                  }
-                  onClick={() => void submit(true)}
-                >
-                  {busy === "preview"
-                    ? t("settings.config.previewing")
-                    : t("settings.config.preview")}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={invalid.length > 0 || busy !== ""}
-                  title={
-                    invalid.length ? t("settings.config.fixFirst") : undefined
-                  }
-                  onClick={() => void submit(false)}
-                >
-                  {busy === "save"
-                    ? t("settings.config.saving")
-                    : t("settings.config.save")}
-                </Button>
+              )}
+            </div>
+            {data.warnings.length > 0 && (
+              <div className="px-5 pb-3">
+                <Alert variant="warning">
+                  {data.warnings.map((w) => (
+                    <ConfigWarning key={w} text={w} />
+                  ))}
+                </Alert>
               </div>
             )}
-          </div>
-          {data.warnings.length > 0 && (
-            <div className="px-5 pb-3">
-              <Alert variant="warning">
-                {data.warnings.map((w) => (
-                  <ConfigWarning key={w} text={w} />
-                ))}
-              </Alert>
-            </div>
-          )}
-          {result && (
-            <SaveSummary
-              connection={connection}
-              result={result}
-              loadedModels={loadedModels}
-              onDismiss={() => setResult(null)}
-            />
-          )}
-          {saveFailure && (
-            <div className="px-5 pb-3" data-testid="config-save-error">
-              <Banner
-                tone="warning"
-                icon={<CircleAlert size={16} />}
-                title={
-                  Object.keys(errors).length
-                    ? t("settings.config.invalidCount", {
-                        count: Object.keys(errors).length,
-                      })
-                    : unsupported
-                      ? t("settings.config.unsupported")
-                      : saveFailure.message
-                }
-                description={
-                  unsupported ? t("settings.config.unsupportedHelp") : undefined
-                }
+            {result && (
+              <SaveSummary
+                connection={connection}
+                result={result}
+                loadedModels={loadedModels}
+                onDismiss={() => setResult(null)}
               />
-            </div>
-          )}
-          <ScrollFade className="max-h-[40rem] overflow-auto max-md:px-3">
-            <Table
-              scrollLabel={t("diagnostics.config.table.aria")}
-              // stacked on a phone it is a list: as a table it took the width of its widest field and was cut
-              className={`max-md:block max-md:[&>tbody]:block ${TABLE_CLASS}`}
-              responsive
+            )}
+            {saveFailure && (
+              <div className="px-5 pb-3" data-testid="config-save-error">
+                <Banner
+                  tone="warning"
+                  icon={<CircleAlert size={16} />}
+                  title={
+                    Object.keys(errors).length
+                      ? t("settings.config.invalidCount", {
+                          count: Object.keys(errors).length,
+                        })
+                      : unsupported
+                        ? t("settings.config.unsupported")
+                        : saveFailure.message
+                  }
+                  description={
+                    unsupported
+                      ? t("settings.config.unsupportedHelp")
+                      : undefined
+                  }
+                />
+              </div>
+            )}
+            <ScrollFade className="max-h-[40rem] overflow-auto max-md:px-3">
+              <Table
+                scrollLabel={t("diagnostics.config.table.aria")}
+                // stacked on a phone it is a list: as a table it took the width of its widest field and was cut
+                className={`max-md:block max-md:[&>tbody]:block ${TABLE_CLASS}`}
+                responsive
+              >
+                <Thead>
+                  <Tr>
+                    <Th className="w-full">
+                      {t("diagnostics.config.table.name")}
+                    </Th>
+                    <Th>{t("diagnostics.config.table.value")}</Th>
+                    <Th className="text-center w-[1%] whitespace-nowrap">
+                      {t("settings.config.applies")}
+                    </Th>
+                    <Th className="hidden text-center sm:table-cell w-[1%] whitespace-nowrap">
+                      {t("diagnostics.config.table.source")}
+                    </Th>
+                  </Tr>
+                </Thead>
+                <Tbody>
+                  {rows.map((row) => (
+                    <ConfigRowView
+                      key={row.name}
+                      row={row}
+                      drafts={drafts}
+                      error={errors[row.name]}
+                      onEdit={(v) => edit(row, v)}
+                    />
+                  ))}
+                </Tbody>
+              </Table>
+            </ScrollFade>
+            {!rows.length && (
+              <EmptyState size="inline" title={t("diagnostics.config.empty")} />
+            )}
+          </>
+        )}
+      </SectionCard>
+      {/* what there is to do with a change: YunUI's bar, which stays in view over the long table */}
+      <ActionBar
+        open={dirty.length > 0}
+        tone={saveFailure ? "error" : "warning"}
+        // sticky measures from inside the page's bottom padding, which already clears the capsules: this puts the
+        // bar just above them (on a phone, which has none, just above the edge)
+        className="bottom-[-0.5rem] sm:bottom-[-1.5rem]"
+        ariaLabel={t("settings.config.pending", { count: dirty.length })}
+        announcement={
+          dirty.length
+            ? t("settings.config.pending", { count: dirty.length })
+            : ""
+        }
+        actions={
+          <div
+            className="flex items-center gap-1.5"
+            data-testid="config-actions"
+          >
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy !== ""}
+              onClick={() => {
+                setDrafts({});
+                setErrors({});
+                setSaveFailure(null);
+              }}
             >
-              <Thead>
-                <Tr>
-                  <Th className="w-full">
-                    {t("diagnostics.config.table.name")}
-                  </Th>
-                  <Th>{t("diagnostics.config.table.value")}</Th>
-                  <Th className="text-center w-[1%] whitespace-nowrap">
-                    {t("settings.config.applies")}
-                  </Th>
-                  <Th className="hidden text-center sm:table-cell w-[1%] whitespace-nowrap">
-                    {t("diagnostics.config.table.source")}
-                  </Th>
-                </Tr>
-              </Thead>
-              <Tbody>
-                {rows.map((row) => (
-                  <ConfigRowView
-                    key={row.name}
-                    row={row}
-                    drafts={drafts}
-                    error={errors[row.name]}
-                    onEdit={(v) => edit(row, v)}
-                  />
-                ))}
-              </Tbody>
-            </Table>
-          </ScrollFade>
-          {!rows.length && (
-            <EmptyState size="inline" title={t("diagnostics.config.empty")} />
-          )}
-        </>
-      )}
-      <ConfirmModal
-        isOpen={confirmExp}
-        variant="warning"
-        title={t("settings.config.experimentalTitle")}
-        message={
-          <span>
-            {t("settings.config.experimentalBody")}
-            <span className="mt-2 block break-all font-mono text-xs">
-              {experimental.join(", ")}
-            </span>
-          </span>
+              {t("settings.config.discard")}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={invalid.length > 0 || busy !== ""}
+              title={invalid.length ? t("settings.config.fixFirst") : undefined}
+              onClick={() => void submit(true)}
+            >
+              {busy === "preview"
+                ? t("settings.config.previewing")
+                : t("settings.config.preview")}
+            </Button>
+            <Button
+              size="sm"
+              disabled={invalid.length > 0 || busy !== ""}
+              title={invalid.length ? t("settings.config.fixFirst") : undefined}
+              onClick={() => void submit(false)}
+            >
+              {busy === "save"
+                ? t("settings.config.saving")
+                : t("settings.config.save")}
+            </Button>
+          </div>
         }
-        confirmText={t("settings.config.experimentalConfirm")}
-        cancelText={t("settings.admin.cancel")}
-        onConfirm={() => void submit(false, true)}
-        onClose={() => setConfirmExp(false)}
-      />
-      <ConfirmModal
-        isOpen={confirmSens}
-        variant="warning"
-        title={t("settings.config.sensitiveTitle")}
-        message={
-          <span>
-            {t("settings.config.sensitiveBody")}
-            <span className="mt-2 block break-all font-mono text-xs">
-              {sensitive.join(", ")}
-            </span>
-          </span>
-        }
-        confirmText={t("settings.config.sensitiveConfirm")}
-        cancelText={t("settings.admin.cancel")}
-        onConfirm={() => void submit(false, true, true)}
-        onClose={() => setConfirmSens(false)}
-      />
-    </SectionCard>
+      >
+        <span className="text-xs tabular-nums">
+          {t("settings.config.pending", { count: dirty.length })}
+        </span>
+      </ActionBar>
+    </div>
   );
 }
 
@@ -863,10 +868,12 @@ function SaveSummary({
             <RestartControl connection={connection} />
           ) : (
             result.restart?.manual && (
-              <CopyField
-                label={t("settings.config.manualRestart")}
-                value={result.restart.manual}
-              />
+              <Field label={t("settings.config.manualRestart")}>
+                <CopyField
+                  value={result.restart.manual}
+                  labels={copyLabels()}
+                />
+              </Field>
             )
           )}
         </div>

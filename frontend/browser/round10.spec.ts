@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { headerMenu } from "./support/playground-ui";
 
 /** Round 10 panels, each against what the engine reports; absent data shows the honest empty state. */
 export const status = () => ({
@@ -306,7 +307,7 @@ test("tools tester: invalid definitions block the send with a reason; a tool rou
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/console/#/playground", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "工具測試" }).click();
+  await headerMenu(page, "工具測試");
   const dialog = page.getByTestId("tools-tester");
   await dialog.getByLabel("工具定義 (JSON)").fill("[");
   await expect(dialog.getByTestId("defs-status")).toContainText("不是合法 JSON");
@@ -359,7 +360,7 @@ test("structured output tester tells JSON from schema violations", async ({
     });
   });
   await page.goto("/console/#/playground", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "工具測試" }).click();
+  await headerMenu(page, "工具測試");
   const dialog = page.getByTestId("tools-tester");
   await dialog.getByRole("tab", { name: "結構化輸出" }).click();
   await dialog.getByRole("button", { name: "送出", exact: true }).click();

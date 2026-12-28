@@ -271,6 +271,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     _calibration: asyncio.Task | None = None
     _spec_measured = False
+    _serving_paths: dict | None = None  # B-362: status route's per-model fast paths
     _calibration_idle_s: float | None = None  # tests; else spec_calibrate.IDLE_S
 
     def _schedule_calibration(self) -> None:
@@ -600,6 +601,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             "measured": self._spec_measured,
         }
 
+    def path_state(self) -> dict | None:
+        """The fast paths installed on this engine (B-362), for the status route: which serving
+        kernels the model carries, each in words a user understands. ``None`` when the family
+        installed nothing or the engine was not built through runner_build."""
+        return getattr(self, "_serving_paths", None)
+
     def _probe_prompt_ids(self) -> list[int]:
         """The probe's prompt: what a chat request renders (the template's tokens for one short user turn), so the first step takes the
         shapes the serving kernels cover; a bare one-token prompt is a shape no request has (Flash-Next's GDN prework declines it)."""
@@ -898,7 +905,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self._estream_arenas = None
         runner = self._batch_runner
         if runner is not None:
-            runner.close()
+            await self._stop_step("closing the batch runner", runner.close)
         self._hooks = None
         self._model = None
         self._tokenizer = None
@@ -926,7 +933,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from .mlx_executor import sync_and_clear_cache
 
         # the pooled K/V buffers of a finished reply have nothing left to serve (tens of MiB to GiB, held until the
-        # next idle trim); standing reply caches are their conversations' and stay
+        # next idle trim); this model's standing reply was released at close
         await self._stop_step("dropping the restore buffers", release_pool)
         await self._stop_step("clearing the cache", sync_and_clear_cache)
 
