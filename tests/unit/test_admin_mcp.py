@@ -114,6 +114,40 @@ async def test_patch_keeps_headers_and_auth_and_the_row_shows_no_secret(console,
     ).status_code == 404
 
 
+@pytest.mark.parametrize(
+    "secret",
+    [
+        {"headers": {"X-Private": "fake-header"}},
+        {"auth": {"type": "oauth", "client_secret": "fake-secret"}},
+    ],
+)
+async def test_patch_never_takes_a_saved_secret_to_another_origin(
+    console, fake, secret
+):
+    client, _app, root = console
+    await add(client, fake, **secret)
+    before = (root / "mcp.json").read_text()
+    other = fake.url.replace("127.0.0.1", "localhost")
+    assert other != fake.url
+    for url in (other, "https://elsewhere.example.com/mcp"):
+        refused = await client.patch(BASE + "/s", json={"url": url, "enabled": False})
+        assert refused.status_code == 409, refused.text
+        assert "Give the headers again" in refused.text
+        assert "fake-" not in refused.text
+    assert (root / "mcp.json").read_text() == before
+    moved = await client.patch(BASE + "/s", json={"url": fake.url + "/next"})
+    assert moved.status_code == 200, moved.text
+
+
+async def test_patch_moves_a_server_without_saved_secrets(console, fake):
+    client, _app, _root = console
+    await add(client, fake, headers={})
+    moved = await client.patch(
+        BASE + "/s", json={"url": "https://elsewhere.example.com/mcp", "enabled": False}
+    )
+    assert moved.status_code == 200, moved.text
+
+
 async def test_sign_in_survives_replacing_the_manager_and_finishes_by_paste(
     console, fake
 ):

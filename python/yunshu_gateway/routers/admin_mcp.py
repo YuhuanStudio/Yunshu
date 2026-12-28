@@ -27,6 +27,7 @@ from yunshu_engine.mcp_oauth import (
     TokenStore,
     sign_out,
 )
+from yunshu_engine.netguard import UrlNotAllowedError, origin_of
 
 from ..auth_guard import check_permission, is_admin
 from ..local_operator import cross_origin_write
@@ -181,6 +182,23 @@ async def change_server(name: str, request: Request) -> dict:
     return _row(manager, name)
 
 
+def _keeps_its_secrets(entry: dict, url: Any) -> None:
+    """A saved header or client secret was given for one origin: an address at another does not get it."""
+    saved = entry.get("headers") or (entry.get("auth") or {}).get("client_secret")
+    if not saved or not isinstance(url, str):
+        return
+    try:
+        moved = origin_of(url) != origin_of(entry.get("url", ""))
+    except UrlNotAllowedError:
+        return  # an address the editor itself refuses
+    if moved:
+        raise HTTPException(
+            409,
+            "The saved secret belongs to the old address. Give the headers again: use PUT, "
+            "or remove the server and add it.",
+        )
+
+
 _PATCHABLE = {"url", "enabled", "allowed_tools", "auto_approve"}
 
 
@@ -198,6 +216,7 @@ async def patch_server(name: str, request: Request) -> dict:
         entry = read_entry(name)
     except ConfigError as e:
         raise HTTPException(e.status, str(e)) from None
+    _keeps_its_secrets(entry, body.get("url"))
     for key, value in body.items():
         if key == "allowed_tools" and value is None:
             entry.pop(key, None)

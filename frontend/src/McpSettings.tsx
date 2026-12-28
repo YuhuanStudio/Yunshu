@@ -314,10 +314,6 @@ function ServerRow({
             {remote ? s.url : t("mcp.local")}
           </span>
         }
-        onUnlink={remote && signedIn ? onSignOut : undefined}
-        unlinking={busy}
-        unlinkLabel={t("mcp.signOutOf", { name: s.name })}
-        unlinkText={t("mcp.signOut")}
         action={
           <span className="flex items-center gap-2">
             {needsSignIn && (
@@ -354,6 +350,11 @@ function ServerRow({
                 {remote && s.enabled && s.signIn !== "fixed" && (
                   <DropdownMenuItem onSelect={onSignIn}>
                     {signedIn ? t("mcp.signInAgain") : t("mcp.signInButton")}
+                  </DropdownMenuItem>
+                )}
+                {remote && signedIn && (
+                  <DropdownMenuItem onSelect={onSignOut} disabled={busy}>
+                    {t("mcp.signOut")}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onSelect={onEdit} disabled={!s.editable || !remote}>
@@ -419,7 +420,12 @@ function ServerForm({
         await patchServer(connection, old.name, { url: url.trim() });
       onSaved();
     } catch (e) {
-      setError(failure(e));
+      // changing an address is refused when a saved key would go to another service with it
+      setError(
+        old && e instanceof AdminError && e.status === 409
+          ? t("mcp.form.keyStays")
+          : failure(e),
+      );
     } finally {
       setBusy(false);
     }

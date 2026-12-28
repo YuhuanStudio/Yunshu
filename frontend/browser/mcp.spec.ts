@@ -54,6 +54,9 @@ async function engine(page: Page) {
     }
     if (!found) return route.fulfill({ status: 404, json: { detail: "none" } });
     if (method === "PATCH") {
+      // the engine refuses to carry a saved key to another origin
+      if (found.name === "design" && body.url)
+        return route.fulfill({ status: 409, json: { detail: "refused" } });
       Object.assign(found, body);
       return route.fulfill(json(found));
     }
@@ -161,6 +164,19 @@ test("settings: add, switch off, tools and permission, remove", async ({
   await expect(page.getByTestId("mcp-server-video")).toHaveCount(0);
 });
 
+test("settings: a saved key keeps an address from moving, said in the console's words", async ({
+  page,
+}) => {
+  await engine(page);
+  await settings(page);
+  await page.getByRole("button", { name: "design 的更多動作" }).click();
+  await page.getByRole("menuitem", { name: "修改位址" }).click();
+  const form = page.getByTestId("mcp-form");
+  await form.getByLabel("位址").fill("https://elsewhere.example.com/mcp");
+  await form.getByRole("button", { name: "儲存" }).click();
+  await expect(form).toContainText("這個伺服器存有金鑰");
+});
+
 test("settings: sign in with the address the browser ended on", async ({
   page,
 }) => {
@@ -201,10 +217,8 @@ test("settings: closing a waiting sign-in cancels it, signing out is asked of th
   await expect
     .poll(() => state.calls.some((c) => c.method === "DELETE" && c.path === "/locked/login/a1"))
     .toBe(true);
-  await page
-    .getByTestId("mcp-server-design")
-    .getByRole("button", { name: "登出 design" })
-    .click();
+  await page.getByRole("button", { name: "design 的更多動作" }).click();
+  await page.getByRole("menuitem", { name: "登出" }).click();
   await expect
     .poll(() => state.calls.some((c) => c.path === "/design/logout"))
     .toBe(true);
