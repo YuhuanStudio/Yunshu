@@ -140,21 +140,55 @@ def lane_projections(lm: Any, *, head: bool, group: bool = True) -> dict:
     }
 
 
-def adapt_head(lm: Any) -> bool:
-    """Give a quantized LM head the upstream exact kernel cannot read a row-invariant lane matmul.
+def exact_head_serves_every_width(head: Any) -> bool:
+    """True when upstream's exact head kernel reads this head at every token count we serve.
 
-    ``supports_optimized_affine_head`` used to hardcode 4, 5 and 8 although the ``AFFINE_BITS`` set next to it
-    already listed 2, 3, 4, 5, 6 and 8, so the 6-bit ``lm_head`` of the official Qwen4-35B-A3B-oQ4e-mtp pack made
-    ``_supports_batch_invariant_decode`` false and the server refused to start. Measured on that pack: K 2048,
-    N 248320, group size 64, affine. mlx-vlm 0.8.6 gates the head on ``AFFINE_BITS`` instead, so there the head
-    is served by the exact kernel and this returns False without swapping; what is left is a pack whose head is
-    1 or 7-bit, or not affine. The lane matmul reads 2..8-bit affine weights and a row's result does not depend
-    on how many rows share the call, so decode, verify and shared-batch rows still agree. True when swapped."""
-    import mlx.nn as nn
+    Two different questions, and only the first one is about support. ``supports_optimized_affine_head`` asks
+    whether upstream can read the bits at all; ``_can_optimized_affine_linear`` asks whether its kernel can read
+    *this many tokens in one call*, and it refuses a 2-, 3- or 6-bit affine weight above four tokens. Beyond that
+    width ``_target_verify_linear`` falls back to one singleton ``gather_qmm`` per row, which reads the whole
+    weight once per row. Measured on the official Qwen4-35B-A3B-oQ4e-mtp head (K 2048, N 248320, group size 64,
+    affine, 0.385 GiB read per call; rsi/results/s148-1228/headshapes, mlx-vlm 0.8.6, one head call in isolation,
+    median of 7 rounds, whole-batch eval):
+
+    ========= ======= ======= ======= =======
+    rows        lane    exact   native  single
+    ========= ======= ======= ======= =======
+    1           0.90    0.90    0.86    0.91
+    2           0.97    1.02    0.94    1.83
+    4           1.00    1.59    1.11    3.65
+    8           1.08      -     1.04    6.82
+    ========= ======= ======= ======= =======
+
+    ms per call. The lane matmul is the fastest head whose result does not depend on how many rows share the
+    call (native and the singleton loop are not row-invariant: two captures of the same tree differ at 25 % of
+    the ``lp`` values, rsi/READY-S148.md), so one lane head for every row count is both the fast choice and the
+    only choice that keeps decode, verify and shared-batch rows in agreement. Upstream serving the bits therefore
+    says nothing: at 8 rows the exact path costs 6.6 ms against lane's 1.1."""
     from mlx_vlm.models.quantized_verifier import supports_optimized_affine_head
 
+    if not supports_optimized_affine_head(head):
+        return False
+    return getattr(head, "bits", 0) not in (2, 3, 6)
+
+
+def adapt_head(lm: Any) -> bool:
+    """Give the LM head a row-invariant lane matmul when that is what serves the shapes we run.
+
+    The decision is made by the width and the row counts, not by whether upstream takes the bits: a head upstream
+    reads at every width keeps its own kernel, and a 2-, 3- or 6-bit head gets the lane matmul because upstream's
+    exact kernel refuses it above four tokens per call and the per-row fallback it then runs is 6x slower than
+    lane at 8 rows (the table and the reasoning are in ``exact_head_serves_every_width``). That is the case the
+    official Qwen4-35B-A3B-oQ4e-mtp pack is in: K 2048, N 248320, group size 64, affine. mlx-vlm 0.8.4 hardcoded
+    4, 5 and 8 in ``supports_optimized_affine_head`` so the lane head was installed there for a different reason,
+    and 0.8.6 gates on ``AFFINE_BITS`` instead, which made the head look served while every step of four rows or
+    more got slower (conc_decode:4 60.2 -> 45.4 tok/s a row). The lane matmul reads 2..8-bit affine weights and a
+    row's result does not depend on how many rows share the call, so decode, verify and shared-batch rows still
+    agree. True when swapped."""
+    import mlx.nn as nn
+
     head = getattr(lm, "lm_head", None)
-    if not isinstance(head, nn.QuantizedLinear) or supports_optimized_affine_head(head):
+    if not isinstance(head, nn.QuantizedLinear) or exact_head_serves_every_width(head):
         return False
     from yunshu_engine.blocks import linear as lane_linear
 
@@ -167,8 +201,9 @@ def adapt_head(lm: Any) -> bool:
 def configure_lane(lm: Any, drafter: Any, block: int | None) -> tuple[dict, int | None]:
     """Keep plain decode and verify on one family-specific arithmetic.
 
-    Upstream's singleton qmv arithmetic; a head format upstream's fused head kernel cannot take (the 6-bit head of
-    the official Qwen4 pack) gets a lane LM head only (adapt_head). Lane dense projections for decode / verify /
+    Upstream's singleton qmv arithmetic; a head whose width upstream's exact kernel does not serve at every token
+    count we run (the 6-bit head of the official Qwen4 pack) gets a lane LM head only (adapt_head), whatever
+    ``_supports_batch_invariant_decode`` claims. Lane dense projections for decode / verify /
     drafting were measured on Flash-Next (slicek-fn-lane-decode3, 2026-11-19, DFlash-drafted) and lost: decode
     prose -8.2 %, zh -11.8 %,
     ttft_warm@70 +34.8 %; code +6.0 % did not make up for it, so the flag that selected them was deleted."""
@@ -187,7 +222,9 @@ def configure_lane(lm: Any, drafter: Any, block: int | None) -> tuple[dict, int 
 
     head_ok = head_supported()
     kernels: dict = {"qwen4_native": True}
-    if not head_ok and adapt_head(lm):
+    # The head is decided first and on its own: a head upstream reads at every width is left alone even when
+    # ``head_supported()`` is already true, which is the case mlx-vlm 0.8.6 reports for the 6-bit pack.
+    if adapt_head(lm):
         head_ok = head_supported()
         kernels["lane_head"] = True
     if not head_ok:
