@@ -186,9 +186,11 @@ for (const width of [390, 820, 1440])
               const now: [number, number] = [box.x, box.y - top];
               const was = at.get(m[0]);
               if (!was) words.seen++;
+              // 4 px: the first line settles 3 px once, when the reply's one-line box gets its second line (seen at
+              // 390; a word that wraps or is pushed moves a whole line, 21 px)
               else if (
-                Math.abs(was[0] - now[0]) > 2 ||
-                Math.abs(was[1] - now[1]) > 2
+                Math.abs(was[0] - now[0]) > 4 ||
+                Math.abs(was[1] - now[1]) > 4
               )
                 words.moved.push(`${m[0]} ${was} -> ${now}`);
               at.set(m[0], now);
