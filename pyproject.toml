@@ -226,9 +226,9 @@ dev = [
 ]
 
 [tool.uv]
-# mflux (the optional imagegen extra) pins mlx==0.32.2 and mlx[cuda13]; Yunshu runs one MLX build (the git rev below),
-# and mflux's Qwen-Image-2.1 code runs on it (SPEC-37 measured bit-identical output against mflux's own run), so the
-# pin is overridden instead of resolving a second MLX.
+# mflux (the optional imagegen extra) pins mlx==0.32.2 and mlx[cuda13]; Yunshu runs one MLX build (the official 0.33.0
+# above, no git source), and mflux's Qwen-Image-2.1 code runs on it (SPEC-37 measured bit-identical output against
+# mflux's own run), so the pin is overridden instead of resolving a second MLX.
 override-dependencies = ["mlx==0.33.0"]
 
 [tool.ruff]
