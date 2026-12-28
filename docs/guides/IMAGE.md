@@ -65,11 +65,20 @@ tool and a second download. Ask for the smaller one instead:
 YUNSHU_IMAGE_QUANTIZE=8 yunshu serve      # or "quantize": 8 in the checkpoint's own model_settings.json
 ```
 
-`8` keeps composition and colour (measured against the original bf16 over six prompts at one seed: 6.2 of 255 mean pixel
-difference); `4` composes differently. **It is a lossy choice and nothing turns it on by itself.** A checkpoint that is
-already made smaller keeps its own bits and says so. The memory a load peaks at is the size of the file on disk, not the
-smaller size: the weights are read at full precision and made smaller afterwards — so this saves what stays in memory
-afterwards, not what a load needs.
+`8` keeps composition and colour, `4` composes differently. **It is a lossy choice and nothing turns it on by itself.**
+Measured on one prompt at one seed (1024×1024, 8 steps), against the same checkpoint with nothing asked: `8` moves the
+pixels by 1.8 of 255 on average (21 % of pixels move by more than 2), `4` by 27.9.
+
+It saves what stays in memory, and the load peaks *below* the file's own size. Measured on Z-Image Turbo's full-precision
+snapshot (32.8 GB on disk, a 6.2B fp32 transformer): asking `8` peaks a load at 12.6 GB and settles at 11.0 GB, against
+21.8 GB and 20.5 GB when nothing is asked — and the picture comes out the ready-made 8-bit checkpoint's, byte for byte.
+mflux converts and quantizes shard by shard, so the whole full-precision model is never in memory at once.
+
+A checkpoint that is already made smaller keeps its own bits and says so. A checkpoint **built from parts at different
+precisions** — an 8-bit text encoder and VAE beside a full-precision transformer, as a hand-assembled directory of symlinks
+is — is the case where the request reaches nothing: mflux quantizes only the layers whose own file carries scales, so the
+full-precision part is left untouched and the picture is the untouched one's. The load line names all three numbers there —
+what was asked, what mflux settled on, and what each part runs at.
 
 ## Qwen-Image-2.1
 

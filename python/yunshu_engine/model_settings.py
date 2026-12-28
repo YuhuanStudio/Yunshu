@@ -27,9 +27,11 @@ class ModelSettings:
     # override the routed-expert count of a MoE checkpoint (0 = the model's own)
     moe_top_k: int = 0
     # bits a picture checkpoint is quantized to as it loads (0 = the checkpoint's own, i.e. as it stands on disk).
-    # LOSSY: 8 keeps composition and colour (READY-S143 measured 6.2 of 255 mean pixel difference against the
-    # original), 4 composes differently. It spares a person the second tool and the second download of making a
-    # smaller copy first; the peak while the weights are read and made smaller is the checkpoint's own size.
+    # LOSSY: 8 keeps composition and colour (READY-S145 measured 1.8 of 255 mean pixel difference against the
+    # same checkpoint with nothing asked, over one prompt at one seed), 4 composes differently (27.9). It spares a
+    # person the second tool and the second download of making a smaller copy first. The peak of a load is
+    # measured, not the file's size: an already-quantized checkpoint
+    # peaks at its own size, and one quantized at load peaks below it (READY-S145).
     quantize: int = 0
 
     def to_dict(self) -> dict[str, Any]:
