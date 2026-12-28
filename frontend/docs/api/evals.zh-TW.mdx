@@ -5,6 +5,8 @@ description: 以本機儲存實作的 OpenAI Evals API：定義評分器、對 J
 
 `/v1/evals` 路由遵循 OpenAI Evals API。一個 eval 描述資料結構與一組評分器（`testing_criteria`）；run 則把每一筆資料交給這些評分器，必要時先讓模型取樣，並為每筆資料記錄一個 output item，以及通過 / 失敗的統計。所有內容都以 JSON 存放在 `~/.yunshu/evals`（可用 `YUNSHU_EVALS_DIR` 變更）。
 
+**上游這個形式有結束日期。** OpenAI 的 Evals API 排定於 **2026-11-30** 停用；其 deprecations 頁面點名一個外部工具作為替代。這些路由在本機以本地 API 的形式提供，因此為它們寫的 eval 仍可繼續使用。
+
 run 在伺服器行程內於背景執行。取樣與以模型評分的評分器，會在行程內呼叫本伺服器自己的 Chat Completions 路由，因此使用的模型、驗證與取樣行為都和一般請求相同。
 
 <Endpoint method="POST" path="/v1/evals" />
