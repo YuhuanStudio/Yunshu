@@ -244,6 +244,78 @@ Settings that govern the connector:
 Keep `ALLOW_PRIVATE` off unless the servers in your requests are on your own network. With it off, an inference
 caller cannot make this machine probe the LAN.
 
+### A complete example: pictures and videos with a remote server
+
+A model on this Mac asks a remote server for a picture, waits until it is finished and answers with its address. The
+server here is Kling AI (`https://kling.ai/mcp/plugin`; accounts of China Mainland use
+`https://klingai.com/mcp/plugin`); any other server that follows the MCP specification is set up in the same way.
+
+**1. Name the server** in `~/.yunshu/mcp.json`. `allowed_tools` is what the model sees, and `auto_approve` what it may
+run without asking you. Making a picture or a video uses credits of your account, so decide here whether that needs your
+approval.
+
+```json
+{
+  "mcpServers": {
+    "kling": {
+      "url": "https://kling.ai/mcp/plugin",
+      "allowed_tools": ["who_am_i", "text_to_image", "text_to_video", "query_tasks"],
+      "auto_approve": ["who_am_i", "text_to_image", "text_to_video", "query_tasks"]
+    }
+  }
+}
+```
+
+**2. Sign in** once. Over SSH the command shows a link for any device.
+
+```bash
+yunshu mcp login kling
+yunshu mcp status            # kling  connected  20 tools
+```
+
+**3. Ask.** With an admin key when the server has one:
+
+```bash
+curl -s http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen3.8-27B-oQ4e-mtp",
+    "mcp_servers": ["kling"],
+    "messages": [{"role": "user", "content":
+      "Make one picture of a small wooden robot watering a plant, model kling-image-v3_0, 1k, 1:1. Give me its address when it is finished."}]
+  }'
+```
+
+With the Anthropic SDK, streamed:
+
+```python
+import anthropic
+
+client = anthropic.Anthropic(base_url="http://127.0.0.1:8000", api_key="local")
+with client.messages.stream(
+    model="Qwen3.8-27B-oQ4e-mtp",
+    max_tokens=6000,
+    messages=[{"role": "user", "content": "Make a 3 second video: a wooden robot waters a plant."}],
+    extra_body={"mcp_servers": [{"type": "url", "name": "kling"}]},
+) as stream:
+    for text in stream.text_stream:
+        print(text, end="", flush=True)
+```
+
+What Qwen3.8-27B did on an M5 Max with the picture request:
+
+| Call | Answer |
+|---|---|
+| `who_am_i` | the models and their settings |
+| `text_to_image` | a `generationId`, state `QUEUING` |
+| `query_tasks` | `QUEUING`, then `RUNNING`: Yunshu waits between two questions |
+| `query_tasks` | `COMPLETED` with the address of the picture |
+
+<img src="../images/mcp/kling-robot.jpg" alt="A small wooden robot waters a plant" width="320">
+
+The complete answers of the server are in `x_yunshu.mcp` (Chat), `mcp_call` items (Responses) or `mcp_tool_result`
+blocks (Messages). The addresses are the server's and may expire; download what you want to keep.
+
 ## Related
 
 - [API_SURFACE.md](API_SURFACE.md): per-route status for `/v1/mcp` and the Anthropic and Responses connector shapes.
