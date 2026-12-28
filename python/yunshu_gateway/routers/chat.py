@@ -450,7 +450,8 @@ async def _prepare_vlm_chat(
 
     manager = registry.model_manager
     engine = None
-    load_error: str | None = None
+    # the exception, not its text: a load that failed for memory never fits, and that is a 507
+    load_error: BaseException | None = None
 
     if manager is not None:
         from yunshu_engine.model_manager import ModelType
@@ -477,7 +478,7 @@ async def _prepare_vlm_chat(
                         except (ServingPausedError, MemoryBusyError):
                             raise  # their own answer says when to come back
                         except Exception as e:
-                            load_error = str(e)
+                            load_error = e
                             logger.warning(
                                 f"VLM engine load failed for {entry.model_id}: {e}"
                             )
