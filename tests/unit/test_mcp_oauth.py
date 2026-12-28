@@ -968,3 +968,16 @@ async def test_a_public_origin_cannot_turn_private_during_refresh(
     store.save(made)
     assert await OAuthProvider("s", s.url, store).headers() == {}
     assert len(s.bodies("/auth/token")) == 1
+
+
+async def test_remote_scope_guidance_cannot_inject_terminal_controls(store, caplog):
+    conn = mcp_client.MCPServerConnection(
+        parse_server("s", {"url": "https://example.test/mcp"})
+    )
+    error = mcp_oauth.McpError(
+        "refused",
+        status=403,
+        www_authenticate='Bearer error="insufficient_scope", scope="read\x1b[31m"',
+    )
+    conn._refused(error)
+    assert "\x1b" not in conn.reason + caplog.text

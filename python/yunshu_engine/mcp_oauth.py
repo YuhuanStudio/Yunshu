@@ -1201,6 +1201,16 @@ def missing_scopes(
     if error.status != 403 or asked.get("error") != "insufficient_scope":
         return []
     made = store.load(server, url)
+    # RFC 6749 scope-token excludes controls, spaces, quotes, backslashes and non-ASCII. In particular a challenge
+    # must not become terminal escape sequences in the command shown by status or in the log.
+    valid = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]+")
     return list(
-        dict.fromkeys((*(made.scopes if made else ()), *asked.get("scope", "").split()))
+        dict.fromkeys(
+            scope
+            for scope in (
+                *(made.scopes if made else ()),
+                *asked.get("scope", "").split(),
+            )
+            if valid.fullmatch(scope)
+        )
     )
