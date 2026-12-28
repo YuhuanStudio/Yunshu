@@ -812,33 +812,113 @@ def test_a_capture_declares_what_captures_like_it_used(tmp_path):
         (tmp_path / f"{i}-quality-x.json").write_text(json.dumps(doc))
 
     gq = SimpleNamespace(jobs_dir=tmp_path)
-    assert quality.declared_gb(gq, argv("A"), 107.0) == 107.0  # nothing known yet
+
+    def gb(argv, estimate, ceiling=0.0):
+        return quality.declared_gb(gq, argv, estimate, ceiling)[0]
+
+    assert gb(argv("A"), 107.0) == 107.0  # nothing known yet
     job(1, argv("A"), 57.2)
     job(2, argv("A"), 60.0)
     job(3, argv("B"), 90.0)
     job(4, argv("A", model="/m/other"), 99.0)
     job(5, argv("ref", shard="4/5"), 80.0)
-    assert quality.declared_gb(gq, argv("A"), 107.0) == 66.0
-    assert quality.declared_gb(gq, argv("A"), 33.0) == 66.0  # upwards too
-    assert quality.declared_gb(gq, argv("A", level="release"), 107.0) == 107.0
-    assert quality.declared_gb(gq, argv("ref", shard="0/5"), 107.0) == 107.0
+    assert gb(argv("A"), 107.0) == 63.0
+    assert gb(argv("A"), 33.0) == 63.0
+    assert gb(argv("A", level="release"), 107.0) == 107.0
+    assert gb(argv("ref", shard="0/5"), 107.0) == 107.0
     # stopped at 85 GB: it needs at least that, so the declaration goes up with it
     job(6, argv("A"), 85.0, "failed")
-    assert quality.declared_gb(gq, argv("A"), 107.0) == 94.0
+    assert gb(argv("A"), 107.0) == 90.0
     # other settings are another need: a table on the SSD says nothing about one in memory
     ssd = [*argv("D"), "--env", "YUNSHU_PLE_STORAGE=ssd"]
     job(8, ssd, 40.0)
-    assert quality.declared_gb(gq, argv("D"), 107.0) == 107.0
-    assert quality.declared_gb(gq, ssd, 107.0) == 44.0
+    assert gb(argv("D"), 107.0) == 107.0
+    assert gb(ssd, 107.0) == 42.0
     # a kind whose every job failed still says what it used: SPEC-148 step 1 measured the 27B hand cell declaring
     # the 33 GB weights estimate on five successive rounds (peaks 41.7, 44.7, 43.7) because no job of that kind was
     # ever ``done``, and swapping 15.9 and 27.1 GB while it waited. A failed capture was stopped by memory, so its
     # peak is the one that counts.
     job(7, argv("C"), 20.0, "failed")
-    assert quality.declared_gb(gq, argv("C"), 107.0) == 22.0
+    assert gb(argv("C"), 107.0) == 21.0
     # the measured peak wins over the estimate downwards too
     job(9, argv("ref", shard="2/5"), 30.0)
-    assert quality.declared_gb(gq, argv("ref", shard="2/5"), 40.0) == 33.0
+    assert gb(argv("ref", shard="2/5"), 40.0) == 32.0
+
+
+def test_the_declaration_says_where_its_number_came_from(tmp_path):
+    """SPEC-182 item 1: a declaration nobody can trace is a declaration people stop trusting — so every one carries its reason."""
+
+    gq = SimpleNamespace(jobs_dir=tmp_path)
+    argv = ["env", "python", "--model", "/m/fn", "--server", "B"]
+    gb, why = quality.declared_gb(gq, argv, 107.0)
+    assert (gb, why) == (
+        107.0,
+        "first capture of this kind on record: the file-size estimate 107 GB",
+    )
+
+    def job(i, peak, state="done"):
+        (tmp_path / f"{i}-quality-x.json").write_text(
+            json.dumps(dict(cmd=argv, peak_gb=peak, state=state, ended=1.0))
+        )
+
+    job(1, 40.4)
+    gb, why = quality.declared_gb(gq, argv, 107.0)
+    assert (gb, why) == (43.0, "this cell measured 40.4 GB over 1 captures x 1.05")
+
+    # a rising history: the newest and highest is the one that counts, not the first
+    job(2, 44.9)
+    job(3, 42.1)
+    assert quality.declared_gb(gq, argv, 107.0) == (
+        48.0,
+        "this cell measured 44.9 GB over 3 captures x 1.05",
+    )
+
+    # a job the memory stopped is evidence, and the reason says so by counting it
+    job(4, 51.2, "failed")
+    assert (
+        quality.declared_gb(gq, argv, 107.0)[1]
+        == "this cell measured 51.2 GB over 4 captures x 1.05"
+    )
+
+    # a record that never ended (killed with the machine, no peak) says nothing
+    (tmp_path / "5-crashed.json").write_text(json.dumps(dict(cmd=argv, state="queued")))
+    (tmp_path / "6-nopeak.json").write_text(
+        json.dumps(dict(cmd=argv, ended=1.0, peak_gb=None))
+    )
+    assert quality.declared_gb(gq, argv, 107.0)[0] == 54.0
+
+    # a caller's --mem-gb caps every cell: the reason warns when that puts it under a real peak
+    assert quality.declared_gb(gq, argv, 107.0, 46.0) == (
+        46.0,
+        "this cell measured 51.2 GB over 4 captures x 1.05; held to the caller's --mem-gb 46 GB, below a peak this cell reached: swap risk",
+    )
+    # and leaves a declaration under it alone
+    lo = [*argv, "--level", "release"]
+    (tmp_path / "7-low.json").write_text(
+        json.dumps(dict(cmd=lo, peak_gb=20.0, state="done", ended=1.0))
+    )
+    assert quality.declared_gb(gq, lo, 107.0, 46.0) == (
+        21.0,
+        "this cell measured 20.0 GB over 1 captures x 1.05",
+    )
+
+
+def test_an_archived_capture_still_counts(tmp_path):
+    """The queue moves finished jobs to ``archive``: a capture that only reads ``jobs/`` forgets every peak it ever measured."""
+
+    argv = ["env", "python", "--model", "/m/fn", "--server", "L"]
+    arc = tmp_path / "archive"
+    arc.mkdir()
+    (arc / "old-quality-x.json").write_text(
+        json.dumps(dict(cmd=argv, peak_gb=41.1, state="done", ended=1.0))
+    )
+    (tmp_path / "new-quality-x.json").write_text(
+        json.dumps(dict(cmd=argv, peak_gb=41.3, state="done", ended=1.0))
+    )
+    assert quality.declared_gb(SimpleNamespace(jobs_dir=tmp_path), argv, 107.0) == (
+        44.0,
+        "this cell measured 41.3 GB over 2 captures x 1.05",
+    )
 
 
 def _short_trace(tmp_path, monkeypatch, level):

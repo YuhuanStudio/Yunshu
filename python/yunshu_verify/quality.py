@@ -154,27 +154,82 @@ def _capture_kind(cmd: list[str]) -> tuple[str, ...] | None:
     )
 
 
-def declared_gb(gq: Gpuq, argv: list[str], estimate: float) -> float:
-    """What a capture job declares: the largest peak any capture of this kind on this checkpoint reached, and a tenth more. The estimate from the file sizes
-    declared 107 GB for Flash-Next, which used 60, so its jobs waited for ever (B-535), and 33 GB for a Qwen3.8-27B capture that used 39.
+BESIDE_MARGIN = 1.05  # over the highest peak this cell measured; a capture holds the same bytes every run
+HISTORY_FILES = 3000  # newest records read for a peak history: enough for a month of captures, bounded whatever the queue holds
 
-    The state of the job no longer decides: it used to take a peak only once one job of the kind had been ``done``, which threw away exactly the peaks worth having,
-    because the captures that overrun are the ones that die. Measured, SPEC-148 step 1: the Qwen3.8-27B hand cell (server J) declared the 33 GB weights estimate on
-    five successive rounds — 1226-092925 peaked 41.7 and failed, 1226-092929 peaked 44.7 and failed, 1227-070150 peaked 43.7 and failed — because none of them was
-    ``done``, and swapped 15.9 and 27.1 GB while doing it. The Qwen4 teacher cell declared the same 54 GB estimate and peaked 58.6."""
-    kind = _capture_kind(argv)
+
+def _cap(gb: float, ceiling: float, why: str) -> tuple[float, str]:
+    """A caller's ``--mem-gb`` is a ceiling, never a floor: it says "do not ask for more than this", not "ask for at least this"."""
+    if ceiling and gb > ceiling:
+        return (
+            float(ceiling),
+            f"{why}; held to the caller's --mem-gb {ceiling:.0f} GB, below a peak this cell reached: swap risk",
+        )
+    return float(gb), why
+
+
+def capture_peaks(gq: Gpuq, kind: tuple | None) -> list[float]:
+    """The peaks every finished capture of this kind on this checkpoint reached. The archived records count too, and so do the jobs that
+    died: a capture that overran its reservation is the evidence that the last declaration was low.
+
+    The state of the job no longer decides: it used to take a peak only once one job of the kind had been ``done``, which threw away exactly
+    the peaks worth having, because the captures that overrun are the ones that die. Measured, SPEC-148 step 1: the Qwen3.8-27B hand cell
+    (server J) declared the 33 GB weights estimate on five successive rounds — 1226-092925 peaked 41.7 and failed, 1226-092929 peaked 44.7
+    and failed, 1227-070150 peaked 43.7 and failed — because none of them was ``done``, and swapped 15.9 and 27.1 GB while doing it."""
+    if kind is None:
+        return []
     peaks: list[float] = []
-    for f in gq.jobs_dir.glob("*quality*.json"):
+    live = sorted(
+        (p for p in gq.jobs_dir.glob("*.json")),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )[:HISTORY_FILES]
+    arc = gq.jobs_dir / "archive"
+    if arc.is_dir():
+        live += sorted(
+            arc.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
+        )[:HISTORY_FILES]
+    for f in live:
         try:
             d = json.loads(f.read_text())
         except (OSError, ValueError):
             continue
-        # a job that failed may have been stopped by the memory it used: its peak counts too
-        if d.get("ended") and d.get("peak_gb") and _capture_kind(d.get("cmd") or []) == kind:  # fmt: skip
+        if (
+            d.get("ended")
+            and d.get("peak_gb")
+            and _capture_kind(d.get("cmd") or []) == kind
+        ):
             peaks.append(float(d["peak_gb"]))
-    if kind is None or not peaks:
-        return estimate
-    return float(math.ceil(max(peaks) * 1.1))
+    return peaks
+
+
+def declared_gb(
+    gq: Gpuq, argv: list[str], estimate: float, ceiling: float = 0.0
+) -> tuple[float, str]:
+    """(GB this capture declares, why): what this cell alone measured on this checkpoint, times ``BESIDE_MARGIN``; the file-size estimate
+    the first time. One number for the whole suite is what sent every capture to a window: the Qwen4 cells measured 40.4, 41.5, 43.8, 44.3,
+    41.1 GB (12-28, quality149same) and the suite declared 60, which no machine has beside the loaded model, so all of them waited.
+
+    The estimate from the file sizes declared 107 GB for Flash-Next, which used 60, so its jobs waited for ever (B-535), and 33 GB for a
+    Qwen3.8-27B capture that used 39."""
+    kind = _capture_kind(argv)
+    peaks = capture_peaks(gq, kind)
+    if kind is None:
+        return _cap(
+            estimate, ceiling, "no capture kind in the command: the file-size estimate"
+        )
+    if not peaks:
+        return _cap(
+            estimate,
+            ceiling,
+            f"first capture of this kind on record: the file-size estimate {estimate:.0f} GB",
+        )
+    hi = max(peaks)
+    return _cap(
+        math.ceil(hi * BESIDE_MARGIN),
+        ceiling,
+        f"this cell measured {hi:.1f} GB over {len(peaks)} captures x {BESIDE_MARGIN}",
+    )
 
 
 @dataclass
@@ -196,7 +251,9 @@ class Ctx:
     )
     label: str = "quality"  # prefix of the capture jobs' gpuq labels
     older_ref: str = ""  # why the exact teacher cannot serve this checkpoint: the older reference arm does
-    mem_fixed: bool = False  # --mem-gb: declared as given, whatever was measured
+    mem_fixed: bool = (
+        False  # --mem-gb: a ceiling for every cell, never a floor (see declared_gb)
+    )
     jobs: dict = field(default_factory=dict)  # job id -> description
     installation: dict = field(default_factory=dict)
     suite_identity: bool = (
@@ -323,7 +380,11 @@ def queued(gq: Gpuq, label: str) -> str | None:
     return None
 
 
-BESIDE_PRODUCTION_GB = 32.0
+# what a capture may ask for and still run beside the loaded model (SPEC-182). It was 32 GB, under every Qwen4 cell: the smallest of them
+# measured 40.4 GB, so no capture of this checkpoint could ever run beside production and all of them took a window. The bound is the one
+# the spec sets for a cell that is to fit beside the model (46 GB); the failure that set 32 was a 54 GB capture beside an 812K-token turn
+# (12-20 19:26, 19:35), which this bound still keeps out. Measured in SPEC-182 item 3: cell B's records beside production and alone.
+BESIDE_PRODUCTION_GB = 46.0
 
 
 def submit_once(
@@ -335,6 +396,11 @@ def submit_once(
     estimate: float | None = None,
 ) -> None:
     estimate = estimate or ctx.mem
+    # a fixed --mem-gb is a ceiling for every cell, not a floor: the cell's own measurement decides below it
+    mem, mem_why = declared_gb(
+        ctx.gq, argv, estimate, ctx.mem if ctx.mem_fixed else 0.0
+    )
+    print(f"{what}: memory {mem:.0f} GB ({mem_why})", flush=True)
     jid = queued(ctx.gq, label)
     if jid:
         print(f"{what}: already queued {jid}", flush=True)
@@ -343,15 +409,14 @@ def submit_once(
             label,
             argv,
             timeout_min=timeout,
-            mem_gb=ctx.mem if ctx.mem_fixed else declared_gb(ctx.gq, argv, estimate),
+            mem_gb=mem,
             stall_min=10,
             priority=ctx.priority,
             cwd=REPO_ROOT,
             # teacher-forced logits do not depend on timing: captures run beside production (user 2026-12-11:
-            # only speed measurements wait for an idle server) when they are small enough to fit beside it. 12-20 19:26 and
-            # 19:35: 54 GB Qwen4 captures beside an 812K-token production turn ran the host out of Metal memory and failed the
-            # user's turn twice, so a capture above BESIDE_PRODUCTION_GB waits for an idle server or a lead window.
-            serving_ok=max(ctx.mem, estimate) <= BESIDE_PRODUCTION_GB,
+            # only speed measurements wait for an idle server) when they are small enough to fit beside it.
+            # What it asks for decides, not what it might have asked for: a suite-wide reservation is no longer asked for.
+            serving_ok=mem <= BESIDE_PRODUCTION_GB,
         )
         print(f"{what}: submitted {jid}", flush=True)
     ctx.jobs[jid] = what
