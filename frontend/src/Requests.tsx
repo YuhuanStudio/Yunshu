@@ -1604,7 +1604,10 @@ export function Requests({
                       ? query
                         ? t("requests.list.noMatch")
                         : filter === "active"
-                          ? t("requests.list.noActive")
+                          ? engine.status?.requests.active &&
+                            !engine.status.requests.items.length
+                            ? t("requests.list.hiddenActive")
+                            : t("requests.list.noActive")
                           : t("requests.list.noneFiltered")
                       : engine.phase === "offline"
                         ? t("requests.list.awayEmpty")

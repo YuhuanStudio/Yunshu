@@ -139,6 +139,8 @@ const requests = {
   "list.setCanWait": "設為可以等",
   "list.setNormal": "改回一般",
   "list.noMatch": "沒有符合搜尋的請求",
+  "list.hiddenActive":
+    "有請求正在進行，但屬於其他金鑰，這裡看不到明細。用管理員金鑰登入就能查看。",
   "list.noActive": "目前沒有進行中的請求",
   "list.noneFiltered":
     "目前沒有符合條件的請求；完成記錄只包含開啟本頁後採樣到的最近請求",
