@@ -638,9 +638,10 @@ def test_condition_six_the_long_forms_of_the_twenty_sixth():
 # ---------------------------------------------------------------- condition 7
 
 
-def test_condition_seven_exchanging_base_and_candidate_gives_the_same_answer():
-    """Section 6.7: the rule gives the same answer, with the sign turned, when base and candidate are
-    exchanged.
+def test_condition_seven_exchanging_turns_the_sign_of_the_statistic_not_the_verdict():
+    """Section 6.7, as restated by the lead on 12-28: exchange turns the sign of the statistic; the
+    verdict is one-sided on purpose. (The draft asked before for "the same answer, with the sign turned",
+    which would need a two-sided rule; QUALITY_RULE_6_DRAFT.md now carries the restatement.)
 
     Worked out by hand for c-int8 on decode. Exchanging turns every r_i into -r_i exactly: mean 0.385263
     becomes -0.385263, sd stays 0.26453, se stays 0.049992 and t goes from 7.7065 to -7.7065. The loss
