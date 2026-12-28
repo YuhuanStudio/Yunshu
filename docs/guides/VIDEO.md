@@ -4,6 +4,10 @@ Yunshu serves **MiniMax-H3**, a joint text-to-video **and stereo audio** model (
 Videos API shape: create a video, poll it, download the MP4 (H.264 + AAC). Text-to-video is served; first/last-frame,
 reference-to-video and the 2K regeneration stage are not (see "Not served").
 
+**The upstream shape has an end date.** OpenAI's Videos API is scheduled to shut down on **2026-09-24**, with no
+one-to-one replacement named (its deprecations page). Yunshu serves this shape anyway: it is local, it is the shape
+clients already speak, and nothing here depends on OpenAI hosting it.
+
 ## Licence: read this before you serve it
 
 The weights are under the **MiniMax H3 Community License Agreement** (release 2026-08-02), not an open-source licence:
