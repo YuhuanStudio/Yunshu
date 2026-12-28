@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 import httpx
 
 from yunshu_engine import settings
+from yunshu_engine.mcp_client import MCPServerHandle
 from yunshu_engine.mcp_connection import McpConnection, McpError, McpTool
 
 from .search import MAX_QUERY_LEN, SETUP_HINT, SearchError, SearchResult, run_search
@@ -557,7 +558,7 @@ class ServerToolRuntime:
         # The app's EngineRegistry (resident embedder for web research ranking); None ranks by BM25 only.
         self.engines = engines
         self.uses: dict[str, int] = {}
-        self._mcp: dict[str, McpConnection] = {}
+        self._mcp: dict[str, McpConnection | MCPServerHandle] = {}
         self._http: httpx.AsyncClient | None = None
         self.counts = {
             "web_search": 0,
@@ -631,7 +632,7 @@ class ServerToolRuntime:
     # ── connections ──────────────────────────────────────────────────────────
     async def mcp_connect(
         self, key: str, url: str, *, headers=None, authorization=None
-    ) -> McpConnection:
+    ) -> McpConnection | MCPServerHandle:
         conn = self._mcp.get(key)
         if conn is None:
             conn = McpConnection(url, headers=headers, authorization=authorization)
@@ -639,10 +640,16 @@ class ServerToolRuntime:
             self._mcp[key] = conn
         return conn
 
+    def mcp_borrow(self, key: str, server: MCPServerHandle) -> MCPServerHandle:
+        """Use a server of the operator's configuration in this request; it stays connected afterwards."""
+        self._mcp[key] = server
+        return server
+
     async def aclose(self):
         for c in self._mcp.values():
-            with contextlib.suppress(Exception):
-                await c.close()
+            if isinstance(c, McpConnection):  # a borrowed server is not ours to close
+                with contextlib.suppress(Exception):
+                    await c.close()
         self._mcp.clear()
         if self._http:
             with contextlib.suppress(Exception):

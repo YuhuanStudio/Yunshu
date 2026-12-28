@@ -334,7 +334,6 @@
   "yunshu_engine/kernels/window_rows.py:MAX_ROWS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/keyed_sampling.py:CAND_K": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/log_rotation.py:MAX_LINE": "unreviewed: PM-SWEEP-411 baseline",
-  "yunshu_engine/mcp_connection.py:PROTOCOL_VERSION": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/media_tokens.py:DEFAULT_IMAGE_TOKENS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/media_tokens.py:DEFAULT_VIDEO_FRAMES": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/memory_admission.py:ACT_EXPANSION": "unreviewed: PM-SWEEP-411 baseline",

@@ -286,11 +286,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             mcp_mgr = await init_mcp_client(config_path=mcp_config_path)
             if mcp_mgr and hasattr(app, "state"):
                 app.state.mcp_client = mcp_mgr
-            stats = mcp_mgr.get_stats()
             logger.info(
-                "MCP client manager initialized: %d servers, %d tools",
-                stats["connected_servers"],
-                stats["total_tools"],
+                "MCP: connecting to %d configured servers",
+                len(mcp_mgr.get_stats()["servers"]),
             )
         except Exception:
             logger.warning("MCP client initialization failed", exc_info=True)

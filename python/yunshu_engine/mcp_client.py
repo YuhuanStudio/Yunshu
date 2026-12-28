@@ -1,25 +1,18 @@
 from __future__ import annotations
 
-"""MCP Client Manager — connects to external MCP tool servers.
+"""The MCP servers of the operator's own configuration (``YUNSHU_MCP_CONFIG`` / ``YUNSHU_MCP_SERVERS``).
 
-Complements the MCP Server (yunshu_gateway/routers/mcp.py) by adding
-a Client role: lets the LLM call external MCP tool servers (filesystem,
-search, databases, etc.) during generation.
-
-Architecture:
-  MCPClientManager — manages connections to multiple MCP servers
-  MCPServerConnection — single server connection with tool discovery
-
-MCP client behavior:
-- Load config from mcp.json or environment
-- Discover tools from connected servers
-- Convert MCP tools ↔ OpenAI function format
-- Execute tool calls and return results to the LLM
+``parse_servers`` reads both forms of the configuration. ``MCPServerConnection`` is one server: a process on this
+machine (stdio) or an HTTP server (through ``mcp_connection``). ``MCPClientManager`` keeps them all: they connect side
+by side without holding up the engine, a server that is not there is tried again, and each one says in the status what
+state it is in. A request borrows a server by name through ``MCPServerHandle``, which applies the operator's limits.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +20,17 @@ from typing import Any
 from yunshu_common import process_group
 
 from . import settings
+from .mcp_connection import (
+    PROTOCOL_VERSION,
+    SESSION_VERSIONS,
+    STATELESS_VERSIONS,
+    McpCallResult,
+    McpError,
+    McpTool,
+    call_result,
+    complete_result,
+    stateless_meta,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +41,11 @@ _STDIO_LINE_LIMIT = (
 
 
 _STOP_GRACE_S = 3.0  # after SIGTERM, before the server's process group is killed
-_RETRY_S, _RETRY_MAX_S = 2.0, 300.0  # spacing of restarts of a dead stdio server
+_RETRY_S, _RETRY_MAX_S = (
+    2.0,
+    300.0,
+)  # spacing of attempts to reach a server that is not there
+_LIST_FRESH_S = 300.0  # a stdio server's tool list is asked for again when it is older
 
 
 @dataclass
@@ -46,9 +54,10 @@ class MCPTool:
     description: str
     input_schema: dict = field(default_factory=dict)
     server_id: str = ""
+    annotations: dict | None = None
 
 
-class MCPCallError(RuntimeError):
+class MCPCallError(McpError, RuntimeError):
     """A tool call that got no usable answer (transport failure, timeout, JSON-RPC error)."""
 
 
@@ -61,6 +70,109 @@ class MCPServerConfig:
     url: str = ""
     headers: dict = field(default_factory=dict)
     enabled: bool = True
+    env: dict[str, str] = field(default_factory=dict)  # added to a stdio server's
+    auth: dict | None = None  # {"type": "oauth", ...}: how to sign in
+    allowed_tools: list[str] | None = None  # None: all of them
+    auto_approve: list[str] = field(default_factory=list)
+    timeout: float | None = None  # seconds for one call; None: the general setting
+    min_interval_s: dict[str, float] = field(default_factory=dict)  # tool: seconds
+    problem: str = ""  # why this entry cannot be used
+
+
+_TRANSPORTS = {
+    "stdio": "stdio",
+    "sse": "sse",
+    "http": "streamable_http",
+    "streamable_http": "streamable_http",
+    "streamable-http": "streamable_http",
+    "streamableHttp": "streamable_http",
+}
+
+
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+
+
+def _strings(v: Any) -> bool:
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+def _string_map(v: Any) -> bool:
+    return isinstance(v, dict) and all(isinstance(x, str) for x in v.values())
+
+
+# field: (what it must be, the test for it)
+_FIELDS: dict[str, tuple[str, Any]] = {
+    "command": ("a string", lambda v: isinstance(v, str)),
+    "args": ("a list of strings", _strings),
+    "url": ("a string", lambda v: isinstance(v, str)),
+    "headers": ("an object of strings", _string_map),
+    "enabled": ("true or false", lambda v: isinstance(v, bool)),
+    "env": ("an object of strings", _string_map),
+    "auth": (
+        'an object with "type": "oauth"',
+        lambda v: isinstance(v, dict) and v.get("type") == "oauth",
+    ),
+    "allowed_tools": ("a list of strings", _strings),
+    "auto_approve": ("a list of strings", _strings),
+    "timeout": ("a number of seconds above 0", lambda v: _number(v) and v > 0),
+    "min_interval_s": (
+        "an object of seconds by tool name",
+        lambda v: isinstance(v, dict) and all(_number(x) for x in v.values()),
+    ),
+}
+# read above, or written by other programs into the same file and of no meaning here
+_OTHER_KEYS = {"id", "name", "transport", "type", "description", "disabled"}
+
+
+def parse_server(server_id: str, entry: Any) -> MCPServerConfig:
+    """One entry of the configuration. A mistake in it makes this server unusable, with the reason in ``problem``, and
+    leaves the others alone. Messages name keys, never values: a value may be a secret."""
+    if not isinstance(entry, dict):
+        return MCPServerConfig(server_id, problem="the entry is not an object")
+    config = MCPServerConfig(server_id)
+    wrong = []
+    for key, (what, good) in _FIELDS.items():
+        value = entry.get(key)
+        if value is None:
+            continue
+        if good(value):
+            setattr(config, key, value)
+        else:
+            wrong.append(f"{key} must be {what}")
+    if entry.get("disabled") is True:
+        config.enabled = False
+    asked = entry.get("transport") or entry.get("type")
+    if asked is None:
+        asked = "streamable_http" if config.url and not config.command else "stdio"
+    transport = _TRANSPORTS.get(asked) if isinstance(asked, str) else None
+    if transport is None:
+        wrong.append("transport must be stdio, sse or streamable_http")
+    else:
+        config.transport = transport
+        needs = "command" if transport == "stdio" else "url"
+        if not getattr(config, needs) and not any(w.startswith(needs) for w in wrong):
+            wrong.append(f"a {transport} server needs {needs}")
+    unknown = sorted(str(k) for k in entry.keys() - _FIELDS.keys() - _OTHER_KEYS)
+    if unknown:
+        logger.warning(
+            "MCP server %s: unknown setting %s is ignored",
+            server_id,
+            ", ".join(unknown),
+        )
+    config.problem = "; ".join(wrong)
+    return config
+
+
+def parse_servers(servers: Any) -> list[MCPServerConfig]:
+    """The servers of an object (``{"<id>": {...}}``) or an array (``[{"id": ...}]``)."""
+    if isinstance(servers, dict):
+        return [parse_server(str(sid), entry) for sid, entry in servers.items()]
+    configs: list[MCPServerConfig] = []
+    for i, entry in enumerate(servers if isinstance(servers, list) else []):
+        name = entry.get("id") or entry.get("name") if isinstance(entry, dict) else None
+        configs.append(parse_server(str(name or f"server-{i}"), entry))
+    return configs
 
 
 class MCPServerConnection:
@@ -88,6 +200,21 @@ class MCPServerConnection:
         self._restart_lock = asyncio.Lock()
         self._retry_at = 0.0
         self._retry_s = _RETRY_S
+        # connecting, connected, auth_required, failed, invalid, disabled
+        self.state = "connecting"
+        self.reason = ""
+        self._connect_lock = asyncio.Lock()
+        self._keeper: asyncio.Task | None = None
+        self._wake = asyncio.Event()
+        self._stateless: str | None = (
+            None  # a stdio server of a version without a handshake
+        )
+        self._listed_at = 0.0
+        self._tools_changed = False
+        if config.problem:
+            self._set("invalid", config.problem)
+        elif not config.enabled:
+            self._set("disabled")
 
     @property
     def is_connected(self) -> bool:
@@ -95,12 +222,73 @@ class MCPServerConnection:
         exited = process is not None and process.returncode is not None
         return self._connected and not exited
 
+    def _set(self, state: str, reason: str = "") -> None:
+        if self.config.url:  # it may carry a key
+            reason = reason.replace(self.config.url, "the server")
+        self.state, self.reason = state, reason
+
+    def start(self) -> None:
+        """Connect in the background and keep trying."""
+        if self.state not in ("invalid", "disabled") and self._keeper is None:
+            self._keeper = asyncio.create_task(self._keep())
+
+    async def _keep(self) -> None:
+        delay = _RETRY_S
+        while not await self._connect_once():
+            self._wake.clear()
+            # nothing changes by itself until somebody has signed in
+            wait = None if self.state == "auth_required" else delay
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), wait)
+            delay = min(delay * 2, _RETRY_MAX_S)
+
+    async def _connect_once(self) -> bool:
+        async with self._connect_lock:
+            return self.is_connected or await self.connect()
+
+    async def ensure(self) -> None:
+        """Connected, or an ``MCPCallError`` that says why not. Somebody waits, so it is tried now."""
+        if self.config.transport == "stdio" and (self._connected or self._down):
+            await self._restart_if_down()
+        if self.is_connected:
+            return
+        if self.state in ("invalid", "disabled") or not await self._connect_once():
+            raise MCPCallError(
+                f"MCP server {self.config.server_id}: {self.reason or self.state}"
+            )
+        self._wake.set()
+
     async def connect(self) -> bool:
+        """One attempt."""
         if self.config.transport == "stdio":
-            return await self._connect_stdio()
+            ok = await self._connect_stdio()
         elif self.config.transport in ("sse", "streamable_http"):
-            return await self._connect_http()
-        return False
+            ok = await self._connect_http()
+        else:
+            return False
+        if ok:
+            self._set("connected")
+        return ok
+
+    async def fresh_tools(self) -> list[MCPTool]:
+        """The tools, asked for again when the server said they changed or the list is old. A server that does not
+        answer keeps the list it had."""
+        await self.ensure()
+        http = self._http
+        changed = http.tools_changed if http is not None else self._tools_changed
+        fresh_s = http.tools_fresh_s if http is not None else _LIST_FRESH_S
+        if changed or asyncio.get_running_loop().time() - self._listed_at > fresh_s:
+            try:
+                await (
+                    self._list_http()
+                ) if http is not None else await self._discover_tools()
+            except McpError as e:
+                logger.warning(
+                    "MCP server %s: the tool list was not renewed: %s",
+                    self.config.server_id,
+                    e.message,
+                )
+        return self.tools
 
     async def _connect_stdio(self) -> bool:
         """Connect to a stdio-based MCP server."""
@@ -113,6 +301,7 @@ class MCPServerConnection:
                 # Never read, so a PIPE would block the server on its own logging once the OS buffer fills.
                 stderr=asyncio.subprocess.DEVNULL,
                 limit=_STDIO_LINE_LIMIT,
+                env={**os.environ, **self.config.env} if self.config.env else None,
                 start_new_session=True,  # so the whole tree can be ended
             )
             self._group_watch = process_group.watch(self._process)
@@ -121,10 +310,7 @@ class MCPServerConnection:
             await self._discover_tools()
             return True
         except Exception as e:
-            logger.error(
-                f"Failed to connect to MCP server {self.config.server_id}: {e}",
-                exc_info=True,
-            )
+            self._note_failure(f"{type(e).__name__}: {e}", exc_info=True)
             await self.disconnect()  # the child must not outlive a failed connect
             return False
 
@@ -132,30 +318,27 @@ class MCPServerConnection:
         """Connect to an HTTP MCP server through the one protocol implementation (``mcp_connection``: streamable HTTP
         with the legacy SSE fallback, session id, size and time limits). Servers named in the operator's own
         configuration may be on this machine or the LAN, so private addresses are allowed."""
-        from .mcp_connection import McpConnection, McpError
+        from .mcp_connection import McpConnection
 
         if not self.config.url:
             return False
+        options: dict[str, Any] = {}
+        if self.config.timeout:
+            options["timeout"] = self.config.timeout
         conn = McpConnection(
-            self.config.url, headers=dict(self.config.headers or {}), allow_private=True
+            self.config.url,
+            headers=dict(self.config.headers or {}),
+            allow_private=True,
+            **options,
         )
         try:
             await conn.connect()
             self._http = conn
             self._connected = True
-            for t in await conn.list_tools():
-                self.tools.append(
-                    MCPTool(
-                        name=t.name,
-                        description=t.description,
-                        input_schema=t.input_schema,
-                        server_id=self.config.server_id,
-                    )
-                )
+            await self._list_http()
         except (McpError, OSError) as e:
-            logger.error(
-                "Failed to connect to MCP server %s: %s", self.config.server_id, e
-            )
+            refused = isinstance(e, McpError) and e.status == 401
+            self._note_failure(str(e), state="auth_required" if refused else "failed")
             await self.disconnect()
             return False
         logger.info(
@@ -163,24 +346,75 @@ class MCPServerConnection:
         )
         return True
 
+    def _note_failure(
+        self, reason: str, *, state: str = "failed", exc_info: bool = False
+    ) -> None:
+        again = (state, reason) == (self.state, self.reason)
+        self._set(state, reason)
+        # the same failure of a later attempt is not news
+        logger.log(
+            logging.DEBUG if again else logging.ERROR,
+            "Failed to connect to MCP server %s: %s",
+            self.config.server_id,
+            self.reason,
+            exc_info=exc_info and not again,
+        )
+
+    async def _list_http(self) -> None:
+        self._take(await self._http.list_tools())
+
+    def _take(self, tools: list[McpTool]) -> None:
+        self.tools[:] = [
+            MCPTool(
+                name=t.name,
+                description=t.description,
+                input_schema=t.input_schema,
+                server_id=self.config.server_id,
+                annotations=t.annotations,
+            )
+            for t in tools
+        ]
+        self._listed_at = asyncio.get_running_loop().time()
+        self._tools_changed = False
+
     async def _initialize(self) -> None:
         """MCP spec: a client MUST send ``initialize`` (then the ``notifications/initialized``
         notification) before any other request. Previously we jumped straight to ``tools/list``,
         so a spec-conformant server rejected/ignored it → ``self.tools`` stayed empty → the tool
         never registered → every later ``call_tool`` raised KeyError and was silently treated as
         "not an MCP tool". Best-effort: a lenient server that didn't need it is unaffected."""
+        self._stateless = None
         try:
-            await self._send_request(
+            res = await self._send_request(
                 "initialize",
                 {
-                    "protocolVersion": "2025-06-18",
+                    "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {},
                     "clientInfo": {"name": "yunshu", "version": "1.0"},
                 },
+                strict=True,
             )
-            await self._send_notification("notifications/initialized", {})
-        except Exception:
+        except MCPCallError:
             logger.debug("MCP initialize handshake failed (continuing)", exc_info=True)
+            if self._down:
+                raise
+            await self._discover_stateless()
+            return
+        version = (res or {}).get("protocolVersion") or PROTOCOL_VERSION
+        if version not in SESSION_VERSIONS:
+            raise MCPCallError(
+                f"the server speaks protocol version {str(version)[:40]}, which Yunshu does not"
+            )
+        await self._send_notification("notifications/initialized", {})
+
+    async def _discover_stateless(self) -> None:
+        """A server of a version without a handshake answers ``server/discover`` instead."""
+        self._stateless = STATELESS_VERSIONS[0]
+        found = await self._send_request("server/discover", {}) or {}
+        offered = found.get("supportedVersions")
+        self._stateless = next(
+            (v for v in STATELESS_VERSIONS if v in (offered or [])), None
+        )
 
     async def _send_notification(self, method: str, params: dict) -> None:
         """Send a JSON-RPC notification (no id, no response expected)."""
@@ -194,33 +428,47 @@ class MCPServerConnection:
 
     async def _discover_tools(self) -> None:
         """Discover available tools from the server."""
-        result = await self._send_request("tools/list", {})
-        if result and "tools" in result:
-            for tool_data in result["tools"]:
-                self.tools.append(
-                    MCPTool(
-                        name=tool_data.get("name", ""),
-                        description=tool_data.get("description", ""),
-                        input_schema=tool_data.get("inputSchema", {}),
-                        server_id=self.config.server_id,
-                    )
-                )
-            logger.info(
-                f"Discovered {len(self.tools)} tools from {self.config.server_id}"
+        found: list[McpTool] = []
+        cursor = None
+        for _ in range(20):
+            result = await self._send_request(
+                "tools/list", {"cursor": cursor} if cursor else {}
             )
+            if not result or "tools" not in result:
+                if not found:
+                    return
+                break
+            found += [
+                McpTool(
+                    t.get("name", ""),
+                    t.get("description", ""),
+                    t.get("inputSchema", {}),
+                    t.get("annotations"),
+                )
+                for t in result["tools"]
+            ]
+            cursor = result.get("nextCursor")
+            if not cursor:
+                break
+        self._take(found)
+        logger.info("Discovered %d tools from %s", len(found), self.config.server_id)
 
     async def call_tool(self, tool_name: str, arguments: dict) -> Any:
         """Execute a tool call on this server; the JSON-RPC ``result``. A failure is an ``MCPCallError``."""
         if self.config.transport == "stdio":
             await self._restart_if_down()
         if self._http is not None:
-            from .mcp_connection import McpError
-
             try:
                 return (await self._http.call_tool(tool_name, arguments)).raw
             except McpError as e:
+                if e.status == 401:
+                    self._set("auth_required", e.message)
                 raise MCPCallError(
-                    f"MCP server {self.config.server_id}: {e.message}"
+                    f"MCP server {self.config.server_id}: {e.message}",
+                    e.code,
+                    status=e.status,
+                    www_authenticate=e.www_authenticate,
+                    uncertain=e.uncertain,
                 ) from e
         return await self._send_request(
             "tools/call", {"name": tool_name, "arguments": arguments}, strict=True
@@ -238,6 +486,7 @@ class MCPServerConnection:
             self.tools.clear()
             if await self._connect_stdio():
                 self._down, self._retry_s = False, _RETRY_S
+                self._set("connected")
                 return
             self.tools[:] = tools  # still offered: a later call tries again
             self._down = True
@@ -249,12 +498,15 @@ class MCPServerConnection:
         """The pipe to the server is gone or unusable."""
         await self._stop()
         self._down = True
+        self._set("failed", "the server stopped")
 
-    def _failed(self, strict: bool, reason: str) -> None:
+    def _failed(self, strict: bool, reason: str, uncertain: bool = False) -> None:
         """A request that got no answer: ``None`` for the best-effort calls (initialize, tools/list), an error for a
         tool call, whose failure must not look like an empty result."""
         if strict:
-            raise MCPCallError(f"MCP server {self.config.server_id}: {reason}")
+            raise MCPCallError(
+                f"MCP server {self.config.server_id}: {reason}", uncertain=uncertain
+            )
         return None
 
     async def _send_request(
@@ -279,6 +531,8 @@ class MCPServerConnection:
         if not self._process or not self._process.stdin:
             return self._failed(strict, "not connected")
         req_id = self._next_request_id()
+        if self._stateless:
+            params = {**params, "_meta": stateless_meta(self._stateless)}
         request = {
             "jsonrpc": "2.0",
             "id": req_id,
@@ -300,7 +554,9 @@ class MCPServerConnection:
             if self._process.stdout:
                 # Read lines until we get the response whose id MATCHES our request
                 # (skip notifications, and skip a stray response for a different id).
-                deadline = asyncio.get_event_loop().time() + 30.0
+                deadline = asyncio.get_event_loop().time() + (
+                    self.config.timeout or 30.0
+                )
                 while True:
                     remaining = deadline - asyncio.get_event_loop().time()
                     if remaining <= 0:
@@ -308,7 +564,7 @@ class MCPServerConnection:
                             f"MCP stdio timeout waiting for response to {method}"
                         )
                         return self._failed(
-                            strict, "timed out waiting for the response"
+                            strict, "timed out waiting for the response", True
                         )
                     try:
                         response_line = await asyncio.wait_for(
@@ -320,14 +576,22 @@ class MCPServerConnection:
                             "MCP stdio: response line over %d bytes", _STDIO_LINE_LIMIT
                         )
                         await self._lost()
-                        return self._failed(strict, "response line over the size limit")
+                        return self._failed(
+                            strict, "response line over the size limit", True
+                        )
                     if not response_line:
                         await self._lost()
-                        return self._failed(strict, "the server closed the connection")
+                        return self._failed(
+                            strict, "the server closed the connection", True
+                        )
                     try:
                         response = json.loads(response_line.decode())
                     except json.JSONDecodeError:
                         logger.debug("MCP stdio: skipping non-JSON line")
+                        continue
+                    if isinstance(response, dict) and "method" in response:
+                        # the server's own message; its request ids are not ours
+                        await self._side_message(response)
                         continue
                     # Skip notifications (no "id" field) — they're informational
                     if "id" not in response:
@@ -354,8 +618,32 @@ class MCPServerConnection:
                             strict,
                             f"JSON-RPC error {err.get('code')}: {err.get('message')}",
                         )
-                    return response.get("result")
+                    return complete_result(response.get("result"))
         return self._failed(strict, "no response")
+
+    async def _side_message(self, msg: dict) -> None:
+        """A changed tool list, or a request of the server: only ``ping`` was ever offered a result. The caller holds
+        the pipe."""
+        if msg["method"] == "notifications/tools/list_changed":
+            self._tools_changed = True
+        if msg.get("id") is None or not (self._process and self._process.stdin):
+            return
+        answer: dict[str, Any] = {"jsonrpc": "2.0", "id": msg["id"]}
+        if msg["method"] == "ping":
+            answer["result"] = {}
+        else:
+            answer["error"] = {"code": -32601, "message": "Method not found"}
+        with contextlib.suppress(OSError, RuntimeError):
+            self._process.stdin.write((json.dumps(answer) + "\n").encode())
+            await self._process.stdin.drain()
+
+    async def close(self) -> None:
+        """Disconnect and stop trying."""
+        keeper, self._keeper = self._keeper, None
+        if keeper is not None:
+            keeper.cancel()
+            await asyncio.gather(keeper, return_exceptions=True)
+        await self.disconnect()
 
     async def disconnect(self) -> None:
         self._down = False
@@ -377,94 +665,82 @@ class MCPServerConnection:
             logger.warning("MCP server process did not end", exc_info=True)
 
 
-_STDIO_LINE_LIMIT = (
-    16 * 1024 * 1024
-)  # asyncio's default 64 KiB breaks on one large tool result
+class MCPServerHandle:
+    """A configured server as one request uses it: the shared connection under the operator's limits. Closing it is not
+    the borrower's business, so it has no ``close``."""
+
+    def __init__(self, conn: MCPServerConnection) -> None:
+        self._conn = conn
+        self.config = conn.config
+
+    def _allowed(self, name: str) -> bool:
+        return self.config.allowed_tools is None or name in self.config.allowed_tools
+
+    async def list_tools(self) -> list[McpTool]:
+        return [
+            McpTool(
+                t.name,
+                t.description or "",
+                t.input_schema or {"type": "object", "properties": {}},
+                t.annotations,
+            )
+            for t in await self._conn.fresh_tools()
+            if self._allowed(t.name)
+        ]
+
+    async def call_tool(self, name: str, arguments: dict) -> McpCallResult:
+        if not self._allowed(name):
+            raise MCPCallError(
+                f"MCP server {self.config.server_id}: the operator does not allow the tool {name}"
+            )
+        await self._conn.ensure()
+        return call_result(await self._conn.call_tool(name, arguments) or {})
 
 
 class MCPClientManager:
-    """Manages connections to multiple MCP tool servers.
-
-    Provides:
-    - Tool discovery from all connected servers
-    - Tool call routing to the correct server
-    - MCP tool → OpenAI function format conversion
-    - Config loading from mcp.json or environment
-    """
+    """All configured servers, by name."""
 
     def __init__(self) -> None:
         self._servers: dict[str, MCPServerConnection] = {}
-        self._tool_index: dict[str, MCPServerConnection] = {}
 
-    async def load_config(self, config_path: str | None = None) -> int:
-        """Load MCP server configs from mcp.json or environment.
-
-        Returns number of servers loaded.
-        """
-        configs = []
-
-        # Try mcp.json file
-        if config_path:
-            path = Path(config_path)
-            if path.exists():
-                configs = self._parse_config_file(path)
-
-        # YUNSHU_MCP_SERVERS=json_array
+    def _configs(self, config_path: str | None) -> list[MCPServerConfig]:
+        configs: list[MCPServerConfig] = []
+        if config_path and Path(config_path).exists():
+            configs = self._parse_config_file(Path(config_path))
         if not configs:
             try:
-                servers = settings.get("YUNSHU_MCP_SERVERS") or []
-                for s in servers:
-                    configs.append(
-                        MCPServerConfig(
-                            server_id=s.get("id") or s.get("name") or "",
-                            transport=s.get("transport", "stdio"),
-                            command=s.get("command", ""),
-                            args=s.get("args", []),
-                            url=s.get("url", ""),
-                            headers=s.get("headers", {}),
-                            enabled=s.get("enabled", True),
-                        )
-                    )
+                configs = parse_servers(settings.get("YUNSHU_MCP_SERVERS") or [])
             except settings.SettingError:
                 logger.error("Failed to parse YUNSHU_MCP_SERVERS")
+        return configs
 
-        # Register and connect
-        connected = 0
+    def _add(self, configs: list[MCPServerConfig]) -> list[MCPServerConnection]:
         for config in configs:
-            if not config.enabled:
-                continue
-            conn = MCPServerConnection(config)
-            if await conn.connect():
-                self._servers[config.server_id] = conn
-                for tool in conn.tools:
-                    self._tool_index[tool.name] = conn
-                connected += 1
+            if config.problem:
+                logger.error(
+                    "MCP server %s is not used: %s", config.server_id, config.problem
+                )
+            self._servers[config.server_id] = MCPServerConnection(config)
+        return [
+            c for c in self._servers.values() if c.state not in ("invalid", "disabled")
+        ]
 
-        return connected
+    def start(self, config_path: str | None = None) -> int:
+        """Read the configuration and connect in the background; the number of servers in it."""
+        for conn in self._add(self._configs(config_path)):
+            conn.start()
+        return len(self._servers)
+
+    async def load_config(self, config_path: str | None = None) -> int:
+        """Read the configuration and try every server once, side by side; the number that connected."""
+        conns = self._add(self._configs(config_path))
+        return sum(await asyncio.gather(*(c.connect() for c in conns)))
 
     def _parse_config_file(self, path: Path) -> list[MCPServerConfig]:
         try:
             with open(path) as f:
                 data = json.load(f)
-            configs = []
-            servers = data.get("mcpServers") or data.get("servers") or []
-            for sid, sdata in (
-                servers.items() if isinstance(servers, dict) else enumerate(servers)
-            ):
-                if isinstance(sid, int):
-                    sid = sdata.get("id", f"server-{sid}")
-                configs.append(
-                    MCPServerConfig(
-                        server_id=sid,
-                        transport=sdata.get("transport", "stdio"),
-                        command=sdata.get("command", ""),
-                        args=sdata.get("args", []),
-                        url=sdata.get("url", ""),
-                        headers=sdata.get("headers", {}),
-                        enabled=sdata.get("enabled", True),
-                    )
-                )
-            return configs
+            return parse_servers(data.get("mcpServers") or data.get("servers") or [])
         except Exception as e:
             logger.error(
                 f"Failed to parse MCP config from {path} (the file must be JSON; YAML is not supported): {e}",
@@ -472,35 +748,48 @@ class MCPClientManager:
             )
             return []
 
-    async def call_tool(self, tool_name: str, arguments: dict) -> Any:
-        """Call a tool on the appropriate server."""
-        conn = self._tool_index.get(tool_name)
-        if conn is None:
+    def server(self, name: str) -> MCPServerHandle | None:
+        """The configured server of this name, to list and call its tools."""
+        conn = self._servers.get(name)
+        return MCPServerHandle(conn) if conn is not None else None
+
+    async def call_tool(
+        self, tool_name: str, arguments: dict, server_id: str | None = None
+    ) -> Any:
+        """The JSON-RPC result of a tool. ``server_id`` is needed when two servers have a tool of this name."""
+        at = [
+            c
+            for sid, c in self._servers.items()
+            if server_id in (None, sid) and any(t.name == tool_name for t in c.tools)
+        ]
+        if not at:
             raise KeyError(f"Tool '{tool_name}' not found in any connected MCP server")
-        return await conn.call_tool(tool_name, arguments)
+        if len(at) > 1:
+            names = ", ".join(c.config.server_id for c in at)
+            raise KeyError(
+                f"Tool '{tool_name}' exists on several MCP servers ({names})"
+            )
+        return await at[0].call_tool(tool_name, arguments)
 
     def get_tools_as_openai(self) -> list[dict]:
-        """Get all tools in OpenAI function format."""
-        result = []
-        # per server: tool name -> its first tool (one pass, not a scan per name)
-        first: dict[int, dict[str, Any]] = {}
-        for tool_name, conn in self._tool_index.items():
-            by_name = first.get(id(conn))
-            if by_name is None:
-                by_name = first[id(conn)] = {t.name: t for t in reversed(conn.tools)}
-            tool = by_name.get(tool_name)
-            if tool:
-                result.append(
-                    {
-                        "type": "function",
-                        "function": {
-                            "name": tool.name,
-                            "description": tool.description,
-                            "parameters": tool.input_schema,
-                        },
-                    }
-                )
-        return result
+        """Get all tools in OpenAI function format; a name two servers use gets its server's name in front."""
+        tools = [
+            (sid, t.name, t) for sid, conn in self._servers.items() for t in conn.tools
+        ]
+        times: dict[str, int] = {}
+        for _, name, _ in tools:
+            times[name] = times.get(name, 0) + 1
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": name if times[name] == 1 else f"{sid}__{name}",
+                    "description": tool.description,
+                    "parameters": tool.input_schema,
+                },
+            }
+            for sid, name, tool in tools
+        ]
 
     def list_tools(self) -> list[dict]:
         """List all discovered tools."""
@@ -519,12 +808,15 @@ class MCPClientManager:
 
     def get_stats(self) -> dict:
         return {
-            "connected_servers": len(self._servers),
-            "total_tools": len(self._tool_index),
+            "connected_servers": sum(c.is_connected for c in self._servers.values()),
+            "total_tools": sum(len(c.tools) for c in self._servers.values()),
             "servers": {
                 sid: {
                     "connected": conn.is_connected,
+                    "state": conn.state,
+                    "transport": conn.config.transport,
                     "tools": len(conn.tools),
+                    **({"reason": conn.reason} if conn.reason else {}),
                 }
                 for sid, conn in self._servers.items()
             },
@@ -532,11 +824,10 @@ class MCPClientManager:
 
     async def disconnect_all(self) -> None:
         await asyncio.gather(
-            *(conn.disconnect() for conn in self._servers.values()),
+            *(conn.close() for conn in self._servers.values()),
             return_exceptions=True,
         )
         self._servers.clear()
-        self._tool_index.clear()
 
 
 # Singleton
@@ -548,7 +839,8 @@ def get_mcp_client_manager() -> MCPClientManager | None:
 
 
 async def init_mcp_client(config_path: str | None = None) -> MCPClientManager:
+    """The configured servers, connecting. Returns at once: the engine does not wait for them."""
     global _instance
     _instance = MCPClientManager()
-    await _instance.load_config(config_path)
+    _instance.start(config_path)
     return _instance
