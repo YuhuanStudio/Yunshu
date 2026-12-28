@@ -46,6 +46,7 @@ from .runtime import (
     FILE_SEARCH_SCHEMA,
     IMAGE_GEN_DESC,
     IMAGE_GEN_SCHEMA,
+    LAST_ROUND,
     RESPONSES_WEB_SCHEMA,
     SHELL_DESC,
     SHELL_SCHEMA,
@@ -1367,7 +1368,10 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 tools = setup.client_tools + fn_tools
             inner_req = _inner_request(
                 req,
-                hist,
+                # without it a model in the middle of its calls writes the next one as text
+                [*hist, {"type": "message", "role": "user", "content": LAST_ROUND}]
+                if (final_round or capped) and rnd and fn_tools
+                else hist,
                 tools,
                 first=(rnd == 0 and not hist),
                 used_output=used,

@@ -199,13 +199,17 @@ Responses keeps its default `require_approval: "always"`. Even `"never"` cannot 
 list. Answer an `mcp_approval_request` with `mcp_approval_response` in a follow-up request. Messages and Chat have no
 approval exchange: tools outside `auto_approve` are withheld and the answer explains how to use Responses for approval.
 
-`min_interval_s` applies to repeated calls of the same tool with the same arguments within one request. The first
-poll after creating a task goes through immediately. An early repeat returns “Still working, ask again later” to the
-model without calling the server or sleeping. Different task ids can be polled independently. A lost result from a
-possibly submitted action says it is unknown and “may have been carried out and charged”; the loop will not send the
-same action again. Use a read-only status tool or inspect the server before deciding what to do. A server's `isError`
-text, including missing permissions or rate limits delivered with HTTP 200, is passed through without retrying.
-In the same request, an identical failed action is withheld unless the tool explicitly declares `readOnlyHint: true`.
+Work that takes minutes is usually started by one tool and asked about with another. When the model asks a read-only
+tool the same question again and the last answer said that the work is still running, Yunshu does the waiting: it asks
+again every 5 to 15 seconds and answers the model when the state changes, or after four minutes at most. The stream
+keeps sending events meanwhile. `min_interval_s` sets a longer interval for a tool, and declares a tool to be such a
+question when the server does not mark it read-only. A tool that starts something is never called again by itself.
+
+A lost result from a possibly submitted action says it is unknown and “may have been carried out and charged”; the
+loop will not send the same action again. Use a read-only status tool or inspect the server before deciding what to do.
+A server's `isError` text, including missing permissions or rate limits delivered with HTTP 200, is passed through
+without retrying. In the same request, an identical failed action is withheld unless the tool explicitly declares
+`readOnlyHint: true`.
 
 The model reads at most `max_result_chars` characters per configured-server result (default 16000), followed by an
 explicit count of omitted characters and directions to the original result or a narrower tool query. URL servers use
