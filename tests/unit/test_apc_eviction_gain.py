@@ -144,9 +144,9 @@ def test_active_writer_prefix_counts_after_it_has_left_the_queue(tmp_path, monke
         assert m.disk.write_now(_key(_ids(96)), _ids(96), 0, _cache(96))
         assert started.wait(10)
         assert not m.disk.queued_prefix_writes(_ids(128), 0, 0, 127)
-        assert not m._persist_due(_ids(128), 0)
-        assert m._persist_due(_ids(128), 7)
-        assert m._persist_due((*_ids(32), *range(9000, 9096)), 0)
+        assert not m._write_due(_ids(128), 0)
+        assert m._write_due(_ids(128), 7)
+        assert m._write_due((*_ids(32), *range(9000, 9096)), 0)
         m._spill(_key(_ids(128)), _entry(_ids(128)))
         assert m.persist_deferred == 1
         assert _key(_ids(128)) not in m.disk._serve[1]
@@ -299,4 +299,56 @@ def test_full_disk_cannot_publish_half_a_checkpoint_or_damage_a_shared_prefix(
     _spill(fresh, _ids(448))
     _same(fresh.disk.load_exact_cache(_key(_ids(448)), prefix_len=448)[2], _cache(448))
     fresh.close()
+    m.close()
+
+
+@pytest.mark.parametrize(
+    ("tps", "gap", "written"),
+    # 0.25 s: 40 tokens at 160 tok/s. The bound in tokens (64) stays the ceiling of a fast model.
+    ((160.0, 32, False), (160.0, 40, True), (64.0, 16, True), (1e6, 63, False)),
+)
+def test_what_an_eviction_leaves_unwritten_is_a_wait_not_a_token_count(
+    tmp_path, tps, gap, written
+):
+    m = _disk_mgr(tmp_path, persist_min_gain=GAIN)
+    m.disk.prefill_tps = tps
+    _put(m, _ids(96))
+    _spill(m, _ids(96 + gap))
+    assert (_key(_ids(96 + gap)) in m.disk._exact_index) is written
+    m.close()
+
+
+def test_a_store_may_still_wait_for_the_whole_gain(tmp_path):
+    m = _disk_mgr(tmp_path, persist_min_gain=GAIN)
+    m.disk.prefill_tps = 4.0
+    _put(m, _ids(96))
+    assert m._write_due(_ids(128), 0) is False
+    assert m._eviction_gain() == 1
+    m.close()
+
+
+@pytest.mark.parametrize(
+    ("tps", "size", "written"),
+    # 32 tokens past the disk copy. At 64 tok/s they are 0.5 s: more than the wait allowed, so only a write that takes
+    # longer than that on the MLX thread is put off. At 1e6 tok/s they are nothing.
+    (
+        (64.0, 0, True),
+        (64.0, 400_000_000, True),
+        (64.0, 900_000_000, False),
+        (1e6, 0, False),
+    ),
+)
+def test_a_checkpoint_ram_cannot_hold_weighs_the_wait_against_the_write(
+    tmp_path, monkeypatch, tps, size, written
+):
+    m = _disk_mgr(tmp_path, persist_min_gain=GAIN, persist_on_store=True)
+    m.memory_max_bytes = 1
+    m._tier_unreliable = lambda size: False
+    m.disk.prefill_tps = tps
+    _put(m, _ids(96))
+    monkeypatch.setattr(m.disk, "estimate_append_bytes", lambda *a: size)
+    m.begin_request()
+    assert m.store_exact_cache(_ids(128), _cache(128)) is written
+    m.disk.flush()
+    assert (_key(_ids(128)) in m.disk._exact_index) is written
     m.close()
