@@ -1129,7 +1129,11 @@ async def _mcp_message(request: Request, stream_to: tuple | None = None):
     pusher = None
     if long_call and stream_to is not None and token is not None:
         pusher = asyncio.create_task(_push_progress(stream_to[1], token, task))
-    elif long_call and "text/event-stream" in headers.get("accept", ""):
+    elif (
+        long_call
+        and stream_to is None  # its reply goes to the session's own stream
+        and "text/event-stream" in headers.get("accept", "")
+    ):
         done, _ = await asyncio.wait({task}, timeout=_QUICK_S)
         if not done:
             return StreamingResponse(

@@ -849,6 +849,14 @@ async def run_search(
     from .livedata import intent_rows
 
     out = intent_rows(query, out)[:limit]
+    if not do_enrich and out:
+        from .livedata import needs_page
+
+        if needs_page(query, out):
+            # before it is kept, so that the second asking gets it too: snippets without a figure: read the top page once (3 s cap, one page) instead of answering from titles
+            from .research.pipeline import enrich
+
+            out = await enrich(query, out[:1], budget=3.0, engines=engines) + out[1:]
     if _override is None and out and ttl > 0 and may_keep():
         _search_cache[cache_key] = (
             time.monotonic() + ttl,
@@ -858,14 +866,6 @@ async def run_search(
         _search_cache.move_to_end(cache_key)
         while len(_search_cache) > _SEARCH_CACHE_MAX:
             _search_cache.popitem(last=False)
-    if not do_enrich and out:
-        from .livedata import needs_page
-
-        if needs_page(query, out):
-            # snippets without a figure: read the top page once (3 s cap, one page) instead of answering from titles
-            from .research.pipeline import enrich
-
-            out = await enrich(query, out[:1], budget=3.0, engines=engines) + out[1:]
     if do_enrich and out:
         from .research.pipeline import enrich
 

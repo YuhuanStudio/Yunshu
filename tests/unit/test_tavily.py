@@ -360,6 +360,18 @@ def test_research_poll_and_mcp(client):
         },
     ).json()
     assert not result["result"]["isError"]
+    # the task belongs to the caller: asking for its result names them
+    done = client.post(
+        "/tavily/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "tavily_research", "arguments": {"input": "Paris"}},
+        },
+    ).json()["result"]
+    assert "not found" not in done["content"][0]["text"]
+    assert json.loads(done["content"][0]["text"])["status"] == "completed", done
 
 
 def test_page_metadata_markdown_hidden_text():
