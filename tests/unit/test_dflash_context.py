@@ -9,6 +9,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.speculative.drafters.dflash2")
 
+from tests.support.tf32 import without_tf32  # noqa: E402
 from yunshu_engine.arch.qwen35 import dflash_context  # noqa: E402
 
 VOCAB = 512
@@ -71,6 +72,7 @@ def test_context_window_only_for_all_sliding_drafters():
     assert dflash_context.context_window(SimpleNamespace()) is None
 
 
+@without_tf32  # the window's fp32 equivalence needs fp32 matmuls on M5 too
 def test_trimmed_hidden_matches_upstream_window():
     """The patched ``_hidden`` sees only the window yet leaves the drafter
     caches and outputs as upstream's in-layer trim does."""

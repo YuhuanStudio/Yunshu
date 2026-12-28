@@ -1346,8 +1346,12 @@ def test_a_declared_secret_is_not_written_to_the_verdict(tmp_path, monkeypatch, 
         return got
 
     monkeypatch.setitem(globals(), "_spec", spec)
-    _, _, result = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    _, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=True)
     assert "private-credential" not in result.read_text()
+    assert "private-credential" not in out
+    reasons = "\n".join(_stored(result)["reasons"])
+    assert "MLX_SOME_TOKEN=<set>" in reasons
+    assert "YUNSHU_DEFAULT_MAX_TOKENS=123" in reasons
     env = _stored(result)["cand_env"]
     assert qswitches.matches(
         "MLX_SOME_TOKEN",

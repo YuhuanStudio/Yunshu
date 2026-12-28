@@ -59,7 +59,8 @@ def test_the_cell_env_carries_the_wiring_flag_only_when_asked(monkeypatch):
     assert "TFB_WIRING_ONLY=1" in fr.cell_env("yunshu", pin, label="l")
 
 
-def test_wiring_only_needs_its_own_raw_root(tmp_path, capsys):
+def test_wiring_only_needs_its_own_raw_root(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(fr, "PIN_PATH", tmp_path / "no-installation-pin.json")
     rc = fr.main(
         ["--batch", "B1", "--manifest", str(tmp_path / "m.jsonl"), "--wiring-only"]
     )
@@ -136,8 +137,9 @@ def test_the_cell_env_carries_the_direction_flag_only_when_asked(monkeypatch):
 
 
 def test_direction_only_needs_its_own_raw_root_and_excludes_wiring_only(
-    tmp_path, capsys
+    tmp_path, capsys, monkeypatch
 ):
+    monkeypatch.setattr(fr, "PIN_PATH", tmp_path / "no-installation-pin.json")
     m = str(tmp_path / "m.jsonl")
     rc = fr.main(["--batch", "B1", "--manifest", m, "--direction-only"])
     assert rc == 2 and "--raw-root" in capsys.readouterr().err

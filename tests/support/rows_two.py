@@ -106,6 +106,10 @@ def isolated(model_type: str, timeout: int = 300) -> dict:
         if out := os.environ.get("YUNSHU_ROWS_TWO_OUT"):
             with open(out, "a") as f:
                 f.write(f"{model_type} {lines[-1][8:]}\n")
+            # A load refusal's public message omits its traceback. Preserve the
+            # child diagnostics beside an explicitly requested census record.
+            with open(out + ".stderr.log", "a") as f:
+                f.write(f"\n--- {model_type} ---\n{run.stderr}\n")
         return json.loads(lines[-1][8:])
     return {"status": "crash", "msg": f"rc={run.returncode} {run.stderr[-200:]}"}
 

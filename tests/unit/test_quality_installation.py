@@ -33,6 +33,7 @@ def test_follows_service_state_directory_and_explicit_config(tmp_path, monkeypat
     shell = tmp_path / "shell.toml"
     shell.write_text("max_prefill_tokens = 999\n")
     monkeypatch.setenv("YUNSHU_CONFIG", str(shell))
+    measured_limit = settings.get("YUNSHU_MAX_PREFILL_TOKENS")
     state = tmp_path / "installed"
     state.mkdir()
     (state / "config.toml").write_text("max_prefill_tokens = 123\n")
@@ -53,6 +54,7 @@ def test_follows_service_state_directory_and_explicit_config(tmp_path, monkeypat
             str(explicit),
             {"YUNSHU_MAX_PREFILL_TOKENS": "456", "YUNSHU_HOME": "installed"},
         )
+        assert settings.get("YUNSHU_MAX_PREFILL_TOKENS") == measured_limit
 
 
 def test_omissions_report_each_arm_and_part_but_never_secret_values(tmp_path):

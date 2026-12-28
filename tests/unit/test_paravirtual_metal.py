@@ -45,6 +45,9 @@ def test_virtual_runner_uses_cold_stock_path(monkeypatch):
     eng._executor = None
     eng._get_eos_ids = lambda: [2]
     eng._active_count = 1
+    gate = SimpleNamespace(held_release=None)
+    measured = []
+    eng._build_memory_gate = lambda **kw: measured.append(kw) or gate
     # No config/weights/caches: attempting any optimized setup would fail.
     runner = build_batch_runner(eng, "/models/qwen3_5")
     assert runner.model is eng._model
@@ -52,6 +55,13 @@ def test_virtual_runner_uses_cold_stock_path(monkeypatch):
     assert runner.ragged_kv is None
     assert not eng._prefix_invariant_dispatch
     assert runner.stop_tokens == {2} and runner.inflight() == 1
+    assert measured == [{"measure": True, "packed_chunk": None}]
+    assert runner.memory_gate is gate
+    assert gate.held_release.__self__ is runner
+    assert runner._committed_owner == "llm:engine"
+    assert "held_reply:engine" in runner._ledger_owners
+    assert runner.weights_lease() is None
+    runner.close()
 
 
 def test_virtual_draws_bound_graphs_and_preserve_seed_positions(monkeypatch):

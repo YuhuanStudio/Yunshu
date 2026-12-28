@@ -14,6 +14,7 @@ mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 pytest.importorskip("mlx_vlm")
 
+from yunshu_engine import module_cache  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels import tf_hc_forward  # noqa: E402
 
 WIDTH = 64
@@ -32,34 +33,30 @@ class _HyperConnection(nn.Module):
         self.hc_count = 2
 
 
-def _at_address(address: int, cls):
-    """An uninitialised ``cls`` object at ``address`` (freed just before), keeping the misses alive meanwhile."""
-    misses = []
-    for _ in range(100_000):
-        obj = cls.__new__(cls)
-        if id(obj) == address:
-            return obj
-        misses.append(obj)
-    raise AssertionError("the freed address was not reused")
+@pytest.fixture(autouse=True)
+def _same_cache_identity(monkeypatch):
+    """Force an identity collision without depending on CPython's allocator.
+
+    Cover both the old forward's id-keyed table and the current owner stamp.
+    Other Python users of id(), including pytest, keep their real identities.
+    """
+    for module in (tf_hc_forward, module_cache):
+        monkeypatch.setattr(module, "id", lambda obj: 1234, raising=False)
 
 
 def test_a_later_module_at_the_same_address_is_not_served_the_old_plan():
     old = _HyperConnection(quantized=True)
     assert tf_hc_forward._plan(old) is not None
-    address = id(old)
     del old
     gc.collect()
-    new = _at_address(address, _HyperConnection)
-    new.__init__(quantized=False)  # a plain Linear: the fused kernels cannot take it
+    new = _HyperConnection(quantized=False)
     assert tf_hc_forward._plan(new) is None
 
 
 def test_a_verdict_of_a_dropped_module_is_not_given_to_the_next():
     old = _HyperConnection(quantized=False)
     assert tf_hc_forward._plan(old) is None
-    address = id(old)
     del old
     gc.collect()
-    new = _at_address(address, _HyperConnection)
-    new.__init__(quantized=True)
+    new = _HyperConnection(quantized=True)
     assert tf_hc_forward._plan(new) is not None

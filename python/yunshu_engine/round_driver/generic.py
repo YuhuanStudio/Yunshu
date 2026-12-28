@@ -318,6 +318,19 @@ class CacheCost(tuple):
     fixed: int = 0
 
 
+def _probe_position_capacity(lm: Any) -> int | None:
+    """A learned position table is a hard bound, unlike an extendable rotary base."""
+    for holder in (lm, getattr(lm, "model", None)):
+        for name in ("wpe", "embed_positions", "position_embeddings"):
+            table = getattr(holder, name, None)
+            shape: tuple[int, ...] = getattr(
+                getattr(table, "weight", None), "shape", ()
+            )
+            if len(shape) == 2:
+                return int(shape[0])
+    return None
+
+
 def measure_cache_cost(
     lm: Any,
     slots: tuple[int, ...] = (),
@@ -329,6 +342,9 @@ def measure_cache_cost(
     prefills (``n1`` and ``n2`` tokens, multiples of the KV step so the capacity is exact) and the
     difference of ``nbytes``. Returns ``(persistent, prefill_only, slot_layers)``: bytes per token that stay
     for decode, bytes per token the prefill-only slots add, and how many layers carry such a slot."""
+    capacity = _probe_position_capacity(lm)
+    if capacity is not None and max(n1, n2) > capacity:
+        raise ValueError("cache cost probe exceeds the learned position table")
 
     def run(n: int) -> tuple[int, int, int]:
         between()
@@ -380,6 +396,11 @@ def measure_prefill_workspace(
     points. A sparse-attention family whose window is at most ``step`` shows its flat part in ``fixed`` and
     only its dense part (an indexer) in the slope, which a model-type check could not tell. None when the
     probe cannot run."""
+    capacity = _probe_position_capacity(lm)
+    if capacity is not None and 3 * step > capacity:
+        # Out-of-range embedding gathers can segfault instead of raising.
+        # Leave the conservative unmeasured estimate in force for this model.
+        return None
     cache = new_cache(lm)
     saved = {a: getattr(lm, a) for a in STATE_ATTRS if hasattr(lm, a)}
     work: list[int] = []
