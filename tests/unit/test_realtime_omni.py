@@ -422,3 +422,26 @@ async def test_a_cut_omni_reply_is_incomplete(monkeypatch):
     events = [c[0][0] for c in ws.send_json.call_args_list]
     done = next(e for e in events if e["type"] == "response.done")
     assert done["response"]["status"] == "incomplete"
+
+
+@pytest.mark.asyncio
+async def test_json_looking_text_with_tools_is_delivered_whole_after_classification(
+    monkeypatch,
+):
+    class JsonReply(_FakeOmniEngine):
+        async def stream(self, text, **kw):
+            yield _Chunk("text", '{"result":')
+            yield _Chunk("text", ' "hello"}')
+            yield _Chunk("done", {"finish_reason": "stop"})
+
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: JsonReply())
+    session, ws = _session_with_user_turn()
+    session.session.tools = [_WEATHER_TOOL]
+    await session._generate_response_omni("resp_1", "item_1", ["text"], {})
+    events = [c[0][0] for c in ws.send_json.call_args_list]
+    assert not [e for e in events if e["type"] == "response.text.delta"]
+    (text_done,) = [e for e in events if e["type"] == "response.text.done"]
+    assert text_done["text"] == '{"result": "hello"}'
+    (done,) = [e for e in events if e["type"] == "response.done"]
+    assert done["response"]["status"] == "completed"
+    assert done["response"]["output"][0]["content"][0]["text"] == text_done["text"]

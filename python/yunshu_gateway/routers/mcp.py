@@ -357,15 +357,8 @@ async def _tool_generate(
     )
 
     try:
-        # SECURITY: resolve ONLY the requested model — never silently fall
-        # back to the default engine. The old `except (KeyError, Exception): registry.get_engine()`
-        # caught EVERY failure and served the default model, which (1) returned a
-        # different model's output with no error when the requested one failed to load,
-        # and (2) bypassed the per-key model-isolation gate: the auth boundary checks
-        # the REQUESTED model, but the served engine was the default → a key scoped away
-        # from the default could drive it by naming a model that fails to resolve. Mirror
-        # embeddings/scoring (which refuse rather than cross-model fall back). An OMITTED
-        # model legitimately uses the default engine (gated at the dispatch boundary).
+        # Resolve the requested model without silently substituting the default on a load error.
+        # The omitted model selects the default; all authenticated keys share the same model set.
         if model:
             try:
                 engine = await registry.get_engine_for_model(model)
@@ -967,38 +960,23 @@ async def _mcp_message(request: Request, stream_to: tuple | None = None):
                 JSONRPCError.INVALID_REQUEST, f"Invalid Request: {_msg}", _raw_id
             )
         )
-    # the `generate` tool resolves an arbitrary
-    # body["arguments"]["model"] via get_engine_for_model with no model-access check,
-    # so a key scoped to model A could run inference on any loaded model B through MCP.
-    # Enforce per-key model isolation at the auth boundary (mirrors every other route).
-    # a model-isolation denial here (HTTPException 403) must also surface as a
-    # JSON-RPC error, not the OpenAI HTTP envelope. _raw_id is known now, so echo it.
+    # Model access is a compatibility seam, currently a no-op: all authenticated keys share every model.
+    # Keep resolved ids here for callers that replace the seam; permission checks remain route-level.
     try:
         if req.method == "tools/call" and isinstance(req.params, dict):
             _p = req.params
             if _p.get("name") == "generate":
-                # gate REGARDLESS of the arguments shape. The old `and
-                # isinstance(arguments, dict)` meant a tools/call for generate with arguments
-                # OMITTED (or a non-dict) skipped the check entirely → _tool_generate fell
-                # through to the default engine (model=""), so a key scoped away from the
-                # default model could drive it by just omitting arguments (the model-access hole).
                 _args = _p.get("arguments")
                 _gen_model = _args.get("model") if isinstance(_args, dict) else None
                 if not _gen_model:
-                    # an omitted model makes _tool_generate serve the DEFAULT
-                    # engine; gate THAT model's id (else check_model_access no-ops on the
-                    # empty string and a key scoped away from the default drives it).
+                    # Resolve the default for the same compatibility seam.
                     try:
                         _gen_model = getattr(registry.get_engine(), "model_name", None)
                     except Exception:
                         _gen_model = None
                 check_model_access(request, _gen_model)
             elif _p.get("name") in ("synthesize_speech", "generate_image"):
-                # SECURITY: these modality tools resolve the first loaded
-                # TTS/Image engine with NO access check, so a key scoped away from that
-                # model could drive it via MCP — bypassing the isolation enforced on
-                # /v1/audio/speech and /v1/images. Resolve the model the tool would use
-                # and gate it (mirrors the `generate` branch).
+                # Resolve the modality's model for the compatibility seam.
                 try:
                     from yunshu_engine.model_manager import ModelType
 
@@ -1018,9 +996,7 @@ async def _mcp_message(request: Request, stream_to: tuple | None = None):
                     _mid = None
                 check_model_access(request, _mid)
         elif req.method == "resources/read" and isinstance(req.params, dict):
-            # resources/read returns full per-model metadata for an arbitrary
-            # yunshu://models/<id> URI behind only can_infer — gate the resolved model id so
-            # a key scoped away from it can't read its status/size/load-error.
+            # The same no-op seam applies to model metadata.
             _uri = req.params.get("uri", "")
             if isinstance(_uri, str) and _uri.startswith("yunshu://models/"):
                 check_model_access(request, _uri.replace("yunshu://models/", "", 1))

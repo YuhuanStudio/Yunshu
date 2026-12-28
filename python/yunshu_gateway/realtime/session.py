@@ -283,6 +283,8 @@ class RealtimeSession:
         # finished naturally in the same scheduling window as a cancel/barge-in.
         self._response_item_open: bool = False
         self._response_done_emitted: bool = False
+        self._response_outputs: dict[int, dict] = {}
+        self._response_pipeline: OutputEvents | None = None
 
     # Per-response / idle bookkeeping defaults (class level: a session built without
     # __init__ in tests, or before its first response, sees them too).
@@ -324,6 +326,10 @@ class RealtimeSession:
 
     async def _send_unheld(self, event: dict) -> None:
         await self._send_wire(event)
+        if event.get("type") == "response.output_item.done":
+            self.__dict__.setdefault("_response_outputs", {})[event["output_index"]] = (
+                event["item"]
+            )
         await self._observe(event)
 
     async def _observe(self, event: dict) -> None:
@@ -1880,6 +1886,9 @@ class RealtimeSession:
         self._cancel_event = _ResponseCancel()
         # (self-audit R2): fresh response → no terminal response.done yet.
         self._response_done_emitted = False
+        self._partial_text = ""
+        self._response_outputs = {}
+        self._response_pipeline = None
         speech: asyncio.Task | None = None  # the voice, while the text still comes
         try:
             # honor per-response config overrides (instructions/voice/
@@ -1902,29 +1911,12 @@ class RealtimeSession:
                         },
                     )
                 )
-                # an `error` event does NOT terminate a response in the
-                # Realtime protocol — the response stays in_progress until
-                # response.done. These two early returns emitted ONLY the error, so
-                # the client's response future never resolved → per-turn deadlock
-                # (the SDK also refuses to start the next response while one is
-                # "active"). Emit the terminal response.done(failed), mirroring the
-                # OOM/Exception paths. (_close_response_item is a no-op here — the
-                # output item isn't open yet — but kept for symmetry/future-proofing.)
-                await self._close_response_item(
-                    response_id, item_id, status="incomplete"
+                await self._fail_response(
+                    response_id,
+                    item_id,
+                    "No messages in conversation",
+                    "empty_conversation",
                 )
-                await self.send_event(
-                    events._event(
-                        RealtimeEvent.RESPONSE_DONE,
-                        response={
-                            "id": response_id,
-                            "object": "realtime.response",
-                            "status": "failed",
-                            "error": "No messages in conversation",
-                        },
-                    )
-                )
-                self._response_done_emitted = True
                 return
 
             engine = self._resp_engine = self._resolve_engine()
@@ -1938,23 +1930,9 @@ class RealtimeSession:
                         },
                     )
                 )
-                # see above — emit the terminal response.done so the client
-                # doesn't hang when the (per-response) model is unavailable mid-session.
-                await self._close_response_item(
-                    response_id, item_id, status="incomplete"
+                await self._fail_response(
+                    response_id, item_id, "No engine available", "engine_unavailable"
                 )
-                await self.send_event(
-                    events._event(
-                        RealtimeEvent.RESPONSE_DONE,
-                        response={
-                            "id": response_id,
-                            "object": "realtime.response",
-                            "status": "failed",
-                            "error": "No engine available",
-                        },
-                    )
-                )
-                self._response_done_emitted = True
                 return
 
             # SNAPSHOT the config this response depends on at creation time. The
@@ -2080,7 +2058,7 @@ class RealtimeSession:
                 prompt=messages,
                 **to_engine_kwargs(creq, cancel_event=self._engine_cancel()),
             )
-            pipeline = OutputEvents(stream)
+            pipeline = self._response_pipeline = OutputEvents(stream)
             # tool-call markup never reaches the text deltas (as on chat / responses): the streamer holds it,
             # the post-generation extraction below still builds the function_call items from the raw text
             _tool_streamer = None
@@ -2368,19 +2346,9 @@ class RealtimeSession:
                     error={"message": "Out of GPU memory", "type": "memory_error"},
                 )
             )
-            await self._close_response_item(response_id, item_id, status="incomplete")
-            await self.send_event(
-                events._event(
-                    RealtimeEvent.RESPONSE_DONE,
-                    response={
-                        "id": response_id,
-                        "object": "realtime.response",
-                        "status": "failed",
-                        "error": "Out of GPU memory",
-                    },
-                )
+            await self._fail_response(
+                response_id, item_id, "Out of GPU memory", "out_of_memory"
             )
-            self._response_done_emitted = True  # (self-audit R2)
         except Exception as e:
             logger.error(f"Realtime generation error: {e}", exc_info=True)
             await self._end_failed_speech(speech, modalities, response_id, item_id)
@@ -2393,26 +2361,9 @@ class RealtimeSession:
                     error={"message": _err_message, "type": "server_error"},
                 )
             )
-            await self._close_response_item(response_id, item_id, status="incomplete")
-            await self.send_event(
-                events._event(
-                    RealtimeEvent.RESPONSE_DONE,
-                    response={
-                        "id": response_id,
-                        "object": "realtime.response",
-                        "status": "failed",
-                        "status_details": {
-                            "type": "failed",
-                            "error": {
-                                "type": "server_error",
-                                "code": "generation_failed",
-                            },
-                        },
-                        "error": "Generation failed",
-                    },
-                )
+            await self._fail_response(
+                response_id, item_id, _err_message, "generation_failed"
             )
-            self._response_done_emitted = True  # (self-audit R2)
         finally:
             if speech is not None and not speech.done():
                 speech.cancel()
@@ -2470,6 +2421,9 @@ class RealtimeSession:
 
         self._cancel_event = _ResponseCancel()
         self._response_done_emitted = False
+        self._partial_text = ""
+        self._response_outputs = {}
+        self._response_pipeline = None
         # Native speech-in: prefer the user's RAW committed audio over the ASR
         # transcript (consume it so it can't bleed into the next turn). When present,
         # the audio IS the query and the text turn carries only the persona.
@@ -2514,21 +2468,12 @@ class RealtimeSession:
                         },
                     )
                 )
-                await self._close_response_item(
-                    response_id, item_id, status="incomplete"
+                await self._fail_response(
+                    response_id,
+                    item_id,
+                    "No messages in conversation",
+                    "empty_conversation",
                 )
-                await self.send_event(
-                    events._event(
-                        RealtimeEvent.RESPONSE_DONE,
-                        response={
-                            "id": response_id,
-                            "object": "realtime.response",
-                            "status": "failed",
-                            "error": "No messages in conversation",
-                        },
-                    )
-                )
-                self._response_done_emitted = True
                 return
 
             _snap_voice = config.get("voice") or self.session.voice
@@ -2825,19 +2770,9 @@ class RealtimeSession:
                     error={"message": "Internal server error", "type": "server_error"},
                 )
             )
-            await self._close_response_item(response_id, item_id, status="incomplete")
-            await self.send_event(
-                events._event(
-                    RealtimeEvent.RESPONSE_DONE,
-                    response={
-                        "id": response_id,
-                        "object": "realtime.response",
-                        "status": "failed",
-                        "error": "Generation failed",
-                    },
-                )
+            await self._fail_response(
+                response_id, item_id, "Internal server error", "generation_failed"
             )
-            self._response_done_emitted = True
         finally:
             if _tmp_audio_path:
                 import os
@@ -3013,6 +2948,53 @@ class RealtimeSession:
             events._event("conversation.item.created", item=item.to_dict())
         )
         return text
+
+    async def _fail_response(
+        self, response_id: str, item_id: str, message: str, code: str
+    ) -> None:
+        """Finish a failed response with the same output item that the client saw close.
+
+        No token count is invented when generation failed before it reported usage.
+        """
+        output = dict(getattr(self, "_response_outputs", {}))
+        pipeline = getattr(self, "_response_pipeline", None)
+        usage = None
+        if pipeline is not None:
+            pt, ct = pipeline.state.prompt_tokens, pipeline.state.completion_tokens
+            usage = {"total_tokens": pt + ct, "input_tokens": pt, "output_tokens": ct}
+        text = self._partial_text or ""
+        if getattr(self, "_response_item_open", False):
+            output[0] = {
+                "id": item_id,
+                "type": "message",
+                "role": "assistant",
+                "content": [self._content_part(text)],
+                "status": "incomplete",
+            }
+        await self._close_response_item(
+            response_id, item_id, status="incomplete", text=text
+        )
+        await self.send_event(
+            events._event(
+                RealtimeEvent.RESPONSE_DONE,
+                response={
+                    "id": response_id,
+                    "object": "realtime.response",
+                    "status": "failed",
+                    "status_details": {
+                        "type": "failed",
+                        "error": {
+                            "type": "server_error",
+                            "code": code,
+                            "message": message,
+                        },
+                    },
+                    "output": [output[i] for i in sorted(output)],
+                    "usage": usage,
+                },
+            )
+        )
+        self._response_done_emitted = True
 
     async def _close_response_item(
         self,
@@ -4120,6 +4102,14 @@ class RealtimeSession:
                 _item_created = True
         except Exception as e:
             logger.error(f"ASR error in realtime session: {e}", exc_info=True)
+            await self._transcription_failed(
+                _user_item_id,
+                {
+                    "type": "server_error",
+                    "code": "transcription_failed",
+                    "message": "Audio transcription failed; see the server log",
+                },
+            )
         finally:
             if tmp_path is not None:
                 with contextlib.suppress(OSError):
