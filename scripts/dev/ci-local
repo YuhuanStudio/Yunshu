@@ -3,7 +3,7 @@
 #   scripts/dev/ci-local [REF]      # REF defaults to HEAD
 #   YUNSHU_CI_BROWSER=1 scripts/dev/ci-local [REF]  # also run Chromium + WebKit
 # Mirrors .github/workflows/release.yml: a fresh checkout of REF, `uv sync --dev --extra vision
-# --extra compression` into its own venv, ruff/mypy, console checks, the unit suite, uv build, twine and a wheel
+# --extra compression --extra imagegen --extra audio` into its own venv, ruff/mypy, console checks, the unit suite, uv build, twine and a wheel
 # install smoke. The suite runs under sandbox-exec with this machine's build volume and the main
 # checkout unreadable, as on the CI runner, so tests that depend on local paths fail here first.
 # What else is the runner's (2026-12-07, v0.1.8: 23 tests passed here and failed there): the checkout is a depth-1 fetch of one
@@ -30,8 +30,10 @@ fi
 if [ "$STAGE" != cpu ] && [ -z "${GPUQ_RC:-}" ]; then
   python3 "$(dirname "$0")/ci_guard.py" || exit 2
 fi
-# The CI runner has no gpuq job context: the job's GPUQ_* variables would turn research harness
-# tests onto their gpuq branches, so they are dropped for the suite.
+# Keep queue authorization for physical M5 kernel tests, while dropping the job's
+# GPUQ_* context that would turn research harness tests onto their gpuq branches.
+CI_LOCAL_GPUQ_JOB_ID="${GPUQ_JOB_ID:-}"
+export CI_LOCAL_GPUQ_JOB_ID
 for v in $(env | sed -n 's/^\(GPUQ_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
 REF="${1:-HEAD}"
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -64,7 +66,10 @@ if [ -n "$TAG" ]; then
   grep -q "^## \[${TAG#v}\]" CHANGELOG.md || { echo "ci-local: CHANGELOG has no [${TAG#v}] section"; exit 1; }
 fi
 uv python install 3.14 >/dev/null
-UV_PROJECT_ENVIRONMENT="$WORK/.venv" uv sync -q --python 3.14 --dev --extra vision --extra compression
+UV_PROJECT_ENVIRONMENT="$WORK/.venv" uv sync -q --python 3.14 --dev --extra vision --extra compression --extra imagegen --extra audio
+# The tiny random-model tests need the vocabulary, not a local checkpoint. Fetch
+# it before the sandbox/worker collection so they run in a clean checkout too.
+"$WORK/.venv/bin/python" -m tests.support.cpu_models
 uv run --python 3.14 ruff check python/ tests/
 uv run --python 3.14 ruff format --check python/ tests/
 uv run --python 3.14 python scripts/dev/mypy_gate.py
@@ -119,14 +124,17 @@ if sys.version_info >= (3, 13):
 PYEOF
 # The sandboxed suite writes its output inside $WORK: if the caller redirected stdout to a denied
 # path (e.g. a log on the build volume), every write would fail and pytest would exit 120 silently.
-# The plain and the paravirtual suite are independent, so they run at the same time with their own
+# The plain and the paravirtual suite run in succession with their own
 # HOME and TMPDIR; the paravirtual pass exercises runner capability
 # fallbacks even on a physical Apple GPU (tests that pin physical hardware keep their override).
 # Each suite spreads its tests over YUNSHU_CI_WORKERS pytest-xdist workers, one test file per worker at a
-# time (--dist loadfile: the fault harness shares engine state within a file). Most tests wait on sockets, subprocesses or timers rather than the CPU, so
-# 2 x 12 workers fit on 18 cores (one suite ~9 min on one process -> ~1 min). Tests marked `serial` read
+# time (--dist loadfile: the fault harness shares engine state within a file). The
+# old 2 x 12 workers peaked at 75.1 GB and swapped 41 GB (12-28 rehearsal).
+# Four workers and successive passes bound the number of imported MLX runtimes
+# and allocator caches. pytest_resources records the test that raises each worker's
+# resident high-water mark, plus every skipped node and its reason. Tests marked `serial` read
 # host-wide state (CPU load, process table) and run alone afterwards.
-W="${YUNSHU_CI_WORKERS:-12}"
+W="${YUNSHU_CI_WORKERS:-4}"
 PVHOME="$WORK/home-pv"
 cp -R "$CIHOME" "$PVHOME"
 # The runner's step environment (scripts/dev/ci_runner_env.sh: CI / GITHUB_ACTIONS set, no TERM / COLUMNS / NO_COLOR): typer then
@@ -138,28 +146,37 @@ para_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -
 # failed tests are saved one JSON each (scripts/dev/pytest_failsave.py); kept outside the checkout a passing run deletes
 save_failures() { [ -d "$WORK/test-failures" ] && mkdir -p "$YVP_BUILD_ROOT/ci-failures/$SHA" && cp -R "$WORK/test-failures/." "$YVP_BUILD_ROOT/ci-failures/$SHA/" && echo "ci-local: failed-test reports in $YVP_BUILD_ROOT/ci-failures/$SHA"; return 0; }  # return 0: under set -e a missing dir ended the script before the FAIL line
 set +e
-plain_env YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p no:cacheprovider --timeout=600 --timeout-method=thread ${CI_PYTEST_ARGS:-} -n "$W" --dist loadfile -m "not serial and not fullcmp_e2e" --durations=25 > "$WORK/pytest.log" 2>&1 &
+plain_env PYTEST_RESOURCE_LOG_DIR="$WORK/test-resources/plain" YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p scripts.dev.pytest_resources -p no:cacheprovider --timeout=600 --timeout-method=thread ${CI_PYTEST_ARGS:-} -n "$W" --dist loadfile -m "not serial and not fullcmp_e2e" --durations=25 > "$WORK/pytest.log" 2>&1 &
 plain=$!
-para_env YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p no:cacheprovider --timeout=600 --timeout-method=thread ${CI_PYTEST_ARGS:-} -n "$W" --dist loadfile -m "not serial and not fullcmp_e2e" -p scripts.dev.ci_paravirtual > "$WORK/pytest-paravirtual.log" 2>&1 &
-para=$!
 # The suites write into $WORK, so the caller's log would stay silent for the whole run and gpuq stops a job
 # whose log does not grow for 10 min ("stalled"; 1108f was killed after both suites passed in 10.5 min).
 # Print one progress line a minute until both suites exit.
-( while kill -0 "$plain" 2>/dev/null || kill -0 "$para" 2>/dev/null; do
-    sleep 60; echo "ci-local: pytest running ($(wc -c < "$WORK/pytest.log" 2>/dev/null || echo 0) + $(wc -c < "$WORK/pytest-paravirtual.log" 2>/dev/null || echo 0) bytes of output)"
+( while kill -0 "$plain" 2>/dev/null; do
+    sleep 60; echo "ci-local: plain pytest running ($(wc -c < "$WORK/pytest.log" 2>/dev/null || echo 0) bytes of output)"
   done ) &
 beat=$!
 wait "$plain"
 rc=$?
+kill "$beat" 2>/dev/null; wait "$beat" 2>/dev/null
+para_env PYTEST_RESOURCE_LOG_DIR="$WORK/test-resources/paravirtual" YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p scripts.dev.pytest_resources -p no:cacheprovider --timeout=600 --timeout-method=thread ${CI_PYTEST_ARGS:-} -n "$W" --dist loadfile -m "not serial and not fullcmp_e2e" -p scripts.dev.ci_paravirtual > "$WORK/pytest-paravirtual.log" 2>&1 &
+para=$!
+( while kill -0 "$para" 2>/dev/null; do
+    sleep 60; echo "ci-local: paravirtual pytest running ($(wc -c < "$WORK/pytest-paravirtual.log" 2>/dev/null || echo 0) bytes of output)"
+  done ) &
+beat=$!
 wait "$para"
 prc=$?
 kill "$beat" 2>/dev/null; wait "$beat" 2>/dev/null
 # Exit 5 = no test carries the marker.
-plain_env YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p no:cacheprovider --timeout=600 --timeout-method=thread -m serial >> "$WORK/pytest.log" 2>&1
+plain_env PYTEST_RESOURCE_LOG_DIR="$WORK/test-resources/plain" YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p scripts.dev.pytest_resources -p no:cacheprovider --timeout=600 --timeout-method=thread -m serial >> "$WORK/pytest.log" 2>&1
 s=$?; [ "$s" -eq 0 ] || [ "$s" -eq 5 ] || [ "$rc" -ne 0 ] || rc=$s
-para_env YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p no:cacheprovider --timeout=600 --timeout-method=thread -m serial -p scripts.dev.ci_paravirtual >> "$WORK/pytest-paravirtual.log" 2>&1
+para_env PYTEST_RESOURCE_LOG_DIR="$WORK/test-resources/paravirtual" YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p scripts.dev.pytest_resources -p no:cacheprovider --timeout=600 --timeout-method=thread -m serial -p scripts.dev.ci_paravirtual >> "$WORK/pytest-paravirtual.log" 2>&1
 s=$?; [ "$s" -eq 0 ] || [ "$s" -eq 5 ] || [ "$prc" -ne 0 ] || prc=$s
 set -e
+# Preserve attribution and skip inventories even when this checkout is removed.
+mkdir -p "$YVP_BUILD_ROOT/ci-resources/$SHA"
+[ ! -d "$WORK/test-resources" ] || cp -R "$WORK/test-resources/." "$YVP_BUILD_ROOT/ci-resources/$SHA/"
+echo "ci-local: resource and skipped-node reports in $YVP_BUILD_ROOT/ci-resources/$SHA"
 cat "$WORK/pytest.log"
 # A skipped test did not run: the count must not rise above the committed baseline (scripts/dev/ci_skip_baseline.json).
 skiprc=0

@@ -193,8 +193,10 @@ jobs:
       - name: Set up Python
         run: uv python install ${{ matrix.python }}
 
-      - name: Install dependencies (core + dev only — e2e needs models)
-        run: uv sync --python ${{ matrix.python }} --dev --extra vision --extra compression --extra imagegen
+      - name: Install dependencies and the tiny-model vocabulary
+        run: |
+          uv sync --python ${{ matrix.python }} --dev --extra vision --extra compression --extra imagegen --extra audio
+          uv run python -m tests.support.cpu_models
 
       - name: Run unit tests (${{ matrix.tier }} tier)
         env:

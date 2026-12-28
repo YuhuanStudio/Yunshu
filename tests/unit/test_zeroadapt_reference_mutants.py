@@ -183,9 +183,21 @@ def _run(damage):
         raise
 
 
+@pytest.mark.gpu
 def test_the_cleanup_releases_memory_left_by_an_earlier_case():
     import mlx.core as mx
 
+    # Engine loads can disable the allocator cache. This regression explicitly
+    # exercises a cached leftover, independent of a previous file's cache limit.
+    with mx.stream(mx.gpu):
+        previous = mx.set_cache_limit(128 << 20)
+        try:
+            _check_cleanup_releases_cached_memory(mx)
+        finally:
+            mx.set_cache_limit(previous)
+
+
+def _check_cleanup_releases_cached_memory(mx):
     # 64 MiB float32, kept alive by this module
     _LEFTOVER.append(mx.ones((1024, 1024, 16)))
     mx.eval(_LEFTOVER[-1])

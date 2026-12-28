@@ -16,7 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 _SUMMARY = re.compile(r"=*\s*(?:[\d,]+ \w+, )*?([\d,]+) skipped\b")
-_REASON = re.compile(r"^SKIPPED \[(\d+)\] (\S+?):\d+: (.*)$")
+_REASON = re.compile(r"^SKIPPED \[(\d+)\] (\S+?)(?::\d+)?: (.*)$")
 
 
 def parse(text: str) -> tuple[int, Counter]:

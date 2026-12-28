@@ -26,6 +26,7 @@ def test_a_non_numeric_priority_is_refused_before_anything_is_planned(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(fr, "refuse_real_queue", lambda env: None)
+    monkeypatch.setattr(fr, "PIN_PATH", tmp_path / "no-installation-pin.json")
     m = tmp_path / "m.jsonl"
     m.write_text("")
     with pytest.raises(ValueError):
@@ -39,6 +40,7 @@ def test_the_priority_option_sets_the_priority_of_every_submitted_job(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(fr, "refuse_real_queue", lambda env: None)
+    monkeypatch.setattr(fr, "PIN_PATH", tmp_path / "no-installation-pin.json")
     m = tmp_path / "m.jsonl"
     m.write_text("")
     # an empty manifest may stop later; the priority is set before planning

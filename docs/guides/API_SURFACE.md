@@ -373,7 +373,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | `stream`, `stream_options.include_usage` | implemented; the usage chunk has empty `choices` | real 2026-10-06: `wire` + `routes` (usage-only chunk, usage equal to the non-stream call) |
 | `reasoning_effort`, `enable_thinking` | implemented; `reasoning_content` carries the reasoning | real 2026-10-06: thinking on Qwen3.5 (`wire` usage `reasoning_tokens`). Effort levels and template mapping: unit |
 | `store`, `metadata` | implemented: `store: true` keeps the completion for the stored-completions routes (at most 16 string `metadata` pairs) | unit `test_chat_stored_completions.py` |
-| `service_tier` | accepts tier strings; unknown words are named in `ignored_fields`; response reports actual processing tier `default`, streamed too | CPU `test_wire_usage_invariants.py` |
+| `service_tier` | accepts tier strings; unknown words are named in `ignored_fields`; response reports actual processing tier `default`, streamed too | unit `test_wire_usage_invariants.py` (CPU) |
 | `audio` output modality | not applicable here (use `/v1/audio/speech` or Realtime) | not applicable |
 | Finish reasons `stop`, `length`, `tool_calls` | implemented | real 2026-10-06: `wire` (`stop`, `length`, `tool_calls`; stop sequences on Messages) |
 | Errors `{error:{message,type,param,code}}`, 400 / 401 / 404 / 429 / 500 / 503 | implemented, also for streaming errors before the first chunk and for malformed JSON | real 2026-10-06: `wire` error requests (all four dialects, status and shape) and every `routes` error answer; 401 / 404 / 400 seen. 429 / 500 / 503 shapes: unit |
@@ -482,8 +482,8 @@ background, ControlNet, LoRA; formats, speed, sample rate, languages, cloning (`
 timestamps; embedding `dimensions`.
 
 `GET /model/info` and `/v1/model/info` answer as LiteLLM's proxy does (`model_name`, `litellm_params`, `model_info`
-with `mode` and `supported_endpoints`; [litellm 1.115.1](https://github.com/BerriAI/litellm), `proxy_server.py`
-`model_info_v1`, `types/utils.py`). Open WebUI tells picture models apart with it.
+with `mode` and `supported_endpoints`; [litellm 1.115.1, `proxy_server.py`, `types/utils.py`](https://github.com/BerriAI/litellm),
+`model_info_v1`). Open WebUI tells picture models apart with it.
 
 **Clients that judge a model by its name only** (nothing a server says changes it): Cherry Studio 1.6 and Yunxin's
 `openai` provider type. Pick a connection type that reads the list: OpenRouter-style (reads `architecture`), vLLM

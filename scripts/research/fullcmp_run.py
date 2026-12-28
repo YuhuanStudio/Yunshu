@@ -2363,6 +2363,24 @@ def main(argv=None) -> int:
         "--yunshu-commit", help="commit to compare (defaults to the recorded pin)"
     )
     a = ap.parse_args(argv)
+    # Reject invalid invocation options before reading installation pins or creating
+    # checkouts. The release runner has neither, and these errors need neither.
+    global PRIORITY
+    if a.priority is not None:
+        int(a.priority)
+        PRIORITY = str(a.priority)
+    if a.wiring_only and a.raw_root is None:
+        print(
+            "refusing: --wiring-only needs its own --raw-root (never the production raw root)",
+            file=sys.stderr,
+        )
+        return 2
+    if a.direction_only and (a.raw_root is None or a.wiring_only):
+        print(
+            "refusing: --direction-only needs its own --raw-root (never the production raw root) and excludes --wiring-only",
+            file=sys.stderr,
+        )
+        return 2
     try:
         requested = (
             fc.resolve_commit(REPO_ROOT, a.yunshu_commit) if a.yunshu_commit else None
@@ -2395,24 +2413,9 @@ def _run_main(a, pin) -> int:
     except RealQueueRefused as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    global LOG_USAGE_SAMPLE, INLINE, PRIORITY
-    if a.priority is not None:
-        int(a.priority)  # a number: a typo must not reach the queue
-        PRIORITY = str(a.priority)
+    global LOG_USAGE_SAMPLE, INLINE
     LOG_USAGE_SAMPLE = a.log_usage_sample
     INLINE = a.inline
-    if a.wiring_only and a.raw_root is None:
-        print(
-            "refusing: --wiring-only needs its own --raw-root (never the production raw root)",
-            file=sys.stderr,
-        )
-        return 2
-    if a.direction_only and (a.raw_root is None or a.wiring_only):
-        print(
-            "refusing: --direction-only needs its own --raw-root (never the production raw root) and excludes --wiring-only",
-            file=sys.stderr,
-        )
-        return 2
     global WIRING_ONLY, DIRECTION_ONLY
     WIRING_ONLY = bool(a.wiring_only)
     DIRECTION_ONLY = bool(a.direction_only)

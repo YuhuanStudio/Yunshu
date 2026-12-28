@@ -291,9 +291,9 @@ def test_preempt_pause_resume_and_intervals(q, prod):
     assert len(pf["pauses"]) == 1 and pf["pauses"][0][1] is None
     prod.active = 0
     assert _state(pid).startswith("T")  # still inside the idle-resume window
-    assert _wait_for(lambda: _state(pid)[:1] in "SR", 3.0)
+    assert _wait_for(lambda: _state(pid)[:1] in "SR", 30.0)
     # The process resumes (SIGCONT) just before the record is written.
-    assert _wait_for(lambda: q._read(path)["paused"] is False, 3.0)
+    assert _wait_for(lambda: q._read(path)["paused"] is False, 30.0)
     d = q._read(path)
     assert len(d["pauses"]) == 1
     t0, t1 = d["pauses"][0]
@@ -602,12 +602,20 @@ def test_priority_preemption_never_stops_when_memory_not_admitted(
 
 def test_priority_pause_drains_all_high_jobs_before_resuming(q, monkeypatch):
     monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
-    low, path = _job(q, ["sleep", "0.6"], priority=-1, mem_gb=24)
+    # The low job must outlive monitor/ps work on a swapping CI host. End it
+    # after both high jobs finish, instead of racing a 0.6 s wall-clock sleep.
+    low, path = _job(q, ["sleep", "60"], priority=-1, mem_gb=24)
     _, first = _job(q, ["sleep", "0.1"], priority=0, mem_gb=24)
     _, second = _job(q, ["sleep", "0.1"], priority=1, mem_gb=24)
-    q._run_one(low, path)
+    thread = _run_bg(q, low, path, q.ServingGate())
+    try:
+        assert _wait_for(lambda: q._read(first).get("state") == "done", 60.0)
+        assert _wait_for(lambda: q._read(path).get("paused") is False, 30.0)
+    finally:
+        q._patch_job(path, cancel=True)
+        thread.join(60)
     done = q._read(path)
-    assert done["state"] == "done" and len(done["pauses"]) == 1
+    assert done["state"] == "cancelled" and len(done["pauses"]) == 1
     assert q._read(second)["ended"] <= q._read(first)["started"]
     assert done["pauses"][0][1] >= q._read(first)["ended"]
 

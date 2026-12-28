@@ -2,6 +2,7 @@
 lead window's p9 jobs waited behind it. A parent that only waits yields the lane; its declared memory is a few GB."""
 
 import importlib.util
+import sys
 import time
 import types
 from pathlib import Path
@@ -12,7 +13,7 @@ DEV = Path(__file__).resolve().parents[2] / "scripts/dev"
 QUALITY = [
     "env",
     "PYTHONPATH=python",
-    "python",
+    sys.executable,
     "-m",
     "yunshu_verify",
     "quality",

@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.kldcap import capture, metrics  # noqa: E402
+from tests.support.tf32 import without_tf32  # noqa: E402
 
 # the captures run on Metal; MLX's CPU sort keeps another order (10 of 14 cases differ there)
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
@@ -94,6 +95,7 @@ def test_kld_metrics_unchanged():
     assert old["kld_mean"] > 0
 
 
+@without_tf32  # compare fp32 splitting, not M5's shape-dependent TF32 approximation
 def test_flashnext_head_calls_the_head_in_small_row_chunks():
     """The Flash-Next head sees at most HEAD_ROWS rows per call (130 rows: a ragged last chunk) and the
     concatenated logits are those of one call over every row."""

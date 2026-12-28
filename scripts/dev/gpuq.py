@@ -638,6 +638,14 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     )
     job["out_before"] = _output_snapshot(job)
     job["out_start"] = output_sigs(job)
+    # A cancel can arrive while the outputs are inspected, before a process
+    # exists. Do not launch work already cancelled (nor wait for its SIGINT).
+    if _read(path).get("cancel"):
+        job.update(state="cancelled", ended=clock.now(), starting=False, rc=None)
+        if ledger is not None:
+            gpuq_lease.give_back(ledger, job)
+        _save_job(path, job)
+        return
     log = open(paths.logs / f"{job['id']}.log", "w")  # noqa: SIM115 - closed after the job ends
     pause_file = paths.logs / f"{job['id']}.pauses.json"
     _write(pause_file, {"pauses": []})
