@@ -1,6 +1,6 @@
 """One token budget for a request: context window = prompt + thinking + answer.
 
-``validate_context_window`` only rejects a prompt that is longer than the window. A prompt that
+``validate_context_window`` rejects a prompt that leaves no room for an answer at all. A prompt that
 fits but leaves less room than ``max_tokens`` asks for (an agent sending ``max_tokens=32000`` with a
 240K-token transcript on a 262K window) used to be handed to the engine as is, and the decode ran
 past the window. :func:`plan` grants what fits instead: ``max_tokens`` is clamped to the room the
@@ -130,6 +130,16 @@ def estimate_tools_tokens(tools: Any) -> int:
         return 0
 
 
+def no_room_message(prompt_tokens: int, context_window: int) -> str:
+    """The refusal for a prompt that fills the window: one sentence the planner raises as a
+    ``ValueError`` and ``streaming.validate_context_window`` raises as a 400, so the two guards
+    cannot drift apart in what they refuse or in how they say it."""
+    return (
+        f"prompt is too long: {prompt_tokens} tokens leave no room for output; "
+        f"the prompt exceeds max context window of {context_window} tokens"
+    )
+
+
 def plan(
     context_window: int | None,
     prompt_tokens: int,
@@ -146,10 +156,7 @@ def plan(
         return None
     room = context_window - prompt_tokens
     if room < 1:
-        raise ValueError(
-            f"prompt is too long: {prompt_tokens} tokens leave no room for output; "
-            f"the prompt exceeds max context window of {context_window} tokens"
-        )
+        raise ValueError(no_room_message(prompt_tokens, context_window))
     granted = min(max_tokens, room)
     thinking = thinking_budget
     if thinking is not None:
