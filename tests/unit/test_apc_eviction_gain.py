@@ -147,8 +147,9 @@ def test_active_writer_prefix_counts_after_it_has_left_the_queue(tmp_path, monke
         assert not m._write_due(_ids(128), 0)
         assert m._write_due(_ids(128), 7)
         assert m._write_due((*_ids(32), *range(9000, 9096)), 0)
-        m._spill(_key(_ids(128)), _entry(_ids(128)))
         assert m.persist_deferred == 1
+        m._spill(_key(_ids(128)), _entry(_ids(128)))
+        assert m.persist_deferred == 2
         assert _key(_ids(128)) not in m.disk._serve[1]
     finally:
         gate.set()

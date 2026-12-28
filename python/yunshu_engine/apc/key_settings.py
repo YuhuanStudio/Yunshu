@@ -32,6 +32,7 @@ KEYED_ELSEWHERE: dict[str, str] = {
     "YUNSHU_BF16_ACTIVATIONS": 'round driver key, ":narrow-norms" (RoundDriver, norm_dtype.narrowed)',
     "YUNSHU_ANE_FFN_SPLIT": "prefill kernel id (ane_ffn_runtime.kernel_suffix)",
     "YUNSHU_APC_DISK_ENCODING": "storage only, never lossy",
+    "YUNSHU_IMAGE_QUANTIZE": "picture models; they keep no prefix cache",
     "YUNSHU_AUX_PLACEMENT": "non-LLM engines; they keep no prefix cache",
 }
 
