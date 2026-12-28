@@ -41,6 +41,7 @@ import httpx
 from .mcp_connection import McpConnection, McpError
 from .netguard import (
     UrlNotAllowedError,
+    is_forbidden_ip,
     join_url,
     origin_of,
     pin_request,
@@ -243,7 +244,10 @@ async def _allowed(url: str, server_url: str):
     or the origin the operator configured himself (a server on this machine or network)."""
     try:
         if same_origin(url, server_url):
-            return await resolve_target(url, allow_private=True)
+            target = await resolve_target(url, allow_private=True)
+            if target.scheme != "https" and not is_forbidden_ip(target.ip):
+                raise SignInError("the server names an address that is not HTTPS")
+            return target
         if origin_of(url)[0] != "https":
             raise SignInError("the server names an address that is not HTTPS")
         return await resolve_target(url, allow_private=False)
@@ -374,7 +378,7 @@ def _well_known(url: str, name: str, *, append: bool = False) -> str:
 
 def _covers(resource: str, url: str) -> bool:
     """Whether metadata for ``resource`` speaks about ``url``: the same address, or one above it on the same origin."""
-    if not same_origin(resource, url):
+    if not same_origin(resource, url) or urlsplit(resource).fragment:
         return False
     above = urlsplit(resource).path.rstrip("/") + "/"
     return (urlsplit(url).path.rstrip("/") + "/").startswith(above)

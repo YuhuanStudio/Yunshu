@@ -850,3 +850,32 @@ async def test_private_protocol_logging_leaves_other_tasks_and_filters_alone(cap
     assert log.filters == before
     assert "other task visible" in caplog.text and "after visible" in caplog.text
     assert "private request hidden" not in caplog.text
+
+
+async def test_public_same_origin_http_is_not_an_authorization_channel(monkeypatch):
+    from yunshu_engine.netguard import Target
+
+    async def resolved(url, *, allow_private):
+        return Target(url, "public.example", 80, "http", "93.184.216.34")
+
+    monkeypatch.setattr(mcp_oauth, "resolve_target", resolved)
+    with pytest.raises(SignInError, match="HTTPS"):
+        await mcp_oauth._allowed(
+            "http://public.example/token", "http://public.example/mcp"
+        )
+
+
+async def test_a_document_cannot_expand_the_configured_private_origin(server):
+    s, other = server(), server()
+    target = await mcp_oauth._allowed(s.origin + "/token", s.url)
+    assert target.ip == "127.0.0.1"
+    with pytest.raises(SignInError):
+        await mcp_oauth._allowed(other.origin + "/token", s.url)
+    assert not other.requests
+
+
+async def test_resource_identifiers_may_not_have_fragments(server, store):
+    s = server()
+    s.resource += "#wrong"
+    with pytest.raises(SignInError, match="another address"):
+        await SignIn("s", s.url, store=store).start()
