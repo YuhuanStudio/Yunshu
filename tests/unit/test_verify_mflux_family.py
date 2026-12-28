@@ -64,6 +64,12 @@ async def test_real_probe_records_exact_png_parity_for_every_declaration(
     assert result["family"] == family.key
     assert len(result["png_sha256"]) == 64
     assert (tmp_path / family.key / "result.json").is_file()
+    if family is SEEDVR2:
+        from PIL import Image
+
+        with Image.open(tmp_path / family.key / "source.png") as source:
+            assert source.size == (32, 32)
+        assert result["checks"]["upscale_2x"]
     assert engine._model.callbacks.in_loop == []
 
 

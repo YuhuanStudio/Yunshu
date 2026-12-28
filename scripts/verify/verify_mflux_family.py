@@ -40,13 +40,21 @@ async def verify(engine, out: Path, side: int, steps: int | None) -> dict:
 
     family = engine._family
     out.mkdir(parents=True, exist_ok=True)
-    source = Image.new("RGB", (side, side), (40, 80, 140))
+    source_side = side // 2 if family.operation == "upscale" else side
+    source = Image.new("RGB", (source_side, source_side), (40, 80, 140))
     draw = ImageDraw.Draw(source)
     draw.ellipse(
-        (side // 4, side // 4, side * 3 // 4, side * 3 // 4), fill=(220, 100, 30)
+        (
+            source_side // 4,
+            source_side // 4,
+            source_side * 3 // 4,
+            source_side * 3 // 4,
+        ),
+        fill=(220, 100, 30),
     )
     buf = io.BytesIO()
     source.save(buf, "PNG")
+    (out / "source.png").write_bytes(buf.getvalue())
     references = [buf.getvalue()] if family.minimum_references else []
     prompt = (
         ""
@@ -112,6 +120,8 @@ async def verify(engine, out: Path, side: int, steps: int | None) -> dict:
         checks["reference_changes_picture"] = edit != first
     if family.transparency:
         checks["rgba"] = image.mode == "RGBA"
+    if family.operation == "upscale":
+        checks["upscale_2x"] = image.size == tuple(2 * value for value in source.size)
     result = {
         "family": family.key,
         "checks": checks,
