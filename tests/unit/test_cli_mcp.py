@@ -27,6 +27,8 @@ def state(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("YUNSHU_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("YUNSHU_MCP_CONFIG", raising=False)
+    for name in ("SSH_CONNECTION", "SSH_TTY"):  # the tests themselves may run over SSH
+        monkeypatch.delenv(name, raising=False)
     return tmp_path / "state"
 
 
