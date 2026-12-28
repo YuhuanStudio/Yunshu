@@ -286,7 +286,7 @@ The descriptions below come straight from the settings registry and are in Engli
 
 | Setting | Type | Default | Default source | Applies | Description |
 |---|---|---|---|---|---|
-| `YUNSHU_MCP_CONFIG` | path | unset | off: unset = no MCP servers | restart | MCP client config file (JSON, with a `mcpServers` or `servers` key) listing tool servers. |
+| `YUNSHU_MCP_CONFIG` | path | unset | design: the file `yunshu mcp add` writes; no file = no MCP servers | restart | MCP client config file (JSON, with a `mcpServers` or `servers` key) listing tool servers. Unset: `~/.yunshu/mcp.json` when it exists. |
 | `YUNSHU_MCP_SERVERS` | json | unset | off: unset = no MCP servers | restart | MCP tool servers as a JSON array (alternative to YUNSHU_MCP_CONFIG). |
 
 ### server-tools

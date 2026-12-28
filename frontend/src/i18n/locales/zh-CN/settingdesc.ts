@@ -285,7 +285,7 @@ const settingdesc = {
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
     "Realtime：每个会话保留的对话条目数。",
   YUNSHU_DIFFUSION_SCHEDULER: "图像生成采样器覆盖（留空则使用管线自带的）。",
-  YUNSHU_MCP_CONFIG: "列出工具服务器的 MCP 客户端配置文件（JSON／YAML）。",
+  YUNSHU_MCP_CONFIG: "列出工具服务器的 MCP 客户端配置文件（JSON）。未设置时读取 `~/.yunshu/mcp.json`（如果存在）。",
   YUNSHU_MCP_SERVERS:
     "以 JSON 数组指定的 MCP 工具服务器（`YUNSHU_MCP_CONFIG` 的替代方式）。",
   YUNSHU_WEB_SEARCH_PROVIDER:

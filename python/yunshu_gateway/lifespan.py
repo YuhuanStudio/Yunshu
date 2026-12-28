@@ -279,10 +279,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Initialize MCP client manager (LLM → external MCP tool servers)
     mcp_config_path = settings.get("YUNSHU_MCP_CONFIG")
-    if mcp_config_path or settings.is_set("YUNSHU_MCP_SERVERS"):
-        try:
-            from yunshu_engine.mcp_client import init_mcp_client
+    from yunshu_engine.mcp_client import default_config_path, init_mcp_client
 
+    if (
+        mcp_config_path
+        or settings.is_set("YUNSHU_MCP_SERVERS")
+        or default_config_path().exists()
+    ):
+        try:
             mcp_mgr = await init_mcp_client(config_path=mcp_config_path)
             if mcp_mgr and hasattr(app, "state"):
                 app.state.mcp_client = mcp_mgr
