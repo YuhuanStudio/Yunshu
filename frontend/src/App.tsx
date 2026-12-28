@@ -30,6 +30,8 @@ import {
   ThemeToggle,
   NavTabs,
   ConfirmHost,
+  SkipLink,
+  Toolbar,
 } from "@yuhuanowo/yunui";
 import { AlertLayer } from "./AlertLayer.tsx";
 import { Sidebar } from "@yuhuanowo/yunui/patterns";
@@ -527,10 +529,6 @@ export default function App() {
     }, 0);
   };
   useCommandPaletteShortcut(openPalette);
-  const skipToMain = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    document.getElementById("main-content")?.focus();
-  };
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -893,9 +891,7 @@ export default function App() {
           <Toaster position="bottom-center" offset={56} />
           <AdminKeyPrompt />
           <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
-            <a href="#main-content" className="skip-link" onClick={skipToMain}>
-              {t("shell.nav.skip")}
-            </a>
+            <SkipLink href="#main-content">{t("shell.nav.skip")}</SkipLink>
             <Sidebar
               appName="Yunshu"
               logoSrc={BRAND_MARK_SRC}
@@ -1130,16 +1126,22 @@ export default function App() {
                   />
                 )}
                 {wide && (
-                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                  // YunUI's capsule toolbar: one capsule per control, all one height, one Tab stop with arrow keys
+                  <Toolbar
+                    surface="capsules"
+                    label={t("shell.nav.tools")}
+                    className="ml-auto shrink-0"
+                  >
                     {page === "docs" && (
                       <Button
                         variant="ghost"
+                        size="sm"
                         type="button"
                         data-testid="docs-ask-open"
                         onClick={() =>
                           dispatchEvent(new Event("yunshu-docs-ask"))
                         }
-                        className="card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                        className="rounded-full text-muted-foreground"
                       >
                         <Sparkles size={13} aria-hidden="true" />
                         {t("docs.ask.title")}
@@ -1147,10 +1149,11 @@ export default function App() {
                     )}
                     <Button
                       variant="ghost"
+                      size="sm"
                       type="button"
                       onClick={() => navigate("docs")}
                       data-testid="docs-link"
-                      className={`card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs transition-colors hover:text-foreground ${page === "docs" ? "text-foreground" : "text-muted-foreground"}`}
+                      className={`rounded-full ${page === "docs" ? "text-foreground" : "text-muted-foreground"}`}
                     >
                       <BookOpen size={13} />
                       <span className="max-xl:sr-only">
@@ -1160,9 +1163,10 @@ export default function App() {
                     <NotificationCenter />
                     <Button
                       variant="ghost"
+                      size="sm"
                       type="button"
                       onClick={openPalette}
-                      className="card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                      className="rounded-full text-muted-foreground"
                     >
                       <Search size={13} />
                       <span className="max-xl:sr-only">
@@ -1170,16 +1174,13 @@ export default function App() {
                       </span>
                       <Kbd className="max-xl:hidden">⌘K</Kbd>
                     </Button>
-                    <span className="bar-pill inline-flex items-center">
+                    <span className="inline-flex items-center [&_button]:h-7">
                       <LanguageSwitch variant="pill" />
                     </span>
-                    <span
-                      data-theme-toggle
-                      className="bar-pill inline-flex items-center"
-                    >
-                      <ThemeToggle variant="pill" />
+                    <span data-theme-toggle className="inline-flex items-center">
+                      <ThemeToggle />
                     </span>
-                  </div>
+                  </Toolbar>
                 )}
               </header>
               <AlertLayer

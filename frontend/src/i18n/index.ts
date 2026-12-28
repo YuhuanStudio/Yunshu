@@ -87,6 +87,7 @@ type LazyNamespace =
   | "parts"
   | "agent"
   | "logs"
+  | "mcp"
   | "playground"
   | "qa"
   | "service"
@@ -112,6 +113,11 @@ const lazyLoaders: Record<
     "zh-TW": () => import("./locales/zh-TW/logs.ts"),
     "zh-CN": () => import("./locales/zh-CN/logs.ts"),
     en: () => import("./locales/en/logs.ts"),
+  },
+  mcp: {
+    "zh-TW": () => import("./locales/zh-TW/mcp.ts"),
+    "zh-CN": () => import("./locales/zh-CN/mcp.ts"),
+    en: () => import("./locales/en/mcp.ts"),
   },
   playground: {
     "zh-TW": () => import("./locales/zh-TW/playground.ts"),
@@ -161,7 +167,11 @@ async function loadLazy(ns: LazyNamespace): Promise<void> {
   await Promise.all([loadLazyFor(ns, locale), loadLazyFor(ns, DEFAULT_LOCALE)]);
 }
 export const loadSettingsMessages = async () => {
-  await Promise.all([loadLazy("settingdesc"), loadLazy("service")]);
+  await Promise.all([
+    loadLazy("settingdesc"),
+    loadLazy("service"),
+    loadLazy("mcp"),
+  ]);
 };
 export const loadPlaygroundMessages = () => loadLazy("playground");
 export const loadStudioMessages = () => loadLazy("studio");

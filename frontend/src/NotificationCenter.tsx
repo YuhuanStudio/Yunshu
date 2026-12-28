@@ -60,7 +60,7 @@ export function NotificationCenter() {
             {unread > 9 ? "9+" : unread || 0}
           </span>
           <NotificationBell
-            className="card bar-pill-icon size-8 rounded-full p-0"
+            className="size-7 rounded-full p-0"
             count={0}
             label={
               unread

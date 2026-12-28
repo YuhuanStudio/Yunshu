@@ -1,6 +1,7 @@
 import parts from "./parts.ts";
 import core from "./core.ts";
 import agent from "./agent.ts";
+import mcp from "./mcp.ts";
 import logs from "./logs.ts";
 import playground from "./playground.ts";
 import qa from "./qa.ts";
@@ -13,6 +14,7 @@ export default {
   ...core,
   parts,
   agent,
+  mcp,
   logs,
   playground,
   qa,

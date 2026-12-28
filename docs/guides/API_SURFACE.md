@@ -185,6 +185,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/yunshu/mcp/servers` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
 | POST | `/v1/yunshu/mcp/servers` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
 | PUT | `/v1/yunshu/mcp/servers/{name}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| PATCH | `/v1/yunshu/mcp/servers/{name}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
 | DELETE | `/v1/yunshu/mcp/servers/{name}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
 | POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
 | POST | `/v1/yunshu/mcp/servers/{name}/login` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
@@ -482,8 +483,8 @@ background, ControlNet, LoRA; formats, speed, sample rate, languages, cloning (`
 timestamps; embedding `dimensions`.
 
 `GET /model/info` and `/v1/model/info` answer as LiteLLM's proxy does (`model_name`, `litellm_params`, `model_info`
-with `mode` and `supported_endpoints`; [litellm 1.115.1](https://github.com/BerriAI/litellm), `proxy_server.py`
-`model_info_v1`, `types/utils.py`). Open WebUI tells picture models apart with it.
+with `mode` and `supported_endpoints`; [litellm 1.115.1](https://github.com/BerriAI/litellm), proxy_server.py
+`model_info_v1`, types/utils.py). Open WebUI tells picture models apart with it.
 
 **Clients that judge a model by its name only** (nothing a server says changes it): Cherry Studio 1.6 and Yunxin's
 `openai` provider type. Pick a connection type that reads the list: OpenRouter-style (reads `architecture`), vLLM
@@ -509,8 +510,8 @@ OpenAI's media fields. A field takes effect or is a `400` that names it; only th
 | rerank `rank_fields` | the named fields of object documents, joined, are ranked |
 | rerank `priority`, embeddings `user` | accepted, changes nothing |
 
-Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 `types/model.py`](https://github.com/openai/openai-python);
-Anthropic [anthropic-sdk-python 2.20.0 `types/model_info.py`](https://github.com/anthropics/anthropic-sdk-python);
+Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 types/model.py](https://github.com/openai/openai-python);
+Anthropic [anthropic-sdk-python 2.20.0 types/model_info.py](https://github.com/anthropics/anthropic-sdk-python);
 OpenRouter [models API](https://openrouter.ai/docs/guides/overview/models) and
 [its live list](https://openrouter.ai/api/v1/models); vLLM
 [v0.11.0 `protocol.py`](https://github.com/vllm-project/vllm/blob/v0.11.0/vllm/entrypoints/openai/protocol.py);

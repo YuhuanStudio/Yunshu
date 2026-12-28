@@ -70,6 +70,7 @@ const shell: Shape<typeof zh> = {
   "footer.load.waitingHelp": "另有 {n} 个在等其他请求先完成。",
   "waitingPart": " · 等待 {n}",
   "footer.sentenceEnd": "。",
+  "nav.tools": "页面工具",
   "nav.skip": "跳到主要内容",
   "nav.tabs": "分页",
   "nav.ariaLabel": "控制台导航",

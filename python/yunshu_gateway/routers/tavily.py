@@ -390,7 +390,7 @@ async def mcp(request: Request):
             if name == "research" and output.status_code == 200:
                 task = service(request).tasks[value["request_id"]]["_task"]
                 await asyncio.shield(task)
-                value = service(request).research(value["request_id"])
+                value = service(request).research(value["request_id"], context(request))
             result = {
                 "content": [
                     {"type": "text", "text": json.dumps(value, ensure_ascii=False)}

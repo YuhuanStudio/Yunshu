@@ -14,6 +14,9 @@ class TestTTSRequestExtended:
         assert req.segment_size == 300
 
     def test_voice_cloning_params(self):
+        import os
+
+        from yunshu_engine.paths import media_dir
         from yunshu_gateway.routers.audio import TTSRequest
 
         # SECURITY: ref_audio is a relative path under the media dir;
@@ -24,7 +27,9 @@ class TestTTSRequestExtended:
             ref_audio="voices/ref.wav",
             ref_text="reference text",
         )
-        assert req.ref_audio == "voices/ref.wav"
+        assert req.ref_audio == os.path.realpath(
+            os.path.join(media_dir(), "voices/ref.wav")
+        )
         assert req.ref_text == "reference text"
 
     def test_voice_cloning_absolute_path_rejected(self):

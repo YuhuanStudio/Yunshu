@@ -829,7 +829,7 @@ export function Dashboard({
                 data-stat-grid=""
               >
                 <SpeedPair status={status} />
-                <StatCard
+                <StatCard wrapSubtext
                   compact
                   icon={Timer}
                   label={t("overview.stats.ttft")}
@@ -852,7 +852,7 @@ export function Dashboard({
                         )
                   }
                 />
-                <StatCard
+                <StatCard wrapSubtext
                   compact
                   icon={Gauge}
                   label={t("overview.stats.prefixRate")}
@@ -877,7 +877,7 @@ export function Dashboard({
                       : prefixHitWindow(hit, recentRequests.supported === true)
                   }
                 />
-                <StatCard
+                <StatCard wrapSubtext
                   compact
                   icon={HardDrive}
                   label={t("overview.stats.metal")}

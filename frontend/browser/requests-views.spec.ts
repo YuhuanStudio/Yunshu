@@ -311,7 +311,7 @@ test("the lamp says state and class; rows are one line and line up", async ({
     page.locator(`tr[data-request-id="${many[i].request_id}"]`);
   const lamp = (i: number) => row(i).locator("[data-state-cell] [role=img]");
   await expect(lamp(0)).toHaveAttribute("aria-label", "解碼");
-  await expect(lamp(0)).toHaveAttribute("data-shape", "solid");
+  await expect(lamp(0)).toHaveAttribute("data-shape", "dot");
   await expect(lamp(1)).toHaveAttribute(
     "aria-label",
     "等其他請求先完成 · 可以等",
@@ -321,9 +321,6 @@ test("the lamp says state and class; rows are one line and line up", async ({
   await expect(lamp(2)).toHaveAttribute("data-shape", "paused");
   await expect(lamp(3)).toHaveAttribute("aria-label", "預填 · 可以等");
   await expect(lamp(3)).toHaveAttribute("data-shape", "ring");
-  await lamp(1).hover();
-  // Under React StrictMode (the dev server) YunUI's resting tooltip drops the first hover; a built console opens on it.
-  await page.mouse.move(0, 0);
   await lamp(1).hover();
   await expect(page.getByRole("tooltip")).toHaveText(
     "等其他請求先完成 · 可以等",

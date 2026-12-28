@@ -905,6 +905,18 @@ class MCPClientManager:
             await conn._connect_once()
             conn.start()
 
+    def tool_names(self, name: str) -> list[dict]:
+        """Every tool a connected server has (the operator's lists not applied): its name, and whether the
+        server says it only reads."""
+        conn = self._servers.get(name)
+        return [
+            {
+                "name": t.name,
+                "read_only": bool((t.annotations or {}).get("readOnlyHint")),
+            }
+            for t in (conn.tools if conn is not None else [])
+        ]
+
     def server(self, name: str) -> MCPServerHandle | None:
         """The configured server of this name, to list and call its tools."""
         conn = self._servers.get(name)

@@ -27,7 +27,7 @@ export default function RequestRowMenu({
         <Button
           variant="ghost"
           size="icon"
-          className="shrink-0 h-7 w-7"
+          className="h-7 w-7"
           aria-label={t("requests.list.moreActions")}
         >
           <MoreHorizontal size={16} />

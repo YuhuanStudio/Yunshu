@@ -273,7 +273,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
               onChange={(e) => setSeed(e.target.value.replace(/\D/g, ""))}
               placeholder={t("studio.random")}
             />
-            <Button size="icon" className="shrink-0" variant="outline" aria-label={t("studio.random")} onClick={() => setSeed(String(Math.floor(Math.random() * 2 ** 31)))}>
+            <Button size="icon" variant="outline" aria-label={t("studio.random")} onClick={() => setSeed(String(Math.floor(Math.random() * 2 ** 31)))}>
               <Shuffle className="size-4" />
             </Button>
           </div>

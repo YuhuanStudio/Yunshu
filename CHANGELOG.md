@@ -171,6 +171,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A console updated while it runs no longer tells the new page that a newer version exists.
 - A turn that follows its own reply no longer reads a checkpoint of the conversation from the SSD first and then throws it away: the held reply reaches farther (about 250 ms of a turn a few seconds after the last at 150K tokens).
 - A chat that arrives while a background request (a worker agent, a batch) is at work no longer waits for that turn: on the packed Qwen3.5 layer the background turn reads its prompt in short steps and looks for it between them (9B at 200K tokens: median first token 196 ms before, about 100 ms now), and does not start a new one within 1.5 seconds of the last chat (`YUNSHU_BACKGROUND_LINGER_S`). `queue_wait_ms` now includes the wait for the GPU thread before the request could be submitted. A job outside the server (gpuq) is stopped when a request is counted, not up to two seconds later.
 - A prefix cache on the SSD is no longer shared between two values of `YUNSHU_QUANT_CONFIG` (weights quantized in memory), nor between two shares of the ANE feed-forward split.

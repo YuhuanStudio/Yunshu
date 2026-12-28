@@ -624,18 +624,18 @@ function Verification({ connection }: { connection: Connection }) {
       <SectionRow title={t("qa.engine")} />
       {latest && (
         <StatGrid>
-          <StatCard
+          <StatCard wrapSubtext
             icon={ClipboardCheck}
             label={t("qa.stat.latest")}
             value={statusText(latest.verdict)}
             subtext={latest.tier ?? undefined}
           />
-          <StatCard
+          <StatCard wrapSubtext
             icon={Layers}
             label={t("qa.stat.runs")}
             value={number(list.length, 0)}
           />
-          <StatCard
+          <StatCard wrapSubtext
             icon={ListChecks}
             label={t("qa.stat.coverage")}
             value={coverage.data ? percent(greenShare(totals), 1) : "—"}
@@ -645,7 +645,7 @@ function Verification({ connection }: { connection: Connection }) {
                 : undefined
             }
           />
-          <StatCard
+          <StatCard wrapSubtext
             icon={Timer}
             label={t("qa.stat.wall")}
             value={

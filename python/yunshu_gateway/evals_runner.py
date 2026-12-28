@@ -104,7 +104,7 @@ def source_rows(
         try:
             rows = [
                 json.loads(line)
-                for line in text_of(source["id"]).splitlines()
+                for line in text_of(source["id"], viewer).splitlines()
                 if line.strip()
             ]
         except ValueError as exc:

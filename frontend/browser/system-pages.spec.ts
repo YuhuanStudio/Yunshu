@@ -238,8 +238,8 @@ test("settings section tabs keep the scroll position and show one active tab", a
   await page.setViewportSize({ width: 1280, height: 300 });
   await install(page, false);
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
-  // the first seven tabs are the settings sections; the rest are other pages that live under Settings
-  await checkStrip(page, "", 7, 40);
+  // the first eight tabs are the settings sections; the rest are other pages that live under Settings
+  await checkStrip(page, "", 8, 40);
 });
 
 /** The smallest vertical gap between cards that sit one under another in the same box (null when none do). */

@@ -59,7 +59,8 @@ import { requestServerJson } from "./management-api";
 import { detailText } from "./errors.ts";
 import { ErrorNote } from "./error-note";
 import { ByteValue } from "./ByteValue";
-import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { ModelEntity } from "@yuhuanowo/yunui/model";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { RealtimeHealth } from "./RealtimeHealth";
 import { SupportBundle } from "./SupportBundle";
 import { has, t, tr } from "./i18n/index.ts";
@@ -559,7 +560,7 @@ export function Diagnostics({
       {hasSystem && (
         <StatGrid data-stat-grid="" data-testid="resource-readouts">
           {hasSystem && (
-            <StatCard
+            <StatCard wrapSubtext
               compact
               icon={Cpu}
               label="CPU"
@@ -583,7 +584,7 @@ export function Diagnostics({
             />
           )}
           {hasSystem && (
-            <StatCard
+            <StatCard wrapSubtext
               compact
               icon={Activity}
               label={t("diagnostics.stat.unifiedMemory")}
@@ -606,7 +607,7 @@ export function Diagnostics({
               }
             />
           )}
-          <StatCard
+          <StatCard wrapSubtext
             compact
             icon={Database}
             label={t("diagnostics.stat.metalActive")}
@@ -628,7 +629,7 @@ export function Diagnostics({
             }
           />
           {/* always there: without it the row had a hole while the engine is away or another tab is open */}
-          <StatCard
+          <StatCard wrapSubtext
             compact
             icon={Server}
             label={t("diagnostics.stat.requestsProcessed")}
@@ -1051,13 +1052,14 @@ export function Diagnostics({
                                     className={ENTITY_CELL}
                                   >
                                     {id ? (
-                                      <Entity
+                                      <div className="w-0 min-w-full" title={id}>
+                                        <ModelEntity
                                         icon={
                                           <LocalModelIcon id={id} size={28} />
                                         }
                                         name={modelLabel(id)}
-                                        title={id}
                                       />
+                                      </div>
                                     ) : (
                                       <span className="text-muted-foreground">
                                         —

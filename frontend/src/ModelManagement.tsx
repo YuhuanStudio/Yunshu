@@ -110,7 +110,7 @@ export function ModelManagement({
               ref={opener}
               variant="ghost"
               size="icon"
-              className={`h-8 w-8 shrink-0 ${triggerClassName}`}
+              className={`h-8 w-8 ${triggerClassName}`}
               disabled={busy}
               aria-label={t("models.manage.moreActions", { id: modelId })}
             >

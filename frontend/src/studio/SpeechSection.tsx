@@ -177,10 +177,10 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
               ))}
             </SelectContent>
           </Select>
-          <Button size="icon" className="shrink-0" variant="outline" aria-label={t("studio.speech.preview")} disabled={!voice || !model || run.busy} onClick={() => void preview()}>
+          <Button size="icon" variant="outline" aria-label={t("studio.speech.preview")} disabled={!voice || !model || run.busy} onClick={() => void preview()}>
             <Volume2 className="size-4" />
           </Button>
-          <Button size="icon" className="shrink-0" variant="outline" aria-label={t("studio.clone.title")} onClick={() => setClone(true)} data-testid="clone-open">
+          <Button size="icon" variant="outline" aria-label={t("studio.clone.title")} onClick={() => setClone(true)} data-testid="clone-open">
             <Plus className="size-4" />
           </Button>
         </div>

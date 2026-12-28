@@ -6,6 +6,7 @@ const settings = {
   "nav.models": "模型保留",
   "nav.config": "有效設定",
   "nav.service": "服務",
+  "nav.mcp": "MCP",
   "nav.network": "網路",
   "search.title": "搜尋來源",
   "search.description":

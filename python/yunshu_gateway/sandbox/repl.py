@@ -23,6 +23,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import files as cfiles
 from .containers import MAX_CONTAINER_BYTES
 from .supervisor import DISK_SAMPLE_S, _tree_rss, dir_bytes, kill_tree, with_rlimits
 
@@ -98,9 +99,10 @@ class ReplSession:
 
     async def _spawn(self) -> None:
         c = self.c
+        # new at every start: user code may have edited it, or put a link in its place
         await asyncio.to_thread(
-            (c.path / WORKER_FILE).write_text, worker_source()
-        )  # rewritten at every start: user code may have edited it
+            cfiles.replace_own_file, c, WORKER_FILE, worker_source().encode()
+        )
         out_path, err_path = c.tmp / ".repl.out", c.tmp / ".repl.err"
         argv = self.ex.srt_argv(
             c,
@@ -115,8 +117,7 @@ class ReplSession:
                 str(err_path),
             ],
         )
-        out_dir = c.out / "repl"
-        out_dir.mkdir(mode=0o700, exist_ok=True)
+        out_dir = cfiles.make_output_dir(c, "repl", exist_ok=True)
         self.proc = await asyncio.create_subprocess_exec(
             *with_rlimits(argv, 3600, 256 * 1024 * 1024, 1024),
             env=self.ex.env(c, out_dir),

@@ -22,7 +22,6 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
-from yunshu_engine import settings
 from yunshu_engine.media_facts import translates
 from yunshu_engine.tts_engine import list_voices as _engine_list_voices
 
@@ -411,16 +410,22 @@ class TTSRequest(BaseModel):
                 raise ValueError(
                     "ref_audio: path traversal segments ('..') are not allowed"
                 )
-            # SECURITY: the '..' check alone let an ABSOLUTE host path
-            # (e.g. "/etc/passwd") through to load_audio → arbitrary file read.
-            # Reject absolute paths unless the operator opts into local files.
+            # a path of this machine follows the rule of every other local media path; a relative one starts at
+            # the media folder, not where the server happens to run
             import os as _os
 
-            if _os.path.isabs(ra) and not settings.get_bool("YUNSHU_ALLOW_LOCAL_FILES"):
+            from yunshu_engine import settings
+            from yunshu_engine.paths import confine_local_media, media_dir
+
+            if not settings.get_bool("YUNSHU_ALLOW_LOCAL_FILES"):
+                ra = _os.path.join(media_dir(), ra)
+            try:
+                self.ref_audio = confine_local_media(ra)
+            except ValueError:
                 raise ValueError(
-                    "ref_audio: absolute paths are not allowed "
+                    "ref_audio: only files under YUNSHU_MEDIA_DIR may be named "
                     "(set YUNSHU_ALLOW_LOCAL_FILES=1 to permit local files)"
-                )
+                ) from None
         return self
 
 

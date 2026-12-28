@@ -92,7 +92,7 @@ Translation is a Whisper capability. If neither the loaded model path nor the re
 | `top_p` | number | no | 0–1. Unset: the model's own value. A model without it answers `400`. | extension |
 | `repetition_penalty` | number | no | 0–2. Unset: the model's own value. A model without it answers `400`. | extension |
 | `max_tokens` | integer | no | 1–32768. Unset: the model's own value. A model without it answers `400`. | extension |
-| `ref_audio` | string | no | Local path of a reference recording for voice cloning. URI schemes and `..` segments are rejected; absolute paths need `YUNSHU_ALLOW_LOCAL_FILES=1`. Cannot be combined with a custom `voice`. | extension |
+| `ref_audio` | string | no | Reference recording for cloning: a file under `YUNSHU_MEDIA_DIR`, by absolute path or relative to that folder. Other paths need `YUNSHU_ALLOW_LOCAL_FILES=1`; URI schemes and `..` are refused. Cannot be combined with a custom `voice`. | extension |
 | `ref_text` | string | no | Transcript of the reference recording. | extension |
 | `language` | string | no | Language code for multilingual models. | extension |
 | `seed` | integer | no | Random seed. | extension |

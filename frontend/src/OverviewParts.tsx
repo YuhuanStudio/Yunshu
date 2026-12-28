@@ -200,7 +200,7 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
     tip: string,
   ) => (
     <div className="contents" data-testid={testId} title={tip}>
-      <StatCard
+      <StatCard wrapSubtext
         compact
         icon={icon}
         label={term}

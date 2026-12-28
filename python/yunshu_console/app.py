@@ -430,27 +430,43 @@ def create_app(
     app.include_router(agent)
     app.state.agent = agent.state  # type: ignore[attr-defined]
 
-    # Pin the identity of the build served when this process started.
-    try:
-        shell = (static_dir or default_static_dir()).joinpath("index.html").read_text()
-        match = re.search(r'<meta name="yunshu-build" content="([^"<>]+)"', shell)
-        console_build = match.group(1) if match else None
-        built = re.search(r'<meta name="yunshu-source" content="([0-9a-f]+)"', shell)
-        built_from = built.group(1) if built else None
-    except OSError:
-        console_build = built_from = None
-    checkout = source_dir(static_dir or default_static_dir()) if built_from else None
+    shell = (static_dir or default_static_dir()) / "index.html"
+    seen: tuple = (None, None, None)  # (mtime, build id, source hash)
+
+    def served_build() -> tuple[str | None, str | None]:
+        """The identity of the build on disk, which is what the pages come from: a build copied in while this process
+        runs is the served one from then on."""
+        nonlocal seen
+        try:
+            stamp = shell.stat().st_mtime_ns
+            if stamp != seen[0]:
+                text = shell.read_text()
+                ids = [
+                    m.group(1) if (m := re.search(rx, text)) else None
+                    for rx in (
+                        r'<meta name="yunshu-build" content="([^"<>]+)"',
+                        r'<meta name="yunshu-source" content="([0-9a-f]+)"',
+                    )
+                ]
+                seen = (stamp, *ids)
+        except OSError:
+            return None, None
+        return seen[1], seen[2]
+
+    checkout = source_dir(static_dir or default_static_dir())
 
     # ── local answers (work with the engine down) ───────────────────────
     @app.get("/v1/yunshu/console")
     async def console_state(request: Request) -> dict:
         await check_access(request)
         state = poller.state() if poller is not None else {"up": None}
+        console_build, built_from = served_build()
         return {
             "object": "yunshu.console",
             "build_id": console_build,
             # a source checkout edited after the last `pnpm build`
             "build_stale": checkout is not None
+            and built_from is not None
             and await asyncio.to_thread(source_hash, checkout) != built_from,
             "recording": store is not None,
             "store": (
