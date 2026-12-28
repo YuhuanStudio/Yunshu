@@ -7607,6 +7607,7 @@
     "GET /v1/yunshu/mcp/servers",
     "POST /v1/yunshu/mcp/servers",
     "PUT /v1/yunshu/mcp/servers/{name}",
+    "PATCH /v1/yunshu/mcp/servers/{name}",
     "DELETE /v1/yunshu/mcp/servers/{name}",
     "POST /v1/yunshu/mcp/servers/{name}/reconnect",
     "POST /v1/yunshu/mcp/servers/{name}/login",
