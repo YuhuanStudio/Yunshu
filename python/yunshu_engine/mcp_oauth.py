@@ -710,11 +710,36 @@ class SignIn:
         try:
             async with asyncio.timeout(10):
                 line = (await reader.readline()).decode("latin-1").split(" ")
-                while (await reader.readline()).strip():
-                    pass
+                headers = {}
+                size = sum(len(part) for part in line)
+                while raw := (await reader.readline()).strip():
+                    size += len(raw)
+                    if size > 16384:
+                        raise ValueError("headers too large")
+                    name, sep, value = raw.decode("latin-1").partition(":")
+                    name = name.lower()
+                    if not sep or name in headers:
+                        raise ValueError("invalid headers")
+                    headers[name] = value.strip()
             target = line[1] if len(line) > 1 and line[0] == "GET" else ""
             if urlsplit(target).path == "/callback":
                 try:
+                    assert self._made is not None
+                    expected = urlsplit(self._made.redirect_uri)
+                    if (
+                        headers.get("host", "").lower() != expected.netloc.lower()
+                        or (
+                            headers.get("origin")
+                            and not same_origin(
+                                headers["origin"], self._made.redirect_uri
+                            )
+                        )
+                        or not target.startswith("/")
+                        or target.startswith("//")
+                    ):
+                        raise SignInError(
+                            "This callback address is not the registered address."
+                        )
                     self._take(urlsplit(target).query)
                     status = "200 OK"
                     text = "Yunshu has the answer. You can close this window."
@@ -735,7 +760,15 @@ class SignIn:
 
     def _take(self, query: str) -> None:
         """One answer of the browser. Only one with our ``state`` counts, and only the first."""
-        got = dict(parse_qsl(query, keep_blank_values=True))
+        if asyncio.get_running_loop().time() >= self._deadline:
+            raise SignInError("This sign-in has expired: begin a new one.", "expired")
+        try:
+            pairs = parse_qsl(query, keep_blank_values=True, max_num_fields=128)
+        except ValueError:
+            raise SignInError("This answer has too many parameters.") from None
+        got = dict(pairs)
+        if len(got) != len(pairs):
+            raise SignInError("This answer has duplicate parameters.")
         if not hmac.compare_digest(got.get("state", "").encode(), self._state.encode()):
             raise SignInError(
                 "This answer does not belong to the sign-in that is waiting."
@@ -750,9 +783,15 @@ class SignIn:
         # a terminal or a mail may have broken the long address into lines
         address = re.sub(r"\s+", "", callback_url)
         try:
-            query = urlsplit(address).query
+            parsed = urlsplit(address)
+            query = parsed.query
         except ValueError:
-            query = ""
+            parsed, query = urlsplit(""), ""
+        if self._made and (
+            urlunsplit((*parsed[:3], "", "")) != self._made.redirect_uri
+            or parsed.fragment
+        ):
+            raise SignInError("This is not the address registered for this callback.")
         got = dict(parse_qsl(query, keep_blank_values=True))
         if not got.get("state") or not ("code" in got or "error" in got):
             raise SignInError(

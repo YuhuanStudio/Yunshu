@@ -552,3 +552,66 @@ async def test_pre_registered_credentials_require_their_issuer(server, store):
         assert not s.bodies("/auth/register")
     finally:
         await sign_in.close()
+
+
+@pytest.mark.parametrize("extra", ["&state=again", "&code=again", "&iss=again"])
+async def test_duplicate_callback_parameters_do_not_consume_the_answer(
+    server, store, extra
+):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    try:
+        # Include the first issuer too, even when optional.
+        if "iss=" in extra:
+            back += "&iss=" + s.issuer
+        with pytest.raises(SignInError, match="duplicate"):
+            flow.submit(back + extra)
+        assert not flow._answer.done()
+        flow.submit(s.approve(flow.url))
+        assert (await flow.wait()).access_token
+    finally:
+        await flow.close()
+
+
+async def test_pasted_callback_must_be_the_registered_address(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    try:
+        for address in (
+            "https://other.example/callback?",
+            back.split("?")[0] + "/other?",
+            back.split("?")[0] + "?#fragment",
+        ):
+            with pytest.raises(SignInError, match="address"):
+                flow.submit(address + back.split("?", 1)[1])
+        assert not flow._answer.done()
+    finally:
+        await flow.close()
+
+
+async def test_a_late_callback_is_refused_before_exchange(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    flow._deadline = asyncio.get_running_loop().time() - 1
+    try:
+        with pytest.raises(SignInError, match="expired"):
+            flow.submit(back)
+        assert "/auth/token" not in s.paths()
+    finally:
+        await flow.close()
+
+
+async def test_callback_listener_refuses_a_foreign_host(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    try:
+        async with httpx.AsyncClient(trust_env=False) as client:
+            response = await client.get(back, headers={"Host": "foreign.example"})
+        assert response.status_code == 400
+        assert not flow._answer.done()
+    finally:
+        await flow.close()

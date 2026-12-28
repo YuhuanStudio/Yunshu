@@ -194,9 +194,7 @@ def test_begun_by_one_command_and_finished_by_another(state, locked):
         return run("mcp", "login", "s", "--finish", input=text)
 
     assert "not the address" in finish(url).output  # the link itself
-    assert (
-        "does not belong" in finish("http://127.0.0.1/callback?state=x&code=y").output
-    )
+    assert "does not belong" in finish(locked.approve(url, state="x")).output
     back = locked.approve(url)
     done = finish(back[:60] + "\n" + back[60:] + "\n")  # broken by a terminal
     assert done.exit_code == 0 and "1 tools" in done.output, done.output
