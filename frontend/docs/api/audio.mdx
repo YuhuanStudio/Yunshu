@@ -40,7 +40,10 @@ Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet`, `qwen2_
 | `prompt` | string | no | Text prompt passed to the model. | supported |
 | `temperature` | number | no | 0 to 1. Omitted means the model uses its own default (Whisper: its fallback schedule 0.0 to 1.0). | supported |
 | `seed` | integer | no | Seeds the sampling of Whisper's temperature fallback (default 0), so the same audio and settings always give the same transcript. | extension |
+| `stream` | boolean | no | `true` answers `text/event-stream` with a `transcript.text.delta` event and a `transcript.text.done` event, as the official streaming transcription does. Only with `response_format` `json` or `text`. | supported |
 | `timestamp_granularities` | list of string | no | Pass `word` to request word timestamps. Both `timestamp_granularities` and the SDK spelling `timestamp_granularities[]` are accepted. | supported |
+
+`stream=true` sends the events as the model finishes, not while it works: these ASR models transcribe a whole uploaded file in one pass, so the single `transcript.text.delta` carries the complete transcript. There are no partial transcripts to send.
 
 A clip whose loudest sample is below -60 dBFS (digital silence or noise far under any speech) returns an empty `text` without running the model, and without loading it when it is not loaded yet. Quiet speech is transcribed: the test looks at the peak of the whole clip, and the quietest real speech in the 28 test clips peaks at -42 dBFS.
 
