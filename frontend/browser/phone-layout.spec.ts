@@ -4,30 +4,16 @@ import { installEngine, status } from "./support/chat-fixture";
 /** Phone width: what a reader sees without scrolling sideways or finding things on top of each other. */
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-test("the active tab of studio/voice is in view", async ({ page }) => {
-  await installEngine(page);
-  await page.goto("/console/#/studio/voice");
-  const tab = page
-    .locator("nav .nav-tab.active")
-    .filter({ hasText: "語音對話" });
-  // NavTabs centres the tab: a sub-pixel may stay outside
-  await expect(tab).toBeInViewport({ ratio: 0.99 });
-});
-
-// the settings area has no strip: the shell's picker says which page this is, under the floating bar
 for (const [hash, label] of [
   ["api", "API 接入"],
   ["keys", "金鑰"],
+  ["studio/voice", "語音對話"],
 ])
-  test(`the settings picker names ${hash} and is in view`, async ({ page }) => {
+  test(`the active tab of ${hash} is in view`, async ({ page }) => {
     await installEngine(page);
     await page.goto(`/console/#/${hash}`);
-    const picker = page
-      .getByTestId("settings-frame")
-      .getByRole("combobox")
-      .first();
-    await expect(picker).toContainText(label);
-    await expect(picker).toBeInViewport({ ratio: 0.99 });
+    const tab = page.locator("nav .nav-tab.active").filter({ hasText: label });
+    await expect(tab).toBeInViewport({ ratio: 0.99 }) /* NavTabs centres the tab: a sub-pixel may stay outside */;
   });
 
 test("the send button sits at the composer's right edge", async ({ page }) => {

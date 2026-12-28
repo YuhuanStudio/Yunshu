@@ -100,7 +100,10 @@ export function Settings({
   ];
   return (
     <DashboardPage data-testid="settings">
-      <h1 className="sr-only">{t("shell.page.settings")}</h1>
+      <PageHead
+        title={t("settings.title")}
+        description={t("settings.description")}
+      />
       <DocLink slug="guides/configuration" label={t("docs.link.settings")} />
       <StableHeight watch={section} className="min-w-0">
         <div className="space-y-6">
