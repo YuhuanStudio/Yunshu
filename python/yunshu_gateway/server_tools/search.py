@@ -652,7 +652,7 @@ class Perplexity(SearchProvider):
         # Perplexity's own names: search_recency_filter (hour|day|week|month|year),
         # search_after/before_date_filter as MM/DD/YYYY, search_language_filter as an array
         # of ISO 639-1 codes, country as a two-letter code.
-        recency = _RECENCY.get(options.get("time_range") or "", None)
+        recency = _RECENCY.get(options.get("time_range") or "")
         if recency:
             body["search_recency_filter"] = recency
         if options.get("start_date"):
