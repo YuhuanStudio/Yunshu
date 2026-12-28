@@ -47,9 +47,10 @@ curl -s http://127.0.0.1:8000/v1/mcp \
 
 ## 2. Connect to MCP tool servers (`YUNSHU_MCP_CONFIG`)
 
-Yunshu can connect to MCP tool servers at boot and list their tools. Either write
-`~/.yunshu/mcp.json` (`yunshu mcp add` does), point `YUNSHU_MCP_CONFIG` at another JSON file, or pass the servers inline with `YUNSHU_MCP_SERVERS`. The file wins when it
-exists and lists servers; the inline array is used only when no file server loads.
+Yunshu can connect to MCP tool servers at boot and list their tools. The model only sees a tool that the request
+declares. Write the servers into `~/.yunshu/mcp.json` (`yunshu mcp add` does), point `YUNSHU_MCP_CONFIG` at another
+JSON file, or pass them inline with `YUNSHU_MCP_SERVERS`. The file wins when it exists and lists servers; the inline
+array is used only when no file server loads.
 
 ```json
 {
@@ -86,6 +87,9 @@ that server unusable; the log and the status name the key.
 ```bash
 YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
 ```
+
+Your coding agent can also connect to such a server itself; see
+[Remote MCP servers that need sign-in](../../frontend/docs/guides/agents.mdx#remote-mcp-servers-that-need-sign-in).
 
 ### Servers that need a sign-in
 
