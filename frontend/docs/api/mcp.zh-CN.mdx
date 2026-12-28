@@ -117,12 +117,16 @@ Yunshu 可以在启动时连到 MCP 工具服务器，来源可以是文件（`Y
 | 键 | 说明 |
 | --- | --- |
 | `id`／`name` | 服务器 id（`mcpServers` 为对象时，就是键名）。 |
-| `transport` | `stdio`（默认）、`sse` 或 `streamable_http`。 |
-| `command`、`args` | `stdio` 要启动的进程。 |
+| `transport` | `stdio`、`sse` 或 `streamable_http`。没写时，有 `url` 的条目用 `streamable_http`，其他用 `stdio`。也接受其他程序惯用的 `type`。 |
+| `command`、`args`、`env` | `stdio` 要启动的进程，以及加进它环境的变量。 |
 | `url`、`headers` | `sse` 与 `streamable_http` 的端点与标头。 |
 | `enabled` | 默认为 `true`。 |
+| `allowed_tools` | 这台服务器只有这些工具可以列出并替请求执行。默认：全部。 |
+| `timeout` | 单次调用最多几秒。默认：`YUNSHU_MCP_CONNECTOR_TIMEOUT`。 |
 
-服务器只在启动时连接一次（修改配置后需要重启），连接失败的服务器会被略过。非流式的 Chat Completions 响应中，若有工具调用的名称符合连接池中的工具，Yunshu 会执行它，并把输出以 `mcp_tool_results`（`{tool_call_id, output}` 列表）加到响应正文；结果不会自动回馈给模型，而且只有请求自己声明了某个工具，模型才会看到它。不符合任何连接池工具的工具调用，照常返回给你的客户端。
+服务器在后台同时连接，引擎不必等它们。连不上的服务器会在 2 秒后重试，间隔逐渐拉长到 5 分钟；有请求要用时会立刻再试。某个条目写错，只有那台服务器不能用。修改配置后需要重启。Yunshu 支持 MCP `2024-11-05` 到 `2025-11-25` 以及 `2026-07-28` 版，工具列表有变动时会重新读取。
+
+这些工具不会自动执行：模型发出的工具调用会返回给你的客户端，而且只有请求自己声明的工具，模型才看得到。结果丢失的调用（超时、连接中断）会报告为结果不明，绝不重发。
 
 ### 状态与工具
 
@@ -133,9 +137,13 @@ Yunshu 可以在启动时连到 MCP 工具服务器，来源可以是文件（`Y
   "enabled": true,
   "connected_servers": 1,
   "total_tools": 3,
-  "servers": { "files": { "connected": true, "tools": 3 } }
+  "servers": {
+    "files": { "connected": true, "state": "connected", "transport": "stdio", "tools": 3 }
+  }
 }
 ```
+
+`state` 可能是 `connecting`、`connected`、`auth_required`（服务器要求登录）、`failed`、`invalid`（条目写错）或 `disabled`；`reason` 说明原因。只有管理密钥看得到 `servers`。
 
 没有配置连接池时返回 `{"enabled": false, "connected_servers": 0, "total_tools": 0}`。
 

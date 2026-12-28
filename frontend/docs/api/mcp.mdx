@@ -117,12 +117,16 @@ At startup Yunshu can connect to MCP tool servers, from a file (`YUNSHU_MCP_CONF
 | Key | Description |
 | --- | --- |
 | `id` / `name` | Server id (the key, when `mcpServers` is an object). |
-| `transport` | `stdio` (default), `sse` or `streamable_http`. |
-| `command`, `args` | The process to start for `stdio`. |
+| `transport` | `stdio`, `sse` or `streamable_http`. Without it: `streamable_http` for an entry with a `url`, else `stdio`. `type`, as other programs write it, is read too. |
+| `command`, `args`, `env` | The process to start for `stdio`, and variables added to its environment. |
 | `url`, `headers` | The endpoint and headers for `sse` and `streamable_http`. |
 | `enabled` | `true` by default. |
+| `allowed_tools` | The only tools of this server that may be listed and run for a request. Default: all. |
+| `timeout` | Seconds one call may take. Default: `YUNSHU_MCP_CONNECTOR_TIMEOUT`. |
 
-Servers are connected once at startup (a restart is needed after changing the configuration), and servers that fail to connect are skipped. When a non-streaming Chat Completions response contains a tool call whose name matches a pooled tool, Yunshu executes it and adds the outputs to the response body as `mcp_tool_results` (a list of `{tool_call_id, output}`); the results are not fed back to the model automatically, and the model is only offered a tool if the request declares it. Tool calls that match no pooled tool are returned to your client as usual.
+Servers connect in the background, side by side, so the engine does not wait for them. One that cannot be reached is tried again after 2 seconds, then at growing intervals up to 5 minutes, and at once when a request needs it. A mistake in one entry makes only that server unusable. Changing the configuration needs a restart. Yunshu speaks MCP versions `2024-11-05` to `2025-11-25` and `2026-07-28`, and asks for a changed tool list again.
+
+The tools are not run by themselves: a tool call the model makes is returned to your client, and the model only sees tools that the request declares. A call whose result is lost (a timeout, a broken connection) is reported as unknown and never sent again.
 
 ### Status and tools
 
@@ -133,9 +137,13 @@ Servers are connected once at startup (a restart is needed after changing the co
   "enabled": true,
   "connected_servers": 1,
   "total_tools": 3,
-  "servers": { "files": { "connected": true, "tools": 3 } }
+  "servers": {
+    "files": { "connected": true, "state": "connected", "transport": "stdio", "tools": 3 }
+  }
 }
 ```
+
+`state` is `connecting`, `connected`, `auth_required` (the server wants a sign-in), `failed`, `invalid` (a mistake in the entry) or `disabled`; `reason` says why. Only an admin key sees `servers`.
 
 With no pool configured it returns `{"enabled": false, "connected_servers": 0, "total_tools": 0}`.
 

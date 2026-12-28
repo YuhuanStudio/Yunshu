@@ -47,7 +47,7 @@ curl -s http://127.0.0.1:8000/v1/mcp \
 
 ## 2. Connect to MCP tool servers (`YUNSHU_MCP_CONFIG`)
 
-Yunshu can start MCP tool servers at boot and offer their tools to the models. Either point
+Yunshu can connect to MCP tool servers at boot and list their tools. Either point
 `YUNSHU_MCP_CONFIG` at a JSON file, or pass the servers inline with `YUNSHU_MCP_SERVERS`. The file wins when it
 exists and lists servers; the inline array is used only when no file server loads.
 
@@ -68,9 +68,17 @@ exists and lists servers; the inline array is used only when no file server load
 }
 ```
 
-Each server takes `transport` (`stdio` by default, or `sse` / `streamable_http`), `command` and `args` for stdio,
-`url` and `headers` for HTTP, and `enabled` (default `true`). The file may also use `servers` as its key, and a
-JSON array in place of the object.
+| Key | Meaning |
+|---|---|
+| `transport` | `stdio`, `sse` or `streamable_http`. Without it: `streamable_http` for an entry with a `url`, else `stdio`. `type`, as other programs write it, is read too. |
+| `command`, `args`, `env` | stdio: the program, its arguments, and variables added to its environment. |
+| `url`, `headers` | HTTP: the address and fixed headers. |
+| `enabled` | Default `true`. |
+| `allowed_tools` | The only tools of this server that may be listed and run for a request. Default: all. |
+| `timeout` | Seconds one call may take. Default: `YUNSHU_MCP_CONNECTOR_TIMEOUT`. |
+
+The file may also use `servers` as its key, and a JSON array in place of the object. A mistake in one entry makes only
+that server unusable; the log and the status name the key.
 
 `YUNSHU_MCP_SERVERS` takes the same entries as a JSON array, with `id` or `name` as the server id.
 
@@ -81,8 +89,14 @@ YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
 The connected tools are listed, not run: a tool call the model makes is always the client's to run.
 To have the server run an MCP tool, name the MCP server in the request (section 3). The list is at:
 
-- `GET /v1/mcp/client/status` reports the connected server count and tool count. `GET /v1/mcp/client/tools`
+- `GET /v1/mcp/client/status` reports the connected server count and tool count and, to an admin key, each server's
+  state (`connecting`, `connected`, `auth_required`, `failed`, `invalid`, `disabled`) with the reason. `GET /v1/mcp/client/tools`
   lists the discovered tools in MCP form and in OpenAI function form.
+
+Servers connect in the background, so the engine does not wait for them. One that cannot be reached is tried again after
+2 s, then at growing intervals up to 5 min, and at once when a request needs it. HTTP servers may speak MCP `2024-11-05`
+to `2025-11-25` (a forgotten session is opened again) or `2026-07-28`. A tool call whose result is lost is reported as
+unknown and never sent twice.
 
 Stdio servers run on this machine with your user's rights. Keep `YUNSHU_MCP_CONFIG` and the headers in it
 private; `YUNSHU_MCP_SERVERS` is a secret setting and is read-only over HTTP unless

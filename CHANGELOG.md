@@ -208,6 +208,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A structured-output reply that runs into a dead end of its grammar sends the text accepted so far and ends that request only; one request's failure no longer ends the others.
 - The MLX int8 setting (`YUNSHU_MLX_INT8_QMM`) is honoured when a speech or embedding model is loaded first.
 - A voice sample sent as base64 is read as audio (cloning from an uploaded sample failed), and an interrupted voice reply stops at once.
+- Configured MCP servers connect in the background and are tried again when they were not there; the status shows every server with its state and reason, and one wrong entry no longer hides the others. New keys: `env`, `allowed_tools`, `timeout`; an entry with only a `url` is an HTTP server.
+- MCP over HTTP follows the server's protocol version (`2024-11-05` to `2025-11-25`, and `2026-07-28` without a session), opens a forgotten session again and looks a dead address up again. A tool call whose result is lost is reported as unknown, never sent twice.
 - A crashed stdio MCP server is started again by the next call, and agent processes no longer keep running after the console stops.
 - A chat template that never finishes rendering is stopped after 30 s.
 - A voice turn is checked against the API key before it is transcribed.
