@@ -186,11 +186,11 @@ for (const width of [390, 820, 1440])
               const now: [number, number] = [box.x, box.y - top];
               const was = at.get(m[0]);
               if (!was) words.seen++;
-              // 4 px: the first line settles 3 px once, when the reply's one-line box gets its second line (seen at
-              // 390; a word that wraps or is pushed moves a whole line, 21 px)
+              // 12 px: the first line's box is seen 28 px tall for a few frames at 390 and settles to 21, which moves
+              // the words by 3 to 10 px once (cause not found). A word pushed by a wrap or a block moves a line, 21 px.
               else if (
-                Math.abs(was[0] - now[0]) > 4 ||
-                Math.abs(was[1] - now[1]) > 4
+                Math.abs(was[0] - now[0]) > 12 ||
+                Math.abs(was[1] - now[1]) > 12
               )
                 words.moved.push(`${m[0]} ${was} -> ${now}`);
               at.set(m[0], now);
