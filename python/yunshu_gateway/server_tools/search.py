@@ -181,6 +181,29 @@ def _clean(s: str | None, n: int = 600) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", s or "")).strip()[:n]
 
 
+# a caller's freshness window in the words Perplexity's search_recency_filter takes
+_RECENCY = {
+    "day": "day",
+    "week": "week",
+    "month": "month",
+    "year": "year",
+    "hour": "hour",
+    "d": "day",
+    "w": "week",
+    "m": "month",
+    "y": "year",
+}
+
+
+def _us_date(value: str) -> str:
+    """YYYY-MM-DD as the MM/DD/YYYY Perplexity's date filters take; anything else passes through."""
+    parts = (value or "").split("-")
+    if len(parts) == 3 and len(parts[0]) == 4 and all(p.isdigit() for p in parts):
+        year, month, day = parts
+        return f"{month}/{day}/{year}"
+    return value
+
+
 class SearXNG(SearchProvider):
     name = "searxng"
     capabilities = {"content": False, "freshness": True, "domain_filter": False}
@@ -320,6 +343,25 @@ class Tavily(SearchProvider):
             body["include_domains"] = allowed_domains
         if blocked_domains:
             body["exclude_domains"] = blocked_domains
+        options = options or {}
+        # Tavily's own names: topic (general|news|finance), time_range (day|week|... or d|w|m|y),
+        # start_date/end_date as YYYY-MM-DD, language as an ISO 639-1 code, safe_search as a bool.
+        if options.get("topic") in ("news", "finance"):
+            body["topic"] = options["topic"]
+        if options.get("time_range"):
+            body["time_range"] = options["time_range"]
+        if options.get("start_date"):
+            body["start_date"] = options["start_date"]
+        if options.get("end_date"):
+            body["end_date"] = options["end_date"]
+        if options.get("language"):
+            body["language"] = options["language"]
+        if options.get("safe_search"):
+            body["safe_search"] = True
+        country = (user_location or {}).get("country")
+        # ``country`` here is a full country name; a two-letter code is not one and Tavily refuses it.
+        if country and len(country.strip()) > 2:
+            body["country"] = country
         r = await client.post(
             "https://api.tavily.com/search",
             json=body,
@@ -593,6 +635,8 @@ class Perplexity(SearchProvider):
         client,
         allowed_domains=None,
         blocked_domains=None,
+        user_location=None,
+        options=None,
         **kwargs,
     ):
         body = {
@@ -604,6 +648,22 @@ class Perplexity(SearchProvider):
             body["search_domain_filter"] = (allowed_domains or []) + [
                 "-" + x for x in blocked_domains or []
             ]
+        options = options or {}
+        # Perplexity's own names: search_recency_filter (hour|day|week|month|year),
+        # search_after/before_date_filter as MM/DD/YYYY, search_language_filter as an array
+        # of ISO 639-1 codes, country as a two-letter code.
+        recency = _RECENCY.get(options.get("time_range") or "", None)
+        if recency:
+            body["search_recency_filter"] = recency
+        if options.get("start_date"):
+            body["search_after_date_filter"] = _us_date(options["start_date"])
+        if options.get("end_date"):
+            body["search_before_date_filter"] = _us_date(options["end_date"])
+        if options.get("language"):
+            body["search_language_filter"] = [options["language"]]
+        country = (user_location or {}).get("country")
+        if country:
+            body["country"] = country.strip().upper()
         r = await client.post(
             "https://api.perplexity.ai/search",
             json=body,
