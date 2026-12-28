@@ -128,6 +128,12 @@ Yunshu 可以在啟動時連到 MCP 工具伺服器，來源可以是檔案（`Y
 
 這些工具不會自動執行：模型發出的工具呼叫會回傳給你的用戶端，而且只有請求自己宣告的工具，模型才看得到。結果遺失的呼叫（逾時、連線中斷）會回報為結果不明，絕不重送。
 
+### 需要登入的伺服器
+
+遠端伺服器如果回應 401，並遵循 MCP 授權規格（OAuth 2.1），就不必在檔案裡放金鑰。`yunshu mcp add design https://mcp.example.com/mcp` 會把它寫進 `~/.yunshu/mcp.json`，`yunshu mcp login design` 會開啟瀏覽器登入。Yunshu 把權杖存在只有你能讀的檔案，並自動更新；執行中的伺服器幾秒內就會連上。`yunshu mcp status` 顯示每台伺服器的回應，`yunshu mcp logout design` 登出。沒有螢幕的 Mac 可以用 `--no-browser`：它會印出網址，再請你貼回瀏覽器最後停住的網址。
+
+只有需要 `scopes`（清單；預設是伺服器要求的權限）、`client_id`、`client_secret`、`redirect_port` 或 `issuer` 時，才要在項目裡寫 `auth`。`headers` 裡如果已有 `Authorization`，就用它而不登入。模型送給遠端伺服器的內容會離開這台 Mac，也可能用掉該帳號的點數。
+
 ### 狀態與工具
 
 `GET /v1/mcp/client/status`：

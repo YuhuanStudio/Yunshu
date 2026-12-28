@@ -128,6 +128,12 @@ Servers connect in the background, side by side, so the engine does not wait for
 
 The tools are not run by themselves: a tool call the model makes is returned to your client, and the model only sees tools that the request declares. A call whose result is lost (a timeout, a broken connection) is reported as unknown and never sent again.
 
+### Servers that need a sign-in
+
+A remote server that answers 401 and follows the MCP authorization specification (OAuth 2.1) needs no key in the file. `yunshu mcp add design https://mcp.example.com/mcp` writes it to `~/.yunshu/mcp.json`, and `yunshu mcp login design` opens the browser. Yunshu keeps the token in a private file and renews it; the running server connects within seconds. `yunshu mcp status` shows what every server answers, `yunshu mcp logout design` signs out. On a Mac without a screen, `--no-browser` prints the address and takes the address the browser ended on.
+
+`auth` in an entry is needed only for `scopes` (a list; default: what the server asks for), `client_id`, `client_secret`, `redirect_port` and `issuer`. An `Authorization` header in `headers` is used instead of a sign-in. What a model sends to a remote server leaves this Mac, and may use credits of that account.
+
 ### Status and tools
 
 `GET /v1/mcp/client/status`:

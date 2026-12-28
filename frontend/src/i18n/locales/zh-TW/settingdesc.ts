@@ -285,7 +285,7 @@ const settingdesc = {
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
     "Realtime：每個工作階段保留的對話項目數。",
   YUNSHU_DIFFUSION_SCHEDULER: "圖像生成取樣器覆寫（留空則使用管線自帶的）。",
-  YUNSHU_MCP_CONFIG: "列出工具伺服器的 MCP 用戶端設定檔（JSON／YAML）。",
+  YUNSHU_MCP_CONFIG: "列出工具伺服器的 MCP 用戶端設定檔（JSON）。未設定時讀取 `~/.yunshu/mcp.json`（如果存在）。",
   YUNSHU_MCP_SERVERS:
     "以 JSON 陣列指定的 MCP 工具伺服器（`YUNSHU_MCP_CONFIG` 的替代方式）。",
   YUNSHU_WEB_SEARCH_PROVIDER:

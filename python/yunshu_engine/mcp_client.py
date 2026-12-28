@@ -31,6 +31,7 @@ from .mcp_connection import (
     complete_result,
     stateless_meta,
 )
+from .mcp_oauth import AuthSettings, OAuthProvider, missing_scopes
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,9 @@ _RETRY_S, _RETRY_MAX_S = (
     2.0,
     300.0,
 )  # spacing of attempts to reach a server that is not there
+_SIGN_IN_LOOK_S = (
+    2.0  # how often a server that waits for a sign-in looks whether there was one
+)
 _LIST_FRESH_S = 300.0  # a stdio server's tool list is asked for again when it is older
 
 
@@ -111,7 +115,7 @@ _FIELDS: dict[str, tuple[str, Any]] = {
     "env": ("an object of strings", _string_map),
     "auth": (
         'an object with "type": "oauth"',
-        lambda v: isinstance(v, dict) and v.get("type") == "oauth",
+        lambda v: isinstance(v, dict) and v.get("type", "oauth") == "oauth",
     ),
     "allowed_tools": ("a list of strings", _strings),
     "auto_approve": ("a list of strings", _strings),
@@ -153,6 +157,10 @@ def parse_server(server_id: str, entry: Any) -> MCPServerConfig:
         needs = "command" if transport == "stdio" else "url"
         if not getattr(config, needs) and not any(w.startswith(needs) for w in wrong):
             wrong.append(f"a {transport} server needs {needs}")
+    try:
+        AuthSettings.read(config.auth)
+    except ValueError as e:
+        wrong.append(str(e))
     unknown = sorted(str(k) for k in entry.keys() - _FIELDS.keys() - _OTHER_KEYS)
     if unknown:
         logger.warning(
@@ -211,6 +219,13 @@ class MCPServerConnection:
         )
         self._listed_at = 0.0
         self._tools_changed = False
+        # a fixed Authorization header is the operator's choice; else a sign-in is used as soon as there is one
+        fixed = any(k.lower() == "authorization" for k in config.headers)
+        self._auth = (
+            OAuthProvider(config.server_id, config.url)
+            if config.url and config.transport != "stdio" and not fixed
+            else None
+        )
         if config.problem:
             self._set("invalid", config.problem)
         elif not config.enabled:
@@ -236,10 +251,15 @@ class MCPServerConnection:
         delay = _RETRY_S
         while not await self._connect_once():
             self._wake.clear()
-            # nothing changes by itself until somebody has signed in
-            wait = None if self.state == "auth_required" else delay
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._wake.wait(), wait)
+            while self.state == "auth_required" and not self._wake.is_set():
+                # only a sign-in helps; it may be done by the yunshu command, in another process
+                if self._auth is not None and self._auth.changed():
+                    self._wake.set()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._wake.wait(), _SIGN_IN_LOOK_S)
+            if not self._wake.is_set():
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._wake.wait(), delay)
             delay = min(delay * 2, _RETRY_MAX_S)
 
     async def _connect_once(self) -> bool:
@@ -329,6 +349,7 @@ class MCPServerConnection:
             self.config.url,
             headers=dict(self.config.headers or {}),
             allow_private=True,
+            auth=self._auth,
             **options,
         )
         try:
@@ -337,13 +358,29 @@ class MCPServerConnection:
             self._connected = True
             await self._list_http()
         except (McpError, OSError) as e:
-            refused = isinstance(e, McpError) and e.status == 401
-            self._note_failure(str(e), state="auth_required" if refused else "failed")
+            if not (isinstance(e, McpError) and self._refused(e)):
+                self._note_failure(str(e))
             await self.disconnect()
             return False
         logger.info(
             "Discovered %d tools from %s", len(self.tools), self.config.server_id
         )
+        return True
+
+    def _refused(self, e: McpError) -> bool:
+        """Whether the server wants a sign-in, or one with more rights; then the state says so."""
+        name = self.config.server_id
+        if e.status == 401 and self._auth is not None:
+            why = f"the server wants a sign-in: yunshu mcp login {name}"
+        elif self._auth is not None and (
+            scopes := missing_scopes(e, self._auth.store, name, self.config.url)
+        ):
+            why = f'the sign-in lacks a right: yunshu mcp login {name} --scopes "{" ".join(scopes)}"'
+        elif e.status == 401:
+            why = "the server refuses the configured Authorization header"
+        else:
+            return False
+        self._note_failure(why, state="auth_required")
         return True
 
     def _note_failure(
@@ -461,10 +498,9 @@ class MCPServerConnection:
             try:
                 return (await self._http.call_tool(tool_name, arguments)).raw
             except McpError as e:
-                if e.status == 401:
-                    self._set("auth_required", e.message)
+                reason = self.reason if self._refused(e) else e.message
                 raise MCPCallError(
-                    f"MCP server {self.config.server_id}: {e.message}",
+                    f"MCP server {self.config.server_id}: {reason}",
                     e.code,
                     status=e.status,
                     www_authenticate=e.www_authenticate,
@@ -665,6 +701,16 @@ class MCPServerConnection:
             logger.warning("MCP server process did not end", exc_info=True)
 
 
+def default_config_path() -> Path:
+    """Where the servers are written when ``YUNSHU_MCP_CONFIG`` names no other file."""
+    return settings.state_dir() / "mcp.json"
+
+
+def configured_servers(config_path: str | None = None) -> list[MCPServerConfig]:
+    """The servers of the configuration, without connecting to them."""
+    return MCPClientManager()._configs(config_path or settings.get("YUNSHU_MCP_CONFIG"))
+
+
 class MCPServerHandle:
     """A configured server as one request uses it: the shared connection under the operator's limits. Closing it is not
     the borrower's business, so it has no ``close``."""
@@ -705,8 +751,9 @@ class MCPClientManager:
 
     def _configs(self, config_path: str | None) -> list[MCPServerConfig]:
         configs: list[MCPServerConfig] = []
-        if config_path and Path(config_path).exists():
-            configs = self._parse_config_file(Path(config_path))
+        path = Path(config_path).expanduser() if config_path else default_config_path()
+        if path.exists():
+            configs = self._parse_config_file(path)
         if not configs:
             try:
                 configs = parse_servers(settings.get("YUNSHU_MCP_SERVERS") or [])

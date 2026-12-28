@@ -60,6 +60,9 @@ locally. Model downloads, remote media URLs, enabled web search/fetch, and confi
 MCP servers can make outbound connections; their operators receive the associated
 request data. Local inference does not imply every optional tool works offline.
 
+Signing in to a remote MCP server (`yunshu mcp login`) also contacts the authorization server it names. The tokens stay
+in `~/.yunshu/mcp/` (files readable by your user alone), go to that server only, and are in no log or diagnostics file.
+
 `yunshu diagnose` writes a local redacted bundle without prompts. Optional
 `YUNSHU_SERVE_LOG` records numeric serving measurements locally without prompt,
 output or token IDs. Prompt caches contain conversation-derived state on disk:

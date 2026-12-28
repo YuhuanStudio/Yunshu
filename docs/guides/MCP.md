@@ -47,8 +47,8 @@ curl -s http://127.0.0.1:8000/v1/mcp \
 
 ## 2. Connect to MCP tool servers (`YUNSHU_MCP_CONFIG`)
 
-Yunshu can connect to MCP tool servers at boot and list their tools. Either point
-`YUNSHU_MCP_CONFIG` at a JSON file, or pass the servers inline with `YUNSHU_MCP_SERVERS`. The file wins when it
+Yunshu can connect to MCP tool servers at boot and list their tools. Either write
+`~/.yunshu/mcp.json` (`yunshu mcp add` does), point `YUNSHU_MCP_CONFIG` at another JSON file, or pass the servers inline with `YUNSHU_MCP_SERVERS`. The file wins when it
 exists and lists servers; the inline array is used only when no file server loads.
 
 ```json
@@ -73,6 +73,7 @@ exists and lists servers; the inline array is used only when no file server load
 | `transport` | `stdio`, `sse` or `streamable_http`. Without it: `streamable_http` for an entry with a `url`, else `stdio`. `type`, as other programs write it, is read too. |
 | `command`, `args`, `env` | stdio: the program, its arguments, and variables added to its environment. |
 | `url`, `headers` | HTTP: the address and fixed headers. |
+| `auth` | HTTP, optional: how to sign in, see below. |
 | `enabled` | Default `true`. |
 | `allowed_tools` | The only tools of this server that may be listed and run for a request. Default: all. |
 | `timeout` | Seconds one call may take. Default: `YUNSHU_MCP_CONNECTOR_TIMEOUT`. |
@@ -85,6 +86,30 @@ that server unusable; the log and the status name the key.
 ```bash
 YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
 ```
+
+### Servers that need a sign-in
+
+A server that answers 401 and follows the MCP authorization specification (OAuth 2.1) needs no key in the file:
+
+```bash
+yunshu mcp add design https://mcp.example.com/mcp
+yunshu mcp login design      # opens the browser; --no-browser prints the address instead
+yunshu mcp status            # connects to every server and says what it answers
+yunshu mcp logout design     # tells the server and forgets the token
+```
+
+Yunshu finds the sign-in page from the server, registers itself, keeps the token in `~/.yunshu/mcp/` (readable by you
+alone) and renews it. A running server goes on by itself within seconds. The server never opens a browser: until
+somebody has signed in, its status is `auth_required` with the command to run. A server with an `Authorization` header
+in `headers` keeps using that.
+
+Only when the server needs it, `auth` holds `scopes` (a list; default: what the server asks for), `client_id` and
+`client_secret` (a client you registered by hand), `redirect_port` (a fixed port for its return address) and `issuer`
+(which authorization server, when there are several). Ask for less than everything where you can:
+`"auth": {"type": "oauth", "scopes": ["files:read"]}`. A right that turns out to be missing is named in the status; it
+is never added without you.
+
+What you let a model send to a remote server leaves this Mac, and what it does there may cost money on that account.
 
 The connected tools are listed, not run: a tool call the model makes is always the client's to run.
 To have the server run an MCP tool, name the MCP server in the request (section 3). The list is at:

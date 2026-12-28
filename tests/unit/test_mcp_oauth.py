@@ -1,0 +1,533 @@
+"""Signing in to an MCP server: any server that follows the specification, no answer believed before its sender is
+known, no token outside its file and its server."""
+
+import asyncio
+import json
+import logging
+import os
+import stat
+import sys
+import time
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+from tests.support.oauth_mcp import OAuthMcp
+from yunshu_engine import mcp_client, mcp_oauth
+from yunshu_engine.mcp_client import MCPCallError, MCPClientManager, parse_server
+from yunshu_engine.mcp_oauth import (
+    AuthSettings,
+    OAuthProvider,
+    SignIn,
+    SignInError,
+    TokenStore,
+    parse_challenge,
+    sign_out,
+)
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+def server():
+    made = []
+
+    def start(**kw):
+        made.append(OAuthMcp(**kw))
+        return made[-1]
+
+    yield start
+    for s in made:
+        s.stop()
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setenv("YUNSHU_HOME", str(tmp_path))
+    return TokenStore()
+
+
+async def signed_in(s, store, name="s", **kw):
+    sign_in = SignIn(name, s.url, store=store, **kw)
+    url = await sign_in.start()
+    waiting = asyncio.ensure_future(sign_in.wait())
+    answer = await s.browse(url)
+    assert answer.status_code == 200, answer.text
+    return await waiting
+
+
+async def pool(tmp_path, servers):
+    path = tmp_path / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": servers}))
+    m = MCPClientManager()
+    m.start(str(path))
+    return m
+
+
+async def until(check, seconds=6.0):
+    for _ in range(int(seconds / 0.02)):
+        if check():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("it did not happen")
+
+
+# ── two unlike servers, one way ──
+
+UNLIKE = {
+    "public client, described beside its path": {},
+    "secret client, OpenID, names itself, knows localhost only": {
+        "header": False,
+        "described_at": "root",
+        "metadata_at": "appended",
+        "issuer_path": "/tenant/7",
+        "methods": ("client_secret_basic",),
+        "takes_host": "localhost",
+        "sends_iss": True,
+        "rotates": False,
+        "scopes": ("files:read", "offline_access"),
+        "tools": ("list_files", "read_file"),
+    },
+    "secret in the form, OpenID in front, its own authority": {
+        "described_at": "nowhere",
+        "metadata_at": "openid",
+        "issuer_path": "",
+        "methods": ("client_secret_post",),
+        "lifetime": None,
+    },
+}
+
+
+@pytest.mark.parametrize("kind", UNLIKE)
+async def test_sign_in_use_and_sign_out(server, store, tmp_path, kind):
+    s = server(**UNLIKE[kind])
+    if s.described_at == "nowhere":
+        s.resource = s.url
+    made = await signed_in(
+        s, store, scopes=["read"] if s.described_at == "nowhere" else None
+    )
+    assert made.issuer == s.issuer and made.resource == s.resource
+
+    m = await pool(tmp_path, {"s": {"url": s.url}})
+    try:
+        tools = await m.server("s").list_tools()
+        assert tuple(t.name for t in tools) == s.tools
+        assert (await m.server("s").call_tool(s.tools[0], {})).text == "done"
+    finally:
+        await m.disconnect_all()
+
+    assert await sign_out("s", s.url, store) is True
+    assert not s.access and store.load("s", s.url) is None
+    assert await sign_out("s", s.url, store) is None
+
+
+async def test_the_registration_says_what_the_specification_asks(server, store):
+    s = server()
+    await signed_in(s, store)
+    [body] = s.bodies("/auth/register")
+    [uri] = body.pop("redirect_uris")
+    assert urlsplit(uri).hostname == "127.0.0.1" and urlsplit(uri).path == "/callback"
+    assert body == {
+        "client_name": "Yunshu",
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        "application_type": "native",
+        "scope": "read write",
+    }
+
+
+async def test_fewer_rights_may_be_asked_for(server, store):
+    s = server()
+    made = await signed_in(s, store, settings=AuthSettings.read({"scopes": ["read"]}))
+    assert made.scopes == ["read"] and s.access[made.access_token] == ["read"]
+
+
+async def test_a_client_registered_by_hand_is_used_as_it_is(server, store):
+    s = server(overrides={"registration_endpoint": None})
+    with pytest.raises(SignInError, match="auth.client_id"):
+        await SignIn("s", s.url, store=store).start()
+    s.clients["mine"] = {"redirect_uris": []}
+    sign_in = SignIn("s", s.url, AuthSettings.read({"client_id": "mine"}), store=store)
+    url = await sign_in.start()
+    s.clients["mine"]["redirect_uris"] = [
+        parse_qs(urlsplit(url).query)["redirect_uri"][0]
+    ]
+    waiting = asyncio.ensure_future(sign_in.wait())
+    await s.browse(url)
+    assert (await waiting).client_id == "mine"
+
+
+async def test_a_second_sign_in_uses_the_client_again_and_another_issuer_never(
+    server, store
+):
+    s = server()
+    await signed_in(s, store)
+    await signed_in(s, store)
+    assert len(s.clients) == 1
+    s.issuer_path, s.issuer = "/moved", s.origin + "/moved"
+    made = await signed_in(s, store)
+    assert len(s.clients) == 2 and made.issuer == s.issuer
+
+
+async def test_the_address_may_be_pasted(server, store):
+    s = server()
+    sign_in = SignIn("s", s.url, store=store)
+    back = s.approve(await sign_in.start())
+    waiting = asyncio.ensure_future(sign_in.wait())
+    await asyncio.sleep(0)
+    sign_in.submit(f"  {back}\n")
+    assert (await waiting).access_token
+
+
+# ── answers that must not be believed ──
+
+
+async def test_an_answer_with_another_state_is_refused_and_the_right_one_still_counts(
+    server, store
+):
+    s = server()
+    sign_in = SignIn("s", s.url, store=store)
+    url = await sign_in.start()
+    waiting = asyncio.ensure_future(sign_in.wait())
+    for state in ("guess", None):
+        assert (await s.browse(url, state=state)).status_code == 400
+    assert not waiting.done() and "/auth/token" not in s.paths()
+    good = s.approve(url)
+    async with httpx.AsyncClient(trust_env=False) as c:
+        assert (await c.get(good)).status_code == 200
+    assert (await waiting).access_token
+
+
+async def test_only_the_first_answer_counts(server, store):
+    s = server()
+    sign_in = SignIn("s", s.url, store=store)
+    url = await sign_in.start()
+    sign_in.submit(s.approve(url))
+    with pytest.raises(SignInError, match="already"):
+        sign_in.submit(s.approve(url))
+    await sign_in.wait()
+
+
+@pytest.mark.parametrize(
+    "sends, iss",
+    [(True, "https://evil.example"), (False, "https://evil.example"), (True, None)],
+)
+async def test_an_answer_of_another_authorization_server_is_not_exchanged(
+    server, store, sends, iss
+):
+    s = server(sends_iss=sends)
+    sign_in = SignIn("s", s.url, store=store)
+    url = await sign_in.start()
+    waiting = asyncio.ensure_future(sign_in.wait())
+    await s.browse(url, iss=iss, error="access_denied", error_description="CLICK HERE")
+    with pytest.raises(SignInError, match="another authorization server") as e:
+        await waiting
+    assert "CLICK" not in str(e.value) and "/auth/token" not in s.paths()
+    assert store.load("s", s.url) is None
+
+
+async def test_a_refusal_is_said_by_its_code_only(server, store):
+    s = server()
+    sign_in = SignIn("s", s.url, store=store)
+    url = await sign_in.start()
+    waiting = asyncio.ensure_future(sign_in.wait())
+    await s.browse(
+        url, code=None, error="access_denied", error_description="CLICK HERE"
+    )
+    with pytest.raises(SignInError, match=r"refused: access_denied$"):
+        await waiting
+
+
+async def test_nobody_signs_in(server, store, monkeypatch):
+    monkeypatch.setattr(mcp_oauth, "_SIGN_IN_S", 0.1)
+    s = server()
+    sign_in = SignIn("s", s.url, store=store)
+    url = await sign_in.start()
+    with pytest.raises(SignInError, match="nobody"):
+        await sign_in.wait()
+    with pytest.raises(httpx.ConnectError):  # nothing listens any more
+        await s.browse(url)
+
+
+@pytest.mark.parametrize(
+    "overrides, words",
+    [
+        ({"issuer": "https://honest.example"}, "another issuer"),
+        ({"code_challenge_methods_supported": None}, "PKCE"),
+        ({"code_challenge_methods_supported": ["plain"]}, "PKCE"),
+        ({"token_endpoint": None}, "token_endpoint"),
+        ({"registration_endpoint": "http://10.0.0.5/register"}, "not HTTPS"),
+        ({"registration_endpoint": "https://10.0.0.5/register"}, "not allowed"),
+        ({"registration_endpoint": "https://127.0.0.1:1/register"}, "not allowed"),
+        ({"authorization_endpoint": "http://public.example/a"}, "not HTTPS"),
+        ({"authorization_endpoint": "file:///etc/passwd"}, "not allowed"),
+    ],
+)
+async def test_a_description_that_is_not_safe_ends_the_sign_in(
+    server, store, overrides, words
+):
+    s = server(overrides=overrides)
+    with pytest.raises(SignInError, match=words):
+        await SignIn("s", s.url, store=store).start()
+    assert "/auth/token" not in s.paths()
+
+
+async def test_a_token_endpoint_inside_the_network_gets_no_code(server, store):
+    s = server(overrides={"token_endpoint": "https://192.168.1.1/token"})
+    sign_in = SignIn("s", s.url, store=store)
+    url = await sign_in.start()
+    waiting = asyncio.ensure_future(sign_in.wait())
+    await s.browse(url)
+    with pytest.raises(SignInError, match="not allowed"):
+        await waiting
+
+
+@pytest.mark.parametrize(
+    "resource",
+    ["https://other.example/mcp/plugin", "{origin}/mcp/other", "{origin}/mcp/plug"],
+)
+async def test_a_description_of_another_resource_is_not_used(server, store, resource):
+    s = server()
+    s.resource = resource.format(origin=s.origin)
+    with pytest.raises(SignInError, match="another address"):
+        await SignIn("s", s.url, store=store).start()
+
+
+async def test_a_redirect_to_another_origin_is_not_followed(server, store, monkeypatch):
+    s, other = server(), server()
+    real = s.answer
+
+    def answer(method, target, heads, body):
+        if "oauth-authorization-server" in target:
+            return 302, {"Location": other.origin + urlsplit(target).path}, None
+        return real(method, target, heads, body)
+
+    monkeypatch.setattr(s, "answer", answer)
+    with pytest.raises(SignInError, match="redirects elsewhere"):
+        await SignIn("s", s.url, store=store).start()
+    assert not other.requests
+
+
+async def test_an_endless_answer_is_cut(server, store, monkeypatch):
+    monkeypatch.setattr(mcp_oauth, "_MAX_BYTES", 50)
+    with pytest.raises(SignInError, match="too much"):
+        await SignIn("s", server().url, store=store).start()
+
+
+# ── keeping and renewing ──
+
+
+async def test_the_file_is_the_owners_alone_and_holds_one_server(server, store):
+    s = server()
+    await signed_in(s, store)
+    path = store.path("s", s.url)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert store.load("s", s.url + "/moved") is None and store.load("t", s.url) is None
+    os.rename(path, store.path("t", s.url))  # nor by a renamed file
+    assert store.load("t", s.url) is None
+
+
+def age(store, s):
+    made = store.load("s", s.url)
+    made.expires_at = time.time() + 5
+    store.save(made)
+
+
+async def test_an_old_token_is_renewed_before_it_ends_once_for_all(server, store):
+    s = server()
+    first = await signed_in(s, store)
+    age(store, s)
+    s.token_delay = 0.1
+    p = OAuthProvider("s", s.url, store)
+    got = await asyncio.gather(*(p.headers() for _ in range(10)))
+    assert len({h["Authorization"] for h in got}) == 1
+    assert got[0]["Authorization"] != f"Bearer {first.access_token}"
+    assert [b["grant_type"] for b in s.bodies("/auth/token")].count(
+        "refresh_token"
+    ) == 1
+
+
+RENEW = """
+import asyncio, sys
+from yunshu_engine.mcp_oauth import OAuthProvider
+print(asyncio.run(OAuthProvider("s", sys.argv[1]).headers())["Authorization"])
+"""
+
+
+async def test_two_processes_renew_once(server, store, tmp_path):
+    s = server()
+    await signed_in(s, store)
+    age(store, s)
+    s.token_delay = 0.5
+    env = {
+        **os.environ,
+        "YUNSHU_HOME": str(tmp_path),
+        "PYTHONPATH": os.pathsep.join(sys.path),
+    }
+    procs = [
+        await asyncio.create_subprocess_exec(
+            sys.executable, "-c", RENEW, s.url, stdout=asyncio.subprocess.PIPE, env=env
+        )
+        for _ in range(2)
+    ]
+    outs = {(await p.communicate())[0] for p in procs}
+    assert len(outs) == 1 and b"Bearer access-" in next(iter(outs))
+    assert len(s.bodies("/auth/token")) == 2  # the sign-in and one renewal
+
+
+async def test_a_refused_token_is_renewed_and_the_request_goes_on(
+    server, store, tmp_path
+):
+    s = server(lifetime=None)
+    await signed_in(s, store)
+    m = await pool(tmp_path, {"s": {"url": s.url}})
+    try:
+        await m.server("s").list_tools()
+        s.access.clear()
+        assert (await m.server("s").call_tool("who", {})).text == "done"
+        assert m.get_stats()["servers"]["s"]["state"] == "connected"
+    finally:
+        await m.disconnect_all()
+
+
+@pytest.mark.parametrize(
+    "answer, kept", [((400, {"error": "invalid_grant"}), False), ((503, {}), True)]
+)
+async def test_only_a_final_refusal_forgets_the_tokens(server, store, answer, kept):
+    s = server()
+    await signed_in(s, store)
+    s.token_answer = answer
+    p = OAuthProvider("s", s.url, store)
+    s.access.clear()
+    assert not await p.refused(None)
+    made = store.load("s", s.url)
+    assert bool(made.refresh_token) == kept and made.client_id
+    if not kept:
+        assert await p.headers() == {}
+
+
+async def test_a_renewed_token_is_kept_before_it_is_used(server, store, monkeypatch):
+    s = server()
+    await signed_in(s, store)
+    age(store, s)
+
+    def full(self, made):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(TokenStore, "save", full)
+    with pytest.raises(OSError):
+        await OAuthProvider("s", s.url, store).headers()
+
+
+# ── the pool ──
+
+
+async def test_a_server_waits_for_the_sign_in_and_goes_on_by_itself(
+    server, store, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(mcp_client, "_SIGN_IN_LOOK_S", 0.05)
+    s = server()
+    m = await pool(tmp_path, {"s": {"url": s.url}})
+    try:
+        await until(lambda: m.get_stats()["servers"]["s"]["state"] == "auth_required")
+        assert "yunshu mcp login s" in m.get_stats()["servers"]["s"]["reason"]
+        with pytest.raises(MCPCallError, match="yunshu mcp login s"):
+            await m.server("s").list_tools()
+        await signed_in(s, store)
+        await until(lambda: m.get_stats()["servers"]["s"]["state"] == "connected")
+    finally:
+        await m.disconnect_all()
+
+
+async def test_a_missing_right_is_named_and_nothing_is_widened(server, store, tmp_path):
+    s = server(needs=("write",))
+    await signed_in(s, store, scopes=["read"])
+    m = await pool(tmp_path, {"s": {"url": s.url}})
+    try:
+        with pytest.raises(MCPCallError, match='--scopes "read write"'):
+            await m.server("s").call_tool("who", {})
+        assert len(s.bodies("/auth/token")) == 1
+    finally:
+        await m.disconnect_all()
+
+
+async def test_a_fixed_header_wins(server, store, tmp_path):
+    s = server()
+    await signed_in(s, store)
+    s.access["fixed"] = []
+    m = await pool(
+        tmp_path, {"s": {"url": s.url, "headers": {"authorization": "Bearer fixed"}}}
+    )
+    try:
+        s.requests.clear()
+        await m.server("s").list_tools()
+        assert {h["authorization"] for _, _, h, _ in s.requests} == {"Bearer fixed"}
+    finally:
+        await m.disconnect_all()
+
+
+async def test_no_secret_reaches_the_log_or_the_status(server, store, tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    s = server(methods=("client_secret_post",))
+    sign_in = SignIn("s", s.url, store=store)
+    url = await sign_in.start()
+    back = s.approve(url)
+    waiting = asyncio.ensure_future(sign_in.wait())
+    async with httpx.AsyncClient(trust_env=False) as c:
+        with caplog.at_level(logging.CRITICAL, logger="httpx"):  # this is the browser
+            await c.get(back)
+    made = await waiting
+    m = await pool(tmp_path, {"s": {"url": s.url}})
+    await m.server("s").list_tools()
+    s.access.clear()
+    s.token_answer = (400, {"error": "invalid_grant"})
+    with pytest.raises(MCPCallError):
+        await m.server("s").call_tool("who", {})
+    said = caplog.text + json.dumps(m.get_stats())
+    await m.disconnect_all()
+    q = parse_qs(urlsplit(back).query)
+    for secret in (
+        made.access_token,
+        made.refresh_token,
+        made.client_secret,
+        q["code"][0],
+        q["state"][0],
+    ):
+        assert secret and secret not in said
+
+
+@pytest.mark.parametrize(
+    "auth, words",
+    [
+        ({"type": "oauth", "scope": "SECRET"}, "auth has no setting scope"),
+        ({"type": "oauth", "scopes": [1]}, "auth.scopes"),
+        ({"type": "oauth", "client_id": 5}, "auth.client_id"),
+        ({"type": "oauth", "redirect_port": "SECRET"}, "auth.redirect_port"),
+    ],
+)
+async def test_a_wrong_auth_object_is_named_without_its_value(auth, words):
+    problem = parse_server("s", {"url": "https://x.example/mcp", "auth": auth}).problem
+    assert words in problem and "SECRET" not in problem
+
+
+@pytest.mark.parametrize(
+    "header, found",
+    [
+        (None, {}),
+        ('Basic realm="Bearer x"', {}),
+        ("Bearer", {}),
+        (
+            'Bearer scope="a b", error=invalid_token',
+            {"scope": "a b", "error": "invalid_token"},
+        ),
+        (
+            'Digest qop="x", Bearer realm="a \\"b\\", c" , scope=r',
+            {"realm": 'a "b", c', "scope": "r"},
+        ),
+    ],
+)
+async def test_challenges(header, found):
+    assert parse_challenge(header) == found

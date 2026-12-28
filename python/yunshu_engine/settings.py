@@ -326,7 +326,7 @@ _add("YUNSHU_VISION_CACHE_GB", "float", None, "RAM for encoded image features ke
 _add("YUNSHU_AUX_SLICE_MS", "float", 40.0, "Fairness between aux calls and the main LLM on the one MLX thread: an embedding batch or a rerank list is run as separate MLX tasks of about this many milliseconds, a speech synthesis as one task per audio chunk and a text-to-image call as one task per denoise step (and the text encoder and VAE decode), queued one at a time, so at most one slice runs between two decode rounds. 0 = one task per call (a 300 ms embedding batch then holds decode for 300 ms). Outputs do not change.", "embeddings", minimum=0.0, default_source="measured: SPEC-28 step-1 table, embedding beside Qwen4 decode kept 8% -> 50%, worst decode gap 283 -> 44 ms, outputs identical")
 
 # ── MCP ────────────────────────────────────────────────────────────────
-_add("YUNSHU_MCP_CONFIG", "path", None, "MCP client config file (JSON, with a `mcpServers` or `servers` key) listing tool servers.", "mcp", default_source="off: unset = no MCP servers")
+_add("YUNSHU_MCP_CONFIG", "path", None, "MCP client config file (JSON, with a `mcpServers` or `servers` key) listing tool servers. Unset: `~/.yunshu/mcp.json` when it exists.", "mcp", default_source="design: the file `yunshu mcp add` writes; no file = no MCP servers")
 _add("YUNSHU_MCP_SERVERS", "json", None, "MCP tool servers as a JSON array (alternative to YUNSHU_MCP_CONFIG).", "mcp", secret=True, host_access=True, default_source="off: unset = no MCP servers")
 
 # ── server-side tools (web search / web fetch / MCP connector) ──────────

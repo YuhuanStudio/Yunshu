@@ -300,7 +300,7 @@ const settingdesc = {
     "Realtime: conversation items kept per session.",
   YUNSHU_DIFFUSION_SCHEDULER:
     "Image generation sampler override (empty uses the pipeline’s own).",
-  YUNSHU_MCP_CONFIG: "MCP client config file (JSON/YAML) listing tool servers.",
+  YUNSHU_MCP_CONFIG: "MCP client config file (JSON) listing tool servers. Unset: `~/.yunshu/mcp.json` when it exists.",
   YUNSHU_MCP_SERVERS:
     "MCP tool servers as a JSON array (alternative to `YUNSHU_MCP_CONFIG`).",
   YUNSHU_WEB_SEARCH_PROVIDER:
