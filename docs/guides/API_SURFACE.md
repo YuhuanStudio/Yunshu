@@ -54,6 +54,10 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/api/v0/models` | LM Studio | gaps | `publisher` is `yunshu`; the chat, completions and embeddings routes of `/v1` also answer under this path (extras in `x_yunshu`, not `stats` / `model_info`) |
 | GET | `/api/v0/models/{model_id}` | LM Studio | spec |  |
 | GET | `/api/v1/models` | LM Studio | gaps | `loaded_instances` config holds the context length only |
+| POST | `/api/v1/models/load` | LM Studio | gaps | one instance per model, named by the model id; `context_length`, `eval_batch_size`, `flash_attention`, `num_experts` and `offload_kv_cache_to_gpu` are refused by name (a model loads once, at the server's settings); `echo_load_config` returns the context length and quantization the model runs at |
+| POST | `/api/v1/models/unload` | LM Studio | gaps | `instance_id` is the model id; an unload of a model with requests in flight is a 409 |
+| POST | `/api/v1/models/download` | LM Studio | gaps | a hub repo id; `quantization` is refused by name (pick the checkpoint by its repo id). A download already on disk answers at once |
+| GET | `/api/v1/models/download/status/{job_id}` | LM Studio | spec | our states in theirs: queued and running are `downloading`, cancelled is `failed` |
 | POST | `/api/v1/chat` | LM Studio | gaps | `integrations` take ephemeral MCP servers only (no plugins); `context_length` is not applied; no model-load or prompt-progress events |
 | POST | `/api/web_search` | Ollama | spec | Ollama web search API on the server's own search (`max_results` up to 10) |
 | POST | `/api/web_fetch` | Ollama | spec | Ollama web fetch API on the server's own fetcher |

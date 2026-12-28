@@ -69,6 +69,7 @@ EXEMPT: dict[str, str] = {
     "GET /console/": "same pointer as GET /console",
     "GET /console/{rest:path}": "same pointer as GET /console",
     "DELETE /v1/yunshu/models/{model_id:path}/prepare": "removes a ~32 GB prepared copy, so no route check calls it; remove, cancel and 409-while-loaded in tests/unit/test_ple_prepare.py",
+    "POST /api/v1/models/download": "LM Studio's shape carries no file filter, so the only successful call it can make is a whole checkpoint: the registry behind it is served-checked by console_downloads (a README) and lmstudio_download_status, and this view (the job in LM Studio's fields, a quantization refused by name) in tests/unit/test_lmstudio_native.py",
 }
 
 
@@ -2810,6 +2811,98 @@ def _lmstudio_native(c: Ctx):
         "event: chat.start" in r.text and "event: chat.end" in r.text,
         f"v1 chat stream {r.text[:200]}",
     )
+
+
+@check(
+    "lmstudio_model_routes",
+    "POST /api/v1/models/load",
+    "POST /api/v1/models/unload",
+    needs="multi",
+    served=True,
+)
+def _lmstudio_model_routes(c: Ctx):
+    """Load and unload a second model through LM Studio's own paths: the instance comes back
+    named by the model id, the echoed config carries the context the model runs at, a config
+    this server has no per instance of is refused by name, and the model serves in between."""
+    expect(len(c.mm_models) >= 2, f"multi-model server lists {c.mm_models}")
+    model = c.mm_models[0]
+    r = c.req(
+        "POST",
+        "/api/v1/models/load",
+        json={"model": model, "echo_load_config": True},
+        timeout=300,
+    )
+    expect(
+        r.status_code == 200 and r.json().get("status") == "loaded",
+        f"v1 load {r.status_code} {r.text[:150]}",
+    )
+    loaded = r.json()
+    expect(loaded["instance_id"] == model and loaded["type"], f"v1 load {loaded}")
+    expect(loaded["load_config"]["context_length"], f"no context in {loaded}")
+    ch = c.oa.chat.completions.create(
+        model=model, messages=[{"role": "user", "content": "Hi"}], max_tokens=8
+    )
+    expect(ch.choices, "chat on the model loaded through /api/v1/models/load")
+    refused = c.req(
+        "POST", "/api/v1/models/load", json={"model": model, "context_length": 4096}
+    )
+    expect(
+        refused.status_code == 400 and "context_length" in refused.text,
+        f"knob {refused.status_code} {refused.text[:150]}",
+    )
+    r = c.req("POST", "/api/v1/models/unload", json={"instance_id": model})
+    expect(r.status_code == 200, f"v1 unload {r.status_code} {r.text[:150]}")
+    expect(r.json()["instance_id"] == model, f"v1 unload {r.json()}")
+
+
+@check(
+    "lmstudio_download_status",
+    "GET /api/v1/models/download/status/{job_id}",
+    served=True,
+)
+def _lmstudio_download_status(c: Ctx):
+    """A job the download registry holds, read back in LM Studio's own fields. The job is the
+    one console_downloads starts (a README, so nothing is registered) when the registry is
+    empty; a finished job reports its bytes and no estimate."""
+    jobs = c.req("GET", "/v1/yunshu/downloads").json()["downloads"]
+    finished = next((j for j in jobs if j["state"] == "done"), None)
+    if finished is None:
+        if not c.online:
+            skip(
+                "offline run (YUNSHU_ROUTES_OFFLINE=1): the registry holds no finished job"
+            )
+        r = c.req(
+            "POST",
+            "/v1/yunshu/downloads",
+            json={
+                "repo": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+                "allow_patterns": ["README.md"],
+            },
+        )
+        expect(r.status_code == 202, f"POST downloads {r.status_code} {r.text[:200]}")
+        job = r.json()
+        t0 = time.time()
+        while time.time() - t0 < 120 and job["state"] in ("queued", "running"):
+            time.sleep(1)
+            job = c.req("GET", f"/v1/yunshu/downloads/{job['id']}").json()
+        expect(
+            job["state"] == "done", f"download ended {job['state']}: {job.get('error')}"
+        )
+        finished = job
+    r = c.req("GET", f"/api/v1/models/download/status/{finished['id']}")
+    expect(r.status_code == 200, f"v1 download status {r.status_code} {r.text[:200]}")
+    view = r.json()
+    expect(view["job_id"] == finished["id"], f"v1 download status {view}")
+    expect(
+        view["status"] == "completed", f"a finished job in LM Studio's words: {view}"
+    )
+    expect(view["downloaded_bytes"] > 0, f"no bytes in {view}")
+    expect(
+        view["total_size_bytes"] == view["downloaded_bytes"],
+        f"a finished job is whole: {view}",
+    )
+    missing = c.req("GET", "/api/v1/models/download/status/no-such-job")
+    expect(missing.status_code == 404, f"unknown job -> {missing.status_code}")
 
 
 # ── websockets ───────────────────────────────────────────────────────────────────────────

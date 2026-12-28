@@ -102,5 +102,8 @@ def test_exempt_list_is_only_the_documented_501():
         "GET /console/{rest:path}",
         # deletes the ~32 GB prepared PLE copy; GET/POST of the same route are served-checked
         "DELETE /v1/yunshu/models/{model_id:path}/prepare",
+        # LM Studio's download body carries no file filter, so its only successful call is a whole
+        # checkpoint; the registry behind it is served-checked, the view is unit-tested
+        "POST /api/v1/models/download",
     }
     assert all(reason.strip() for reason in rc.EXEMPT.values())
