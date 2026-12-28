@@ -879,3 +879,25 @@ async def test_resource_identifiers_may_not_have_fragments(server, store):
     s.resource += "#wrong"
     with pytest.raises(SignInError, match="another address"):
         await SignIn("s", s.url, store=store).start()
+
+
+@pytest.mark.parametrize(
+    "parameter",
+    [
+        "scope=write",
+        "state=other",
+        "client_id=other",
+        "redirect_uri=https://other.example",
+    ],
+)
+async def test_authorization_endpoint_cannot_override_the_selected_parameters(
+    server, store, parameter
+):
+    s = server()
+    s.overrides["authorization_endpoint"] = s.issuer + "/authorize?" + parameter
+    flow = SignIn("s", s.url, scopes=["read"], store=store)
+    try:
+        with pytest.raises(SignInError, match="parameters"):
+            await flow.start()
+    finally:
+        await flow.close()

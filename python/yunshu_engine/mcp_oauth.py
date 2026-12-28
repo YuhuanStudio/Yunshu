@@ -725,6 +725,10 @@ class SignIn:
         at = found.endpoint("authorization_endpoint")
         await _allowed(at, self.url_of_server)  # the browser is sent there
         p = urlsplit(at)
+        if p.fragment or any(
+            k in query for k, _ in parse_qsl(p.query, keep_blank_values=True)
+        ):
+            raise SignInError("the authorization endpoint overrides sign-in parameters")
         joined = "&".join(q for q in (p.query, urlencode(query)) if q)
         self.url = urlunsplit((p.scheme, p.netloc, p.path, joined, ""))
         async with self.store.lock(self.server, self.url_of_server):
