@@ -430,6 +430,15 @@ class TavilyService:
         timings["fetch"] = time.perf_counter() - t0
         t0 = time.perf_counter()
         candidates, top_images = [], []
+        # max_age_hours: nothing older than this many hours ago is returned. Tavily's own
+        # -1 means "no limit" (its default) and is accepted as such. A result whose date is
+        # unknown stays, exactly as it does against start_date/end_date; filter_by_published_date
+        # is the field that drops those.
+        cutoff = (
+            None
+            if req.max_age_hours is None or req.max_age_hours < 0
+            else datetime.now(UTC) - timedelta(hours=req.max_age_hours)
+        )
         phrases = re.findall(r'"([^"\n]+)"', req.query)
         for index, row in enumerate(rows):
             fetched = ready.get(index)
@@ -461,6 +470,8 @@ class TavilyService:
             if date and (
                 lower and date.date() < lower or upper and date.date() > upper
             ):
+                continue
+            if cutoff and date and date < cutoff:
                 continue
             if req.filter_by_published_date and date is None:
                 continue

@@ -40,7 +40,9 @@ class SearchRequest(CompatRequest):
     start_date: date | None = None
     end_date: date | None = None
     days: int | None = Field(None, ge=0)
-    max_age_hours: float | None = Field(None, ge=0)
+    # Tavily's own range is -1 to 720 and -1 is its default, meaning "no limit"; a client
+    # that sends the default must not be refused. A negative value is treated as no limit.
+    max_age_hours: float | None = Field(None, ge=-1)
     fetch_timeout: float | None = Field(None, gt=0, le=60)
     cache_fallback: bool = False
     include_published_date: bool = False
