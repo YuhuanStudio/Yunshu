@@ -13,6 +13,7 @@ import contextlib
 import json
 import logging
 import os
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -195,6 +196,7 @@ class MCPServerConnection:
         self.config = config
         self.tools: list[MCPTool] = []
         self._connected = False
+        self._retired = False
         self._process: asyncio.subprocess.Process | None = None
         self._http: Any = None  # the mcp_connection.McpConnection of an HTTP server
         # A single stdin/stdout pair is shared by every concurrent caller. Without
@@ -222,7 +224,11 @@ class MCPServerConnection:
         # a fixed Authorization header is the operator's choice; else a sign-in is used as soon as there is one
         fixed = any(k.lower() == "authorization" for k in config.headers)
         self._auth = (
-            OAuthProvider(config.server_id, config.url)
+            OAuthProvider(
+                config.server_id,
+                config.url,
+                issuer=(config.auth or {}).get("issuer", ""),
+            )
             if config.url and config.transport != "stdio" and not fixed
             else None
         )
@@ -264,10 +270,14 @@ class MCPServerConnection:
 
     async def _connect_once(self) -> bool:
         async with self._connect_lock:
+            if self._retired or self.state in ("disabled", "invalid"):
+                return False
             return self.is_connected or await self.connect()
 
     async def ensure(self) -> None:
         """Connected, or an ``MCPCallError`` that says why not. Somebody waits, so it is tried now."""
+        if self._retired:
+            raise MCPCallError("This MCP server configuration was removed or changed.")
         if self.config.transport == "stdio" and (self._connected or self._down):
             await self._restart_if_down()
         if self.is_connected:
@@ -359,7 +369,11 @@ class MCPServerConnection:
             await self._list_http()
         except (McpError, OSError) as e:
             if not (isinstance(e, McpError) and self._refused(e)):
-                self._note_failure(str(e))
+                self._note_failure(
+                    f"the server could not be connected (HTTP {e.status})"
+                    if isinstance(e, McpError) and e.status
+                    else "the server could not be connected"
+                )
             await self.disconnect()
             return False
         logger.info(
@@ -375,7 +389,7 @@ class MCPServerConnection:
         elif self._auth is not None and (
             scopes := missing_scopes(e, self._auth.store, name, self.config.url)
         ):
-            why = f'the sign-in lacks a right: yunshu mcp login {name} --scopes "{" ".join(scopes)}"'
+            why = f"the sign-in lacks a right: yunshu mcp login {shlex.quote(name)} --scopes {shlex.quote(' '.join(scopes))}"
         elif e.status == 401:
             why = "the server refuses the configured Authorization header"
         else:
@@ -675,6 +689,8 @@ class MCPServerConnection:
 
     async def close(self) -> None:
         """Disconnect and stop trying."""
+        self._retired = True
+        self._set("disabled")
         keeper, self._keeper = self._keeper, None
         if keeper is not None:
             keeper.cancel()
@@ -748,18 +764,31 @@ class MCPClientManager:
 
     def __init__(self) -> None:
         self._servers: dict[str, MCPServerConnection] = {}
+        self._config_path: str | None = None
+        self._watcher: asyncio.Task | None = None
+        self._stop_watching = asyncio.Event()
+        self._reload_lock = asyncio.Lock()
+        self._signature: tuple = ()
 
-    def _configs(self, config_path: str | None) -> list[MCPServerConfig]:
-        configs: list[MCPServerConfig] = []
-        path = Path(config_path).expanduser() if config_path else default_config_path()
-        if path.exists():
-            configs = self._parse_config_file(path)
-        if not configs:
-            try:
-                configs = parse_servers(settings.get("YUNSHU_MCP_SERVERS") or [])
-            except settings.SettingError:
-                logger.error("Failed to parse YUNSHU_MCP_SERVERS")
-        return configs
+    def _configs(
+        self, config_path: str | None, *, strict: bool = False
+    ) -> list[MCPServerConfig]:
+        from .mcp_config import ConfigError, read_servers
+        from .mcp_config import config_path as choose_path
+
+        path = choose_path(config_path)
+        try:
+            if path.exists():
+                # An empty file configuration is authoritative too; removing the last entry must not revive env servers.
+                return read_servers(path)
+            return parse_servers(settings.get("YUNSHU_MCP_SERVERS") or [])
+        except (ConfigError, settings.SettingError):
+            if strict:
+                raise
+            logger.error(
+                "Failed to parse MCP config (the file must be JSON; YAML is not supported)"
+            )
+            return []
 
     def _add(self, configs: list[MCPServerConfig]) -> list[MCPServerConnection]:
         for config in configs:
@@ -776,24 +805,92 @@ class MCPClientManager:
         """Read the configuration and connect in the background; the number of servers in it."""
         for conn in self._add(self._configs(config_path)):
             conn.start()
+        self._watch(config_path)
         return len(self._servers)
 
     async def load_config(self, config_path: str | None = None) -> int:
         """Read the configuration and try every server once, side by side; the number that connected."""
         conns = self._add(self._configs(config_path))
-        return sum(await asyncio.gather(*(c.connect() for c in conns)))
+        self._watch(config_path)
+        return sum(await asyncio.gather(*(c._connect_once() for c in conns)))
 
     def _parse_config_file(self, path: Path) -> list[MCPServerConfig]:
+        from .mcp_config import ConfigError, read_servers
+
         try:
-            with open(path) as f:
-                data = json.load(f)
-            return parse_servers(data.get("mcpServers") or data.get("servers") or [])
-        except Exception as e:
+            return read_servers(path)
+        except ConfigError:
             logger.error(
-                f"Failed to parse MCP config from {path} (the file must be JSON; YAML is not supported): {e}",
-                exc_info=True,
+                "Failed to parse MCP config (the file must be JSON; YAML is not supported)"
             )
             return []
+
+    def _watch(self, config_path: str | None) -> None:
+        self._config_path = config_path or settings.get("YUNSHU_MCP_CONFIG")
+        self._signature = self._file_signature()
+        if self._watcher is None:
+            self._watcher = asyncio.create_task(self._watch_file())
+
+    def _file_signature(self) -> tuple:
+        from .mcp_config import config_path
+
+        path = config_path(self._config_path)
+        try:
+            stat = path.stat()
+            return (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            return (str(path),)
+
+    async def _watch_file(self) -> None:
+        while not self._stop_watching.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop_watching.wait(), _SIGN_IN_LOOK_S)
+            if self._stop_watching.is_set():
+                break
+            signature = self._file_signature()
+            if signature != self._signature:
+                self._signature = signature
+                try:
+                    await self.reload()
+                except (OSError, ValueError):
+                    logger.warning(
+                        "The changed MCP configuration is not readable JSON; keeping the last valid servers"
+                    )
+
+    async def reload(self) -> None:
+        """Re-read the file, retaining unchanged connections and retiring changed/removed handles."""
+        async with self._reload_lock:
+            configs = {
+                c.server_id: c for c in self._configs(self._config_path, strict=True)
+            }
+            retired = [
+                c for sid, c in self._servers.items() if configs.get(sid) != c.config
+            ]
+            # Retired handles fail before any await; they cannot reconnect with old permissions.
+            for conn in retired:
+                conn._retired = True
+            await asyncio.gather(*(c.close() for c in retired))
+            self._servers = {
+                sid: self._servers[sid]
+                if sid in self._servers and self._servers[sid].config == config
+                else MCPServerConnection(config)
+                for sid, config in configs.items()
+            }
+            for conn in self._servers.values():
+                conn.start()
+            self._signature = self._file_signature()
+
+    async def reconnect(self, name: str) -> None:
+        """Try a server again now, dropping its old session without replaying a tool call."""
+        await self.reload()
+        async with self._reload_lock:
+            old = self._servers.get(name)
+            if old is None:
+                raise KeyError(name)
+            await old.close()
+            conn = self._servers[name] = MCPServerConnection(old.config)
+            await conn._connect_once()
+            conn.start()
 
     def server(self, name: str) -> MCPServerHandle | None:
         """The configured server of this name, to list and call its tools."""
@@ -870,6 +967,10 @@ class MCPClientManager:
         }
 
     async def disconnect_all(self) -> None:
+        self._stop_watching.set()
+        if self._watcher is not None:
+            await self._watcher
+            self._watcher = None
         await asyncio.gather(
             *(conn.close() for conn in self._servers.values()),
             return_exceptions=True,

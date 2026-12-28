@@ -194,9 +194,7 @@ def test_begun_by_one_command_and_finished_by_another(state, locked):
         return run("mcp", "login", "s", "--finish", input=text)
 
     assert "not the address" in finish(url).output  # the link itself
-    assert (
-        "does not belong" in finish("http://127.0.0.1/callback?state=x&code=y").output
-    )
+    assert "does not belong" in finish(locked.approve(url, state="x")).output
     back = locked.approve(url)
     done = finish(back[:60] + "\n" + back[60:] + "\n")  # broken by a terminal
     assert done.exit_code == 0 and "1 tools" in done.output, done.output
@@ -263,3 +261,38 @@ def test_the_diagnostics_file_holds_nothing_of_it(state, locked, monkeypatch, tm
     said = json.dumps(json.loads(path.read_bytes()))
     for secret in (made.access_token, made.refresh_token, made.client_id):
         assert secret not in said
+
+
+def test_backup_of_a_legacy_config_is_private_from_its_first_byte(state):
+    import stat
+
+    state.mkdir()
+    path = state / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": {}, "headers": {"example": "fake"}}))
+    path.chmod(0o644)
+    assert run("mcp", "add", "s", "https://example.test/mcp").exit_code == 0
+    assert stat.S_IMODE(path.with_name(path.name + ".bak").stat().st_mode) == 0o600
+
+
+def test_diagnostics_exclude_a_waiting_sign_ins_state_verifier_and_secret(
+    state, locked, tmp_path
+):
+    from yunshu_gateway.diagnostics.bundle import write
+
+    locked.methods = ("client_secret_post",)
+    assert run("mcp", "add", "s", locked.url).exit_code == 0
+    begun = run("--json", "mcp", "login", "s", "--link")
+    assert begun.exit_code == 0, begun.output
+    pending = json.loads(TokenStore().waiting("s", locked.url).read_text())
+    bundle = write(tmp_path / "waiting-bundle.json", host="127.0.0.1", port=9)
+    shown = bundle.read_text() + begun.output
+    for secret in (
+        pending["state"],
+        pending["verifier"],
+        pending["made"]["client_secret"],
+    ):
+        assert secret and secret not in bundle.read_text()
+    assert (
+        pending["verifier"] not in shown
+        and pending["made"]["client_secret"] not in shown
+    )

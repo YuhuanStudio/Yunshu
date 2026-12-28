@@ -7560,5 +7560,25 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 45
+ "gap_budget": 45,
+ "admin_surfaces": {
+  "mcp_management": {
+   "module": "python/yunshu_gateway/routers/admin_mcp.py",
+   "routes": [
+    "GET /v1/yunshu/mcp/servers",
+    "POST /v1/yunshu/mcp/servers",
+    "PUT /v1/yunshu/mcp/servers/{name}",
+    "DELETE /v1/yunshu/mcp/servers/{name}",
+    "POST /v1/yunshu/mcp/servers/{name}/reconnect",
+    "POST /v1/yunshu/mcp/servers/{name}/login",
+    "GET /v1/yunshu/mcp/servers/{name}/login/{attempt_id}",
+    "POST /v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish",
+    "DELETE /v1/yunshu/mcp/servers/{name}/login/{attempt_id}",
+    "POST /v1/yunshu/mcp/servers/{name}/logout"
+   ],
+   "access": "is_admin; no cross-origin writes; stdio writes/reconnect gated by YUNSHU_ADMIN_WRITE_EXEC_SETTINGS",
+   "evidence": "tests/unit/test_admin_mcp.py; scripts/research/route_checks.py configured_mcp_management",
+   "secrets": "only start returns the authorization URL; configuration/header/token/client-secret values are not returned"
+  }
+ }
 }

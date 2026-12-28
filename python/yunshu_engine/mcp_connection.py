@@ -44,6 +44,7 @@ from yunshu_engine.netguard import (
     resolve_target,
     same_origin,
 )
+from yunshu_engine.private_http import private_stream
 from yunshu_engine.sse_frames import SSEFramer
 
 logger = logging.getLogger(__name__)
@@ -547,7 +548,9 @@ class McpConnection:
 
     async def _open(self, method: str, url: str, *, headers: dict, **kw):
         pinned, hdrs, ext = await self._pinned(url, headers)
-        return self._http().stream(method, pinned, headers=hdrs, extensions=ext, **kw)
+        return private_stream(
+            self._http().stream(method, pinned, headers=hdrs, extensions=ext, **kw)
+        )
 
     async def _notify(self, method: str, params: dict):
         body = {"jsonrpc": "2.0", "method": method, "params": params}

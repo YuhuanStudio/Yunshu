@@ -15,6 +15,16 @@ Yunshu 在兩個方向上支援 Model Context Protocol。
 <Endpoint method="GET" path="/v1/mcp/tools" />
 <Endpoint method="GET" path="/v1/mcp/client/status" />
 <Endpoint method="GET" path="/v1/mcp/client/tools" />
+<Endpoint method="GET" path="/v1/yunshu/mcp/servers" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers" />
+<Endpoint method="PUT" path="/v1/yunshu/mcp/servers/{name}" />
+<Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/reconnect" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/login" />
+<Endpoint method="GET" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish" />
+<Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/logout" />
 
 <Callout type="info">
 只有在設定了 `YUNSHU_AUTH_TOKEN` 時才會強制驗證；請送出 `Authorization: Bearer <token>` 或 `x-api-key`。`POST /v1/mcp` 上的驗證或權限失敗，會以 JSON-RPC 錯誤物件（code `-32600`）加上 HTTP 狀態碼回傳，讓 MCP 用戶端能解析。限定只能使用特定模型的金鑰，在使用 `generate`、`synthesize_speech` 與 `generate_image` 工具時也會被檢查。
@@ -124,7 +134,7 @@ Yunshu 可以在啟動時連到 MCP 工具伺服器，來源可以是檔案（`Y
 | `allowed_tools` | 這台伺服器只有這些工具可以列出並替請求執行。預設：全部。 |
 | `timeout` | 單次呼叫最多幾秒。預設：`YUNSHU_MCP_CONNECTOR_TIMEOUT`。 |
 
-伺服器在背景同時連線，引擎不必等它們。連不上的伺服器會在 2 秒後重試，間隔逐漸拉長到 5 分鐘；有請求要用時會立刻再試。某個項目寫錯，只有那台伺服器不能用。修改設定後需要重新啟動。Yunshu 支援 MCP `2024-11-05` 到 `2025-11-25` 以及 `2026-07-28` 版，工具清單有變動時會重新讀取。
+伺服器在背景同時連線，引擎不必等它們。連不上的伺服器會在 2 秒後重試，間隔逐漸拉長到 5 分鐘；有請求要用時會立刻再試。某個項目寫錯，只有那台伺服器不能用。執行中的引擎約兩秒內會讀取檔案變更，包含啟動後才建立的設定檔。Yunshu 支援 MCP `2024-11-05` 到 `2025-11-25` 以及 `2026-07-28` 版，工具清單有變動時會重新讀取。
 
 這些工具不會自動執行：模型發出的工具呼叫會回傳給你的用戶端，而且只有請求自己宣告的工具，模型才看得到。結果遺失的呼叫（逾時、連線中斷）會回報為結果不明，絕不重送。
 
@@ -132,7 +142,28 @@ Yunshu 可以在啟動時連到 MCP 工具伺服器，來源可以是檔案（`Y
 
 遠端伺服器如果回應 401，並遵循 MCP 授權規格（OAuth 2.1），就不必在檔案裡放金鑰。`yunshu mcp add design https://mcp.example.com/mcp` 會把它寫進 `~/.yunshu/mcp.json`，`yunshu mcp login design` 會開啟瀏覽器登入。Yunshu 把權杖存在只有你能讀的檔案，並自動更新；執行中的伺服器幾秒內就會連上。`yunshu mcp status` 顯示每台伺服器的回應，`yunshu mcp logout design` 登出。登入連結也能在其他裝置開啟：透過 SSH 執行時，指令只顯示連結。登入後瀏覽器會停在打不開的 `127.0.0.1` 頁面，把那一頁的網址複製下來，貼回等待中的指令即可。`--link` 和 `--finish` 把同一件事拆成兩個指令，適合由 coding agent 執行。
 
-只有需要 `scopes`（清單；預設是伺服器要求的權限）、`client_id`、`client_secret`、`redirect_port` 或 `issuer` 時，才要在項目裡寫 `auth`。`headers` 裡如果已有 `Authorization`，就用它而不登入。模型送給遠端伺服器的內容會離開這台 Mac，也可能用掉該帳號的點數。
+手動註冊的 `client_id` 必須搭配正確的 `auth.issuer`；Yunshu 不會把它送給另一個 issuer。可用 `yunshu mcp add --client-id ID --issuer ISSUER` 設定兩者。其他情況只有需要 `scopes`（清單；預設是伺服器要求的權限）、`client_id`、`client_secret`、`redirect_port` 或 `issuer` 時，才要在項目裡寫 `auth`。`headers` 裡如果已有 `Authorization`，就用它而不登入。模型送給遠端伺服器的內容會離開這台 Mac，也可能用掉該帳號的點數。
+
+### 透過 HTTP 管理主控台設定
+
+這些路由都檢查 `is_admin`：需要管理金鑰，未設定驗證時則限本機操作者。其他瀏覽器來源的寫入即使帶管理金鑰也會被拒絕。透過 HTTP 新增、變更、移除或重新連線 stdio 伺服器，需要先在主機設定 `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true`。遠端伺服器與 `yunshu mcp` 共用設定編輯器和登入實作。
+
+| 方法 | 路由 | 本文／結果 |
+| --- | --- | --- |
+| GET | `/v1/yunshu/mcp/servers` | `servers`：名稱、傳輸方式、啟用狀態、連線狀態、工具數與登入狀態。 |
+| POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`；新增伺服器。 |
+| PUT | `/v1/yunshu/mcp/servers/{name}` | 完整替換的設定物件，例如 `{"url":"https://mcp.example.com/mcp","enabled":false}`。 |
+| DELETE | `/v1/yunshu/mcp/servers/{name}` | 移除項目及已儲存的登入，並嘗試撤銷權杖。 |
+| POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | 立即重新嘗試連線，回傳目前狀態。 |
+| POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` 或 `{"scopes":["files:read"]}`；回傳 `url`、`id`、`state: "waiting"` 與 `expires_in: 600`。 |
+| GET | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | `state`：`waiting`、`completed`、`expired` 或 `not_waiting`。 |
+| POST | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish` | `{"callback_url":"<瀏覽器最後停留的網址>"}`；回傳 `completed` 與連線狀態。 |
+| DELETE | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | 取消該次登入，回傳 `cancelled`。 |
+| POST | `/v1/yunshu/mcp/servers/{name}/logout` | 清除憑證與等待中的登入；`revoked` 表示遠端伺服器是否確認撤銷。 |
+
+在任何裝置開啟回傳的 `url`，再把瀏覽器最後的回呼網址貼入完成請求的本文。另一台電腦的瀏覽器無法連到這台 Mac 的 `127.0.0.1`；透過 HTTP 開始的登入一律以貼上網址完成。私有等待檔可跨引擎重新啟動保留，最長十分鐘。新登入會取代舊登入。錯誤的回呼或 id 不會消耗目前的登入；已完成、取消或過期的登入無法重用（完成請求回 `409`）。取消或登出後，查詢回傳 `not_waiting`。
+
+回應不含標頭值、權杖或用戶端密鑰，只有開始登入的回應會提供授權頁面連結。別把貼上的回呼放進 URL、日誌或指令歷史。HTTP 編輯立即生效，CLI 編輯約兩秒內生效。手動編輯的檔案格式錯誤時，保留上一份有效連線；管理 API 會請你修復檔案。`PUT` 會替換整個項目，包含選填的標頭與登入設定，因此要傳送所有想保留的欄位。設定檔與備份都是私有檔案；變更端點或登入設定會清除先前的登入。
 
 ### 狀態與工具
 
@@ -151,7 +182,7 @@ Yunshu 可以在啟動時連到 MCP 工具伺服器，來源可以是檔案（`Y
 
 `state` 可能是 `connecting`、`connected`、`auth_required`（伺服器要求登入）、`failed`、`invalid`（項目寫錯）或 `disabled`；`reason` 說明原因。只有管理金鑰看得到 `servers`。
 
-沒有設定連線池時回傳 `{"enabled": false, "connected_servers": 0, "total_tools": 0}`。
+執行中的空連線池回報已連線伺服器與工具數均為零。沒有 manager 的嵌入式應用程式則回報 `enabled: false`。
 
 `GET /v1/mcp/client/tools` 回傳 `{"tools": [{name, description, server_id, input_schema}], "openai_format": [{type: "function", function: {name, description, parameters}}]}`；沒有連線池時兩個清單都是空的。`openai_format` 清單可以直接當作 Chat Completions 請求的 `tools` 使用。
 
@@ -175,7 +206,7 @@ Yunshu 可以在啟動時連到 MCP 工具伺服器，來源可以是檔案（`Y
 | `generate`、`synthesize_speech`、`generate_image` 工具 | <Support status="supported">支援（後兩者需要已載入的 TTS 或圖片模型）</Support> |
 | Session、JSON-RPC 批次、伺服器對用戶端的請求、進度、訂閱 | <Support status="unsupported">尚未支援</Support> |
 | 在舊式 SSE 串流上回覆 | <Support status="unsupported">尚未支援（回覆在 POST 本文中）</Support> |
-| MCP 用戶端連線池（stdio、SSE、streamable HTTP）、狀態路由 | <Support status="partial">啟動時設定；結果只回報，不回饋給模型</Support> |
+| MCP 用戶端連線池（stdio、SSE、streamable HTTP）、狀態路由 | <Support status="partial">即時設定與 OAuth；模型迴圈內的工具執行見伺服器端工具</Support> |
 
 ## 相關頁面
 

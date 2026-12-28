@@ -18,6 +18,7 @@ from yunshu_engine import mcp_client, mcp_oauth
 from yunshu_engine.mcp_client import MCPCallError, MCPClientManager, parse_server
 from yunshu_engine.mcp_oauth import (
     AuthSettings,
+    Credentials,
     OAuthProvider,
     SignIn,
     SignInError,
@@ -149,7 +150,12 @@ async def test_a_client_registered_by_hand_is_used_as_it_is(server, store):
     with pytest.raises(SignInError, match="auth.client_id"):
         await SignIn("s", s.url, store=store).start()
     s.clients["mine"] = {"redirect_uris": []}
-    sign_in = SignIn("s", s.url, AuthSettings.read({"client_id": "mine"}), store=store)
+    sign_in = SignIn(
+        "s",
+        s.url,
+        AuthSettings.read({"client_id": "mine", "issuer": s.issuer}),
+        store=store,
+    )
     url = await sign_in.start()
     s.clients["mine"]["redirect_uris"] = [
         parse_qs(urlsplit(url).query)["redirect_uri"][0]
@@ -447,7 +453,7 @@ async def test_a_missing_right_is_named_and_nothing_is_widened(server, store, tm
     await signed_in(s, store, scopes=["read"])
     m = await pool(tmp_path, {"s": {"url": s.url}})
     try:
-        with pytest.raises(MCPCallError, match='--scopes "read write"'):
+        with pytest.raises(MCPCallError, match="--scopes 'read write'"):
             await m.server("s").call_tool("who", {})
         assert len(s.bodies("/auth/token")) == 1
     finally:
@@ -531,3 +537,463 @@ async def test_a_wrong_auth_object_is_named_without_its_value(auth, words):
 )
 async def test_challenges(header, found):
     assert parse_challenge(header) == found
+
+
+async def test_pre_registered_credentials_require_their_issuer(server, store):
+    s = server()
+    sign_in = SignIn(
+        "s",
+        s.url,
+        AuthSettings(client_id="registered", client_secret="private"),
+        store=store,
+    )
+    try:
+        with pytest.raises(SignInError, match="auth.issuer"):
+            await sign_in.start()
+        assert not s.bodies("/auth/register")
+    finally:
+        await sign_in.close()
+
+
+@pytest.mark.parametrize("extra", ["&state=again", "&code=again", "&iss=again"])
+async def test_duplicate_callback_parameters_do_not_consume_the_answer(
+    server, store, extra
+):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    try:
+        # Include the first issuer too, even when optional.
+        if "iss=" in extra:
+            back += "&iss=" + s.issuer
+        with pytest.raises(SignInError, match="duplicate"):
+            flow.submit(back + extra)
+        assert not flow._answer.done()
+        flow.submit(s.approve(flow.url))
+        assert (await flow.wait()).access_token
+    finally:
+        await flow.close()
+
+
+async def test_pasted_callback_must_be_the_registered_address(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    try:
+        for address in (
+            "https://other.example/callback?",
+            back.split("?")[0] + "/other?",
+            back.split("?")[0] + "?#fragment",
+        ):
+            with pytest.raises(SignInError, match="address"):
+                flow.submit(address + back.split("?", 1)[1])
+        assert not flow._answer.done()
+    finally:
+        await flow.close()
+
+
+async def test_a_late_callback_is_refused_before_exchange(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    flow._deadline = asyncio.get_running_loop().time() - 1
+    try:
+        with pytest.raises(SignInError, match="expired"):
+            flow.submit(back)
+        assert "/auth/token" not in s.paths()
+    finally:
+        await flow.close()
+
+
+async def test_callback_listener_refuses_a_foreign_host(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    try:
+        async with httpx.AsyncClient(trust_env=False) as client:
+            response = await client.get(back, headers={"Host": "foreign.example"})
+        assert response.status_code == 400
+        assert not flow._answer.done()
+    finally:
+        await flow.close()
+
+
+async def test_waiting_sign_in_keeps_its_id(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    await flow.start()
+    await flow.put_aside()
+    resumed = await SignIn.resume("s", s.url, store)
+    assert resumed.id == flow.id
+
+
+async def test_sign_out_cancels_an_unfinished_sign_in(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    await sign_out("s", s.url, store)
+    flow.submit(back)
+    try:
+        with pytest.raises(SignInError, match="no longer waiting"):
+            await flow.wait()
+        assert not s.bodies("/auth/token") and store.load("s", s.url) is None
+    finally:
+        await flow.close()
+
+
+async def test_two_resumers_exchange_only_once(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    back = s.approve(await flow.start())
+    await flow.put_aside()
+    one, two = (
+        await SignIn.resume("s", s.url, store),
+        await SignIn.resume("s", s.url, store),
+    )
+    one.submit(back)
+    two.submit(back)
+    outcomes = await asyncio.gather(one.wait(), two.wait(), return_exceptions=True)
+    assert sum(isinstance(x, SignInError) for x in outcomes) == 1
+    assert len(s.bodies("/auth/token")) == 1
+
+
+async def test_waiting_sign_in_does_not_gain_time_when_the_wall_clock_goes_back(
+    server, store, monkeypatch
+):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    await flow.start()
+    await flow.put_aside()
+    before = time.time()
+    monkeypatch.setattr(mcp_oauth.time, "time", lambda: before - 3600)
+    with pytest.raises(SignInError, match="ten minutes"):
+        await SignIn.resume("s", s.url, store)
+
+
+async def test_cancelling_a_lock_waiter_does_not_take_the_lock_later(store):
+    async def acquire():
+        async with store.lock("s", "https://example.test/mcp"):
+            return True
+
+    async with store.lock("s", "https://example.test/mcp"):
+        waiting = asyncio.create_task(acquire())
+        await asyncio.sleep(0.01)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+    assert await asyncio.wait_for(acquire(), 1)
+
+
+async def test_disk_full_while_starting_closes_the_callback_listener(
+    server, store, monkeypatch
+):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+
+    def full(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "save_waiting", full)
+    with pytest.raises(OSError):
+        await flow.start()
+    assert not flow._servers
+    assert not store.waiting("s", s.url).exists()
+
+
+async def test_a_cancelled_old_attempt_cannot_cancel_a_new_one(server, store):
+    s = server()
+    first, second = SignIn("s", s.url, store=store), SignIn("s", s.url, store=store)
+    await first.start()
+    try:
+        await second.start()
+        await first.cancel()
+        assert (await SignIn.resume("s", s.url, store)).id == second.id
+    finally:
+        await first.close()
+        await second.cancel()
+        await second.close()
+
+
+async def test_full_disk_does_not_publish_a_rotated_token_from_memory(
+    server, store, monkeypatch
+):
+    s = server()
+    before = await signed_in(s, store)
+    age(store, s)
+    p = OAuthProvider("s", s.url, store)
+
+    def full(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "save", full)
+    with pytest.raises(OSError):
+        await p.headers()
+    assert p._made is None or p._made.access_token == before.access_token
+    assert store.load("s", s.url).access_token == before.access_token
+
+
+@pytest.mark.parametrize("code", ["invalid_client", "unauthorized_client"])
+async def test_only_invalid_grant_clears_refresh_credentials(server, store, code):
+    s = server()
+    before = await signed_in(s, store)
+    s.token_answer = (400, {"error": code})
+    assert not await OAuthProvider("s", s.url, store).refused(None)
+    assert store.load("s", s.url) == before
+
+
+async def test_an_expired_token_without_refresh_is_not_sent(server, store):
+    s = server()
+    made = await signed_in(s, store)
+    made.refresh_token, made.expires_at = "", time.time() - 1
+    store.save(made)
+    assert await OAuthProvider("s", s.url, store).headers() == {}
+
+
+async def test_a_token_does_not_gain_lifetime_when_the_wall_clock_goes_back(
+    server, store, monkeypatch
+):
+    s = server()
+    made = await signed_in(s, store)
+    now = time.time()
+    monkeypatch.setattr(mcp_oauth.time, "time", lambda: now - 3600)
+    assert not made.usable(time.time())
+
+
+@pytest.mark.parametrize("lasts", [float("inf"), float("nan"), -1, "nonsense"])
+async def test_invalid_expiry_never_creates_an_unbounded_token(server, store, lasts):
+    s = server()
+    s.token_answer = (200, {"access_token": "fake", "expires_in": lasts})
+    with pytest.raises(SignInError, match="expiry"):
+        await signed_in(s, store)
+    assert store.load("s", s.url) is None
+
+
+async def test_refresh_finishes_before_sign_out_deletes_and_revokes_the_latest_pair(
+    server, store
+):
+    s = server()
+    await signed_in(s, store)
+    age(store, s)
+    s.token_delay = 0.05
+    refreshing = asyncio.create_task(OAuthProvider("s", s.url, store).headers())
+    await until(lambda: len(s.bodies("/auth/token")) == 2)
+    await asyncio.wait_for(sign_out("s", s.url, store), 2)
+    await refreshing
+    assert store.load("s", s.url) is None
+    assert not s.access or set(s.access) <= set(s.revoked) | {"access-3"}
+    assert "refresh-6" in s.revoked and "access-5" in s.revoked
+
+
+async def test_remote_endpoint_addresses_are_absent_from_errors_and_protocol_logs(
+    server, caplog, monkeypatch
+):
+    s = server()
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(
+        s,
+        "answer",
+        lambda *args: (302, {"Location": "https://elsewhere.example/"}, None),
+    )
+    with pytest.raises(SignInError) as caught:
+        await mcp_oauth._send(
+            "GET", s.origin + "/PRIVATE_PATH?key=PRIVATE_QUERY", s.url
+        )
+    assert "PRIVATE" not in str(caught.value) + caplog.text
+
+
+async def test_unrecognized_remote_error_words_are_not_displayed(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    await flow.start()
+    flow.submit(s.approve(flow.url, error="UNTRUSTED_REMOTE_WORD"))
+    with pytest.raises(SignInError) as caught:
+        await flow.wait()
+    assert "UNTRUSTED" not in str(caught.value)
+
+
+async def test_scope_guidance_quotes_shell_metacharacters(server, store, tmp_path):
+    import shlex
+
+    s = server(needs=("$(printf${IFS}surprise)",))
+    await signed_in(s, store)
+    m = await pool(tmp_path, {"s": {"url": s.url}})
+    try:
+        with pytest.raises(MCPCallError):
+            await m.server("s").call_tool("who", {})
+        reason = m.get_stats()["servers"]["s"]["reason"]
+        assert "'read write $(printf${IFS}surprise)'" in reason
+        assert (
+            shlex.split(reason.split(": ", 1)[1])[-1]
+            == "read write $(printf${IFS}surprise)"
+        )
+    finally:
+        await m.disconnect_all()
+
+
+async def test_private_protocol_logging_leaves_other_tasks_and_filters_alone(caplog):
+    from yunshu_engine.private_http import private_http
+
+    caplog.set_level(logging.DEBUG)
+    log = logging.getLogger("httpx")
+    before = list(log.filters)
+    go = asyncio.Event()
+
+    async def elsewhere():
+        await go.wait()
+        log.info("other task visible")
+
+    other = asyncio.create_task(elsewhere())
+    async with private_http():
+        go.set()
+        await other
+        log.info("private request hidden")
+    log.info("after visible")
+    assert log.filters == before
+    assert "other task visible" in caplog.text and "after visible" in caplog.text
+    assert "private request hidden" not in caplog.text
+
+
+async def test_public_same_origin_http_is_not_an_authorization_channel(monkeypatch):
+    from yunshu_engine.netguard import Target
+
+    async def resolved(url, *, allow_private):
+        return Target(url, "public.example", 80, "http", "93.184.216.34")
+
+    monkeypatch.setattr(mcp_oauth, "resolve_target", resolved)
+    with pytest.raises(SignInError, match="HTTPS"):
+        await mcp_oauth._allowed(
+            "http://public.example/token", "http://public.example/mcp"
+        )
+
+
+async def test_a_document_cannot_expand_the_configured_private_origin(server):
+    s, other = server(), server()
+    target = await mcp_oauth._allowed(s.origin + "/token", s.url)
+    assert target.ip == "127.0.0.1"
+    with pytest.raises(SignInError):
+        await mcp_oauth._allowed(other.origin + "/token", s.url)
+    assert not other.requests
+
+
+async def test_resource_identifiers_may_not_have_fragments(server, store):
+    s = server()
+    s.resource += "#wrong"
+    with pytest.raises(SignInError, match="another address"):
+        await SignIn("s", s.url, store=store).start()
+
+
+@pytest.mark.parametrize(
+    "parameter",
+    [
+        "scope=write",
+        "state=other",
+        "client_id=other",
+        "redirect_uri=https://other.example",
+    ],
+)
+async def test_authorization_endpoint_cannot_override_the_selected_parameters(
+    server, store, parameter
+):
+    s = server()
+    s.overrides["authorization_endpoint"] = s.issuer + "/authorize?" + parameter
+    flow = SignIn("s", s.url, scopes=["read"], store=store)
+    try:
+        with pytest.raises(SignInError, match="parameters"):
+            await flow.start()
+    finally:
+        await flow.close()
+
+
+async def test_a_provider_refuses_credentials_from_a_different_pinned_issuer(
+    server, store
+):
+    s = server()
+    await signed_in(s, store)
+    assert (
+        await OAuthProvider("s", s.url, store, issuer=s.issuer + "/changed").headers()
+        == {}
+    )
+
+
+async def test_same_origin_is_not_permission_for_public_dns_to_turn_private(
+    monkeypatch,
+):
+    from yunshu_engine.netguard import Target, UrlNotAllowedError
+
+    async def rebound(url, *, allow_private):
+        if not allow_private:
+            raise UrlNotAllowedError("private answer")
+        return Target(url, "public.example", 443, "https", "127.0.0.1")
+
+    monkeypatch.setattr(mcp_oauth, "resolve_target", rebound)
+    with pytest.raises(SignInError, match="not allowed"):
+        await mcp_oauth._allowed(
+            "https://public.example/token", "https://public.example/mcp"
+        )
+
+
+async def test_an_operator_configured_private_dns_origin_can_still_sign_in_and_revoke(
+    server, store, monkeypatch
+):
+    from yunshu_engine import mcp_connection
+    from yunshu_engine.netguard import Target, UrlNotAllowedError
+
+    s = server()
+    s.origin = s.origin.replace("127.0.0.1", "configured.lan")
+    s.url, s.issuer = s.origin + "/mcp/plugin", s.origin + "/auth"
+    s.resource = s.url
+    real = mcp_oauth.resolve_target
+
+    async def resolved(url, *, allow_private):
+        parts = urlsplit(url)
+        if parts.hostname == "configured.lan":
+            if not allow_private:
+                raise UrlNotAllowedError("private")
+            return Target(url, "configured.lan", parts.port, "http", "127.0.0.1")
+        return await real(url, allow_private=allow_private)
+
+    monkeypatch.setattr(mcp_oauth, "resolve_target", resolved)
+    monkeypatch.setattr(mcp_connection, "resolve_target", resolved)
+    made = await signed_in(s, store)
+    assert made.private_origin is True
+    assert await sign_out("s", s.url, store) is True
+
+
+async def test_a_public_origin_cannot_turn_private_during_refresh(
+    server, store, monkeypatch
+):
+    s = server()
+    made = await signed_in(s, store)
+    made.private_origin = False
+    made.expires_at = time.time() - 1
+    store.save(made)
+    assert await OAuthProvider("s", s.url, store).headers() == {}
+    assert len(s.bodies("/auth/token")) == 1
+
+
+async def test_remote_scope_guidance_cannot_inject_terminal_controls(store, caplog):
+    conn = mcp_client.MCPServerConnection(
+        parse_server("s", {"url": "https://example.test/mcp"})
+    )
+    error = mcp_oauth.McpError(
+        "refused",
+        status=403,
+        www_authenticate='Bearer error="insufficient_scope", scope="read\x1b[31m"',
+    )
+    conn._refused(error)
+    assert "\x1b" not in conn.reason + caplog.text
+
+
+def test_a_restart_of_the_mac_or_a_corrected_clock_does_not_end_a_sign_in(monkeypatch):
+    now = time.time()
+    made = Credentials(
+        "s",
+        "https://x.example/mcp",
+        access_token="t",
+        expires_at=now + 1000,
+        issued_at=now,
+        issued_steady=time.monotonic() + 10_000,  # the Mac ran longer before
+        lifetime_s=1000,
+    )
+    assert made.usable(now) and made.usable(now - 5)
+    assert not made.usable(now + 1001) and not made.usable(now - 3600)

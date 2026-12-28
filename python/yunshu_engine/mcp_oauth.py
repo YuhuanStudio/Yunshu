@@ -24,13 +24,16 @@ import fcntl
 import hashlib
 import hmac
 import html
+import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import secrets
 import time
-from dataclasses import asdict, dataclass, field
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
@@ -39,7 +42,9 @@ import httpx
 
 from .mcp_connection import McpConnection, McpError
 from .netguard import (
+    Target,
     UrlNotAllowedError,
+    is_forbidden_ip,
     join_url,
     origin_of,
     pin_request,
@@ -47,12 +52,14 @@ from .netguard import (
     same_origin,
 )
 from .private_files import atomic_write_json
+from .private_http import private_http
 
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_S = 15.0
 _MAX_BYTES = 1 << 20
 _RENEW_BEFORE_S = 60.0
+_CLOCK_SLACK_S = 60.0  # what setting the clock may move it back
 _SIGN_IN_S = 600.0  # how long the browser may take
 _CLIENT_NAME = "Yunshu"
 
@@ -135,11 +142,29 @@ class Credentials:
     access_token: str = ""
     refresh_token: str = ""
     expires_at: float | None = None  # wall clock; None: the server did not say
+    sign_in_id: str = ""
+    private_origin: bool | None = (
+        None  # established at sign-in, never widened by a remote document
+    )
 
-    def usable(self, now: float) -> bool:
-        return bool(self.access_token) and (
-            self.expires_at is None or now < self.expires_at
-        )
+    issued_at: float | None = None
+    issued_steady: float | None = None
+    lifetime_s: float | None = None
+
+    def usable(self, now: float, before: float = 0) -> bool:
+        if not self.access_token or (
+            self.issued_at is not None and now < self.issued_at - _CLOCK_SLACK_S
+        ):
+            return False
+        if self.expires_at is not None and now + before >= self.expires_at:
+            return False
+        if self.issued_steady is not None:
+            # below zero after a restart of the Mac: only the wall clock knows then, and a token without a refresh
+            # token must not be lost by a restart
+            elapsed = time.monotonic() - self.issued_steady
+            if self.lifetime_s is not None and elapsed + before >= self.lifetime_s:
+                return False
+        return True
 
 
 class TokenStore:
@@ -221,21 +246,63 @@ class TokenStore:
 # ── requests ──
 
 
+_origin_target: ContextVar[tuple[str, Target] | None] = ContextVar(
+    "mcp_oauth_origin", default=None
+)
+
+
+def _literal_private(url: str) -> bool:
+    host = urlsplit(url).hostname or ""
+    if host.lower() == "localhost":
+        return True
+    try:
+        ipaddress.ip_address(host)
+        return is_forbidden_ip(host)
+    except ValueError:
+        return False
+
+
+@contextlib.asynccontextmanager
+async def _network(url: str, *, allow_private: bool):
+    """Pin the operator's origin for this operation. A public origin cannot become a private one on a later renewal."""
+    try:
+        async with asyncio.timeout(_TIMEOUT_S):
+            target = await resolve_target(url, allow_private=allow_private)
+    except (UrlNotAllowedError, TimeoutError):
+        raise SignInError(
+            "the configured sign-in origin is not allowed or cannot be reached"
+        ) from None
+    token = _origin_target.set((url, target))
+    try:
+        yield target
+    finally:
+        _origin_target.reset(token)
+
+
 async def _allowed(url: str, server_url: str):
     """The checked address of ``url``. A document of a remote server may name any address, so: HTTPS on a public one,
     or the origin the operator configured himself (a server on this machine or network)."""
     try:
         if same_origin(url, server_url):
-            return await resolve_target(url, allow_private=True)
+            trusted = _origin_target.get()
+            target = (
+                trusted[1]
+                if trusted and same_origin(trusted[0], server_url)
+                else await resolve_target(
+                    url, allow_private=_literal_private(server_url)
+                )
+            )
+            if target.scheme != "https" and not is_forbidden_ip(target.ip):
+                raise SignInError("the server names an address that is not HTTPS")
+            return target
         if origin_of(url)[0] != "https":
             raise SignInError("the server names an address that is not HTTPS")
         return await resolve_target(url, allow_private=False)
     except UrlNotAllowedError as e:
-        raise SignInError(
-            f"the server names an address that is not allowed: {e}"
-        ) from e
+        raise SignInError("the server names an address that is not allowed") from e
 
 
+@private_http()
 async def _send(
     method: str,
     url: str,
@@ -293,17 +360,38 @@ async def _send(
 
 
 def _place(url: str) -> str:
-    """An address without its query, for a message."""
-    p = urlsplit(url)
-    return f"{p.scheme}://{p.hostname}{p.path}"
+    """Remote paths and queries can hold credentials or text chosen by an attacker."""
+    return "the sign-in endpoint"
 
 
-_WORD = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+_ERROR_CODES = frozenset(
+    {
+        "invalid_request",
+        "unauthorized_client",
+        "access_denied",
+        "unsupported_response_type",
+        "invalid_scope",
+        "server_error",
+        "temporarily_unavailable",
+        "invalid_client",
+        "invalid_grant",
+        "unsupported_grant_type",
+        "invalid_target",
+        "invalid_redirect_uri",
+        "invalid_client_metadata",
+        "invalid_software_statement",
+        "unapproved_software_statement",
+        "interaction_required",
+        "login_required",
+        "consent_required",
+        "request_not_supported",
+    }
+)
 
 
 def _oauth_error(found: dict) -> str:
     code = found.get("error")
-    return code if isinstance(code, str) and _WORD.fullmatch(code) else ""
+    return code if isinstance(code, str) and code in _ERROR_CODES else ""
 
 
 # ── finding out how to sign in ──
@@ -337,7 +425,7 @@ def _well_known(url: str, name: str, *, append: bool = False) -> str:
 
 def _covers(resource: str, url: str) -> bool:
     """Whether metadata for ``resource`` speaks about ``url``: the same address, or one above it on the same origin."""
-    if not same_origin(resource, url):
+    if not same_origin(resource, url) or urlsplit(resource).fragment:
         return False
     above = urlsplit(resource).path.rstrip("/") + "/"
     return (urlsplit(url).path.rstrip("/") + "/").startswith(above)
@@ -359,6 +447,7 @@ class Discovery:
         return v if isinstance(v, str) else ""
 
 
+@private_http()
 async def _challenge(url: str) -> dict[str, str]:
     """What the server answers to a caller without a token."""
     conn = McpConnection(url, allow_private=True, timeout=_TIMEOUT_S)
@@ -526,13 +615,17 @@ def _client_auth(c: Credentials) -> tuple[dict[str, str], dict[str, str]]:
 async def _token_request(c: Credentials, form: dict[str, str]) -> None:
     """Ask the token endpoint and put its answer into ``c``."""
     fields, headers = _client_auth(c)
-    status, found = await _send(
-        "POST",
-        c.token_endpoint,
-        c.url,
-        form={**form, **fields, "resource": c.resource},
-        headers=headers,
+    private = (
+        c.private_origin if c.private_origin is not None else _literal_private(c.url)
     )
+    async with _network(c.url, allow_private=private):
+        status, found = await _send(
+            "POST",
+            c.token_endpoint,
+            c.url,
+            form={**form, **fields, "resource": c.resource},
+            headers=headers,
+        )
     token = found.get("access_token")
     if status != 200 or not isinstance(token, str) or not token:
         code = _oauth_error(found)
@@ -550,11 +643,16 @@ async def _token_request(c: Credentials, form: dict[str, str]) -> None:
     lasts = found.get("expires_in")
     if isinstance(lasts, str) and lasts.isdigit():
         lasts = int(lasts)
-    c.expires_at = (
-        time.time() + lasts
-        if isinstance(lasts, (int, float)) and not isinstance(lasts, bool)
-        else None
-    )
+    if "expires_in" in found and (
+        not isinstance(lasts, (int, float))
+        or isinstance(lasts, bool)
+        or not math.isfinite(lasts)
+        or lasts < 0
+    ):
+        raise SignInError("the authorization server gave an invalid token expiry")
+    c.issued_at, c.issued_steady = time.time(), time.monotonic()
+    c.lifetime_s = lasts
+    c.expires_at = c.issued_at + lasts if lasts is not None else None
     if isinstance(found.get("scope"), str):
         c.scopes = found["scope"].split()
 
@@ -596,12 +694,17 @@ class SignIn:
 
     async def start(self) -> str:
         try:
-            return await self._start()
+            async with _network(self.url_of_server, allow_private=True):
+                return await self._start()
         except BaseException:
             await self.close()
             raise
 
     async def _start(self) -> str:
+        if self.settings.client_id and not self.settings.issuer:
+            raise SignInError(
+                "a pre-registered client needs auth.issuer to bind it to its authorization server"
+            )
         found = self._found = await discover(self.url_of_server, self.settings)
         old = self.store.load(self.server, self.url_of_server)
         same = old if old and old.issuer == found.issuer else None
@@ -622,6 +725,7 @@ class SignIn:
             urlsplit(same.redirect_uri).port or 0 if same else 0
         )
         port = await self._listen(port)
+        origin = _origin_target.get()
         made = Credentials(
             self.server,
             self.url_of_server,
@@ -631,6 +735,7 @@ class SignIn:
             revocation_endpoint=found.endpoint("revocation_endpoint"),
             scopes=scopes,
             redirect_uri=f"http://127.0.0.1:{port}/callback",
+            private_origin=is_forbidden_ip(origin[1].ip) if origin else False,
         )
         if self.settings.client_id:
             made.client_id = self.settings.client_id
@@ -674,8 +779,31 @@ class SignIn:
         at = found.endpoint("authorization_endpoint")
         await _allowed(at, self.url_of_server)  # the browser is sent there
         p = urlsplit(at)
+        if p.fragment or any(
+            k in query for k, _ in parse_qsl(p.query, keep_blank_values=True)
+        ):
+            raise SignInError("the authorization endpoint overrides sign-in parameters")
         joined = "&".join(q for q in (p.query, urlencode(query)) if q)
         self.url = urlunsplit((p.scheme, p.netloc, p.path, joined, ""))
+        async with self.store.lock(self.server, self.url_of_server):
+            self.store.save_waiting(
+                self.server,
+                self.url_of_server,
+                {
+                    "id": self.id,
+                    "made": asdict(made),
+                    "state": self._state,
+                    "verifier": self._verifier,
+                    "says_issuer": found.metadata.get(
+                        "authorization_response_iss_parameter_supported"
+                    )
+                    is True,
+                    "began": time.time(),
+                    "until": time.time() + _SIGN_IN_S,
+                    "steady": time.monotonic(),
+                    "steady_until": time.monotonic() + _SIGN_IN_S,
+                },
+            )
         return self.url
 
     async def _get_client(self, made: Credentials) -> None:
@@ -706,11 +834,36 @@ class SignIn:
         try:
             async with asyncio.timeout(10):
                 line = (await reader.readline()).decode("latin-1").split(" ")
-                while (await reader.readline()).strip():
-                    pass
+                headers = {}
+                size = sum(len(part) for part in line)
+                while raw := (await reader.readline()).strip():
+                    size += len(raw)
+                    if size > 16384:
+                        raise ValueError("headers too large")
+                    name, sep, value = raw.decode("latin-1").partition(":")
+                    name = name.lower()
+                    if not sep or name in headers:
+                        raise ValueError("invalid headers")
+                    headers[name] = value.strip()
             target = line[1] if len(line) > 1 and line[0] == "GET" else ""
             if urlsplit(target).path == "/callback":
                 try:
+                    assert self._made is not None
+                    expected = urlsplit(self._made.redirect_uri)
+                    if (
+                        headers.get("host", "").lower() != expected.netloc.lower()
+                        or (
+                            headers.get("origin")
+                            and not same_origin(
+                                headers["origin"], self._made.redirect_uri
+                            )
+                        )
+                        or not target.startswith("/")
+                        or target.startswith("//")
+                    ):
+                        raise SignInError(
+                            "This callback address is not the registered address."
+                        )
                     self._take(urlsplit(target).query)
                     status = "200 OK"
                     text = "Yunshu has the answer. You can close this window."
@@ -731,7 +884,15 @@ class SignIn:
 
     def _take(self, query: str) -> None:
         """One answer of the browser. Only one with our ``state`` counts, and only the first."""
-        got = dict(parse_qsl(query, keep_blank_values=True))
+        if asyncio.get_running_loop().time() >= self._deadline:
+            raise SignInError("This sign-in has expired: begin a new one.", "expired")
+        try:
+            pairs = parse_qsl(query, keep_blank_values=True, max_num_fields=128)
+        except ValueError:
+            raise SignInError("This answer has too many parameters.") from None
+        got = dict(pairs)
+        if len(got) != len(pairs):
+            raise SignInError("This answer has duplicate parameters.")
         if not hmac.compare_digest(got.get("state", "").encode(), self._state.encode()):
             raise SignInError(
                 "This answer does not belong to the sign-in that is waiting."
@@ -739,16 +900,21 @@ class SignIn:
         if self._answer is None or self._answer.done():
             raise SignInError("This sign-in already has its answer.")
         self._answer.set_result(got)
-        self.store.waiting(self.server, self.url_of_server).unlink(missing_ok=True)
 
     def submit(self, callback_url: str) -> None:
         """The address the browser ended on, when it could not reach this machine."""
         # a terminal or a mail may have broken the long address into lines
         address = re.sub(r"\s+", "", callback_url)
         try:
-            query = urlsplit(address).query
+            parsed = urlsplit(address)
+            query = parsed.query
         except ValueError:
-            query = ""
+            parsed, query = urlsplit(""), ""
+        if self._made and (
+            urlunsplit((*parsed[:3], "", "")) != self._made.redirect_uri
+            or parsed.fragment
+        ):
+            raise SignInError("This is not the address registered for this callback.")
         got = dict(parse_qsl(query, keep_blank_values=True))
         if not got.get("state") or not ("code" in got or "error" in got):
             raise SignInError(
@@ -760,26 +926,19 @@ class SignIn:
     async def put_aside(self) -> None:
         """Stop listening and keep what is needed to finish, for :meth:`resume`. The file is the owner's alone: with it
         and the browser's answer somebody could finish the sign-in."""
-        assert self._made is not None and self._found is not None
-        left = self._deadline - asyncio.get_running_loop().time()
-        self.store.save_waiting(
-            self.server,
-            self.url_of_server,
-            {
-                "made": asdict(self._made),
-                "state": self._state,
-                "verifier": self._verifier,
-                "says_issuer": self._found.metadata.get(
-                    "authorization_response_iss_parameter_supported"
-                )
-                is True,
-                "until": time.time() + left,
-            },
-        )
         await self.close()
 
     @classmethod
-    def resume(cls, server: str, url: str, store: TokenStore | None = None) -> SignIn:
+    async def resume(
+        cls, server: str, url: str, store: TokenStore | None = None
+    ) -> SignIn:
+        """Restore an attempt under the same lock as its completion, cancellation and sign-out."""
+        store = store or TokenStore()
+        async with store.lock(server, url):
+            return cls._restore(server, url, store)
+
+    @classmethod
+    def _restore(cls, server: str, url: str, store: TokenStore) -> SignIn:
         """The sign-in put aside for this server; then ``submit()`` and ``wait()``. It stays until it has its answer."""
         self = cls(server, url, store=store)
         path = self.store.waiting(server, url)
@@ -787,7 +946,15 @@ class SignIn:
             kept = json.loads(path.read_text("utf-8"))
             made = Credentials(**kept["made"])
             self._state, self._verifier = str(kept["state"]), str(kept["verifier"])
-            left = min(float(kept["until"]) - time.time(), _SIGN_IN_S)
+            self.id = kept["id"]
+            now, steady = time.time(), time.monotonic()
+            left = min(
+                float(kept["until"]) - now,
+                float(kept["steady_until"]) - steady,
+                _SIGN_IN_S,
+            )
+            if now < float(kept["began"]) or steady < float(kept["steady"]):
+                left = 0
             says = kept["says_issuer"] is True
         except (OSError, ValueError, TypeError, KeyError):
             raise SignInError("no sign-in is waiting: begin a new one") from None
@@ -830,24 +997,54 @@ class SignIn:
             ):
                 raise SignInError("the answer comes from another authorization server")
             if "error" in got:
-                code = got["error"] if _WORD.fullmatch(got["error"]) else "refused"
+                code = _oauth_error(got) or "refused"
                 raise SignInError(f"the authorization server refused: {code}", code)
             if not got.get("code"):
                 raise SignInError("the authorization server's answer holds no code")
-            await _token_request(
-                self._made,
-                {
-                    "grant_type": "authorization_code",
-                    "code": got["code"],
-                    "redirect_uri": self._made.redirect_uri,
-                    "code_verifier": self._verifier,
-                },
-            )
             async with self.store.lock(self.server, self.url_of_server):
+                try:
+                    current = self._restore(self.server, self.url_of_server, self.store)
+                except SignInError:
+                    raise SignInError(
+                        "This sign-in is no longer waiting: begin a new one."
+                    ) from None
+                if current.id != self.id:
+                    raise SignInError(
+                        "This sign-in is no longer waiting: begin a new one."
+                    )
+                # Claimed before exchange: a crash cannot cause a second process to replay the code.
+                self.store.waiting(self.server, self.url_of_server).unlink()
+                await _token_request(
+                    self._made,
+                    {
+                        "grant_type": "authorization_code",
+                        "code": got["code"],
+                        "redirect_uri": self._made.redirect_uri,
+                        "code_verifier": self._verifier,
+                    },
+                )
+                self._made.sign_in_id = self.id
                 self.store.save(self._made)
             return self._made
         finally:
             await self.close()
+            await self.cancel()
+
+    async def cancel(self) -> None:
+        """Cancel only this attempt, including one begun by another process."""
+        async with self.store.lock(self.server, self.url_of_server):
+            try:
+                kept = json.loads(
+                    self.store.waiting(self.server, self.url_of_server).read_text(
+                        "utf-8"
+                    )
+                )
+            except (OSError, ValueError):
+                return
+            if kept.get("id") == self.id:
+                self.store.waiting(self.server, self.url_of_server).unlink(
+                    missing_ok=True
+                )
 
     async def close(self) -> None:
         for server in self._servers:
@@ -869,22 +1066,32 @@ async def sign_out(
         try:
             if made and made.revocation_endpoint:
                 fields, headers = _client_auth(made)
-                answers = [
-                    (
-                        await _send(
-                            "POST",
-                            made.revocation_endpoint,
-                            url,
-                            form={"token": token, "token_type_hint": kind, **fields},
-                            headers=headers,
+                private = (
+                    made.private_origin
+                    if made.private_origin is not None
+                    else _literal_private(url)
+                )
+                async with _network(url, allow_private=private):
+                    answers = [
+                        (
+                            await _send(
+                                "POST",
+                                made.revocation_endpoint,
+                                url,
+                                form={
+                                    "token": token,
+                                    "token_type_hint": kind,
+                                    **fields,
+                                },
+                                headers=headers,
+                            )
+                        )[0]
+                        for kind, token in (
+                            ("refresh_token", made.refresh_token),
+                            ("access_token", made.access_token),
                         )
-                    )[0]
-                    for kind, token in (
-                        ("refresh_token", made.refresh_token),
-                        ("access_token", made.access_token),
-                    )
-                    if token
-                ]
+                        if token
+                    ]
                 told = bool(answers) and all(a == 200 for a in answers)
         except SignInError:
             told = False
@@ -899,8 +1106,16 @@ async def sign_out(
 class OAuthProvider:
     """The :class:`~yunshu_engine.mcp_connection.McpAuth` of one configured server."""
 
-    def __init__(self, server: str, url: str, store: TokenStore | None = None) -> None:
+    def __init__(
+        self,
+        server: str,
+        url: str,
+        store: TokenStore | None = None,
+        *,
+        issuer: str = "",
+    ) -> None:
         self.server, self.url = server, url
+        self.issuer = issuer
         self.store = store or TokenStore()
         self._made: Credentials | None = None
         self._stamp = -1
@@ -910,6 +1125,12 @@ class OAuthProvider:
         stamp = self.store.stamp(self.server, self.url)
         if stamp != self._stamp:
             self._made = self.store.load(self.server, self.url)
+            if (
+                self._made is not None
+                and self.issuer
+                and self._made.issuer != self.issuer
+            ):
+                self._made = None
             self._stamp = stamp
         return self._made
 
@@ -921,14 +1142,10 @@ class OAuthProvider:
         made = self._load()
         if made is None or not made.access_token:
             return {}
-        if (
-            made.refresh_token
-            and made.expires_at is not None
-            and time.time() > made.expires_at - _RENEW_BEFORE_S
-        ):
+        if made.refresh_token and not made.usable(time.time(), _RENEW_BEFORE_S):
             await self._renew(made.access_token)
             made = self._load()
-        if made is None or not made.access_token:
+        if made is None or not made.usable(time.time()):
             return {}
         return {"Authorization": f"Bearer {made.access_token}"}
 
@@ -949,6 +1166,9 @@ class OAuthProvider:
                 return True
             if not made.refresh_token:
                 return False
+            # Do not mutate the cached credentials before the new file is durable.
+            made = replace(made)
+            self._stamp = -1
             try:
                 await _token_request(
                     made,
@@ -964,10 +1184,8 @@ class OAuthProvider:
                     self.server,
                     e,
                 )
-                if e.code in ("invalid_grant", "invalid_client", "unauthorized_client"):
+                if e.code == "invalid_grant":
                     made.access_token = made.refresh_token = ""
-                    if e.code != "invalid_grant":
-                        made.client_id = made.client_secret = ""
                     self.store.save(made)
                 return False
             # kept before it is used: with rotation the old refresh token is dead already
@@ -984,6 +1202,16 @@ def missing_scopes(
     if error.status != 403 or asked.get("error") != "insufficient_scope":
         return []
     made = store.load(server, url)
+    # RFC 6749 scope-token excludes controls, spaces, quotes, backslashes and non-ASCII. In particular a challenge
+    # must not become terminal escape sequences in the command shown by status or in the log.
+    valid = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]+")
     return list(
-        dict.fromkeys((*(made.scopes if made else ()), *asked.get("scope", "").split()))
+        dict.fromkeys(
+            scope
+            for scope in (
+                *(made.scopes if made else ()),
+                *asked.get("scope", "").split(),
+            )
+            if valid.fullmatch(scope)
+        )
     )

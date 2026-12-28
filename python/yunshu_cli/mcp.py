@@ -1,15 +1,13 @@
 """``yunshu mcp``: the MCP tool servers the models may use, and signing in to them.
 
 It reads and writes the same configuration file and the same private token files as the server. A running server sees
-a sign-in within seconds; a changed list of servers needs a restart.
+sign-ins and changes to the server list within seconds.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import os
-import shutil
 import sys
 import termios
 import webbrowser
@@ -32,11 +30,9 @@ _CONFIG = typer.Option(
 
 
 def _config_path(given: Path | None) -> Path:
-    from yunshu_engine import settings
-    from yunshu_engine.mcp_client import default_config_path
+    from yunshu_engine.mcp_config import config_path
 
-    configured = settings.get("YUNSHU_MCP_CONFIG")
-    return (given or Path(configured or default_config_path())).expanduser()
+    return config_path(given)
 
 
 def _servers(config: Path | None):
@@ -60,23 +56,9 @@ def _server(name: str, config: Path | None):
 
 
 def _signed_in(server) -> str:
-    """none, fixed, signed_in, renewable or expired."""
-    import time
+    from yunshu_engine.mcp_config import credential_state
 
-    from yunshu_engine.mcp_oauth import TokenStore
-
-    if any(k.lower() == "authorization" for k in server.headers):
-        return "fixed"
-    made = (
-        TokenStore().load(server.server_id, server.url)
-        if server.transport != "stdio"
-        else None
-    )
-    if made is None or not made.access_token:
-        return "none"
-    if made.usable(time.time()):
-        return "signed_in"
-    return "renewable" if made.refresh_token else "expired"
+    return credential_state(server)
 
 
 _SAYS = {
@@ -307,7 +289,7 @@ def login(
 
     async def run() -> tuple[str, str, int]:
         if finish:
-            sign_in = SignIn.resume(name, server.url)
+            sign_in = await SignIn.resume(name, server.url)
             if fd is not None:
                 await _browser_or_paste(
                     sign_in, fd, "Paste the address the browser ended on (not shown):"
@@ -349,6 +331,8 @@ def login(
         state, reason, tools = asyncio.run(run())
     except SignInError as e:
         fail(f"Not signed in to {name}: {e}.".replace("..", "."))
+    except OSError:
+        fail("The sign-in could not be saved; check the host's storage.")
     except KeyboardInterrupt:
         fail(f"Not signed in to {name}: stopped.", code=130)
     if state != "connected":
@@ -368,7 +352,10 @@ def logout(
     from yunshu_engine.mcp_oauth import sign_out
 
     server = _server(name, config)
-    told = asyncio.run(sign_out(name, server.url))
+    try:
+        told = asyncio.run(sign_out(name, server.url))
+    except OSError:
+        fail("The sign-in could not be removed; check the host's storage.")
     says = {
         True: f"Signed out of {name}.",
         False: f"The token for {name} is gone from this Mac. The server could not be told, so the token may work "
@@ -381,27 +368,15 @@ def logout(
     )
 
 
-def _edit(path: Path, change) -> None:
-    """Change the servers of the file and keep everything else in it; the file before is kept beside it."""
-    from yunshu_engine.private_files import atomic_write
+def _write(name: str, entry: dict | None, path: Path) -> None:
+    from yunshu_engine.mcp_config import ConfigError, write_server
 
     try:
-        data = json.loads(path.read_text("utf-8")) if path.exists() else {}
-    except (OSError, ValueError):
-        fail(f"{path} is not readable JSON; nothing was changed.")
-    key = "servers" if "mcpServers" not in data and "servers" in data else "mcpServers"
-    servers = data.setdefault(key, {}) if isinstance(data, dict) else None
-    if not isinstance(servers, dict):
-        fail(f"{path} lists its servers in an array; change it by hand.")
-    change(servers)
-    if path.exists():
-        shutil.copy2(path, path.with_name(path.name + ".bak"))
-    # headers and variables in it may be secrets
-    atomic_write(
-        path,
-        (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode(),
-        private=True,
-    )
+        asyncio.run(write_server(name, entry, path=path))
+    except ConfigError as e:
+        fail(str(e), code=2)
+    except OSError:
+        fail("The MCP configuration could not be saved; check the host's storage.")
 
 
 @mcp_app.command("add")
@@ -417,6 +392,10 @@ def add(
     client_id: str = typer.Option(
         None, help="A client registered by hand, for servers that register none."
     ),
+    issuer: str = typer.Option(
+        None,
+        help="The issuer of a client registered by hand (required with --client-id).",
+    ),
     config: Path | None = _CONFIG,
 ) -> None:
     """Add a remote server to the configuration."""
@@ -431,6 +410,7 @@ def add(
     auth = {
         **({"scopes": scopes.split()} if scopes else {}),
         **({"client_id": client_id} if client_id else {}),
+        **({"issuer": issuer} if issuer else {}),
     }
     if auth:
         entry["auth"] = {"type": "oauth", **auth}
@@ -438,17 +418,12 @@ def add(
         fail(f"{problem}.", code=2)
     path = _config_path(config)
 
-    def change(servers: dict) -> None:
-        if name in servers:
-            fail(f"There is a server named {name} already in {path}.", code=2)
-        servers[name] = entry
-
-    _edit(path, change)
+    _write(name, entry, path)
     emit(
         {"server": name, "config": str(path)},
         lambda: typer.echo(
             f"Added {name} to {path}. If it wants a sign-in: yunshu mcp login {name}. "
-            "Restart the server to use it."
+            "A running server picks it up within seconds."
         ),
     )
 
@@ -459,19 +434,9 @@ def remove(
     config: Path | None = _CONFIG,
 ) -> None:
     """Remove a server from the configuration and forget its sign-in."""
-    from yunshu_engine.mcp_oauth import sign_out
-
-    server = {s.server_id: s for s in _servers(config)}.get(name)
     path = _config_path(config)
 
-    def change(servers: dict) -> None:
-        if name not in servers:
-            fail(f"No MCP server named {name} in {path}.", code=2)
-        del servers[name]
-
-    _edit(path, change)
-    if server is not None and server.url:
-        asyncio.run(sign_out(name, server.url))
+    _write(name, None, path)
     emit(
         {"server": name, "config": str(path)},
         lambda: typer.echo(f"Removed {name} from {path}."),

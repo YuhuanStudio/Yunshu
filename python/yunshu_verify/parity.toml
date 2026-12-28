@@ -1296,3 +1296,9 @@ reason = "Drama-3 first-audio and real-time-factor measurement needs a future TT
 [[keep]]
 legacy = "route_checks.lmstudio_native"
 reason = "LM Studio's native REST API: /api/v0 and /api/v1 models, chat plain and streamed; needs a cell on a served model"
+
+
+[[unit]]
+legacy = "route_checks.configured_mcp_management"
+tests = ["tests/unit/test_admin_mcp.py::test_the_registered_route_probe_exercises_the_complete_fake_lifecycle"]
+note = "The named CPU test executes the registered HTTP management probe with a disposable HOME and fake OAuth server, asserting every add/change/reconnect/login/status/finish/logout/cancel/remove step. No model or external account is needed."

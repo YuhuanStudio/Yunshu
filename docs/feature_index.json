@@ -243,7 +243,7 @@
       "id": "mcp",
       "group": "agents",
       "title": "MCP",
-      "summary": "native MCP endpoint, and remote MCP servers named in a request",
+      "summary": "native MCP endpoint, live remote-server configuration and OAuth sign-in through CLI or admin HTTP",
       "doc": "docs/guides/MCP.md",
       "status": "stable"
     },
