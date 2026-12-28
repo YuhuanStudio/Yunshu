@@ -1,3 +1,4 @@
+import { Figure } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { cleanKey } from "./key-text.ts";
 import { lazyPart } from "./lazy-page";
@@ -258,15 +259,8 @@ export function Readout({
 }) {
   return (
     <div className="min-w-0">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 truncate text-base font-semibold tabular-nums">
-        {value}
-        {unit && (
-          <span className="ml-1 text-xs font-normal text-muted-foreground">
-            {unit}
-          </span>
-        )}
-      </p>
+      <Figure label={label} value={value} unit={unit} />
+      {/* one line kept, so a hint that arrives moves nothing */}
       <p className="mt-0.5 min-h-[1.125rem] truncate text-xs text-muted-foreground">
         {hint}
       </p>

@@ -395,7 +395,7 @@ test.describe("requests page finished-request ring", () => {
       .or(page.getByRole("complementary", { name: "請求詳情" }));
     const breakdown = panel.getByRole("region", { name: "耗時分解" });
     await expect(
-      breakdown.locator("p", { hasText: /^排隊至預填開始$/ }),
+      breakdown.getByText("排隊至預填開始", { exact: true }).first(),
     ).toBeVisible();
     await expect(breakdown).toContainText("40 ms");
     await expect(breakdown).toContainText("300 ms");
