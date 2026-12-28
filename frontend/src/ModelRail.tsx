@@ -47,7 +47,7 @@ export function ModelRail({
       <div
         aria-hidden="true"
         data-testid="model-rail-reserve"
-        className="mb-3 rounded-[20px] border border-border bg-(--bg-card) p-1.5"
+        className="mb-3 rounded-2xl border border-border bg-(--bg-card) p-1.5"
         style={{ height: rows * 30 + 8 }}
       />
     );

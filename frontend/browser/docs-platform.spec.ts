@@ -154,12 +154,12 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
       `/console/?lang=${locale}#/docs/developers/serve-and-develop`,
     );
     await expect(
-      page.getByTestId("docs-article").locator('[role="img"] svg').first(),
+      page.getByTestId("docs-article").locator(".mermaid-container svg").first(),
     ).toBeVisible({ timeout: 20_000 }); // the diagram library is fetched and run first
     if (locale === "en") {
       const svg = page
         .getByTestId("docs-article")
-        .locator('[role="img"] svg')
+        .locator(".mermaid-container svg")
         .first();
       const initial = await svg.innerHTML();
       await page.locator("header.shell-bar [data-theme-toggle] button").click();

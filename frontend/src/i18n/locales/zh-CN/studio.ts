@@ -157,6 +157,7 @@ const studio = {
   "voice.hangUp": "结束对话",
   "voice.hold": "按住下方按钮说话，松开后发送。",
   "voice.empty": "选一个模型后开始对话，双方的话会实时显示成字幕。",
+  "voice.you": "你",
   "voice.talk": "按住说话",
   "voice.release": "松开发送",
   "search.failed": "这项操作没有成功。",

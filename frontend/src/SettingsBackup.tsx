@@ -1,4 +1,3 @@
-import { dropLabels } from "./drop-labels.ts";
 import { useState } from "react";
 import {
   Alert,
@@ -271,10 +270,10 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
         description={t("settings.backup.restoreHelp")}
         control={
           <FileDropzone
-            labels={dropLabels()}
             accept="application/json,.json"
             onFiles={(files) => files[0] && void preview(files[0])}
-            className="btn btn-secondary btn-sm h-[34px] w-fit flex-row gap-1.5 border border-solid px-3 py-0"
+            variant="button"
+            buttonProps={{ size: "sm", variant: "secondary" }}
           >
             <Upload size={13} />
             {t("settings.backup.choose")}

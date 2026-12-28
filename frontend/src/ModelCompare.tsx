@@ -127,9 +127,9 @@ export function ModelCompare({
         <Table className="min-w-[520px] table-fixed">
           <thead>
             <tr>
-              <TableHead uppercase={false} className="w-28" />
+              <TableHead className="w-28" />
               {models.map((m) => (
-                <TableHead key={m.id} uppercase={false} className="align-top">
+                <TableHead key={m.id} className="align-top">
                   <div className="flex items-start gap-1">
                     <div className="min-w-0 flex-1">
                       <ModelName id={m.id} link />

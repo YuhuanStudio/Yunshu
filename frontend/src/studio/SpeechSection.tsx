@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioPlayer } from "@yuhuanowo/yunui/patterns";
+import { AudioPlayer, Waveform } from "@yuhuanowo/yunui/patterns";
 import {
   Button,
   Input,
@@ -21,7 +21,7 @@ import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import { KINDS, MediaHistory, ResultSlot, StudioLayout, StudioModelField, ensureLoaded, useChosenModel, useRun, useStudioHistory, useStudioModels } from "./studio-parts";
 import { CanWaitSwitch, useCanWait } from "./can-wait";
-import { StreamPlayer, Waveform, blobPeaks } from "./studio-audio";
+import { StreamPlayer, blobPeaks } from "./studio-audio";
 import { floatToWav, parseVoices, pcm16ToFloat, peaks, voiceLabel } from "./studio-lib";
 import { getJson, postBlob, postStream } from "./studio-net";
 import { VoiceCloneDialog } from "./VoiceClone";
@@ -250,7 +250,7 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
                 }}
               />
             ) : (
-              <Waveform peaks={bars} progress={1} label={t("studio.speech.wave")} onSeek={() => {}} />
+              <Waveform peaks={bars} progress={1} label={t("studio.speech.wave")} />
             )}
           </div>
         ) : (

@@ -160,6 +160,7 @@ const studio: Shape<typeof zh> = {
   "voice.hangUp": "End conversation",
   "voice.hold": "Hold the button below to speak; release to send.",
   "voice.empty": "Pick a model and start; both sides appear as live captions.",
+  "voice.you": "You",
   "voice.talk": "Hold to talk",
   "voice.release": "Release to send",
   "search.failed": "That did not work.",

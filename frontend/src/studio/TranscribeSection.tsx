@@ -1,10 +1,10 @@
-import { dropLabels } from "../drop-labels.ts";
 import { copyLabels } from "../copy-labels.ts";
 import { useEffect, useRef, useState } from "react";
 import {
   Button,
   FileDropzone,
   Input,
+  ListItem,
   SegmentedTray,
   Switch,
   CopyButton,
@@ -129,7 +129,7 @@ export function TranscribeSection({ connection, engine, visible = true }: { conn
           )}
         </div>
         {rec.error && <p className="text-xs text-error">{t(rec.error === "insecure" ? "studio.rec.insecure" : "studio.rec.denied")}</p>}
-        <FileDropzone labels={dropLabels()} accept="audio/*,video/*" onFiles={(f) => f[0] && (setShown(null), setInput({ blob: f[0], name: f[0].name }))} label={t("studio.rec.upload")} />
+        <FileDropzone accept="audio/*,video/*" onFiles={(f) => f[0] && (setShown(null), setInput({ blob: f[0], name: f[0].name }))} label={t("studio.rec.upload")} />
       </Field>
       {task === "transcriptions" && (
         <Field label={t("studio.transcribe.language")} hint={t("studio.transcribe.languageHint")}>
@@ -182,11 +182,7 @@ export function TranscribeSection({ connection, engine, visible = true }: { conn
               <ol className="space-y-1" data-testid="transcribe-segments">
                 {shown.segments.map((s, i) => (
                   <li key={i}>
-                    <Button
-                      variant="ghost"
-                      className={`h-auto w-full items-start justify-start gap-3 px-2 py-1 text-left ${i === active ? "bg-muted" : ""}`}
-                      onClick={() => seek(s.start)}
-                    >
+                    <ListItem className="items-start gap-3" selected={i === active} onClick={() => seek(s.start)}>
                       <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{clock(s.start)}</span>
                       <span className="whitespace-pre-wrap text-sm font-normal">
                         {shown.words.length
@@ -199,7 +195,7 @@ export function TranscribeSection({ connection, engine, visible = true }: { conn
                               ))
                           : s.text}
                       </span>
-                    </Button>
+                    </ListItem>
                   </li>
                 ))}
               </ol>
