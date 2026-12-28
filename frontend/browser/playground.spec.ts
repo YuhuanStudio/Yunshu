@@ -7,6 +7,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { headerMenu, openLibrary, historyList, toCompare, openParams, closeParams, regenerate } from "./support/playground-ui";
 
 type ModelFixture = {
   id: string;
@@ -399,11 +400,13 @@ async function openPlayground(
 
 /** The API format is a compact select (Chat Completions, Responses, Anthropic Messages). */
 async function pickDialect(page: Page, playground: Locator, label: string) {
-  await playground
+  const panel = await openParams(page);
+  await panel
     .getByRole("group", { name: "API 格式" })
     .getByRole("button")
     .click();
   await page.getByRole("option", { name: label, exact: true }).click();
+  await closeParams(page);
 }
 
 async function installDiagnostics(
@@ -629,7 +632,7 @@ test("compare mode runs sequentially and reports identical greedy output", async
     "compare",
   );
   const playground = await openPlayground(page, api);
-  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  await toCompare(page);
   await playground.getByRole("tab", { name: "貪婪 T=0" }).nth(0).click();
   await playground.getByRole("tab", { name: "貪婪 T=0" }).nth(1).click();
   await playground.locator("textarea").first().fill("same prompt");
@@ -671,7 +674,7 @@ test("compare can add a third and fourth column, runs them one after another and
   await api.attach(page);
   await installDiagnostics(page, api.expectedResponses, "compare-n");
   const playground = await openPlayground(page, api);
-  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  await toCompare(page);
   const add = page.getByTestId("compare-add-column").first();
   await add.click();
   await playground.locator("textarea").first().fill("same prompt");
@@ -719,7 +722,7 @@ test.describe("phone", () => {
     await api.attach(page);
     await installDiagnostics(page, api.expectedResponses, "compare-phone");
     const playground = await openPlayground(page, api);
-    await page.getByRole("tab", { name: "比較", exact: true }).click();
+    await toCompare(page);
     const add = page.getByTestId("compare-add-column").first();
     await add.click();
     await add.click();
@@ -762,8 +765,11 @@ test("the Models compare link opens the Playground in compare mode with those mo
     location.hash = "#/playground?action=compare&models=Qwen3.8-27B,Qwen3.5-9B";
   });
   await expect(
-    page.getByRole("tab", { name: "比較", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
+    page.getByRole("button", { name: "比較", exact: true }),
+  ).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(page.getByTestId("compare-add-column").first()).toBeVisible();
 });
 
@@ -778,7 +784,7 @@ test("compare mode shows the first divergence offset and never claims identity",
     "diverge",
   );
   const playground = await openPlayground(page, api);
-  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  await toCompare(page);
   await playground.getByRole("tab", { name: "貪婪 T=0" }).nth(0).click();
   await playground.getByRole("tab", { name: "貪婪 T=0" }).nth(1).click();
   await playground.locator("textarea").first().fill("DIVERGE now");
@@ -800,7 +806,7 @@ test("compare mode with sampling does not claim determinism", async ({
     "sampled",
   );
   const playground = await openPlayground(page, api);
-  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  await toCompare(page);
   await playground.locator("textarea").first().fill("same prompt");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   const delta = playground.getByTestId("compare-delta");
@@ -1055,12 +1061,12 @@ test("presets: built-in applies, a saved preset persists per service address and
   const api = createApiFixture();
   await api.attach(page);
   const playground = await openPlayground(page, api);
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await openLibrary(page);
   const library = page.getByTestId("playground-library");
   await library.getByRole("button", { name: "套用" }).first().click();
   await expect(page.getByText(/已套用預設「精確」/).first()).toBeVisible();
   // Save the current settings under a name.
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await openLibrary(page);
   await library.getByLabel("預設名稱").fill("我的預設");
   await library.getByRole("button", { name: "儲存目前設定" }).click();
   await expect(library.getByTestId("saved-preset")).toContainText("我的預設");
@@ -1105,7 +1111,7 @@ test("presets: built-in applies, a saved preset persists per service address and
   expect(stored).not.toContain(api.token);
   await page.reload();
   await page.getByRole("link", { name: "推理測試", exact: true }).click();
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await openLibrary(page);
   await expect(library.getByTestId("saved-preset")).toContainText("我的預設");
   await library.getByRole("button", { name: "更多動作" }).first().click();
   await page.getByRole("menuitem", { name: "刪除" }).click();
@@ -1124,18 +1130,24 @@ test("history: a finished chat is kept locally, resumes after a new test, delete
   await expect(playground).toContainText("is four.");
   await page.getByRole("button", { name: "新測試" }).click();
   await expect(playground).not.toContainText("is four.");
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
-  const library = page.getByTestId("playground-library");
-  await library.getByRole("tab", { name: "紀錄" }).click();
-  const list = library.getByTestId("history-list");
+  const list = historyList(page);
   await expect(list).toContainText("remember this chat");
   await list.locator("[data-row]").first().click();
   await expect(playground).toContainText("is four.");
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
-  await library.getByRole("tab", { name: "紀錄" }).click();
-  await library.getByRole("button", { name: "更多動作" }).first().click();
+  await list.getByRole("button", { name: "更多動作" }).first().click();
   await page.getByRole("menuitem", { name: "刪除" }).click();
-  await expect(library).toContainText("尚無紀錄");
+  await expect(list.locator("[data-id]")).toHaveCount(0);
+  // the header menu clears the whole history, after asking
+  await page.getByRole("button", { name: "新測試" }).click();
+  await playground.locator("textarea").first().fill("one more chat");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(list).toContainText("one more chat");
+  await headerMenu(page, "清除全部紀錄");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "清除全部紀錄" })
+    .click();
+  await expect(list.locator("[data-id]")).toHaveCount(0);
 });
 
 test("storage that throws never breaks the playground", async ({ page }) => {
@@ -1162,7 +1174,7 @@ test("storage that throws never breaks the playground", async ({ page }) => {
   await playground.locator("textarea").first().fill("no storage");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   await expect(playground).toContainText("is four.");
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await openLibrary(page);
   await expect(page.getByTestId("playground-library")).toContainText(
     "瀏覽器拒絕儲存",
   );
@@ -1177,7 +1189,7 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
   await playground.locator("textarea").first().fill("branch me");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   await expect(playground).toContainText("is four.");
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await openLibrary(page);
   const library = page.getByTestId("playground-library");
   // Preset: save, rename, overwrite.
   await library.getByLabel("預設名稱").fill("原名");
@@ -1196,16 +1208,17 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
     .click();
   await expect(library.getByTestId("saved-preset")).toContainText("新名");
   // History: branch makes a second entry.
-  await library.getByRole("tab", { name: "紀錄" }).click();
-  await expect(library.getByTestId("history-list").locator("[data-id]")).toHaveCount(
-    1,
-  );
-  await library.getByRole("button", { name: "更多動作" }).first().click();
+  await page.keyboard.press("Escape");
+  await expect(library).toBeHidden();
+  await expect(historyList(page).locator("[data-id]")).toHaveCount(1);
+  await historyList(page)
+    .getByRole("button", { name: "更多動作" })
+    .first()
+    .click();
   await page.getByRole("menuitem", { name: "建立分支" }).click();
-  await expect(library.getByTestId("history-list").locator("[data-id]")).toHaveCount(
-    2,
-  );
-  await expect(library.getByTestId("history-list")).toContainText("（分支）");
+  await expect(historyList(page).locator("[data-id]")).toHaveCount(2);
+  await expect(historyList(page)).toContainText("（分支）");
+  await openLibrary(page);
   // Export, then import a wrong file (refused) and a good one (merged, undoable).
   const download = page.waitForEvent("download");
   await library.getByRole("button", { name: "匯出" }).click();
@@ -1238,7 +1251,7 @@ test.describe("phone compare layout", () => {
       "compare-phone-cards",
     );
     const playground = await openPlayground(page, api);
-    await page.getByRole("tab", { name: "比較", exact: true }).click();
+    await toCompare(page);
     const columns = page.getByTestId("compare-columns");
     const toggle = page.getByTestId("compare-columns-toggle");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -1268,17 +1281,17 @@ test.describe("phone compare layout", () => {
   });
 });
 
-// The side panel sits at the right edge: a model dropdown opened from it must stay inside the window and must not
-// give the panel or the page a sideways scroll (it opened to the right and ran off the screen, 2026-11-29).
+// A model dropdown of a compare column must stay inside the window and must not
+// give the page a sideways scroll (it opened to the right and ran off the screen, 2026-11-29).
 for (const width of [1440, 1100])
-  test(`side panel model pickers open inside the window at ${width} px`, async ({
+  test(`compare model pickers open inside the window at ${width} px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const api = createApiFixture();
     await api.attach(page);
     await openPlayground(page, api);
-    await page.getByRole("tab", { name: "比較", exact: true }).click();
+    await toCompare(page);
     for (const name of ["測試模型", "比較模型"]) {
       const group = page.getByRole("group", { name, exact: true }).last();
       await group.locator("button").first().click();
@@ -1381,7 +1394,7 @@ test("a long model list in a short window is capped to the room below the trigge
     });
   await api.attach(page);
   await openPlayground(page, api);
-  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  await toCompare(page);
   const trigger = page
     .getByRole("group", { name: "測試模型", exact: true })
     .last()
@@ -1412,32 +1425,6 @@ test("a long model list in a short window is capped to the room below the trigge
       ),
     );
   expect(scrolls).toBe(true);
-});
-
-test("scrolling the side panel until the trigger is out of view hides the open picker, and it returns with the trigger", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 420 });
-  const api = createApiFixture();
-  await api.attach(page);
-  await openPlayground(page, api);
-  await page.getByRole("tab", { name: "比較", exact: true }).click();
-  const trigger = page
-    .getByRole("group", { name: "測試模型", exact: true })
-    .last()
-    .locator("button")
-    .first();
-  await trigger.click();
-  const panel = page.locator('[data-yunui="model-select-panel"]');
-  await expect(panel).toBeVisible();
-  const scroller = page
-    .getByTestId("playground-panel")
-    .locator("> div")
-    .first();
-  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
-  await expect(panel).toBeHidden();
-  await scroller.evaluate((el) => (el.scrollTop = 0));
-  await expect(panel).toBeVisible();
 });
 
 test("a select near the bottom edge flips above its trigger and stays put", async ({
@@ -1480,7 +1467,7 @@ test("Tab leaves a ModelSelect panel for the control after the trigger, not the 
   const api = createApiFixture();
   await api.attach(page);
   await openPlayground(page, api);
-  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  await toCompare(page);
   const trigger = page
     .getByRole("group", { name: "測試模型", exact: true })
     .last()
@@ -1512,7 +1499,7 @@ test("a select in the phone settings sheet floats inside the window and picks wi
   const api = createApiFixture();
   await api.attach(page);
   await openPlayground(page, api);
-  await page.getByRole("button", { name: "生成參數" }).click();
+  await openParams(page);
   const trigger = page
     .getByRole("group", { name: "API 格式" })
     .locator("button")
@@ -1535,17 +1522,17 @@ test("a select in the phone settings sheet floats inside the window and picks wi
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-// Compare mode puts one w-60 picker per column and the add button in the header next to the 對話 / 比較 tabs; at
+// Compare mode puts one w-60 picker per column and the add button under the header's icon buttons; at
 // tablet widths the row did not wrap and the add button ran under the tabs (2026-11-29, 1100 px).
 for (const width of [1100, 1024, 820])
-  test(`compare header: pickers, add button and mode tabs do not overlap at ${width} px`, async ({
+  test(`compare header: pickers, add button and the header buttons do not overlap at ${width} px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const api = createApiFixture();
     await api.attach(page);
     await openPlayground(page, api);
-    await page.getByRole("tab", { name: "比較", exact: true }).click();
+    await toCompare(page);
     const add = page.getByTestId("compare-add-column");
     await expect(add).toBeVisible();
     // two columns, then three
@@ -1563,7 +1550,9 @@ for (const width of [1100, 1024, 820])
           '[data-testid="playground-toolbar"]',
         )!;
         return {
-          tabs: [...toolbar.querySelectorAll('[role="tab"]')].map(rect),
+          tabs: [...toolbar.querySelectorAll('[data-yunui="chat-header"] button')]
+            .map(rect)
+            .filter((r) => r.w > 0),
           // the picker wrappers, then the add button (the last child)
           pickers: [
             ...document.querySelectorAll(
@@ -1580,13 +1569,13 @@ for (const width of [1100, 1024, 820])
         b.x < a.x + a.w - 1 &&
         a.y < b.y + b.h - 1 &&
         b.y < a.y + a.h - 1;
-      expect(boxes.tabs.length).toBe(2);
+      expect(boxes.tabs.length).toBeGreaterThanOrEqual(5);
       const row = boxes.pickers;
       for (const tab of boxes.tabs)
         for (const item of row)
           expect(
             hit(item, tab),
-            `${columns} columns: item at x=${Math.round(item.x)} y=${Math.round(item.y)} under a mode tab`,
+            `${columns} columns: item at x=${Math.round(item.x)} y=${Math.round(item.y)} under a header button`,
           ).toBe(false);
       for (let i = 0; i < row.length; i++)
         for (let j = i + 1; j < row.length; j++)
@@ -2209,7 +2198,7 @@ test("shots: the model menu and compare mode", async ({ page }) => {
   await page.waitForTimeout(800);
   await shotIf(page, `ui-model-menu-${tag}`);
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  await toCompare(page);
   await playground.locator("textarea").first().fill("比較這兩個模型");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   await expect(playground.getByTestId("compare-col-b")).toContainText("tok/s");
@@ -2379,7 +2368,7 @@ test("a prompt can be edited and resent, regenerated replies and edited prompts 
   // No versions yet: no switcher.
   await expect(playground.getByRole("group", { name: "回覆版本" })).toHaveCount(0);
   // Regenerate keeps the first reply as version 1 of 2.
-  await playground.getByRole("button", { name: "重新生成" }).click();
+  await regenerate(page);
   const replies = playground.getByRole("group", { name: "回覆版本" });
   await expect(replies).toContainText("2 / 2");
   await replies.getByRole("button", { name: "上一個版本" }).click();
@@ -2464,7 +2453,7 @@ test("shots: edit, versions and drop hint", async ({ page }) => {
   await playground.locator("textarea").first().fill("Summarise the release notes.");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   await expect(playground).toContainText("is four.");
-  await playground.getByRole("button", { name: "重新生成" }).click();
+  await regenerate(page);
   await expect(
     playground.getByRole("group", { name: "回覆版本" }),
   ).toContainText("2 / 2");
@@ -2501,27 +2490,24 @@ test("history: search, rename (kept after resume), export Markdown and JSON, ver
   await playground.locator("textarea").first().fill("alpha question");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   await expect(playground).toContainText("is four.");
-  await playground.getByRole("button", { name: "重新生成" }).click();
+  await regenerate(page);
   await expect(playground.getByRole("group", { name: "回覆版本" })).toContainText("2 / 2");
   await page.getByRole("button", { name: "新測試" }).click();
   await playground.locator("textarea").first().fill("beta question");
   await page.getByRole("button", { name: "傳送測試", exact: true }).click();
   await expect(playground).toContainText("is four.");
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
-  const library = page.getByTestId("playground-library");
-  await library.getByRole("tab", { name: "紀錄" }).click();
-  const list = library.getByTestId("history-list");
+  const list = historyList(page);
   await expect(list.locator("[data-id]")).toHaveCount(2);
   // Search.
-  await library.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
+  await list.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
   await expect(list.locator("[data-id]")).toHaveCount(1);
-  await library.getByRole("searchbox", { name: "搜尋對話" }).fill("zzz");
-  await expect(library.getByText("沒有符合的對話")).toBeVisible();
-  await library.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
+  await list.getByRole("searchbox", { name: "搜尋對話" }).fill("zzz");
+  await expect(list.getByText("沒有符合的對話")).toBeVisible();
+  await list.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
   // Rename, then export both formats.
   await list.getByRole("button", { name: "更多動作" }).first().click();
   await page.getByRole("menuitem", { name: "重新命名" }).click();
-  await library.getByRole("textbox", { name: "對話標題" }).fill("Renamed alpha");
+  await list.getByRole("textbox", { name: "對話標題" }).fill("Renamed alpha");
   await page.keyboard.press("Enter");
   await expect(list).toContainText("Renamed alpha");
   await list.getByRole("button", { name: "更多動作" }).first().click();
@@ -2543,8 +2529,6 @@ test("history: search, rename (kept after resume), export Markdown and JSON, ver
   await list.locator("[data-row]").first().click();
   await expect(playground.getByRole("group", { name: "回覆版本" })).toContainText(/\d \/ 2/);
   await page.getByRole("button", { name: "新測試" }).click();
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
-  await library.getByRole("tab", { name: "紀錄" }).click();
   await expect(list).toContainText("Renamed alpha");
 });
 
@@ -2623,9 +2607,7 @@ test("shots: history library, several files, shortcuts", async ({ page }) => {
     await expect(playground).toContainText("is four.");
     await page.getByRole("button", { name: "新測試" }).click();
   }
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
-  const library = page.getByTestId("playground-library");
-  await library.getByRole("tab", { name: "紀錄" }).click();
+  const library = historyList(page);
   await library.getByRole("searchbox", { name: "搜尋對話" }).fill("question");
   await library.getByRole("button", { name: "更多動作" }).first().click();
   await page.getByRole("menuitem", { name: "重新命名" }).click();
@@ -2666,16 +2648,13 @@ test("branch from an earlier reply: the chat ends there, the whole one stays in 
     await expect(playground).toContainText(text);
   }
   // only an earlier reply offers it (in its "more" menu): at the last one it would be the whole chat again
-  const more = playground.getByRole("button", { name: "更多動作" });
+  const more = page
+    .locator('[data-yunui="chat-message"]')
+    .getByRole("button", { name: "更多動作" });
   await expect(more).toHaveCount(1);
   await more.click();
   await page.getByRole("menuitem", { name: "建立分支" }).click();
   await expect(playground).not.toContainText("second turn");
   await expect(playground).toContainText("first turn");
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
-  const library = page.getByTestId("playground-library");
-  await library.getByRole("tab", { name: "紀錄" }).click();
-  await expect(
-    library.getByTestId("history-list").locator("[data-id]"),
-  ).toHaveCount(2);
+  await expect(historyList(page).locator("[data-id]")).toHaveCount(2);
 });

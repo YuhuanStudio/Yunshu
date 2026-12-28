@@ -217,3 +217,31 @@ test("without the admin scope the agent API answers 403 and the page says why", 
   await open(page);
   await expect(page.getByRole("alert")).toBeVisible();
 });
+
+test("sessions stand in the left column; the permission is a composer mode; closing removes the session", async ({
+  page,
+}) => {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  await mockAgent(page, events, calls);
+  await open(page);
+  const list = page.getByTestId("agent-sessions");
+  await expect(list.locator("[data-id]")).toHaveCount(0);
+  await page.getByRole("button", { name: /修改前先問|Ask before edits/ }).click();
+  await page
+    .getByRole("menuitemradio", { name: /本次自動允許編輯|Auto-allow/ })
+    .or(page.getByRole("menuitem", { name: /本次自動允許編輯|Auto-allow/ }))
+    .click();
+  await page.getByRole("button", { name: /^Start$|^開始$/ }).click();
+  await expect(list).toContainText("calc-demo · opencode");
+  expect(calls[0].body).toEqual(
+    expect.objectContaining({ auto_approve_edits: true }),
+  );
+  await page
+    .getByRole("button", { name: /^新工作階段$|^New session$/ })
+    .click();
+  await expect(page.getByTestId("agent-toolbar")).toBeVisible();
+  await list.locator("[data-row]").click();
+  await expect(page.getByTestId("agent-chat")).toContainText("Fixed and verified");
+  await page.getByRole("button", { name: /^結束$|^End$|^End session$/ }).first().click();
+  await expect(list.locator("[data-id]")).toHaveCount(0);
+});

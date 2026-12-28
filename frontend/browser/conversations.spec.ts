@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installEngine, setPlan } from "./support/chat-fixture";
+import { historyList } from "./support/playground-ui";
 
 /** Conversations are never lost. Each test fails on the console before its fix. */
 
@@ -16,12 +17,7 @@ async function send(page: Page, text: string, last = "word39") {
   ).toBeVisible({ timeout: 20_000 });
 }
 async function history(page: Page) {
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
-  await page
-    .getByTestId("playground-library")
-    .getByRole("tab", { name: /^紀錄/ })
-    .click();
-  return page.getByTestId("history-list");
+  return historyList(page);
 }
 
 test("two tabs keep each other's conversations (FE-02)", async ({

@@ -67,6 +67,8 @@ export interface SearchProgress {
   endedAt?: number;
   /** What the tool works on: the search query, or the address being fetched. */
   query?: string;
+  /** How much reasoning and answer had arrived when the call started: the reply is drawn in that order. */
+  offset?: { reasoning: number; content: number };
   /** Which server tool: a web search (default), a page fetch or code execution. */
   kind?: "search" | "fetch" | "code";
 }

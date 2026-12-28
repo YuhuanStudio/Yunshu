@@ -21,6 +21,7 @@ export function mergeSearch(
         ...(query ? { query } : {}),
         ...(count != null ? { count } : {}),
         ...(last.startedAt != null ? { startedAt: last.startedAt } : {}),
+        ...(last.offset ? { offset: last.offset } : {}),
         ...(done && next.at != null ? { endedAt: next.at } : {}),
       };
       return list;

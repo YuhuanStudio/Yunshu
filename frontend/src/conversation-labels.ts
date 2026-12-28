@@ -12,6 +12,12 @@ export const conversationLabels = () => ({
   rename: t("playground.library.history.rename"),
   renameField: t("playground.library.history.renameField"),
   delete: t("playground.server.delete"),
+  pin: t("playground.library.history.pin"),
+  unpin: t("playground.library.history.unpin"),
+  pinned: t("playground.library.history.pinned"),
+  undo: t("playground.header.undo"),
+  deleted: (title: string) =>
+    t("playground.library.history.deleted", { title }),
   dismiss: t("playground.error.dismiss"),
   empty: t("playground.library.history.empty"),
   noMatches: t("playground.library.history.noMatch"),

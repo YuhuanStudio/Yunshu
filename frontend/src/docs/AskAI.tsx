@@ -8,7 +8,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  Spinner,
+  IconButton,
 } from "@yuhuanowo/yunui";
 import { BrandMark } from "../BrandMark";
 import type { Connection } from "../api";
@@ -22,7 +22,13 @@ import {
   type ChatMessage,
   type Source,
 } from "./ask-api";
-import { ChatHeader, type ChatComposerProps } from "@yuhuanowo/yunui/chat";
+import {
+  ChatEmptyState,
+  ChatHeader,
+  type ChatComposerProps,
+} from "@yuhuanowo/yunui/chat";
+import { SquarePen } from "lucide-react";
+import { useComposerExtras } from "../use-composer-extras";
 import { AgentChat, type AgentChatMessage } from "@yuhuanowo/yunui/ai";
 
 const Markdown = lazyPart(() =>
@@ -77,6 +83,7 @@ export default function AskAI({
   const [running, setRunning] = useState(false);
   const [retry, setRetry] = useState(0);
   const controller = useRef<AbortController | null>(null);
+  const extras = useComposerExtras<null>();
   const [tabId] = useState(makeTabId);
   const stop = () => controller.current?.abort();
   useEffect(
@@ -109,13 +116,26 @@ export default function AskAI({
     return () => abort.abort();
   }, [open, retry, locale, connection.baseUrl, connection.token]);
 
-  async function send(question = input.trim()) {
+  // a source is a link in the docs behind the dialog: following one closes it
+  useEffect(() => {
+    if (!open || variant !== "dialog") return;
+    const leave = () => onClose();
+    window.addEventListener("hashchange", leave);
+    return () => window.removeEventListener("hashchange", leave);
+  }, [open, variant, onClose]);
+  useEffect(() => {
+    if (running || !state?.ready || controller.current) return;
+    const head = extras.next();
+    if (head) void send(head.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, state?.ready, extras.queue]);
+
+  async function send(question: string) {
     if (!question || controller.current || !state?.ready) return;
     const abort = new AbortController();
     controller.current = abort;
     setRunning(true);
     setError("");
-    setInput("");
     const at = turns.length;
     const history: ChatMessage[] = turns
       .filter((turn) => turn.complete)
@@ -212,32 +232,36 @@ export default function AskAI({
     </>
   );
   const dockFootnote = (
-    <>
-      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <p className="min-w-0 truncate">{t("docs.ask.disclaimer")}</p>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="shrink-0"
-          disabled={running || !turns.length}
-          onClick={() => {
-            setTurns([]);
-            setError("");
-          }}
-        >
-          {t("docs.ask.clear")}
-        </Button>
-      </div>
-    </>
+    <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+      {t("docs.ask.disclaimer")}
+    </p>
   );
   const composer: ChatComposerProps = {
     value: input,
     onChange: (value) => setInput(value.slice(0, limit)),
-    onSend: () => void send(),
-    onStop: stop,
+    onSend: () => {
+      const question = extras.compose(input).slice(0, limit);
+      if (!question || !state?.ready) return;
+      extras.taken();
+      setInput("");
+      if (running) extras.wait(question, null);
+      else void send(question);
+    },
+    onStop: () => {
+      const waiting = extras.drain().map((q) => q.text);
+      if (waiting.length)
+        setInput((d) => [...waiting, d].filter(Boolean).join("\n\n"));
+      stop();
+    },
     loading: running,
     disabled: !state?.ready,
-    sendDisabled: !state?.ready || !input.trim(),
+    sendDisabled: !state?.ready || (!input.trim() && !extras.hasPastes),
+    minRows: 1,
+    sendWhileLoading: true,
+    allowSendEmpty: extras.hasPastes,
+    queue: extras.queueProps,
+    longPaste: extras.longPaste,
+    quote: extras.quoteProps,
     placeholder: t("docs.ask.placeholder"),
     labels: { send: t("docs.ask.send"), stop: t("docs.ask.stop") },
   };
@@ -292,39 +316,20 @@ export default function AskAI({
               quiet: false,
             }
           : undefined,
-        footer:
-          turn.sources.length > 0 ? (
-            <nav
-              aria-label={t("docs.ask.sources")}
-              className="flex flex-wrap gap-1.5"
-            >
-              {turn.sources.map((source, n) => (
-                <Button
-                  key={source.id}
-                  asChild
-                  size="sm"
-                  variant="secondary"
-                  className="h-auto max-w-full justify-start py-1 text-left"
-                >
-                  <a
-                    href={docHref(source.slug, source.anchor)}
-                    onClick={onClose}
-                  >
-                    <span className="text-muted-foreground">[{n + 1}]</span>
-                    <span className="min-w-0 truncate">
-                      {source.title}
-                      {source.heading && (
-                        <span className="text-muted-foreground">
-                          {" · "}
-                          {source.heading}
-                        </span>
-                      )}
-                    </span>
-                  </a>
-                </Button>
-              ))}
-            </nav>
-          ) : undefined,
+        sources: turn.sources.length
+          ? turn.sources.map((source) => ({
+              id: source.id,
+              name: source.heading
+                ? `${source.title} · ${source.heading}`
+                : source.title,
+              href: docHref(source.slug, source.anchor),
+            }))
+          : undefined,
+        sourcesLabels: {
+          summary: t("playground.web.sourceSummary", {
+            n: turn.sources.length,
+          }),
+        },
       },
     ];
   });
@@ -333,6 +338,18 @@ export default function AskAI({
     <>
       <ChatHeader
         className="pr-12 max-sm:min-h-0"
+        actions={
+          <IconButton
+            size="sm"
+            label={t("docs.ask.clear")}
+            disabled={running || !turns.length}
+            icon={<SquarePen size={16} />}
+            onClick={() => {
+              setTurns([]);
+              setError("");
+            }}
+          />
+        }
         left={
           <div className="min-w-0">
             {panel ? (
@@ -362,16 +379,21 @@ export default function AskAI({
         liftEmpty={panel}
         jumpToLatestLabel={t("playground.jumpLatest")}
         assistantAvatar={<BrandMark size={20} />}
-        empty={{
-          icon: <BrandMark size={28} />,
-          title: t("docs.ask.welcome"),
-          description: t("docs.ask.local"),
-          suggestions: ["start", "models", "api"].map((key) =>
-            tr(`docs.ask.suggestion.${key}`),
-          ),
-          onPick: (text) => void send(text),
-          disabled: !state?.ready || running,
-          groupLabel: t("playground.empty.examples"),
+        empty={
+          <ChatEmptyState
+            title={t("docs.ask.welcome")}
+            subtitle={t("docs.ask.local")}
+            suggestions={["start", "models", "api"].map((key) =>
+              tr(`docs.ask.suggestion.${key}`),
+            )}
+            onSuggest={(text) => void send(text)}
+            disabled={!state?.ready || running}
+            labels={{ suggestions: t("playground.empty.examples") }}
+          />
+        }
+        list={{
+          onQuote: extras.onQuote,
+          labels: { quote: t("playground.message.quote") },
         }}
         messages={askMessages}
         composer={composer}

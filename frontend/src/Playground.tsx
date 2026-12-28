@@ -11,7 +11,6 @@ import {
 } from "react";
 import {
   CustomSelect,
-  SegmentedTray,
   toast,
   StatusIndicator,
   Button,
@@ -33,8 +32,11 @@ import {
   Slider,
   Switch,
   Textarea,
+  Sheet,
+  confirm,
 } from "@yuhuanowo/yunui";
 import {
+  ChatEmptyState,
   ChatHeader,
   ChatMessage,
   GenerationStats,
@@ -44,9 +46,10 @@ import { pairText } from "./pair-text.ts";
 import {
   AgentChat,
   type AgentCompareColumn,
-  type AgentChatEmptyState,
+  type AgentChatEntry,
   type AgentChatMessage,
   type AgentChatStatus,
+  type AgentReplyPart,
   type AgentReplyProps,
   type AgentTimelineEntry,
 } from "@yuhuanowo/yunui/ai";
@@ -66,8 +69,6 @@ import {
 import {
   ChevronDown,
   SlidersHorizontal,
-  Plus,
-  Sparkles,
   ImagePlus,
   FileText,
   Globe,
@@ -75,6 +76,10 @@ import {
   Terminal,
   X,
   BookMarked,
+  Columns2,
+  History,
+  SquarePen,
+  Trash2,
   ScanText,
   Wrench,
   Code2,
@@ -131,6 +136,10 @@ import {
 } from "./playground-library.ts";
 import { readDefault } from "./playground-defaults.ts";
 import { wireSampling, type Sampling } from "./playground-sampling.ts";
+import { formatTokens, usageLabels, usageOf } from "./usage.ts";
+import { useRecorder } from "./use-recorder.ts";
+import { useComposerExtras } from "./use-composer-extras.ts";
+import { microphoneAvailable } from "./secure-context.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
@@ -148,6 +157,13 @@ const PlaygroundPicture = lazyPart(() =>
   import("./PlaygroundDrawers").then((m) => ({ default: m.PlaygroundPicture })),
 );
 const PlaygroundPanel = lazyPart(() => import("./PlaygroundPanel"));
+const ContextMeter = lazyPart(() =>
+  import("@yuhuanowo/yunui/ai").then((m) => ({ default: m.ContextMeter })),
+);
+const UsageDialog = lazyPart(() =>
+  import("@yuhuanowo/yunui/ai").then((m) => ({ default: m.UsageDialog })),
+);
+const PlaygroundHistory = lazyPart(() => import("./PlaygroundHistory"));
 const PlaygroundSettingsSheet = lazyPart(() =>
   import("./PlaygroundDrawers").then((m) => ({
     default: m.PlaygroundSettingsSheet,
@@ -160,9 +176,6 @@ const CompareTranscript = lazyPart(() =>
 );
 const CompareHeader = lazyPart(() =>
   compareParts().then((m) => ({ default: m.CompareHeader })),
-);
-const CompareSide = lazyPart(() =>
-  compareParts().then((m) => ({ default: m.CompareSide })),
 );
 const CompareSampling = lazyPart(() =>
   compareParts().then((m) => ({ default: m.CompareSampling })),
@@ -188,6 +201,8 @@ export type Run = {
 type Message = Run & {
   id: string;
   role: "user" | "assistant";
+  /** When the prompt was sent (epoch ms). */
+  at?: number;
   /** Images and documents (PDF, text) sent with the prompt, in the order they were added (data URLs). */
   files?: Attached[];
 };
@@ -235,7 +250,17 @@ function specLabel(
 
 /** A reply's numbers for the header line beside the model name (live while `now` ticks, final once `endAt` is set):
  *  YunUI's inline GenerationStats; the tooltip carries the exact numbers and the speculative mode. */
-function ReplyStats({ run, now }: { run: Run; now: number }) {
+function ReplyStats({
+  run,
+  now,
+  brief = false,
+}: {
+  run: Run;
+  now: number;
+  /** A phone's transcript: one quiet button, every figure in its detail. A compare column is there for the figures. */
+  brief?: boolean;
+}) {
+  const phone = !useMinWidth(640);
   if (!run.timing) return null;
   const s = runStats(run.timing, now),
     live = run.timing.endAt === undefined,
@@ -296,7 +321,8 @@ function ReplyStats({ run, now }: { run: Run; now: number }) {
       : undefined;
   return (
     <GenerationStats
-      className="max-sm:min-h-8 max-sm:basis-full"
+      // a phone: one quiet button with every figure in its detail
+      compact={brief && phone}
       variant="inline"
       live={live}
       tokens={s.tokens}
@@ -474,6 +500,67 @@ const renderAnswer = (run: Run): AgentReplyProps["renderContent"] =>
     );
   };
 /** Map one reply's state onto YunUI's AgentReply: reasoning, one timeline of tool rows, the answer, its sources. */
+/** The reply in the order it arrived: thinking, the calls it made and the words between them. */
+function replyParts(
+  run: Run,
+  streaming: boolean,
+  thinkingNow: boolean,
+  thinkMs: number | undefined,
+  tools: AgentTimelineEntry[],
+): AgentReplyPart[] {
+  const parts: AgentReplyPart[] = [];
+  const reasoning = run.reasoning ?? "";
+  let r = 0,
+    c = 0;
+  const words = (toR: number, toC: number) => {
+    const thought = reasoning.slice(r, toR);
+    const last = toR >= reasoning.length;
+    if (thought.trim())
+      parts.push({
+        id: `reasoning-${r}`,
+        type: "reasoning",
+        content: thought,
+        streaming: thinkingNow && last,
+        doneLabel:
+          !thinkingNow && last && thinkMs != null
+            ? t("playground.reply.thoughtFor", {
+                s: number(thinkMs / 1000, 1),
+              })
+            : undefined,
+        labels: { title: t("playground.reply.thinkTitle") },
+      });
+    const text = run.content.slice(c, toC);
+    if (text)
+      parts.push({
+        id: `text-${c}`,
+        type: "text",
+        content: text,
+        streaming: streaming && toC >= run.content.length,
+      });
+    r = Math.max(r, toR);
+    c = Math.max(c, toC);
+  };
+  tools.forEach((entry, i) => {
+    const offset = run.searches![i].offset;
+    words(offset?.reasoning ?? reasoning.length, offset?.content ?? 0);
+    const last = parts[parts.length - 1];
+    if (last?.type === "tools") last.entries.push(entry);
+    else
+      parts.push({
+        id: `tools-${i}`,
+        type: "tools",
+        entries: [entry],
+        labels: {
+          summary: ({ tools: n }) => t("playground.web.usedTools", { n }),
+          running: t("playground.web.statusRunning"),
+          completed: t("playground.web.statusDone"),
+          error: t("playground.web.statusFailed"),
+        },
+      });
+  });
+  words(reasoning.length, run.content.length);
+  return parts;
+}
 function replyProps(
   run: Run,
   streaming: boolean,
@@ -515,27 +602,8 @@ function replyProps(
   }));
   return {
     content: run.content,
+    parts: replyParts(run, streaming, thinkingNow, thinkMs, tools),
     streaming,
-    reasoning: run.reasoning?.trim()
-      ? {
-          content: run.reasoning,
-          streaming: thinkingNow,
-          doneLabel:
-            !thinkingNow && thinkMs != null
-              ? t("playground.reply.thoughtFor", {
-                  s: number(thinkMs / 1000, 1),
-                })
-              : undefined,
-          labels: { title: t("playground.reply.thinkTitle") },
-        }
-      : undefined,
-    tools,
-    toolsLabels: {
-      summary: ({ tools: n }) => t("playground.web.usedTools", { n }),
-      running: t("playground.web.statusRunning"),
-      completed: t("playground.web.statusDone"),
-      error: t("playground.web.statusFailed"),
-    },
     sources: run.sources?.map((src) => ({
       id: src.url,
       name: src.title,
@@ -578,6 +646,14 @@ function replyProps(
 /** Web search is on unless this viewer turned it off: a question about today's weather should not need a toggle
  * (12-17, the user asked for Taipei's weather and got "I cannot browse"). The server still lets the model decide
  * whether to search; a time-sensitive ask is steered to search. */
+const PARAMS_FLAG = "yunshu.console.playground.params";
+function readParamsFlag(): boolean {
+  try {
+    return localStorage.getItem(PARAMS_FLAG) === "1";
+  } catch {
+    return false;
+  }
+}
 const WEB_SEARCH_FLAG = "yunshu.console.playground.webSearch";
 function readWebSearchFlag(): boolean {
   try {
@@ -631,9 +707,8 @@ function PlaygroundPage({
 }: PlaygroundProps) {
   const activeRef = useRef(active);
   activeRef.current = active;
-  useLocale();
+  const documentLocale = useLocale();
   const siteIcon = useSiteIcons();
-  const wide = useMinWidth(1280);
   // A phone: the per-column pickers and sampling fold behind one summary line, the results table becomes cards.
   const phone = !useMinWidth(640);
   const [colsOpen, setColsOpen] = useState(false);
@@ -642,6 +717,8 @@ function PlaygroundPage({
   const libraryEverOpened = useRef(false);
   const codeEverOpened = useRef(false);
   const settingsEverOpened = useRef(false);
+  const historyEverOpened = useRef(false);
+  const deletedChats = useRef(new Map<string, HistoryEntry>());
   const [model, setModel] = useState(initialModel),
     [mode, setMode] = useState<Mode>("chat"),
     [dialect, setDialect] = useState<Dialect>("chat"),
@@ -659,7 +736,9 @@ function PlaygroundPage({
       message: string;
       detail?: string;
     } | null>(null),
-    [settings, setSettings] = useState(false),
+    // the parameters sheet: closed at first, then as the viewer left it
+    [settings, setSettings] = useState(readParamsFlag),
+    [historyOpen, setHistoryOpen] = useState(false),
     [temperature, setTemperature] = useState(0.7),
     [system, setSystem] = useState(""),
     [branches, setBranches] = useState<Record<string, Branch>>({}),
@@ -674,6 +753,8 @@ function PlaygroundPage({
     [codeTool, setCodeTool] = useState(false),
     [ocrOpen, setOcrOpen] = useState(false),
     [files, setFiles] = useState<Attached[]>([]),
+    [usageOpen, setUsageOpen] = useState(false),
+    [transcribing, setTranscribing] = useState(false),
     [viewing, setViewing] = useState<Attached | null>(null),
     [readingImage, setReadingImage] = useState(false),
     [libraryOpen, setLibraryOpen] = useState(false),
@@ -685,6 +766,7 @@ function PlaygroundPage({
   const modelB = extraModels[0] ?? "";
   const setModelB = (v: string) => setExtraModels((p) => [v, ...p.slice(1)]);
   // The conversation being kept in the history list; a new test or a resume changes it.
+  const extras = useComposerExtras<Attached[]>();
   const conversationId = useRef(newId());
   const setError = (message: string) =>
     setErrorState(message ? { message } : null);
@@ -704,6 +786,19 @@ function PlaygroundPage({
         () => {},
       );
   };
+  /** The viewer's Stop: what waited behind the reply is not sent unasked, it returns to the composer. */
+  const halt = () => {
+    const waiting = extras.drain();
+    if (waiting.length) {
+      setDraft((d) =>
+        [...waiting.map((q) => q.text), d].filter(Boolean).join("\n\n"),
+      );
+      setFiles((f) => [...waiting.flatMap((q) => q.extra), ...f]);
+    }
+    stopRun();
+  };
+  const haltRef = useRef(halt);
+  haltRef.current = halt;
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -712,8 +807,7 @@ function PlaygroundPage({
     };
   }, []);
   useEffect(() => () => toast.dismiss(UNDO_TOAST_ID), []);
-  // Esc stops a running generation (unless a dialog has the key); the composer
-  // takes focus on arrival where there is a keyboard.
+  // Esc stops a running generation (unless a dialog has the key).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -724,7 +818,7 @@ function PlaygroundPage({
         document.querySelector('[role="dialog"]')
       )
         return;
-      stopRun();
+      haltRef.current();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -732,17 +826,12 @@ function PlaygroundPage({
   useEffect(() => {
     if (!active) {
       setLibraryOpen(false);
+      setHistoryOpen(false);
       setToolsOpen(false);
       setOcrOpen(false);
       setCodeOpen(false);
       return;
     }
-    if (matchMedia("(pointer: fine)").matches)
-      document
-        .querySelector<HTMLTextAreaElement>(
-          '[data-testid="playground"] textarea',
-        )
-        ?.focus({ preventScroll: true });
   }, [active]);
   // "Test this model" from the library: taken once, also when the page was already mounted.
   useEffect(() => {
@@ -900,6 +989,7 @@ function PlaygroundPage({
   if (libraryOpen) libraryEverOpened.current = true;
   if (codeOpen) codeEverOpened.current = true;
   if (settings) settingsEverOpened.current = true;
+  if (historyOpen) historyEverOpened.current = true;
   // The library chunk loads in idle time, so the first open does not wait for it.
   useEffect(() => {
     // and so does the stream reader, so the first send does not wait for it
@@ -1066,11 +1156,19 @@ function PlaygroundPage({
           if (delta.content && timing.thinkStart != null) timing.thinkEnd ??= t;
           if (delta.usage) timing.usage = { ...timing.usage, ...delta.usage };
           const { search, sources } = delta;
-          if (search)
-            patch((m) => ({
-              ...m,
-              searches: mergeSearch(m.searches, { ...search, at: t }),
-            }));
+          if (search) {
+            // what is still batched arrived before this call
+            batcher.flush();
+            patch((m) => {
+              const searches = mergeSearch(m.searches, { ...search, at: t });
+              if (searches.length > (m.searches?.length ?? 0))
+                searches[searches.length - 1].offset = {
+                  reasoning: m.reasoning?.length ?? 0,
+                  content: m.content.length,
+                };
+              return { ...m, searches };
+            });
+          }
           if (sources)
             patch((m) => ({ ...m, sources: mergeSources(m.sources, sources) }));
           batcher.push({
@@ -1113,35 +1211,65 @@ function PlaygroundPage({
     }
   }
   async function send() {
+    const content = extras.compose(draft);
     if (
-      !canSend ||
-      !draft.trim() ||
-      controller.current ||
+      (!content && !files.length) ||
       readingImage ||
       (hasImage && !supportsImage)
     )
       return;
-    const content = draft.trim(),
-      user: Message = {
+    const held = files;
+    const clear = () => {
+      setDraft("");
+      setFiles([]);
+      extras.taken();
+    };
+    // while a reply runs it waits its turn
+    if (controller.current) {
+      extras.wait(content, held);
+      clear();
+      return;
+    }
+    if (!canSend) return;
+    clear();
+    await deliver(content, held);
+  }
+  async function deliver(content: string, held: Attached[]) {
+    await start(
+      {
         id: randomId(),
         role: "user",
         content,
         model,
         temperature,
-        ...(files.length ? { files } : {}),
-      };
-    setDraft("");
-    setFiles([]);
-    await start(user, messages);
+        at: Date.now(),
+        ...(held.length ? { files: held } : {}),
+      },
+      messages,
+    );
   }
+  useEffect(() => {
+    if (loading || compare || !canSend || controller.current) return;
+    const head = extras.next();
+    if (head) void deliver(head.text, head.extra);
+    // the queue moves when a reply ends; deliver reads this render's chat
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, extras.queue, canSend, compare]);
   /** Ask the last question again: the newest reply is dropped and generated anew. */
-  async function regenerate() {
+  async function regenerate(other?: string) {
     if (!canSend || controller.current || compare) return;
     const at = messages.map((m) => m.role).lastIndexOf("user");
     if (at < 0) return;
     // The reply being replaced stays reachable as an earlier version.
     if (messages[at + 1]?.content) openBranch(at + 1);
-    await start({ ...messages[at], model, temperature }, messages.slice(0, at));
+    if (other && other !== model) {
+      keepSettings.current = other;
+      setModel(other);
+    }
+    await start(
+      { ...messages[at], model: other ?? model, temperature },
+      messages.slice(0, at),
+    );
   }
   /** A place's versions are keyed by the message before it, so they survive switching an earlier place and back. */
   const branchKey = (i: number) => (i > 0 ? messages[i - 1].id : "root");
@@ -1213,13 +1341,14 @@ function PlaygroundPage({
         }
       } else {
         const id = randomId(),
+          use = user.model || model,
           history = sentHistory([...base, user]);
         setMessages([
           ...base,
           user,
-          { id, role: "assistant", content: "", model, temperature },
+          { id, role: "assistant", content: "", model: use, temperature },
         ]);
-        await execute(c, { model, temperature }, history, (fn) =>
+        await execute(c, { model: use, temperature }, history, (fn) =>
           setMessages((rows) =>
             rows.map((m) => (m.id === id ? { ...m, ...fn(m) } : m)),
           ),
@@ -1340,6 +1469,8 @@ function PlaygroundPage({
           content: m.content,
           ...(m.incomplete || m === running ? { incomplete: true } : {}),
           ...(m.files?.length ? { files: m.files } : {}),
+          ...(m.at ? { at: m.at } : {}),
+          ...(m.role === "assistant" && m.model ? { model: m.model } : {}),
         }));
     const stored: Record<string, HistoryBranch> = {};
     for (const [key, slot] of Object.entries(branches).slice(0, MAX_BRANCHES)) {
@@ -1377,6 +1508,7 @@ function PlaygroundPage({
           format: jsonMode === "json" ? "json" : "text",
         },
         ...(kept?.custom ? { title: kept.title, custom: true } : {}),
+        ...(kept?.pinned ? { pinned: true } : {}),
         ...(Object.keys(stored).length ? { branches: stored } : {}),
       }),
     };
@@ -1417,6 +1549,21 @@ function PlaygroundPage({
     setSampling(saved.sampling ?? {});
     setThinking(saved.thinking);
   }, [model, connection.baseUrl]);
+  function applyBuiltin(id: (typeof BUILTIN_PRESETS)[number]["id"]) {
+    const b = BUILTIN_PRESETS.find((x) => x.id === id)!;
+    applyPreset(
+      {
+        system: "",
+        temperature: b.temperature,
+        maxTokens,
+        sampling,
+        thinking: "auto",
+        format: b.format,
+        model: "",
+      },
+      tr(`playground.library.builtin.${id}`),
+    );
+  }
   function applyPreset(p: Omit<Preset, "id" | "name">, name: string) {
     setSystem(p.system);
     setTemperature(p.temperature);
@@ -1459,8 +1606,9 @@ function PlaygroundPage({
       id: m.id ?? newId(),
       role: m.role,
       content: m.content,
-      model: entry.model || model,
+      model: m.model || entry.model || model,
       temperature: kept?.temperature ?? temperature,
+      ...(m.at ? { at: m.at } : {}),
       ...(m.incomplete ? { incomplete: true } : {}),
       ...(m.files ? { files: m.files } : {}),
     });
@@ -1515,20 +1663,25 @@ function PlaygroundPage({
   const suggestions = (["a", "b", "c"] as const).map((k) =>
     tr(`playground.empty.example.${k}`),
   );
-  const empty: AgentChatEmptyState = {
-    icon: <Sparkles size={22} />,
-    title: compare
-      ? t("playground.empty.compareTitle")
-      : t("playground.empty.chatTitle"),
-    description: compare
-      ? t("playground.empty.compareBody")
-      : t("playground.empty.chatBody"),
-    suggestions,
-    onPick: setDraft,
-    disabled: loading,
-    groupLabel: t("playground.empty.examples"),
-    testId: "playground-examples",
-  };
+  const empty = (
+    <ChatEmptyState
+      title={
+        compare
+          ? t("playground.empty.compareTitle")
+          : t("playground.empty.chatTitle")
+      }
+      subtitle={
+        compare
+          ? t("playground.empty.compareBody")
+          : t("playground.empty.chatBody")
+      }
+      suggestions={suggestions}
+      onSuggest={setDraft}
+      disabled={loading}
+      labels={{ suggestions: t("playground.empty.examples") }}
+      suggestionsTestId="playground-examples"
+    />
+  );
   // the composer's "+" menu: a switch per tool, and a chip in the row for each that is on
   const composerTools: ChatComposerTool[] = [
     {
@@ -1585,117 +1738,230 @@ function PlaygroundPage({
       onClick: () => setToolsOpen(true),
     },
   ];
-  const viewCode: ToolAction = {
-    icon: <Code2 size={15} />,
-    label: t("playground.header.viewCode"),
-    onClick: () => setCodeOpen(true),
+  const current = library.history.find((h) => h.id === conversationId.current);
+  const firstPrompt = messages.find((m) => m.role === "user")?.content;
+  const title =
+    current?.title ||
+    (firstPrompt ? firstPrompt.split("\n")[0].slice(0, 80) : "") ||
+    t("playground.header.newTest");
+  const toggleParams = () => {
+    try {
+      localStorage.setItem(PARAMS_FLAG, settings ? "0" : "1");
+    } catch {
+      /* a per-viewer convenience */
+    }
+    setSettings(!settings);
   };
-  const newTestAction: ToolAction = {
-    icon: <Plus size={15} />,
-    label: t("playground.header.newTest"),
-    onClick: newTest,
-    disabled: loading,
-  };
-  const modeTray = (
-    <SegmentedTray
-      aria-label={t("playground.header.mode")}
-      value={mode}
-      onChange={(v) => !loading && setMode(v as Mode)}
-      options={[
-        { value: "chat", label: t("playground.header.modeChat") },
-        { value: "compare", label: t("playground.header.modeCompare") },
-      ]}
-    />
-  );
-  // Compare's column menus sit in the header off the wide layout (the side panel holds them on a wide one);
-  // in a chat the model is the composer's own menu, so the header carries only the mode and the actions.
   const header = (
-    <ChatHeader
-      className="sm:h-auto sm:min-h-[62px] sm:flex-wrap sm:py-2.5"
-      left={
-        <div
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-2"
-          data-testid="playground-toolbar"
-        >
-          {modeTray}
-          {!wide && compare && (
-            <Suspense fallback={<div aria-hidden="true" className="h-8" />}>
-              <CompareHeader {...columnProps} phone={phone} />
-            </Suspense>
-          )}
-        </div>
-      }
-      actions={
-        <>
-          {wide ? (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8"
-                onClick={viewCode.onClick}
+    <div data-testid="playground-toolbar" className="relative z-1 shrink-0">
+      <ChatHeader
+        left={
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="shrink-0">
+              <BrandMark size={16} />
+            </span>
+            <div className="min-w-0">
+              <span
+                className="block truncate text-sm font-medium"
+                title={title}
               >
-                {viewCode.icon}
-                {viewCode.label}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-8"
-                disabled={newTestAction.disabled}
-                onClick={newTestAction.onClick}
-              >
-                {newTestAction.icon}
-                {newTestAction.label}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-8"
-                disabled={loading}
-                aria-label={t("playground.composer.params")}
-                onClick={(e) => {
-                  e.currentTarget.focus();
-                  setSettings(true);
-                }}
-              >
-                <SlidersHorizontal size={15} />
-                <span className="max-sm:sr-only">
-                  {t("playground.panel.toggle")}
-                </span>
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 w-8 px-0"
-                    aria-label={t("playground.menu.more")}
-                  >
-                    <MoreHorizontal size={16} />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {[newTestAction, viewCode, ...tools].map((a) => (
+                {title}
+              </span>
+              <span className="block truncate text-xs text-muted-foreground max-sm:hidden">
+                {[model ? modelLabel(model) : null, DIALECT_LABEL[dialect]]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </div>
+          </div>
+        }
+        actions={
+          <div className="flex items-center gap-1">
+            <IconButton
+              size="sm"
+              className="lg:hidden"
+              label={t("playground.library.tab.history")}
+              icon={<History size={16} />}
+              onClick={() => setHistoryOpen(true)}
+            />
+            <IconButton
+              size="sm"
+              label={t("playground.header.modeCompare")}
+              aria-pressed={compare}
+              className={
+                compare ? "bg-selected max-sm:hidden" : "max-sm:hidden"
+              }
+              disabled={loading}
+              icon={<Columns2 size={16} />}
+              onClick={() => setMode(compare ? "chat" : "compare")}
+            />
+            <IconButton
+              size="sm"
+              className="max-sm:hidden"
+              label={t("playground.header.viewCode")}
+              icon={<Code2 size={16} />}
+              onClick={() => setCodeOpen(true)}
+            />
+            <IconButton
+              size="sm"
+              label={t("playground.composer.params")}
+              aria-pressed={settings}
+              className={
+                settings ? "bg-selected max-sm:hidden" : "max-sm:hidden"
+              }
+              icon={<SlidersHorizontal size={16} />}
+              onClick={(e) => {
+                e.currentTarget.focus();
+                toggleParams();
+              }}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  size="sm"
+                  label={t("playground.menu.more")}
+                  icon={<MoreHorizontal size={16} />}
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {/* a phone: the header keeps history, this menu and new chat; the rest is here */}
+                {phone &&
+                  [
+                    {
+                      key: "compare",
+                      icon: <Columns2 size={15} />,
+                      label: t(
+                        compare
+                          ? "playground.header.modeChat"
+                          : "playground.header.modeCompare",
+                      ),
+                      onClick: () => setMode(compare ? "chat" : "compare"),
+                      disabled: loading,
+                    },
+                    {
+                      key: "code",
+                      icon: <Code2 size={15} />,
+                      label: t("playground.header.viewCode"),
+                      onClick: () => setCodeOpen(true),
+                      disabled: false,
+                    },
+                    {
+                      key: "params",
+                      icon: <SlidersHorizontal size={15} />,
+                      label: t("playground.composer.params"),
+                      onClick: toggleParams,
+                      disabled: false,
+                    },
+                  ].map((item) => (
                     <DropdownMenuItem
-                      key={a.label}
-                      disabled={a.disabled}
-                      onSelect={a.onClick}
+                      key={item.key}
+                      disabled={item.disabled}
+                      onSelect={item.onClick}
                     >
-                      {a.icon}
-                      {a.label}
+                      {item.icon}
+                      {item.label}
                     </DropdownMenuItem>
                   ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          )}
-        </>
-      }
-    />
+                {tools.map((tool) => (
+                  <DropdownMenuItem
+                    key={tool.key}
+                    disabled={tool.disabled}
+                    title={tool.title}
+                    onSelect={tool.onClick}
+                  >
+                    {tool.icon}
+                    {tool.label}
+                  </DropdownMenuItem>
+                ))}
+                {library.history.length > 0 && (
+                  <DropdownMenuItem
+                    className="text-error"
+                    onSelect={() => void clearHistory()}
+                  >
+                    <Trash2 size={15} />
+                    {t("playground.library.history.clear")}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <IconButton
+              size="sm"
+              label={t("playground.header.newTest")}
+              disabled={loading}
+              icon={<SquarePen size={16} />}
+              onClick={newTest}
+            />
+          </div>
+        }
+      />
+      {compare && (
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-2 md:px-6">
+          <Suspense fallback={<div aria-hidden="true" className="h-8" />}>
+            <CompareHeader {...columnProps} phone={phone} />
+          </Suspense>
+        </div>
+      )}
+    </div>
+  );
+  async function clearHistory() {
+    const sure = await confirm({
+      variant: "danger",
+      title: t("playground.library.history.clear"),
+      confirmText: t("playground.library.history.clear"),
+      cancelText: t("settings.admin.cancel"),
+    });
+    if (sure) updateLibrary({ ...libraryRef.current, history: [] });
+  }
+  const historyColumn = (
+    <Suspense fallback={null}>
+      <PlaygroundHistory
+        history={library.history}
+        activeId={conversationId.current}
+        running={loading}
+        onOpen={(entry) => {
+          setHistoryOpen(false);
+          resume(entry);
+        }}
+        onRename={(id, name) =>
+          edit((x, now) => ({
+            ...now,
+            history: x.renameHistory(now.history, id, name),
+          }))
+        }
+        onPin={(id, pinned) =>
+          updateLibrary({
+            ...libraryRef.current,
+            history: libraryRef.current.history.map((h) =>
+              h.id === id ? { ...h, pinned } : h,
+            ),
+          })
+        }
+        onDelete={(id) => {
+          const gone = libraryRef.current.history.find((h) => h.id === id);
+          if (gone) deletedChats.current.set(id, gone);
+          edit((x, now) => ({
+            ...now,
+            history: x.deleteHistory(now.history, id),
+          }));
+        }}
+        onRestore={(id) => {
+          const gone = deletedChats.current.get(id);
+          if (gone)
+            updateLibrary({
+              ...libraryRef.current,
+              history: [gone, ...libraryRef.current.history].sort(
+                (a, b) => b.at - a.at,
+              ),
+            });
+        }}
+        onBranch={(entry) =>
+          edit((x, now) => x.branchInto(now, entry, entry.messages.length))
+        }
+        onExport={(entry, format) =>
+          void transfer().then((x) => x.downloadConversation(entry, format))
+        }
+      />
+    </Suspense>
   );
   const specNote = compare && (
     <p
@@ -1709,13 +1975,9 @@ function PlaygroundPage({
     <Suspense fallback={null}>
       <PlaygroundPanel
         compare={compare}
-        wide={wide}
-        columnProps={columnProps}
-        specNote={specNote}
         loading={loading}
         dialect={dialect}
         setDialect={setDialect}
-        tools={tools}
         system={system}
         setSystem={setSystem}
         temperature={temperature}
@@ -1782,6 +2044,9 @@ function PlaygroundPage({
     setEditingId(null);
     toast.success(t("playground.message.branched"));
   }
+  const otherModels = composerModelItems(models, loadingModels).filter(
+    (x) => x.id !== model && models.some((y) => y.id === x.id),
+  );
   /** The bar under an answer: copy, try again (the last one), branch from here. */
   const replyBar = (m: Message, i: number) => {
     const last = lastId === m.id;
@@ -1789,7 +2054,11 @@ function PlaygroundPage({
     if ((!m.content && !retry) || (loading && last)) return undefined;
     return {
       copy: m.content || undefined,
-      onRetry: last ? () => void regenerate() : undefined,
+      onRetry: last ? (id?: string) => void regenerate(id) : undefined,
+      retryModels:
+        last && otherModels.length
+          ? otherModels.map((x) => ({ id: x.id, label: modelLabel(x.id) }))
+          : undefined,
       // at the last reply a branch would be the whole chat again, and a second choice would turn retry into a menu
       onBranch: !last ? () => branchFrom(i) : undefined,
       disabled: !canSend || loading,
@@ -1799,6 +2068,7 @@ function PlaygroundPage({
         retry: t("playground.reply.regenerate"),
         branch: t("playground.library.history.branch"),
         more: t("requests.list.moreActions"),
+        retryWith: t("playground.reply.retryWith"),
       },
     };
   };
@@ -1819,9 +2089,40 @@ function PlaygroundPage({
       </Suspense>
     ) : undefined
   ) : undefined;
-  const chatMessages: AgentChatMessage[] = compare
+  /** The lines between exchanges: a new day, another model. */
+  const markers = (i: number): AgentChatEntry[] => {
+    const m = messages[i];
+    if (m.role !== "user") return [];
+    const out: AgentChatEntry[] = [];
+    const before = messages.slice(0, i);
+    const day = (at: number) => new Date(at).toDateString();
+    const prior = [...before]
+      .reverse()
+      .find((x) => x.role === "user" && x.at)?.at;
+    if (m.at && (!prior || day(prior) !== day(m.at)))
+      out.push({
+        id: `day-${m.id}`,
+        role: "marker",
+        kind: "date",
+        date: m.at,
+        locale: documentLocale,
+      });
+    const was = [...before]
+      .reverse()
+      .find((x) => x.role === "assistant")?.model;
+    const now = messages[i + 1]?.model;
+    if (was && now && was !== now)
+      out.push({
+        id: `model-${m.id}`,
+        role: "marker",
+        kind: "model",
+        label: t("playground.marker.model", { model: modelLabel(now) }),
+      });
+    return out;
+  };
+  const chatMessages: AgentChatEntry[] = compare
     ? []
-    : messages.map((m, i) => {
+    : messages.flatMap((m, i): AgentChatEntry[] => {
         const slot = branches[branchKey(i)],
           versions =
             slot && slot.list.length > 1
@@ -1841,43 +2142,132 @@ function PlaygroundPage({
                   },
                 }
               : undefined;
-        return m.role === "user"
-          ? {
-              id: m.id,
-              role: "user" as const,
-              content: m.content,
-              attachments: promptAttachments(m),
-              versions,
-              edit: {
-                onSubmit: (text: string) => void editResend(i, text),
-                disabled: loading || !canSend,
-                labels: {
-                  open: t("playground.message.edit"),
-                  field: t("playground.message.edit"),
-                  save: t("playground.message.editSave"),
-                  cancel: t("playground.message.editCancel"),
+        const row: AgentChatMessage =
+          m.role === "user"
+            ? {
+                id: m.id,
+                role: "user" as const,
+                content: m.content,
+                attachments: promptAttachments(m),
+                versions,
+                edit: {
+                  onSubmit: (text: string) => void editResend(i, text),
+                  disabled: loading || !canSend,
+                  labels: {
+                    open: t("playground.message.edit"),
+                    field: t("playground.message.edit"),
+                    save: t("playground.message.editSave"),
+                    cancel: t("playground.message.editCancel"),
+                  },
                 },
-              },
-            }
-          : {
-              id: m.id,
-              role: "assistant" as const,
-              versions,
-              name: modelLabel(m.model),
-              status: replyStatus(m, loading && lastId === m.id, now),
-              badges: <ReplyStats run={m} now={now} />,
-              actionBar: replyBar(m, i),
-              ...replyProps(m, loading && lastId === m.id, siteIcon),
-            };
+              }
+            : {
+                id: m.id,
+                role: "assistant" as const,
+                versions,
+                name: modelLabel(m.model),
+                status: replyStatus(m, loading && lastId === m.id, now),
+                badges: <ReplyStats run={m} now={now} brief />,
+                actionBar: replyBar(m, i),
+                ...replyProps(m, loading && lastId === m.id, siteIcon),
+              };
+        return [...markers(i), row];
       });
 
+  const context = usageOf(
+    compare
+      ? []
+      : messages
+          .filter((m) => m.role === "assistant")
+          .map((m) => m.timing?.usage),
+    chosen?.context_length,
+  );
+  // a spoken prompt: only with a speech model and a browser that gives the microphone
+  const recorder = useRecorder();
+  const speech =
+    models.find((m) => m.kind === "asr" && m.loaded) ??
+    models.find((m) => m.kind === "asr");
+  async function toggleVoice() {
+    if (!speech) return;
+    if (!recorder.recording) return void recorder.start();
+    const clip = await recorder.stop();
+    if (!clip) return;
+    setTranscribing(true);
+    try {
+      const { transcribe } = await import("./voice");
+      const text = await transcribe(connection, speech, clip);
+      if (text) setDraft((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text));
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : t("playground.composer.voiceFailed"),
+      );
+    } finally {
+      setTranscribing(false);
+    }
+  }
+  useEffect(() => {
+    if (recorder.error) toast.error(t("playground.composer.voiceFailed"));
+  }, [recorder.error]);
   const composer: ChatComposerProps = {
     value: draft,
     onChange: setDraft,
     onSend: () => void send(),
-    onStop: stopRun,
+    onStop: () => haltRef.current(),
     loading,
-    sendDisabled: !canSend || readingImage || (hasImage && !supportsImage),
+    sendWhileLoading: !compare,
+    sendDisabled:
+      (!canSend && !loading) || readingImage || (hasImage && !supportsImage),
+    allowSendEmpty: files.length > 0 || extras.hasPastes,
+    onVoice:
+      speech && microphoneAvailable() && !transcribing
+        ? () => void toggleVoice()
+        : undefined,
+    recording: recorder.recording,
+    queue: extras.queueProps,
+    longPaste: compare ? undefined : extras.longPaste,
+    quote: extras.quoteProps,
+    // the "/" menu: the saved presets, then the starter prompts
+    commandItems: compare
+      ? undefined
+      : [
+          ...BUILTIN_PRESETS.map((b) => ({
+            id: `preset:${b.id}`,
+            label: tr(`playground.library.builtin.${b.id}`),
+            description: t("playground.library.builtin.summary", {
+              temperature: fixed(b.temperature, 1),
+            }),
+          })),
+          ...library.presets.map((x) => ({
+            id: `saved:${x.id}`,
+            label: x.name,
+            description: t("playground.library.title"),
+          })),
+          ...suggestions.map((text, i) => ({
+            id: `starter:${i}`,
+            label: text,
+            insertText: text,
+          })),
+        ],
+    onCommandSelect: (item) => {
+      const [kind, id] = item.id.split(":");
+      if (kind === "preset")
+        applyBuiltin(id as (typeof BUILTIN_PRESETS)[number]["id"]);
+      else if (kind === "saved") {
+        const saved = library.presets.find((x) => x.id === id);
+        if (saved) applyPreset(saved, saved.name);
+      }
+    },
+    meter: context.used ? (
+      <Suspense fallback={null}>
+        <ContextMeter
+          {...context.context}
+          labels={usageLabels()}
+          formatTokens={formatTokens}
+          onOpenDetails={() => setUsageOpen(true)}
+        />
+      </Suspense>
+    ) : undefined,
+    minRows: 1,
     onFiles: compare ? undefined : pickFiles,
     onEditLast: () => {
       const last = [...messages].reverse().find((m) => m.role === "user");
@@ -1920,6 +2310,8 @@ function PlaygroundPage({
             name={f.name}
             {...(f.kind === "image"
               ? {
+                  // a picture is a tile, as in YunUI's workspace
+                  size: "lg" as const,
                   preview: (
                     <img
                       src={f.url}
@@ -2011,14 +2403,12 @@ function PlaygroundPage({
           title={t("playground.composer.needVision")}
         />
       )}
-      {!wide && specNote && <div className="mb-2">{specNote}</div>}
-      {!wide && !phone && compare && (
+      {specNote && <div className="mb-2">{specNote}</div>}
+      {!phone && compare && (
         <div className="mb-2">
-          {compare && (
-            <Suspense fallback={null}>
-              <CompareSampling {...columnProps} />
-            </Suspense>
-          )}
+          <Suspense fallback={null}>
+            <CompareSampling {...columnProps} />
+          </Suspense>
         </div>
       )}
       {!canSend && (engine.phase !== "online" || !toLoad.length) && (
@@ -2072,68 +2462,81 @@ function PlaygroundPage({
         })}
     </>
   );
+  // nothing to say under the composer unless the browser refuses to keep the chat
   const dockFootnote = (
-    <p
-      role={libraryStored ? undefined : "alert"}
-      // wraps on a phone: a note cut in half says nothing
-      className={`mt-1.5 text-center text-[11px] ${libraryStored ? "text-muted-foreground" : "text-error"}`}
-    >
-      {libraryStored
-        ? t("playground.composer.note")
-        : t("playground.composer.unstored")}
+    <p role="alert" className="mt-1.5 text-center text-[11px] text-error">
+      {t("playground.composer.unstored")}
     </p>
   );
   return (
     <section
-      className="flex min-h-0 w-full flex-1 flex-col pt-2 xl:flex-row"
+      className="flex min-h-0 w-full flex-1 bg-background text-left"
       data-testid="playground"
     >
+      <div className="max-w-7xl">
+        <PageHeader
+          className="sr-only"
+          title={t("shell.page.playground")}
+          description={t("playground.page.desc")}
+        />
+      </div>
+      {/* YunUI's workspace: the history beside the chat, told apart by its ground */}
+      <div className="w-60 shrink-0 bg-muted-soft p-2 pb-[var(--island-clear,0px)] max-lg:hidden">
+        {historyColumn}
+      </div>
+      {historyEverOpened.current && (
+        <Sheet
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          title={t("playground.library.tab.history")}
+          closeLabel={t("playground.params.close")}
+        >
+          <div className="h-[70dvh]">{historyColumn}</div>
+        </Sheet>
+      )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="max-w-7xl">
-          <PageHeader
-            className="sr-only"
-            title={t("shell.page.playground")}
-            description={t("playground.page.desc")}
-          />
-        </div>
         <AgentChat
           data-testid="playground-chat"
-          // the transcript keeps a scrollbar gutter on both sides; the dock takes the same room (report D8)
+          // the shell's status capsules float over the bottom; the transcript keeps a scrollbar gutter on both sides
+          // and the dock takes the same room (report D8)
           dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))] md:px-[calc(1.5rem+var(--yunui-scrollbar,0px))]"
           header={header}
           assistantAvatar={<BrandMark size={20} />}
           empty={empty}
           wide={compare}
           jumpToLatestLabel={t("playground.jumpLatest")}
+          list={{
+            onQuote: compare ? undefined : extras.onQuote,
+            labels: { quote: t("playground.message.quote") },
+          }}
           messages={chatMessages}
           editingId={editingId}
           onEditingChange={setEditingId}
           composer={composer}
           notices={dockNotices}
-          footnote={dockFootnote}
+          footnote={libraryStored ? undefined : dockFootnote}
         >
           {transcript}
         </AgentChat>
       </div>
-      {wide ? (
-        <aside
-          aria-label={t("playground.composer.params")}
-          className="flex min-h-0 w-80 shrink-0 flex-col border-l border-border"
-          data-testid="playground-panel"
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto">{panelBody}</div>
-        </aside>
-      ) : (
-        (settings || settingsEverOpened.current) && (
-          <Suspense fallback={null}>
-            <PlaygroundSettingsSheet
-              open={settings}
-              onClose={() => setSettings(false)}
-            >
-              {panelBody}
-            </PlaygroundSettingsSheet>
-          </Suspense>
-        )
+      {(settings || settingsEverOpened.current) && (
+        <Suspense fallback={null}>
+          <PlaygroundSettingsSheet open={settings} onClose={toggleParams}>
+            <div data-testid="playground-panel">{panelBody}</div>
+          </PlaygroundSettingsSheet>
+        </Suspense>
+      )}
+      {usageOpen && (
+        <Suspense fallback={null}>
+          <UsageDialog
+            open
+            onOpenChange={setUsageOpen}
+            context={context.context}
+            totals={context.totals}
+            labels={usageLabels()}
+            formatTokens={formatTokens}
+          />
+        </Suspense>
       )}
       {viewing && (
         <Suspense fallback={null}>
@@ -2184,24 +2587,9 @@ function PlaygroundPage({
             open={libraryOpen}
             onClose={() => setLibraryOpen(false)}
             presets={library.presets}
-            history={library.history}
             stored={libraryStored}
             currentPreset={currentPreset}
-            onApplyBuiltin={(id) => {
-              const b = BUILTIN_PRESETS.find((x) => x.id === id)!;
-              applyPreset(
-                {
-                  system: "",
-                  temperature: b.temperature,
-                  maxTokens,
-                  sampling,
-                  thinking: "auto",
-                  format: b.format,
-                  model: "",
-                },
-                tr(`playground.library.builtin.${id}`),
-              );
-            }}
+            onApplyBuiltin={applyBuiltin}
             onApply={(p) => applyPreset(p, p.name)}
             onSave={(p) => {
               edit((x, now) => ({
@@ -2234,18 +2622,6 @@ function PlaygroundPage({
               }));
               toast.success(t("playground.library.preset.updated", { name }));
             }}
-            onBranch={(entry, keep) =>
-              edit((x, now) => x.branchInto(now, entry, keep))
-            }
-            onRenameHistory={(id, title) =>
-              edit((x, now) => ({
-                ...now,
-                history: x.renameHistory(now.history, id, title),
-              }))
-            }
-            onExportConversation={(entry, format) =>
-              void transfer().then((x) => x.downloadConversation(entry, format))
-            }
             onExport={() =>
               void transfer().then((x) =>
                 x.downloadLibrary(library, connection.baseUrl),
@@ -2262,13 +2638,6 @@ function PlaygroundPage({
               )
             }
             onResume={resume}
-            onDeleteHistory={(id) =>
-              edit((x, now) => ({
-                ...now,
-                history: x.deleteHistory(now.history, id),
-              }))
-            }
-            onClearHistory={() => updateLibrary({ ...library, history: [] })}
           />
         </Suspense>
       )}

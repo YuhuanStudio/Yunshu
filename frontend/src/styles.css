@@ -556,6 +556,12 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
 }
 
 /* The top bar floats the same way: what scrolls under it (a page's tabs) is veiled, never read between the capsules. */
+/* A chat page is one surface to its edges and nothing of it scrolls under the bars: no veil of the window colour,
+   the capsules float on the chat itself. */
+[data-chat] .shell-bar::before,
+[data-chat] [data-testid="status-band"]::before {
+  display: none;
+}
 .shell-bar::before {
   content: "";
   position: absolute;
@@ -570,20 +576,6 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
   );
   backdrop-filter: blur(6px);
   mask-image: linear-gradient(to bottom, #000 90%, transparent);
-}
-
-/* YunUI's chat header stands on --background (white in the light theme); the page here is --bg-window: one surface, no band. */
-[data-yunui="chat-header"] {
-  background-color: var(--bg-window);
-}
-[data-yunui="chat-header"]::after {
-  --tw-gradient-from: var(--bg-window);
-}
-
-/* The composer's model menu and send button stay at the right edge when its toolbar wraps (a phone). */
-[data-yunui="chat-composer"] textarea ~ div > div:last-child,
-[data-yunui="chat-composer"] > div:last-child > div:last-child {
-  margin-left: auto;
 }
 
 /* Light theme: the third chart colour (teal) is 2.8:1 on a white card, below the 3:1 a line needs. The same hue a

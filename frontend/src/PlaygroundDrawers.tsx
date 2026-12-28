@@ -19,7 +19,7 @@ export function PlaygroundSettingsSheet({
       title={t("playground.composer.params")}
       closeLabel={t("playground.params.close")}
     >
-      <div className="-m-3">{children}</div>
+      {children}
     </Sheet>
   );
 }

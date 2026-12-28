@@ -42,6 +42,9 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
     await expect(
       dialog.getByTestId("docs-ask-answer").locator("strong"),
     ).toHaveText("APC");
+    await dialog
+      .getByRole("button", { name: /1 個來源|1 个来源|1 sources?/ })
+      .click();
     await expect(
       dialog.getByRole("link", { name: /Prompt caching/ }),
     ).toHaveAttribute("href", "#/docs/guides/prompt-caching?h=apc");
@@ -179,6 +182,8 @@ test("stop cancels a pending answer and prevents a second request in the tab", a
   await expect(
     dialog.getByRole("log").getByText("Second question", { exact: true }),
   ).toHaveCount(0);
+  // stopping sends nothing unasked: the waiting question is back in the composer
+  await expect(input).toHaveValue("Second question");
   release();
 });
 

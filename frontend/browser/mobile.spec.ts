@@ -301,7 +301,7 @@ test("overview: stat cards are 2-up and short; the phase strip is not cut", asyn
   );
 });
 
-test("playground toolbar: one row (mode, settings, more) with the new-test and code actions in the menu; the model is the composer menu", async ({
+test("playground header on a phone: history, more, new chat; the model is the composer menu", async ({
   page,
 }) => {
   await install(page);
@@ -310,25 +310,21 @@ test("playground toolbar: one row (mode, settings, more) with the new-test and c
   await expect(
     page.getByRole("button", { name: /^測試模型/ }),
   ).toBeVisible();
-  const mode = await page
-    .getByRole("tablist", { name: "測試模式" })
-    .boundingBox();
-  const settings = await page
-    .getByRole("button", { name: "生成參數", exact: true })
-    .boundingBox();
-  const more = await page
-    .getByRole("button", { name: "更多操作" })
-    .boundingBox();
-  for (const b of [settings, more])
-    expect(
-      Math.abs(b!.y + b!.height / 2 - (mode!.y + mode!.height / 2)),
-    ).toBeLessThan(14);
-  expect(more!.x + more!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // a phone's header: history, "more" and new chat on one row; compare, code and parameters are in "more"
+  const header = page.getByTestId("playground-toolbar");
+  const boxes = [];
+  for (const name of ["紀錄", "更多操作", "新測試"])
+    boxes.push(
+      (await header.getByRole("button", { name, exact: true }).boundingBox())!,
+    );
+  for (const b of boxes)
+    expect(Math.abs(b.y - boxes[0].y)).toBeLessThan(4);
+  expect(boxes[2].x + boxes[2].width).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
   await page.getByRole("button", { name: "更多操作" }).click();
-  await expect(
-    page.getByRole("menuitem", { name: "檢視程式碼" }),
-  ).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "新測試" })).toBeVisible();
+  for (const name of ["比較", "檢視程式碼", "生成參數"])
+    await expect(page.getByRole("menuitem", { name })).toBeVisible();
 });
 
 test("requests: the phone list fits the width with its actions reachable (no sideways scroll)", async ({
