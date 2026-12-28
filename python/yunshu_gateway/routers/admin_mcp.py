@@ -8,12 +8,18 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request
 
 from yunshu_engine import settings
 from yunshu_engine.mcp_client import MCPClientManager, MCPServerConfig
-from yunshu_engine.mcp_config import ConfigError, credential_state, write_server
+from yunshu_engine.mcp_config import (
+    ConfigError,
+    credential_state,
+    read_entry,
+    write_server,
+)
 from yunshu_engine.mcp_oauth import (
     AuthSettings,
     SignIn,
@@ -84,10 +90,17 @@ def _execution(config: MCPServerConfig) -> None:
         )
 
 
+def _shown_url(url: str) -> str:
+    """The address without what may carry a secret: user, password, query and fragment."""
+    parts = urlsplit(url)
+    host = parts.netloc.rsplit("@", 1)[-1]
+    return urlunsplit((parts.scheme, host, parts.path, "", ""))
+
+
 def _row(manager: MCPClientManager, name: str) -> dict:
     config = _server(manager, name)
     stats = manager.get_stats()["servers"][name]
-    # Do not serialize config/credentials, remote descriptions, URLs or remote error messages.
+    # Do not serialize credentials, headers, the environment, remote descriptions or remote error messages.
     return {
         "name": name,
         "transport": config.transport,
@@ -95,6 +108,13 @@ def _row(manager: MCPClientManager, name: str) -> dict:
         "state": stats["state"],
         "tools": stats["tools"],
         "sign_in": credential_state(config),
+        "url": _shown_url(config.url) if config.url else "",
+        # the operator's two lists (None: every tool is offered) and what the server has
+        "allowed_tools": config.allowed_tools,
+        "auto_approve": config.auto_approve,
+        "tool_names": manager.tool_names(name),
+        "editable": config.transport != "stdio"
+        or settings.get_bool("YUNSHU_ADMIN_WRITE_EXEC_SETTINGS"),
     }
 
 
@@ -157,6 +177,35 @@ async def add_server(request: Request) -> dict:
 async def change_server(name: str, request: Request) -> dict:
     _admin(request)
     await _edit(name, await _body(request), replace=True)
+    manager = await _manager(request)
+    return _row(manager, name)
+
+
+_PATCHABLE = {"url", "enabled", "allowed_tools", "auto_approve"}
+
+
+@router.patch("/{name}")
+async def patch_server(name: str, request: Request) -> dict:
+    """Change some fields and keep the rest, so a console that is never given headers or auth settings cannot
+    lose them. ``allowed_tools: null`` offers every tool again."""
+    _admin(request)
+    body = await _body(request)
+    if not body or set(body) - _PATCHABLE:
+        raise HTTPException(
+            400, "Give any of url, enabled, allowed_tools and auto_approve."
+        )
+    try:
+        entry = read_entry(name)
+    except ConfigError as e:
+        raise HTTPException(e.status, str(e)) from None
+    for key, value in body.items():
+        if key == "allowed_tools" and value is None:
+            entry.pop(key, None)
+            continue
+        entry[key] = value
+    if "enabled" in body:
+        entry.pop("disabled", None)
+    await _edit(name, entry, replace=True)
     manager = await _manager(request)
     return _row(manager, name)
 

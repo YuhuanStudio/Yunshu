@@ -77,6 +77,43 @@ async def test_http_can_edit_and_reconnect_without_returning_credentials(console
     assert not json.loads((root / "mcp.json").read_text())["mcpServers"]
 
 
+async def test_patch_keeps_headers_and_auth_and_the_row_shows_no_secret(console, fake):
+    client, _app, root = console
+    await client.post(
+        BASE,
+        json={
+            "name": "s",
+            "config": {
+                "url": fake.url + "?key=fake-query",
+                "headers": {"X-Private": "fake-header"},
+                "auth": {"type": "oauth", "client_secret": "fake-secret"},
+            },
+        },
+    )
+    patched = await client.patch(
+        BASE + "/s", json={"enabled": False, "allowed_tools": [], "auto_approve": ["a"]}
+    )
+    assert patched.status_code == 200, patched.text
+    row = patched.json()
+    assert row["state"] == "disabled" and row["url"] == fake.url
+    assert row["allowed_tools"] == [] and row["auto_approve"] == ["a"]
+    assert row["tool_names"] == []
+    assert not any(
+        s in patched.text for s in ("fake-header", "fake-secret", "fake-query")
+    )
+    entry = json.loads((root / "mcp.json").read_text())["mcpServers"]["s"]
+    assert entry["headers"] == {"X-Private": "fake-header"}
+    assert entry["auth"]["client_secret"] == "fake-secret"
+    assert entry["url"].endswith("?key=fake-query")
+    again = await client.patch(BASE + "/s", json={"allowed_tools": None})
+    assert again.json()["allowed_tools"] is None
+    for bad in ({}, {"headers": {}}, {"enabled": "yes"}):
+        assert (await client.patch(BASE + "/s", json=bad)).status_code == 400
+    assert (
+        await client.patch(BASE + "/none", json={"enabled": True})
+    ).status_code == 404
+
+
 async def test_sign_in_survives_replacing_the_manager_and_finishes_by_paste(
     console, fake
 ):
