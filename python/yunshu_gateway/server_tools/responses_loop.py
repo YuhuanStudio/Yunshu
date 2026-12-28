@@ -46,7 +46,6 @@ from .runtime import (
     FILE_SEARCH_SCHEMA,
     IMAGE_GEN_DESC,
     IMAGE_GEN_SCHEMA,
-    LAST_ROUND,
     RESPONSES_WEB_SCHEMA,
     SHELL_DESC,
     SHELL_SCHEMA,
@@ -54,6 +53,7 @@ from .runtime import (
     ServerToolRuntime,
     format_search_text,
     hosted_name_clash,
+    last_round_note,
     mcp_args,
     mcp_context,
     mcp_fname,
@@ -1369,7 +1369,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             inner_req = _inner_request(
                 req,
                 # without it a model in the middle of its calls writes the next one as text
-                [*hist, {"type": "message", "role": "user", "content": LAST_ROUND}]
+                [*hist, {"type": "message", "role": "user", "content": last_round_note}]
                 if (final_round or capped) and rnd and fn_tools
                 else hist,
                 tools,

@@ -574,7 +574,7 @@ def _running(text: str) -> str | None:
 _POLL_FIRST_S, _POLL_MOST_S = 5.0, 15.0
 _POLL_HOLD_S = 240.0  # then the model hears that it still runs
 
-LAST_ROUND = "No more tools can be used for this request. Answer now from what is known, and say what is not finished."
+last_round_note = "No more tools can be used for this request. Answer now from what is known, and say what is not finished."
 
 
 class ServerToolRuntime:

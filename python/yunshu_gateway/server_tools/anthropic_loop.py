@@ -46,7 +46,6 @@ from .runtime import (
     CODE_EDITOR_DESC,
     CODE_EDITOR_SCHEMA,
     CODE_PY_SCHEMA,
-    LAST_ROUND,
     WEB_FETCH_DESC,
     WEB_FETCH_SCHEMA,
     WEB_SEARCH_SCHEMA,
@@ -57,6 +56,7 @@ from .runtime import (
     encode_result,
     format_search_text,
     hosted_name_clash,
+    last_round_note,
     mcp_args,
     mcp_context,
     mcp_fname,
@@ -1190,7 +1190,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             inner_req = _inner_request(
                 req,
                 # without it a model in the middle of its calls writes the next one as text
-                [*history, {"role": "user", "content": LAST_ROUND}]
+                [*history, {"role": "user", "content": last_round_note}]
                 if final_round and rnd and fn_tools
                 else history,
                 round_tools,
