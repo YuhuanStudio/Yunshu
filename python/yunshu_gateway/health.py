@@ -214,9 +214,30 @@ async def liveness(request: Request) -> dict:
 
 @router.get("/version")
 async def version() -> dict:
-    """Server version info."""
+    """Server version and configured gateway extensions."""
+    from yunshu_engine import settings
+
     return {
         "version": yunshu_version(),
         "service": "yunshu",
         "description": "Local LLM / VLM inference engine for Apple Silicon",
+        "features": {
+            "schema_version": 1,
+            "progress": {
+                "sse_comments": float(settings.get("YUNSHU_PROGRESS_INTERVAL_S")) > 0,
+                "interval_s": float(settings.get("YUNSHU_PROGRESS_INTERVAL_S")),
+            },
+            "requests": {
+                "path": "/v1/requests",
+                "poll": True,
+                "cancel": True,
+                "update": True,
+            },
+            "leases": {"path": "/v1/yunshu/leases", "admin_required": True},
+            "server_tools": {
+                "web_search": settings.get("YUNSHU_WEB_SEARCH_PROVIDER") != "none",
+                "code_execution": bool(settings.get("YUNSHU_CODE_EXECUTION")),
+            },
+            "event_stream": {"path": "/v1/yunshu/events", "transport": "sse"},
+        },
     }

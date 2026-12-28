@@ -997,3 +997,114 @@ def test_a_restart_of_the_mac_or_a_corrected_clock_does_not_end_a_sign_in(monkey
     )
     assert made.usable(now) and made.usable(now - 5)
     assert not made.usable(now + 1001) and not made.usable(now - 3600)
+
+
+@pytest.mark.parametrize("supported", [False, True])
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+async def test_client_metadata_document_precedes_dynamic_registration(
+    server, store, monkeypatch, supported, host
+):
+    metadata_url = "https://client.example/oauth/client.json"
+    s = server(
+        takes_host=host, overrides={"client_id_metadata_document_supported": supported}
+    )
+    real_send = mcp_oauth._send
+    documents = []
+
+    async def send(method, url, server_url, **kw):
+        if url == metadata_url:
+            documents.append(url)
+            return 200, {
+                "client_id": url,
+                "client_name": "Yunshu",
+                "redirect_uris": [f"http://{host}:32879/callback"],
+            }
+        return await real_send(method, url, server_url, **kw)
+
+    monkeypatch.setattr(mcp_oauth, "_send", send)
+    settings = AuthSettings.read(
+        {"client_metadata_url": metadata_url, "redirect_port": 32879}
+    )
+    sign_in = SignIn("s", s.url, store=store, settings=settings)
+    try:
+        url = await sign_in.start()
+        query = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        cid = query["client_id"]
+        if supported:
+            assert cid == metadata_url
+            assert documents == [metadata_url] * (2 if host == "localhost" else 1)
+            assert urlsplit(query["redirect_uri"]).hostname == host
+            assert s.issuer_path + "/register" not in s.paths()
+            # The fake authorization server accepts the same hosted public-client document.
+            s.clients[cid] = {
+                "client_id": cid,
+                "redirect_uris": [query["redirect_uri"]],
+            }
+        else:
+            assert cid.startswith("client-") and documents == []
+            assert s.issuer_path + "/register" in s.paths()
+        waiting = asyncio.create_task(sign_in.wait())
+        assert (await s.browse(url)).status_code == 200
+        made = await waiting
+        assert made.client_id == cid and made.access_token
+    finally:
+        await sign_in.close()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"client_id": "https://other.example/client.json"},
+        {"client_name": ""},
+        {"redirect_uris": []},
+        {"token_endpoint_auth_method": "client_secret_post"},
+    ],
+)
+async def test_invalid_client_metadata_is_refused_without_registering(
+    server, store, monkeypatch, change
+):
+    metadata_url = "https://client.example/oauth/client.json"
+    s = server(overrides={"client_id_metadata_document_supported": True})
+    real_send = mcp_oauth._send
+
+    async def send(method, url, server_url, **kw):
+        if url == metadata_url:
+            return 200, {
+                "client_id": url,
+                "client_name": "Yunshu",
+                "redirect_uris": ["http://127.0.0.1:32879/callback"],
+                **change,
+            }
+        return await real_send(method, url, server_url, **kw)
+
+    monkeypatch.setattr(mcp_oauth, "_send", send)
+    sign_in = SignIn(
+        "s",
+        s.url,
+        store=store,
+        settings=AuthSettings.read(
+            {"client_metadata_url": metadata_url, "redirect_port": 32879}
+        ),
+    )
+    with pytest.raises(SignInError, match="Client ID Metadata Document"):
+        await sign_in.start()
+    assert s.issuer_path + "/register" not in s.paths()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://client.example/client.json",
+        "https://client.example",
+        "https://user@client.example/client.json",
+        "https://client.example/client.json#fragment",
+    ],
+)
+async def test_client_metadata_url_must_identify_an_https_document(url):
+    with pytest.raises(ValueError, match="client_metadata_url"):
+        AuthSettings.read({"client_metadata_url": url, "redirect_port": 32879})
+
+
+async def test_client_metadata_callback_has_a_fixed_port():
+    with pytest.raises(ValueError, match="redirect_port"):
+        AuthSettings.read({"client_metadata_url": "https://client.example/client.json"})
