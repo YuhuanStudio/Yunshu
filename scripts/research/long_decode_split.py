@@ -223,9 +223,7 @@ async def main(
     res = {"draft": draft, "ablate": ablate}
     with open("/usr/share/dict/words") as handle:
         words = handle.read().split()
-    from transformers import AutoTokenizer
-
-    tok = AutoTokenizer.from_pretrained(model)
+    tok = engine.tokenizer  # the served one: the checkpoint's own is remote code
     for ctx in ctxs:
         random.seed(ctx)
         chosen = [random.choice(words) for _ in range(ctx)]
