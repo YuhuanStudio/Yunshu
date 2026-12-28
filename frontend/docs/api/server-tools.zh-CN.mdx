@@ -83,7 +83,7 @@ Anthropic 与 OpenAI 的 API 中，有些工具是由服务器执行，而不是
 ]
 ```
 
-搜索失败时返回 `content: {"type": "web_search_tool_result_error", "error_code": "..."}`，错误码有 `unavailable`、`max_uses_exceeded`、`too_many_requests`、`invalid_input`、`query_too_long`（查询超过 400 个字符）。`usage.server_tool_use.web_search_requests` 记录调用次数。
+搜索失败时返回 `content: {"type": "web_search_tool_result_error", "error_code": "..."}`，错误码有 `invalid_tool_input`、`query_too_long`（查询超过 400 个字符）、`too_many_requests`、`max_uses_exceeded`、`unavailable`。`usage.server_tool_use.web_search_requests` 记录调用次数。
 
 ### 网页抓取
 

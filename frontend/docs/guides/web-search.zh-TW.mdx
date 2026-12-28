@@ -94,7 +94,7 @@ MCP connector 有自己的開關：`YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` 預設�
 
 ## 工具錯誤
 
-搜尋或擷取失敗不會讓請求失敗。模型會收到帶有錯誤碼的工具結果，並可以繼續。搜尋錯誤碼沿用 Anthropic 的 `web_search_tool_result_error`：`too_many_requests`、`invalid_input`、`max_uses_exceeded`、`query_too_long` 與 `unavailable`。擷取錯誤碼沿用 `web_fetch_tool_result_error`：`invalid_tool_input`、`url_too_long`、`url_not_allowed`、`url_not_accessible`、`too_many_requests`、`unsupported_content_type`、`max_uses_exceeded` 與 `unavailable`。搜尋被停用時，錯誤訊息會提示該開啟哪個設定。
+搜尋或擷取失敗不會讓請求失敗。模型會收到帶有錯誤碼的工具結果，並可以繼續。搜尋錯誤碼沿用 Anthropic 的 `web_search_tool_result_error`：`invalid_tool_input`、`query_too_long`、`too_many_requests`、`max_uses_exceeded` 與 `unavailable`。擷取錯誤碼沿用 `web_fetch_tool_result_error`：`invalid_tool_input`、`url_too_long`、`url_not_allowed`、`url_not_accessible`、`too_many_requests`、`unsupported_content_type`、`max_uses_exceeded` 與 `unavailable`。搜尋被停用時，錯誤訊息會提示該開啟哪個設定。
 
 ## 本機 Tavily 相容 API
 

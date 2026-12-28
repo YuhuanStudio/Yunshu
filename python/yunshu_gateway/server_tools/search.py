@@ -1,10 +1,13 @@
 """Pluggable web search backends for the server-side ``web_search`` tool.
 
-Auto tries configured SearXNG, keyed providers, then best-effort DuckDuckGo HTML and
-Wikipedia. Queries leave the machine; ``none`` disables all search.
+Auto is a metasearch, not a sequence: the free sources (Wikipedia, the weather and news
+feeds, a configured SearXNG, and DuckDuckGo HTML or Mwmbl once opted in) run in one
+parallel round, and the metered providers are asked in a second round only when the free
+round returned fewer than three rows. Queries leave the machine; ``none`` disables all
+search.
 
-Error codes follow Anthropic's ``web_search_tool_result_error``: ``too_many_requests``,
-``invalid_input``, ``max_uses_exceeded``, ``query_too_long``, ``unavailable``.
+Error codes follow Anthropic's ``web_search_tool_result_error``: ``invalid_tool_input``,
+``query_too_long``, ``too_many_requests``, ``max_uses_exceeded`` and ``unavailable``.
 """
 
 from __future__ import annotations

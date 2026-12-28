@@ -83,7 +83,7 @@ The response content interleaves these blocks:
 ]
 ```
 
-A failed search returns `content: {"type": "web_search_tool_result_error", "error_code": "..."}` with codes `unavailable`, `max_uses_exceeded`, `too_many_requests`, `invalid_input`, `query_too_long` (queries over 400 characters). `usage.server_tool_use.web_search_requests` counts the calls.
+A failed search returns `content: {"type": "web_search_tool_result_error", "error_code": "..."}` with codes `invalid_tool_input`, `query_too_long` (queries over 400 characters), `too_many_requests`, `max_uses_exceeded` and `unavailable`. `usage.server_tool_use.web_search_requests` counts the calls.
 
 ### Web fetch
 
