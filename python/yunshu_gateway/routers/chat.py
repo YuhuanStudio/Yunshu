@@ -220,7 +220,7 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     from ..chat_tool_compat import adapt_response
     from ..server_tools.chat_bridge import chat_with_web_search, wants_web_search
 
-    if wants_web_search(req):
+    if wants_web_search(req) or req.mcp_servers:
         resp = await chat_with_web_search(req, messages, request)
     else:
         resp = await handle_vlm_chat(req, messages, request, json_schema=json_schema)

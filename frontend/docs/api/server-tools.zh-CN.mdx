@@ -148,6 +148,24 @@ bash 写入 `$OUTPUT_DIR` 的文件与 Python cell 生成的文件，都以 File
 <Endpoint method="GET" path="/v1/containers/{container_id}/files/{file_id}/content" />
 <Endpoint method="DELETE" path="/v1/containers/{container_id}/files/{file_id}" />
 
+### 在对话中使用已配置的服务器
+
+用名称选择已配置的服务器，不必发送网址或凭证：
+
+```json
+{"mcp_servers":["design"]}
+```
+
+这是 Chat Completions 的扩展。Responses 用 `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]`；Messages 用 `"mcp_servers":[{"type":"url","name":"design"}]`。流式和非流式都沿用现有循环，可同时搭配网络搜索与客户端函数工具。只有管理员密钥或本机操作者可以借用已配置的服务器，对外／局域网工具的权限检查仍然适用。
+
+`allowed_tools` 限制列出与执行的工具。`auto_approve` 是操作者允许免审批的上限（默认没有），请求不能扩大。Responses 以 `mcp_approval_request` 要求审批；Messages 和 Chat 不提供需要审批的工具，并在回答里说明。普通客户端函数仍由客户端执行。
+
+`max_concurrent_calls` 默认为 4，同一台已配置服务器的所有请求共用这个上限。`max_result_chars` 默认让每个结果的 16000 个字符进入模型 context；省略标记会列出省略字数，并指向完整原始结果或范围较小的工具查询。以 URL 指定的服务器也用 16000 个字符（原本为 100000），每个请求对每台服务器最多同时调用 4 次。客户端可在 `mcp_call`／`mcp_tool_result` 获取完整原始内容与 `result`；Chat 将 MCP 条目放在 `x_yunshu.mcp`，流式时放在结果块。HTTP 传输另有默认 8 MiB 的单次回复上限。
+
+`min_interval_s`（例如 `{"poll":15}`）遇到同一请求内过早重复、参数相同的调用时，直接回复“仍在处理，稍后再查”，不连接也不等待。创建任务后的第一次查询可以立即执行。结果未知时会说明动作可能已执行并扣款，循环不会重发。服务器以 HTTP 200 返回的 `isError` 文本，包括缺少权限或限流，都原样交给客户端。工具执行期间，流式约每 10 秒持续发送事件。
+
+Ollama 和 Gemini 使用单次生成管线，不会进入这个循环。Realtime 会话的工具只发出客户端函数调用，不执行 MCP 工具。
+
 ### MCP 连接器
 
 在顶层 `mcp_servers` 声明远程 MCP 服务器，并可在 `tools` 中为每个服务器加一笔 `mcp_toolset`：
@@ -165,14 +183,14 @@ bash 写入 `$OUTPUT_DIR` 的文件与 Python cell 生成的文件，都以 File
 
 | 字段 | 状态 | 说明 |
 | --- | --- | --- |
-| `mcp_servers[].name`、`url` | 支持 | 两者皆必填。 |
+| `mcp_servers[].name`、`url` | 支持 | 名称必填；省略 URL 即借用已配置的服务器。 |
 | `mcp_servers[].authorization_token` | 支持 | 以 bearer token 发送。 |
 | `mcp_servers[].headers` | 扩展 | 额外的请求标头。 |
 | `mcp_servers[].tool_configuration` | 支持 | 较早的 beta 写法：`enabled` 与 `allowed_tools`。 |
 | `mcp_toolset.default_config.enabled`、`configs.{tool}.enabled` | 支持 | 启用或禁用个别工具。 |
 | toolset 中的 `defer_loading`、`cache_control` | 接受但忽略 | |
 
-网关在请求开始时连接（Streamable HTTP，失败时退回较旧的 HTTP+SSE 传输），列出工具，并把启用的工具以 `<server>__<tool>` 的名称呈现给模型。工具调用会生成 `mcp_tool_use`（含 `server_name`）与 `mcp_tool_result`（含 `is_error` 与文本 `content`）。工具结果会截到 100000 个字符。同一回合中的调用并行执行。没有核准步骤。无法连接的服务器会得到 `400 invalid_request_error`。
+网关在请求开始时连接（Streamable HTTP，失败时退回较旧的 HTTP+SSE 传输），列出工具，并把启用的工具以 `<server>__<tool>` 的名称呈现给模型。工具调用会生成 `mcp_tool_use`（含 `server_name`）与 `mcp_tool_result`（含 `is_error` 与文本 `content`）。模型 context 按上述规则限制；客户端收到原始结果。同一回合中的调用并行执行。已配置服务器的工具若需要审批，就不提供。无法连接的服务器会得到 `400 invalid_request_error`。
 
 ## OpenAI Responses
 
@@ -199,7 +217,7 @@ bash 写入 `$OUTPUT_DIR` 的文件与 Python cell 生成的文件，都以 File
 
 | 字段 | 状态 | 说明 |
 | --- | --- | --- |
-| `server_label`、`server_url` | 支持 | 两者皆必填（否则 `400`）。 |
+| `server_label`、`server_url` | 支持 | 标签必填；省略 URL 即借用已配置的服务器。 |
 | `authorization`、`headers` | 支持 | MCP 服务器的凭证；不会在响应的 `tools` 中回显。 |
 | `allowed_tools` | 支持 | 名称列表，或 `{"tool_names": [...]}`。 |
 | `require_approval` | 支持 | `"never"` 会立即执行工具。默认值（`"always"`），或列出 `never.tool_names` 的对象，会让模型的调用停在 `mcp_approval_request` 条目；在下一个请求（搭配 `previous_response_id`）发送 `mcp_approval_response` 条目（`approval_request_id`、`approve`、`reason`）来执行或拒绝。 |
@@ -211,7 +229,7 @@ bash 写入 `$OUTPUT_DIR` 的文件与 Python cell 生成的文件，都以 File
 
 - `web_fetch` 会自行解析主机名，在连接前以及每一次重定向时（最多 5 次，每次都重新验证）拒绝私有、loopback 与 link-local 地址，包含云端元数据地址。连接会固定在验证过的地址，因此检查与请求之间 DNS 回答不会改变。不会发送 cookie。`YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1` 可解除限制。
 - Messages 上的图片与 PDF `url` 来源以相同方式检查。
-- MCP 连接器默认是例外：它可以连到私有与 loopback 服务器（`YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE`），因为本机工具服务器是正常情境。如果不受信任的客户端能连到你的服务器，请关闭它。
+- 以 URL 指定的 MCP 服务器默认拒绝私有与 loopback 地址；`YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE=1` 才开放。已配置的本机地址须通过管理员与对外权限检查。
 - 搜索查询与抓取的页面都是由模型控制的输入。抓取的文本会以工具输出的形式进入模型，所以页面可能试图左右模型；请把服务器端工具当作任何会读取开放网络的工具来对待。
 
 ## 限制与暂不支持的部分

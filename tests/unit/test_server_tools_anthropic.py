@@ -558,6 +558,8 @@ def test_mcp_servers_connector(make):
             and use["input"] == {"a": 2, "b": 40}
         )
         assert use["id"].startswith("mcptoolu_")
+        original = res.pop("result")
+        assert original == {"content": res["content"], "isError": False}
         assert res == {
             "type": "mcp_tool_result",
             "tool_use_id": use["id"],

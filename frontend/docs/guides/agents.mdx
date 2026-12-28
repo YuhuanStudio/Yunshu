@@ -169,7 +169,7 @@ MCP servers configured in an agent are client side: the agent connects to them a
 
 ### Remote MCP servers that need sign-in
 
-An agent can also use remote MCP servers that ask for a browser sign-in (OAuth). The agent signs in, keeps the token and renews it; Yunshu only serves the model. (Yunshu can sign in to such a server itself too, see [MCP](/docs/api/mcp).) The steps are the same for any such server. Kling AI, which generates pictures and videos, is the example here: `https://kling.ai/mcp/plugin` for Global accounts, `https://klingai.com/mcp/plugin` for China Mainland accounts.
+An agent can manage the remote MCP connection itself, including browser sign-in and token renewal. Yunshu can also manage sign-in and execute tools when a request explicitly selects a configured server by name: Chat `mcp_servers: ["design"]`, Messages `mcp_servers: [{"type":"url","name":"design"}]`, Responses `tools: [{"type":"mcp","server_label":"design"}]`. This requires admin rights and the operator’s tool approval limits; see [MCP](/docs/api/mcp). The agent-side steps below apply to any OAuth server. Kling AI is a documentation example: `https://kling.ai/mcp/plugin` for Global accounts, `https://klingai.com/mcp/plugin` for China Mainland accounts.
 
 Your prompts and any media you upload go to Kling AI, and generation uses that account's credits. Check the connection first with the read-only `who_am_i` tool. Global and China Mainland accounts, credits and tasks are separate, so use the endpoint for the site you normally sign in to.
 
