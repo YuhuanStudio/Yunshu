@@ -269,7 +269,7 @@ test("the sidebar has the four groups; downloads, cache, logs and keys are tabs"
   ] as const) {
     await page.goto(`/console/#/${from}`);
     await page
-      .getByTestId(from === "settings" ? "settings-frame" : "page-tabs")
+      .getByTestId("page-tabs")
       .getByText(label, { exact: true })
       .click();
     await expect(page).toHaveURL(new RegExp(`#/${hash}`));

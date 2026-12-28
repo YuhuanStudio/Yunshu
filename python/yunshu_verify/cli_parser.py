@@ -415,7 +415,10 @@ def main(argv: list[str] | None = None) -> int:
         "--mem-gb",
         type=float,
         default=0.0,
-        help="gpuq memory reservation (default: weights x 1.2 + 14)",
+        help=(
+            "ceiling for every capture job, not a floor: each cell declares what it measured on this checkpoint "
+            "times a margin (default when given: the file-size estimate)"
+        ),
     )
     qu_.add_argument(
         "--timeout", type=float, default=20.0, help="minutes per capture job"
