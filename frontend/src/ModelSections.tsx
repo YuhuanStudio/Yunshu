@@ -668,9 +668,9 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
           {shown.map((r) => {
             const c = cellsOf(r);
             return (
-              <div
+              <Card
                 key={r.id}
-                className="overflow-hidden rounded-xl border border-border p-3"
+                className="overflow-hidden p-3"
                 data-testid="model-recent-card"
               >
                 <div className="flex items-center justify-between gap-2 text-sm">
@@ -695,7 +695,7 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
                     </div>
                   ))}
                 </div>
-              </div>
+              </Card>
             );
           })}
         </div>
