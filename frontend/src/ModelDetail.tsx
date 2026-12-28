@@ -17,7 +17,7 @@ import { useSignals } from "./signals";
 import { familyOfKind, shownKind } from "./model-activity";
 import { t } from "./i18n/index.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Card, EmptyState } from "@yuhuanowo/yunui";
+import { Button, Card, EmptyState, Alert } from "@yuhuanowo/yunui";
 import { IDBadge } from "@yuhuanowo/yunui/model";
 import { ModelName } from "./ModelName";
 import { LocalModelIcon } from "./ui";
@@ -153,17 +153,14 @@ function Banner({
   role?: "status" | "alert";
 }) {
   return (
-    <div
+    <Alert
+      className="mt-8"
       role={role}
-      className={
-        tone === "amber"
-          ? "mt-8 flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300"
-          : "mt-8 flex items-start gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
-      }
+      variant={tone === "amber" ? "warning" : "error"}
+      icon={icon}
     >
-      <span className="mt-0.5 flex-none">{icon}</span>
-      <span>{children}</span>
-    </div>
+      {children}
+    </Alert>
   );
 }
 
@@ -354,9 +351,9 @@ export function ModelDetail({
             data-testid="model-capabilities"
           >
             <div className="space-y-3">
-              <div className="card p-5">
+              <Card className="p-5">
                 <ModelChips chips={chips} />
-              </div>
+              </Card>
               {!model.loaded && !model.loading && !fitState.unsupported && (
                 <SectionCard
                   icon={GaugeIcon}

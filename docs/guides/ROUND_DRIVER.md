@@ -113,10 +113,10 @@ same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden state
 - A checkpoint larger than the SSD write queue bound (1 GiB default; a 32K Qwen3.8-27B checkpoint is about 1.2 GiB)
   was written only at shutdown, so a SIGKILL or crash left nothing on the SSD. Such a checkpoint now goes alone into an
   empty queue. Qwen3.8-27B, 32K prompt, SIGKILL: after restart `cached_tokens` 32768, TTFT 0.71 s (before: 0 and 35 s).
-- The SSD persistence gain is 8192 tokens. Ordinary eviction also defers a small gain when a matching shorter
-  checkpoint is on disk or in the writer (including the active write after it left the queue). Returning after that
-  eviction or a crash can re-prefill fewer than 8192 tokens past that checkpoint, under the same condition as the
-  store path: the older write must succeed and remain within the disk budget. A shared head, retained prompt end or
+- The SSD persistence gain is 8192 tokens: a crash re-prefills fewer than that. Ordinary eviction defers only what the
+  model computes in 0.25 s at its measured prefill speed (at most the same 8192 tokens; about 1,100 on Qwen4-35B-A3B and
+  230 on Qwen3.8-27B), when a matching shorter checkpoint is on disk or in the writer (including the active write after
+  it left the queue). Both hold under the same condition: the older write must succeed and remain within the disk budget. A shared head, retained prompt end or
   branch anchor is written as before. With no shorter SSD/queued prefix, eviction writes even a short conversation.
   A complete `shed_ram` drain bypasses this gain rule; `close()` queues resident checkpoints newest first regardless
   of the gain. Existing memory reserves, handoff limits, shutdown deadlines and I/O failures still apply and may

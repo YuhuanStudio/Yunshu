@@ -142,6 +142,8 @@ const requests: Shape<typeof zh> = {
   "list.setCanWait": "设为可以等",
   "list.setNormal": "改回普通",
   "list.noMatch": "没有符合搜索的请求",
+  "list.hiddenActive":
+    "有请求正在进行，但属于其他密钥，这里看不到明细。用管理员密钥登录就能查看。",
   "list.noActive": "当前没有进行中的请求",
   "list.noneFiltered":
     "当前没有符合条件的请求；完成记录只包含打开本页后采样到的最近请求",

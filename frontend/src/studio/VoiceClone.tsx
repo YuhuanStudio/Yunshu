@@ -1,4 +1,3 @@
-import { dropLabels } from "../drop-labels.ts";
 import { useState } from "react";
 import {
   Alert,
@@ -52,7 +51,7 @@ function Take({
         </span>
       </div>
       {rec.error && <p className="text-xs text-error">{t("studio.rec.denied")}</p>}
-      <FileDropzone labels={dropLabels()} accept="audio/*" onFiles={(f) => f[0] && onBlob(f[0])} label={t("studio.rec.upload")} className="mt-2" />
+      <FileDropzone accept="audio/*" onFiles={(f) => f[0] && onBlob(f[0])} label={t("studio.rec.upload")} className="mt-2" />
     </Field>
   );
 }

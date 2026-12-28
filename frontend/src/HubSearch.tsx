@@ -72,7 +72,7 @@ export function HubSearch({
         </p>
       )}
       {results && results.length > 0 && (
-        <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-xl border border-border">
+        <ul className="card max-h-64 overflow-y-auto p-1">
           {results.map((r) => (
             <li key={r.repo}>
               <ListItem

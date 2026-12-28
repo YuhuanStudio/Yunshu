@@ -1,14 +1,11 @@
+import { StatusIndicator } from "@yuhuanowo/yunui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getRepoFit, type RepoFit } from "./admin-models-api";
 import type { Connection } from "./api";
 import { bytesText } from "./byte-format";
 import { t } from "./i18n/index.ts";
 
-const DOT = {
-  fits: "bg-(--success)",
-  tight: "bg-(--warning)",
-  wont_fit: "bg-(--error)",
-};
+const LAMP = { fits: "online", tight: "away", wont_fit: "busy" } as const;
 
 /** The fit of what the form names, asked a moment after typing stops. `check` answers for a submit that
  *  comes before that. A repository that cannot be read gives no answer: the download says why itself. */
@@ -59,10 +56,7 @@ export function FitLines({ fit }: { fit: RepoFit }) {
       {memory && (
         <p className="flex items-center gap-2" data-verdict={memory.verdict}>
           {/* decorative: the words beside it say the verdict */}
-          <span
-            aria-hidden
-            className={`size-2 shrink-0 rounded-full ${DOT[memory.verdict]}`}
-          />
+          <StatusIndicator aria-hidden status={LAMP[memory.verdict]} />
           <span>
             {t(`downloads.fit.${memory.verdict}`)}
             <span className="text-muted-foreground">

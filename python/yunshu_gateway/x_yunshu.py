@@ -966,11 +966,21 @@ def note_ignored(req: Any, fields: tuple[str, ...]) -> None:
     names = [f for f in fields if getattr(req, f, None) is not None]
     if not names:
         return
-    from yunshu_engine.request_tracker import current_request_info
+    mark_ignored(*names)
 
+
+def mark_ignored(*names: str) -> None:
+    """Merge ignored fields across the adapters and the common generation route."""
     info = cast(RequestInfo | None, current_request_info.get())
     if info is not None:
-        info.ignored_fields = names
+        info.ignored_fields = list(
+            dict.fromkeys([*(info.ignored_fields or []), *names])
+        )
+    state = _scope_state.get()
+    if state is not None:
+        state["ignored_fields"] = list(
+            dict.fromkeys([*state.get("ignored_fields", []), *names])
+        )
 
 
 _scope_state: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
@@ -1371,6 +1381,27 @@ class YunshuExtensionsMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        downstream_send = send
+
+        async def identified_send(message):
+            if message["type"] == "http.response.start":
+                headers = [
+                    (k, v)
+                    for k, v in message.get("headers", [])
+                    if k.lower() != b"x-yunshu-server"
+                ]
+                headers.append((b"x-yunshu-server", b"yunshu"))
+                ignored = scope.get("state", {}).get("ignored_fields")
+                if ignored and not any(
+                    k.lower() == b"x-yunshu-ignored-fields" for k, _ in headers
+                ):
+                    headers.append(
+                        (b"x-yunshu-ignored-fields", ",".join(ignored).encode())
+                    )
+                message = {**message, "headers": headers}
+            await downstream_send(message)
+
+        send = identified_send
         raw_headers = dict(scope.get("headers") or [])
         request_id = sanitize_request_id(raw_headers.get(b"x-request-id"))
         request_id = request_id or new_request_id()
@@ -1803,3 +1834,5 @@ def apply_keep_alive(
     manager = registry.model_manager
     if manager is not None and is_admin(request):
         manager.set_keep_alive(model, seconds)
+    else:
+        mark_ignored("keep_alive")

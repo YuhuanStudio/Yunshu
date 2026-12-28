@@ -369,21 +369,15 @@ function Choice({ o, choice }: { o: EngineOption; choice: string }) {
   const isDefault = String(o.default) === choice;
   const lossy = o.qualityChanging && !isDefault;
   return (
-    <span
+    <Badge
       data-choice={choice}
       data-current={current}
       data-lossy={lossy}
-      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
-        current
-          ? lossy
-            ? "border-warning text-warning"
-            : "border-(--accent) text-foreground"
-          : "border-border text-muted-foreground"
-      }`}
+      variant={current && lossy ? "warning" : current ? "secondary" : "outline"}
     >
       {choice}
       {isDefault && <span>· {t("models.options.default")}</span>}
-    </span>
+    </Badge>
   );
 }
 

@@ -1,4 +1,3 @@
-import { dropLabels } from "../drop-labels.ts";
 import { copyLabels } from "../copy-labels.ts";
 import { useEffect, useState } from "react";
 import {
@@ -55,7 +54,7 @@ export function ReadSection({ connection, engine }: { connection: Connection; en
     <>
       <StudioModelField models={models} value={model} onChange={setModel} label={t("studio.model")} />
       <Field label={t("studio.read.image")} hint={t("studio.read.hint")}>
-        <FileDropzone labels={dropLabels()}
+        <FileDropzone
           accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp"
           onFiles={(f) => {
             setFile(f[0] ?? null);

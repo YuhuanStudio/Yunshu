@@ -1,5 +1,11 @@
 import { lazyPart } from "../lazy-page";
-import { Button, CalloutBlock, CopyButton } from "@yuhuanowo/yunui";
+import {
+  Button,
+  CalloutBlock,
+  CopyButton,
+  Badge,
+  Card,
+} from "@yuhuanowo/yunui";
 import { Link2 } from "lucide-react";
 import { t } from "../i18n";
 import { type ComponentProps, type ReactNode } from "react";
@@ -44,20 +50,15 @@ import { Mermaid } from "./Mermaid";
 import { docHref, resolveDocLink } from "./data.ts";
 import { copyText } from "../secure-context.ts";
 
-const METHOD_TONE: Record<string, string> = {
-  GET: "border-success/40 bg-success/10 text-success",
-  POST: "border-info/40 bg-info/10 text-info",
-  DELETE: "border-error/40 bg-error/10 text-error",
-  PUT: "border-warning/40 bg-warning/10 text-warning",
-  PATCH: "border-warning/40 bg-warning/10 text-warning",
-  WS: "border-accent/40 bg-accent/10 text-accent",
-};
-const SUPPORT_TONE: Record<string, string> = {
-  supported: "border-success/40 bg-success/10 text-success",
-  partial: "border-warning/40 bg-warning/10 text-warning",
-  unsupported: "border-error/40 bg-error/10 text-error",
-  planned: "border-border bg-(--bg-elevated) text-muted-foreground",
-  extension: "border-accent/40 bg-accent/10 text-accent",
+const SUPPORT: Record<
+  string,
+  "success" | "warning" | "error" | "info" | "outline"
+> = {
+  supported: "success",
+  partial: "warning",
+  unsupported: "error",
+  planned: "outline",
+  extension: "info",
 };
 
 function Endpoint({
@@ -70,17 +71,13 @@ function Endpoint({
   children?: ReactNode;
 }) {
   return (
-    <div className="my-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-(--bg-card) px-3 py-2">
-      <span
-        className={`rounded-md border px-2 py-0.5 font-mono text-xs font-semibold ${METHOD_TONE[method] ?? METHOD_TONE.GET}`}
-      >
-        {method}
-      </span>
+    <Card className="my-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+      <Badge variant={method === "GET" ? "secondary" : "info"}>{method}</Badge>
       <code className="break-all font-mono text-sm">{path}</code>
       {children ? (
         <span className="text-sm text-muted-foreground">{children}</span>
       ) : null}
-    </div>
+    </Card>
   );
 }
 
@@ -92,11 +89,9 @@ function Support({
   children?: ReactNode;
 }) {
   return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2 py-px align-middle text-xs font-medium ${SUPPORT_TONE[status] ?? SUPPORT_TONE.planned}`}
-    >
+    <Badge className="align-middle" variant={SUPPORT[status] ?? "outline"}>
       {children}
-    </span>
+    </Badge>
   );
 }
 

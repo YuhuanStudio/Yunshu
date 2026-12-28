@@ -5,6 +5,10 @@ import {
   IconButton,
   Table,
   TableHead,
+  Tbody,
+  Td,
+  Thead,
+  Tr,
 } from "@yuhuanowo/yunui";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -125,11 +129,11 @@ export function ModelCompare({
       </div>
       <div className="overflow-x-auto">
         <Table className="min-w-[520px] table-fixed">
-          <thead>
-            <tr>
-              <TableHead uppercase={false} className="w-28" />
+          <Thead>
+            <Tr>
+              <TableHead className="w-28" />
               {models.map((m) => (
-                <TableHead key={m.id} uppercase={false} className="align-top">
+                <TableHead key={m.id} className="align-top">
                   <div className="flex items-start gap-1">
                     <div className="min-w-0 flex-1">
                       <ModelName id={m.id} link />
@@ -143,22 +147,20 @@ export function ModelCompare({
                   </div>
                 </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </Tr>
+          </Thead>
+          <Tbody>
             {rows.map((r) => (
-              <tr key={r.key} className="border-t border-border">
-                <th className="py-2 pr-3 text-left text-xs font-normal text-muted-foreground">
-                  {r.label}
-                </th>
+              <Tr key={r.key}>
+                <Td className="text-xs text-muted-foreground">{r.label}</Td>
                 {models.map((m) => (
-                  <td key={m.id} className="py-2 pr-3 tabular-nums">
+                  <Td key={m.id} className="tabular-nums">
                     {r.cell(m)}
-                  </td>
+                  </Td>
                 ))}
-              </tr>
+              </Tr>
             ))}
-          </tbody>
+          </Tbody>
         </Table>
       </div>
     </Card>

@@ -165,7 +165,7 @@ def test_manager_names_the_disk_files_and_prefetches_them_before_the_lookup(tmp_
     files = mgr.disk_hit_files(prompt, 0)
     assert len(files) == 1 and files[0].exists()
     assert mgr.disk_hit_files(prompt, 12345) == []  # another namespace salt: no hit
-    disk.observe_prefill(1000, 1.0)
+    disk.observe_prefill(5000, 5.0)
     memo = {}
     assert mgr.prefetch_ready(prompt, [12345, 0], min_bytes=1, memo=memo) is False
     assert memo["compute_s"] == 0.128

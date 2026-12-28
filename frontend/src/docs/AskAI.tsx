@@ -9,6 +9,8 @@ import {
   DialogDescription,
   DialogTitle,
   IconButton,
+  Alert,
+  CopyField,
 } from "@yuhuanowo/yunui";
 import { BrandMark } from "../BrandMark";
 import type { Connection } from "../api";
@@ -196,19 +198,16 @@ export default function AskAI({
   const dockNotices = (
     <>
       {unavailable && (
-        <div
-          role="status"
-          className="mb-2 rounded-xl border border-border bg-(--bg-elevated) p-3 text-sm"
-        >
+        <Alert className="mb-2" role="status" variant="neutral">
           <p>{tr(`docs.ask.error.${unavailable}`)}</p>
           {["no_engine", "no_model"].includes(unavailable) && (
-            <pre className="mt-2 overflow-x-auto">
-              <code>
-                {state?.command ?? "yunshu serve -m /path/to/mlx-model"}
-              </code>
-            </pre>
+            <CopyField
+              className="mt-2"
+              label={t("common.copy")}
+              value={state?.command ?? "yunshu serve -m /path/to/mlx-model"}
+            />
           )}
-        </div>
+        </Alert>
       )}
       {error && (
         <p role="alert" className="mb-2 text-sm text-destructive">

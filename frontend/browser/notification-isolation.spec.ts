@@ -74,7 +74,7 @@ for (const kind of ["url", "token"] as const) {
       "ok",
     );
     await expect.poll(() => aDownloads).toBeGreaterThan(0);
-    await expect(page.getByTestId("bell-badge")).toBeHidden();
+    await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
     if (kind === "url") await switchConnection(page);
     else {
       await page
@@ -91,7 +91,7 @@ for (const kind of ["url", "token"] as const) {
     await expect
       .poll(() => bStatus, { timeout: 8000 })
       .toBeGreaterThanOrEqual(2);
-    await expect(page.getByTestId("bell-badge")).toBeHidden();
+    await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
     await expect(page.getByText(/引擎已重新啟動/)).toHaveCount(0);
   });
 }
@@ -117,7 +117,7 @@ test("changing credentials does not inherit the previous unread list", async ({
   await page.getByRole("button", { name: "暫停更新", exact: true }).click();
   uptime = 2;
   await page.getByRole("button", { name: "重新整理", exact: true }).click();
-  await expect(page.getByTestId("bell-badge")).toBeVisible();
+  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible();
   await page
     .locator("nav[aria-label='控制台導覽']")
     .getByText("設定", { exact: true })
@@ -129,5 +129,5 @@ test("changing credentials does not inherit the previous unread list", async ({
   }).toPass();
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
   await expect.poll(() => bStatus).toBeGreaterThan(0);
-  await expect(page.getByTestId("bell-badge")).toBeHidden();
+  await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
 });

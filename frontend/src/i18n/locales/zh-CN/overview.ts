@@ -83,6 +83,8 @@ const overview: Shape<typeof zh> = {
   "active.title": "进行中的请求",
   "active.window": "近 {s} 秒结束 {n} 笔",
   "active.all": "全部",
+  "active.hidden":
+    "有请求正在进行，但属于其他密钥，这里看不到明细。用管理员密钥登录就能查看。",
   "active.idleDesc": "没有进行中的请求",
   "active.idleDescPool":
     "没有进行中的请求 · {gb} GB 保留池会在不活动后归还系统",

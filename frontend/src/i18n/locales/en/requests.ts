@@ -147,6 +147,8 @@ const requests: Shape<typeof zh> = {
   "list.setCanWait": "Let it wait",
   "list.setNormal": "Back to normal",
   "list.noMatch": "No requests match the search",
+  "list.hiddenActive":
+    "Requests are running, but their details belong to other keys. A management key shows them.",
   "list.noActive": "No active requests",
   "list.noneFiltered":
     "No requests match; finished records only cover requests sampled since this page was opened",

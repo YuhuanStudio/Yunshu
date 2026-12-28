@@ -58,6 +58,7 @@ import {
   TooltipTrigger,
   Tr,
   CopyButton,
+  ListItem,
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
@@ -920,7 +921,8 @@ export function Requests({
           // A trend line needs a few samples that actually vary; a flat run of zeros is not data.
           const spark = hasTrend(tile.data);
           return (
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               key={tile.label}
               compact
               icon={tile.icon}
@@ -1356,7 +1358,10 @@ export function Requests({
                                         )
                                       }
                                       name={
-                                        <span data-entity-name="" className="block truncate">
+                                        <span
+                                          data-entity-name=""
+                                          className="block truncate"
+                                        >
                                           {row.model
                                             ? modelLabel(row.model)
                                             : t("requests.list.modelUnknown")}
@@ -1599,7 +1604,10 @@ export function Requests({
                       ? query
                         ? t("requests.list.noMatch")
                         : filter === "active"
-                          ? t("requests.list.noActive")
+                          ? engine.status?.requests.active &&
+                            !engine.status.requests.items.length
+                            ? t("requests.list.hiddenActive")
+                            : t("requests.list.noActive")
                           : t("requests.list.noneFiltered")
                       : engine.phase === "offline"
                         ? t("requests.list.awayEmpty")
@@ -1618,10 +1626,8 @@ export function Requests({
                   <ul className="m-0 flex list-none flex-col gap-1 p-0">
                     {recentDone.map((r) => (
                       <li key={r.id}>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-auto w-full justify-between gap-3 rounded-md px-2 py-1.5 text-left text-xs font-normal text-muted-foreground tabular-nums"
+                        <ListItem
+                          className="justify-between gap-3 text-xs font-normal text-muted-foreground tabular-nums"
                           onClick={() => setDetail(r)}
                         >
                           <span className="min-w-0 truncate font-mono">
@@ -1633,7 +1639,7 @@ export function Requests({
                               ? `${number(r.decode_tps)} tok/s`
                               : "—"}
                           </span>
-                        </Button>
+                        </ListItem>
                       </li>
                     ))}
                   </ul>

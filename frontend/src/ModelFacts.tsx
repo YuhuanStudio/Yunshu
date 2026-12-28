@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { Badge, CustomSelect, StatusIndicator, Tag } from "@yuhuanowo/yunui";
+import {
+  Badge,
+  CustomSelect,
+  StatusIndicator,
+  Tag,
+  Card,
+} from "@yuhuanowo/yunui";
 import {
   AudioLines,
   Braces,
@@ -29,8 +35,7 @@ import { elapsed, number, type Model } from "./ui";
 const KEEP = ["5m", "15m", "1h", "-1"] as const;
 
 // Yunxin's quick-facts heading.
-const heading =
-  "text-xs text-muted-foreground font-medium";
+const heading = "text-xs text-muted-foreground font-medium";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -120,7 +125,7 @@ export function ModelFacts({
       className="order-1 space-y-4 lg:order-2 lg:sticky lg:top-20"
       data-testid="model-facts"
     >
-      <div className="card space-y-4 p-5">
+      <Card className="space-y-4 p-5">
         <h2 className={heading}>{t("models.detail.facts.title")}</h2>
         <dl className="space-y-4">
           <Fact label={t("models.detail.facts.state")}>
@@ -270,7 +275,7 @@ export function ModelFacts({
             </div>
           </div>
         )}
-      </div>
+      </Card>
     </aside>
   );
 }

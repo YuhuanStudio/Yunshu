@@ -1,4 +1,3 @@
-import { dropLabels } from "../drop-labels.ts";
 import { useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -230,7 +229,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
             ))}
           </div>
           {refs.length < MAX_REFS && (
-            <FileDropzone labels={dropLabels()}
+            <FileDropzone
               accept="image/*"
               multiple
               onFiles={addRefs}

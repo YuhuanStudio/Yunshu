@@ -1,4 +1,8 @@
 {
+  "yunshu_engine/apc_manager.py:DEFAULT_PREFILL_TPS": "the prefill speed assumed until one is measured",
+  "yunshu_engine/apc_manager.py:PREFILL_SAMPLE_TOKENS": "sample floor of a measurement, derived beside it",
+  "yunshu_engine/apc_manager.py:EVICT_WAIT_S": "how long an evicted conversation may make its next turn wait, derived beside it",
+  "yunshu_engine/apc_manager.py:OVERSIZED_WRITE_BPS": "estimate of the serialize speed on the calling thread, derived beside it",
   "yunshu_engine/engine.py:PROBE_DEEP": "the context the packed prefill probe measures at (round_driver/probe.py default)",
   "yunshu_engine/probe_memo.py:PREFILL_REVISION": "H119 L5: not a tunable; raised when the probed prefill changes within one release, so an old measurement is not used",
   "yunshu_engine/kernels/vision_head_pad.py:PAD_TO": "the width of MLX's NAX attention instantiation next above 72 / 80; a kernel fact, not a choice",
@@ -163,7 +167,6 @@
   "yunshu_engine/apc_manager.py:MAX_ENTRIES": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_manager.py:SHARE_MAX_TAIL": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_manager.py:TAIL_CUT_MIN_TOKENS": "measured: a partial atom shorter than 256 tokens re-prefills in under 70 ms on Qwen2.5-7B, less than the single-token forward a cut costs a cold prompt (gengap C15, 12-01); changing it moves where cold prefills split, so it is not a user setting",
-  "yunshu_engine/apc_storage.py:DEFAULT_PREFILL_TPS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_storage.py:ENCODED_SUFFIX": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_storage.py:OVERSHOOT_DELETE": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/apc_storage.py:PROBE_MB": "unreviewed: PM-SWEEP-411 baseline",

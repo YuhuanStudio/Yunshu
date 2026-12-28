@@ -447,9 +447,9 @@ export function CompareTranscript({
                       </div>
                     );
                     return (
-                      <div
+                      <Card
                         key={i}
-                        className="rounded-xl border border-border p-3"
+                        className="p-3"
                         data-testid={`compare-row-${columnLetter(i).toLowerCase()}`}
                       >
                         <p className="mb-2 truncate text-sm">
@@ -499,7 +499,7 @@ export function CompareTranscript({
                             run?.finishReason ?? "—",
                           )}
                         </dl>
-                      </div>
+                      </Card>
                     );
                   })}
                 </div>

@@ -87,6 +87,8 @@ const overview: Shape<typeof zh> = {
   "active.title": "Active requests",
   "active.window": "{n} done in {s}s",
   "active.all": "All",
+  "active.hidden":
+    "Requests are running, but their details belong to other keys. A management key shows them.",
   "active.idleDesc": "No requests in progress",
   "active.idleDescPool":
     "No requests in progress · {gb} GB reserve pool returns to the system when idle",

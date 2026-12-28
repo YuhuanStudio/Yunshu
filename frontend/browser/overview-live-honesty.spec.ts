@@ -191,3 +191,21 @@ for (const width of [1440, 390]) {
       .toBe("/v1/requests/req_live_decode_0001");
   });
 }
+
+test("requests of other keys: the count is not contradicted by 'none in progress'", async ({
+  page,
+}) => {
+  await page.route("**/v1/**", (route: Route) => {
+    if (new URL(route.request().url()).pathname !== "/v1/yunshu/status")
+      return route.fulfill({ status: 404, json: {} });
+    const s = status(1, "m");
+    return route.fulfill({
+      json: { ...s, requests: { ...s.requests, items: [] } },
+    });
+  });
+  for (const at of ["overview", "requests"]) {
+    await page.goto(`/console/#/${at}`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("屬於其他金鑰")).toBeVisible();
+    await expect(page.getByText("沒有進行中的請求")).toHaveCount(0);
+  }
+});

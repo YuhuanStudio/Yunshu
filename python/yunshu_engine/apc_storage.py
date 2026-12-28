@@ -47,7 +47,11 @@ from typing import Any
 
 import numpy as np
 
-from .apc_manager import SpillDiskStore, disk_reads_allowed
+from .apc_manager import (
+    DEFAULT_PREFILL_TPS,
+    SpillDiskStore,
+    disk_reads_allowed,
+)
 from .token_prefix import starts_with
 
 logger = logging.getLogger(__name__)
@@ -63,9 +67,6 @@ _MAGIC = b"YSCX1\0\0\0"
 _TRAILER = struct.Struct("<QI8s")  # header length, header crc32, magic
 OVERSHOOT_DELETE = (
     1.5  # over this multiple of its cap a tier deletes instead of waiting for the mover
-)
-DEFAULT_PREFILL_TPS = (
-    1500.0  # until a real prefill has been observed (conservative: high)
 )
 _TWO_BYTE = {"BF16", "F16"}
 

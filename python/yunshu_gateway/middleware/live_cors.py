@@ -58,7 +58,11 @@ class LiveCORSMiddleware(CORSMiddleware):
             allow_credentials=credentials_allowed(self._origins),
             allow_methods=ALLOW_METHODS,
             allow_headers=ALLOW_HEADERS,
-            expose_headers=["Mcp-Session-Id"],
+            expose_headers=[
+                "Mcp-Session-Id",
+                "X-Yunshu-Server",
+                "X-Yunshu-Ignored-Fields",
+            ],
             max_age=3600,  # Cache preflight for 1 hour to reduce OPTIONS overhead
         )
 

@@ -326,6 +326,8 @@ async function diag(
   await page.route("**/debug/**", (route) =>
     json(route, { detail: "off" }, 404),
   );
+  // WebKit answers "interrupted by another navigation" when the same address is opened again
+  await page.goto("about:blank");
   await page.goto("/console/#/diagnostics");
 }
 

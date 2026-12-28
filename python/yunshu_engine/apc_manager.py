@@ -35,6 +35,7 @@ import functools
 import hashlib
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -66,6 +67,17 @@ from .stop_budget import CLOSE_FLUSH_SECONDS, DISK_DRAIN_SECONDS
 from .token_prefix import starts_with
 
 logger = logging.getLogger(__name__)
+
+# until a real prefill has been observed (conservative: high)
+DEFAULT_PREFILL_TPS = 1500.0
+# a prompt this long is mostly compute: 0.6 s of fixed cost is 40 % of it at 4400 tokens/s and 10 % at 700
+PREFILL_SAMPLE_TOKENS = 4096
+# What a conversation may wait because its last tokens were not written when RAM gave it up. The replay in
+# scripts/research/apc_write_replay.py (8 conversations, 4 GiB): no bound 387 GiB written and 2,708 tokens computed again
+# a turn; 1,024 tokens (Qwen4 at this wait) 724 GiB and 99; everything written 915 GiB and 0.
+EVICT_WAIT_S = 0.25
+# A synchronous write of a checkpoint RAM cannot hold is weighed at this speed (below every internal Apple SSD).
+OVERSIZED_WRITE_BPS = 1e9
 
 
 class ExactProbe:
@@ -2235,10 +2247,17 @@ class SpillDiskStore(DiskBlockStore):
             return f"(no read report: {type(exc).__name__}: {exc})"
 
     def observe_prefill(self, tokens: int, seconds: float) -> None:
-        """A real prefill: ``tokens`` computed in ``seconds`` (EMA; drives the cost of reading against computing)."""
-        if tokens < 256 or seconds <= 0:
+        """A real prefill: ``tokens`` computed in ``seconds`` (EMA; drives the cost of reading against computing).
+        The seconds hold a request's fixed costs too (admission, the first step), which can only make a prompt look slow:
+        a short one may raise the rate and never lowers it. The follow-up turns of a chat, 300 new tokens each, would
+        otherwise settle it at a tenth of the real one."""
+        if tokens < 256 or not math.isfinite(seconds) or seconds <= 0:
             return
         tps = tokens / seconds
+        if tokens < PREFILL_SAMPLE_TOKENS and tps < (
+            self.prefill_tps or DEFAULT_PREFILL_TPS
+        ):
+            return
         if not self.prefill_observed:
             self.prefill_tps, self.prefill_observed = tps, True
         else:
@@ -2327,9 +2346,8 @@ class SpillDiskStore(DiskBlockStore):
         self.last_write_deferred_gap = None
         if not synchronous:
             return True  # kept in RAM for now; written on eviction
-        # synchronous: too large to retain in RAM. The same gain rule as for RAM entries: an older disk copy that is
-        # fewer tokens behind than the threshold serves the next turn and a restart (they prefill the difference)
-        # instead of rewriting GiB at every turn end; nothing else holds these arrays, so no later write happens
+        # synchronous: too large to retain in RAM, and nothing else holds these arrays, so no later write happens. An
+        # older disk copy serves the next turn when computing the difference is quicker than the write and no real wait
         if self.write_due is not None and not self.write_due(
             token_ids, extra_hash, prompt_cache
         ):
@@ -4736,7 +4754,7 @@ class YunshuAPCManager(APCManager):
             self.disk.on_writer_idle = lambda: self._drain_unpersisted(blocking=False)
             self.disk.observation = self.observation
             if self.persist_on_store:
-                self.disk.write_due = self._write_due
+                self.disk.write_due = self._oversized_write_due
             self.disk.event_origin = lambda key: self.__dict__.get(
                 "_console_generations", {}
             ).get(
@@ -4914,7 +4932,7 @@ class YunshuAPCManager(APCManager):
             return set(self._head_keys) | set(self._retention) | set(self._anchors)
 
     def _eviction_deferred_gap(self, key, entry) -> int | None:
-        """Ordinary eviction may keep the same bounded restart gap as a store.
+        """The tokens an ordinary eviction leaves unwritten, or None when it writes.
 
         With no shorter disk/queued prefix it must write, even for a conversation
         shorter than the threshold. Protected endpoints and a complete RAM drain
@@ -4925,7 +4943,16 @@ class YunshuAPCManager(APCManager):
         if key in self._supersede_exempt():
             return None
         gap = self._persist_gap(entry.token_ids, entry.extra_hash)
-        return gap if gap is not None and 0 < gap < self.persist_min_gain else None
+        return gap if gap is not None and 0 < gap < self._eviction_gain() else None
+
+    def _eviction_gain(self) -> int:
+        """Tokens the SSD may be behind when the RAM copy goes. A store may wait for ``persist_min_gain``: RAM still has
+        the rest. After an eviction the conversation's next turn computes it, so this bound is that wait, at the prefill
+        speed this model was measured at (before the first measurement a slow one)."""
+        return min(self.persist_min_gain, int(EVICT_WAIT_S * self._prefill_rate()))
+
+    def _prefill_rate(self) -> float:
+        return getattr(self.disk, "prefill_tps", 0.0) or DEFAULT_PREFILL_TPS
 
     def _covered_elsewhere(self, disk: SpillDiskStore, key, entry) -> bool:
         """``entry`` may be dropped: a longer checkpoint of its key space (in RAM, being written or stored) starts with
@@ -5120,29 +5147,43 @@ class YunshuAPCManager(APCManager):
                 )
 
     def _write_due(self, token_ids, extra_hash, prompt_cache=None) -> bool:
+        """Is this stored checkpoint worth an SSD write now? Only when it extends the longest one already on disk (or
+        in the writer's queue) by ``persist_min_gain`` tokens: each write rewrites the recurrent state and the tail
+        (hundreds of MiB), and a crash that loses the difference re-prefills fewer tokens than that. A deferred
+        RAM entry is written by a complete drain or close(), and by an ordinary eviction
+        when its next turn would wait for it (``_eviction_gain``)."""
+        return self._due(
+            token_ids,
+            prompt_cache,
+            self.persist_min_gain,
+            self._persist_gap(token_ids, extra_hash),
+        )
+
+    def _oversized_write_due(self, token_ids, extra_hash, prompt_cache=None) -> bool:
+        """The same for a checkpoint RAM cannot hold: the disk copy is all its next turn has, so the bound is the wait of
+        an eviction, and not less than the write itself takes when it is done on the calling (MLX) thread."""
+        gain = self._eviction_gain()
+        gap = self._persist_gap(token_ids, extra_hash)
+        if not _OWNED_SNAPSHOT.get() and prompt_cache is not None:
+            try:
+                n = len(token_ids)
+                have = n - (gap or n)
+                size = self.disk.estimate_append_bytes(prompt_cache, n, have)
+                gain = max(gain, int(size / OVERSIZED_WRITE_BPS * self._prefill_rate()))
+            except Exception:
+                logger.debug("APC: write size estimate unavailable", exc_info=True)
+        return self._due(token_ids, prompt_cache, min(gain, self.persist_min_gain), gap)
+
+    def _due(self, token_ids, prompt_cache, gain: int, gap: int | None) -> bool:
         if not self.persist_min_gain or not isinstance(self.disk, SpillDiskStore):
             return True
-        gap = self._persist_gap(token_ids, extra_hash)
         gap = len(token_ids) if gap is None else gap
-        due = gap >= self.persist_min_gain
+        due = gap >= gain
         if not due:
             self._note_persist_deferred(token_ids, gap, prompt_cache)
-            if isinstance(self.disk, SpillDiskStore):
-                self.disk.last_write_deferred_gap = gap
+            self.disk.last_write_deferred_gap = gap
             logger.info("APC: write deferred, the disk has %d tokens fewer", gap)
         return due
-
-    def _persist_due(self, token_ids, extra_hash) -> bool:
-        """Is this checkpoint worth an SSD write now? Only when it extends the longest one already on disk (or in
-        the writer's queue) by ``persist_min_gain`` tokens: each write rewrites the recurrent state and the tail
-        (hundreds of MiB), and a crash that loses the difference re-prefills fewer tokens than that. A deferred
-        RAM entry is written by a complete drain or close(); ordinary eviction
-        follows the same gain bound when a shorter durable/queued prefix exists."""
-        disk = self.disk
-        if not self.persist_min_gain or not isinstance(disk, SpillDiskStore):
-            return True
-        gap = self._persist_gap(token_ids, extra_hash)
-        return (len(token_ids) if gap is None else gap) >= self.persist_min_gain
 
     def _persist_gap(self, token_ids, extra_hash) -> int | None:
         """Tokens past the longest shorter SSD/queued prefix, or None without one.
@@ -8123,7 +8164,6 @@ class YunshuAPCManager(APCManager):
         ``memo`` (one dict per waiting job) keeps the files found on the first call: a waiting job asks again before
         every decode step, and finding them converts and searches the whole prompt each time."""
         from . import apc_prefetch
-        from .apc_storage import DEFAULT_PREFILL_TPS
 
         if memo is not None and "files" in memo:
             prefetcher = self.__dict__.get("_prefetcher")

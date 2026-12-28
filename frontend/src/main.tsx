@@ -30,7 +30,6 @@ void initI18n().then(() =>
         enableSystem
         enableColorScheme={false}
         storageKey="yunshu.console.theme"
-        disableTransitionOnChange
       >
         <App />
       </ThemeProvider>

@@ -4,6 +4,8 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  Card,
+  NavItem,
 } from "@yuhuanowo/yunui";
 import { ChevronDown } from "lucide-react";
 import { t } from "../i18n";
@@ -11,8 +13,7 @@ import { docHref } from "./data";
 import type { Heading } from "./types";
 
 // Same small-caps label as the model page's quick facts.
-const label =
-  "text-xs text-muted-foreground font-medium";
+const label = "text-xs text-muted-foreground font-medium";
 
 /** The heading the reader is at: the last one whose top has passed the bar under the console's top bar. */
 function useActiveHeading(ids: string[], ready: boolean) {
@@ -50,18 +51,15 @@ function Links({
   onPick?: () => void;
 }) {
   return (
-    <ul className="space-y-0.5 text-sm">
+    <ul onClick={onPick}>
       {headings.map((h) => (
         <li key={h.id}>
-          <a
+          <NavItem
             href={docHref(slug, h.id)}
-            onClick={onPick}
-            aria-current={active === h.id ? "location" : undefined}
-            style={{ paddingLeft: `${(h.level - 1) * 0.75}rem` }}
-            className={`block rounded-md py-1 leading-snug transition-colors hover:text-foreground ${active === h.id ? "font-medium text-foreground" : "text-muted-foreground"}`}
-          >
-            {h.text}
-          </a>
+            active={active === h.id}
+            depth={h.level - 1}
+            label={h.text}
+          />
         </li>
       ))}
     </ul>
@@ -92,10 +90,10 @@ export function TocAside(props: TocProps) {
       data-testid="docs-toc"
       className="hidden lg:sticky lg:top-20 lg:block"
     >
-      <div className="card max-h-[calc(100dvh-8rem)] space-y-3 overflow-y-auto p-5">
+      <Card className="max-h-[calc(100dvh-8rem)] space-y-3 overflow-y-auto p-5">
         <h2 className={label}>{t("docs.toc.title")}</h2>
         <Links headings={shown} slug={props.slug} active={active} />
-      </div>
+      </Card>
     </aside>
   );
 }
@@ -122,14 +120,14 @@ export function TocCompact(props: TocProps) {
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="card mt-2 p-3">
+        <Card className="mt-2 p-3">
           <Links
             headings={shown}
             slug={props.slug}
             active={active}
             onPick={() => setOpen(false)}
           />
-        </div>
+        </Card>
       </CollapsibleContent>
     </Collapsible>
   );

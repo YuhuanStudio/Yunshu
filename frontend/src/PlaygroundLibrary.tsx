@@ -1,4 +1,3 @@
-import { dropLabels } from "./drop-labels.ts";
 import { useState } from "react";
 import type { Connection } from "./api.ts";
 import StoredChats from "./StoredChats.tsx";
@@ -264,12 +263,12 @@ export function PlaygroundLibrary({
               <FileDropzone
                 variant="button"
                 buttonProps={{ variant: "ghost", size: "sm" }}
-                labels={dropLabels()}
                 accept="application/json,.json"
                 onFiles={(files) => files[0] && onImport(files[0])}
-                label={t("playground.library.transfer.import")}
-                icon={<Upload size={13} />}
-              />
+              >
+                <Upload size={13} />
+                {t("playground.library.transfer.import")}
+              </FileDropzone>
             </div>
             <p className="text-xs text-muted-foreground">
               {t("playground.library.transfer.help")}

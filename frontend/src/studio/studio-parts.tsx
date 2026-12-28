@@ -4,13 +4,15 @@ import {
   Card,
   Spinner,
   Field,
+  ListItem,
+  formatDateTime,
 } from "@yuhuanowo/yunui";
 import { Hourglass, Trash2, X } from "lucide-react";
 import { ApiError, loadModel, type Connection } from "../api";
 import { ModelPicker } from "../LazyModelPicker";
 import { MediaGallery, type MediaResult } from "@yuhuanowo/yunui/patterns";
 import { ErrorNote } from "../error-note";
-import { t } from "../i18n/index.ts";
+import { getLocale, t } from "../i18n/index.ts";
 import type { Engine } from "../ui";
 import {
   newId,
@@ -413,21 +415,17 @@ export function TextHistory({
       {entries.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">{t("studio.historyEmpty")}</p>
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="card p-1">
           {entries.map((e) => (
-            <li key={e.id} className="flex items-center gap-2 p-2" data-testid="studio-history-item">
-              <Button
-                variant="ghost"
-                className={`h-auto min-w-0 flex-1 justify-start px-2 py-1 text-left ${activeId === e.id ? "bg-muted" : ""}`}
-                onClick={() => onOpen(e)}
-              >
+            <li key={e.id} className="flex items-center gap-1" data-testid="studio-history-item">
+              <ListItem className="min-w-0 flex-1" selected={activeId === e.id} onClick={() => onOpen(e)}>
                 <span className="min-w-0">
-                  <span className="block truncate text-sm">{e.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {e.model} · {new Date(e.createdAt).toLocaleString()}
+                  <span className="block truncate">{e.title}</span>
+                  <span className="block truncate text-xs font-normal text-muted-foreground">
+                    {e.model} · {formatDateTime(e.createdAt, getLocale())}
                   </span>
                 </span>
-              </Button>
+              </ListItem>
               <Button size="icon" variant="ghost" aria-label={t("studio.delete")} onClick={() => onRemove(e.id)}>
                 <Trash2 className="size-4" />
               </Button>

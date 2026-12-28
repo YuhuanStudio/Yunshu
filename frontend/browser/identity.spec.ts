@@ -196,7 +196,7 @@ test("the notification list belongs to one connection: another service starts em
     "ok",
   );
   uptimeA = 7;
-  await expect(page.getByTestId("bell-badge")).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible({ timeout: 20000 });
   const save = async (url: string) => {
     await page
       .locator("nav[aria-label='控制台導覽']")
@@ -207,7 +207,7 @@ test("the notification list belongs to one connection: another service starts em
   };
   const origin = new URL(page.url()).origin;
   await save(`${origin}/server-b`);
-  await expect(page.getByTestId("bell-badge")).toBeHidden();
+  await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
   await save(origin);
-  await expect(page.getByTestId("bell-badge")).toBeVisible();
+  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible();
 });
