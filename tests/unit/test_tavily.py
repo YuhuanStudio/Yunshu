@@ -98,7 +98,6 @@ def test_every_sdk_search_field_and_empty_values(client, srv):
         # and now that the window is honoured it drops the fixture result (dated 2026-10-07).
         "max_age_hours": -1,
         "fetch_timeout": 1,
-        "cache_fallback": True,
         "include_published_date": True,
         "filter_by_published_date": True,
         "include_answer": False,
@@ -175,6 +174,35 @@ def test_max_age_hours_accepts_the_default_and_filters(client, srv):
     )
     assert recent.status_code == 200, recent.text
     assert recent.json()["results"] == []
+
+
+def test_a_field_nothing_honours_is_refused_by_name(client):
+    """`cache_fallback` (search) and `categories` (crawl, map) are declared here but are
+    not part of Tavily's own request shape for those endpoints, and nothing acts on
+    either: no search result is stored to fall back to, and a crawl returns the pages
+    the site holds. A client that asks for one is told, instead of being served a result
+    it did not ask for. Leaving the default alone stays a 200."""
+    asked = client.post(
+        "/tavily/search", json={"query": "Paris weather", "cache_fallback": True}
+    )
+    assert asked.status_code == 400, asked.text
+    assert "cache_fallback" in asked.text
+
+    default = client.post(
+        "/tavily/search", json={"query": "Paris weather", "cache_fallback": False}
+    )
+    assert default.status_code == 200, default.text
+
+    for endpoint in ("crawl", "map"):
+        named = client.post(
+            f"/tavily/{endpoint}",
+            json={"url": "example.org", "categories": ["news"]},
+        )
+        assert named.status_code == 400, named.text
+        assert "categories" in named.text
+
+        plain = client.post(f"/tavily/{endpoint}", json={"url": "example.org"})
+        assert plain.status_code == 200, plain.text
 
 
 def test_extract_failures_and_single_url(client):
