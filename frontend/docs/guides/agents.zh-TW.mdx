@@ -169,7 +169,7 @@ codex
 
 ### 需要登入的遠端 MCP 伺服器
 
-代理也能使用需要在瀏覽器登入（OAuth）的遠端 MCP 伺服器。登入、保存權杖和更新權杖都由代理處理，Yunshu 只提供模型。（Yunshu 自己也能登入這類伺服器，見 [MCP](/docs/api/mcp)。）任何這類伺服器的步驟都相同。這裡以生成圖片與影片的 Kling AI（可靈 AI）為例：海外帳號用 `https://kling.ai/mcp/plugin`，中國大陸帳號用 `https://klingai.com/mcp/plugin`。
+代理可以自行管理遠端 MCP 連線，包括瀏覽器登入與權杖更新。請求明確以名稱選取設定好的伺服器時，Yunshu 也能處理登入並執行工具：Chat `mcp_servers: ["design"]`、Messages `mcp_servers: [{"type":"url","name":"design"}]`、Responses `tools: [{"type":"mcp","server_label":"design"}]`。這需要管理員權限，並受操作者的工具核准上限限制，見 [MCP](/docs/api/mcp)。下方由代理連線的步驟適用任何 OAuth 伺服器。這裡以 Kling AI 作為文件範例：海外帳號用 `https://kling.ai/mcp/plugin`，中國大陸帳號用 `https://klingai.com/mcp/plugin`。
 
 你的提示詞和上傳的媒體會送到 Kling AI，生成會扣該帳號的點數。請先用唯讀的 `who_am_i` 工具確認連線。海外與中國大陸的帳號、點數和任務互不相通，請使用你平常登入的那個網站的端點。
 

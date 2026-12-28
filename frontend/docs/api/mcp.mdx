@@ -133,10 +133,30 @@ At startup Yunshu can connect to MCP tool servers, from a file (`YUNSHU_MCP_CONF
 | `enabled` | `true` by default. |
 | `allowed_tools` | The only tools of this server that may be listed and run for a request. Default: all. |
 | `timeout` | Seconds one call may take. Default: `YUNSHU_MCP_CONNECTOR_TIMEOUT`. |
+| `auto_approve` | Tools the operator permits without approval; default none. |
+| `min_interval_s` | Minimum repeat interval in seconds by tool name. |
+| `max_concurrent_calls` | Shared calls in flight per server; default 4. |
+| `max_result_chars` | Characters per result entering model context; default 16000. |
 
 Servers connect in the background, side by side, so the engine does not wait for them. One that cannot be reached is tried again after 2 seconds, then at growing intervals up to 5 minutes, and at once when a request needs it. A mistake in one entry makes only that server unusable. The running engine notices file edits within about two seconds, including a file first created after startup. Yunshu speaks MCP versions `2024-11-05` to `2025-11-25` and `2026-07-28`, and asks for a changed tool list again.
 
-The tools are not run by themselves: a tool call the model makes is returned to your client, and the model only sees tools that the request declares. A call whose result is lost (a timeout, a broken connection) is reported as unknown and never sent again.
+### Configured servers in a conversation
+
+Select a configured server by name, without sending its URL or credentials:
+
+```json
+{"mcp_servers":["design"]}
+```
+
+That is the Chat Completions extension. Responses uses `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]`; Messages uses `"mcp_servers":[{"type":"url","name":"design"}]`. Streaming and non-streaming use the existing loops, together with web search and client function tools. Only an admin key or the local operator can borrow configured servers, and the outward/LAN tools gate still applies.
+
+Set `allowed_tools` to limit discovery and execution. `auto_approve` is the operator's ceiling (default: none); a request cannot widen it. Responses asks with `mcp_approval_request`. Messages and Chat withhold tools that need approval and explain that in the answer. Plain client functions remain client-side.
+
+`max_concurrent_calls` defaults to 4 and is shared across requests using a configured server. `max_result_chars` defaults to 16000 characters of each result in model context; an omission notice gives the count and points to the full original or a narrower tool query. URL servers use 16000 characters too (previously 100000) and 4 simultaneous calls per server per request. Clients receive full original content and the complete `result` payload in `mcp_call` / `mcp_tool_result`; Chat carries the MCP items under `x_yunshu.mcp`, including result chunks while streaming. The HTTP transport's separate default reply limit is 8 MiB.
+
+`min_interval_s`, such as `{"poll":15}`, returns “Still working, ask again later” for an early repeat with the same arguments in one request, without calling or sleeping. The first poll after creating a task is allowed. An unknown result says the action “may have been carried out and charged” and the loop does not resend it. A server's `isError` text, including missing permissions or rate limits in HTTP 200 replies, reaches the client unchanged. Streams keep sending events while tools run, about every 10 seconds.
+
+Ollama and Gemini use a single-round pipeline that does not enter this loop. Realtime session tools only emit client function calls; they do not execute MCP tools.
 
 ### Servers that need a sign-in
 

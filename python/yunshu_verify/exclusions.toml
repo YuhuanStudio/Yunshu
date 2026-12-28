@@ -5485,3 +5485,19 @@ reason = "SPEC-127: scripted engine through the real chat route checks forced cu
 owner = "codex-127"
 expires = 2027-01-31
 tests = ["tests/unit/test_chat_tool_compat.py::test_custom_chat_input_is_raw_and_history_is_preserved", "tests/unit/test_chat_tool_compat.py::test_stored_stream_preserves_outward_tool_dialect", "tests/unit/test_chat_tool_compat.py::test_legacy_history_and_named_refusals"]
+
+[[exclude]]
+id = "apicell:server_mcp/chat/nonstream"
+kind = "unit-tested"
+reason = "Named configured MCP servers, URL servers, client tools and web search share the Responses loop; fake HTTP and scripted-engine evidence only"
+owner = "mcp"
+expires = 2027-01-31
+tests = ["tests/unit/test_configured_mcp_loops.py::test_named_servers_roundtrip_original_results_and_context_limit", "tests/unit/test_configured_mcp_loops.py::test_named_url_search_and_client_tools_together"]
+
+[[exclude]]
+id = "apicell:server_mcp/chat/stream"
+kind = "unit-tested"
+reason = "Named configured MCP servers, URL servers, client tools and web search share the Responses loop; fake HTTP and scripted-engine evidence only"
+owner = "mcp"
+expires = 2027-01-31
+tests = ["tests/unit/test_configured_mcp_loops.py::test_named_servers_roundtrip_original_results_and_context_limit", "tests/unit/test_configured_mcp_loops.py::test_named_url_search_and_client_tools_together"]

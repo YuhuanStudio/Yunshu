@@ -81,6 +81,8 @@ class MCPServerConfig:
     auto_approve: list[str] = field(default_factory=list)
     timeout: float | None = None  # seconds for one call; None: the general setting
     min_interval_s: dict[str, float] = field(default_factory=dict)  # tool: seconds
+    max_concurrent_calls: int = 4  # shared across borrowers of this server
+    max_result_chars: int = 16_000  # model context only; clients receive the original
     problem: str = ""  # why this entry cannot be used
 
 
@@ -121,6 +123,14 @@ _FIELDS: dict[str, tuple[str, Any]] = {
     "allowed_tools": ("a list of strings", _strings),
     "auto_approve": ("a list of strings", _strings),
     "timeout": ("a number of seconds above 0", lambda v: _number(v) and v > 0),
+    "max_concurrent_calls": (
+        "a positive integer",
+        lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0,
+    ),
+    "max_result_chars": (
+        "a positive integer",
+        lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0,
+    ),
     "min_interval_s": (
         "an object of seconds by tool name",
         lambda v: isinstance(v, dict) and all(_number(x) for x in v.values()),
@@ -205,6 +215,7 @@ class MCPServerConnection:
         # WRONG result returned to the wrong caller). Serialize each request/response round
         # trip; combined with id-matching this makes the transport concurrency-safe.
         self._stdio_lock = asyncio.Lock()
+        self.call_slots = asyncio.Semaphore(config.max_concurrent_calls)
         # a stdio server that died (not one we disconnected): restarted by the next call, spaced apart
         self._down = False
         self._restart_lock = asyncio.Lock()
@@ -755,8 +766,10 @@ class MCPServerHandle:
             raise MCPCallError(
                 f"MCP server {self.config.server_id}: the operator does not allow the tool {name}"
             )
-        await self._conn.ensure()
-        return call_result(await self._conn.call_tool(name, arguments) or {})
+        async with self._conn.call_slots:
+            await self._conn.ensure()
+            # A configuration reload retires the old connection, so a queued borrower must pass ensure again.
+            return call_result(await self._conn.call_tool(name, arguments) or {})
 
 
 class MCPClientManager:

@@ -195,3 +195,7 @@ Source of truth for zh-TW and zh-CN wording in `frontend/docs` and the console s
 | bind | 綁定 | 绑定 | |
 | local | 本機 | 本机 | |
 | multimodal | 多模態 | 多模态 | |
+| approval ceiling | 核准上限 | 审批上限 | operator's `auto_approve`; a request cannot widen it |
+| original tool result | 原始工具結果 | 原始工具结果 | complete payload sent to the client |
+| polling interval | 查詢間隔 | 查询间隔 | `min_interval_s`; no sleeping in a request |
+| unknown result | 結果不明 | 结果未知 | action may have run; never automatically resend |

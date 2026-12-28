@@ -36,7 +36,12 @@ class _Connection:
 
     async def call_tool(self, name, arguments):
         self.calls.append((name, arguments))
-        return McpCallResult(text="ran", is_error=False, content=[])
+        return McpCallResult(
+            text="ran",
+            is_error=False,
+            content=[],
+            raw={"content": [{"type": "text", "text": "ran"}]},
+        )
 
     async def close(self):
         pass

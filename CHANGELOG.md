@@ -13,6 +13,8 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Configured MCP servers can now be selected by name in Responses, Messages and Chat Completions, streaming or not, alongside web search and client tools. Admin rights and the outward gate apply. The operator's `auto_approve` is a ceiling; Messages and Chat withhold tools needing approval. Original results reach clients (Chat: `x_yunshu.mcp`), while model context is limited to 16000 characters by default, including URL servers (previously 100000). Per-server concurrency defaults to 4; early repeated polls return without waiting, and unknown action results are never resent by the loop.
+
 - Pre-registered MCP OAuth clients now require their matching `auth.issuer`. The sign-in callback, waiting files, credential refresh and logout are hardened against stale or repeated attempts. MCP configuration changes apply without restarting; admin HTTP routes share the CLI editor and support sign-in by pasted callback across restarts. Stdio management remains behind `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS`.
 
 - Z-Image runs on mflux's model code: it needs the `imagegen` extra, and the old `Z-Image-Turbo-MLX-4bit` folder is no longer read (pull `filipstrand/Z-Image-Turbo-mflux-4bit` or `Tongyi-MAI/Z-Image-Turbo`). `YUNSHU_DIFFUSION_SCHEDULER` is removed. The same seed gives a different picture than before, and `denoise_strength` follows ComfyUI's `denoise`.

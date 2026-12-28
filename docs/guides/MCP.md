@@ -47,8 +47,8 @@ curl -s http://127.0.0.1:8000/v1/mcp \
 
 ## 2. Connect to MCP tool servers (`YUNSHU_MCP_CONFIG`)
 
-Yunshu can connect to MCP tool servers at boot and list their tools. The model only sees a tool that the request
-declares. Write the servers into `~/.yunshu/mcp.json` (`yunshu mcp add` does), point `YUNSHU_MCP_CONFIG` at another
+Yunshu connects to MCP tool servers at boot. A request can select these servers by name; Yunshu offers their
+allowed tools to the model, runs calls and feeds results back through the existing generation loop. Write the servers into `~/.yunshu/mcp.json` (`yunshu mcp add` does), point `YUNSHU_MCP_CONFIG` at another
 JSON file, or pass them inline with `YUNSHU_MCP_SERVERS`. An existing file wins, including an empty server list. The inline
 array is used only when the file does not exist. File changes apply within about two seconds without a restart.
 
@@ -78,6 +78,10 @@ array is used only when the file does not exist. File changes apply within about
 | `enabled` | Default `true`. |
 | `allowed_tools` | The only tools of this server that may be listed and run for a request. Default: all. |
 | `timeout` | Seconds one call may take. Default: `YUNSHU_MCP_CONNECTOR_TIMEOUT`. |
+| `auto_approve` | Operator ceiling: names allowed without approval. Default: none. A request cannot widen it. |
+| `min_interval_s` | Minimum polling interval by tool name, e.g. `{"poll":15}`. Default: no interval. |
+| `max_concurrent_calls` | Positive integer; default 4 calls in flight, shared across requests borrowing this server. |
+| `max_result_chars` | Positive integer; default 16000 characters of each result enter model context. The client receives the complete original. |
 
 The file may also use `servers` as its key, and a JSON array in place of the object. A mistake in one entry makes only
 that server unusable; the log and the status name the key.
@@ -126,8 +130,8 @@ pbpaste | yunshu mcp login design --finish     # within ten minutes, with the ad
 
 What you let a model send to a remote server leaves this Mac, and what it does there may cost money on that account.
 
-The connected tools are listed, not run: a tool call the model makes is always the client's to run.
-To have the server run an MCP tool, name the MCP server in the request (section 3). The list is at:
+A plain client function remains the client's to run. Selecting an MCP server explicitly (section 3) makes its tools
+server-side tools, with results fed back to the model. Discovery is at:
 
 - `GET /v1/mcp/client/status` reports the connected server count and tool count and, to an admin key, each server's
   state (`connecting`, `connected`, `auth_required`, `failed`, `invalid`, `disabled`) with the reason. `GET /v1/mcp/client/tools`
@@ -163,7 +167,52 @@ Open the returned `url` on any device, then paste the browser's final callback a
 
 Responses contain no header values, tokens or client secrets. The start response's browser link is the only authorization address returned. Keep the pasted callback out of URLs, logs and command history. File edits take effect immediately through HTTP and within about two seconds through the CLI. A malformed edited file keeps the last valid connections; the management API asks you to repair it. `PUT` replaces the entire entry, including optional headers and auth settings, so send all fields you want to retain. Files and backups are private; changes to an endpoint or auth settings forget the previous sign-in.
 
-## 3. Run MCP servers named in a request (MCP connector)
+## 3. Use MCP tools in a conversation
+
+Select configured servers without repeating their URL or credentials:
+
+| API | Request field |
+| --- | --- |
+| Responses | `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]` |
+| Messages | `"mcp_servers":[{"type":"url","name":"design"}]` |
+| Chat Completions | `"mcp_servers":["design"]` (Yunshu extension) |
+
+All three support streaming and non-streaming, client function tools and web search together. Chat uses the same
+Responses loop as `web_search_options`. Tool names given to the model are `<server>__<tool>`; collisions with client
+tools get a distinct suffix. Borrowed connections stay open when a request ends.
+
+Configured servers use the operator's credentials, so listing or running them requires `is_admin`: an admin key,
+or the local operator when no authentication is configured. The outward/LAN tools gate also applies. A key with only
+inference rights receives 403 saying that admin rights are required. `allowed_tools` in the configuration limits both
+listing and execution; request filters can only narrow that list.
+
+Responses keeps its default `require_approval: "always"`. Even `"never"` cannot exceed the configured `auto_approve`
+list. Answer an `mcp_approval_request` with `mcp_approval_response` in a follow-up request. Messages and Chat have no
+approval exchange: tools outside `auto_approve` are withheld and the answer explains how to use Responses for approval.
+
+`min_interval_s` applies to repeated calls of the same tool with the same arguments within one request. The first
+poll after creating a task goes through immediately. An early repeat returns “Still working, ask again later” to the
+model without calling the server or sleeping. Different task ids can be polled independently. A lost result from a
+possibly submitted action says it is unknown and “may have been carried out and charged”; the loop will not send the
+same action again. Use a read-only status tool or inspect the server before deciding what to do. A server's `isError`
+text, including missing permissions or rate limits delivered with HTTP 200, is passed through without retrying.
+In the same request, an identical failed action is withheld unless the tool explicitly declares `readOnlyHint: true`.
+
+The model reads at most `max_result_chars` characters per configured-server result (default 16000), followed by an
+explicit count of omitted characters and directions to the original result or a narrower tool query. URL servers use
+16000 characters too (previously 100000 with a bare truncation marker). This is a character limit, not a token budget.
+The client keeps the original: Responses `mcp_call.output` / `error`, `content` and the complete `result` payload;
+Messages `mcp_tool_result.content` and `result`; Chat `x_yunshu.mcp` in the response or result chunks. Signed addresses
+are therefore available without asking the model to copy them. HTTP transport replies still have the separate
+`YUNSHU_MCP_CONNECTOR_MAX_BYTES` limit (8 MiB by default). URL servers have at most 4 simultaneous calls per server
+per request; configured servers share their bound across requests.
+
+While tools run, Responses emits `response.in_progress`, Messages emits `ping`, and Chat emits empty delta chunks
+about every 10 seconds. A call still has the tool deadline below. Ollama and Gemini use the single-round chat pipeline,
+which does not enter this loop; named MCP servers are not exposed there. Realtime session tools currently only emit
+client function calls; they do not execute MCP tools.
+
+### Servers given by URL
 
 Anthropic `mcp_servers` (with the `mcp-client` beta and `mcp_toolset`) and OpenAI Responses `{type: "mcp"}` tools
 are executed by this server. It connects to the named servers over streamable HTTP or SSE, lists their tools and

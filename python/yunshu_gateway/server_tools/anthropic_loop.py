@@ -38,7 +38,7 @@ from yunshu_engine.sse_frames import SSEFramer
 from ..auth_guard import is_admin as _is_admin
 from ..security import outward
 from ..x_yunshu import stamp_event
-from . import replay_texts
+from . import configured_mcp, replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_BASH_DESC,
@@ -57,6 +57,7 @@ from .runtime import (
     format_search_text,
     hosted_name_clash,
     mcp_args,
+    mcp_context,
     mcp_fname,
     mcp_tool_to_def,
     parse_tool_args,
@@ -212,6 +213,7 @@ class _Setup:
         # set when this request answers a code cell that is waiting for client tool results
         self.resume: dict | None = None
         self.admin = False
+        self.notices: list[str] = []
 
 
 async def _setup(req, request=None) -> _Setup | JSONResponse:
@@ -321,17 +323,19 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
     for srv in servers:
         name = srv.get("name") or ""
         url = srv.get("url") or ""
-        if not name or not url:
+        if not name:
             await s.rt.aclose()
             return _err(
                 400,
                 "invalid_request_error",
-                "mcp_servers: each server needs a name and a url.",
+                "mcp_servers: each server needs a name; omit url to use a configured server.",
             )
         try:
-            conn = await s.rt.mcp_connect(
+            conn, operator = await configured_mcp.connect(
+                s.rt,
                 name,
                 url,
+                request,
                 authorization=srv.get("authorization_token"),
                 headers=srv.get("headers"),
             )
@@ -339,8 +343,8 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         except McpError as e:
             await s.rt.aclose()
             return _err(
-                400,
-                "invalid_request_error",
+                e.status if e.status in (400, 403) else 400,
+                "permission_error" if e.status == 403 else "invalid_request_error",
                 f"Unable to connect to MCP server '{name}': {e.message}",
             )
         # legacy tool_configuration on the server, or the newer mcp_toolset entry
@@ -355,7 +359,16 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             if allowed is not None:
                 on = on and t.name in allowed
             if t.name in configs and "enabled" in configs[t.name]:
-                on = bool(configs[t.name]["enabled"])
+                on = (
+                    enabled
+                    and bool(configs[t.name]["enabled"])
+                    and (allowed is None or t.name in allowed)
+                )
+            if operator is not None and t.name not in operator.auto_approve:
+                notice = configured_mcp.approval_notice(name)
+                if notice not in s.notices:
+                    s.notices.append(notice)
+                continue
             if not on or any(
                 (d.server_name, d.tool_name) == (name, t.name) for d in s.defs
             ):
@@ -766,6 +779,10 @@ def normalize_history(
                         "tool_use_id": tid,
                         "content": kept.text
                         if kept
+                        else mcp_context(
+                            _result_text(b, start=start, query=queries.get(tid))
+                        )
+                        if ty == "mcp_tool_result"
                         else _result_text(b, start=start, query=queries.get(tid)),
                         "is_error": kept.is_error if kept else failed,
                     }
@@ -979,14 +996,13 @@ def _render_result_block(d: ServerToolDef, tool_id: str, out: ToolOutcome) -> di
                 ],
             },
         }
-    content = [c for c in out.mcp_content if c.get("type") == "text"] or [
-        {"type": "text", "text": out.text}
-    ]
+    content = out.mcp_content or [{"type": "text", "text": out.text}]
     return {
         "type": "mcp_tool_result",
         "tool_use_id": tool_id,
         "is_error": out.is_error,
         "content": content,
+        "result": out.mcp_result,
     }
 
 
@@ -1244,6 +1260,22 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                                 },
                             },
                         )
+                    if setup.notices:
+                        for notice in setup.notices:
+                            yield _sse(
+                                "content_block_start",
+                                {
+                                    "type": "content_block_start",
+                                    "index": out_index,
+                                    "content_block": {"type": "text", "text": notice},
+                                },
+                            )
+                            yield _sse(
+                                "content_block_stop",
+                                {"type": "content_block_stop", "index": out_index},
+                            )
+                            out_index += 1
+                        setup.notices.clear()
                 elif t == "content_block_start":
                     cb = ev["content_block"]
                     i = ev["index"]

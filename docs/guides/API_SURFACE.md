@@ -412,6 +412,16 @@ cache serves the shared prefix and a continuation prefills only the new tokens (
 | MCP connector | `mcp_servers` + `mcp_toolset` | `{type: "mcp"}` |
 | Code execution (opt-in, [guide](CODE_EXECUTION.md)) | `code_execution_20250522` and later | `code_interpreter`, hosted `shell` |
 
+Configured MCP servers can be selected without a URL: Responses `{type:"mcp",server_label:"design"}`,
+Messages `mcp_servers:[{type:"url",name:"design"}]`, Chat extension `mcp_servers:["design"]`. Streaming and non-streaming
+use the existing loops, alongside web search and client tools. Admin rights and the outward gate are required.
+`allowed_tools` applies at discovery and execution; `auto_approve` is the operator ceiling. Responses asks for approval;
+Messages and Chat withhold tools needing it and explain why. Full original results reach the client (Chat:
+`x_yunshu.mcp`); model context defaults to 16000 characters with an omission notice. Configured servers have per-server
+`max_result_chars` and shared `max_concurrent_calls` (default 4). URL servers use 16000 characters and 4 concurrent
+calls per server per request. Repeated identical polls respect `min_interval_s` without sleeping; unknown results
+are never resent within the loop. See [MCP](MCP.md). Ollama, Gemini and Realtime have no hosted MCP loop.
+
 Zero-config best-effort DDG/Wikipedia; queries leave the machine. Configured providers take precedence (settings, see [AGENT_COMPAT.md](AGENT_COMPAT.md#server-side-tools)): a self-hosted SearXNG,
 Brave, Tavily or Exa for search; `web_fetch` needs no provider and blocks private, loopback and link-local
 addresses (also after redirects and DNS resolution). With no provider a search request gets the API's own error

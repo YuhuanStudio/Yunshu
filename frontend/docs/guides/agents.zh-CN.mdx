@@ -169,7 +169,7 @@ codex
 
 ### 需要登录的远程 MCP 服务器
 
-代理也能使用需要在浏览器登录（OAuth）的远程 MCP 服务器。登录、保存令牌和更新令牌都由代理处理，Yunshu 只提供模型。（Yunshu 自己也能登录这类服务器，见 [MCP](/docs/api/mcp)。）任何这类服务器的步骤都相同。这里以生成图片与视频的可灵 AI（Kling AI）为例：中国大陆账号用 `https://klingai.com/mcp/plugin`，海外账号用 `https://kling.ai/mcp/plugin`。
+代理可以自行管理远程 MCP 连接，包括浏览器登录与令牌更新。请求明确以名称选择已配置的服务器时，Yunshu 也能处理登录并执行工具：Chat `mcp_servers: ["design"]`、Messages `mcp_servers: [{"type":"url","name":"design"}]`、Responses `tools: [{"type":"mcp","server_label":"design"}]`。这需要管理员权限，并受操作者的工具审批上限限制，见 [MCP](/docs/api/mcp)。下方由代理连接的步骤适用任何 OAuth 服务器。这里以可灵 AI（Kling AI）作为文档示例：中国大陆账号用 `https://klingai.com/mcp/plugin`，海外账号用 `https://kling.ai/mcp/plugin`。
 
 你的提示词和上传的媒体会发送到可灵 AI，生成会扣除该账号的点数。请先用只读的 `who_am_i` 工具确认连接。中国大陆与海外的账号、点数和任务互不相通，请使用你平常登录的那个网站的端点。
 
