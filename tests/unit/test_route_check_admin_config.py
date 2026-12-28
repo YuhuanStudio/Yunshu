@@ -96,10 +96,6 @@ def test_exempt_list_is_only_the_documented_501():
         "POST /api/blobs/{digest}",
         "POST /v1/decisions",
         "POST /v1/systemone",
-        # the deprecated /console/ pointer on the engine (the console is its own process now)
-        "GET /console",
-        "GET /console/",
-        "GET /console/{rest:path}",
         # deletes the ~32 GB prepared PLE copy; GET/POST of the same route are served-checked
         "DELETE /v1/yunshu/models/{model_id:path}/prepare",
         # LM Studio's download body carries no file filter, so its only successful call is a whole

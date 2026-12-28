@@ -105,7 +105,7 @@ def test_checks_are_well_formed():
 
 def test_exemption_list_stays_tiny():
     """Every exemption is reviewed by the lead; a long list means the gate is being talked around."""
-    assert len(rc.EXEMPT) <= 9, sorted(rc.EXEMPT)
+    assert len(rc.EXEMPT) <= 8, sorted(rc.EXEMPT)
 
 
 def test_every_check_declares_served_and_unserved_ones_are_error_paths():

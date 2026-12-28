@@ -65,9 +65,6 @@ EXEMPT: dict[str, str] = {
     "POST /api/blobs/{digest}": "documented 501 by design: no blob store (create takes `from`)",
     "POST /v1/decisions": "needs a decision checkpoint (Cloudflare Clef); verified by the decisions-* gpuq jobs (scripts/research/decisions_verify.py), unit-tested with a fake engine and the openai 3.26 client",
     "POST /v1/systemone": "same engine and checkpoint as /v1/decisions (TypeSafe Jev wire); see decisions_verify.py",
-    "GET /console": "deprecated pointer to the console process (redirect or how-to page); tests/unit/test_console_pointer.py, and scripts/research/console_real_server.py checks the process itself",
-    "GET /console/": "same pointer as GET /console",
-    "GET /console/{rest:path}": "same pointer as GET /console",
     "DELETE /v1/yunshu/models/{model_id:path}/prepare": "removes a ~32 GB prepared copy, so no route check calls it; remove, cancel and 409-while-loaded in tests/unit/test_ple_prepare.py",
     "POST /api/v1/models/download": "LM Studio's shape carries no file filter, so the only successful call it can make is a whole checkpoint: the registry behind it is served-checked by console_downloads (a README) and lmstudio_download_status, and this view (the job in LM Studio's fields, a quantization refused by name) in tests/unit/test_lmstudio_native.py",
 }
@@ -3790,6 +3787,47 @@ def console_icons(c):
         bad.status_code == 400,
         f"a non-public host name must be refused, got {bad.status_code}",
     )
+
+
+@check(
+    "console_pointer",
+    "GET /console",
+    "GET /console/",
+    "GET /console/{rest:path}",
+    served=True,
+)
+def console_pointer(c):
+    """The deprecated pointer to the console process. It answers one of two ways and both are a
+    served answer: 307 to the console port with the path and the query kept, or the how-to page
+    when nothing listens there (no console process on a sweep server)."""
+    from urllib.parse import urlparse
+
+    def pointer(path, rest, query=""):
+        r = c.req("GET", path + query)
+        if r.status_code == 307:
+            loc = urlparse(r.headers["location"])
+            expect(
+                loc.path == f"/console/{rest}",
+                f"the pointer drops the path: {loc.path}",
+            )
+            expect(
+                loc.query == query.lstrip("?"),
+                f"the pointer drops the query: {loc.geturl()}",
+            )
+            expect(bool(loc.netloc), f"the pointer has no host: {loc.geturl()}")
+            return "redirect"
+        expect(r.status_code == 200, f"{path} answered {r.status_code}")
+        body = r.text
+        for wanted in ("yunshu console", "yunshu service install", "/console/"):
+            expect(wanted in body, f"the how-to page does not say {wanted!r}")
+        return "page"
+
+    kinds = {
+        pointer("/console", "", "?x=1"),
+        pointer("/console/", ""),
+        pointer("/console/assets/app.js", "assets/app.js"),
+    }
+    c.notes["console_pointer"] = sorted(kinds)
 
 
 @check(
