@@ -2632,6 +2632,7 @@ def _omni(c: Ctx):
     "POST /v1/mcp",
     "GET /v1/mcp/tools",
     "GET /v1/mcp/sse",
+    "DELETE /v1/mcp",
     served=True,
 )
 def _mcp(c: Ctx):
@@ -2705,6 +2706,23 @@ def _mcp(c: Ctx):
             "result" in tc or "error" in tc,
             f"tools/call neither result nor error: {tc}",
         )
+    # a session is opened by initialize and ended by DELETE
+    opened = c.req(
+        "POST",
+        "/v1/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25", "capabilities": {}},
+        },
+    )
+    sid = opened.headers.get("mcp-session-id")
+    expect(bool(sid), f"no session id: {opened.status_code} {opened.text[:100]}")
+    ended = c.http.request(
+        "DELETE", "/v1/mcp", headers={**c.auth(), "Mcp-Session-Id": sid}, timeout=30
+    )
+    expect(ended.status_code == 204, f"end session -> {ended.status_code}")
     cs = c.req("GET", "/v1/mcp/client/status")
     expect(
         cs.status_code == 200 and "enabled" in cs.json(),

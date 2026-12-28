@@ -66,7 +66,7 @@ def test_missing_method_returns_invalid_request_with_id(monkeypatch):
 
 def test_missing_method_notification_is_silent(monkeypatch):
     resp = _call({"jsonrpc": "2.0"}, monkeypatch)  # no method, no id → notification
-    assert resp.status_code == 204
+    assert resp.status_code == 202
 
 
 def test_explicit_id_null_is_a_request_not_notification(monkeypatch):
@@ -79,7 +79,7 @@ def test_explicit_id_null_is_a_request_not_notification(monkeypatch):
 
 def test_omitted_id_is_a_notification(monkeypatch):
     resp = _call({"jsonrpc": "2.0", "method": "initialize"}, monkeypatch)
-    assert resp.status_code == 204
+    assert resp.status_code == 202
 
 
 def test_valid_request_dispatches(monkeypatch):
@@ -90,7 +90,7 @@ def test_valid_request_dispatches(monkeypatch):
     assert b["id"] == 1
 
 
-def test_notification_204_carries_no_body(monkeypatch):
+def test_notification_202_carries_no_body(monkeypatch):
     # JSONResponse(None) renders the 4 bytes "null"; a 204 with a body is an HTTP framing
     # violation (uvicorn: "Response content longer than Content-Length") that drops the
     # connection, so the client's next request on it sees "Server disconnected".
@@ -100,5 +100,5 @@ def test_notification_204_carries_no_body(monkeypatch):
         {"jsonrpc": "2.0", "method": "nope/never"},
     ):
         resp = _call(raw, monkeypatch)
-        assert resp.status_code == 204
+        assert resp.status_code == 202
         assert bytes(resp.body) == b""
