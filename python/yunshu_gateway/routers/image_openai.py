@@ -108,6 +108,13 @@ def encode(png: bytes, opts: Options) -> bytes:
         return png
     from PIL import Image
 
+    # the recipe the engine wrote into the PNG has to travel with the picture, so it moves to EXIF: JPEG and
+    # WEBP have no text chunks. Off unless the picture was made with one (see yunshu_engine.image_metadata).
+    from yunshu_engine.image_metadata import exif
+
+    comment = exif(png)
+    keep = {} if comment is None else {"exif": comment}
+
     with Image.open(io.BytesIO(png)) as image:
         out = io.BytesIO()
         if opts.format == "jpeg":
@@ -116,9 +123,9 @@ def encode(png: bytes, opts: Options) -> bytes:
                 rgba = image.convert("RGBA")
                 flat.paste(rgba, mask=rgba.getchannel("A"))
                 image = flat
-            image.save(out, "JPEG", quality=max(1, opts.compression))
+            image.save(out, "JPEG", quality=max(1, opts.compression), **keep)
         else:
-            image.save(out, "WEBP", quality=opts.compression)
+            image.save(out, "WEBP", quality=opts.compression, **keep)
         return out.getvalue()
 
 

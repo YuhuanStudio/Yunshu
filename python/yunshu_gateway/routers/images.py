@@ -225,6 +225,9 @@ class ImageGenerateRequest(BaseModel):
     )  # unset: the model's own
     negative_prompt: str | None = None
     guidance_scale: float | None = None
+    # Write the recipe (prompt, seed, steps, size, model, LoRA names) into the picture itself. Off unless the
+    # setting YUNSHU_IMAGE_METADATA is on: the recipe travels inside a file that gets shared.
+    embed_metadata: bool | None = None
 
     @model_validator(mode="after")
     def validate_request(self):
@@ -261,6 +264,7 @@ def _generation_args(engine, req, width: int, height: int, steps, seed: int) -> 
         num_inference_steps=steps,
         seed=seed,
         background=req.background,
+        embed_metadata=req.embed_metadata,
         **_guidance_kwargs(engine, req),
     )
 
@@ -284,6 +288,7 @@ def _edit_args(engine, req, image: bytes, width, height, steps, seed: int) -> di
         height=height,
         num_inference_steps=steps,
         seed=seed,
+        embed_metadata=req.embed_metadata,
         **_guidance_kwargs(engine, req),
     )
 
@@ -655,6 +660,7 @@ class ImageVariationsRequest(BaseModel):
     seed: int | None = None
     negative_prompt: str | None = None
     guidance_scale: float | None = None
+    embed_metadata: bool | None = None  # see ImageGenerateRequest.embed_metadata
     user: str | None = None  # OpenAI's, unused
     # Variations carry NO prompt, so the source image is the only signal. A high
     # denoise_strength + empty prompt destroys the subject and the unguided
@@ -895,6 +901,7 @@ class ImageEditsRequest(BaseModel):
     seed: int | None = None
     negative_prompt: str | None = None
     guidance_scale: float | None = None
+    embed_metadata: bool | None = None  # see ImageGenerateRequest.embed_metadata
     denoise_strength: float = Field(
         validation_alias=_STRENGTH,
         default=0.6,  # diffusers' ZImageImg2ImgPipeline, the recipe of Z-Image-Turbo
