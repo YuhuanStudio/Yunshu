@@ -1075,6 +1075,9 @@ class LoadMixin:
                     self._processor = load_processor(
                         source, trust_remote_code=remote_code.trusted()
                     )
+                    from .media_ids import carry_placeholder_ids
+
+                    carry_placeholder_ids(self._model, self._processor)
             except remote_code.RemoteCodeRefusedError as e:
                 # text does not need the processor: serve it, and refuse media with this reason
                 self._media_refusal = str(e)
