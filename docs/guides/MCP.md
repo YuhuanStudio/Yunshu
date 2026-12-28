@@ -47,9 +47,9 @@ curl -s http://127.0.0.1:8000/v1/mcp \
 
 ## 2. Connect to MCP tool servers (`YUNSHU_MCP_CONFIG`)
 
-Yunshu can start MCP tool servers at boot and offer their tools to the models. Either point
-`YUNSHU_MCP_CONFIG` at a JSON file, or pass the servers inline with `YUNSHU_MCP_SERVERS`. The file wins when it
-exists and lists servers; the inline array is used only when no file server loads.
+Yunshu can connect to MCP tool servers at boot and list their tools. The model only sees a tool that the request
+declares. Either point `YUNSHU_MCP_CONFIG` at a JSON file, or pass the servers inline with `YUNSHU_MCP_SERVERS`.
+The file wins when it exists and lists servers; the inline array is used only when no file server loads.
 
 ```json
 {
@@ -78,7 +78,10 @@ JSON array in place of the object.
 YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
 ```
 
-> **Remote OAuth 2.1 servers (example: Kling AI):** Built-in `YUNSHU_MCP_CONFIG` currently expects static `headers` (such as `Authorization: Bearer <token>`). For OAuth 2.1 DCR / PKCE Streamable HTTP servers such as Kling AI (Global `https://kling.ai/mcp/plugin` or China Mainland `https://klingai.com/mcp/plugin`), either pass a pre-authorized token in `headers` or pair a local Yunshu model with client-side MCP inside `yunshu launch claude` / `codex` / `opencode` (where the agent CLI handles browser OAuth directly).
+> **Remote servers that need OAuth (example: Kling AI):** `YUNSHU_MCP_CONFIG` only sends static `headers`. It does
+> not sign in with OAuth or refresh a token. Connect such a server in your coding agent instead, which handles the
+> browser sign-in. See [Remote MCP servers that need sign-in](../../frontend/docs/guides/agents.mdx#remote-mcp-servers-that-need-sign-in)
+> in the coding agents guide.
 
 Two places use the connected tools:
 
