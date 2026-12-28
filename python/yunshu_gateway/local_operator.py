@@ -26,7 +26,32 @@ def cross_origin_write(conn) -> bool:
     origin = conn.headers.get("origin")
     if not origin:
         return False
-    return bool(urlsplit(origin).netloc.lower() != conn.headers.get("host", "").lower())
+    scheme = scope.get("scheme") or "http"
+    scheme = {"ws": "http", "wss": "https"}.get(scheme, scheme)
+
+    def address(url):
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in ("", "/")
+        ):
+            raise ValueError("not an origin")
+        # Browser origins preserve a trailing dot: localhost and localhost. are different origins.
+        return (
+            parsed.scheme,
+            parsed.hostname,
+            parsed.port or (443 if parsed.scheme == "https" else 80),
+        )
+
+    try:
+        return address(origin) != address(f"{scheme}://{conn.headers.get('host', '')}")
+    except ValueError:
+        return True
 
 
 def local_operator(request: Request) -> bool:
@@ -94,7 +119,7 @@ def is_guarded_write(path: str, method: str) -> bool:
     else:
         guarded = any(
             path == p or path.startswith(p + "/")
-            for p in ("/v1/yunshu/keys", "/v1/yunshu/models/register")
+            for p in ("/v1/yunshu/keys", "/v1/yunshu/models/register", "/v1/yunshu/mcp")
         )
     return guarded
 
