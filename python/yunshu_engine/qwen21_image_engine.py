@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import mlx.core as mx
-import mlx.nn as nn
 
 from yunshu_common.extras import install_hint
 
@@ -121,20 +120,14 @@ def mask_from_alpha(mask: bytes) -> Any:
 def share_components(base: Any, cls: type) -> Any:
     """An instance of ``cls`` (an mflux model class) over every component and attribute ``base`` holds. Key by key:
     ``Module.update`` refuses what is not a parameter (the prompt cache)."""
-    model: Any = cls.__new__(cls)  # type: ignore[call-overload]
-    nn.Module.__init__(model)
-    for key, value in base.items():
-        model[key] = value
-    model.__dict__.update(
-        {k: v for k, v in base.__dict__.items() if k not in model.__dict__}
-    )
-    return model
+    return mflux_layer.shared_model(base, cls)
 
 
 def drive_stepped(
     call: Callable[[], Any],
     register: Callable[[Any], None],
     unregister: Callable[[Any], None],
+    on_step: Callable[[int, Any], None] | None = None,
 ):
     """Generator that runs ``call()`` in a greenlet and yields once per denoise step (the value is the step index).
 
@@ -144,7 +137,11 @@ def drive_stepped(
     from greenlet import getcurrent, greenlet
 
     class _Pause:
-        def call_in_loop(self, t, **_kw):
+        def call_in_loop(self, t, latents=None, **_kw):
+            if on_step is not None:
+                if latents is not None:
+                    mx.eval(latents)
+                on_step(t, latents)
             getcurrent().parent.switch(t)
 
     pause = _Pause()
@@ -215,7 +212,10 @@ class Qwen21ImageEngine(ImageGenEngine):
     supports_control = True
     supports_lora = True
     control_family = "qwen"
-    supports_streaming = False
+    supports_streaming = True
+    supports_guidance = True
+    supports_negative_prompt = True
+    supports_prompt_enhancement = True
 
     def __init__(
         self,
@@ -229,8 +229,10 @@ class Qwen21ImageEngine(ImageGenEngine):
         self._controlled: Any = None  # the same weights with the ControlNet branch beside them (built on first use)
         self._quantize = quantize
         self.turbo = is_qwen21_turbo(model_path)
-        self.default_steps = TURBO_STEPS if self.turbo else DEFAULT_STEPS
-        self.supports_guidance = not self.turbo  # Turbo is distilled to run without CFG
+        from .arch.formats.picture_families import QWEN21, QWEN21_TURBO
+
+        self._family = QWEN21_TURBO if self.turbo else QWEN21
+        self._family.configure(self)
         self._loaded_loras: list[
             tuple[str, float]
         ] = []  # load_lora_adapter: applied to every picture
@@ -242,17 +244,6 @@ class Qwen21ImageEngine(ImageGenEngine):
         return self._model is not None
 
     def _load_sync(self) -> None:
-        try:
-            from mflux.models.common.config import ModelConfig
-            from mflux.models.qwen21.variants.edit.qwen_image_21_edit import (
-                QwenImage21Edit,
-            )
-        except ImportError as exc:
-            raise ModelLoadError(
-                "Qwen-Image-2.1 needs the mflux package. Install the extra: "
-                + install_hint("imagegen"),
-                model_name=Path(self._model_path).name,
-            ) from exc
         if not is_qwen21_checkpoint(self._model_path):
             raise ModelLoadError(
                 f"'{self._model_path}' is not a Qwen-Image-2.1 checkpoint (model_index.json _class_name "
@@ -265,13 +256,14 @@ class Qwen21ImageEngine(ImageGenEngine):
             self._quantize,
             LICENSE_NOTE,
         )
-        self._model = QwenImage21Edit(
-            quantize=self._quantize,
-            model_path=self._model_path,
-            model_config=ModelConfig.qwen_image_21_turbo()
-            if self.turbo
-            else ModelConfig.qwen_image_21(),
-        )
+        try:
+            self._model = self._family.load(self._model_path, self._quantize)
+        except ImportError as exc:
+            raise ModelLoadError(
+                "Qwen-Image-2.1 needs the mflux package. Install the extra: "
+                + install_hint("imagegen"),
+                model_name=Path(self._model_path).name,
+            ) from exc
         # mflux maps the weights lazily: read them now, so the first request is not one 15-20 s engine task that
         # stalls the main LLM's decode rounds while the checkpoint is paged in.
         mx.eval(self._model.parameters())
@@ -333,6 +325,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         loras: list[tuple[str, float]],
         extra: dict[str, Any],
         recipe: dict[str, Any] | None = None,
+        on_step: Callable[[int, Any], None] | None = None,
     ) -> Generator[int, None, bytes]:
         model = self._model
         if model is None:
@@ -394,13 +387,24 @@ class Qwen21ImageEngine(ImageGenEngine):
         )
         try:
             # the decode in parts above a megapixel: whole, 2048 px peaked at 98 GB and held a chat for 8 s
-            with pauses, mflux_layer.large_decode(controlled or model, width, height):
+            with (
+                pauses,
+                mflux_layer.large_decode(controlled or model, width, height),
+                mflux_layer.prompt_reply_slices(model)
+                if extra.get("enhance_prompt")
+                else contextlib.nullcontext(),
+            ):
                 generated = yield from drive_stepped(
-                    _call, registry.register, _unregister
+                    _call, registry.register, _unregister, on_step
                 )
         finally:
             if restore is not None:
                 restore()
+        if recipe is not None and extra.get("enhance_prompt"):
+            recipe = recipe | {
+                "original_prompt": recipe["prompt"],
+                "prompt": generated.prompt,
+            }
         png: bytes = encode_png(generated.image, transparent=transparent, recipe=recipe)
         return png
 
@@ -439,6 +443,14 @@ class Qwen21ImageEngine(ImageGenEngine):
         steps = int(num_inference_steps or self.default_steps)
         self._validate(width, height, steps)
         extra: dict[str, Any] = {}
+        if kwargs.get("enhance_prompt"):
+            if not getattr(
+                getattr(self._model, "text_encoder", None), "has_generation_head", True
+            ):
+                raise ValueError(
+                    "enhance_prompt: this saved encoder has no generation head; re-save from the original weights"
+                )
+            extra["enhance_prompt"] = True
         if self.turbo:
             if negative_prompt or (guidance_scale or 0) > 1:
                 raise ValueError(
@@ -460,6 +472,8 @@ class Qwen21ImageEngine(ImageGenEngine):
             extra["strength"] = float(strength)
         control = kwargs.get("control_image")
         if control is not None:
+            if kwargs.get("enhance_prompt"):
+                raise ValueError("enhance_prompt: not supported with control_image")
             if images:
                 raise ValueError(
                     "control_image guides text-to-image: send no reference images"
@@ -500,6 +514,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         from .engine_work import run_stepped
 
         # one picture at a time: a request's LoRA is wrapped into the shared transformer for all of its steps
+        on_step = kwargs.get("on_step")
         async with self._picture_lock:
             png: bytes = await run_stepped(
                 self,
@@ -515,6 +530,7 @@ class Qwen21ImageEngine(ImageGenEngine):
                         loras=loras,
                         extra=extra,
                         recipe=recipe,
+                        **({"on_step": on_step} if on_step is not None else {}),
                     )
                 ),
                 cancel_event=cancel_event,
@@ -557,6 +573,8 @@ class Qwen21ImageEngine(ImageGenEngine):
             images=refs,
             background=kwargs.get("background"),
             cancel_event=kwargs.get("cancel_event"),
+            enhance_prompt=kwargs.get("enhance_prompt", False),
+            embed_metadata=kwargs.get("embed_metadata"),
         )
         return [png]
 
@@ -585,10 +603,42 @@ class Qwen21ImageEngine(ImageGenEngine):
         )
         return png
 
-    # Not available for this family: a named refusal (the routers map NotImplementedError to 501).
-    async def generate_image_stream(self, *a, **kw):  # type: ignore[override]
-        raise NotImplementedError("Qwen-Image-2.1 has no progress-stream endpoint yet.")
-        yield b""  # pragma: no cover - makes this an async generator like the base method
+    async def generate_image_stream(
+        self, *a, preview_interval=0, cancel_event=None, **kw
+    ):  # type: ignore[override]
+        from .image_stream import picture_stream
+
+        total = int(kw.get("num_inference_steps") or self.default_steps)
+        width, height = kw.get("width", 1024), kw.get("height", 1024)
+
+        async def produce(on_step):
+            return await self.generate_image(
+                *a, **kw, cancel_event=cancel_event, on_step=on_step
+            )
+
+        def preview(latents):
+            from mflux.models.common.vae.vae_util import VAEUtil
+            from mflux.models.qwen21.latent_creator.qwen_image21_latent_creator import (
+                QwenImage21LatentCreator,
+            )
+            from mflux.utils.image_util import ImageUtil
+
+            unpacked = QwenImage21LatentCreator.unpack_latents(
+                latents, height, width
+            ).astype(mx.float32)
+            decoded = VAEUtil.decode(
+                self._model.vae, unpacked, self._model.tiling_config
+            )
+            mx.eval(decoded)
+            return encode_png(
+                ImageUtil.to_pil(decoded),
+                transparent=kw.get("background") == "transparent",
+            )
+
+        async for event in picture_stream(
+            produce, preview, total, preview_interval, cancel_event
+        ):
+            yield event
 
     async def inpaint(self, *a, **kw):  # type: ignore[override]
         raise NotImplementedError(

@@ -88,6 +88,11 @@ def _is_picture_folder(path: Path) -> bool:
 
 def _picture_folder_complete(path: Path) -> tuple[bool, str]:
     """Every part with all the shards its index names, a tokenizer, and nothing half downloaded."""
+    from .arch.formats.picture_families import family_for_path
+
+    declared = family_for_path(path)
+    if declared is not None and declared.driver == "native":
+        return declared.complete(path)
     partial = path / ".cache" / "huggingface" / "download"
     if partial.is_dir() and any(partial.rglob("*.incomplete")):
         return False, "interrupted download"
@@ -184,6 +189,11 @@ def weights_complete(path: Path) -> tuple[bool, str]:
     """Is the model folder a finished download? Returns (complete, reason)."""
     if not path.is_dir():
         return False, "missing"
+    from .arch.formats.picture_families import family_for_path
+
+    declared = family_for_path(path)
+    if declared is not None and declared.driver == "native":
+        return declared.complete(path)
     if (path / "model_index.json").exists():
         return True, "diffusers pipeline"
     if _is_picture_folder(path):

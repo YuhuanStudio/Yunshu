@@ -91,6 +91,13 @@ def _config(path: Path) -> dict[str, Any]:
 def reason_left_out(path: str | Path, model_type_name: str) -> str | None:
     """A key of ``REASONS``, or None when the directory is offered."""
     p = Path(path)
+    from .arch.formats.picture_families import family_for_path
+
+    declared = family_for_path(p)
+    if p.is_dir() and declared is not None and declared.driver == "native":
+        # A part can finish downloading without changing the root directory's mtime.
+        # Check these layouts before the old root-mtime cache or the pipeline shortcut.
+        return None if declared.complete(p)[0] else "incomplete"
     return _reason(str(p), model_type_name, _mtime(p), _mtime(p / "config.json"))
 
 
