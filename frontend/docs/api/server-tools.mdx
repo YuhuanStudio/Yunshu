@@ -28,7 +28,7 @@ Server tools are configured on the server through settings (see [Configuration](
 | `YUNSHU_SEARXNG_URL` | unset | Base URL of a self-hosted SearXNG instance (JSON output enabled). Optional. |
 | `YUNSHU_BRAVE_API_KEY`, `YUNSHU_TAVILY_API_KEY`, `YUNSHU_EXA_API_KEY`, `YUNSHU_SERPER_API_KEY`, `YUNSHU_PERPLEXITY_API_KEY`, `YUNSHU_MOJEEK_API_KEY`, `YUNSHU_MARGINALIA_API_KEY` | unset | Keys for the keyed providers. A configured key joins `auto`. |
 | `YUNSHU_WEB_SEARCH_RESULTS` | 5 | Results returned per search call. |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 1.0 s | Per-provider deadline in `auto` mode. |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 4.0 s | Per-provider deadline in `auto` mode. |
 | `YUNSHU_WEB_RESEARCH` | off | Enrich snippets with excerpts from the origin pages (the fetched URLs leave the machine). |
 | `YUNSHU_WEB_FETCH` | on | Serve `web_fetch`. Off: web fetch requests get an `unavailable` error. |
 | `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | off | Let `web_fetch` reach private, loopback and link-local addresses. |

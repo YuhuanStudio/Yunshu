@@ -51,7 +51,7 @@ All of these are registered in the settings registry and listed in [Configuratio
 |---|---|---|
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | provider selector, see above |
 | `YUNSHU_WEB_SEARCH_RESULTS` | `5` | results returned per `web_search` call |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `1.0` | per-provider deadline in seconds in metasearch, so a slow source cannot hold up the query |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `4.0` | per-provider deadline in seconds in metasearch, so a slow source cannot hold up the query. At 1 s a cold connection timed out and `web_search` failed with no keyed provider |
 | `YUNSHU_WEB_KEYLESS` | on | allow the keyless sources: Wikipedia, the weather and news feeds, and DuckDuckGo when enabled below |
 | `YUNSHU_SEARXNG_URL` | unset | base URL of your own SearXNG instance with JSON output enabled. Optional: the built-in metasearch needs no SearXNG |
 | `YUNSHU_BRAVE_API_KEY`, `YUNSHU_TAVILY_API_KEY`, `YUNSHU_EXA_API_KEY`, `YUNSHU_SERPER_API_KEY`, `YUNSHU_PERPLEXITY_API_KEY`, `YUNSHU_MOJEEK_API_KEY`, `YUNSHU_MARGINALIA_API_KEY` | unset | credentials for hosted search APIs. A configured key joins `auto` |

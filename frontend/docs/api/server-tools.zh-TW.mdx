@@ -28,7 +28,7 @@ Anthropic 與 OpenAI 的 API 中，有些工具是由伺服器執行，而不是
 | `YUNSHU_SEARXNG_URL` | 未設定 | 自行架設的 SearXNG 基底 URL（需啟用 JSON 輸出）。選用。 |
 | `YUNSHU_BRAVE_API_KEY`、`YUNSHU_TAVILY_API_KEY`、`YUNSHU_EXA_API_KEY`、`YUNSHU_SERPER_API_KEY`、`YUNSHU_PERPLEXITY_API_KEY`、`YUNSHU_MOJEEK_API_KEY`、`YUNSHU_MARGINALIA_API_KEY` | 未設定 | 需要金鑰的提供者所用的金鑰。設定後會加入 `auto`。 |
 | `YUNSHU_WEB_SEARCH_RESULTS` | 5 | 每次搜尋呼叫回傳的結果數。 |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 1.0 秒 | `auto` 模式下每個提供者的期限。 |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 4.0 秒 | `auto` 模式下每個提供者的期限。 |
 | `YUNSHU_WEB_RESEARCH` | 關閉 | 用來源頁面的摘錄豐富化搜尋摘要（被擷取的 URL 會離開本機）。 |
 | `YUNSHU_WEB_FETCH` | 開啟 | 提供 `web_fetch`。關閉時，網頁擷取請求會得到 `unavailable` 錯誤。 |
 | `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | 關閉 | 讓 `web_fetch` 可以連到私有、loopback 與 link-local 位址。 |

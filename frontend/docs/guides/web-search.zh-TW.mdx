@@ -51,7 +51,7 @@ yunshu serve -m <model>
 |---|---|---|
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | 來源選擇，見上表 |
 | `YUNSHU_WEB_SEARCH_RESULTS` | `5` | 每次 `web_search` 呼叫回傳的結果數 |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `1.0` | metasearch 中每個來源的期限（秒），避免慢的來源拖住整個查詢 |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `4.0` | metasearch 中每個來源的期限（秒），避免慢的來源拖住整個查詢。設為 1 時冷連線會逾時，未設定需金鑰來源的請求就會搜尋失敗 |
 | `YUNSHU_WEB_KEYLESS` | 開 | 允許免金鑰來源：Wikipedia、天氣與新聞源，以及啟用下表開關後的 DuckDuckGo |
 | `YUNSHU_SEARXNG_URL` | 未設定 | 你自己的 SearXNG 實例網址（需啟用 JSON 輸出）。選用：內建 metasearch 不需要 SearXNG |
 | `YUNSHU_BRAVE_API_KEY`、`YUNSHU_TAVILY_API_KEY`、`YUNSHU_EXA_API_KEY`、`YUNSHU_SERPER_API_KEY`、`YUNSHU_PERPLEXITY_API_KEY`、`YUNSHU_MOJEEK_API_KEY`、`YUNSHU_MARGINALIA_API_KEY` | 未設定 | 託管搜尋 API 的憑證。設定後該來源會加入 `auto` |
