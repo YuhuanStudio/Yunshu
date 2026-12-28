@@ -35,9 +35,10 @@ def _store_or_error(file_id: str) -> tuple[FileStore, dict[str, Any]]:
         ) from None
 
 
-def read_file_bytes(file_id: str) -> bytes:
+def read_file_bytes(file_id: str, viewer: tuple[str, bool] | None = None) -> bytes:
+    """``viewer`` is (owner, may see everything), for a caller outside ``file_access``."""
     try:
-        access = ACCESS.get()
+        access = viewer or ACCESS.get()
         if access is not None:
             get_store().get_meta_for(file_id, *access)
         return get_store().read(file_id)
@@ -52,9 +53,9 @@ def file_mime(file_id: str) -> str:
     return meta.get("mime_type") or guess_mime(meta.get("filename"))
 
 
-def text_of(file_id: str) -> str:
+def text_of(file_id: str, viewer: tuple[str, bool] | None = None) -> str:
     """Decode a stored file as text (utf-8, undecodable bytes replaced)."""
-    return read_file_bytes(file_id).decode("utf-8", errors="replace")
+    return read_file_bytes(file_id, viewer).decode("utf-8", errors="replace")
 
 
 def _data_url(file_id: str) -> str:

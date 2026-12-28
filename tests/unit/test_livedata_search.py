@@ -499,3 +499,33 @@ def test_geocoded_label_has_one_admin_name_and_zh_tw_country(monkeypatch):
 
     r = asyncio.run(go("台北天氣"))[0]
     assert "Now in 台北市, 臺灣省, 台灣 (looked up: 台北)" in r.snippet
+
+
+async def test_a_page_read_for_a_missing_figure_is_kept_with_the_answer(monkeypatch):
+    from dataclasses import replace
+
+    from yunshu_gateway.server_tools import search
+    from yunshu_gateway.server_tools.research import pipeline
+
+    read = []
+
+    class Provider:
+        name = "p"
+
+        async def search(self, query, **kw):
+            return [search.SearchResult("台北天氣", "https://example.com/w", "預報")]
+
+    async def enrich(query, rows, **kw):
+        read.append(query)
+        return [replace(r, snippet="氣溫 21°C") for r in rows]
+
+    search._search_cache.clear()
+    monkeypatch.setattr(search, "get_provider", lambda *a, **k: Provider())
+    monkeypatch.setattr(pipeline, "enrich", enrich)
+    try:
+        for _ in range(2):
+            _, rows = await search.run_search("台北天氣", limit=3)
+            assert rows[0].snippet == "氣溫 21°C"
+        assert len(read) == 1
+    finally:
+        search._search_cache.clear()

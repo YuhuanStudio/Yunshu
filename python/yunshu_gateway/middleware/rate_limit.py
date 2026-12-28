@@ -16,7 +16,6 @@ import time
 from collections import OrderedDict
 
 from starlette.datastructures import Headers
-from starlette.responses import Response
 
 from yunshu_engine import settings
 
@@ -161,9 +160,10 @@ class RateLimitMiddleware:
         self._trusted_proxies: set[str] = set(settings.get("YUNSHU_TRUSTED_PROXIES"))
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
+        if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
+        is_websocket = scope["type"] == "websocket"
         path = scope["path"]
         headers = Headers(scope=scope)
         if (
@@ -172,13 +172,10 @@ class RateLimitMiddleware:
             # CORS preflight (OPTIONS) must pass through without rate limiting:
             # browsers send OPTIONS without Authorization headers, and the inner
             # CORSMiddleware needs to respond first.
-            or scope["method"] == "OPTIONS"
+            or scope.get("method") == "OPTIONS"
         ):
             await self.app(scope, receive, send)
             return
-
-        # Apply rate limiting to WebSocket upgrade requests as well
-        is_websocket = headers.get("upgrade", "").lower() == "websocket"
 
         # Per-IP rate limiting (LRU + TTL safe).
         # Security: only trust X-Forwarded-For when the direct client is a
@@ -196,20 +193,27 @@ class RateLimitMiddleware:
 
         if not bucket.consume():
             retry_after = int(60 / max(self._rpm, 1)) + 1
-            if is_websocket:
-                response: Response = Response(
-                    status_code=429, content="Rate limit exceeded"
+            if (
+                is_websocket
+            ):  # closed before it is accepted: the client sees a refused handshake
+                await receive()
+                await send(
+                    {
+                        "type": "websocket.close",
+                        "code": 1013,
+                        "reason": "Rate limit exceeded",
+                    }
                 )
-            else:
-                # Path-aware envelope (OpenAI / Anthropic / JSON-RPC for /v1/mcp).
-                from ..error_envelope import format_error_response
+                return
+            # Path-aware envelope (OpenAI / Anthropic / JSON-RPC for /v1/mcp).
+            from ..error_envelope import format_error_response
 
-                response = format_error_response(
-                    path,
-                    "Rate limit exceeded",
-                    429,
-                    retry_after=retry_after,
-                )
+            response = format_error_response(
+                path,
+                "Rate limit exceeded",
+                429,
+                retry_after=retry_after,
+            )
             await response(scope, receive, send)
             return
 

@@ -294,6 +294,10 @@ def _tools(tools: Any) -> list[dict]:
                     "declare it as a functionDeclaration instead."
                 )
         for fd in t.get("functionDeclarations") or t.get("function_declarations") or []:
+            if not isinstance(fd, dict) or not isinstance(fd.get("name"), str):
+                raise GeminiRequestError(
+                    "tools: every functionDeclaration needs a name."
+                )
             fn: dict[str, Any] = {"name": fd["name"]}
             if fd.get("description"):
                 fn["description"] = fd["description"]

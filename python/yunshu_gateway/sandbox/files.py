@@ -13,6 +13,7 @@ import contextlib
 import errno
 import hashlib
 import os
+import shutil
 import stat as stat_mod
 from dataclasses import dataclass
 from pathlib import Path
@@ -261,6 +262,124 @@ def read_file(c: Container, rel: str, *, max_bytes: int = MAX_FILE_BYTES) -> byt
     if len(data) > max_bytes:
         raise FileOpError("too_large", f"File exceeds {max_bytes} bytes.")
     return data
+
+
+def replace_own_file(c: Container, name: str, data: bytes) -> None:
+    """Put a file of the gateway's own at the top of the container, which the sandbox may write: whatever stands
+    there is removed first, a link included, never written through."""
+    root = os.open(str(c.path), _DIR)
+    try:
+        _remove(root, name)
+        fd = os.open(
+            name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=root,
+        )
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+    finally:
+        os.close(root)
+
+
+_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _remove(dfd: int, name: str) -> None:
+    """Whatever ``name`` is: a tree is removed without following a link, a link itself is removed."""
+    try:
+        st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if stat_mod.S_ISDIR(st.st_mode):
+        shutil.rmtree(name, dir_fd=dfd, ignore_errors=True)
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=dfd)
+
+
+def _open_out(c: Container, *, create: bool = False) -> int:
+    """Descriptor of ``out/``. The sandbox can put a link or a file in its place: that is not followed, and with
+    ``create`` a directory takes its place again."""
+    root = os.open(str(c.path), _DIR)
+    try:
+        if create:
+            try:
+                return os.open("out", _DIR, dir_fd=root)
+            except OSError:
+                _remove(root, "out")
+                os.mkdir("out", 0o700, dir_fd=root)
+        return os.open("out", _DIR, dir_fd=root)
+    finally:
+        os.close(root)
+
+
+def make_output_dir(c: Container, name: str, *, exist_ok: bool = False) -> Path:
+    """``out/<name>``, the ``$OUTPUT_DIR`` of one call."""
+    out = _open_out(c, create=True)
+    try:
+        if exist_ok:
+            with contextlib.suppress(OSError):
+                os.close(os.open(name, _DIR, dir_fd=out))
+                return c.out / name
+            _remove(out, name)
+        os.mkdir(name, 0o700, dir_fd=out)
+    finally:
+        os.close(out)
+    return c.out / name
+
+
+def drop_output_dir(c: Container, name: str) -> None:
+    with contextlib.suppress(OSError):
+        out = _open_out(c)
+        try:
+            _remove(out, name)
+        finally:
+            os.close(out)
+
+
+def read_output_dir(
+    c: Container, name: str, limit: int, *, max_bytes: int = MAX_FILE_BYTES
+) -> list[tuple[str, int, bytes | None]]:
+    """``(name, size, content)`` of the regular files directly in ``out/<name>``, content None above ``max_bytes``.
+    The command could write all of ``out/``, so the directory itself is opened like the files in it: a link in its
+    place, or in place of ``out/``, is an empty result. A file with a second hard link is left out: the other name
+    may lie outside the container."""
+    found: list[tuple[str, int, bytes | None]] = []
+    try:
+        out = _open_out(c)
+    except OSError:
+        return found
+    try:
+        fd = os.open(name, _DIR, dir_fd=out)
+    except OSError:
+        return found
+    finally:
+        os.close(out)
+    try:
+        for entry in sorted(os.listdir(fd)):
+            if len(found) >= limit:
+                break
+            try:
+                f = os.open(
+                    entry, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd
+                )
+            except OSError:
+                continue
+            try:
+                st = os.fstat(f)
+                if not stat_mod.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                    continue
+                with os.fdopen(f, "rb", closefd=False) as opened:
+                    data = opened.read(max_bytes + 1)
+                found.append(
+                    (entry, st.st_size, data if len(data) <= max_bytes else None)
+                )
+            finally:
+                os.close(f)
+    finally:
+        os.close(fd)
+    return found
 
 
 def delete_file(c: Container, rel: str) -> None:

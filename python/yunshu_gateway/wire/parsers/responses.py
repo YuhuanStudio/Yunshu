@@ -318,22 +318,21 @@ class ResponsesRequest(RequestCommon):
             )
         if self.tool_choice == "required" and not self.tools:
             raise ValueError("tool_choice: requires a non-empty tools list")
-        # Alias legacy OpenAI Chat Completions max_completion_tokens →
-        # Responses-native max_output_tokens. Caller may pass either.
-        if self.max_completion_tokens is not None:
-            object.__setattr__(
-                self, "max_output_tokens", int(self.max_completion_tokens)
-            )
-        if self.max_tokens is not None:
-            if (
-                "max_output_tokens" in self.model_fields_set
-                and self.max_output_tokens != self.max_tokens
-            ):
+        # the two Chat Completions names of max_output_tokens are taken too; two that disagree are not
+        limits = {
+            name: int(value)
+            for name in ("max_output_tokens", "max_completion_tokens", "max_tokens")
+            if name in self.model_fields_set
+            and (value := getattr(self, name)) is not None
+        }
+        first = next(iter(limits), "")
+        for name, value in limits.items():
+            if value != limits[first]:
                 raise ValueError(
-                    "max_tokens: conflicts with max_output_tokens "
-                    f"({self.max_tokens} != {self.max_output_tokens}); send one"
+                    f"{name}: conflicts with {first} ({value} != {limits[first]}); send one"
                 )
-            object.__setattr__(self, "max_output_tokens", int(self.max_tokens))
+        if limits:
+            object.__setattr__(self, "max_output_tokens", limits[first])
         # Map the canonical nested reasoning:{effort} → flat reasoning_effort (the form
         # the engine reads) when the flat alias wasn't also sent.
         if self.reasoning_effort is None and isinstance(self.reasoning, dict):

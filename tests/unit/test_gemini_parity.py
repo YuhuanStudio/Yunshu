@@ -250,3 +250,11 @@ def test_models_embedding_methods_limits_and_paging(client, monkeypatch):
     assert [m["name"] for m in rest["models"]] == ["models/chat-2"]
     assert "nextPageToken" not in rest
     assert client.get("/v1beta/models?pageSize=x").status_code == 400
+
+
+@pytest.mark.parametrize("declared", [{"description": "no name"}, {"name": 3}, "a"])
+def test_a_function_without_a_name_is_a_client_error(declared):
+    with pytest.raises(GeminiRequestError, match="needs a name"):
+        to_chat_body(
+            _body(tools=[{"functionDeclarations": [declared]}]), "m", stream=False
+        )
