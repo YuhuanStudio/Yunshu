@@ -261,3 +261,14 @@ def test_the_diagnostics_file_holds_nothing_of_it(state, locked, monkeypatch, tm
     said = json.dumps(json.loads(path.read_bytes()))
     for secret in (made.access_token, made.refresh_token, made.client_id):
         assert secret not in said
+
+
+def test_backup_of_a_legacy_config_is_private_from_its_first_byte(state):
+    import stat
+
+    state.mkdir()
+    path = state / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": {}, "headers": {"example": "fake"}}))
+    path.chmod(0o644)
+    assert run("mcp", "add", "s", "https://example.test/mcp").exit_code == 0
+    assert stat.S_IMODE(path.with_name(path.name + ".bak").stat().st_mode) == 0o600

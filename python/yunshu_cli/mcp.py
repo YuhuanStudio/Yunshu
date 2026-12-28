@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import shutil
 import sys
 import termios
 import webbrowser
@@ -395,7 +394,9 @@ def _edit(path: Path, change) -> None:
         fail(f"{path} lists its servers in an array; change it by hand.")
     change(servers)
     if path.exists():
-        shutil.copy2(path, path.with_name(path.name + ".bak"))
+        atomic_write(
+            path.with_name(path.name + ".bak"), path.read_bytes(), private=True
+        )
     # headers and variables in it may be secrets
     atomic_write(
         path,
