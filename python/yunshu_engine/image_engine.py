@@ -231,6 +231,34 @@ def say_bits_what_runs(name: str, asked: int | None, model: Any) -> None:
     )
 
 
+def quantize_stats(asked: int | None, model: Any) -> dict:
+    """The ``quantize`` field of a picture engine's stats: what the weights **run** at, read off the modules and not
+    off the request (``bits_each_part_runs_at``). One number when every part is that width, else each part by name
+    (a list when one part is quantized inside itself). A part count is a measurement, so nothing is measured before
+    a load and the field is then ``None``; with no leaves to read, mflux's own ``model.bits`` is all there is.
+
+    ``quantize_asked`` comes beside it only when the two differ: a person who asked for 8 of a file that was made at
+    4 reads their 4 and sees the 8 they asked for, so a request that reached nothing is visible instead of hidden
+    behind one wrong number."""
+    parts = bits_each_part_runs_at(model)
+    ran: int | list[int] | dict[str, int | list[int]] | None
+    if parts:
+        widths = {bits for group in parts.values() for bits in group}
+        if len(widths) == 1:
+            ran = next(iter(widths))
+        else:
+            ran = {
+                part: (sorted(group)[0] if len(group) == 1 else sorted(group))
+                for part, group in sorted(parts.items())
+            }
+    else:
+        ran = getattr(model, "bits", None)
+    stats: dict[str, object] = {"quantize": ran}
+    if asked is not None and asked != ran:
+        stats["quantize_asked"] = asked
+    return stats
+
+
 class ImageGenEngine(ModalityEngine):
     """Z-Image on mflux's model code."""
 
@@ -352,6 +380,7 @@ class ImageGenEngine(ModalityEngine):
             "model": self._model_path,
             "loaded": self.is_loaded,
             "running": self._running,
+            **quantize_stats(self._quantize, self._model),
         }
 
     # -- adapters --------------------------------------------------------------------------------------------

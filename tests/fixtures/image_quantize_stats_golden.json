@@ -1,0 +1,91 @@
+{
+  "_what": "SPEC-145, the lead's answer of 12-28: get_stats()[\"quantize\"] says what the weights RUN at, read off the modules, not what the request asked. One number when every part is that width, else each part by name; \"quantize_asked\" is added only when the request differs. Each case below is built by tests/unit/test_image_pipeline.py (TestStatsSayWhatRuns) as a real mlx model with the parts named in \"parts\", loaded through the engine's own _load_sync against a fake mflux, and compared with this file exactly.",
+  "every part at the bits asked": {
+    "engine": "qwen",
+    "asked": 8,
+    "mflux_bits": 8,
+    "parts": "made_at_8",
+    "stats": {
+      "model": "Qwen-Image-2.1-Edit",
+      "family": "qwen-image-2.1",
+      "quantize": 8
+    }
+  },
+  "nothing asked of a checkpoint made at 4": {
+    "engine": "qwen",
+    "asked": null,
+    "mflux_bits": 4,
+    "parts": "made_at_4",
+    "stats": {
+      "model": "Qwen-Image-2.1-Edit",
+      "family": "qwen-image-2.1",
+      "quantize": 4
+    }
+  },
+  "an 8-bit VAE beside a full-precision transformer, 8 asked": {
+    "engine": "qwen",
+    "asked": 8,
+    "mflux_bits": 8,
+    "parts": "mixed",
+    "stats": {
+      "model": "Qwen-Image-2.1-Edit",
+      "family": "qwen-image-2.1",
+      "quantize": {
+        "text_encoder": 16,
+        "transformer": 16,
+        "vae": 8
+      },
+      "quantize_asked": 8
+    }
+  },
+  "a checkpoint that kept its own 4 bits, 8 asked": {
+    "engine": "qwen",
+    "asked": 8,
+    "mflux_bits": 4,
+    "parts": "made_at_4",
+    "stats": {
+      "model": "Qwen-Image-2.1-Edit",
+      "family": "qwen-image-2.1",
+      "quantize": 4,
+      "quantize_asked": 8
+    }
+  },
+  "one part quantized inside itself": {
+    "engine": "qwen",
+    "asked": null,
+    "mflux_bits": 8,
+    "parts": "half_quant",
+    "stats": {
+      "model": "Qwen-Image-2.1-Edit",
+      "family": "qwen-image-2.1",
+      "quantize": {
+        "text_encoder": 16,
+        "transformer": [4, 16],
+        "vae": 8
+      }
+    }
+  },
+  "no leaves to read, mflux's own report is all there is": {
+    "engine": "qwen",
+    "asked": 8,
+    "mflux_bits": 8,
+    "parts": "none",
+    "stats": {
+      "model": "Qwen-Image-2.1-Edit",
+      "family": "qwen-image-2.1",
+      "quantize": 8
+    }
+  },
+  "no leaves and no report either": {
+    "engine": "qwen",
+    "asked": 8,
+    "mflux_bits": null,
+    "parts": "none",
+    "stats": {
+      "model": "Qwen-Image-2.1-Edit",
+      "family": "qwen-image-2.1",
+      "quantize": null,
+      "quantize_asked": 8
+    }
+  }
+}

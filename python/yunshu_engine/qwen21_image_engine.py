@@ -40,6 +40,7 @@ from .image_engine import (
     ImageGenEngine,
     _seed_or_random,
     picture_steps,
+    quantize_stats,
     say_bits_what_runs,
 )
 from .image_metadata import recipe_of
@@ -314,7 +315,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         return {
             "model": self.model_name,
             "family": "qwen-image-2.1",
-            "quantize": self._quantize,
+            **quantize_stats(self._quantize, self._model),
         }
 
     # -- generation ------------------------------------------------------------------------------------------

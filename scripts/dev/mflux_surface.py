@@ -322,7 +322,7 @@ WITH_US: dict[str, str] = {
     "concept": "not yet",
     "try_on": "not yet",
     "preset": "not yet",
-    "quantize": "yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a checkpoint already made smaller keeps its own bits",
+    "quantize": "yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a level the checkpoint's files already carry wins over it — nothing is refused, nothing on disk is rewritten, and the stats say what runs",
     "metadata": "yes — `embed_metadata` on a picture request, or `YUNSHU_IMAGE_METADATA`; off unless asked, because a prompt inside a file somebody shares is told to everybody",
     "battery": "not yet",
 }

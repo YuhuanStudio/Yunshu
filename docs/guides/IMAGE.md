@@ -74,11 +74,20 @@ snapshot (32.8 GB on disk, a 6.2B fp32 transformer): asking `8` peaks a load at 
 21.8 GB and 20.5 GB when nothing is asked — and the picture comes out the ready-made 8-bit checkpoint's, byte for byte.
 mflux converts and quantizes shard by shard, so the whole full-precision model is never in memory at once.
 
-A checkpoint that is already made smaller keeps its own bits and says so. A checkpoint **built from parts at different
+**A level a checkpoint's files already carry wins.** mflux resolves the stored level of a component against the request and
+takes the stored one (its `QuantizationResolution` rule `conflict`, with its own line *pre-quantized at N-bit, ignoring*);
+and a layer whose file holds no scales is left at the width it was saved at. Nothing is refused and nothing on disk is
+rewritten — a load always answers, with the picture the files make. A checkpoint **built from parts at different
 precisions** — an 8-bit text encoder and VAE beside a full-precision transformer, as a hand-assembled directory of symlinks
 is — is the case where the request reaches nothing: mflux quantizes only the layers whose own file carries scales, so the
 full-precision part is left untouched and the picture is the untouched one's. The load line names all three numbers there —
-what was asked, what mflux settled on, and what each part runs at.
+what was asked, what mflux settled on, and what each part runs at — as a warning, so it is impossible to miss in a log.
+
+To read what runs without the log, a loaded picture model's stats say it: `GET /v1/models` under `yunshu.stats.quantize`,
+and the same object on the debug routes (`/debug/models`, `/debug/engine`, `YUNSHU_DEBUG_ROUTES=1`). `quantize` is one
+number when every part runs at that width and each part by name otherwise (`{"text_encoder": 16, "transformer": 16,
+"vae": 8}`); `quantize_asked` comes beside it only when the request differs. It is `null` before a load and when the model
+has no leaves to read and mflux reports no level either — nothing is claimed that was not measured.
 
 ## Qwen-Image-2.1
 
@@ -209,7 +218,7 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | trying clothes on a photo of you | `--person-image`, `--person-mask`, `--garment-image` | not yet |
 | a named set of settings | `--preset` | not yet |
 | which model file | `--base-model`, `--model-reference`, `--model`, `--path` | yes — `model` |
-| shrink the model's weights as it loads | `--quantize` | yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a checkpoint already made smaller keeps its own bits |
+| shrink the model's weights as it loads | `--quantize` | yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a level the checkpoint's files already carry wins over it — nothing is refused, nothing on disk is rewritten, and the stats say what runs |
 | a limit on memory | `--low-ram`, `--mlx-cache-limit-gb` | no — the engine's memory ledger and the picture layer's cache limit do this for every model |
 | stop making pictures when the battery runs low | `--battery-percentage-stop-limit` | not yet |
 | write the picture to a file you name | `--format`, `--dir`, `--output`, `--save-full-image` | no — the reply carries the picture (b64_json or url); a server does not write to a path a caller names |

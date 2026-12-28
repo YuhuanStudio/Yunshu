@@ -221,6 +221,30 @@ actually ran is the process-wide `optimizations` above, and a step down to a slo
 only). The inventory is configuration, not machine state, so a key without the admin scope sees it too: the `models`
 rows are identical for every key. `paths` is null for a model that installed no kernels of its own.
 
+### What a loaded model says about itself
+
+A loaded model's row in `GET /v1/models` carries `yunshu.stats`: the engine's own numbers for that model, an additive
+object whose keys belong to its modality (text engines report scheduler and prefix-cache counters, picture engines their
+step count and weight precision). It is the engine's view, not a promise of a stable schema — read a key by name and
+treat a missing one as unknown.
+
+For a picture model, `stats.quantize` is **what the weights run at**, read off the modules, not what the request asked
+(`YUNSHU_IMAGE_QUANTIZE`, or `quantize` in the checkpoint's own `model_settings.json`): one number when every part is that
+width, each part by name otherwise. `stats.quantize_asked` appears beside it only when the request differs, so a request
+that reached nothing is visible instead of hidden behind one wrong number:
+
+```json
+{"object":"model","id":"Qwen-Image-2.1-Edit","yunshu":{"kind":"image","loaded":true,"size_gb":19.4,
+ "stats":{"model":"Qwen-Image-2.1-Edit","family":"qwen-image-2.1",
+          "quantize":{"text_encoder":16,"transformer":16,"vae":8},"quantize_asked":8}}}
+```
+
+That checkpoint asked for 8 and runs an 8-bit VAE beside a full-precision transformer: mflux keeps what each file carries,
+so the request did not reach those parts. `quantize` is `null` before a load, and when there are no leaves to read and the
+library reports no level either — nothing is claimed that was not measured. The shape of every case, including the mixed
+ones, is the golden in `tests/fixtures/image_quantize_stats_golden.json`. The same numbers are one line in the server log
+at load, and a warning there when a part did not get the width it was asked for.
+
 ### Whose request a logged row was
 
 `GET /v1/yunshu/requests/history` (metadata-only pages over the opt-in serve log) gives every row an

@@ -196,6 +196,22 @@ _MADE_AT_8 = {name: (0, 1, 8) for name in _PARTS}
 _AT_ITS_FILE = {name: (1, 0, None) for name in _PARTS}
 #: the mixed checkpoint that broke the claim: an 8-bit VAE beside a full-precision transformer and text encoder
 _MIXED = {"vae": (0, 1, 8), "transformer": (1, 0, None), "text_encoder": (1, 0, None)}
+#: a part quantized inside itself — some of its own leaves carry scales, the rest do not (a file made smaller
+#: layer by layer). The second element is then a list of ``(leaves, bits)`` groups instead of ``(leaves, bits)``.
+_HALF_QUANT = {
+    "vae": (0, 1, 8),
+    "transformer": (1, [(1, 4)]),
+    "text_encoder": (1, 0, None),
+}
+
+
+def _leaf_groups(spec) -> list[tuple[int, int | None]]:
+    """One part's leaves as groups of equal width: ``(leaves, bits)``, ``bits`` None for a leaf left at its
+    file's width. Accepts ``(plain, smaller, bits)`` and ``(plain, [(smaller, bits), ...])``."""
+    second = spec[1]
+    if isinstance(second, list):
+        return [(count, bits) for count, bits in second if count]
+    return [(second, spec[2])] if second else []
 
 
 def _fake_picture_model(*, bits, parts):
@@ -210,46 +226,57 @@ def _fake_picture_model(*, bits, parts):
     import mlx.nn as nn
 
     class Part(nn.Module):
-        def __init__(self, plain, smaller):
+        def __init__(self, plain: int, groups: list[tuple[int, int | None]]):
             super().__init__()
             for i in range(plain):
                 leaf = nn.Linear(64, 64, bias=False)
                 leaf.weight = mx.random.normal((64, 64)).astype(mx.bfloat16)
                 setattr(self, f"p{i}", leaf)
-            for i in range(smaller):
-                leaf = nn.Linear(64, 64, bias=False)
-                leaf.weight = mx.random.normal((64, 64)).astype(mx.bfloat16)
-                setattr(self, f"q{i}", leaf)
+            for g, (count, _bits) in enumerate(groups):
+                for i in range(count):
+                    leaf = nn.Linear(64, 64, bias=False)
+                    leaf.weight = mx.random.normal((64, 64)).astype(mx.bfloat16)
+                    setattr(self, f"q{g}_{i}", leaf)
 
     class FakeModel(nn.Module):
         def __init__(self):
             super().__init__()
-            for name, (plain, smaller, _bits) in parts.items():
-                setattr(self, name, Part(plain, smaller))
+            for name, spec in parts.items():
+                setattr(self, name, Part(spec[0], _leaf_groups(spec)))
             if bits is not _NO_BITS:
                 self.bits = bits
 
     model = FakeModel()
-    for name, (_, smaller, bits) in parts.items():
-        if smaller:
-            # from the root, so the predicate sees the same dotted paths mflux's own does ("vae.q0")
+    for name, spec in parts.items():
+        for g, (_count, group_bits) in enumerate(_leaf_groups(spec)):
+            if group_bits is None:
+                continue
+            # from the root, so the predicate sees the same dotted paths mflux's own does ("vae.q0_0")
             nn.quantize(
                 model,
                 group_size=64,
-                bits=bits,
-                class_predicate=lambda path, module: path.startswith(f"{name}.q"),
+                bits=group_bits,
+                class_predicate=lambda path, module, name=name, g=g: path.startswith(
+                    f"{name}.q{g}_"
+                ),
             )
     return model
 
 
+#: the checkpoint's directory name is what ``get_stats`` reports as the model, so a fake load uses a fixed one
+_CKPT_NAME = {"z-image": "Z-Image-Turbo", "qwen": "Qwen-Image-2.1-Edit"}
+
+
 def _load_with_fake_mflux(tmp_path, *, engine: str, quantize, bits, parts):
-    """One picture engine's ``_load_sync`` against a fake mflux model; returns its log records. The gates venv has
-    no mflux — the real load is measured through gpuq (``rsi/READY-S145.md``) — so what a CPU test can prove is the
-    wiring and the words: which number the engine says runs, and whether it read it off the modules."""
+    """One picture engine's ``_load_sync`` against a fake mflux model; returns ``(log records, engine)``. The gates
+    venv has no mflux — the real load is measured through gpuq (``rsi/READY-S145.md``) — so what a CPU test can
+    prove is the wiring and the words: which number the engine says runs, and whether it read it off the modules."""
     import sys
     import types
 
     model = _fake_picture_model(bits=bits, parts=parts)
+    ckpt = tmp_path / _CKPT_NAME[engine]
+    ckpt.mkdir(parents=True)
 
     if engine == "z-image":
         module = types.ModuleType("mflux.models.z_image.variants.z_image")
@@ -260,9 +287,9 @@ def _load_with_fake_mflux(tmp_path, *, engine: str, quantize, bits, parts):
         )
         from yunshu_engine.image_engine import ImageGenEngine
 
-        engine_obj = ImageGenEngine(str(tmp_path), quantize=quantize)
+        engine_obj = ImageGenEngine(str(ckpt), quantize=quantize)
     else:
-        index = tmp_path / "model_index.json"
+        index = ckpt / "model_index.json"
         index.write_text(json.dumps({"_class_name": "QwenImage21Pipeline"}))
         module = types.ModuleType(
             "mflux.models.qwen21.variants.edit.qwen_image_21_edit"
@@ -274,7 +301,7 @@ def _load_with_fake_mflux(tmp_path, *, engine: str, quantize, bits, parts):
         )
         from yunshu_engine.qwen21_image_engine import Qwen21ImageEngine
 
-        engine_obj = Qwen21ImageEngine(str(tmp_path), quantize=quantize)
+        engine_obj = Qwen21ImageEngine(str(ckpt), quantize=quantize)
 
     names = (module.__name__, config.__name__)
     saved = {name: sys.modules.get(name) for name in names}
@@ -303,7 +330,7 @@ def _load_with_fake_mflux(tmp_path, *, engine: str, quantize, bits, parts):
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = previous
-    return records
+    return records, engine_obj
 
 
 def _said(records) -> str:
@@ -408,7 +435,7 @@ class TestQuantizeAtLoad:
     def test_a_smaller_checkpoint_keeps_its_own_bits_and_says_so(self, tmp_path):
         """Asked 8 of a checkpoint made at 4: mflux keeps the stored level and ignores the request
         (``QuantizationResolution``), so the log must say 4 runs, at warning level, and must not claim 8."""
-        records = _load_with_fake_mflux(
+        records, _eng = _load_with_fake_mflux(
             tmp_path, engine="z-image", quantize=8, bits=4, parts=_MADE_AT_4
         )
         assert "transformer runs at 4 bits" in _said(records)
@@ -424,7 +451,7 @@ class TestQuantizeAtLoad:
     ):
         """The spec's own example, 8 bit of a bf16 file: the file carries no level, mflux quantizes on load,
         and every part really is 8 — so this is the one case that may say the request reached."""
-        records = _load_with_fake_mflux(
+        records, _eng = _load_with_fake_mflux(
             tmp_path, engine="z-image", quantize=8, bits=8, parts=_MADE_AT_8
         )
         said = _said(records)
@@ -435,7 +462,7 @@ class TestQuantizeAtLoad:
         """The defect: an 8-bit VAE beside a full-precision transformer. mflux reads the stored level off the
         first component whose file carries it and applies it to the whole model, so ``model.bits`` says 8 while
         the transformer runs at its file's width — and the picture comes out the full-precision one."""
-        records = _load_with_fake_mflux(
+        records, _eng = _load_with_fake_mflux(
             tmp_path, engine="z-image", quantize=8, bits=8, parts=_MIXED
         )
         said = _said(records)
@@ -451,7 +478,7 @@ class TestQuantizeAtLoad:
 
     def test_nothing_asked_names_the_bits_the_checkpoint_has(self, tmp_path):
         """The default: a checkpoint served as it stands. Its own bits are worth saying, and nothing was asked."""
-        records = _load_with_fake_mflux(
+        records, _eng = _load_with_fake_mflux(
             tmp_path, engine="z-image", quantize=None, bits=4, parts=_MADE_AT_4
         )
         said = _said(records)
@@ -461,7 +488,7 @@ class TestQuantizeAtLoad:
     def test_a_model_that_reports_no_bit_width_claims_none(self, tmp_path):
         """No ``bits`` on the model: the modules are still read, and mflux's own report is said to be nothing
         rather than a width invented for it."""
-        records = _load_with_fake_mflux(
+        records, _eng = _load_with_fake_mflux(
             tmp_path, engine="z-image", quantize=8, bits=_NO_BITS, parts=_AT_ITS_FILE
         )
         said = _said(records)
@@ -471,7 +498,7 @@ class TestQuantizeAtLoad:
 
     def test_a_model_with_no_leaves_at_all_claims_none(self, tmp_path):
         """Nothing to read: say what was asked and that it is not confirmed, rather than claim a width."""
-        records = _load_with_fake_mflux(
+        records, _eng = _load_with_fake_mflux(
             tmp_path, engine="z-image", quantize=8, bits=_NO_BITS, parts={}
         )
         said = _said(records)
@@ -480,7 +507,86 @@ class TestQuantizeAtLoad:
 
     def test_the_qwen_engine_says_what_runs_too(self, tmp_path):
         """One defect, the whole class: both picture engines went through the same claim."""
-        records = _load_with_fake_mflux(
+        records, _eng = _load_with_fake_mflux(
             tmp_path, engine="qwen", quantize=8, bits=8, parts=_MIXED
         )
         assert "transformer runs at 16 bits" in _said(records)
+
+
+class TestStatsSayWhatRuns:
+    """SPEC-145, the lead's answer of 12-28: ``get_stats()["quantize"]`` reaches HTTP
+    (``routers/models.py``, ``routers/monitoring.py``) and said what was *asked*, which on a checkpoint built from
+    parts at different precisions is simply wrong. It now says what runs; the asked value comes beside it only when
+    the two differ. The shape is the golden in ``tests/fixtures/image_quantize_stats_golden.json``."""
+
+    _SHAPES = {
+        "made_at_4": _MADE_AT_4,
+        "made_at_8": _MADE_AT_8,
+        "at_its_file": _AT_ITS_FILE,
+        "mixed": _MIXED,
+        "half_quant": _HALF_QUANT,
+        "none": {},
+    }
+
+    def _golden(self) -> dict:
+        with open(
+            os.path.join(
+                os.path.dirname(__file__),
+                "..",
+                "fixtures",
+                "image_quantize_stats_golden.json",
+            )
+        ) as fh:
+            return json.load(fh)
+
+    def test_the_shape_of_every_case_is_the_golden(self, tmp_path):
+        golden = self._golden()
+        for i, (case, spec) in enumerate(golden.items()):
+            if case.startswith("_"):
+                continue
+            _records, engine = _load_with_fake_mflux(
+                tmp_path / str(i),
+                engine=spec["engine"],
+                quantize=spec["asked"],
+                bits=_NO_BITS if spec["mflux_bits"] is None else spec["mflux_bits"],
+                parts=self._SHAPES[spec["parts"]],
+            )
+            assert engine.get_stats() == spec["stats"], case
+
+    def test_the_asked_value_is_beside_it_only_when_it_differs(self, tmp_path):
+        """A person who asked for 8 of a full-precision file still reads their 8; a request that reached nothing
+        sees both numbers, so the difference is visible instead of hidden behind one wrong one."""
+        _r, same = _load_with_fake_mflux(
+            tmp_path / "same", engine="qwen", quantize=8, bits=8, parts=_MADE_AT_8
+        )
+        assert "quantize_asked" not in same.get_stats()
+
+        _r, off = _load_with_fake_mflux(
+            tmp_path / "off", engine="qwen", quantize=8, bits=8, parts=_MIXED
+        )
+        assert off.get_stats()["quantize_asked"] == 8
+
+    def test_the_z_image_engine_says_the_same_thing(self, tmp_path):
+        """One defect, the whole class: the Z-Image engine got the same field, beside the three it already had."""
+        _r, engine = _load_with_fake_mflux(
+            tmp_path / "z", engine="z-image", quantize=8, bits=8, parts=_MIXED
+        )
+        stats = engine.get_stats()
+        assert set(stats) == {
+            "model",
+            "loaded",
+            "running",
+            "quantize",
+            "quantize_asked",
+        }
+        assert stats["model"] == str(tmp_path / "z" / "Z-Image-Turbo")
+        assert stats["quantize"] == {"text_encoder": 16, "transformer": 16, "vae": 8}
+        assert stats["quantize_asked"] == 8
+
+    def test_an_engine_that_never_loaded_reports_no_bits(self, tmp_path):
+        """Nothing is measured before a load, so nothing is claimed: the request is not a measurement."""
+        from yunshu_engine.qwen21_image_engine import Qwen21ImageEngine
+
+        stats = Qwen21ImageEngine(str(tmp_path / "nope"), quantize=8).get_stats()
+        assert stats["quantize"] is None
+        assert stats["quantize_asked"] == 8
