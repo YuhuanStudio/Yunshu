@@ -24,7 +24,7 @@ Server tools are configured on the server through settings (see [Configuration](
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | Search backend: `auto`, `none`, `searxng`, `brave`, `tavily`, `exa`, `serper`, `perplexity`, `ddg_html`, `wikipedia`, `mwmbl`, `mojeek`, `marginalia`. `auto` queries several lightweight and configured providers in parallel and merges the results; `none` disables search. |
-| `YUNSHU_WEB_KEYLESS` | on | Allow keyless DuckDuckGo (best effort, may be blocked) and Wikipedia in `auto` mode. |
+| `YUNSHU_WEB_KEYLESS` | on | Allow the keyless sources in `auto` mode: Wikipedia, plus weather and news feeds. DuckDuckGo HTML needs `YUNSHU_WEB_DDG=1` too. |
 | `YUNSHU_SEARXNG_URL` | unset | Base URL of a self-hosted SearXNG instance (JSON output enabled). Optional. |
 | `YUNSHU_BRAVE_API_KEY`, `YUNSHU_TAVILY_API_KEY`, `YUNSHU_EXA_API_KEY`, `YUNSHU_SERPER_API_KEY`, `YUNSHU_PERPLEXITY_API_KEY`, `YUNSHU_MOJEEK_API_KEY`, `YUNSHU_MARGINALIA_API_KEY` | unset | Keys for the keyed providers. A configured key joins `auto`. |
 | `YUNSHU_WEB_SEARCH_RESULTS` | 5 | Results returned per search call. |

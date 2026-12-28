@@ -16,7 +16,7 @@ description: 伺服器端的 web_search 與 web_fetch 工具、背後的搜尋�
 Responses 請求可同時帶有 `web_search` 與用戶端自己的自由格式 custom 或 namespace 工具（每個啟用網頁搜尋的 Codex 請求都是如此）。伺服器工具迴圈會把這樣的一輪當作一般的 Responses 串流讀取；先前它會丟棄該輪並以 `response.failed`（「generation failed」）結束回應。
 
 <Callout type="warn">
-網路搜尋不是離線推論。使用預設設定時，**查詢文字與你的 IP 位址會離開這台機器**，送往 DuckDuckGo、Wikipedia 以及你設定的任何搜尋來源。查詢由模型產生，可能包含對話中的內容；被擷取的 URL 對來源網站是可見的。對話歷史與用戶端憑證不會被轉送，供應商的 key 只會送給該供應商自己的搜尋 API。若要完全留在本機，請設定 `YUNSHU_WEB_SEARCH_PROVIDER=none`。
+網路搜尋不是離線推論。使用預設設定時，**查詢文字與你的 IP 位址會離開這台機器**，送往免金鑰來源（Wikipedia 以及天氣與新聞源）以及你設定的任何搜尋來源。查詢由模型產生，可能包含對話中的內容；被擷取的 URL 對來源網站是可見的。對話歷史與用戶端憑證不會被轉送，供應商的 key 只會送給該供應商自己的搜尋 API。若要完全留在本機，請設定 `YUNSHU_WEB_SEARCH_PROVIDER=none`。
 </Callout>
 
 ## 選擇搜尋來源
@@ -25,11 +25,11 @@ Responses 請求可同時帶有 `web_search` 與用戶端自己的自由格式 c
 
 | 值 | 行為 |
 |---|---|
-| `auto` | 同時執行免金鑰來源（DuckDuckGo HTML 與 Wikipedia）以及所有已設定憑證的來源。結果會去重並以 reciprocal-rank fusion 融合；每個來源都有健康度退避，失敗的來源不會一直拖慢查詢 |
+| `auto` | 同時執行免金鑰來源（Wikipedia，以及天氣與新聞源；啟用下表中的開關後還包括 DuckDuckGo HTML）以及所有已設定憑證的來源。結果會去重並以 reciprocal-rank fusion 融合；每個來源都有健康度退避，失敗的來源不會一直拖慢查詢 |
 | `none` | 停用伺服器端搜尋。宣告了搜尋工具的請求會得到 `unavailable` 工具錯誤 |
 | `searxng`、`brave`、`tavily`、`exa`、`serper`、`perplexity`、`mojeek`、`marginalia`、`ddg_html`、`wikipedia`、`mwmbl` | 只使用指定的來源 |
 
-DuckDuckGo HTML 屬於盡力而為：它可能封鎖自動化查詢。`YUNSHU_WEB_KEYLESS=0` 會關閉免金鑰來源（DuckDuckGo 與 Wikipedia），只剩下你設定的來源。
+DuckDuckGo HTML 屬於盡力而為，而且會對自動化查詢回傳驗證挑戰，因此要靠 `YUNSHU_WEB_DDG=1` 才會開啟。`YUNSHU_WEB_KEYLESS=0` 會關閉所有免金鑰來源，只剩下你設定的來源。
 
 ```bash
 # 預設：免金鑰來源加上已設定的來源
@@ -52,9 +52,10 @@ yunshu serve -m <model>
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | 來源選擇，見上表 |
 | `YUNSHU_WEB_SEARCH_RESULTS` | `5` | 每次 `web_search` 呼叫回傳的結果數 |
 | `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `1.0` | metasearch 中每個來源的期限（秒），避免慢的來源拖住整個查詢 |
-| `YUNSHU_WEB_KEYLESS` | 開 | 允許免金鑰的 DuckDuckGo 與 Wikipedia |
+| `YUNSHU_WEB_KEYLESS` | 開 | 允許免金鑰來源：Wikipedia、天氣與新聞源，以及啟用下表開關後的 DuckDuckGo |
 | `YUNSHU_SEARXNG_URL` | 未設定 | 你自己的 SearXNG 實例網址（需啟用 JSON 輸出）。選用：內建 metasearch 不需要 SearXNG |
 | `YUNSHU_BRAVE_API_KEY`、`YUNSHU_TAVILY_API_KEY`、`YUNSHU_EXA_API_KEY`、`YUNSHU_SERPER_API_KEY`、`YUNSHU_PERPLEXITY_API_KEY`、`YUNSHU_MOJEEK_API_KEY`、`YUNSHU_MARGINALIA_API_KEY` | 未設定 | 託管搜尋 API 的憑證。設定後該來源會加入 `auto` |
+| `YUNSHU_WEB_DDG` | 關 | 選擇加入 DuckDuckGo HTML。它屬於盡力而為，會對自動化查詢回傳驗證挑戰，因此預設關閉 |
 | `YUNSHU_WEB_MWMBL` | 關 | 選擇加入 Mwmbl small-web 索引。其資料採 CC-BY-NC-SA 4.0（非商業、需標示來源、相同方式分享）。明確選擇 `mwmbl` 也視為加入 |
 | `YUNSHU_WEB_SEARCH_HEALTH_FILE` | `~/.yunshu/cache/websearch-health.json` | 來源健康度的小型快照，不儲存查詢文字，也不儲存結果頁面 |
 | `YUNSHU_WEB_RESEARCH` | 關 | 以來源網頁的摘錄豐富化搜尋摘要（會額外擷取頁面：這些 URL 同樣會離開本機） |

@@ -24,7 +24,7 @@ Anthropic 與 OpenAI 的 API 中，有些工具是由伺服器執行，而不是
 | 設定 | 預設 | 意義 |
 | --- | --- | --- |
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | 搜尋後端：`auto`、`none`、`searxng`、`brave`、`tavily`、`exa`、`serper`、`perplexity`、`ddg_html`、`wikipedia`、`mwmbl`、`mojeek`、`marginalia`。`auto` 會並行查詢多個輕量與已設定的提供者並合併結果；`none` 停用搜尋。 |
-| `YUNSHU_WEB_KEYLESS` | 開啟 | 在 `auto` 模式下允許免金鑰的 DuckDuckGo（盡力而為，可能被封鎖）與 Wikipedia。 |
+| `YUNSHU_WEB_KEYLESS` | 開啟 | 在 `auto` 模式下允許免金鑰來源：Wikipedia，以及天氣與新聞源。DuckDuckGo HTML 還需 `YUNSHU_WEB_DDG=1`。 |
 | `YUNSHU_SEARXNG_URL` | 未設定 | 自行架設的 SearXNG 基底 URL（需啟用 JSON 輸出）。選用。 |
 | `YUNSHU_BRAVE_API_KEY`、`YUNSHU_TAVILY_API_KEY`、`YUNSHU_EXA_API_KEY`、`YUNSHU_SERPER_API_KEY`、`YUNSHU_PERPLEXITY_API_KEY`、`YUNSHU_MOJEEK_API_KEY`、`YUNSHU_MARGINALIA_API_KEY` | 未設定 | 需要金鑰的提供者所用的金鑰。設定後會加入 `auto`。 |
 | `YUNSHU_WEB_SEARCH_RESULTS` | 5 | 每次搜尋呼叫回傳的結果數。 |

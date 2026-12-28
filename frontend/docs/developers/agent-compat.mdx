@@ -108,7 +108,7 @@ Web search, web fetch and the MCP connector run inside Yunshu so Claude Code, Co
 | Setting | Default | Effect |
 |---|---|---|
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | Search backend; `none` disables search |
-| `YUNSHU_WEB_KEYLESS` | on | Allows keyless DuckDuckGo and Wikipedia (best effort); set `0` to disable the keyless fallback |
+| `YUNSHU_WEB_KEYLESS` | on | Allows the keyless sources (Wikipedia, plus weather and news feeds; DuckDuckGo HTML needs `YUNSHU_WEB_DDG=1` too); set `0` to disable them |
 | `YUNSHU_WEB_RESEARCH` | off | Opt-in origin fetch, extraction and local ranking; stays off pending paired quality evaluation |
 | `YUNSHU_WEB_RESEARCH_MODEL` | unset | Names an already-loaded local embedding model; Yunshu never loads one or falls back to the generation model |
 | `YUNSHU_WEB_FETCH` | on | Serves the server-side `web_fetch` tool; private, loopback and link-local addresses are blocked |

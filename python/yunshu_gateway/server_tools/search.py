@@ -68,7 +68,7 @@ PROVIDER_ORDER = (
     "google_news",
 )
 logger = logging.getLogger(__name__)
-PRIVACY_NOTICE = "Web search sends query text off-device. Keyless mode uses DuckDuckGo (best effort), Wikipedia and, for weather or news questions, wttr.in and Google News RSS; Mwmbl is opt-in (noncommercial CC-BY-NC-SA data); fetched pages contact their origins without cookies. Set YUNSHU_WEB_SEARCH_PROVIDER=none to disable."
+PRIVACY_NOTICE = "Web search sends query text off-device. The default keyless sources are Wikipedia and, for weather or news questions, wttr.in and Google News RSS; DuckDuckGo HTML is opt-in with YUNSHU_WEB_DDG=1 (best effort) and Mwmbl with YUNSHU_WEB_MWMBL=1 (noncommercial CC-BY-NC-SA data); fetched pages contact their origins without cookies. Set YUNSHU_WEB_SEARCH_PROVIDER=none to disable."
 
 SETUP_HINT = (
     "Server-side web search is off. Enable built-in metasearch with "

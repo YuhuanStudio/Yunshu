@@ -182,16 +182,18 @@ match softmax(filtered logits / T), none fall outside the filtered support, and 
 
 ## Server-side tools
 
-Search works without keys: `auto` queries DuckDuckGo HTML, Wikipedia and every configured provider
+Search works without keys: `auto` queries the keyless sources — Wikipedia plus the weather and news feeds,
+and DuckDuckGo HTML once you opt in with `YUNSHU_WEB_DDG=1` — and every configured provider
 (SearXNG, Brave, Tavily, Exa, Serper, Perplexity, Mojeek, Marginalia) in parallel, each under
 `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT`, with per-provider health backoff, and fuses the ranks (RRF).
 Explicit providers stay explicit. `none` disables search; `YUNSHU_WEB_KEYLESS=0` disables the keyless providers.
 
 **Queries leave the machine.** Model-generated query text can contain conversation context.
-DuckDuckGo/Wikipedia and any configured provider see that query and your IP; origin pages see
+Wikipedia, the feeds and any configured provider see that query and your IP; origin pages see
 fetch URLs. No conversation history or client authentication credentials are forwarded. Provider keys go only to their search APIs. `yunshu config` and
-search tool output disclose this. DuckDuckGo HTML is best effort for personal local use: automated
-access has uncertain terms, may be blocked and has no SLA. Admission is at most one DDG request
+search tool output disclose this. DuckDuckGo HTML is best effort for personal local use, which is why it is
+off by default: automated access has uncertain terms, may be blocked and has no SLA. With `YUNSHU_WEB_DDG=1`
+admission is at most one DDG request
 per second, with a five-minute cooldown after a block and no automatic retries. Prefer a configured
 search API or your own SearXNG for dependable service. `GET /v1/models` advertises availability.
 
