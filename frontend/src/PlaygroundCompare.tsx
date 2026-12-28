@@ -163,7 +163,7 @@ function columnControls({
   return { modelSelect, extraSelect, addColumnButton };
 }
 
-/** The column menus in the header, off the wide layout; a phone folds them behind one button. */
+/** The column menus under the header; a phone folds them behind one button. */
 export function CompareHeader(props: ColumnProps & { phone: boolean }) {
   const { colModels, setModel, tempMode, phone } = props;
   const model = colModels[0];
@@ -220,24 +220,6 @@ export function CompareHeader(props: ColumnProps & { phone: boolean }) {
           {addColumnButton}
         </div>
       )}
-    </>
-  );
-}
-
-/** The column menus at the head of the side panel on a wide screen. */
-export function CompareSide(props: ColumnProps) {
-  const { colModels, setModel } = props;
-  const { modelSelect, extraSelect, addColumnButton } = columnControls(props);
-  return (
-    <>
-      {modelSelect(
-        colModels[0],
-        setModel,
-        t("playground.model.testModel"),
-        true,
-      )}
-      {colModels.slice(1).map((_, k) => extraSelect(k + 1, true))}
-      {addColumnButton}
     </>
   );
 }

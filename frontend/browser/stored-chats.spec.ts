@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { installEngine } from "./support/chat-fixture";
+import { openLibrary } from "./support/playground-ui";
 
 test("server history opens, continues, and confirms deletion", async ({
   page,
@@ -35,9 +36,8 @@ test("server history opens, continues, and confirms deletion", async ({
   });
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/console/#/playground");
-  await page.getByRole("button", { name: "更多操作" }).click();
-  await page.getByText("預設與紀錄", { exact: true }).click();
-  // one row of tabs: presets, this browser, the server
+  await openLibrary(page);
+  // one row of tabs: presets, the server (this browser's chats are in the history column)
   await page
     .getByTestId("playground-library")
     .getByRole("tab", { name: "伺服器" })
@@ -63,8 +63,8 @@ test("server history opens, continues, and confirms deletion", async ({
   await page.locator('[data-yunui="chat-composer"] textarea').fill("continue");
   await page.locator('[data-yunui="chat-composer"] textarea').press("Enter");
   await expect(page.getByTestId("playground")).toContainText("word39", { timeout: 20_000 });
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
-  // one row of tabs: presets, this browser, the server
+  await openLibrary(page);
+  // one row of tabs: presets, the server (this browser's chats are in the history column)
   await page
     .getByTestId("playground-library")
     .getByRole("tab", { name: "伺服器" })

@@ -5,7 +5,6 @@ const docs = {
   "ask.welcome": "詢問關於 Yunshu 的任何問題",
   "ask.local": "從這份文件檢索，由目前連線的引擎生成回答。",
   "ask.waiting": "正在閱讀文件…",
-  "ask.sources": "參考來源",
   "ask.copy": "複製回答",
   "ask.good": "回答有幫助",
   "ask.bad": "回答沒有幫助",

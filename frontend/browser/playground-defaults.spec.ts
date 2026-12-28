@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { installEngine } from "./support/chat-fixture";
+import { openLibrary, openParams, closeParams } from "./support/playground-ui";
 
 const composer = (page: Page) =>
   page.locator('[data-yunui="chat-composer"] textarea');
@@ -10,6 +11,7 @@ test("parameters kept for a model come back after a reload", async ({
 }) => {
   await installEngine(page);
   await page.goto("/console/#/playground");
+  await openParams(page);
   await page.getByRole("button", { name: /更多取樣參數/ }).click();
   await page.getByLabel("Top P").fill("0.8");
   await page.getByRole("button", { name: "設為此模型預設" }).click();
@@ -73,11 +75,13 @@ test("Anthropic memory refusal waits and retries once", async ({ page }) => {
     });
   });
   await page.goto("/console/#/playground");
+  await openParams(page);
   await page
     .getByRole("group", { name: "API 格式" })
     .getByRole("button")
     .click();
   await page.getByRole("option", { name: "Anthropic Messages" }).click();
+  await closeParams(page);
   await composer(page).fill("hello");
   await composer(page).press("Enter");
   await expect(page.getByTestId("memory-wait")).toBeVisible();
@@ -90,16 +94,18 @@ test("the exported file carries the per-model defaults and import restores them"
 }) => {
   await installEngine(page);
   await page.goto("/console/#/playground");
+  await openParams(page);
   await page.getByRole("button", { name: /更多取樣參數/ }).click();
   await page.getByLabel("Top P").fill("0.8");
   await page.getByRole("button", { name: "設為此模型預設" }).click();
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await closeParams(page);
+  await openLibrary(page);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "匯出", exact: true }).click();
   const file = await (await download).path();
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await openLibrary(page);
   await page
     .getByTestId("library-transfer")
     .locator('input[type="file"]')

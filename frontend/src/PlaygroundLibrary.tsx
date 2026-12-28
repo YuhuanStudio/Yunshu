@@ -14,9 +14,7 @@ import {
   Sheet,
 } from "@yuhuanowo/yunui";
 import { Download, MoreHorizontal, Upload } from "lucide-react";
-import { ConversationList } from "@yuhuanowo/yunui/conversations";
 import { SettingRow } from "@yuhuanowo/yunui/patterns";
-import { conversationLabels } from "./conversation-labels.ts";
 import { fixed, number } from "./ui";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import {
@@ -28,7 +26,7 @@ import {
 
 // i18n-keys: playground.library.builtin.
 const builtinName = (id: string) => tr(`playground.library.builtin.${id}`);
-type Tab = "presets" | "history" | "server";
+type Tab = "presets" | "server";
 
 /**
  * Saved presets (system prompt + parameters + model + format) and the local conversation list,
@@ -39,7 +37,6 @@ export function PlaygroundLibrary({
   connection,
   onClose,
   presets,
-  history,
   stored,
   currentPreset,
   onApplyBuiltin,
@@ -47,13 +44,8 @@ export function PlaygroundLibrary({
   onSave,
   onDeletePreset,
   onResume,
-  onDeleteHistory,
-  onClearHistory,
   onRename,
   onOverwrite,
-  onBranch,
-  onRenameHistory,
-  onExportConversation,
   onExport,
   onImport,
 }: {
@@ -61,7 +53,6 @@ export function PlaygroundLibrary({
   connection: Connection;
   onClose: () => void;
   presets: readonly Preset[];
-  history: readonly HistoryEntry[];
   /** false when the browser refused the last write. */
   stored: boolean;
   currentPreset: () => Omit<Preset, "id" | "name">;
@@ -70,17 +61,12 @@ export function PlaygroundLibrary({
   onSave: (preset: Preset) => void;
   onDeletePreset: (id: string) => void;
   onResume: (entry: HistoryEntry) => void;
-  onDeleteHistory: (id: string) => void;
-  onClearHistory: () => void;
   onRename: (id: string, name: string) => void;
   onOverwrite: (id: string) => void;
-  onBranch: (entry: HistoryEntry, keep: number) => void;
-  onRenameHistory: (id: string, title: string) => void;
-  onExportConversation: (entry: HistoryEntry, format: "md" | "json") => void;
   onExport: () => void;
   onImport: (file: File) => void;
 }) {
-  const locale = useLocale();
+  useLocale();
   const [tab, setTab] = useState<Tab>("presets");
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -106,7 +92,6 @@ export function PlaygroundLibrary({
           fillOnPhone
           options={[
             { value: "presets", label: t("playground.library.tab.presets") },
-            { value: "history", label: t("playground.library.tab.history") },
             { value: "server", label: t("playground.server.title") },
           ]}
         />
@@ -261,55 +246,8 @@ export function PlaygroundLibrary({
               </Button>
             </form>
           </>
-        ) : tab === "server" ? (
-          <StoredChats connection={connection} onResume={onResume} />
         ) : (
-          <div data-testid="history-list">
-            <ConversationList
-              items={history.map((h) => ({
-                id: h.id,
-                title: h.title || t("playground.library.history.untitled"),
-                updatedAt: h.at,
-                text: h.messages.map((m) => m.content).join("\n"),
-              }))}
-              searchable={history.length > 1}
-              locale={locale}
-              onSelect={(id) => {
-                const entry = history.find((h) => h.id === id);
-                if (entry) onResume(entry);
-              }}
-              onRename={onRenameHistory}
-              onDelete={onDeleteHistory}
-              actions={(row) => {
-                const entry = history.find((h) => h.id === row.id)!;
-                return [
-                  {
-                    id: "branch",
-                    label: t("playground.library.history.branch"),
-                    onSelect: () => onBranch(entry, entry.messages.length),
-                  },
-                  ...(["md", "json"] as const).map((format) => ({
-                    id: format,
-                    label: t("playground.library.history.export", {
-                      format: format === "md" ? "Markdown" : "JSON",
-                    }),
-                    onSelect: () => onExportConversation(entry, format),
-                  })),
-                ];
-              }}
-              labels={conversationLabels()}
-            />
-            {history.length > 0 && (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="mt-3"
-                onClick={onClearHistory}
-              >
-                {t("playground.library.history.clear")}
-              </Button>
-            )}
-          </div>
+          <StoredChats connection={connection} onResume={onResume} />
         )}
         {tab !== "server" && (
           <div className="space-y-2" data-testid="library-transfer">
