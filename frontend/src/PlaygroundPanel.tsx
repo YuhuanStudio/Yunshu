@@ -7,7 +7,7 @@ import {
 import {
   CustomSelect,
   Field,
-  Input,
+  NumberInput,
   SegmentedTray,
   Slider,
   Switch,
@@ -119,22 +119,16 @@ export default function PlaygroundPanel(props: Props) {
         />
       </Field>
       <Field layout="row" label={t("playground.params.maxTokens")}>
-        {/* not NumberInput: it cannot be emptied, and empty means "auto" */}
-        <Input
+        <NumberInput
           id="max-tokens"
-          type="number"
+          allowEmpty
           min={1}
           max={32768}
-          className="w-36 text-right"
+          className="w-36"
+          aria-label={t("playground.params.maxTokens")}
           placeholder={t("playground.params.maxTokensAuto")}
-          value={maxTokens ?? ""}
-          onChange={(e) =>
-            setMaxTokens(
-              e.target.value === ""
-                ? null
-                : Math.max(1, Math.min(32768, Number(e.target.value) || 1)),
-            )
-          }
+          value={maxTokens ?? undefined}
+          onChange={(v) => setMaxTokens(v ?? null)}
         />
       </Field>
       <PlaygroundSampling value={sampling} onChange={setSampling} />

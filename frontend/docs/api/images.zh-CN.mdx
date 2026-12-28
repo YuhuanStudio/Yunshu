@@ -31,6 +31,7 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 | `control_image` | string | 否 | 作为控制信号的 base64 图片（可带 `data:` URL 前缀）。 | 扩展 |
 | `control_scale` | number | 否 | 0 到 2；不设时用模型自己的值（Z-Image 0.9，Qwen-Image 0.8）。仅在有 `control_image` 时使用。 | 扩展 |
 | `preview_interval` | integer | 否 | 仅流式路由：每 N 步输出一张解码后的预览（0 表示关闭）。 | 扩展 |
+| `embed_metadata` | boolean | 否 | 把生成这张图的设置（prompt、负向 prompt、seed、steps、guidance、尺寸、模型、LoRA）写进图档本身：`parameters` 文字区块加上精确设置的 JSON，`jpeg` / `webp` 则写在 EXIF。默认关闭——这段文字会跟着文件被分享出去。`YUNSHU_IMAGE_METADATA` 可改默认值。 | 扩展 |
 | `quality`、`style`、`background`、`output_format`、`moderation` | | 否 | 不在结构内的 OpenAI 字段，会被忽略。 | 接受但忽略 |
 
 响应一律是 PNG 数据：

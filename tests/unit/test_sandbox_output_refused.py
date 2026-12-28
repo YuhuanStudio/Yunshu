@@ -7,6 +7,8 @@ import pytest
 from yunshu_engine import fallbacks
 from yunshu_gateway import files_store
 from yunshu_gateway.files_store import FileStore, StoreFullError
+from yunshu_gateway.sandbox import files as cfiles
+from yunshu_gateway.sandbox.containers import ContainerManager
 from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.result import ExecResult, model_text, note_refused
 
@@ -27,11 +29,10 @@ def reserve_forced_on(tmp_path, monkeypatch):
 def test_capture_returns_the_refused_file_with_name_size_reason_and_space_needed(
     reserve_forced_on, tmp_path
 ):
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "r.csv").write_bytes(b"data\n")
+    c = ContainerManager(tmp_path / "boxes", 60).create()
+    (cfiles.make_output_dir(c, "call") / "r.csv").write_bytes(b"data\n")
     ex = CodeExecutor.__new__(CodeExecutor)
-    stored, refused = ex._capture(out, "")
+    stored, refused = ex._capture(c, "call")
     assert stored == []
     assert refused == [
         {

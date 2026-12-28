@@ -36,7 +36,14 @@ from .diffusion_adapters import (
 )
 from .diffusion_features import parse_lora_tags
 from .exceptions import ModelLoadError
-from .image_engine import ImageGenEngine, _seed_or_random, picture_steps
+from .image_engine import (
+    ImageGenEngine,
+    _seed_or_random,
+    picture_steps,
+    quantize_stats,
+    say_bits_what_runs,
+)
+from .image_metadata import recipe_of
 from .types import EngineConfig
 
 logger = logging.getLogger(__name__)
@@ -176,10 +183,15 @@ def _load_reference_images(blobs: list[bytes]) -> list[Any]:
     return images
 
 
-def encode_png(image: Any, *, transparent: bool) -> bytes:
+def encode_png(
+    image: Any, *, transparent: bool, recipe: dict[str, Any] | None = None
+) -> bytes:
     """PNG bytes of a generated image: RGBA kept when ``transparent`` is asked for, else flattened onto white (the
-    model's alpha is ~255 for an opaque prompt, so this only drops a constant channel)."""
+    model's alpha is ~255 for an opaque prompt, so this only drops a constant channel). ``recipe`` is written into the
+    file when there is one (off by default: ``image_metadata``)."""
     from PIL import Image
+
+    from .image_metadata import png_info
 
     rgba = image.convert("RGBA")
     if not transparent:
@@ -187,7 +199,7 @@ def encode_png(image: Any, *, transparent: bool) -> bytes:
         flat.paste(rgba, mask=rgba.getchannel("A"))
         rgba = flat
     buf = io.BytesIO()
-    rgba.save(buf, format="PNG")
+    rgba.save(buf, format="PNG", pnginfo=png_info(recipe))
     return buf.getvalue()
 
 
@@ -263,6 +275,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         # mflux maps the weights lazily: read them now, so the first request is not one 15-20 s engine task that
         # stalls the main LLM's decode rounds while the checkpoint is paged in.
         mx.eval(self._model.parameters())
+        say_bits_what_runs(Path(self._model_path).name, self._quantize, self._model)
 
     def _release(self) -> None:
         self._model = None
@@ -302,7 +315,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         return {
             "model": self.model_name,
             "family": "qwen-image-2.1",
-            "quantize": self._quantize,
+            **quantize_stats(self._quantize, self._model),
         }
 
     # -- generation ------------------------------------------------------------------------------------------
@@ -319,6 +332,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         transparent: bool,
         loras: list[tuple[str, float]],
         extra: dict[str, Any],
+        recipe: dict[str, Any] | None = None,
     ) -> Generator[int, None, bytes]:
         model = self._model
         if model is None:
@@ -387,7 +401,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         finally:
             if restore is not None:
                 restore()
-        png: bytes = encode_png(generated.image, transparent=transparent)
+        png: bytes = encode_png(generated.image, transparent=transparent, recipe=recipe)
         return png
 
     def _validate(self, width: int, height: int, steps: int) -> None:
@@ -462,6 +476,23 @@ class Qwen21ImageEngine(ImageGenEngine):
             (str(resolve_lora_file(name, dirs)), weight) for name, weight in tags
         ]
         transparent = kwargs.get("background") == "transparent"
+        # drawn once: the recipe and the picture must name the same seed
+        seed = _seed_or_random(seed)
+        recipe = (
+            recipe_of(
+                prompt=prompt,
+                negative_prompt=extra.get("negative_prompt"),
+                seed=seed,
+                steps=steps,
+                guidance=extra.get("guidance"),
+                width=width,
+                height=height,
+                model=self.model_name,
+                loras=loras,
+            )
+            if self._embed_asked(kwargs)
+            else None
+        )
         refs = _load_reference_images(images)
         cancel_event = kwargs.get("cancel_event")
         t0 = time.monotonic()
@@ -478,11 +509,12 @@ class Qwen21ImageEngine(ImageGenEngine):
                         width=width,
                         height=height,
                         num_inference_steps=steps,
-                        seed=_seed_or_random(seed),
+                        seed=seed,
                         references=refs,
                         transparent=transparent,
                         loras=loras,
                         extra=extra,
+                        recipe=recipe,
                     )
                 ),
                 cancel_event=cancel_event,

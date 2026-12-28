@@ -92,7 +92,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `top_p` | number | 否 | 0–1. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
 | `repetition_penalty` | number | 否 | 0–2. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
 | `max_tokens` | integer | 否 | 1–32768. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
-| `ref_audio` | string | 否 | 声音克隆用的本地参考录音路径。URI scheme 与 `..` 片段会被拒绝；绝对路径需要 `YUNSHU_ALLOW_LOCAL_FILES=1`。不能与自定义 `voice` 同时使用。 | 扩展 |
+| `ref_audio` | string | 否 | 声音复制用的参考录音：`YUNSHU_MEDIA_DIR` 里的文件，可写绝对路径，或相对于该文件夹的路径。其他位置需要 `YUNSHU_ALLOW_LOCAL_FILES=1`；URI scheme 与 `..` 会被拒绝。不能与自定义 `voice` 同时使用。 | 扩展 |
 | `ref_text` | string | 否 | 参考录音的逐字稿。 | 扩展 |
 | `language` | string | 否 | 多语系模型使用的语言代码。 | 扩展 |
 | `seed` | integer | 否 | 随机种子。 | 扩展 |

@@ -122,10 +122,10 @@ const EXPECTED: { page?: string; check: string; match: string; why: string }[] =
       why: "YunUI CommandPalette: the search line is as tall as its bar, its close button is a 28 px IconButton in it",
     },
     {
-      page: "api",
-      check: "truncated",
-      match: "integration-opencode > span.min-w-0.truncate可橫向捲動 →",
-      why: "YunUI CodeBlock header cuts its scroll hint in a narrow column (YUNUI_REPORT.md: CodeBlock hint)",
+      page: "requests",
+      check: "entity-id",
+      match: "request-identity",
+      why: "a request row is one line: the model's name, its id in the row's tooltip and on the model page",
     },
   ];
 

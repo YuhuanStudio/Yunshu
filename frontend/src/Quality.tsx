@@ -143,7 +143,7 @@ function ItemRow({
             <Button
               variant="ghost"
               size="icon"
-              className="shrink-0 h-8 w-8"
+              className="h-8 w-8"
               aria-label={t("requests.list.moreActions")}
             >
               <MoreHorizontal size={16} />
@@ -502,7 +502,7 @@ export default function Quality({ connection }: { connection: Connection }) {
             <Button
               size="icon"
               variant="ghost"
-              className="shrink-0 h-8 w-8"
+              className="h-8 w-8"
               aria-label={t("diagnostics.action.refresh")}
               title={t("diagnostics.action.refresh")}
               disabled={loading}

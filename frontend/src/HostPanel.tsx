@@ -135,7 +135,7 @@ export function HostPanel({
             data-stat-grid=""
             data-testid="host-stats"
           >
-            <StatCard
+            <StatCard wrapSubtext
               compact
               icon={Zap}
               label={t("overview.host.gpuPower")}
@@ -155,7 +155,7 @@ export function HostPanel({
                   : t("overview.host.domainsSumUnknown")
               }
             />
-            <StatCard
+            <StatCard wrapSubtext
               compact
               icon={Activity}
               label={t("overview.host.gpuClock")}
@@ -174,7 +174,7 @@ export function HostPanel({
                   : t("overview.host.activeUnknown")
               }
             />
-            <StatCard
+            <StatCard wrapSubtext
               compact
               icon={Thermometer}
               label={t("overview.host.die")}
@@ -193,7 +193,7 @@ export function HostPanel({
                   : t("overview.host.dieMax")
               }
             />
-            <StatCard
+            <StatCard wrapSubtext
               compact
               icon={Cpu}
               label={t("overview.host.thermal")}

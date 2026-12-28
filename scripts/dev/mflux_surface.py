@@ -137,6 +137,11 @@ REFUSED_COMMANDS = {
 }
 REFUSED_METHODS = {"save_model": "conversion tooling"}
 
+#: one option refused whatever the family, where its capability is offered somewhere else
+REFUSED_NAMES = {
+    "config_from_metadata": "the request carries the settings; a server does not read a settings file a caller names",
+}
+
 _IMAGE_TESTS = (
     "tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text"
 )
@@ -177,6 +182,10 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
             "<lora:name:scale> in the prompt, found in the models directory",
             "picture READY-108-shots/mflux-routes/5-lora-on",
         ),
+        "metadata": (
+            "HTTP:embed_metadata (images.py:230, :663, :904), YUNSHU_IMAGE_METADATA",
+            "tests/unit/test_image_metadata.py",
+        ),
     },
     "qwen21": {
         "strength": (
@@ -214,6 +223,10 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
         "alpha": (
             "HTTP:background (images.py:221)",
             "tests/unit/test_qwen21_image_engine.py",
+        ),
+        "metadata": (
+            "HTTP:embed_metadata (images.py:230, :663, :904), YUNSHU_IMAGE_METADATA",
+            "tests/unit/test_image_metadata.py",
         ),
     },
 }
@@ -309,8 +322,8 @@ WITH_US: dict[str, str] = {
     "concept": "not yet",
     "try_on": "not yet",
     "preset": "not yet",
-    "quantize": "not yet — load a picture model already made 4- or 8-bit (`mflux-save` makes one)",
-    "metadata": "not yet — the picture carries no settings",
+    "quantize": "yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a level the checkpoint's files already carry wins over it — nothing is refused, nothing on disk is rewritten, and the stats say what runs",
+    "metadata": "yes — `embed_metadata` on a picture request, or `YUNSHU_IMAGE_METADATA`; off unless asked, because a prompt inside a file somebody shares is told to everybody",
     "battery": "not yet",
 }
 
@@ -421,6 +434,7 @@ def classify(family: str, interface: str, name: str) -> tuple[str, str, str, str
     if (
         reason := REFUSED_COMMANDS.get(interface)
         or REFUSED_METHODS.get(method)
+        or REFUSED_NAMES.get(name)
         or REFUSED.get(capability)
     ):
         return capability, "refused", reason, ""
@@ -496,13 +510,14 @@ def render_doc(pkg: Path) -> str:
 
 def write_doc(pkg: Path) -> None:
     """Put ``render_doc`` between the guide's markers, replacing whatever was there."""
-    block = f"{DOC_BEGIN}\n{render_doc(pkg)}{DOC_END}\n"
+    block = f"{DOC_BEGIN}\n{render_doc(pkg)}{DOC_END}"
     text = GUIDE.read_text()
     if DOC_BEGIN in text and DOC_END in text:
         head, _, rest = text.partition(DOC_BEGIN)
-        text = head + block + rest.partition(DOC_END)[2]
+        # the file ends where the marker ends: running this twice leaves the guide as it was
+        text = head + block + "\n" + rest.partition(DOC_END)[2].strip("\n")
     else:
-        text = text.rstrip("\n") + "\n\n" + block
+        text = text.rstrip("\n") + "\n\n" + block + "\n"
     GUIDE.write_text(text)
 
 

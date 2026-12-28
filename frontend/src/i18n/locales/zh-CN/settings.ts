@@ -9,6 +9,7 @@ const settings: Shape<typeof zh> = {
   "nav.models": "模型保留",
   "nav.config": "生效设置",
   "nav.service": "服务",
+  "nav.mcp": "MCP",
   "nav.network": "网络",
   "search.title": "搜索来源",
   "search.description":

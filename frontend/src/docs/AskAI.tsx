@@ -325,6 +325,8 @@ export default function AskAI({
               href: docHref(source.slug, source.anchor),
             }))
           : undefined,
+        // a source is a link in the docs behind the dialog: choosing one closes it, also when it is this page
+        onSourceSelect: variant === "dialog" ? () => onClose() : undefined,
         sourcesLabels: {
           summary: t("playground.web.sourceSummary", {
             n: turn.sources.length,

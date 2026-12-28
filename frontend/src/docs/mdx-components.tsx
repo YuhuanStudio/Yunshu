@@ -1,11 +1,29 @@
 import { lazyPart } from "../lazy-page";
-import { Button, CopyButton } from "@yuhuanowo/yunui";
+import { Button, CalloutBlock, CopyButton } from "@yuhuanowo/yunui";
 import { Link2 } from "lucide-react";
 import { t } from "../i18n";
 import { type ComponentProps, type ReactNode } from "react";
 import defaults from "fumadocs-ui/mdx";
-import { Callout } from "fumadocs-ui/components/callout";
 import { Tabs, Tab } from "fumadocs-ui/components/tabs";
+/** The guides' `<Callout>` (their words for the kinds), drawn by YunUI's CalloutBlock. */
+function Callout({
+  type = "info",
+  title,
+  children,
+}: {
+  type?: "info" | "warn" | "error";
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <CalloutBlock
+      type={type === "warn" ? "warning" : type === "error" ? "caution" : "note"}
+      title={title}
+    >
+      {children}
+    </CalloutBlock>
+  );
+}
 const Accordions = lazyPart(() =>
   import("fumadocs-ui/components/accordion").then((m) => ({
     default: m.Accordions,

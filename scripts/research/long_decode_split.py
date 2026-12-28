@@ -1,17 +1,33 @@
-"""Synchronous per-category GPU time of one Qwen4 plain decode step at short and long context (run only through gpuq).
+"""Synchronous per-category GPU time of one Qwen4 decode step at short and long context (run only through gpuq).
 
 Each category wrapper drains the stream, times the call and evaluates its result, so a category's time is its own GPU
 time plus a constant per-call sync cost: compare a category between contexts (the constant cancels), not against the
-pipelined step. Categories nest (``qsa_total`` holds the others inside it).
+pipelined step. Categories nest (``qsa_total`` holds the others inside it). The draft arm (off|mtp) is a build-time
+choice, so one arm runs per process; the prompt is trimmed to the context's token count, the prefix cache is given
+room to serve the second pass from the first, and a heartbeat prints while a long prefill runs.
 """
 
 import asyncio
 import json
 import random
 import sys
+import threading
 import time
 
 WARM_STEPS = 3
+
+
+def heartbeat(stop: threading.Event, label: str) -> threading.Thread:
+    """Prints elapsed seconds every 30 s so a long silent prefill never looks stalled."""
+    t0 = time.perf_counter()
+
+    def loop():
+        while not stop.wait(30.0):
+            print(f"{label} … {time.perf_counter() - t0:.0f} s", flush=True)
+
+    th = threading.Thread(target=loop, daemon=True)
+    th.start()
+    return th
 
 
 class Cat:
@@ -101,7 +117,9 @@ def leaves(obj) -> list:
     return []
 
 
-async def main(model: str, out: str, ctxs: list[int], ablate: str = "") -> None:
+async def main(
+    model: str, out: str, ctxs: list[int], ablate: str = "", draft: str = "off"
+) -> None:
     import mlx.core as mx
 
     from yunshu_engine import settings
@@ -110,8 +128,9 @@ async def main(model: str, out: str, ctxs: list[int], ablate: str = "") -> None:
     from yunshu_engine.round_driver.driver import RoundDriver
     from yunshu_engine.types import EngineConfig
 
-    settings.set_override("YUNSHU_DRAFT", "off")
-    settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
+    settings.set_override("YUNSHU_DRAFT", draft)
+    settings.set_override("YUNSHU_SPEC_CALIBRATE", False)
+    settings.set_override("YUNSHU_APC_MEMORY_GB", 12.0)
     settings.set_override("YUNSHU_APC_DISK", False)
     engine = Engine(model, EngineConfig(prefill_step_size=2048))
     await engine.start()
@@ -201,28 +220,48 @@ async def main(model: str, out: str, ctxs: list[int], ablate: str = "") -> None:
         return r
 
     RoundDriver._decode_step = dec
-    res = {}
+    res = {"draft": draft, "ablate": ablate}
     with open("/usr/share/dict/words") as handle:
         words = handle.read().split()
+    tok = engine.tokenizer  # the served one: the checkpoint's own is remote code
     for ctx in ctxs:
+        random.seed(ctx)
+        chosen = [random.choice(words) for _ in range(ctx)]
+        tail = "\nWrite a long story about these words."
+        # one encode gives the tokens-per-word rate; slice proportionally, then pop a few words to fit
+        enc = tok.encode(" ".join(chosen) + tail)
+        cut = max(1, int(len(chosen) * ctx / len(enc)))
+        chosen = chosen[:cut]
+        enc = tok.encode(" ".join(chosen) + tail)
+        while len(enc) > ctx and chosen:
+            chosen.pop()
+            enc = tok.encode(" ".join(chosen) + tail)
+        prompt = " ".join(chosen) + tail
+        prompt_tokens = len(enc)
+        print(
+            f"ctx {ctx}: {len(chosen)} words, {prompt_tokens} prompt tokens", flush=True
+        )
         for sync in (False, True):
-            random.seed(ctx)
-            prompt = (
-                " ".join(random.choice(words) for _ in range(ctx))
-                + "\nWrite a long story about these words."
-            )
             st["on"], st["sync"] = False, sync
             steps.clear()
             n = 0
+            t_start = time.perf_counter()
+            ttft = None
+            stop = threading.Event()
+            hb = heartbeat(stop, f"ctx {ctx} sync={sync}")
             async for _ in engine.generate_stream(
                 messages=[{"role": "user", "content": prompt}],
                 max_tokens=56,
                 temperature=0,
                 enable_thinking=False,
             ):
+                if ttft is None:
+                    ttft = time.perf_counter() - t_start
                 n += 1
                 if n == 8:
                     st["on"] = True
+            stop.set()
+            hb.join(timeout=1.0)
             st["on"] = False
             if not sync and len(captured) >= 10:
                 import numpy as np
@@ -271,11 +310,21 @@ async def main(model: str, out: str, ctxs: list[int], ablate: str = "") -> None:
                 raise SystemExit(f"no decode steps measured at ctx {ctx} sync={sync}")
             res[f"{ctx}-{'sync' if sync else 'pipe'}"] = {
                 "n": len(body),
+                "tokens": n,
+                "prompt_tokens": prompt_tokens,
+                "prompt_words": len(chosen),
+                "ttft_s": round(ttft, 3) if ttft else None,
+                "request_s": round(time.perf_counter() - t_start, 3),
                 "cats": summarize(body),
             }
             print(ctx, sync, res[f"{ctx}-{'sync' if sync else 'pipe'}"], flush=True)
-    with open(out, "w") as handle:
-        json.dump(res, handle, indent=1)
+    res["complete"] = True
+    tmp = out + ".tmp"
+    with open(tmp, "w") as handle:
+        json.dump(res, handle, ensure_ascii=False)
+    import os
+
+    os.replace(tmp, out)
 
 
 if __name__ == "__main__":
@@ -285,5 +334,6 @@ if __name__ == "__main__":
             sys.argv[2],
             [int(x) for x in sys.argv[3].split(",")],
             sys.argv[4] if len(sys.argv) > 4 else "",
+            sys.argv[5] if len(sys.argv) > 5 else "off",
         )
     )

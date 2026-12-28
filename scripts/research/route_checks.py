@@ -3879,6 +3879,7 @@ def console_backend_gaps(c):
     "GET /v1/yunshu/mcp/servers",
     "POST /v1/yunshu/mcp/servers",
     "PUT /v1/yunshu/mcp/servers/{name}",
+    "PATCH /v1/yunshu/mcp/servers/{name}",
     "DELETE /v1/yunshu/mcp/servers/{name}",
     "POST /v1/yunshu/mcp/servers/{name}/reconnect",
     "POST /v1/yunshu/mcp/servers/{name}/login",
@@ -3913,6 +3914,10 @@ def _configured_mcp_management(c: Ctx):
             "added MCP server absent",
         )
         request("PUT", server, json={"url": fake.url, "timeout": 5})
+        row = request("PATCH", server, json={"auto_approve": ["who_am_i"]})
+        expect(row["auto_approve"] == ["who_am_i"], "changed field not shown")
+        row = request("PATCH", server, json={"allowed_tools": None})
+        expect(row["auto_approve"] == ["who_am_i"], "a change dropped another field")
         request("POST", server + "/reconnect")
         flow = request("POST", server + "/login", json={"scopes": ["read"]})
         attempt = server + "/login/" + flow["id"]

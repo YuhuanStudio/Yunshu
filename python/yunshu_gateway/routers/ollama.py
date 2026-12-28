@@ -418,6 +418,8 @@ async def _run_completion(request: Request, body: dict, model: str, stream: bool
         return r
 
     if not stream:
+        if resp.status_code >= 400:
+            raise _err_from(bytes(resp.body).decode(), resp.status_code)
         j = json.loads(bytes(resp.body))
         ch = (j.get("choices") or [{}])[0]
         extra = {

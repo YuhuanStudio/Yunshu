@@ -275,3 +275,26 @@ async def test_the_recorded_requests_of_a_real_client_are_served(client, name):
         )
         assert r.status_code == sent["status"], (sent, r.text)
         session = r.headers.get("mcp-session-id", session)
+
+
+async def test_a_long_call_of_the_older_transport_answers_on_its_own_stream(
+    client, engine
+):
+    """Its client also accepts event streams; the reply belongs to the session's stream, not to the POST."""
+    engine.delay = 0.3
+    queue: asyncio.Queue = asyncio.Queue()
+    mcp._SSE_SESSIONS["old"] = ("owner", queue)
+    try:
+        call = {
+            "name": "generate",
+            "arguments": {"messages": [{"role": "user", "content": "hi"}]},
+        }
+        r = await client.post(
+            "/v1/mcp?session=old",
+            json=_rpc("tools/call", call),
+            headers={"Accept": "application/json, text/event-stream"},
+        )
+        assert r.status_code == 202
+        assert json.loads(queue.get_nowait())["result"]["isError"] is False
+    finally:
+        mcp._SSE_SESSIONS.pop("old", None)

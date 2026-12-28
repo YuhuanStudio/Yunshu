@@ -96,9 +96,13 @@ def put_terminal(q, item) -> None:
                 q.get_nowait()
 
 
-def png_bytes(picture: Any) -> bytes:
+def png_bytes(picture: Any, recipe: dict[str, Any] | None = None) -> bytes:
+    """The picture as PNG, with ``recipe`` written into it when there is one (off by default: see
+    ``image_metadata``). One pass either way — the chunks ride along with the encode, so nothing is re-encoded."""
+    from .image_metadata import png_info
+
     buf = io.BytesIO()
-    picture.convert("RGB").save(buf, format="PNG")
+    picture.convert("RGB").save(buf, format="PNG", pnginfo=png_info(recipe))
     return buf.getvalue()
 
 
@@ -121,6 +125,138 @@ def repaint_mask(data: bytes) -> Any:
                 "mask needs an alpha channel: its transparent areas are the ones to edit (a PNG with transparency)"
             )
         return ImageOps.invert(im.convert("RGBA").getchannel("A"))
+
+
+_DTYPE_BITS = {"bfloat16": 16, "float16": 16, "float32": 32, "float64": 64}
+
+
+def _leaf_bits(leaf: Any) -> int | None:
+    """The bit width one leaf module runs at: the bits a quantized leaf carries, else the width of its dtype."""
+    bits = getattr(leaf, "bits", None)
+    if isinstance(bits, int):
+        return bits
+    dtype = getattr(getattr(leaf, "weight", None), "dtype", None)
+    if dtype is None:
+        return None
+    # str(mx.float32) is "mlx.core.float32", not "float32"
+    return _DTYPE_BITS.get(str(dtype).rsplit(".", 1)[-1])
+
+
+def _widths_label(widths: dict[int, int]) -> str:
+    return "/".join(f"{bits} bits" for bits in sorted(widths))
+
+
+def bits_each_part_runs_at(model: Any) -> dict[str, dict[int, int]]:
+    """What each part of a loaded picture model really runs at, read off the modules mflux built:
+    ``{part: {bits: leaves}}``, the part being the model's own top-level attribute (``vae``, ``transformer``,
+    ``text_encoder``).
+
+    ``model.bits`` is not this. It is the level mflux's *resolution* settled on, and that resolution reads the
+    stored level off the **first** component whose file carries quantization metadata
+    (``weight_loader.WeightLoader.load`` keeps the first one it sees and applies it to the whole model). On a
+    mixed checkpoint — an 8-bit VAE beside a full-precision transformer — it therefore names a width the
+    transformer does not run at, and the stored predicate quantizes nothing there because those files hold no
+    scales. The modules do not guess: a quantized leaf carries its bits, an unquantized one its dtype.
+    """
+    named_modules = getattr(model, "named_modules", None)
+    if not callable(named_modules):
+        return {}
+    parts: dict[str, dict[int, int]] = {}
+    for path, module in named_modules():
+        part = path.split(".", 1)[0] if path else ""
+        if not part:
+            continue  # the model itself: no weights of its own to read
+        bits = _leaf_bits(module)
+        if bits is None:
+            continue  # an intermediate container: nothing to weight
+        widths = parts.setdefault(part, {})
+        widths[bits] = widths.get(bits, 0) + 1
+    return parts
+
+
+def say_bits_what_runs(name: str, asked: int | None, model: Any) -> None:
+    """What the weights really run at, said out loud. Three numbers, and only the last is a measurement: what was
+    asked (``YUNSHU_IMAGE_QUANTIZE``, or the checkpoint's own ``model_settings.json``), what mflux's resolution
+    settled on (``model.bits``), and what each part's modules run at (``bits_each_part_runs_at``)."""
+    parts = bits_each_part_runs_at(model)
+    claimed = getattr(model, "bits", None)
+    if not parts:
+        if claimed:
+            logger.info(
+                "%s: runs at %d bits, the number mflux reports; the model has no leaves here to read",
+                name,
+                claimed,
+            )
+        else:
+            logger.info(
+                "%s: the model reports no bit width, so %s is what was asked, not what runs",
+                name,
+                asked if asked else "nothing",
+            )
+        return
+
+    ran = "; ".join(
+        f"{part}: {_widths_label(widths)}" for part, widths in sorted(parts.items())
+    )
+    if not asked:
+        logger.info(
+            "%s: runs at %s, the checkpoint's own; nothing was asked for smaller",
+            name,
+            ran,
+        )
+        return
+    off = [
+        f"{part} runs at {_widths_label(parts[part])}"
+        for part in sorted(parts)
+        if asked not in parts[part]
+    ]
+    if not off:
+        # WeightApplier._quantize with no stored level: the file is read at its own width and made smaller after,
+        # so a load peaks at the file's width and what stays resident is the smaller one
+        logger.info(
+            "%s: every part runs at %d bits as asked (%s); mflux read the file at its own width and made it "
+            "smaller after, so the load peaked at that width",
+            name,
+            asked,
+            ran,
+        )
+        return
+    logger.warning(
+        "%s: asked for %d bits, but %s — mflux keeps what each file carries, so the request did not reach them. "
+        "mflux's own report is %s, the level it settled on and not a measurement of every part",
+        name,
+        asked,
+        "; ".join(off),
+        claimed if claimed is not None else "none",
+    )
+
+
+def quantize_stats(asked: int | None, model: Any) -> dict:
+    """The ``quantize`` field of a picture engine's stats: what the weights **run** at, read off the modules and not
+    off the request (``bits_each_part_runs_at``). One number when every part is that width, else each part by name
+    (a list when one part is quantized inside itself). A part count is a measurement, so nothing is measured before
+    a load and the field is then ``None``; with no leaves to read, mflux's own ``model.bits`` is all there is.
+
+    ``quantize_asked`` comes beside it only when the two differ: a person who asked for 8 of a file that was made at
+    4 reads their 4 and sees the 8 they asked for, so a request that reached nothing is visible instead of hidden
+    behind one wrong number."""
+    parts = bits_each_part_runs_at(model)
+    ran: int | list[int] | dict[str, int | list[int]] | None
+    if parts:
+        widths = {bits for group in parts.values() for bits in group}
+        if len(widths) == 1:
+            ran = next(iter(widths))
+        else:
+            ran = {
+                part: (sorted(group)[0] if len(group) == 1 else sorted(group))
+                for part, group in sorted(parts.items())
+            }
+    else:
+        ran = getattr(model, "bits", None)
+    stats: dict[str, object] = {"quantize": ran}
+    if asked is not None and asked != ran:
+        stats["quantize_asked"] = asked
+    return stats
 
 
 class ImageGenEngine(ModalityEngine):
@@ -149,9 +285,17 @@ class ImageGenEngine(ModalityEngine):
     #: which family's ControlNet weights (the file name says it)
     control_family = "z-image"
 
-    def __init__(self, model_path: str, config: EngineConfig | None = None) -> None:
+    def __init__(
+        self,
+        model_path: str,
+        config: EngineConfig | None = None,
+        *,
+        quantize: int | None = None,
+    ) -> None:
         super().__init__(model_path)
         self.turbo = "turbo" in Path(model_path).name.lower()
+        #: bits the weights are quantized to as they load (None/0: the checkpoint's own). LOSSY, off by default
+        self._quantize = int(quantize) if quantize else None
         #: classifier-free guidance and a negative prompt change the picture
         self.supports_guidance = not self.turbo
         if not self.turbo:
@@ -194,10 +338,12 @@ class ImageGenEngine(ModalityEngine):
             model_config=ModelConfig.z_image_turbo()
             if self.turbo
             else ModelConfig.z_image(),
+            quantize=self._quantize,
         )
         # mflux maps the weights lazily: read them now, not in the first request's engine task
         mx.eval(model.parameters())
         self._model = model
+        say_bits_what_runs(name, self._quantize, model)
 
     def _release(self) -> None:
         self._model = self._controlled = None
@@ -234,6 +380,7 @@ class ImageGenEngine(ModalityEngine):
             "model": self._model_path,
             "loaded": self.is_loaded,
             "running": self._running,
+            **quantize_stats(self._quantize, self._model),
         }
 
     # -- adapters --------------------------------------------------------------------------------------------
@@ -300,6 +447,7 @@ class ImageGenEngine(ModalityEngine):
         files: list[tuple[str, float]],
         control: tuple[Any, float] | None = None,
         on_step: Callable[[int, Any], None] | None = None,
+        recipe: dict[str, Any] | None = None,
         **kw: Any,
     ) -> Generator[Any, None, bytes]:
         from . import mflux_layer
@@ -329,7 +477,7 @@ class ImageGenEngine(ModalityEngine):
                 on_step=on_step,
                 **kw,
             )
-        return png_bytes(picture)
+        return png_bytes(picture, recipe)
 
     @property
     def _picture_lock(self) -> OneAtATime:
@@ -400,6 +548,37 @@ class ImageGenEngine(ModalityEngine):
             }
         return out
 
+    def _embed_asked(self, kwargs: dict[str, Any]) -> bool:
+        """Whether this picture carries its recipe: ``embed_metadata`` of the request, else the setting. Off by
+        default: a prompt inside a picture somebody shares is told to everybody who opens it, so the person sharing
+        it is the one who wants that."""
+        asked = kwargs.get("embed_metadata")
+        if asked is None:
+            from . import settings
+
+            asked = settings.get("YUNSHU_IMAGE_METADATA")
+        return bool(asked)
+
+    def _sign(self, args: dict[str, Any], kwargs: dict[str, Any]) -> dict[str, Any]:
+        """``args`` with the recipe the picture is written with, when it was asked for."""
+        if not self._embed_asked(kwargs):
+            return args
+        from .image_metadata import recipe_of
+
+        return args | {
+            "recipe": recipe_of(
+                prompt=args["prompt"],
+                negative_prompt=args.get("negative_prompt"),
+                seed=args["seed"],
+                steps=args["steps"],
+                guidance=args.get("guidance"),
+                width=args["width"],
+                height=args["height"],
+                model=self.model_name,
+                loras=args["files"],
+            )
+        }
+
     def _make(
         self,
         args: dict[str, Any],
@@ -439,6 +618,7 @@ class ImageGenEngine(ModalityEngine):
             guidance_scale=guidance_scale,
             seed=seed,
         )
+        args = self._sign(args, kwargs)
         t0 = time.monotonic()
         png = await self._run(self._make(args, cancel_event), cancel_event)
         logger.info("Z-Image: %.2fs, %d bytes", time.monotonic() - t0, len(png))
@@ -482,6 +662,7 @@ class ImageGenEngine(ModalityEngine):
             guidance_scale=guidance_scale,
             seed=seed,
         )
+        args = self._sign(args, kwargs)
         mask = kwargs.get("mask")
         extra: dict[str, Any] = {
             "source": picture_of(image),
@@ -541,9 +722,10 @@ class ImageGenEngine(ModalityEngine):
             guidance_scale=None,
             seed=seed,
         )
-        args = {
-            k: v for k, v in args.items() if k not in ("guidance", "negative_prompt")
-        }
+        args = self._sign(
+            {k: v for k, v in args.items() if k not in ("guidance", "negative_prompt")},
+            kwargs,
+        )
         # 0.9: what the official Turbo example of the Union 2.1 weights uses (the model card: 0.65 to 1.00)
         control = (
             picture_of(control_image),
@@ -598,6 +780,7 @@ class ImageGenEngine(ModalityEngine):
             guidance_scale=guidance_scale,
             seed=seed,
         )
+        args = self._sign(args, kwargs)
         total = args["steps"]
         events: queue.Queue = queue.Queue(maxsize=64)
 

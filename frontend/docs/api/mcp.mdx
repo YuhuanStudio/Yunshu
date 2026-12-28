@@ -19,6 +19,7 @@ Calling remote MCP servers from a Messages or Responses request (the `mcp_server
 <Endpoint method="GET" path="/v1/yunshu/mcp/servers" />
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers" />
 <Endpoint method="PUT" path="/v1/yunshu/mcp/servers/{name}" />
+<Endpoint method="PATCH" path="/v1/yunshu/mcp/servers/{name}" />
 <Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}" />
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/reconnect" />
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/login" />
@@ -195,6 +196,7 @@ These routes need `is_admin`: an admin key or the local operator when authentica
 | GET | `/v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, connection state, tool count and sign-in state. |
 | POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`; adds a server. |
 | PUT | `/v1/yunshu/mcp/servers/{name}` | A complete replacement config object, such as `{"url":"https://mcp.example.com/mcp","enabled":false}`. |
+| PATCH | `/v1/yunshu/mcp/servers/{name}` | Any of `url`, `enabled`, `allowed_tools` (`null` offers every tool) and `auto_approve`; every other field is kept, headers and auth settings included. A `url` at another origin is refused with 409 while the entry holds headers or a client secret. |
 | DELETE | `/v1/yunshu/mcp/servers/{name}` | Removes the entry and its saved sign-in; revocation is attempted. |
 | POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | Tries connecting again now; returns the server's current state. |
 | POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` or `{"scopes":["files:read"]}`; returns `url`, `id`, `state: "waiting"` and `expires_in: 600`. |

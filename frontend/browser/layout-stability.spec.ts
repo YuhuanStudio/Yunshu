@@ -124,6 +124,8 @@ function snapshot(page: Page, selector: string) {
           !el.hasAttribute("data-icon-slot")
         )
           continue;
+        // A YunUI MetricBar moves its full-width fill back by what is unused: the fill is the reading, the track stays.
+        if (el.classList.contains("yunui-bar-fill")) continue;
         const host = el.parentElement?.closest(
           "[role=img], [role=progressbar], [role=meter]",
         );
