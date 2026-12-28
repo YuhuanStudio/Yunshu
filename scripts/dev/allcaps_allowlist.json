@@ -927,5 +927,8 @@
   "yunshu_engine/apc_prefetch.py:PAUSE_MIN_S": "SPEC-139 R3/P3 minimum three-second allowance for startup calibration and a pause without bytes",
   "yunshu_engine/apc_prefetch.py:PAUSE_GAIN_SHARE": "SPEC-139 R3/P3 gives startup calibration and pauses twenty percent of the saved prefill time",
   "yunshu_engine/apc_prefetch.py:PROGRESS_GAP_S": "SPEC-139 separates a quarter second without delivery from active reads for the pause budget; normal 4 MiB reads at 59 MiB/s deliver every 68 ms",
-  "yunshu_engine/arch/generic/__init__.py:QWEN_FRAME_TIME": "the Qwen3-VL processor's own wording for a frame's time (mlx_vlm/models/qwen3_vl/processing_qwen3_vl.py _timestamped_video_placeholder); copied from upstream, not a tunable"
+  "yunshu_engine/arch/generic/__init__.py:QWEN_FRAME_TIME": "the Qwen3-VL processor's own wording for a frame's time (mlx_vlm/models/qwen3_vl/processing_qwen3_vl.py _timestamped_video_placeholder); copied from upstream, not a tunable",
+  "yunshu_verify/quality.py:BESIDE_MARGIN": "share over the highest measured peak of a capture cell (SPEC-182): its bytes are the same every run",
+  "yunshu_verify/quality.py:HISTORY_FILES": "bounds how many queue records are read for a peak history (SPEC-182); no behaviour of the engine",
+  "yunshu_verify/quality.py:HISTORY_RECORDS": "newest captures of one cell whose peak counts (SPEC-182): the footprint follows the code"
 }
