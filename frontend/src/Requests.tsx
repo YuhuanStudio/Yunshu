@@ -1104,7 +1104,9 @@ export function Requests({
           <div className="space-y-5">
             <Card className="overflow-hidden">
               <div
-                className={`relative ${reserved ? "min-h-[42rem]" : "min-h-[11.5rem]"}`}
+                // below xl the list is the page's last block: it keeps the busy height idle too, or the footer and
+                // whatever follows jump out of the window at the first request (CLS 0.07 at 390 and 820)
+                className={`relative ${reserved ? "min-h-[42rem]" : "min-h-[11.5rem] max-xl:min-h-[42rem]"}`}
                 data-live-list=""
                 ref={listRef}
               >

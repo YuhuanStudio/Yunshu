@@ -38,7 +38,11 @@ import {
   Tr,
   Alert,
 } from "@yuhuanowo/yunui";
-import { DashboardPage, SectionRow } from "@yuhuanowo/yunui/patterns";
+import {
+  Banner,
+  DashboardPage,
+  SectionRow,
+} from "@yuhuanowo/yunui/patterns";
 import {
   Box,
   Download,
@@ -84,10 +88,7 @@ import { StatusDot } from "./StatusDot";
 
 // its sentences load with it, out of the entry chunk
 const LeftOut = lazyPart(async () => {
-  const [part] = await Promise.all([
-    import("./LeftOut"),
-    loadPartMessages(),
-  ]);
+  const [part] = await Promise.all([import("./LeftOut"), loadPartMessages()]);
   return part;
 });
 export type { Perform } from "./ModelActions";
@@ -680,19 +681,20 @@ export function Models({
             </Suspense>
           )}
           {running > 0 && (
-            <Card
-              className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm"
-              data-testid="downloads-running"
-            >
-              <Download size={14} className="text-muted-foreground" />
-              <span>{t("models.list.downloading", { count: running })}</span>
-              <a
-                className="ml-auto text-sm underline underline-offset-2"
-                href="#/downloads"
-              >
-                {t("models.list.viewDownloads")}
-              </a>
-            </Card>
+            <div data-testid="downloads-running">
+              <Banner
+                icon={<Download size={14} />}
+                title={t("models.list.downloading", { count: running })}
+                actions={
+                  <a
+                    className="text-sm underline underline-offset-2"
+                    href="#/downloads"
+                  >
+                    {t("models.list.viewDownloads")}
+                  </a>
+                }
+              />
+            </div>
           )}
           {engine.status && <StaleStamp engine={engine} />}
           {memTotal != null && memTotal > 0 && (

@@ -1,5 +1,6 @@
 import { IconConnection } from "./icon-connection";
 import {
+  type ReactNode,
   Fragment,
   Suspense,
   useSyncExternalStore,
@@ -101,7 +102,6 @@ import { rememberedToken, rememberIfApplied } from "./token-store";
 import {
   CHORDS,
   PAGES,
-  SETTINGS_SECTIONS,
   TABS,
   topPage,
   VERBS,
@@ -110,6 +110,7 @@ import {
   routeHref,
   type Page,
 } from "./route";
+const SettingsFrame = lazyPart(() => import("./SettingsFrame"));
 const AskAI = lazyPart(async () => {
   const [module] = await Promise.all([
     import("./docs/AskAI"),
@@ -356,44 +357,10 @@ function PageTabs({
   navigate: (page: string, id?: string | null) => void;
 }) {
   useLocale();
-  const keyboard = useMinWidth(640);
   const tabs = TABS[topPage(page)];
   if (!tabs) return null;
-  if (topPage(page) === "settings") {
-    // One strip: the settings sections, then the pages that live under Settings.
-    const section = (SETTINGS_SECTIONS as readonly string[]).includes(sub ?? "")
-      ? (sub as string)
-      : "connection";
-    return (
-      <div className="mb-4" data-testid="page-tabs">
-        <NavTabs
-          ariaLabel={t("shell.nav.tabs")}
-          activeKey={page === "settings" ? section : page}
-          onChange={(key) =>
-            (SETTINGS_SECTIONS as readonly string[]).includes(key)
-              ? navigate("settings", key)
-              : navigate(key)
-          }
-          tabs={[
-            ...SETTINGS_SECTIONS.filter(
-              // the shortcuts list is for a keyboard: not offered on a phone
-              (key) => key !== "shortcuts" || keyboard,
-            ).map((key) => ({
-              key: key as string,
-              label: t(`settings.nav.${key}`),
-            })),
-            ...tabs
-              .filter((id) => id !== "settings")
-              .map((id) => ({
-                key: id as string,
-                // i18n-keys: shell.page.
-                label: tr(`shell.page.${id}`),
-              })),
-          ]}
-        />
-      </div>
-    );
-  }
+  // the settings area has YunUI's settings layout (SettingsFrame) instead of a strip
+  if (topPage(page) === "settings") return null;
   return (
     <div className="mb-4" data-testid="page-tabs">
       <NavTabs
@@ -886,6 +853,15 @@ export default function App() {
     }
     return true;
   }
+  /** The settings area stands in YunUI's settings layout; every other page is its scroller alone. */
+  const framed = (scroller: ReactNode) =>
+    topPage(page) === "settings" ? (
+      <SettingsFrame page={page} sub={sub} navigate={navigate}>
+        {scroller}
+      </SettingsFrame>
+    ) : (
+      scroller
+    );
   return (
     <IconConnection.Provider value={connection}>
       <YunUIProvider adapters={adapters}>
@@ -1215,8 +1191,8 @@ export default function App() {
                   <div
                     className={
                       page === "playground"
-                        // a chat page is one surface, YunUI's --background, up to the window's top
-                        ? "flex min-h-0 flex-1 flex-col bg-background pt-(--bar-clear)"
+                        ? // a chat page is one surface, YunUI's --background, up to the window's top
+                          "flex min-h-0 flex-1 flex-col bg-background pt-(--bar-clear)"
                         : "hidden"
                     }
                   >
@@ -1300,115 +1276,121 @@ export default function App() {
                       {page === "agent" ? (
                         <Agent connection={connection} />
                       ) : page === "playground" || page === "studio" ? null : (
-                        <ScrollFade
-                          ref={setPageScroller}
-                          data-testid="page-scroll"
-                          className={PAGE_SCROLL}
-                        >
-                          <div
-                            key={page}
-                            data-page-wrap=""
-                            onAnimationEnd={(e) => {
-                              if (
-                                e.target === e.currentTarget &&
-                                e.animationName === "yunui-exit"
-                              )
-                                finishLeave();
-                            }}
-                            ref={startAtTop}
-                            data-stale={
-                              engine.phase === "offline" && DIM_PAGES.has(page)
-                                ? ""
-                                : undefined
-                            }
-                            className={`${leaving ? "motion-exit" : "yunui-fade-in"} mx-auto w-full max-w-7xl ${
-                              engine.phase === "offline" &&
-                              engine.status != null &&
-                              DIM_PAGES.has(page)
-                                ? "opacity-60"
-                                : ""
-                            }`}
+                        framed(
+                          <ScrollFade
+                            ref={setPageScroller}
+                            data-testid="page-scroll"
+                            className={PAGE_SCROLL}
                           >
-                            <PageTabs
-                              page={page}
-                              sub={sub}
-                              navigate={navigate}
-                            />
-                            {page === "diagnostics" && (
-                              <Diagnostics
-                                connection={connection}
-                                engine={engine}
-                              />
-                            )}
-                            {page === "overview" && (
-                              <Dashboard
-                                engine={engine}
-                                connection={connection}
+                            <div
+                              key={page}
+                              data-page-wrap=""
+                              onAnimationEnd={(e) => {
+                                if (
+                                  e.target === e.currentTarget &&
+                                  e.animationName === "yunui-exit"
+                                )
+                                  finishLeave();
+                              }}
+                              ref={startAtTop}
+                              data-stale={
+                                engine.phase === "offline" &&
+                                DIM_PAGES.has(page)
+                                  ? ""
+                                  : undefined
+                              }
+                              className={`${leaving ? "motion-exit" : "yunui-fade-in"} mx-auto w-full max-w-7xl ${
+                                engine.phase === "offline" &&
+                                engine.status != null &&
+                                DIM_PAGES.has(page)
+                                  ? "opacity-60"
+                                  : ""
+                              }`}
+                            >
+                              <PageTabs
+                                page={page}
+                                sub={sub}
                                 navigate={navigate}
                               />
-                            )}
-                            {page === "models" && (
-                              <Models
-                                engine={engine}
-                                connection={connection}
-                                perform={perform}
-                                busy={busy}
-                                selected={sub}
-                                open={(id) => navigate("models", id)}
-                                test={(id) => {
-                                  setTestModel(id);
-                                  navigate("playground");
-                                }}
-                              />
-                            )}
-                            {page === "requests" && (
-                              <Requests
-                                engine={engine}
-                                connection={connection}
-                                perform={perform}
-                                busy={busy}
-                              />
-                            )}
-                            {page === "settings" && (
-                              <Settings
-                                section={sub}
-                                connection={connection}
-                                save={save}
-                                disabled={!!busy}
-                                engine={engine}
-                                perform={perform}
-                              />
-                            )}
-                            {page === "api" && (
-                              <ApiView
-                                connection={connection}
-                                engine={engine}
-                              />
-                            )}
-                            {page === "logs" && (
-                              <Logs connection={connection} />
-                            )}
-                            {page === "qa" && <Qa connection={connection} />}
-                            {page === "keys" && (
-                              <Keys
-                                connection={connection}
-                                useHere={(token) =>
-                                  save({ ...connection, token })
-                                }
-                              />
-                            )}
-                            {page === "docs" && <Docs sub={sub} />}
-                            {page === "cache" && (
-                              <Cache connection={connection} engine={engine} />
-                            )}
-                            {page === "downloads" && (
-                              <Downloads
-                                connection={connection}
-                                engine={engine}
-                              />
-                            )}
-                          </div>
-                        </ScrollFade>
+                              {page === "diagnostics" && (
+                                <Diagnostics
+                                  connection={connection}
+                                  engine={engine}
+                                />
+                              )}
+                              {page === "overview" && (
+                                <Dashboard
+                                  engine={engine}
+                                  connection={connection}
+                                  navigate={navigate}
+                                />
+                              )}
+                              {page === "models" && (
+                                <Models
+                                  engine={engine}
+                                  connection={connection}
+                                  perform={perform}
+                                  busy={busy}
+                                  selected={sub}
+                                  open={(id) => navigate("models", id)}
+                                  test={(id) => {
+                                    setTestModel(id);
+                                    navigate("playground");
+                                  }}
+                                />
+                              )}
+                              {page === "requests" && (
+                                <Requests
+                                  engine={engine}
+                                  connection={connection}
+                                  perform={perform}
+                                  busy={busy}
+                                />
+                              )}
+                              {page === "settings" && (
+                                <Settings
+                                  section={sub}
+                                  connection={connection}
+                                  save={save}
+                                  disabled={!!busy}
+                                  engine={engine}
+                                  perform={perform}
+                                />
+                              )}
+                              {page === "api" && (
+                                <ApiView
+                                  connection={connection}
+                                  engine={engine}
+                                />
+                              )}
+                              {page === "logs" && (
+                                <Logs connection={connection} />
+                              )}
+                              {page === "qa" && <Qa connection={connection} />}
+                              {page === "keys" && (
+                                <Keys
+                                  connection={connection}
+                                  useHere={(token) =>
+                                    save({ ...connection, token })
+                                  }
+                                />
+                              )}
+                              {page === "docs" && <Docs sub={sub} />}
+                              {page === "cache" && (
+                                <Cache
+                                  connection={connection}
+                                  engine={engine}
+                                />
+                              )}
+                              {page === "downloads" && (
+                                <Downloads
+                                  connection={connection}
+                                  engine={engine}
+                                />
+                              )}
+                            </div>
+                          </ScrollFade>,
+                        )
                       )}
                     </Suspense>
                   </PageBoundary>

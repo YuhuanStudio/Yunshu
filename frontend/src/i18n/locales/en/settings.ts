@@ -2,8 +2,9 @@ import type zh from "../zh-TW/settings.ts";
 import type { Shape } from "../../types.ts";
 
 const settings: Shape<typeof zh> = {
-  title: "Settings",
-  description: "Connect to the local server and adjust console preferences.",
+  "nav.group.console": "This console",
+  "nav.group.engine": "Engine",
+  "nav.group.access": "Access",
   "nav.connection": "Engine connection",
   "nav.appearance": "Appearance",
   "nav.models": "Model retention",

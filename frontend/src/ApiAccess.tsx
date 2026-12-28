@@ -124,7 +124,7 @@ export function ApiView({
         title={t("api.address.title")}
         description={t("api.address.description")}
       >
-        <div className="grid gap-5 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
+        <div className="grid gap-5 lg:grid-cols-2 lg:items-end 2xl:grid-cols-[1fr_1fr_auto]">
           <Field label={t("api.address.openai")}>
             <CopyField value={`${root}/v1`} labels={copyLabels()} />
           </Field>

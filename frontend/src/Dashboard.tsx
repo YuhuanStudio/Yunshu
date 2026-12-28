@@ -33,7 +33,6 @@ import {
   Th,
   Thead,
   Tr,
-  ListItem,
   useCopy,
   Field,
 } from "@yuhuanowo/yunui";
@@ -397,24 +396,20 @@ function QuickAction({
   onClick: () => void;
 }) {
   return (
-    // One outline: the row fills the card (no inner rounded fill inside the card's own border), the
-    // focus ring is the row's, and a press nudges the whole card.
-    <Card className="min-w-0 overflow-hidden p-0 transition-[box-shadow,transform] duration-(--dur-fast) ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100">
-      <ListItem
-        data-lines="2"
-        onClick={onClick}
-        className="gap-3 rounded-none px-4 py-4"
-      >
-        <span className="text-muted-foreground">{icon}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{title}</span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {caption}
-          </span>
+    // YunUI's quick link: one interactive card, the whole of it the button
+    <button
+      type="button"
+      onClick={onClick}
+      className="card card-interactive focus-ring flex min-w-0 items-center gap-3 p-4 text-left"
+    >
+      <span className="text-muted-foreground">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{title}</span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {caption}
         </span>
-        <ArrowRight size={14} className="shrink-0 text-muted-foreground/60" />
-      </ListItem>
-    </Card>
+      </span>
+    </button>
   );
 }
 
@@ -1122,18 +1117,24 @@ export function Dashboard({
             onClick={() => navigate("diagnostics")}
           />
         </div>
-        {chatLoaded.length > 1 && (
-          <Field label={t("overview.quick.snippetModel")} className="max-w-72">
-            <ModelPicker
+        {/* YunUI's "getting started" card: the request to copy, for the model picked here */}
+        <Card className="space-y-3 p-5">
+          {chatLoaded.length > 1 && (
+            <Field
               label={t("overview.quick.snippetModel")}
-              models={chatLoaded}
-              value={quickModel}
-              onChange={setQuickChoice}
-              className="w-72 max-w-full"
-            />
-          </Field>
-        )}
-        <CodeBlock code={curl} language="bash" filename="curl" />
+              className="max-w-72"
+            >
+              <ModelPicker
+                label={t("overview.quick.snippetModel")}
+                models={chatLoaded}
+                value={quickModel}
+                onChange={setQuickChoice}
+                className="w-72 max-w-full"
+              />
+            </Field>
+          )}
+          <CodeBlock code={curl} language="bash" filename="curl" />
+        </Card>
       </FoldSection>
 
       <FoldSection title={t("overview.perf.title")}>

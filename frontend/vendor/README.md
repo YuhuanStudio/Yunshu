@@ -4,10 +4,10 @@ This is an installed package artifact, not copied component source. The console
 imports public `@yuhuanowo/yunui` exports and composes their props/slots.
 
 - Upstream repository: https://github.com/YuhuanStudio/YunUI
-- Source: YunUI `main`, commit `22841b03` (untagged: the package says 0.2.21 and the CHANGELOG has entries under [Unreleased]). Every commit the earlier pin `4f81176` carried (`f87e737`, `b137042`, `dd4a5ec`, `85b18a1`, and `4f81176` itself) is an ancestor of it. Built from a clean tree with `tsup` and packed with `pnpm pack`.
+- Source: YunUI `main`, commit `8986a47e` (untagged: the package says 0.2.21 and the CHANGELOG has entries under [Unreleased]). The earlier pin `22841b03` is an ancestor of it. Built from a clean tree with `tsup` and packed with `pnpm pack`.
 - Package version: `0.2.21`.
-- Artifact: `yuhuanowo-yunui-0.2.21-22841b03.tgz`.
-- SHA-256: `65473fcc88591f9fd5411c0d05c5532f2d6039d779bef276076f2e014a70c398`
+- Artifact: `yuhuanowo-yunui-0.2.21-8986a47e.tgz`.
+- SHA-256: `70f3f2d57abde40dc037914da1bd3da0591844c578295e2d13cc6ad0f6bbcabb`
 - Rollback: earlier archives are removed from the tree; use git history.
 - License: Apache-2.0; package metadata and upstream notices are included in the archive.
 

@@ -2,8 +2,9 @@ import type zh from "../zh-TW/settings.ts";
 import type { Shape } from "../../types.ts";
 
 const settings: Shape<typeof zh> = {
-  title: "设置",
-  description: "连接到本机服务，并调整控制台偏好。",
+  "nav.group.console": "本机控制台",
+  "nav.group.engine": "引擎",
+  "nav.group.access": "访问",
   "nav.connection": "引擎连接",
   "nav.appearance": "外观",
   "nav.models": "模型保留",

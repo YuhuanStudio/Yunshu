@@ -232,14 +232,23 @@ test("diagnostics section tabs keep the scroll position and show one active tab"
   await checkStrip(page, "診斷類別");
 });
 
-test("settings section tabs keep the scroll position and show one active tab", async ({
+test("settings sections keep the scroll position and show one current entry", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 300 });
+  await page.setViewportSize({ width: 1280, height: 420 });
   await install(page, false);
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
-  // the first seven tabs are the settings sections; the rest are other pages that live under Settings
-  await checkStrip(page, "", 7, 40);
+  const list = page.getByTestId("settings-frame").getByRole("navigation");
+  const scroller = page.getByTestId("page-scroll");
+  await expect(list.getByRole("button").first()).toBeVisible();
+  for (const name of ["外觀", "模型保留", "服務", "引擎連線"]) {
+    await list.getByRole("button", { name, exact: true }).click();
+    await expect(list.locator('[aria-current="page"]')).toHaveCount(1);
+    await expect(list.locator('[aria-current="page"]')).toHaveText(name);
+    // the list stays where it is; only the content lane scrolls
+    await expect(list).toBeVisible();
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(0);
+  }
 });
 
 /** The smallest vertical gap between cards that sit one under another in the same box (null when none do). */

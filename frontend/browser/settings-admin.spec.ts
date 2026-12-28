@@ -666,9 +666,11 @@ test("settings uses the standard page header; effective config shows localized d
   await expect(
     page.getByRole("heading", { name: "設定", level: 1 }),
   ).toBeVisible();
-  // One strip: the sections and the pages under Settings in the page tabs; no second nav, never a side column.
-  await expect(page.getByTestId("page-tabs")).toContainText("引擎連線");
-  await expect(page.getByTestId("page-tabs")).toContainText("API 接入");
+  // YunUI's settings layout: one grouped list of the sections and the pages under Settings, no tab strip beside it.
+  const list = page.getByTestId("settings-frame").getByRole("navigation");
+  await expect(list).toContainText("引擎連線");
+  await expect(list).toContainText("API 接入");
+  await expect(page.getByTestId("page-tabs")).toHaveCount(0);
   await expect(page.getByTestId("settings-nav")).toHaveCount(0);
   await expect(page.getByTestId("settings-sidebar")).toHaveCount(0);
   await page.goto("/console/#/settings/config", {
@@ -685,15 +687,17 @@ test("settings uses the standard page header; effective config shows localized d
   await expect(row).toContainText(/[一-鿿]/);
 });
 
-test("phone settings: the one strip scrolls sideways and leaves out the keyboard shortcuts", async ({
+test("phone settings: the list is a picker and leaves out the keyboard shortcuts", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 402, height: 874 });
   await install(page);
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
-  const tabs = page.getByTestId("page-tabs");
-  await expect(tabs).toContainText("引擎連線");
-  await expect(tabs).not.toContainText("鍵盤快速鍵");
+  const picker = page.getByTestId("settings-frame").getByRole("combobox").first();
+  await expect(picker).toContainText("引擎連線");
+  await picker.click();
+  await expect(page.getByRole("option", { name: "API 接入" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "鍵盤快速鍵" })).toHaveCount(0);
   await expect(page.getByTestId("settings-nav")).toHaveCount(0);
 });
 
@@ -792,9 +796,9 @@ test("settings is one strip of sections and shows one section at a time; Keys an
   // the other sections are not on the page
   await expect(settings.getByLabel("存取權杖")).toHaveCount(0);
   await expect(page.getByTestId("config-view")).toHaveCount(0);
-  // exactly one tab strip, sections then Keys and API access
-  await expect(page.getByTestId("page-tabs")).toHaveCount(1);
-  const strip = page.getByTestId("page-tabs");
+  // exactly one list, sections then Keys and API access
+  const strip = page.getByTestId("settings-frame").getByRole("navigation");
+  await expect(strip).toHaveCount(1);
   for (const name of ["引擎連線", "外觀", "鍵盤快速鍵", "API 接入"])
     await expect(strip.getByRole("button", { name })).toBeVisible();
   await strip.getByRole("button", { name: "引擎連線" }).click();
@@ -802,7 +806,7 @@ test("settings is one strip of sections and shows one section at a time; Keys an
   await expect(settings.getByLabel("存取權杖")).toBeVisible();
   await strip.getByRole("button", { name: "API 接入" }).click();
   await expect(page).toHaveURL(/#\/api$/);
-  await expect(page.getByTestId("page-tabs")).toBeVisible();
+  await expect(strip).toBeVisible();
 });
 
 test("search providers page: licence and health per source, switch, key entry never echoed, one test query", async ({
