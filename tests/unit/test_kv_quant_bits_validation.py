@@ -66,17 +66,27 @@ def test_model_settings_apply_overrides_and_export():
 
     s = ModelSettings()
     assert s.apply_overrides(
-        {"moe_top_k": "4", "enable_thinking": 0, "kv_precision": "q4"}
+        {
+            "moe_top_k": "4",
+            "enable_thinking": 0,
+            "kv_precision": "q4",
+            "quantize": "8",
+        }
     ) == [
         "moe_top_k",
         "enable_thinking",
         "kv_precision",
+        "quantize",
     ]
     assert s.moe_top_k == 4 and s.enable_thinking is False and s.kv_precision == "q4"
+    assert s.quantize == 8
+    # a field left at its unset sentinel (0 = the checkpoint's own) is not exported
+    assert ModelSettings().to_dict() == {}
     assert s.to_dict() == {
         "moe_top_k": 4,
         "kv_precision": "q4",
         "enable_thinking": False,
+        "quantize": 8,
     }
 
 
@@ -116,6 +126,7 @@ def test_model_settings_carries_only_fields_the_engine_reads(tmp_path, caplog):
         "kv_precision",
         "enable_thinking",
         "moe_top_k",
+        "quantize",
     }
     (tmp_path / "model_settings.json").write_text(
         json.dumps({"use_fast_path": False, "moe_top_k": 4})

@@ -37,12 +37,17 @@ class ModelSettings:
     quantize: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        """Export the set fields as a flat dict."""
+        """Export the set fields as a flat dict.
+
+        A field left at its unset sentinel is not exported: ``None``, or ``0`` for the two counts,
+        which both mean "the checkpoint's own". ``False`` is a value and not a sentinel, so an
+        ``enable_thinking`` of ``false`` is exported.
+        """
         return {
             name: value
             for name in self.__dataclass_fields__
             if (value := getattr(self, name)) is not None
-            and not (name == "moe_top_k" and value == 0)
+            and not (value == 0 and not isinstance(value, bool))
         }
 
     def apply_overrides(self, overrides: dict[str, Any]) -> list[str]:
