@@ -35,6 +35,7 @@ import functools
 import hashlib
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -69,6 +70,8 @@ logger = logging.getLogger(__name__)
 
 # until a real prefill has been observed (conservative: high)
 DEFAULT_PREFILL_TPS = 1500.0
+# a prompt this long is mostly compute: 0.6 s of fixed cost is 40 % of it at 4400 tokens/s and 10 % at 700
+PREFILL_SAMPLE_TOKENS = 4096
 # What a conversation may wait because its last tokens were not written when RAM gave it up. The replay in
 # scripts/research/apc_write_replay.py (8 conversations, 4 GiB): no bound 387 GiB written and 2,708 tokens computed again
 # a turn; 1,024 tokens (Qwen4 at this wait) 724 GiB and 99; everything written 915 GiB and 0.
@@ -2244,10 +2247,17 @@ class SpillDiskStore(DiskBlockStore):
             return f"(no read report: {type(exc).__name__}: {exc})"
 
     def observe_prefill(self, tokens: int, seconds: float) -> None:
-        """A real prefill: ``tokens`` computed in ``seconds`` (EMA; drives the cost of reading against computing)."""
-        if tokens < 256 or seconds <= 0:
+        """A real prefill: ``tokens`` computed in ``seconds`` (EMA; drives the cost of reading against computing).
+        The seconds hold a request's fixed costs too (admission, the first step), which can only make a prompt look slow:
+        a short one may raise the rate and never lowers it. The follow-up turns of a chat, 300 new tokens each, would
+        otherwise settle it at a tenth of the real one."""
+        if tokens < 256 or not math.isfinite(seconds) or seconds <= 0:
             return
         tps = tokens / seconds
+        if tokens < PREFILL_SAMPLE_TOKENS and tps < (
+            self.prefill_tps or DEFAULT_PREFILL_TPS
+        ):
+            return
         if not self.prefill_observed:
             self.prefill_tps, self.prefill_observed = tps, True
         else:
@@ -5142,28 +5152,31 @@ class YunshuAPCManager(APCManager):
         (hundreds of MiB), and a crash that loses the difference re-prefills fewer tokens than that. A deferred
         RAM entry is written by a complete drain or close(), and by an ordinary eviction
         when its next turn would wait for it (``_eviction_gain``)."""
-        return self._due(token_ids, extra_hash, prompt_cache, self.persist_min_gain)
+        return self._due(
+            token_ids,
+            prompt_cache,
+            self.persist_min_gain,
+            self._persist_gap(token_ids, extra_hash),
+        )
 
     def _oversized_write_due(self, token_ids, extra_hash, prompt_cache=None) -> bool:
         """The same for a checkpoint RAM cannot hold: the disk copy is all its next turn has, so the bound is the wait of
         an eviction, and not less than the write itself takes when it is done on the calling (MLX) thread."""
         gain = self._eviction_gain()
+        gap = self._persist_gap(token_ids, extra_hash)
         if not _OWNED_SNAPSHOT.get() and prompt_cache is not None:
             try:
                 n = len(token_ids)
-                have = n - (self._persist_gap(token_ids, extra_hash) or n)
+                have = n - (gap or n)
                 size = self.disk.estimate_append_bytes(prompt_cache, n, have)
                 gain = max(gain, int(size / OVERSIZED_WRITE_BPS * self._prefill_rate()))
             except Exception:
                 logger.debug("APC: write size estimate unavailable", exc_info=True)
-        return self._due(
-            token_ids, extra_hash, prompt_cache, min(gain, self.persist_min_gain)
-        )
+        return self._due(token_ids, prompt_cache, min(gain, self.persist_min_gain), gap)
 
-    def _due(self, token_ids, extra_hash, prompt_cache, gain: int) -> bool:
+    def _due(self, token_ids, prompt_cache, gain: int, gap: int | None) -> bool:
         if not self.persist_min_gain or not isinstance(self.disk, SpillDiskStore):
             return True
-        gap = self._persist_gap(token_ids, extra_hash)
         gap = len(token_ids) if gap is None else gap
         due = gap >= gain
         if not due:
