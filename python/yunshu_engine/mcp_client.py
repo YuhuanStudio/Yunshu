@@ -13,6 +13,7 @@ import contextlib
 import json
 import logging
 import os
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -359,7 +360,11 @@ class MCPServerConnection:
             await self._list_http()
         except (McpError, OSError) as e:
             if not (isinstance(e, McpError) and self._refused(e)):
-                self._note_failure(str(e))
+                self._note_failure(
+                    f"the server could not be connected (HTTP {e.status})"
+                    if isinstance(e, McpError) and e.status
+                    else "the server could not be connected"
+                )
             await self.disconnect()
             return False
         logger.info(
@@ -375,7 +380,7 @@ class MCPServerConnection:
         elif self._auth is not None and (
             scopes := missing_scopes(e, self._auth.store, name, self.config.url)
         ):
-            why = f'the sign-in lacks a right: yunshu mcp login {name} --scopes "{" ".join(scopes)}"'
+            why = f"the sign-in lacks a right: yunshu mcp login {shlex.quote(name)} --scopes {shlex.quote(' '.join(scopes))}"
         elif e.status == 401:
             why = "the server refuses the configured Authorization header"
         else:

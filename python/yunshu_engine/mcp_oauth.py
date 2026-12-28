@@ -48,6 +48,7 @@ from .netguard import (
     same_origin,
 )
 from .private_files import atomic_write_json
+from .private_http import private_http
 
 logger = logging.getLogger(__name__)
 
@@ -247,11 +248,10 @@ async def _allowed(url: str, server_url: str):
             raise SignInError("the server names an address that is not HTTPS")
         return await resolve_target(url, allow_private=False)
     except UrlNotAllowedError as e:
-        raise SignInError(
-            f"the server names an address that is not allowed: {e}"
-        ) from e
+        raise SignInError("the server names an address that is not allowed") from e
 
 
+@private_http()
 async def _send(
     method: str,
     url: str,
@@ -309,17 +309,38 @@ async def _send(
 
 
 def _place(url: str) -> str:
-    """An address without its query, for a message."""
-    p = urlsplit(url)
-    return f"{p.scheme}://{p.hostname}{p.path}"
+    """Remote paths and queries can hold credentials or text chosen by an attacker."""
+    return "the sign-in endpoint"
 
 
-_WORD = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+_ERROR_CODES = frozenset(
+    {
+        "invalid_request",
+        "unauthorized_client",
+        "access_denied",
+        "unsupported_response_type",
+        "invalid_scope",
+        "server_error",
+        "temporarily_unavailable",
+        "invalid_client",
+        "invalid_grant",
+        "unsupported_grant_type",
+        "invalid_target",
+        "invalid_redirect_uri",
+        "invalid_client_metadata",
+        "invalid_software_statement",
+        "unapproved_software_statement",
+        "interaction_required",
+        "login_required",
+        "consent_required",
+        "request_not_supported",
+    }
+)
 
 
 def _oauth_error(found: dict) -> str:
     code = found.get("error")
-    return code if isinstance(code, str) and _WORD.fullmatch(code) else ""
+    return code if isinstance(code, str) and code in _ERROR_CODES else ""
 
 
 # ── finding out how to sign in ──
@@ -375,6 +396,7 @@ class Discovery:
         return v if isinstance(v, str) else ""
 
 
+@private_http()
 async def _challenge(url: str) -> dict[str, str]:
     """What the server answers to a caller without a token."""
     conn = McpConnection(url, allow_private=True, timeout=_TIMEOUT_S)
@@ -913,7 +935,7 @@ class SignIn:
             ):
                 raise SignInError("the answer comes from another authorization server")
             if "error" in got:
-                code = got["error"] if _WORD.fullmatch(got["error"]) else "refused"
+                code = _oauth_error(got) or "refused"
                 raise SignInError(f"the authorization server refused: {code}", code)
             if not got.get("code"):
                 raise SignInError("the authorization server's answer holds no code")

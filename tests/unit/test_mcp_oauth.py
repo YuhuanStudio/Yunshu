@@ -452,7 +452,7 @@ async def test_a_missing_right_is_named_and_nothing_is_widened(server, store, tm
     await signed_in(s, store, scopes=["read"])
     m = await pool(tmp_path, {"s": {"url": s.url}})
     try:
-        with pytest.raises(MCPCallError, match='--scopes "read write"'):
+        with pytest.raises(MCPCallError, match="--scopes 'read write'"):
             await m.server("s").call_tool("who", {})
         assert len(s.bodies("/auth/token")) == 1
     finally:
@@ -781,3 +781,72 @@ async def test_refresh_finishes_before_sign_out_deletes_and_revokes_the_latest_p
     assert store.load("s", s.url) is None
     assert not s.access or set(s.access) <= set(s.revoked) | {"access-3"}
     assert "refresh-6" in s.revoked and "access-5" in s.revoked
+
+
+async def test_remote_endpoint_addresses_are_absent_from_errors_and_protocol_logs(
+    server, caplog, monkeypatch
+):
+    s = server()
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(
+        s,
+        "answer",
+        lambda *args: (302, {"Location": "https://elsewhere.example/"}, None),
+    )
+    with pytest.raises(SignInError) as caught:
+        await mcp_oauth._send(
+            "GET", s.origin + "/PRIVATE_PATH?key=PRIVATE_QUERY", s.url
+        )
+    assert "PRIVATE" not in str(caught.value) + caplog.text
+
+
+async def test_unrecognized_remote_error_words_are_not_displayed(server, store):
+    s = server()
+    flow = SignIn("s", s.url, store=store)
+    await flow.start()
+    flow.submit(s.approve(flow.url, error="UNTRUSTED_REMOTE_WORD"))
+    with pytest.raises(SignInError) as caught:
+        await flow.wait()
+    assert "UNTRUSTED" not in str(caught.value)
+
+
+async def test_scope_guidance_quotes_shell_metacharacters(server, store, tmp_path):
+    import shlex
+
+    s = server(needs=("$(printf${IFS}surprise)",))
+    await signed_in(s, store)
+    m = await pool(tmp_path, {"s": {"url": s.url}})
+    try:
+        with pytest.raises(MCPCallError):
+            await m.server("s").call_tool("who", {})
+        reason = m.get_stats()["servers"]["s"]["reason"]
+        assert "'read write $(printf${IFS}surprise)'" in reason
+        assert (
+            shlex.split(reason.split(": ", 1)[1])[-1]
+            == "read write $(printf${IFS}surprise)"
+        )
+    finally:
+        await m.disconnect_all()
+
+
+async def test_private_protocol_logging_leaves_other_tasks_and_filters_alone(caplog):
+    from yunshu_engine.private_http import private_http
+
+    caplog.set_level(logging.DEBUG)
+    log = logging.getLogger("httpx")
+    before = list(log.filters)
+    go = asyncio.Event()
+
+    async def elsewhere():
+        await go.wait()
+        log.info("other task visible")
+
+    other = asyncio.create_task(elsewhere())
+    async with private_http():
+        go.set()
+        await other
+        log.info("private request hidden")
+    log.info("after visible")
+    assert log.filters == before
+    assert "other task visible" in caplog.text and "after visible" in caplog.text
+    assert "private request hidden" not in caplog.text
