@@ -130,7 +130,7 @@ The tools are not run by themselves: a tool call the model makes is returned to 
 
 ### Servers that need a sign-in
 
-A remote server that answers 401 and follows the MCP authorization specification (OAuth 2.1) needs no key in the file. `yunshu mcp add design https://mcp.example.com/mcp` writes it to `~/.yunshu/mcp.json`, and `yunshu mcp login design` opens the browser. Yunshu keeps the token in a private file and renews it; the running server connects within seconds. `yunshu mcp status` shows what every server answers, `yunshu mcp logout design` signs out. On a Mac without a screen, `--no-browser` prints the address and takes the address the browser ended on.
+A remote server that answers 401 and follows the MCP authorization specification (OAuth 2.1) needs no key in the file. `yunshu mcp add design https://mcp.example.com/mcp` writes it to `~/.yunshu/mcp.json`, and `yunshu mcp login design` opens the browser. Yunshu keeps the token in a private file and renews it; the running server connects within seconds. `yunshu mcp status` shows what every server answers, `yunshu mcp logout design` signs out. The link also works on another device: over SSH the command only shows it. The browser then ends on a `127.0.0.1` page that does not load; copy its address and paste it into the waiting command. `--link` and `--finish` do the same in two commands, for a coding agent.
 
 `auth` in an entry is needed only for `scopes` (a list; default: what the server asks for), `client_id`, `client_secret`, `redirect_port` and `issuer`. An `Authorization` header in `headers` is used instead of a sign-in. What a model sends to a remote server leaves this Mac, and may use credits of that account.
 

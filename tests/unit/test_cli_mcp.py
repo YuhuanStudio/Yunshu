@@ -1,7 +1,13 @@
 """``yunshu mcp``: servers and sign-ins from a terminal."""
 
 import json
+import os
+import select
+import subprocess
+import sys
 import threading
+import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -12,6 +18,8 @@ from tests.support.oauth_mcp import OAuthMcp
 from yunshu_cli import app
 from yunshu_cli import mcp as command
 from yunshu_engine.mcp_oauth import TokenStore
+
+PYTHON = str(Path(__file__).resolve().parents[2] / "python")
 
 
 @pytest.fixture
@@ -98,38 +106,114 @@ def test_sign_in_with_the_browser_and_out_again(state, locked, monkeypatch):
     assert "not signed in" in run("mcp", "logout", "s").output
 
 
-def test_sign_in_without_a_browser_takes_the_pasted_address_unseen(
-    state, locked, monkeypatch
+class Terminal:
+    """`yunshu mcp login` at a terminal of its own, as over SSH."""
+
+    def __init__(self, state, *args, **env):
+        import pty
+
+        self.fd, slave = pty.openpty()
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "yunshu_cli", "mcp", "login", "s", *args],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env={**os.environ, "PYTHONPATH": PYTHON, "YUNSHU_HOME": str(state), **env},
+        )
+        os.close(slave)
+        self.seen = ""
+
+    def until(self, words: str, seconds=60.0) -> str:
+        end = time.time() + seconds
+        while words not in self.seen:
+            assert time.time() < end, self.seen
+            if select.select([self.fd], [], [], 0.2)[0]:
+                try:
+                    self.seen += os.read(self.fd, 65536).decode()
+                except OSError:
+                    break
+        assert words in self.seen, self.seen
+        return self.seen
+
+    def link(self, locked) -> str:
+        self.until("paste it here")
+        return next(w for w in self.seen.split() if w.startswith(locked.issuer))
+
+    def paste(self, text: str) -> None:
+        data = text.encode() + b"\n"
+        while data:
+            data = data[os.write(self.fd, data[:512]) :]
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait()
+        os.close(self.fd)
+
+
+@pytest.fixture
+def ssh(state, locked):
+    run("mcp", "add", "s", locked.url)
+    t = Terminal(state, SSH_CONNECTION="192.0.2.1 1 192.0.2.2 22")
+    yield t
+    t.close()
+
+
+def test_over_ssh_the_link_is_shown_and_a_long_pasted_address_signs_in_unseen(
+    ssh, state, locked
 ):
-    shown = []
-    monkeypatch.setattr(
-        command.webbrowser, "open", lambda url: pytest.fail("a browser")
-    )
+    back = locked.approve(ssh.link(locked)) + "&extra=" + "x" * 3000
+    assert "that opened" not in ssh.seen
+    ssh.paste("http://127.0.0.1/callback?state=wrong&code=y")  # may be tried again
+    ssh.until("Paste it again")
+    ssh.paste(back)
+    ssh.until("Signed in to s: 1 tools")
+    assert ssh.proc.wait(20) == 0
+    assert "code=" not in ssh.seen and "xxxx" not in ssh.seen
+    assert TokenStore().load("s", locked.url).access_token
 
-    def paste(prompt):
-        url = next(w for w in "".join(shown).split() if w.startswith(locked.issuer))
-        return locked.approve(url)
 
-    real = command.typer.echo
-    monkeypatch.setattr(
-        command.typer, "echo", lambda m, **k: (shown.append(f" {m} "), real(m, **k))
-    )
-    monkeypatch.setattr(command.getpass, "getpass", paste)
+def test_at_a_terminal_the_browser_of_this_mac_may_come_back_too(ssh, locked):
+    httpx.get(locked.approve(ssh.link(locked)), trust_env=False)
+    ssh.until("Signed in to s: 1 tools")  # nobody pressed a key
+    assert ssh.proc.wait(20) == 0
+
+
+def test_begun_by_one_command_and_finished_by_another(state, locked):
     run("mcp", "add", "s", locked.url)
-    done = run("mcp", "login", "s", "--no-browser", "--scopes", "read")
-    assert done.exit_code == 0, done.output
-    assert "code=" not in done.output
+    begun = run("mcp", "login", "s", "--link", "--scopes", "read")
+    assert begun.exit_code == 0, begun.output
+    url = next(w for w in begun.output.split() if w.startswith(locked.issuer))
+    [kept] = (state / "mcp").glob("*.waiting")
+    assert kept.stat().st_mode & 0o777 == 0o600
+    assert json.loads(kept.read_text())["verifier"] not in begun.output
+
+    def finish(text):
+        return run("mcp", "login", "s", "--finish", input=text)
+
+    assert "not the address" in finish(url).output  # the link itself
+    assert (
+        "does not belong" in finish("http://127.0.0.1/callback?state=x&code=y").output
+    )
+    back = locked.approve(url)
+    done = finish(back[:60] + "\n" + back[60:] + "\n")  # broken by a terminal
+    assert done.exit_code == 0 and "1 tools" in done.output, done.output
+    assert back.split("code=")[1][:6] not in done.output
     assert TokenStore().load("s", locked.url).scopes == ["read"]
+    assert not kept.exists()
+    again = finish(back)
+    assert again.exit_code == 1 and "no sign-in is waiting" in again.output
 
 
-def test_a_wrong_pasted_address_ends_it(state, locked, monkeypatch):
-    monkeypatch.setattr(
-        command.getpass, "getpass", lambda p: "http://127.0.0.1/callback?state=x&code=y"
-    )
+def test_a_sign_in_put_aside_ends_after_ten_minutes(state, locked):
     run("mcp", "add", "s", locked.url)
-    done = run("mcp", "login", "s", "--no-browser")
-    assert done.exit_code == 1 and "Not signed in" in done.output
-    assert "/auth/token" not in locked.paths()
+    begun = run("mcp", "login", "s", "--link")
+    url = next(w for w in begun.output.split() if w.startswith(locked.issuer))
+    [kept] = (state / "mcp").glob("*.waiting")
+    kept.write_text(json.dumps({**json.loads(kept.read_text()), "until": 1}))
+    late = run("mcp", "login", "s", "--finish", input=locked.approve(url))
+    assert late.exit_code == 1 and "ten minutes" in late.output
+    assert not kept.exists() and "/auth/token" not in locked.paths()
 
 
 def test_what_cannot_sign_in_says_so(state):

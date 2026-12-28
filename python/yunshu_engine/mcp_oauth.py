@@ -6,6 +6,8 @@ metadata, then RFC 8414 / OpenID metadata of its authorization server); what the
 
 - :class:`SignIn` is one sign-in: it finds the endpoints, gets a client id, listens on this machine for the browser's
   answer and exchanges it. It never opens a browser; whoever started it shows the address.
+  A sign-in may also be begun by one process and finished by another (:meth:`SignIn.put_aside`, :meth:`SignIn.resume`),
+  for a browser on another machine.
 - :class:`TokenStore` keeps one private file per server under ``~/.yunshu/mcp``.
 - :class:`OAuthProvider` gives a connection its token and renews it, once at a time, also between processes.
 
@@ -170,12 +172,22 @@ class TokenStore:
             self.path(made.server, made.url), asdict(made), private=True, indent=1
         )
 
+    def waiting(self, server: str, url: str) -> Path:
+        """Where a sign-in that was begun and not finished lies."""
+        return self.path(server, url).with_suffix(".waiting")
+
     def delete(self, server: str, url: str) -> bool:
+        self.waiting(server, url).unlink(missing_ok=True)
         try:
             self.path(server, url).unlink()
         except FileNotFoundError:
             return False
         return True
+
+    def save_waiting(self, server: str, url: str, kept: dict) -> None:
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(self.root, 0o700)
+        atomic_write_json(self.waiting(server, url), kept, private=True, indent=1)
 
     def stamp(self, server: str, url: str) -> int:
         """Changes when the file does; 0 without one."""
@@ -727,10 +739,74 @@ class SignIn:
         if self._answer is None or self._answer.done():
             raise SignInError("This sign-in already has its answer.")
         self._answer.set_result(got)
+        self.store.waiting(self.server, self.url_of_server).unlink(missing_ok=True)
 
     def submit(self, callback_url: str) -> None:
         """The address the browser ended on, when it could not reach this machine."""
-        self._take(urlsplit(callback_url.strip()).query)
+        # a terminal or a mail may have broken the long address into lines
+        address = re.sub(r"\s+", "", callback_url)
+        try:
+            query = urlsplit(address).query
+        except ValueError:
+            query = ""
+        got = dict(parse_qsl(query, keep_blank_values=True))
+        if not got.get("state") or not ("code" in got or "error" in got):
+            raise SignInError(
+                "This is not the address the browser ended on: it begins with "
+                f"{self._made.redirect_uri if self._made else 'http://127.0.0.1'} and holds a code."
+            )
+        self._take(query)
+
+    async def put_aside(self) -> None:
+        """Stop listening and keep what is needed to finish, for :meth:`resume`. The file is the owner's alone: with it
+        and the browser's answer somebody could finish the sign-in."""
+        assert self._made is not None and self._found is not None
+        left = self._deadline - asyncio.get_running_loop().time()
+        self.store.save_waiting(
+            self.server,
+            self.url_of_server,
+            {
+                "made": asdict(self._made),
+                "state": self._state,
+                "verifier": self._verifier,
+                "says_issuer": self._found.metadata.get(
+                    "authorization_response_iss_parameter_supported"
+                )
+                is True,
+                "until": time.time() + left,
+            },
+        )
+        await self.close()
+
+    @classmethod
+    def resume(cls, server: str, url: str, store: TokenStore | None = None) -> SignIn:
+        """The sign-in put aside for this server; then ``submit()`` and ``wait()``. It stays until it has its answer."""
+        self = cls(server, url, store=store)
+        path = self.store.waiting(server, url)
+        try:
+            kept = json.loads(path.read_text("utf-8"))
+            made = Credentials(**kept["made"])
+            self._state, self._verifier = str(kept["state"]), str(kept["verifier"])
+            left = min(float(kept["until"]) - time.time(), _SIGN_IN_S)
+            says = kept["says_issuer"] is True
+        except (OSError, ValueError, TypeError, KeyError):
+            raise SignInError("no sign-in is waiting: begin a new one") from None
+        if (made.server, made.url) != (server, url) or left <= 0:
+            path.unlink(missing_ok=True)
+            raise SignInError(
+                "the sign-in was begun more than ten minutes ago: begin a new one",
+                "expired",
+            )
+        self._made = made
+        self._found = Discovery(
+            made.resource,
+            made.issuer,
+            {"authorization_response_iss_parameter_supported": says},
+            [],
+        )
+        loop = asyncio.get_running_loop()
+        self._answer, self._deadline = loop.create_future(), loop.time() + left
+        return self
 
     async def wait(self) -> Credentials:
         """The kept credentials."""
