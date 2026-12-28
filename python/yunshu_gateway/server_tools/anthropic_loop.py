@@ -46,6 +46,7 @@ from .runtime import (
     CODE_EDITOR_DESC,
     CODE_EDITOR_SCHEMA,
     CODE_PY_SCHEMA,
+    LAST_ROUND,
     WEB_FETCH_DESC,
     WEB_FETCH_SCHEMA,
     WEB_SEARCH_SCHEMA,
@@ -1188,7 +1189,10 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 round_tools = setup.client_tools + fn_tools
             inner_req = _inner_request(
                 req,
-                history,
+                # without it a model in the middle of its calls writes the next one as text
+                [*history, {"role": "user", "content": LAST_ROUND}]
+                if final_round and rnd and fn_tools
+                else history,
                 round_tools,
                 rnd == 0,
                 setup.defs,

@@ -101,6 +101,7 @@ yunshu launch claude      # or: codex, opencode
 | MiniMax-H3 | `MiniMaxAI/MiniMax-H3`（8-bit 套件） | `/v1/videos` 文生影片，**同步輸出立體聲音訊**（建立、輪詢、MP4；可選 4-8 步 Turbo LoRA）。MiniMax H3 社群授權：不適用於歐盟、英國、韓國、美國。見 [docs/guides/VIDEO.md](docs/guides/VIDEO.md)。 |
 | mlx-lm 的純文字模型 | | 支援工具呼叫、JSON schema 與 logprobs。 |
 | 語音轉文字：Whisper、Qwen3-ASR、Cohere Transcribe 2 與 Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | 透過 mlx-audio 提供 `/v1/audio/transcriptions`。長音訊分片執行，主模型在此期間持續解碼。Cohere Transcribe 2 支援 14 種語言，可自動偵測語言並回傳詞級時間戳。 |
+| Fish Audio 語音（模型檔需自備） | `realtime1-mini-atd`、`drama-3`、`realtime1-mini-thinker`，在這台 Mac 上轉檔 | 判斷對方是否說完、可複製聲音的語音合成，以及聽得懂語音的對話模型。Fish Audio 社群授權：個人與研究用途免費，未經 Fish 授權不得作為託管服務。見 [docs/guides/TRANSPORTS.md](docs/guides/TRANSPORTS.md)。 |
 
 執行 `yunshu doctor -m <model>` 可以確認模型放不放得進記憶體。
 各系列的支援狀況請看[模型支援](docs/guides/MODEL_SUPPORT.md)。

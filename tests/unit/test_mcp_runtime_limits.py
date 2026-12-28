@@ -1,7 +1,7 @@
 """MCP results and scheduling stay bounded without replaying uncertain writes."""
 
 import asyncio
-from types import SimpleNamespace
+import time
 
 import pytest
 
@@ -22,30 +22,77 @@ def tool(name="poll", server="s"):
     )
 
 
-async def test_poll_interval_is_per_tool_and_arguments_and_never_sleeps(monkeypatch):
-    now = [0.0]
-    monkeypatch.setattr(runtime, "time", SimpleNamespace(monotonic=lambda: now[0]))
-    config = MCPServerConfig("s", min_interval_s={"poll": 15})
-    calls = []
+def scripted(answers, config=None):
+    """A connection that gives these answers, and when it was asked."""
+    left, asked = list(answers), []
 
     class Conn:
         async def call_tool(self, name, args):
-            calls.append((name, args))
-            return McpCallResult("working", [], False, {})
+            asked.append(time.monotonic())
+            return McpCallResult(
+                left.pop(0) if len(left) > 1 else left[0], [], False, {}
+            )
 
     conn = Conn()
-    conn.config = config
+    if config:
+        conn.config = config
+    return conn, asked
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    monkeypatch.setattr(runtime, "_POLL_FIRST_S", 0.02)
+    monkeypatch.setattr(runtime, "_POLL_MOST_S", 0.05)
+
+
+async def test_asking_again_waits_until_the_state_changes(quick):
+    queued, running = '{"status":"QUEUING","at":%d}', '{"status": "RUNNING"}'
+    answers = [queued % 1, queued % 2, queued % 3, running, running, '{"status":"COMPLETED"}']  # fmt: skip
+    conn, asked = scripted(answers)
+    poll = tool()
+    poll.mcp_read_only = True
+    rt = ServerToolRuntime([poll])
+    rt._mcp["s"] = conn
+    said = [(await rt.execute("s__poll", {"id": "one"})).text for _ in range(3)]
+    assert said == [queued % 1, running, '{"status":"COMPLETED"}']
+    assert len(asked) == 6 and asked[1] - asked[0] >= 0.019
+    # an end state is an ordinary answer: asked again at once
+    before = time.monotonic()
+    await rt.execute("s__poll", {"id": "one"})
+    assert time.monotonic() - before < 0.015
+
+
+async def test_it_ends_with_the_running_state_after_a_while(quick, monkeypatch):
+    monkeypatch.setattr(runtime, "_POLL_HOLD_S", 0.1)
+    conn, asked = scripted(['{"state":"running"}'])
+    poll = tool()
+    poll.mcp_read_only = True
+    rt = ServerToolRuntime([poll])
+    rt._mcp["s"] = conn
+    await rt.execute("s__poll", {})
+    out = await rt.execute("s__poll", {})
+    assert not out.is_error and "running" in out.text and len(asked) > 2
+
+
+async def test_only_a_declared_poll_is_asked_again(quick):
+    conn, asked = scripted(['{"status":"queued"}'])
+    rt = ServerToolRuntime([tool("create")])
+    rt._mcp["s"] = conn
+    for _ in range(2):
+        await rt.execute("s__create", {"prompt": "p"})
+    assert len(asked) == 2  # what the model asked for, nothing more
+
+
+async def test_poll_interval_is_per_tool_and_arguments(quick):
+    config = MCPServerConfig("s", min_interval_s={"poll": 0.1})
+    conn, asked = scripted(["working on it"], config)
     rt = ServerToolRuntime([tool("create"), tool()])
     rt._mcp["s"] = conn
-    assert not (await rt.execute("s__create", {})).is_error
-    assert (await rt.execute("s__poll", {"id": "one"})).text == "working"
-    deferred = await rt.execute("s__poll", {"id": "one"})
-    assert "still working" in deferred.text.lower() and "later" in deferred.text
-    assert len(calls) == 2
-    await rt.execute("s__poll", {"id": "two"})
-    now[0] = 15
-    await rt.execute("s__poll", {"id": "one"})
-    assert len(calls) == 4
+    await rt.execute("s__create", {})
+    for id_ in ("one", "two", "one"):
+        await rt.execute("s__poll", {"id": id_})
+    assert len(asked) == 4
+    assert asked[2] - asked[0] < 0.09 <= asked[3] - asked[1]
 
 
 async def test_unknown_side_effect_is_reported_and_not_called_again():
