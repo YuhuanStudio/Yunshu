@@ -11,6 +11,7 @@ Yunshu 在兩個方向上支援 Model Context Protocol。
 在 Messages 或 Responses 請求中呼叫遠端 MCP 伺服器（`mcp_servers` 與 `mcp` 工具功能）是另一項功能，見[伺服器端工具](/docs/api/server-tools)。
 
 <Endpoint method="POST" path="/v1/mcp" />
+<Endpoint method="DELETE" path="/v1/mcp" />
 <Endpoint method="GET" path="/v1/mcp/sse" />
 <Endpoint method="GET" path="/v1/mcp/tools" />
 <Endpoint method="GET" path="/v1/mcp/client/status" />
@@ -32,39 +33,42 @@ Yunshu 在兩個方向上支援 Model Context Protocol。
 
 ## MCP 伺服器
 
-### 實作的協定
+### 協定
 
-- 傳輸：每個 `POST /v1/mcp` 帶一則 JSON-RPC 2.0 訊息，以單一 `application/json` 回應作答。不支援批次陣列（會回傳錯誤物件）。伺服器是無狀態的：不發放 session id，也不保留每個用戶端的狀態。
-- 沒有 `id` 的訊息是通知，回應 `204 No Content`。明確寫成 `id: null` 的視為請求。
-- `initialize` 回報 `protocolVersion` 為 `2024-11-05`、`serverInfo` 為 `{"name": "yunshu", "version": ...}`，以及 `tools`、`resources`、`prompts` 能力（都沒有 `listChanged` 或 `subscribe`）。
-- 由伺服器主動發起的訊息（sampling、roots、logging、進度通知、資源訂閱）尚未實作。
+只有一個端點 `POST /v1/mcp`（streamable HTTP），支援下列協定版本。用戶端提出的版本只要有支援就照用。
+
+| 版本 | 運作方式 |
+| --- | --- |
+| `2026-07-28` | 不需交握，也沒有 session。每個請求在 `params._meta` 寫明版本與能力，並在 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` 標頭重複一次。`server/discover` 列出伺服器提供什麼。 |
+| `2025-03-26`, `2025-06-18`, `2025-11-25` | 先呼叫 `initialize`。回應帶 `Mcp-Session-Id` 標頭；session 屬於開啟它的金鑰，`DELETE /v1/mcp` 結束它。不認得或已結束的 session 回 `404`，用戶端之後重新 initialize（伺服器重新啟動後也一樣）。沒帶這個標頭的請求照樣處理。 |
+| `2024-11-05` | `initialize`，沒有 session。舊的 HTTP+SSE 形式也能用：`GET /v1/mcp/sse` 告知要 POST 的位址，回覆從這條串流送回。`initialize` 給了不認得的版本時，回覆 `2025-11-25`。 |
+
+- `tools/call` 超過半秒，且用戶端接受 `text/event-stream` 時，以事件串流回覆：請求帶有 `progressToken` 就每隔幾秒送一則 `notifications/progress`（已經過的時間；總量未知），否則送註解行保持連線，最後送出結果。
+- 取消方式：關閉回應，或送出 `notifications/cancelled`（有交握的版本，需同一金鑰、同一 session）。模型會停止生成。
+- 來自網頁的請求，除非 `Origin` 是本機、伺服器自己或列在 `YUNSHU_CORS_ORIGINS`，否則回 `403`。
+- 沒有 `id` 的訊息是通知，回應 `202 Accepted`。
 
 方法：
 
 | 方法 | 行為 |
 | --- | --- |
-| `initialize` | 回傳上述能力。 |
-| `notifications/initialized` | 接受。 |
-| `ping` | 回傳 `{}`。 |
-| `tools/list` | 列出下列工具，以及嵌入程式碼在行程內註冊的任何工具。 |
-| `tools/call` | 執行工具。未知的工具：錯誤 `-32601`。 |
-| `resources/list` | 每個已註冊的模型一筆資源，`yunshu://models/<model id>`，MIME 為 `application/json`。單模型模式下為空。 |
-| `resources/read` | 讀取上述 URI（以 JSON 文字回傳模型資訊）。未知的 URI：錯誤 `-32602`。 |
-| `prompts/list`、`prompts/get` | 四個內建提示範本：`summarize`（`text`）、`translate`（`text`、`target_language`）、`code_review`（`code`、`language`）與 `explain`（`concept`）。缺少必要引數：錯誤 `-32602`。 |
+| `initialize`、`notifications/initialized`、`ping` | 只有需要交握的版本。 |
+| `server/discover` | 只有 `2026-07-28`。 |
+| `tools/list`、`tools/call` | 下列工具。未知的工具是錯誤 `-32602`。 |
+| `resources/list`、`resources/read`、`resources/templates/list` | 每個已註冊的模型一筆資源 `yunshu://models/<model id>`（以 JSON 文字回傳模型資訊）；單模型模式下沒有。沒有範本。 |
+| `prompts/list`、`prompts/get` | 四個內建提示範本：`summarize`（`text`）、`translate`（`text`、`target_language`）、`code_review`（`code`、`language`）與 `explain`（`concept`）。 |
 
-其他方法回傳錯誤 `-32601`（找不到方法）。JSON 無效是 `-32700`，封包格式錯誤是 `-32600`，參數錯誤是 `-32602`，非預期的失敗是 `-32603`，訊息固定為 `Internal error`。
+不支援批次（JSON 陣列）。伺服器不會主動向用戶端發請求（沒有 sampling、elicitation、roots），沒有清單變更或資源訂閱，中斷的串流也不能續傳。
 
 ### 工具
 
 | 工具 | 引數 | 結果 |
 | --- | --- | --- |
-| `generate` | `model`（schema 中為必填；省略時使用預設模型）、`messages`（`{role, content}` 陣列，必填）、`max_tokens`（512）、`temperature`（0.7）、`top_p`、`top_k`、`min_p`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`enable_thinking`、`seed`、`stop` | 一個 `text` 內容項目，內容為產生的文字。 |
-| `synthesize_speech` | `text`（必填）、`voice`（預設 `alloy`） | 一個 `text` 項目與一個 `audio` 項目（base64 WAV，`audio/wav`）。需要多模型模式並已載入 TTS 模型。 |
-| `generate_image` | `prompt`（必填）、`width`、`height`（預設 512）、`num_inference_steps`（預設 4）、`seed` | 一個 `image` 項目（base64 PNG，`image/png`）與一個 `text` 項目。需要多模型模式並已載入圖片模型。 |
+| `generate` | `messages`（`{role, content}` 陣列，必填）、`model`（省略時用預設模型）、`max_tokens`（512，最多 8192）、`temperature`（省略時用模型自己的值，否則 1.0）、`top_p`、`top_k`、`min_p`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`enable_thinking`、`seed`、`stop` | 產生的文字，同時以結構化內容附上 `finish_reason` 與 token 數。 |
+| `synthesize_speech` | `text`（必填）、`voice`（預設 `alloy`） | 一個 `text` 項目與一個 `audio` 項目（base64 WAV）。需要已載入語音模型。 |
+| `generate_image` | `prompt`（必填）、`width`、`height`（預設 512）、`num_inference_steps`（預設 4）、`seed` | 一個 `image` 項目（base64 PNG）與一個 `text` 項目。需要已載入圖片模型。 |
 
-結果採標準格式 `{"content": [...], "isError": false}`。工具執行時失敗（模型未載入、引擎錯誤）是一般結果，帶有 `isError: true`，訊息在 `text` 項目中；缺少必要引數則是 JSON-RPC 錯誤 `-32602`。文字與 base64 內容會在約 1 MB 處截斷。
-
-`generate` 的引數比 Chat Completions 少：沒有工具、沒有串流，也沒有結構化輸出。需要這些功能請用 [Chat Completions](/docs/api/chat-completions)。
+三個工具都標註為唯讀、不具破壞性、不接觸外部：只產生新內容，不改動任何東西。工具執行中失敗時，結果帶 `isError: true`。超過 1 MB 的文字會截斷；超過 32 MiB 的圖片或聲音會拒絕。`generate` 沒有工具呼叫、逐 token 串流或自訂輸出結構；需要這些請用 [Chat Completions](/docs/api/chat-completions)。
 
 ### 範例
 
@@ -76,7 +80,7 @@ curl http://localhost:8000/v1/mcp \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
        "params": {"name": "generate",
-                  "arguments": {"model": "local", "max_tokens": 64,
+                  "arguments": {"max_tokens": 64,
                                 "messages": [{"role": "user", "content": "Say hello."}]}}}'
 ```
 
@@ -95,7 +99,6 @@ def rpc(method, params=None, id=1):
     )
     return r.json()
 
-print(rpc("initialize")["result"]["serverInfo"])
 print([t["name"] for t in rpc("tools/list")["result"]["tools"]])
 out = rpc("tools/call", {"name": "generate", "arguments": {"messages": [{"role": "user", "content": "Hi"}]}})
 print(out["result"]["content"][0]["text"])
@@ -107,18 +110,37 @@ print(out["result"]["content"][0]["text"])
 `tools/call` 的回應：
 
 ```json
-{ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": "Hello!" }], "isError": false } }
+{ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": "Hello!" }],
+  "structuredContent": { "text": "Hello!", "finish_reason": "stop", "prompt_tokens": 12, "completion_tokens": 3 },
+  "isError": false } }
 ```
 
 ### REST 探索
 
-`GET /v1/mcp/tools` 回傳與 `tools/list` 相同的工具清單，但沒有 JSON-RPC 外層：`{"tools": [{name, description, inputSchema}]}`。
-
-`GET /v1/mcp/sse` 開啟一條 Server-Sent Events 串流，先送出一次 `event: endpoint`，內容為 `data: /v1/mcp`，之後大約每 15 秒送出一次 `event: ping`，直到用戶端中斷連線。它只負責宣告該往哪裡 POST：回應仍然在每個 `POST /v1/mcp` 的本文中，而不是這條串流。因此期待在事件串流上收到回覆的舊式 HTTP+SSE 用戶端會收不到；請使用接受 POST 回傳純 JSON 回應的用戶端。
+`GET /v1/mcp/tools` 回傳不含 JSON-RPC 外層的工具清單：`{"tools": [...]}`。
 
 ### 連接用戶端
 
-支援 HTTP 伺服器、且接受每次 POST 以 JSON 回覆的 MCP 用戶端，可以把 `http://localhost:8000/v1/mcp` 當成伺服器 URL；開啟驗證時，以 `Authorization` 標頭帶上 bearer token。Claude Code 的作法是 `claude mcp add` 的 HTTP 傳輸；Codex 與其他代理程式在各自的 MCP 設定中有對應的選項。由於伺服器實作的是協定版本 `2024-11-05` 與上述工具，預期的用途是「把我的本機模型當成工具來呼叫」，而不是取代代理程式自己的工具。以 Yunshu 作為模型端點的程式開發代理程式（見[代理程式](/docs/guides/agents)）並不需要這個伺服器：它們自己連到自己的 MCP 伺服器，工具會以一般函式工具的形式交給模型。
+把用戶端指向 `http://localhost:8000/v1/mcp`。只有開啟驗證時才需要標頭。Claude Code、Codex 與 opencode（`opencode.json`）：
+
+```bash
+claude mcp add --transport http yunshu http://localhost:8000/v1/mcp \
+  --header "Authorization: Bearer $YUNSHU_API_KEY"
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[mcp_servers.yunshu]
+url = "http://localhost:8000/v1/mcp"
+bearer_token_env_var = "YUNSHU_API_KEY"
+```
+
+```json
+{ "mcp": { "yunshu": { "type": "remote", "url": "http://localhost:8000/v1/mcp",
+  "headers": { "Authorization": "Bearer {env:YUNSHU_API_KEY}" } } } }
+```
+
+這個伺服器沒有 OAuth 登入，請用金鑰。以 Yunshu 作為模型的程式開發代理程式（見[代理程式](/docs/guides/agents)）不需要這個伺服器：它們自己連到自己的 MCP 伺服器。
 
 ## MCP 用戶端連線池
 
@@ -212,7 +234,9 @@ Ollama 和 Gemini 使用單次生成管線，不會進入這個迴圈。Realtime
 | --- | --- |
 | JSON 無效 | HTTP 200，JSON-RPC 錯誤 `-32700`。 |
 | 不是 JSON 物件、封包格式錯誤、`jsonrpc` 不對 | JSON-RPC 錯誤 `-32600`。 |
-| 未知的方法或工具 | JSON-RPC 錯誤 `-32601`。 |
+| 未知的方法 | JSON-RPC 錯誤 `-32601`（`2026-07-28` 為 HTTP `404`）。 |
+| 未知的工具 | JSON-RPC 錯誤 `-32602`。 |
+| 缺標頭或 `_meta`、版本不支援（`2026-07-28`） | HTTP `400`，`-32602`、`-32020` 或 `-32022`。 |
 | 缺少或無效的參數 | JSON-RPC 錯誤 `-32602`。 |
 | 非預期的失敗 | JSON-RPC 錯誤 `-32603`，訊息 `Internal error`。 |
 | 驗證或權限失敗 | JSON-RPC 錯誤 `-32600`，HTTP `401` 或 `403`。 |
@@ -224,8 +248,9 @@ Ollama 和 Gemini 使用單次生成管線，不會進入這個迴圈。Realtime
 | --- | --- |
 | `POST /v1/mcp` 的 `initialize`、工具、資源、提示、`ping` | <Support status="supported">支援</Support> |
 | `generate`、`synthesize_speech`、`generate_image` 工具 | <Support status="supported">支援（後兩者需要已載入的 TTS 或圖片模型）</Support> |
-| Session、JSON-RPC 批次、伺服器對用戶端的請求、進度、訂閱 | <Support status="unsupported">尚未支援</Support> |
-| 在舊式 SSE 串流上回覆 | <Support status="unsupported">尚未支援（回覆在 POST 本文中）</Support> |
+| 版本協商、session、SSE 回覆、進度、取消、結構化結果、工具註記 | <Support status="supported">支援</Support> |
+| 批次、伺服器對用戶端的請求、訂閱、串流續傳、本伺服器的 OAuth | <Support status="unsupported">尚未支援</Support> |
+| 在舊式 HTTP+SSE 串流上回覆 | <Support status="supported">支援</Support> |
 | MCP 用戶端連線池（stdio、SSE、streamable HTTP）、狀態路由 | <Support status="partial">即時設定與 OAuth；模型迴圈內的工具執行見伺服器端工具</Support> |
 
 ## 相關頁面

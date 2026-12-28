@@ -39,6 +39,7 @@
  "engine DELETE /v1/evals/{eval_id}": "infer",
  "engine DELETE /v1/evals/{eval_id}/runs/{run_id}": "infer",
  "engine DELETE /v1/files/{file_id}": "infer",
+ "engine DELETE /v1/mcp": "infer",
  "engine DELETE /v1/messages/batches/{batch_id}": "infer",
  "engine DELETE /v1/requests/{request_id}": "infer",
  "engine DELETE /v1/responses/{response_id}": "infer",

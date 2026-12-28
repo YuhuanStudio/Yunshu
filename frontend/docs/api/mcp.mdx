@@ -11,6 +11,7 @@ Yunshu speaks the Model Context Protocol in two directions.
 Calling remote MCP servers from a Messages or Responses request (the `mcp_servers` and `mcp` tool features) is a separate feature, described in [Server tools](/docs/api/server-tools).
 
 <Endpoint method="POST" path="/v1/mcp" />
+<Endpoint method="DELETE" path="/v1/mcp" />
 <Endpoint method="GET" path="/v1/mcp/sse" />
 <Endpoint method="GET" path="/v1/mcp/tools" />
 <Endpoint method="GET" path="/v1/mcp/client/status" />
@@ -32,39 +33,42 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set; send `Authoriza
 
 ## The MCP server
 
-### Protocol as implemented
+### Protocol
 
-- Transport: one JSON-RPC 2.0 message per `POST /v1/mcp`, answered with a single `application/json` response. Batch arrays are not supported (an error object is returned). The server is stateless: it issues no session id and keeps no per-client state.
-- A message without an `id` is a notification and gets `204 No Content`. An explicit `id: null` is treated as a request.
-- `initialize` reports `protocolVersion` `2024-11-05`, `serverInfo` `{"name": "yunshu", "version": ...}` and the capabilities `tools`, `resources` and `prompts` (none of them with `listChanged` or `subscribe`).
-- Server-initiated messages (sampling, roots, logging, progress notifications, resource subscriptions) are not implemented.
+One endpoint, `POST /v1/mcp` (streamable HTTP), serves these protocol versions. The client's version is used when Yunshu serves it.
+
+| Version | How it works |
+| --- | --- |
+| `2026-07-28` | No handshake and no session. Every request names its version and capabilities in `params._meta` and repeats them in the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers. `server/discover` lists what the server does. |
+| `2025-03-26`, `2025-06-18`, `2025-11-25` | `initialize` first. The answer carries an `Mcp-Session-Id` header; a session belongs to the key that opened it, and `DELETE /v1/mcp` ends it. An unknown or ended session gets `404`, after which a client initializes again (also after a server restart). A request without the header is served too. |
+| `2024-11-05` | `initialize` without a session. The older HTTP+SSE form works as well: `GET /v1/mcp/sse` names the address to post to, and the replies arrive on that stream. `initialize` with an unknown version is answered with `2025-11-25`. |
+
+- A `tools/call` that takes longer than half a second is answered as an event stream when the client accepts `text/event-stream`: a `notifications/progress` every few seconds if the request has a `progressToken` (elapsed time; the total is not known), else a comment that keeps the connection open, then the result.
+- To cancel: close the response, or send `notifications/cancelled` (versions with a handshake, same key and same session). The model stops generating.
+- A request from a web page is refused with `403` unless its `Origin` is local, the server's own or in `YUNSHU_CORS_ORIGINS`.
+- A message without an `id` is a notification and gets `202 Accepted`.
 
 Methods:
 
 | Method | Behavior |
 | --- | --- |
-| `initialize` | Returns the capabilities above. |
-| `notifications/initialized` | Accepted. |
-| `ping` | Returns `{}`. |
-| `tools/list` | Lists the tools below, plus any tools registered in-process by embedding code. |
-| `tools/call` | Runs a tool. Unknown tool: error `-32601`. |
-| `resources/list` | One resource per registered model, `yunshu://models/<model id>`, MIME `application/json`. Empty in single-model mode. |
-| `resources/read` | Reads one of those URIs (model info as JSON text). Unknown URI: error `-32602`. |
-| `prompts/list`, `prompts/get` | Four built-in prompt templates: `summarize` (`text`), `translate` (`text`, `target_language`), `code_review` (`code`, `language`) and `explain` (`concept`). Missing required arguments: error `-32602`. |
+| `initialize`, `notifications/initialized`, `ping` | Versions with a handshake only. |
+| `server/discover` | `2026-07-28` only. |
+| `tools/list`, `tools/call` | The tools below. An unknown tool is error `-32602`. |
+| `resources/list`, `resources/read`, `resources/templates/list` | One resource per registered model, `yunshu://models/<model id>` (model info as JSON text); none in single-model mode. No templates. |
+| `prompts/list`, `prompts/get` | Four built-in prompt templates: `summarize` (`text`), `translate` (`text`, `target_language`), `code_review` (`code`, `language`) and `explain` (`concept`). |
 
-Other methods return error `-32601` (method not found). Invalid JSON is `-32700`, a malformed envelope is `-32600`, bad parameters are `-32602`, and an unexpected failure is `-32603` with the generic message `Internal error`.
+Batches (a JSON array) are not supported. The server sends no requests of its own to the client (no sampling, elicitation or roots), has no list-change or resource subscriptions, and does not resume a broken stream.
 
 ### Tools
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `generate` | `model` (required in the schema; if omitted the default model is used), `messages` (array of `{role, content}`, required), `max_tokens` (512), `temperature` (0.7), `top_p`, `top_k`, `min_p`, `repetition_penalty`, `frequency_penalty`, `presence_penalty`, `enable_thinking`, `seed`, `stop` | One `text` content item with the generated text. |
-| `synthesize_speech` | `text` (required), `voice` (default `alloy`) | A `text` item and an `audio` item (base64 WAV, `audio/wav`). Needs multi-model mode with a TTS model loaded. |
-| `generate_image` | `prompt` (required), `width`, `height` (default 512), `num_inference_steps` (default 4), `seed` | An `image` item (base64 PNG, `image/png`) and a `text` item. Needs multi-model mode with an image model loaded. |
+| `generate` | `messages` (array of `{role, content}`, required), `model` (omitted: the default model), `max_tokens` (512, at most 8192), `temperature` (omitted: the model's own value, else 1.0), `top_p`, `top_k`, `min_p`, `repetition_penalty`, `frequency_penalty`, `presence_penalty`, `enable_thinking`, `seed`, `stop` | The text, and the same as structured content with `finish_reason` and token counts. |
+| `synthesize_speech` | `text` (required), `voice` (default `alloy`) | A `text` item and an `audio` item (base64 WAV). Needs a loaded speech model. |
+| `generate_image` | `prompt` (required), `width`, `height` (default 512), `num_inference_steps` (default 4), `seed` | An `image` item (base64 PNG) and a `text` item. Needs a loaded image model. |
 
-Results use the standard shape `{"content": [...], "isError": false}`. A failure while a tool runs (model not loaded, engine error) is a normal result with `isError: true` and the message in a `text` item; a missing required argument is a JSON-RPC error `-32602`. Text and base64 payloads are truncated at about 1 MB.
-
-`generate` has a smaller argument set than Chat Completions: no tools, no streaming and no structured output. Use [Chat Completions](/docs/api/chat-completions) for those.
+All three are annotated as read-only, not destructive and closed-world: they make new content and change nothing. A failure while a tool runs is a result with `isError: true`. Text over 1 MB is truncated; an image or sound over 32 MiB is refused. `generate` has no tool calling, token streaming or output schema of your own; use [Chat Completions](/docs/api/chat-completions) for those.
 
 ### Examples
 
@@ -76,7 +80,7 @@ curl http://localhost:8000/v1/mcp \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
        "params": {"name": "generate",
-                  "arguments": {"model": "local", "max_tokens": 64,
+                  "arguments": {"max_tokens": 64,
                                 "messages": [{"role": "user", "content": "Say hello."}]}}}'
 ```
 
@@ -95,7 +99,6 @@ def rpc(method, params=None, id=1):
     )
     return r.json()
 
-print(rpc("initialize")["result"]["serverInfo"])
 print([t["name"] for t in rpc("tools/list")["result"]["tools"]])
 out = rpc("tools/call", {"name": "generate", "arguments": {"messages": [{"role": "user", "content": "Hi"}]}})
 print(out["result"]["content"][0]["text"])
@@ -107,18 +110,37 @@ print(out["result"]["content"][0]["text"])
 Response to `tools/call`:
 
 ```json
-{ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": "Hello!" }], "isError": false } }
+{ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": "Hello!" }],
+  "structuredContent": { "text": "Hello!", "finish_reason": "stop", "prompt_tokens": 12, "completion_tokens": 3 },
+  "isError": false } }
 ```
 
 ### REST discovery
 
-`GET /v1/mcp/tools` returns the same tool list as `tools/list` without the JSON-RPC envelope: `{"tools": [{name, description, inputSchema}]}`.
-
-`GET /v1/mcp/sse` opens a Server-Sent Events stream that sends `event: endpoint` with `data: /v1/mcp` once, then `event: ping` roughly every 15 seconds until the client disconnects. It only announces where to POST: responses still come back in the body of each `POST /v1/mcp`, not on this stream. A legacy HTTP+SSE client that expects replies on the event stream will therefore not get them; use a client that accepts plain JSON responses to POST.
+`GET /v1/mcp/tools` returns the tool list without the JSON-RPC envelope: `{"tools": [...]}`.
 
 ### Connecting a client
 
-An MCP client that supports HTTP servers and accepts a JSON reply to each POST can use `http://localhost:8000/v1/mcp` as its server URL, with the bearer token as an `Authorization` header when authentication is on. For Claude Code that is the HTTP transport of `claude mcp add`; Codex and other agents have an equivalent setting in their MCP configuration. Because the server implements protocol version `2024-11-05` and the tools above, expect to use it for "call my local model as a tool", not as a replacement for the agent's own tools. Coding agents that run against Yunshu as their model endpoint (see [Agents](/docs/guides/agents)) do not need this server: they connect to their own MCP servers themselves, and the tools reach the model as ordinary function tools.
+Point the client at `http://localhost:8000/v1/mcp`. The header is needed only when authentication is on. Claude Code, Codex, and opencode (`opencode.json`):
+
+```bash
+claude mcp add --transport http yunshu http://localhost:8000/v1/mcp \
+  --header "Authorization: Bearer $YUNSHU_API_KEY"
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[mcp_servers.yunshu]
+url = "http://localhost:8000/v1/mcp"
+bearer_token_env_var = "YUNSHU_API_KEY"
+```
+
+```json
+{ "mcp": { "yunshu": { "type": "remote", "url": "http://localhost:8000/v1/mcp",
+  "headers": { "Authorization": "Bearer {env:YUNSHU_API_KEY}" } } } }
+```
+
+There is no OAuth sign-in on this server; use a key. Coding agents that use Yunshu as their model (see [Agents](/docs/guides/agents)) do not need this server: they connect to their own MCP servers themselves.
 
 ## The MCP client pool
 
@@ -212,7 +234,9 @@ An empty running pool reports zero connected servers and tools. An embedded app 
 | --- | --- |
 | Invalid JSON | HTTP 200, JSON-RPC error `-32700`. |
 | Not a JSON object, bad envelope, wrong `jsonrpc` | JSON-RPC error `-32600`. |
-| Unknown method or tool | JSON-RPC error `-32601`. |
+| Unknown method | JSON-RPC error `-32601` (HTTP `404` in `2026-07-28`). |
+| Unknown tool | JSON-RPC error `-32602`. |
+| Missing headers or `_meta`, unsupported version (`2026-07-28`) | HTTP `400` with `-32602`, `-32020` or `-32022`. |
 | Missing or invalid parameters | JSON-RPC error `-32602`. |
 | Unexpected failure | JSON-RPC error `-32603`, message `Internal error`. |
 | Authentication or permission failure | JSON-RPC error `-32600` with HTTP `401` or `403`. |
@@ -224,8 +248,9 @@ An empty running pool reports zero connected servers and tools. An embedded app 
 | --- | --- |
 | `POST /v1/mcp` with `initialize`, tools, resources, prompts, `ping` | <Support status="supported">supported</Support> |
 | `generate`, `synthesize_speech`, `generate_image` tools | <Support status="supported">supported (the last two need a loaded TTS or image model)</Support> |
-| Sessions, JSON-RPC batches, server-to-client requests, progress, subscriptions | <Support status="unsupported">not supported</Support> |
-| Replies on the legacy SSE stream | <Support status="unsupported">not supported (replies are in the POST body)</Support> |
+| Version negotiation, sessions, SSE answers, progress, cancellation, structured results, tool annotations | <Support status="supported">supported</Support> |
+| Batches, server-to-client requests, subscriptions, stream resumption, OAuth on this server | <Support status="unsupported">not supported</Support> |
+| Replies on the legacy HTTP+SSE stream | <Support status="supported">supported</Support> |
 | MCP client pool (stdio, SSE, streamable HTTP), status routes | <Support status="partial">live configuration and OAuth; tool execution inside a model loop is described in Server tools</Support> |
 
 ## Related

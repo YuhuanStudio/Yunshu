@@ -7,19 +7,26 @@ method table and the full route list are in [API_SURFACE.md](API_SURFACE.md).
 
 ## 1. Serve MCP (`/v1/mcp`)
 
-`POST /v1/mcp` takes JSON-RPC 2.0 messages. Supported methods: `initialize`, `notifications/initialized`,
-`tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get` and `ping`.
-Requests without an `id` are notifications and get no response body.
+`POST /v1/mcp` is a streamable HTTP MCP endpoint. Versions served:
 
-| Method | Answer |
+| Version | How it works |
 |---|---|
-| `initialize` | `protocolVersion`, `capabilities` (tools, resources, prompts) and `serverInfo` (`yunshu` and its version), protocol version `2024-11-05`. |
-| `notifications/initialized`, `ping` | An empty result (no body for a notification). |
-| `tools/list`, `tools/call` | The tools below. |
-| `resources/list`, `resources/read` | One read-only resource per served model (`yunshu://models/{id}`). |
-| `prompts/list`, `prompts/get` | The built-in prompt templates `summarize`, `translate`, `code_review`, `explain`. |
+| `2026-07-28` | No handshake, no session: every request carries its version and capabilities in `params._meta` and in the `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` headers. `server/discover` lists the server. |
+| `2025-03-26` to `2025-11-25` | `initialize`, then an `Mcp-Session-Id` bound to the key; `DELETE /v1/mcp` ends it, an unknown one gets `404`. Requests without the header are served too. |
+| `2024-11-05` | `initialize` without a session; or the HTTP+SSE form through `GET /v1/mcp/sse`, with replies on that stream. |
 
-An unknown method is a JSON-RPC `-32601` error, invalid JSON `-32700`, a malformed envelope `-32600`. A JSON array (a batch) is not supported: it is answered with one `-32600` error.
+A version Yunshu does not serve is answered with `2025-11-25` by `initialize`, and refused with `-32022` by
+`2026-07-28`. Methods: `initialize`, `notifications/initialized`, `ping` (handshake versions), `server/discover`
+(`2026-07-28`), `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list` (empty),
+`prompts/list`, `prompts/get`.
+
+- A tool call longer than half a second is answered as an event stream to a client that accepts
+  `text/event-stream`, with `notifications/progress` when the request has a `progressToken`.
+- Closing the response, or `notifications/cancelled` from the same key and session, stops the work.
+- A foreign browser `Origin` gets `403` (local, same-origin and `YUNSHU_CORS_ORIGINS` pass).
+- A message without an `id` gets `202`. A JSON array (a batch) is not supported.
+- Not offered: server-to-client requests, list-change and resource subscriptions, resumption of a broken stream,
+  OAuth sign-in to this server.
 
 The tools exposed are:
 
@@ -29,13 +36,15 @@ The tools exposed are:
 | `synthesize_speech` | Text to speech. |
 | `generate_image` | Image generation. |
 
+All three are annotated read-only, not destructive, closed-world; `generate` also returns structured content (`text`, `finish_reason`, token counts). Connect with `claude mcp add --transport http yunshu http://127.0.0.1:8000/v1/mcp`, or a `[mcp_servers.yunshu]` `url` in Codex.
+
 Auth follows the rest of the server: with `YUNSHU_AUTH_TOKEN` set, send `Authorization: Bearer <token>`. An
 MCP permission or auth denial comes back as a JSON-RPC error object (with the denial's HTTP status), not an OpenAI-style error envelope.
 
 Other read routes on the same surface:
 
 - `GET /v1/mcp/tools` returns the same result as `tools/list`.
-- `GET /v1/mcp/sse` opens an SSE stream that starts with an endpoint event.
+- `GET /v1/mcp/sse` opens the HTTP+SSE stream: an endpoint event, then the replies to the messages posted there.
 
 Example:
 

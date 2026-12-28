@@ -20,6 +20,12 @@ ALLOW_HEADERS = [
     "Content-Type",
     "Accept",
     "X-Request-ID",
+    # MCP over streamable HTTP
+    "Mcp-Session-Id",
+    "Mcp-Protocol-Version",
+    "Mcp-Method",
+    "Mcp-Name",
+    "Last-Event-ID",
     # Anthropic SDK headers
     "anthropic-version",
     "anthropic-beta",
@@ -52,6 +58,7 @@ class LiveCORSMiddleware(CORSMiddleware):
             allow_credentials=credentials_allowed(self._origins),
             allow_methods=ALLOW_METHODS,
             allow_headers=ALLOW_HEADERS,
+            expose_headers=["Mcp-Session-Id"],
             max_age=3600,  # Cache preflight for 1 hour to reduce OPTIONS overhead
         )
 
