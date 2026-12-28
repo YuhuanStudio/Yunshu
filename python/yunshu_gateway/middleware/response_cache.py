@@ -13,6 +13,7 @@ import logging
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from ..auth_guard import is_admin, resolve_owner
 from ..x_yunshu import CACHE_STORE_HEADER, cache_store_off
 from .body import ClientDisconnected, outline_of, read_body
 
@@ -73,14 +74,10 @@ class ResponseCacheMiddleware:
                 await self.app(scope, receive, send)
                 return
 
-            # namespace the cache by the caller's
-            # credential. The key was body-only, so a HIT could return one API key's
-            # cached response to another key for a byte-identical body — a
-            # cross-key data leak (the HIT short-circuits before the route
-            # handler runs, so per-key checks there would be skipped). Folding the
-            # bearer token in means a HIT can only be served to the same key that
-            # cached it (and that key already passed the route checks for that body).
-            _auth = request.headers.get("Authorization", "")
+            # One namespace per caller: a HIT ends before the route's own checks, so it may only go to whoever
+            # cached it. The caller is who the auth layer (outside this one) found, whichever header, query or
+            # subprotocol carried the key.
+            _caller = f"{resolve_owner(request)}\x00{is_admin(request)}"
             # A body that references stored state (uploaded files, earlier responses,
             # conversations) can change meaning without the body changing (file expiry
             # or deletion, store edits), and a HIT would skip the route's validation.
@@ -94,7 +91,7 @@ class ResponseCacheMiddleware:
             # The endpoint too: one body can be valid for both Chat and Completions
             # (each ignores the other's fields) and they return different shapes.
             named = (
-                _auth.encode("utf-8")
+                _caller.encode("utf-8")
                 + b"\x00"
                 + request.url.path.encode("utf-8")
                 + b"\x00"

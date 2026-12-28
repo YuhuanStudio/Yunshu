@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import os
-import shutil
 import sys
 import time
 import uuid
@@ -166,8 +165,8 @@ class CodeExecutor:
         if self._sem is None:
             self._sem = asyncio.Semaphore(MAX_CONCURRENT)
         async with self._lock(c.id):
-            out_dir = c.out / uuid.uuid4().hex[:12]
-            out_dir.mkdir(mode=0o700)
+            call = uuid.uuid4().hex[:12]
+            out_dir = cfiles.make_output_dir(c, call)
             argv = self.srt_argv(
                 c,
                 [
@@ -197,11 +196,9 @@ class CodeExecutor:
                             f"The sandbox runtime cannot be started ({e}). "
                             + INSTALL_HINT
                         ) from e
-                files, refused = await asyncio.to_thread(
-                    self._capture, out_dir, c.owner
-                )
+                files, refused = await asyncio.to_thread(self._capture, c, call)
             finally:
-                shutil.rmtree(out_dir, ignore_errors=True)
+                cfiles.drop_output_dir(c, call)
         res = ExecResult(
             stdout=clip(r.stdout, r.stdout_truncated),
             stderr=clip(r.stderr, r.stderr_truncated),
@@ -244,28 +241,28 @@ class CodeExecutor:
         res.text = res.text or model_text(res)
         return res
 
-    def _capture(self, out_dir: Path, owner: str = "") -> tuple[list[dict], list[dict]]:
+    def _capture(self, c: Container, call: str) -> tuple[list[dict], list[dict]]:
         """Top-level regular files left in $OUTPUT_DIR become Files API entries; ``(stored, refused)``."""
         from ..files_store import FileStoreError, get_store
 
         found: list[dict] = []
         refused: list[dict] = []
-        for p in sorted(out_dir.iterdir())[:MAX_FILES_PER_CALL]:
-            if p.is_symlink() or not p.is_file():
-                continue
+        for name, size, data in cfiles.read_output_dir(c, call, MAX_FILES_PER_CALL):
             try:
+                if data is None:
+                    raise FileStoreError(413, "the file is too large")
                 meta = get_store().put(
-                    p.read_bytes(),
-                    p.name,
+                    data,
+                    name,
                     purpose="code_execution_output",
                     downloadable=True,
-                    owner=owner,
+                    owner=c.owner,
                 )
             except FileStoreError as e:
-                logger.warning("code_exec output %s not stored: %s", p.name, e)
-                refused.append(_refusal(p.name, p.stat().st_size, e))
+                logger.warning("code_exec output %s not stored: %s", name, e)
+                refused.append(_refusal(name, size, e))
                 continue
-            found.append({"file_id": meta["id"], "filename": p.name})
+            found.append({"file_id": meta["id"], "filename": name})
         return found, refused
 
     # ── python REPL (persistent process per container) ───────────────────────
