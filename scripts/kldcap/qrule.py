@@ -28,7 +28,13 @@ Where the numbers come from (Qwen4-35B-A3B, stored captures, ``docs/guides/VERIF
   loss nobody would ship, costs 22 to 43 % KLD and 0.3 to 1.4 top-1 points.
 
 Every verdict carries its own positive controls (``CONTROLS``), computed from the base's stored records: logits scaled down, and another first choice on 2 %
-of the tokens, on the prefill paths and on the decode paths together. If the rule does not FAIL them, the verdict is INCONCLUSIVE."""
+of the tokens, on the prefill paths and on the decode paths together. If the rule does not FAIL them, the verdict is INCONCLUSIVE.
+
+The scale of the down-scaling control is not a constant. A fixed 0.985 costs 0.4 % KLD on Qwen4-35B-A3B while the floor of its paths is 1.4 to 2.5 %
+(``lead/q149full.out``, 12-28; READY-S148), so that control could never FAIL and every verdict on this checkpoint was INCONCLUSIVE for a reason that says
+nothing about the change. Each path now takes the first scale of ``CONTROL_SCALES`` whose own KLD cost is at least ``CONTROL_OVER_FLOOR`` times that path's
+floor, and that one must FAIL; a path where even the last scale stays under the floor says so and is not a PASS. The control keeps what it was for -- it
+shows the comparison could have seen a loss of this size -- and no margin, floor or ``C`` moves."""
 
 from __future__ import annotations
 
@@ -40,7 +46,7 @@ import numpy as np
 
 from . import qjudge, qlong, qstats
 
-VERSION = "5"
+VERSION = "6"
 C = 3.5
 FLOOR = 0.003  # of the path's mean KLD (nats); see ``size`` for the other cells
 NATS = 2 * 0.01**2  # a loss of KLD or regret below it does not count (see above)
@@ -73,9 +79,13 @@ DECODE_CONTROL = (
     "apc_ssd_decode",
 )
 TOP1_FLIPS = 0.02
+# the down-scaling control walks this grid per path and takes the first scale that costs at least
+# CONTROL_OVER_FLOOR times the path's floor (see the module docstring). Smallest first: the control asks
+# for the loss the comparison is expected to see, not for the largest one.
+CONTROL_SCALES = (0.99, 0.985, 0.98, 0.975, 0.97, 0.965, 0.96)
+CONTROL_OVER_FLOOR = 1.5
 # control -> (kind of path it is judged on, what is done to the base's records, how many paths must FAIL)
 CONTROLS: dict[str, tuple] = {
-    "logits x 0.985": ("prefill", 0.985, 1),  # precision: it costs under 0.5 % KLD
     "logits x 0.97": ("prefill", 0.97, 3),
     "logits x 0.95 on decode": (
         "decode",
@@ -275,6 +285,61 @@ def flip_top1(rec: dict, wid: str, share: float = TOP1_FLIPS, behind=0) -> dict:
     return {**rec, "ids": ids, "lp": lp}
 
 
+def kld_floor(base) -> float:
+    """The floor the rule holds a path's KLD cell to, as the rule holds it: the larger of ``FLOOR`` and the share of the path's KLD that ``NATS`` is."""
+    return max(FLOOR, NATS / max(float(base.kld.mean()), 1e-12))
+
+
+def kld_cost(base, cand) -> float:
+    """What one arm costs the path's KLD, in the same share the floor is in: the mean paired difference over the base's own KLD. The ratio of block sums
+    ``qstats`` reports for the ``kld`` cell is this mean, so the two agree without a bootstrap."""
+    return float((cand.kld - base.kld).mean()) / max(float(base.kld.mean()), 1e-12)
+
+
+def scaled_control(ref, recs: dict, base, path: str, boot: int) -> dict:
+    """The down-scaling control of one path: the first scale of ``CONTROL_SCALES`` that costs at least ``CONTROL_OVER_FLOOR`` times the path's floor, judged.
+
+    The cost of every scale is measured before the one to judge is chosen, and the choice does not depend on the verdict, so a path whose floor no scale
+    reaches says so instead of failing quietly (``lead/q149full.out``: a fixed 0.985 cost 0.4 % against a 1.4 % floor). The cost of a scale is the ratio
+    of block sums ``qstats`` reports for its ``kld`` cell, so it is measured without a bootstrap; the one scale taken is judged in full."""
+    floor = kld_floor(base)
+    tried = []
+    for s in CONTROL_SCALES:
+        hurt = qjudge.scores(ref, {w: scale_record(r, s) for w, r in recs.items()})
+        cost = kld_cost(base, hurt)
+        tried.append(
+            dict(
+                scale=s,
+                cost=round(cost, 5),
+                enough=bool(cost >= CONTROL_OVER_FLOOR * floor),
+            )
+        )
+        if cost >= CONTROL_OVER_FLOOR * floor:
+            j = judge(qjudge.compare_scores(base, hurt, boot=boot), path)
+            return dict(
+                scale=s,
+                cost=round(cost, 5),
+                floor=round(floor, 5),
+                need_over_floor=CONTROL_OVER_FLOOR,
+                verdict=j.verdict,
+                t=round(j.t, 2),
+                reason=j.reason,
+                tried=tried,
+            )
+    return dict(
+        scale=None,
+        cost=round(tried[-1]["cost"], 5) if tried else None,
+        floor=round(floor, 5),
+        need_over_floor=CONTROL_OVER_FLOOR,
+        verdict="NO SCALE",
+        reason=(
+            f"even x {CONTROL_SCALES[-1]} costs {100 * tried[-1]['cost']:.2f} % of the KLD, under the "
+            f"{CONTROL_OVER_FLOOR} x {100 * floor:.2f} % the control needs on this path"
+        ),
+        tried=tried,
+    )
+
+
 def positive_controls(ref, base_dir: Path, boot: int = qstats.BOOT) -> dict[str, dict]:
     """{control: which paths FAIL, and whether that is enough}, on the base's own records. The decode controls are judged on the decode paths together,
     where the rule's power for decode lies."""
@@ -304,6 +369,60 @@ def positive_controls(ref, base_dir: Path, boot: int = qstats.BOOT) -> dict[str,
             }
         failed = [p for p, j in verdicts.items() if j.verdict == "FAIL"]
         out[name] = dict(failed=failed, need=need, ok=len(failed) >= need)
+    paths = {
+        p: scaled_control(ref, recs, base, p, boot)
+        for p, (recs, base) in held.items()
+        if p in PREFILL_CONTROL
+    }
+    if paths:
+        failed = [p for p, x in paths.items() if x["verdict"] == "FAIL"]
+        out["logits scaled per path"] = dict(
+            paths=paths,
+            failed=failed,
+            need=len(paths),
+            ok=len(failed) == len(paths),
+            scales=list(CONTROL_SCALES),
+        )
+    return out
+
+
+def control_lines(controls: dict[str, dict]) -> list[str]:
+    """Why a positive control did not carry its weight, with the numbers a reader needs. The scaling control names the scale it took, what that cost and
+    the floor it had to beat, on every path: without them the line reads as a fault of the change when it is a fault of the checkpoint."""
+    out = []
+    for name, x in controls.items():
+        if x["ok"]:
+            continue
+        paths = {
+            p: one for p, one in (x.get("paths") or {}).items() if p not in x["failed"]
+        }
+        detail = "".join(
+            f"; {p} x {one['scale']} costs {100 * one['cost']:.2f} % against a floor of "
+            f"{100 * one['floor']:.2f} %"
+            if one.get("scale")
+            else f"; {p} {one['reason']}"
+            for p, one in sorted(paths.items())
+        )
+        out.append(
+            f"the positive control {name} did not FAIL (on {len(x['failed'])} of the {x['need']} paths "
+            f"it must{detail}): this comparison could not see a loss"
+        )
+    return out
+
+
+def control_costs(controls: dict[str, dict]) -> list[str]:
+    """What each per-path scaling control took and what it cost, one line per path: the scale a reader can reproduce by hand, the KLD it cost, and the
+    floor it had to beat. This is the line that says whether the control could have seen anything on this checkpoint (SPEC-165)."""
+    out = []
+    for name, x in controls.items():
+        for p, one in sorted((x.get("paths") or {}).items()):
+            need = one["need_over_floor"]
+            out.append(
+                f"control {name} on {p}: x {one['scale'] if one.get('scale') else 'none of ' + str(list(CONTROL_SCALES))} "
+                f"costs {100 * one['cost']:.2f} % of the KLD against a floor of {100 * one['floor']:.2f} % "
+                f"(needs {need} x); {one['verdict']}"
+                + (f" at t {one['t']}" if one.get("t") is not None else "")
+            )
     return out
 
 

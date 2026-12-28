@@ -1213,11 +1213,7 @@ def judge_candidate(
     controls = qrule.positive_controls(ref, dirs["base"], boot=a.boot)
     if texts:
         controls |= quality_texts.control(ref, dirs["base"])
-    reasons += [
-        f"the positive control {name} did not FAIL (on {len(x['failed'])} of the {x['need']} paths it must): this comparison could not see a loss"
-        for name, x in controls.items()
-        if not x["ok"]
-    ]
+    reasons += qrule.control_lines(controls)
     anchor = anchor_of(ctx, qrule)
     old: dict = {}
     if isinstance(anchor, str):
@@ -1250,8 +1246,8 @@ def judge_candidate(
             elsewhere=diffrun.parse_elsewhere(
                 getattr(a, "covered_elsewhere", None) or [], cand.arm.path
             ),
-            settings=tuple(
-                sorted(k for k, v in cand.env.items() if base.env.get(k) != v)
+            settings=tuple(  # rule 7: the value too, so the report names KEY=VALUE
+                sorted((k, str(v)) for k, v in cand.env.items() if base.env.get(k) != v)
             ),
         )
 
@@ -1452,6 +1448,8 @@ def report(
             for n, c in controls.items()
         )
     )
+    for line in qrule.control_costs(controls):
+        print(line)
     print(
         f"engagement: rows sharing a batch in {eng.get('rows_shared_steps', 0)} steps, {eng.get('spec_windows', 0)} verify windows T>1, restored prefixes {sorted(v for v in (eng.get('restored') or {}).values() if isinstance(v, int))[:4]}..."
     )

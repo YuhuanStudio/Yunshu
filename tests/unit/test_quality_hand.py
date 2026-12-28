@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kldcap import metrics, qhand, qhandover, qplan  # noqa: E402
+from kldcap import metrics, qhand, qhandover, qjudge, qplan  # noqa: E402
 
 from yunshu_verify import diffrun, quality_hand  # noqa: E402
 
@@ -39,10 +39,42 @@ class Words:
         return " ".join(self.words[i] for i in ids)
 
 
-def _plan(n=4000):
+def _plan(
+    n=16000,
+):  # the real long windows are 17K and 65K tokens; this must leave room for AFTER
     text = " ".join(f"w{i * 7919 % 1009}" for i in range(n))
     rows = [dict(id="long-0", group="long", text=text), dict(id="p", group="prose", text="a b")]  # fmt: skip
     return qhand.phases(Words(), rows)
+
+
+def _slot(wid: str) -> str:
+    base, suffix = wid.rsplit("@", 1)
+    return f"{base}{suffix[-1]}"
+
+
+def test_a_disk_prompt_outlasts_every_checkpoint_of_the_phase_before_it():
+    """12-28, q149full: with AFTER = 200 the disk prompt was shorter than the checkpoint it restored,
+    so long-1@d1 scored 56 tokens in the base and 2104 in the candidate. A restored prefix is not
+    computed, so a disk request scores exactly [restored, prompt end) and both arms score the same
+    text only where the prompt reaches past what the phase before it could have written."""
+    cold, serve, adopt, disk = _plan()
+    written = {}
+    for g in adopt.groups:  # the disk phase reopens the home the adopt phase wrote
+        for r in g.reqs:
+            written[_slot(r.wid)] = max(
+                written.get(_slot(r.wid), 0), r.prompt_len + r.max_tokens
+            )
+    for g in disk.groups:
+        r = g.reqs[0]
+        assert r.prompt_len == qhand.shared(r) + qhand.AFTER
+        assert len(r.forced) == qhand.STEPS + 1  # the prompt did not eat the reply
+        assert r.prompt_len - written[_slot(r.wid)] >= qhand.DISK_NEW - 1
+
+
+def test_a_window_too_short_for_the_disk_prompt_fails_the_plan(monkeypatch):
+    monkeypatch.setattr(qhand, "AFTER", 100_000)
+    with pytest.raises(RuntimeError, match="does not fit this window"):
+        _plan()
 
 
 def test_every_request_continues_what_the_one_before_it_computed():
@@ -207,6 +239,62 @@ def test_state_another_owner_changed_fails_that_path_against_the_base_and_the_co
     assert got["hand_adopt"] == "PASS"
     self = {p: j.verdict for p, (_, j) in qhandover.alone(ref, bad, 200).items()}
     assert self["hand_serve:cold"] == self["hand_disk_prefill:cold"] == "FAIL"
+
+
+def _truth(rng):
+    truth, ref = {}, {}
+    for w in ("long-0", "long-1"):
+        lg = rng.normal(size=(2400, 200)) * 2.0
+        lg[np.arange(2400), rng.integers(0, 200, 2400)] += 7
+        truth[w] = (lg, rng.integers(0, 200, 2400))
+        r = _records(rng, *truth[w], np.arange(2400), 0.0)
+        ref[w] = metrics.Window(r["ids"], r["lp"], r["next_lp"], r["tokens"])
+    return truth, ref
+
+
+def _respan(root, truth, span, noise=0.0, seed=0):
+    """Rewrite ``hand_disk_prefill`` so the arm scores ``span`` and nothing else."""
+    d = root / "J" / "id" / "hand_disk_prefill"
+    for f in d.iterdir():
+        f.unlink()
+    for w, (lg, nxt) in truth.items():
+        np.savez(  # fmt: skip
+            d / f"{w}.npz",
+            **_records(np.random.default_rng(seed), lg, nxt, np.arange(*span), noise),
+        )
+    return root
+
+
+def test_arms_that_restored_a_different_amount_are_compared_on_what_they_share(
+    tmp_path,
+):
+    """12-28, q149full: ``hand_disk_prefill`` scored 1324 tokens in the base and 5420 in the
+    candidate, every one of the base's inside the candidate's, and the path was refused for a ratio
+    of the larger arm (1324 / 5420 = 0.24). Each arm scores from where its own checkpoint was
+    restored to the end of the same prompt, so the two spans differ by the restore and not by the
+    text: the rule is qjudge's, a share of the *smaller* arm, and what they share is compared."""
+    rng = np.random.default_rng(3)
+    truth, ref = _truth(rng)
+    base = _respan(_arm(tmp_path / "base", rng, truth), truth, (1300, 2400))
+    cand = _respan(_arm(tmp_path / "cand", rng, truth), truth, (0, 2400), 0.002, 1)
+    got = qhandover.against(ref, base, cand, 200)
+    cmp, judged = got["hand_disk_prefill"]
+    assert cmp["tokens"] == 2200  # all of the base's, not half of the candidate's
+    assert len(cmp["cells"]) == 5  # and enough of them for a cell to form
+    assert judged.verdict == "PASS"
+    assert all(j.verdict == "PASS" for _, j in got.values())
+
+
+def test_arms_that_scored_different_text_are_refused_and_both_spans_are_named(tmp_path):
+    rng = np.random.default_rng(3)
+    truth, ref = _truth(rng)
+    base = _respan(_arm(tmp_path / "base", rng, truth), truth, (1500, 1600))
+    cand = _respan(_arm(tmp_path / "cand", rng, truth), truth, (1700, 1800))
+    with pytest.raises(qjudge.RecordError) as why:
+        qhandover.against(ref, base, cand, 200)
+    said = str(why.value)
+    assert "hand_disk_prefill" in said and "base scored 200" in said
+    assert "candidate 200" in said
 
 
 def test_two_ruined_replies_of_eight_are_a_fail_and_not_a_wide_error(

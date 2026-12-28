@@ -191,6 +191,87 @@ def test_the_positive_control_is_missed_by_a_loose_threshold_and_by_too_few_toke
     assert not any(x["ok"] for x in loose.values()), loose
 
 
+def _stored(tmp_path, rng, paths=("prefill", "chunk", "long_prefill"), n=6000):
+    """A base directory of four texts on ``paths`` whose served logits are noisy enough to be a real arm, and the reference's windows."""
+    ref, root = {}, tmp_path / "A" / "id"
+    for w in ("prose-0", "code-0", "math-0", "zh-0"):
+        _, rec = _records(rng, n)
+        ref[w] = metrics.Window(rec["ids"], rec["lp"], rec["next_lp"], rec["tokens"])
+        served = (rec["lp"] + rng.normal(0, 0.02, rec["lp"].shape)).astype(np.float32)
+        for p in paths:
+            d = root / p
+            d.mkdir(parents=True, exist_ok=True)
+            np.savez(d / f"{w}.npz", **{**rec, "lp": served})
+    return ref, tmp_path  # the arm directory: it holds one sub-directory per variant
+
+
+def test_the_scaled_control_takes_the_first_scale_over_the_floor_on_every_path(
+    tmp_path,
+):
+    """SPEC-165 point 1: the down-scaling control is not one fixed 0.985. Each prefill path takes the first scale of ``CONTROL_SCALES`` that costs at
+    least ``CONTROL_OVER_FLOOR`` times its own floor, that scale must FAIL, and no earlier scale is enough."""
+    ref, root = _stored(tmp_path, np.random.default_rng(11))
+    got = qrule.positive_controls(ref, root, boot=200)["logits scaled per path"]
+    assert got["ok"], got
+    assert set(got["paths"]) == set(qrule.PREFILL_CONTROL)
+    for p, one in got["paths"].items():
+        assert one["scale"] in qrule.CONTROL_SCALES, (p, one)
+        assert one["cost"] >= qrule.CONTROL_OVER_FLOOR * one["floor"], (p, one)
+        assert one["verdict"] == "FAIL", (p, one)
+        assert [t["enough"] for t in one["tried"]] == (
+            [False] * (len(one["tried"]) - 1) + [True]
+        ), (p, one)
+
+
+def test_a_path_no_scale_can_hurt_enough_says_so_and_is_not_a_pass(
+    tmp_path, monkeypatch
+):
+    """A checkpoint whose served logits are so close to the reference that even the last scale of the grid stays under the floor: the control says which
+    scale and what it cost instead of missing quietly, which is what made every verdict of ``lead/q149full.out`` INCONCLUSIVE."""
+    ref, root = _stored(tmp_path, np.random.default_rng(12))
+    monkeypatch.setattr(qrule, "FLOOR", 10.0)  # a floor no scale of the grid can reach
+    got = qrule.positive_controls(ref, root, boot=200)["logits scaled per path"]
+    assert not got["ok"] and got["failed"] == []
+    for p, one in got["paths"].items():
+        assert one["scale"] is None and one["verdict"] == "NO SCALE", (p, one)
+        assert one["cost"] < qrule.CONTROL_OVER_FLOOR * one["floor"]
+        assert str(qrule.CONTROL_SCALES[-1]) in one["reason"]
+
+
+def test_the_reason_of_a_control_that_missed_names_the_scale_the_cost_and_the_floor():
+    paths = {
+        "prefill": dict(
+            scale=0.97,
+            cost=0.021,
+            floor=0.014,
+            need_over_floor=1.5,
+            verdict="FAIL",
+            t=6.1,
+        ),
+        "chunk": dict(
+            scale=None,
+            cost=0.004,
+            floor=0.014,
+            need_over_floor=1.5,
+            verdict="NO SCALE",
+            reason="even x 0.96 is too small",
+        ),
+    }
+    got = {
+        "logits scaled per path": dict(
+            failed=["prefill"], need=3, ok=False, paths=paths
+        )
+    }
+    why = qrule.control_lines(got)[0]
+    assert "chunk even x 0.96 is too small" in why
+    assert (
+        "prefill x 0.97" not in why
+    )  # the path that did FAIL is not named as the one that missed
+    costs = "\n".join(qrule.control_costs(got))
+    assert "on prefill: x 0.97" in costs and "2.10 % of the KLD" in costs
+    assert "a floor of 1.40 % (needs 1.5 x)" in costs and "FAIL at t 6.1" in costs
+
+
 def test_the_noise_check_needs_an_arm_that_perturbs_and_none_that_fails():
     quiet = {**_cmp(kld=(1e-7, 1e-7)), "moved": 0.005}
     loud = {**_cmp(kld=(0.01, 0.02)), "moved": 0.99}
