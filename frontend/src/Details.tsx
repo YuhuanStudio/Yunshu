@@ -31,7 +31,10 @@ export function Details({
           />
         </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent>{children}</CollapsibleContent>
+      {/* kept in the page while folded: controls and counts inside go on working */}
+      <CollapsibleContent forceMount className="data-[state=closed]:hidden">
+        {children}
+      </CollapsibleContent>
     </Collapsible>
   );
 }

@@ -107,6 +107,7 @@ function MetricCard({
   return (
     <div {...props}>
       <StatCard
+        compact
         className="h-full"
         icon={Icon}
         label={label}
