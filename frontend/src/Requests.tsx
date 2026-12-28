@@ -1,4 +1,4 @@
-import { requestTime } from "./i18n/format.ts";
+import { requestTime, shortCount } from "./i18n/format.ts";
 import { copyLabels } from "./copy-labels.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
@@ -1112,7 +1112,7 @@ export function Requests({
                   <Table
                     // table-fixed with a width per figure column: live digits cannot resize the table (live-jump / live-stability); the request column takes the rest.
                     // py-2: an entity row (name + id chip) must stay inside the fixed live lane height (styles.css .live-request-slot).
-                    className="w-full! table-fixed [&_th]:px-3! [&_td]:px-3! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1! [&_[data-state-cell]]:pr-0! [&_[data-state-cell]]:pl-4!"
+                    className="w-full! table-fixed [&_th]:px-2! [&_td]:px-2! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1! [&_[data-state-cell]]:pr-0! [&_[data-state-cell]]:pl-4!"
                     scrollLabel={t("requests.list.tableLabel")}
                   >
                     <Thead>
@@ -1128,7 +1128,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           // a request of an earlier day has its date before the time
-                          className={`${dated ? "w-27" : "w-20"} whitespace-nowrap max-sm:hidden`}
+                          className={`${dated ? "w-25" : "w-18"} whitespace-nowrap max-sm:hidden`}
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
@@ -1137,7 +1137,7 @@ export function Requests({
                         </Th>
                         <Th
                           align="right"
-                          className="hidden w-40 min-[1040px]:table-cell"
+                          className="hidden w-44 min-[1040px]:table-cell"
                         >
                           {t("requests.list.colUsage")}
                         </Th>
@@ -1155,7 +1155,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-20 whitespace-nowrap md:table-cell"
+                          className="hidden w-18 whitespace-nowrap md:table-cell"
                         >
                           {t("requests.list.colTotal")}
                         </SortTh>
@@ -1164,7 +1164,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-[4.5rem] whitespace-nowrap md:table-cell"
+                          className="hidden w-16 whitespace-nowrap md:table-cell"
                         >
                           tok/s
                         </SortTh>
@@ -1431,12 +1431,14 @@ export function Requests({
                                         }),
                                       number(row.cached_tokens, 0),
                                       number(row.prompt_tokens, 0),
+                                    ).concat(
+                                      row.completion_tokens == null
+                                        ? ""
+                                        : ` · ${t("requests.detail.outputTokens")} ${number(row.completion_tokens, 0)}`,
                                     )}
                                   >
-                                    {number(row.prompt_tokens, 0)} /{" "}
-                                    {row.completion_tokens == null
-                                      ? "—"
-                                      : number(row.completion_tokens, 0)}
+                                    {shortCount(row.prompt_tokens)} /{" "}
+                                    {shortCount(row.completion_tokens)}
                                     {(row.prompt_tokens ?? 0) > 0 && (
                                       <span className="text-muted-foreground">
                                         {` · ${number(
