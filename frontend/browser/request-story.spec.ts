@@ -167,8 +167,9 @@ for (const locale of ["en", "zh-TW"] as const)
           .click();
         await expect(page.getByTestId("request-cache")).toBeVisible();
         await expect(page.getByTestId("request-speculation")).toBeVisible();
-        await expect(page.getByTestId("spec-depth").locator("li")).toHaveCount(
-          3,
+        await expect(page.getByTestId("spec-depth")).toHaveAttribute(
+          "data-depths",
+          "3",
         );
         await expect(page.getByTestId("request-pace")).toContainText(
           /20|20\.\d/,

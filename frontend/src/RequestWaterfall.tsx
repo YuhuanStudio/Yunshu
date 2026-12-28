@@ -1,3 +1,4 @@
+import { Badge } from "@yuhuanowo/yunui";
 import { TraceTimeline } from "@yuhuanowo/yunui/patterns";
 import type { Row } from "./RequestTrace";
 import {
@@ -69,12 +70,9 @@ export function EnergyReceipt({ energy }: { energy: RequestEnergy }) {
     <div className="space-y-1.5" data-testid="request-energy">
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         {t("requests.energy.title")}
-        <span
-          className="rounded-full border border-border px-1.5 py-0.5 text-[10px] leading-none"
-          title={t("requests.energy.tip")}
-        >
+        <Badge variant="outline" title={t("requests.energy.tip")}>
           {t("requests.energy.estimate")}
-        </span>
+        </Badge>
       </p>
       {energy.state === "unknown" && !energy.prefill && !energy.decode ? (
         <p className="text-xs text-muted-foreground">

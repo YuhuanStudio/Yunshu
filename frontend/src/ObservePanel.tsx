@@ -10,6 +10,7 @@ import {
   Thead,
   Tr,
   Field,
+  Badge,
 } from "@yuhuanowo/yunui";
 import { Bug } from "lucide-react";
 import { t, useLocale } from "./i18n/index.ts";
@@ -128,12 +129,9 @@ export function ObservePanel({
             {t("requests.debug.title")}
           </h2>
           {observe && (
-            <span
-              data-testid="observe-badge"
-              className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
-            >
+            <Badge variant="outline" data-testid="observe-badge">
               {t("requests.debug.observe")}
-            </span>
+            </Badge>
           )}
           {quiet && (
             <span className="text-xs text-muted-foreground max-sm:sr-only">

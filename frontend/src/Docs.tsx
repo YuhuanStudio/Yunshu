@@ -207,7 +207,7 @@ function DocsContent({ sub }: { sub: string | null }) {
                 {prev ? (
                   <a
                     href={docHref(prev.slug)}
-                    className="card flex min-w-0 flex-col gap-0.5 p-3 text-sm"
+                    className="card card-interactive flex min-w-0 flex-col gap-0.5 p-3 text-sm"
                   >
                     <span className="text-xs text-muted-foreground">
                       {t("docs.prev")}
@@ -220,7 +220,7 @@ function DocsContent({ sub }: { sub: string | null }) {
                 {next ? (
                   <a
                     href={docHref(next.slug)}
-                    className="card flex min-w-0 flex-col gap-0.5 p-3 text-right text-sm"
+                    className="card card-interactive flex min-w-0 flex-col gap-0.5 p-3 text-right text-sm"
                   >
                     <span className="text-xs text-muted-foreground">
                       {t("docs.next")}

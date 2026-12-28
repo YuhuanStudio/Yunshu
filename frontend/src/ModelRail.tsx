@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { StatusIndicator } from "@yuhuanowo/yunui";
+import { StatusIndicator, Card, ListItem } from "@yuhuanowo/yunui";
 import { t } from "./i18n/index.ts";
 import { ModelInline } from "./ModelName";
 import { parseActivity } from "./model-activity";
@@ -44,39 +44,41 @@ export function ModelRail({
     const rows = lastCount();
     if (!rows) return null;
     return (
-      <div
+      <Card
         aria-hidden="true"
         data-testid="model-rail-reserve"
-        className="mb-3 rounded-2xl border border-border bg-(--bg-card) p-1.5"
+        className="mb-2 p-1"
         style={{ height: rows * 30 + 8 }}
       />
     );
   }
   if (!shown.length) return null;
   return (
-    <div
+    <Card
       role="group"
       aria-label={t("shell.side.railAria")}
-      className="mb-2 space-y-0 rounded-2xl border border-border bg-(--bg-card) p-1"
+      className="mb-2 p-1"
       data-testid="model-rail"
     >
       {shown.map((m) => {
         const working = !note && (parseActivity(m)?.active ?? 0) > 0;
         return (
-          <a
-            key={m.id}
-            href={routeHref("models", undefined, m.id)}
-            data-testid="side-loaded-model"
-            className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-[13px] font-medium outline-offset-2 hover:bg-(--bg-elevated)"
-          >
-            <ModelInline id={m.id} className="flex-1" />
-            <StatusIndicator
-              status={working ? "online" : "neutral"}
-              aria-label={
-                working ? t("shell.side.railWorking") : t("shell.side.railIdle")
-              }
-            />
-          </a>
+          <ListItem key={m.id} asChild className="min-h-0 gap-2 px-2 py-1">
+            <a
+              href={routeHref("models", undefined, m.id)}
+              data-testid="side-loaded-model"
+            >
+              <ModelInline id={m.id} className="flex-1" />
+              <StatusIndicator
+                status={working ? "online" : "neutral"}
+                aria-label={
+                  working
+                    ? t("shell.side.railWorking")
+                    : t("shell.side.railIdle")
+                }
+              />
+            </a>
+          </ListItem>
         );
       })}
       {note && (
@@ -95,6 +97,6 @@ export function ModelRail({
           {t("shell.side.railMore", { n: models.length - shown.length })}
         </a>
       )}
-    </div>
+    </Card>
   );
 }

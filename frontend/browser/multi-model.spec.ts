@@ -353,7 +353,7 @@ test("the model page is one scrolling page: header, then Performance, Live trend
   await install(page);
   await page.goto("/console/#/models/org%2Fllm-small");
   await expect(page.locator(".nav-tab")).toHaveCount(0);
-  const heads = page.locator("main section > div > h2.heading-md, section > div > h2.heading-md");
+  const heads = page.locator("main section[data-testid^=model-] > div:first-child h2");
   await expect(heads).toHaveText([
     "Performance",
     "Live trend",

@@ -8,6 +8,7 @@ import {
   DialogTitle,
   PasswordInput,
   CopyButton,
+  CopyField,
 } from "@yuhuanowo/yunui";
 import {
   answerKeyRequest,
@@ -91,14 +92,8 @@ export default function AdminKeyDialog() {
                 : "parts.adminKey.runHere",
             )}
           </p>
-          <div className="flex items-start gap-2">
-            <p
-              className="min-w-0 flex-1 rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all select-all"
-              data-testid="admin-key-command"
-            >
-              {command}
-            </p>
-            <CopyButton value={command} labels={copyLabels()} />
+          <div data-testid="admin-key-command">
+            <CopyField label={t("parts.adminKey.title")} value={command} />
           </div>
           <PasswordInput
             aria-label={t("parts.adminKey.field")}

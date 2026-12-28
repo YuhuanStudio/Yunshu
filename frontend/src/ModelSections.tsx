@@ -1,3 +1,4 @@
+import { StatCard, MetricBar, SectionRow } from "@yuhuanowo/yunui/patterns";
 import { useMemo, useState, type ReactNode } from "react";
 import { copyLabels } from "./copy-labels.ts";
 import {
@@ -13,6 +14,10 @@ import {
   Tr,
   Tag,
   CopyButton,
+  Card,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
 } from "@yuhuanowo/yunui";
 import {
   Activity,
@@ -50,7 +55,7 @@ import type { Row } from "./RequestTrace";
 import { useSignals } from "./signals";
 import { number, useNow } from "./ui";
 
-/** Yunxin's section heading: h2 + a one-line muted hint, optional right-aligned meta. */
+/** A section of a page: YunUI's SectionRow with a one-line hint under it. */
 export function Section({
   title,
   hint,
@@ -66,10 +71,13 @@ export function Section({
 }) {
   return (
     <section {...props}>
-      <div className="mb-1 flex items-baseline justify-between gap-3">
-        <h2 className="heading-md">{title}</h2>
-        {meta && <span className="text-sm text-muted-foreground">{meta}</span>}
-      </div>
+      <SectionRow
+        className="mb-1"
+        title={title}
+        action={
+          meta && <span className="text-sm text-muted-foreground">{meta}</span>
+        }
+      />
       {hint && (
         <p className="mb-4 max-w-2xl text-sm text-muted-foreground">{hint}</p>
       )}
@@ -78,7 +86,7 @@ export function Section({
   );
 }
 
-/** Yunxin's MetricCard (model-detail-view.tsx), the value slot also takes a node for "not measured". */
+/** One figure of a model: YunUI's StatCard; the value also takes a node for "not measured". */
 function MetricCard({
   icon: Icon,
   label,
@@ -96,26 +104,28 @@ function MetricCard({
   tone?: "accent" | "good" | "neutral";
   "data-testid"?: string;
 }) {
-  const toneClass =
-    tone === "accent"
-      ? "text-primary"
-      : tone === "good"
-        ? "text-emerald-500"
-        : "text-muted-foreground";
   return (
-    <div className="card flex flex-col gap-1 p-4" {...props}>
-      <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <Icon size={14} className={toneClass} /> {label}
-      </div>
-      <div className="text-2xl font-semibold tracking-tight tabular-nums">
-        {value}
-        {unit && (
-          <span className="ml-1 text-xs font-normal text-muted-foreground">
-            {unit}
-          </span>
-        )}
-      </div>
-      {sub && <div className="text-xs text-muted-foreground">{sub}</div>}
+    <div {...props}>
+      <StatCard
+        className="h-full"
+        icon={Icon}
+        label={label}
+        tone={tone === "accent" ? "accent" : undefined}
+        value={
+          unit ? (
+            <>
+              {value}
+              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                {unit}
+              </span>
+            </>
+          ) : (
+            value
+          )
+        }
+        subtext={sub}
+        wrapSubtext
+      />
     </div>
   );
 }
@@ -317,10 +327,7 @@ export function ModelPerformance({
         {speeds.length > 1 || ttfts.length > 1 ? (
           <div className="grid gap-3 sm:grid-cols-2">
             {speeds.length > 1 && (
-              <div
-                className="card overflow-hidden p-4"
-                data-testid="model-spark"
-              >
+              <Card className="overflow-hidden p-4" data-testid="model-spark">
                 <div className="mb-2 text-xs font-medium text-muted-foreground">
                   {t("models.detail.live.sparkSpeed", { n: speeds.length })}
                 </div>
@@ -335,13 +342,10 @@ export function ModelPerformance({
                     n: speeds.length,
                   })}
                 />
-              </div>
+              </Card>
             )}
             {ttfts.length > 1 && (
-              <div
-                className="card overflow-hidden p-4"
-                data-testid="model-spark"
-              >
+              <Card className="overflow-hidden p-4" data-testid="model-spark">
                 <div className="mb-2 text-xs font-medium text-muted-foreground">
                   {t("models.detail.live.sparkTtft", { n: ttfts.length })}
                 </div>
@@ -355,17 +359,17 @@ export function ModelPerformance({
                     n: ttfts.length,
                   })}
                 />
-              </div>
+              </Card>
             )}
           </div>
         ) : (
-          <div className="card p-5">
+          <Card className="p-5">
             <EmptyValue
               label={t("models.detail.live.noRequests")}
               why={t("models.detail.live.noRequestsWhy")}
               className="text-sm"
             />
-          </div>
+          </Card>
         )}
       </Section>
     </>
@@ -434,13 +438,13 @@ export function ModelMemory({
       data-testid="model-memory-section"
     >
       {parts.length === 0 ? (
-        <div className="card p-5">
+        <Card className="p-5">
           <p className="text-sm text-muted-foreground">
             {t("models.detail.memory.unknown")}
           </p>
-        </div>
+        </Card>
       ) : (
-        <div className="card space-y-3 p-5" data-testid="model-memory-parts">
+        <Card className="space-y-3 p-5" data-testid="model-memory-parts">
           {parts.map((p) => (
             <MemoryRow
               key={p.key}
@@ -460,7 +464,7 @@ export function ModelMemory({
               percent
             />
           )}
-        </div>
+        </Card>
       )}
       {children && <div className="mt-3">{children}</div>}
     </Section>
@@ -483,29 +487,19 @@ function MemoryRow({
   testId?: string;
 }) {
   return (
-    <div className="flex items-center gap-3" data-testid={testId}>
-      <div className="flex w-32 shrink-0 items-center gap-2 sm:w-40">
-        <Icon
-          size={16}
-          className="shrink-0 text-muted-foreground"
-          aria-hidden
-        />
-        <span className="truncate text-sm">{label}</span>
-      </div>
-      <SegmentedBar
-        className="flex-1"
-        height={8}
-        total={total}
-        segments={[{ value: bytes, tone: "neutral" }]}
+    <div data-testid={testId}>
+      <MetricBar
+        icon={<Icon size={16} aria-hidden />}
         label={label}
+        percentage={(bytes / total) * 100}
+        value={
+          percent ? (
+            `${number((bytes / total) * 100, bytes / total < 0.1 ? 1 : 0)}%`
+          ) : (
+            <ByteValue bytes={bytes} />
+          )
+        }
       />
-      <div className="w-24 shrink-0 text-right font-mono text-xs tabular-nums">
-        {percent ? (
-          `${number((bytes / total) * 100, bytes / total < 0.1 ? 1 : 0)}%`
-        ) : (
-          <ByteValue bytes={bytes} />
-        )}
-      </div>
     </div>
   );
 }
@@ -596,16 +590,16 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
       data-testid="model-recent-section"
     >
       {rows.length === 0 ? (
-        <div className="card p-5">
+        <Card className="p-5">
           <EmptyValue
             label={t("models.detail.live.noRequests")}
             why={t("models.detail.live.noRequestsWhy")}
             className="text-sm"
           />
-        </div>
+        </Card>
       ) : (
-        <div
-          className="card hidden overflow-hidden p-0 md:block"
+        <Card
+          className="hidden overflow-hidden p-0 md:block"
           data-testid="model-live"
         >
           <Table
@@ -666,7 +660,7 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
               })}
             </Tbody>
           </Table>
-        </div>
+        </Card>
       )}
       {rows.length > 0 && (
         // Yunxin's phone pattern for its provider table: compact cards, a fixed 3-up grid of mono values.
@@ -803,21 +797,19 @@ export function Disclosure({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div {...props}>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-auto px-1 text-primary"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {open ? hideLabel : label}
-        <ChevronDown
-          size={14}
-          className={`transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </Button>
-      {open && <div className="mt-3 space-y-3">{children}</div>}
-    </div>
+    <Collapsible open={open} onOpenChange={setOpen} {...props}>
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="sm" className="h-auto px-1 text-primary">
+          {open ? hideLabel : label}
+          <ChevronDown
+            size={14}
+            className={`transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="mt-3 space-y-3">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
