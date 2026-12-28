@@ -453,6 +453,23 @@ def _mem_state() -> str:
         return "memory state n/a"
 
 
+def _special_tokens_for(model: Any, processor: Any) -> bool:
+    """Special tokens are the template's (SPEC-177): a family whose chat template writes its own markers is
+    tokenized without extras — the rendered prompt already carries them, and a second set corrupts the
+    first-token distribution. The stock mlx-vlm ownership set decides which families those are; every other
+    family keeps the stock ``True``. Measured on every family with a checkpoint on disk, ``add_special_tokens``
+    True and False give the same ids (s177 order table), so this changes no family's prompt; it only drops a
+    latent second BOS for the template-owning families whose tokenizer prepends one."""
+    from mlx_vlm.utils import should_add_special_tokens
+
+    return bool(
+        should_add_special_tokens(
+            str(getattr(getattr(model, "config", None), "model_type", "") or ""),
+            processor,
+        )
+    )
+
+
 class BatchRunner(SliceHost):
     """The AR runner: owns the APC manager, the drafter and the admission of requests into the round driver. The slice
     loop it runs on is ``SliceHost``'s."""
@@ -716,7 +733,7 @@ class BatchRunner(SliceHost):
             prompts=prompt or self.probe_render(image_paths),
             **({"audio": audio} if audio else {}),
             image_token_index=getattr(self.model.config, "image_token_index", None),
-            add_special_tokens=True,
+            add_special_tokens=_special_tokens_for(self.model, self.processor),
         )
         data = {
             k: v
@@ -840,7 +857,7 @@ class BatchRunner(SliceHost):
                 ),
                 prompts=prompt,
                 image_token_index=getattr(self.model.config, "image_token_index", None),
-                add_special_tokens=True,
+                add_special_tokens=_special_tokens_for(self.model, self.processor),
             )
         )
         input_ids = raw["input_ids"]
@@ -936,7 +953,7 @@ class BatchRunner(SliceHost):
             audio=clips,
             prompts=self.probe_render_audio(len(clips)),
             image_token_index=getattr(self.model.config, "image_token_index", None),
-            add_special_tokens=True,
+            add_special_tokens=_special_tokens_for(self.model, self.processor),
         )
         data = {
             k: v
@@ -980,7 +997,7 @@ class BatchRunner(SliceHost):
             images=image_paths,
             prompts=prompt,
             image_token_index=getattr(self.model.config, "image_token_index", None),
-            add_special_tokens=True,
+            add_special_tokens=_special_tokens_for(self.model, self.processor),
         )
         digests = self._finish_digests(image_paths, started)
         yield
