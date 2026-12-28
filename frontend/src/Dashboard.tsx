@@ -33,6 +33,7 @@ import {
   Th,
   Thead,
   Tr,
+  Pressable,
   useCopy,
   Field,
 } from "@yuhuanowo/yunui";
@@ -397,8 +398,7 @@ function QuickAction({
 }) {
   return (
     // YunUI's quick link: one interactive card, the whole of it the button
-    <button
-      type="button"
+    <Pressable
       onClick={onClick}
       className="card card-interactive focus-ring flex min-w-0 items-center gap-3 p-4 text-left"
     >
@@ -409,7 +409,7 @@ function QuickAction({
           {caption}
         </span>
       </span>
-    </button>
+    </Pressable>
   );
 }
 
