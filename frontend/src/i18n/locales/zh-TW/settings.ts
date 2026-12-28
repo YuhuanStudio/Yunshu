@@ -1,7 +1,6 @@
 const settings = {
-  "nav.group.console": "本機控制台",
-  "nav.group.engine": "引擎",
-  "nav.group.access": "存取",
+  title: "設定",
+  description: "連線到本機服務，並調整控制台偏好。",
   "nav.connection": "引擎連線",
   "nav.appearance": "外觀",
   "nav.models": "模型保留",
