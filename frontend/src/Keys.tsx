@@ -27,20 +27,18 @@ import {
   SelectValue,
   StatusIndicator,
   Switch,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
-  ScrollFade,
   Tag,
   IconTile,
   Field,
   CopyField,
   DatePicker,
 } from "@yuhuanowo/yunui";
-import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
+import {
+  Banner,
+  DashboardPage,
+  DataTable,
+  type DataTableColumn,
+} from "@yuhuanowo/yunui/patterns";
 import {
   BarChart3,
   KeyRound,
@@ -51,8 +49,7 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { IDBadge } from "@yuhuanowo/yunui/model";
-import { ENTITY_CELL, Entity, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { ModelEntity } from "@yuhuanowo/yunui/model";
 import { Columns } from "./AnalyticsPanels";
 import type { Connection } from "./api";
 import { AdminError } from "./admin-settings-api";
@@ -109,9 +106,9 @@ export default function Keys({
   /** Send this key from the console from now on (this session). */
   useHere?: (token: string) => void;
 }) {
-  const wide = useMinWidth(768),
-    keyEpoch = useAdminKeyEpoch();
+  const keyEpoch = useAdminKeyEpoch();
   useLocale();
+  const wide = useMinWidth(768);
   const [keys, setKeys] = useState<ApiKey[]>([]),
     [problem, setProblem] = useState<KeyStoreProblem | null>(null),
     [usage, setUsage] = useState<UsageDay[]>([]),
@@ -284,59 +281,8 @@ export default function Keys({
                 title={t("keys.empty.title")}
                 description={t("keys.empty.description")}
               />
-            ) : wide ? (
-              <ScrollFade className="overflow-auto">
-                <Table
-                  scrollLabel={t("keys.table.aria")}
-                  className={TABLE_CLASS}
-                >
-                  <Thead>
-                    <Tr>
-                      <Th className={ENTITY_CELL}>{t("keys.table.name")}</Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("keys.table.requests")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("keys.table.tokens")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("keys.table.lastUsed")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("keys.table.expires")}
-                      </Th>
-                      <Th className="text-center w-[1%] whitespace-nowrap">
-                        {t("keys.table.enabled")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap">
-                        <span className="sr-only">
-                          {t("keys.table.actions")}
-                        </span>
-                      </Th>
-                    </Tr>
-                  </Thead>
-                  <Tbody>
-                    {keys.map((k) => (
-                      <KeyRow
-                        key={k.id}
-                        k={k}
-                        onToggle={(on) =>
-                          void act(
-                            async () =>
-                              void (await patchKey(connection, k.id, {
-                                enabled: on,
-                              })),
-                          )
-                        }
-                        onEdit={() => setEditing(k)}
-                        onRotate={() => void askRotate(k)}
-                        onDelete={() => void askDelete(k)}
-                      />
-                    ))}
-                  </Tbody>
-                </Table>
-              </ScrollFade>
-            ) : (
+            ) : !wide ? (
+              // a phone keeps its own cards: the name and switch, the two quotas side by side, the actions in words
               <ul
                 className="divide-y divide-border/60"
                 data-testid="keys-cards"
@@ -359,6 +305,19 @@ export default function Keys({
                   />
                 ))}
               </ul>
+            ) : (
+              <KeyTable
+                keys={keys}
+                onToggle={(k, on) =>
+                  void act(
+                    async () =>
+                      void (await patchKey(connection, k.id, { enabled: on })),
+                  )
+                }
+                onEdit={(k) => setEditing(k)}
+                onRotate={(k) => void askRotate(k)}
+                onDelete={(k) => void askDelete(k)}
+              />
             )}
           </SectionCard>
           <UsageChart keys={keys} usage={usage} error={usageError} />
@@ -436,6 +395,7 @@ function SecretCard({
     </div>
   );
 }
+
 
 function QuotaCell({
   used,
@@ -573,78 +533,102 @@ function QuotaFigure({
   );
 }
 
-function KeyRow({
-  k,
+/** The keys in YunUI's DataTable: each figure column as wide as its widest value, cards on a phone. */
+function KeyTable({
+  keys,
   onToggle,
   onEdit,
   onRotate,
   onDelete,
 }: {
-  k: ApiKey;
-  onToggle: (on: boolean) => void;
-  onEdit: () => void;
-  onRotate: () => void;
-  onDelete: () => void;
+  keys: ApiKey[];
+  onToggle: (k: ApiKey, on: boolean) => void;
+  onEdit: (k: ApiKey) => void;
+  onRotate: (k: ApiKey) => void;
+  onDelete: (k: ApiKey) => void;
 }) {
-  return (
-    <Tr data-key-id={k.id}>
-      <Td label={t("keys.table.name")} className={ENTITY_CELL}>
-        <Entity
+  // one line only where the name column has room for name, badges and id; else the name over them
+  const roomy = useMinWidth(1440);
+  const columns: DataTableColumn<ApiKey>[] = [
+    {
+      id: "name",
+      header: t("keys.table.name"),
+      resizable: false,
+      cell: (k) => (
+        <ModelEntity
+          layout={roomy ? "inline" : "stacked"}
+          name={k.name}
           icon={
-            <IconTile size="sm" shape="circle">
+            <IconTile size={28} shape="circle">
               <KeyRound size={14} />
             </IconTile>
           }
-          name={k.name}
-          badges={[
-            ...k.scopes.map((s) => (
-              <Badge
-                key={s}
-                variant="default"
-                className="shrink-0 whitespace-nowrap"
-              >
-                {t(`keys.scope.${s}`)}
-              </Badge>
-            )),
-            ...(k.requestClass === "background"
-              ? [
-                  <Badge
-                    key="background"
-                    variant="default"
-                    className="shrink-0 whitespace-nowrap"
-                  >
-                    {t("keys.class.background")}
-                  </Badge>,
-                ]
-              : []),
-          ]}
-          id={<IDBadge text={`${k.prefix}…`} truncate />}
+          badges={
+            <>
+              {k.scopes.map((s) => (
+                <Badge key={s} className="whitespace-nowrap">
+                  {t(`keys.scope.${s}`)}
+                </Badge>
+              ))}
+              {k.requestClass === "background" && (
+                <Badge className="whitespace-nowrap">
+                  {t("keys.class.background")}
+                </Badge>
+              )}
+            </>
+          }
+          id={`${k.prefix}…`}
         />
-      </Td>
-      <Td label={t("keys.table.requests")} className={NUM_CELL}>
+      ),
+    },
+    {
+      id: "requests",
+      header: t("keys.table.requests"),
+      align: "right",
+      width: "content",
+      cell: (k) => (
         <QuotaFigure
           used={k.window.requests}
           quota={k.quotas.requests_per_day}
           label={t("keys.table.requests")}
         />
-      </Td>
-      <Td label={t("keys.table.tokens")} className={NUM_CELL}>
+      ),
+    },
+    {
+      id: "tokens",
+      header: t("keys.table.tokens"),
+      align: "right",
+      width: "content",
+      cell: (k) => (
         <QuotaFigure
           used={k.window.tokens}
           quota={k.quotas.tokens_per_day}
           label={t("keys.table.tokens")}
         />
-      </Td>
-      <Td
-        label={t("keys.table.lastUsed")}
-        className={`${NUM_CELL} text-muted-foreground`}
-      >
-        {k.lastUsed == null
-          ? "—"
-          : relative(Math.max(0, Date.now() / 1000 - k.lastUsed))}
-      </Td>
-      <Td label={t("keys.table.expires")} className={NUM_CELL}>
-        {k.expires == null ? (
+      ),
+    },
+    {
+      id: "lastUsed",
+      header: t("keys.table.lastUsed"),
+      // a narrow card keeps the figures and drops this one, so nothing scrolls sideways
+      hideBelow: 760,
+      align: "right",
+      width: "content",
+      cell: (k) => (
+        <span className="text-muted-foreground">
+          {k.lastUsed == null
+            ? "—"
+            : relative(Math.max(0, Date.now() / 1000 - k.lastUsed))}
+        </span>
+      ),
+    },
+    {
+      id: "expires",
+      header: t("keys.table.expires"),
+      align: "right",
+      width: "content",
+      cell: (k) =>
+        k.expires == null ? (
           <span className="text-muted-foreground">{t("keys.never")}</span>
         ) : k.expired ? (
           <StatusIndicator
@@ -654,31 +638,41 @@ function KeyRow({
             {t("keys.expired")}
           </StatusIndicator>
         ) : (
-          // the date alone below 1280 px: the whole table has to fit the card (the time is in the tooltip)
+          // the date alone below 1280 px (the time is in the tooltip)
           <span title={dateTime(k.expires * 1000)}>
             <span className="xl:hidden">{dateOnly(k.expires * 1000)}</span>
             <span className="max-xl:hidden">{dateTime(k.expires * 1000)}</span>
           </span>
-        )}
-      </Td>
-      <Td label={t("keys.table.enabled")} className="text-center">
-        <div className="flex justify-center">
-          <Switch
-            label={t("keys.toggleAria", { name: k.name })}
-            checked={k.enabled}
-            onCheckedChange={onToggle}
-          />
-        </div>
-      </Td>
-      <Td className="w-px whitespace-nowrap pl-1 text-right">
+        ),
+    },
+    {
+      id: "enabled",
+      header: t("keys.table.enabled"),
+      align: "center",
+      width: "content",
+      cell: (k) => (
+        <Switch
+          label={t("keys.toggleAria", { name: k.name })}
+          checked={k.enabled}
+          onCheckedChange={(on) => onToggle(k, on)}
+        />
+      ),
+    },
+    {
+      id: "actions",
+      header: <span className="sr-only">{t("keys.table.actions")}</span>,
+      label: t("keys.table.actions"),
+      align: "right",
+      width: "content",
+      cell: (k) => (
         <div className="flex items-center justify-end gap-0.5">
           <Button
             size="icon"
             variant="ghost"
-            className="shrink-0 h-8 w-8"
+            className="h-8 w-8"
             aria-label={`${t("keys.edit")} ${k.name}`}
             title={t("keys.edit")}
-            onClick={onEdit}
+            onClick={() => onEdit(k)}
           >
             <Pencil size={14} />
           </Button>
@@ -687,27 +681,41 @@ function KeyRow({
               <Button
                 size="icon"
                 variant="ghost"
-                className="shrink-0 h-8 w-8"
+                className="h-8 w-8"
                 aria-label={t("keys.moreActions", { name: k.name })}
               >
                 <MoreHorizontal size={16} />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={onRotate}>
+              <DropdownMenuItem onSelect={() => onRotate(k)}>
                 <RotateCw size={14} />
                 {t("keys.rotate.button")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-error" onSelect={onDelete}>
+              <DropdownMenuItem
+                className="text-error"
+                onSelect={() => onDelete(k)}
+              >
                 <Trash2 size={14} />
                 {t("keys.delete.button")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </Td>
-    </Tr>
+      ),
+    },
+  ];
+  return (
+    <DataTable
+      label={t("keys.table.aria")}
+      columns={columns}
+      rows={keys}
+      rowProps={(k) => ({ "data-key-id": k.id })}
+      rowLabel={(k) => k.name}
+      rowHeight={52}
+      columnMenu={false}
+    />
   );
 }
 

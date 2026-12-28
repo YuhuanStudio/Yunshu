@@ -25,14 +25,7 @@ for (const width of [390, 820, 1440])
         w.__arrivals = 0;
         new PerformanceObserver((list) => {
           for (const e of list.getEntries() as any) {
-            // YunUI's streaming reveal hands its two fading spans on to the newest words, and the observer reads
-            // that as a node moving (report W27). The playground test below measures the words themselves instead.
-            const reveal =
-              e.sources?.length &&
-              e.sources.every((s: any) =>
-                s.node?.parentElement?.className?.startsWith?.("yunui-chunk"),
-              );
-            if (!e.hadRecentInput && !reveal) {
+            if (!e.hadRecentInput) {
               w.__shifts += e.value;
               w.__moves.push({
                 value: e.value,

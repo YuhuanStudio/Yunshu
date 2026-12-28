@@ -451,7 +451,7 @@ export function Agent({ connection }: { connection: Connection }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AgentChat
           data-testid="agent-chat"
-          dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))] md:px-[calc(1.5rem+var(--yunui-scrollbar,0px))]"
+          dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))]"
           header={header}
           assistantAvatar={<BrandMark size={20} />}
           jumpToLatestLabel={t("playground.jumpLatest")}
@@ -503,8 +503,10 @@ export function Agent({ connection }: { connection: Connection }) {
                     },
                   ],
                 },
-            // typing and the permission work before the session; sending needs one
-            sendDisabled: !live || (!draft.trim() && !extras.hasPastes),
+            // nothing is typed before the session; the permission is chosen first, so it stays usable
+            disabled: !live,
+            keepPickers: true,
+            sendDisabled: !draft.trim() && !extras.hasPastes,
             sendWhileLoading: true,
             allowSendEmpty: extras.hasPastes,
             queue: extras.queueProps,

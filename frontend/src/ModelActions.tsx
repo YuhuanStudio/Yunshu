@@ -184,7 +184,7 @@ export function ModelActions({
           <Button
             size="icon"
             variant="ghost"
-            className="shrink-0 h-8 w-8"
+            className="h-8 w-8"
             disabled={!online || !supportsChat(model)}
             aria-label={t("models.actions.test")}
             title={
@@ -201,7 +201,7 @@ export function ModelActions({
             <Button
               size="icon"
               variant="ghost"
-              className="shrink-0 h-8 w-8"
+              className="h-8 w-8"
               disabled={!online || !!busy || model.loading || checking}
               aria-label={t("models.actions.load")}
               title={fit?.text ?? t("models.actions.load")}

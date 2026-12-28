@@ -1,4 +1,3 @@
-import { ActionBar } from "@yuhuanowo/yunui/patterns";
 import {
   useEffect,
   useLayoutEffect,
@@ -8,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { copyLabels } from "./copy-labels.ts";
-import { Banner } from "@yuhuanowo/yunui/patterns";
+import { Banner, UnsavedBar } from "@yuhuanowo/yunui/patterns";
 import {
   Button,
   confirm,
@@ -427,63 +426,43 @@ export function ConfigView({
         )}
       </SectionCard>
       {/* what there is to do with a change: YunUI's bar, which stays in view over the long table */}
-      <ActionBar
+      <UnsavedBar
+        count={dirty.length}
         open={dirty.length > 0}
-        tone={saveFailure ? "error" : "warning"}
         // sticky measures from inside the page's bottom padding, which already clears the capsules: this puts the
         // bar just above them (on a phone, which has none, just above the edge)
         className="bottom-[-0.5rem] sm:bottom-[-1.5rem]"
-        ariaLabel={t("settings.config.pending", { count: dirty.length })}
-        announcement={
-          dirty.length
-            ? t("settings.config.pending", { count: dirty.length })
-            : ""
-        }
+        saving={busy === "save"}
+        error={saveFailure ? saveFailure.message : undefined}
+        saveDisabled={invalid.length > 0 || busy !== ""}
+        onSave={() => void submit(false)}
+        onDiscard={() => {
+          setDrafts({});
+          setErrors({});
+          setSaveFailure(null);
+        }}
+        labels={{
+          unsaved: (count) => t("settings.config.pending", { count }),
+          unsavedChanges: t("settings.config.pending", { count: dirty.length }),
+          save: t("settings.config.save"),
+          saving: t("settings.config.saving"),
+          retry: t("settings.config.save"),
+          discard: t("settings.config.discard"),
+        }}
         actions={
-          <div
-            className="flex items-center gap-1.5"
-            data-testid="config-actions"
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={invalid.length > 0 || busy !== ""}
+            title={invalid.length ? t("settings.config.fixFirst") : undefined}
+            onClick={() => void submit(true)}
           >
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy !== ""}
-              onClick={() => {
-                setDrafts({});
-                setErrors({});
-                setSaveFailure(null);
-              }}
-            >
-              {t("settings.config.discard")}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={invalid.length > 0 || busy !== ""}
-              title={invalid.length ? t("settings.config.fixFirst") : undefined}
-              onClick={() => void submit(true)}
-            >
-              {busy === "preview"
-                ? t("settings.config.previewing")
-                : t("settings.config.preview")}
-            </Button>
-            <Button
-              size="sm"
-              disabled={invalid.length > 0 || busy !== ""}
-              title={invalid.length ? t("settings.config.fixFirst") : undefined}
-              onClick={() => void submit(false)}
-            >
-              {busy === "save"
-                ? t("settings.config.saving")
-                : t("settings.config.save")}
-            </Button>
-          </div>
+            {busy === "preview"
+              ? t("settings.config.previewing")
+              : t("settings.config.preview")}
+          </Button>
         }
-      >
-        <span className="text-xs tabular-nums">
-          {t("settings.config.pending", { count: dirty.length })}
-        </span>
-      </ActionBar>
+      />
     </div>
   );
 }

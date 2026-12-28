@@ -21,6 +21,7 @@ import { CorsSection, NetworkSection, ServiceSection } from "./Service";
 import { Suspense } from "react";
 import { lazyPart } from "./lazy-page";
 const SettingsBackup = lazyPart(() => import("./SettingsBackup"));
+const McpSettings = lazyPart(() => import("./McpSettings"));
 const SearchProviders = lazyPart(async () => ({
   default: (await import("./SearchProviders")).SearchProviders,
 }));
@@ -248,6 +249,13 @@ export function Settings({
               <CorsSection connection={connection} />
               <Suspense fallback={null}>
                 <SearchProviders connection={connection} />
+              </Suspense>
+            </div>
+          )}
+          {section === "mcp" && (
+            <div id="settings-mcp" className="min-h-80 scroll-mt-4">
+              <Suspense fallback={null}>
+                <McpSettings connection={connection} />
               </Suspense>
             </div>
           )}

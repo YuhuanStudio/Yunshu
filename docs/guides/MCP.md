@@ -161,9 +161,10 @@ These routes need `is_admin`: an admin key or the local operator when authentica
 
 | Method | Route | Body / result |
 | --- | --- | --- |
-| GET | `/v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, connection state, tool count and sign-in state. |
+| GET | `/v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, connection state, tool count, sign-in state, the address without user, query or fragment, `allowed_tools`, `auto_approve` the server's `tool_names` with `read_only`, and `editable`. |
 | POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`; adds a server. |
 | PUT | `/v1/yunshu/mcp/servers/{name}` | A complete replacement config object, such as `{"url":"https://mcp.example.com/mcp","enabled":false}`. |
+| PATCH | `/v1/yunshu/mcp/servers/{name}` | Any of `url`, `enabled`, `allowed_tools` (`null` offers every tool) and `auto_approve`; the other fields, headers and auth settings among them, are kept. A `url` at another origin (scheme, host or port) is refused with 409 while the entry has `headers` or `auth.client_secret`, so a secret is never sent to a new address: give them again with `PUT`, or remove the server and add it. |
 | DELETE | `/v1/yunshu/mcp/servers/{name}` | Removes the entry and its saved sign-in; revocation is attempted. |
 | POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | Tries connecting again now; returns the server's current state. |
 | POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` or `{"scopes":["files:read"]}`; returns `url`, `id`, `state: "waiting"` and `expires_in: 600`. |

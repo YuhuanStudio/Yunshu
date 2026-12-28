@@ -11,15 +11,15 @@ import {
   DialogTitle,
   EmptyState,
   Progress,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
   IconTile,
 } from "@yuhuanowo/yunui";
-import { DashboardPage, StatCard, StatGrid } from "@yuhuanowo/yunui/patterns";
+import {
+  DashboardPage,
+  DataTable,
+  type DataTableColumn,
+  StatCard,
+  StatGrid,
+} from "@yuhuanowo/yunui/patterns";
 import {
   Database,
   Gauge,
@@ -49,12 +49,6 @@ import { CacheLifecyclePanel } from "./CacheLifecyclePanel";
 import { number, percent, relative } from "./i18n/format";
 import { ModelInline } from "./ModelName";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import {
-  ENTITY_CELL,
-  Entity,
-  NUM_CELL,
-  TABLE_CLASS,
-} from "./table-parts";
 import { SectionCard, UnavailableNotice, modelLabel, type Engine } from "./ui";
 
 export function tierLabel(name: string): string {
@@ -97,75 +91,17 @@ function EntriesTable({
     <div className="space-y-2">
       {/* Entries come and go and re-sort as the cache fills: room for eight rows is kept, and rows glide. */}
       <div className="min-h-[10rem]" data-live-list="" ref={listRef}>
-        <Table scrollLabel={t("cache.entries.title")} className={TABLE_CLASS}>
-          <Thead>
-            <Tr>
-              <Th className={ENTITY_CELL}>{t("cache.entries.key")}</Th>
-              <Th className="hidden text-center md:table-cell w-[1%] whitespace-nowrap">
-                {t("cache.entries.tier")}
-              </Th>
-              <Th className="w-[1%] whitespace-nowrap" align="right">
-                {t("cache.entries.tokens")}
-              </Th>
-              <Th className="w-[1%] whitespace-nowrap" align="right">
-                {t("cache.entries.bytes")}
-              </Th>
-              <Th
-                align="right"
-                className="hidden md:table-cell w-[1%] whitespace-nowrap"
-              >
-                {t("cache.entries.hits")}
-              </Th>
-              <Th
-                align="right"
-                className="hidden md:table-cell w-[1%] whitespace-nowrap"
-              >
-                {t("cache.entries.lastHit")}
-              </Th>
-            </Tr>
-          </Thead>
-          <Tbody>
-            {shown.map((e) => (
-              <Tr
-                key={`${e.tier}:${e.key}`}
-                data-flip={`${e.tier}:${e.key}`}
-                data-testid="cache-entry"
-              >
-                <Td label={t("cache.entries.key")} className={ENTITY_CELL}>
-                  <div className="w-0 min-w-full">
-                    <div className="max-w-[16rem]">
-                      <IDBadge text={e.key} truncate />
-                    </div>
-                  </div>
-                </Td>
-                <Td
-                  label={t("cache.entries.tier")}
-                  className="hidden whitespace-nowrap text-center text-xs text-muted-foreground md:table-cell"
-                >
-                  {tierLabel(e.tier)}
-                </Td>
-                <Td label={t("cache.entries.tokens")} className={NUM_CELL}>
-                  {number(e.tokens, 0)}
-                </Td>
-                <Td label={t("cache.entries.bytes")} className={NUM_CELL}>
-                  <ByteValue bytes={e.bytes} />
-                </Td>
-                <Td
-                  label={t("cache.entries.hits")}
-                  className={`hidden md:table-cell ${NUM_CELL}`}
-                >
-                  {number(e.hits, 0)}
-                </Td>
-                <Td
-                  label={t("cache.entries.lastHit")}
-                  className={`hidden md:table-cell ${NUM_CELL} text-muted-foreground`}
-                >
-                  {e.lastHitAgeS == null ? "—" : relative(e.lastHitAgeS)}
-                </Td>
-              </Tr>
-            ))}
-          </Tbody>
-        </Table>
+        <DataTable
+          label={t("cache.entries.title")}
+          columns={entryColumns()}
+          rows={shown}
+          rowId={(e) => `${e.tier}:${e.key}`}
+          rowProps={(e) => ({
+            "data-flip": `${e.tier}:${e.key}`,
+            "data-testid": "cache-entry",
+          })}
+          columnMenu={false}
+        />
       </div>
       <p className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span>
@@ -184,6 +120,192 @@ function EntriesTable({
       </p>
     </div>
   );
+}
+
+/** The largest cache entries: every column but the key as wide as its widest value. */
+function entryColumns(): DataTableColumn<CacheEntry>[] {
+  return [
+    {
+      id: "key",
+      header: t("cache.entries.key"),
+      resizable: false,
+      minWidth: 72,
+      cell: (e) => <IDBadge text={e.key} truncate />,
+    },
+    {
+      id: "tier",
+      header: t("cache.entries.tier"),
+      width: "content",
+      align: "center",
+      hideBelow: 560,
+      cell: (e) => (
+        <span className="text-xs text-muted-foreground">
+          {tierLabel(e.tier)}
+        </span>
+      ),
+    },
+    {
+      id: "tokens",
+      header: t("cache.entries.tokens"),
+      width: "content",
+      align: "right",
+      cell: (e) => number(e.tokens, 0),
+    },
+    {
+      id: "bytes",
+      header: t("cache.entries.bytes"),
+      width: "content",
+      align: "right",
+      cell: (e) => <ByteValue bytes={e.bytes} />,
+    },
+    {
+      id: "hits",
+      header: t("cache.entries.hits"),
+      width: "content",
+      align: "right",
+      hideBelow: 560,
+      cell: (e) => number(e.hits, 0),
+    },
+    {
+      id: "lastHit",
+      header: t("cache.entries.lastHit"),
+      width: "content",
+      align: "right",
+      hideBelow: 560,
+      cell: (e) => (
+        <span className="text-muted-foreground">
+          {e.lastHitAgeS == null ? "—" : relative(e.lastHitAgeS)}
+        </span>
+      ),
+    },
+  ];
+}
+
+/** One model's cache tiers, with the button that clears a tier. */
+function tierColumns(
+  model: ModelCache["model"],
+  canClear: boolean,
+  clearing: boolean,
+  onClear: (target: ClearTarget) => void,
+): DataTableColumn<ModelCache["tiers"][number]>[] {
+  return [
+    {
+      id: "tier",
+      header: t("cache.tiers.tier"),
+      resizable: false,
+      minWidth: 72,
+      cell: (tier) => {
+        const Icon =
+          tier.name === "ram"
+            ? MemoryStick
+            : tier.name === "warm"
+              ? Layers
+              : HardDrive;
+        return (
+          <span
+            title={tierHelp(tier.name)}
+            className="flex w-0 min-w-full items-center gap-2.5"
+          >
+            {/* a phone keeps the room for the tier's name */}
+            <span className="hidden sm:contents">
+              <IconTile size={28} shape="circle">
+                <Icon size={14} />
+              </IconTile>
+            </span>
+            <span className="min-w-0 truncate font-medium">
+              {tierLabel(tier.name)}
+            </span>
+            <span className="truncate text-xs text-muted-foreground max-sm:hidden">
+              {tierHelp(tier.name)}
+            </span>
+          </span>
+        );
+      },
+    },
+    {
+      id: "usage",
+      header: t("cache.tiers.usage"),
+      width: "content",
+      align: "right",
+      cell: (tier) => {
+        const pct =
+          tier.capBytes && tier.capBytes > 0 && tier.usedBytes != null
+            ? Math.min(100, (tier.usedBytes / tier.capBytes) * 100)
+            : null;
+        return (
+          <div className="relative ml-auto w-fit min-w-24 md:min-w-28">
+            <div>
+              <ByteValue bytes={tier.usedBytes} />
+              {tier.capBytes != null && tier.capBytes > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {" / "}
+                  <ByteValue bytes={tier.capBytes} />
+                </span>
+              )}
+            </div>
+            {pct != null && (
+              <Progress
+                className="absolute left-0 right-0 top-full mt-1 h-1"
+                value={pct}
+                label={t("cache.tiers.usageAria", {
+                  tier: tierLabel(tier.name),
+                })}
+              />
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: "entries",
+      header: t("cache.tiers.entries"),
+      width: "content",
+      align: "right",
+      hideBelow: 520,
+      cell: (tier) => number(tier.entries, 0),
+    },
+    {
+      id: "hits",
+      header: t("cache.tiers.hits"),
+      width: "content",
+      align: "right",
+      hideBelow: 520,
+      cell: (tier) => number(tier.hits, 0),
+    },
+    {
+      id: "clear",
+      header: <span className="sr-only">{t("cache.clear.button")}</span>,
+      label: t("cache.clear.button"),
+      width: "content",
+      align: "right",
+      cell: (tier) => {
+        const reason = !canClear
+          ? t("cache.clear.offlineReason")
+          : !clearableTier(tier.name)
+            ? t("cache.clear.notAddressable")
+            : clearing
+              ? t("cache.clear.busyReason")
+              : (tier.entries ?? 0) === 0
+                ? t("cache.clear.emptyReason")
+                : null;
+        return (
+          <Reasoned reason={reason}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8"
+              disabled={!!reason}
+              aria-label={`${t("cache.clear.button")} ${tierLabel(tier.name)}`}
+              title={t("cache.clear.button")}
+              onClick={() => onClear({ model, tier })}
+            >
+              <Trash2 size={14} />
+            </Button>
+          </Reasoned>
+        );
+      },
+    },
+  ];
 }
 
 function ModelCacheCard({
@@ -210,133 +332,18 @@ function ModelCacheCard({
       ) : (
         <div className="space-y-6">
           <div>
-            <Table scrollLabel={t("cache.tiers.title")} className={TABLE_CLASS}>
-              <Thead>
-                <Tr>
-                  <Th className={ENTITY_CELL}>{t("cache.tiers.tier")}</Th>
-                  <Th className="w-[1%] whitespace-nowrap" align="right">
-                    {t("cache.tiers.usage")}
-                  </Th>
-                  <Th
-                    align="right"
-                    className="hidden md:table-cell w-[1%] whitespace-nowrap"
-                  >
-                    {t("cache.tiers.entries")}
-                  </Th>
-                  <Th
-                    align="right"
-                    className="hidden md:table-cell w-[1%] whitespace-nowrap"
-                  >
-                    {t("cache.tiers.hits")}
-                  </Th>
-                  <Th className="w-[1%] whitespace-nowrap">
-                    <span className="sr-only">{t("cache.clear.button")}</span>
-                  </Th>
-                </Tr>
-              </Thead>
-              <Tbody>
-                {cache.tiers.map((tier) => {
-                  const pct =
-                    tier.capBytes && tier.capBytes > 0 && tier.usedBytes != null
-                      ? Math.min(100, (tier.usedBytes / tier.capBytes) * 100)
-                      : null;
-                  const addressable = clearableTier(tier.name);
-                  const reason = !canClear
-                    ? t("cache.clear.offlineReason")
-                    : !addressable
-                      ? t("cache.clear.notAddressable")
-                      : clearing
-                        ? t("cache.clear.busyReason")
-                        : (tier.entries ?? 0) === 0
-                          ? t("cache.clear.emptyReason")
-                          : null;
-                  const Icon =
-                    tier.name === "ram"
-                      ? MemoryStick
-                      : tier.name === "warm"
-                        ? Layers
-                        : HardDrive;
-                  return (
-                    <Tr
-                      key={tier.name}
-                      data-testid="cache-tier"
-                      data-tier={tier.name}
-                    >
-                      <Td label={t("cache.tiers.tier")} className={ENTITY_CELL}>
-                        <Entity
-                          icon={
-                            // a phone keeps the room for the tier's name
-                            <span className="hidden sm:contents">
-                              <IconTile size="sm" shape="circle">
-                                <Icon size={14} />
-                              </IconTile>
-                            </span>
-                          }
-                          name={tierLabel(tier.name)}
-                          title={tierHelp(tier.name)}
-                          id={
-                            <span className="hidden truncate text-xs text-muted-foreground sm:block">
-                              {tierHelp(tier.name)}
-                            </span>
-                          }
-                        />
-                      </Td>
-                      <Td label={t("cache.tiers.usage")} className={NUM_CELL}>
-                        <div className="relative ml-auto w-fit min-w-24 md:min-w-28">
-                          <div>
-                            <ByteValue bytes={tier.usedBytes} />
-                            {tier.capBytes != null && tier.capBytes > 0 && (
-                              <span className="text-xs text-muted-foreground">
-                                {" / "}
-                                <ByteValue bytes={tier.capBytes} />
-                              </span>
-                            )}
-                          </div>
-                          {pct != null && (
-                            <Progress
-                              className="absolute left-0 right-0 top-full mt-1 h-1"
-                              value={pct}
-                              label={t("cache.tiers.usageAria", {
-                                tier: tierLabel(tier.name),
-                              })}
-                            />
-                          )}
-                        </div>
-                      </Td>
-                      <Td
-                        label={t("cache.tiers.entries")}
-                        className={`hidden md:table-cell ${NUM_CELL}`}
-                      >
-                        {number(tier.entries, 0)}
-                      </Td>
-                      <Td
-                        label={t("cache.tiers.hits")}
-                        className={`hidden md:table-cell ${NUM_CELL}`}
-                      >
-                        {number(tier.hits, 0)}
-                      </Td>
-                      <Td className="w-px whitespace-nowrap pl-1 text-right">
-                        <Reasoned reason={reason}>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="shrink-0 h-8 w-8"
-                            disabled={!!reason}
-                            aria-label={`${t("cache.clear.button")} ${tierLabel(tier.name)}`}
-                            title={t("cache.clear.button")}
-                            onClick={() =>
-                              onClear({ model: cache.model, tier })
-                            }
-                          >
-                            <Trash2 size={14} />
-                          </Button>
-                        </Reasoned>
-                      </Td>
-                    </Tr>
-                  );
-                })}
-              </Tbody>
-            </Table>
+            <DataTable
+              label={t("cache.tiers.title")}
+              columns={tierColumns(cache.model, canClear, clearing, onClear)}
+              rows={cache.tiers}
+              rowId={(tier) => tier.name}
+              rowProps={(tier) => ({
+                "data-testid": "cache-tier",
+                "data-tier": tier.name,
+              })}
+              rowHeight={56}
+              columnMenu={false}
+            />
           </div>
           <p
             className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm tabular-nums"
@@ -491,12 +498,12 @@ export default function Cache({
       ) : (
         <>
           <StatGrid data-stat-grid="">
-            <StatCard
+            <StatCard wrapSubtext
               icon={Database}
               label={t("cache.stat.total")}
               value={<ByteValue bytes={totalBytes} />}
             />
-            <StatCard
+            <StatCard wrapSubtext
               icon={Gauge}
               label={t("cache.stat.hitRate")}
               value={
@@ -508,7 +515,7 @@ export default function Cache({
                   : t("cache.stat.noLookups")
               }
             />
-            <StatCard
+            <StatCard wrapSubtext
               icon={MemoryStick}
               label={t("cache.stat.share")}
               value={share == null ? "—" : percent(share, 1)}
@@ -518,7 +525,7 @@ export default function Cache({
                   : t("cache.stat.shareOf", { gb: number(apcGb, 1) })
               }
             />
-            <StatCard
+            <StatCard wrapSubtext
               icon={Layers}
               label={t("cache.stat.models")}
               value={number(caches.length, 0)}

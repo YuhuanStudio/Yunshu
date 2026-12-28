@@ -1,5 +1,6 @@
 import { ConversationList } from "@yuhuanowo/yunui/conversations";
 import { t, useLocale } from "./i18n/index.ts";
+import { modelLabel } from "./ui";
 import { conversationLabels } from "./conversation-labels.ts";
 import type { HistoryEntry } from "./playground-library.ts";
 
@@ -40,6 +41,14 @@ export default function PlaygroundHistory({
           pinned: h.pinned,
           running: running && h.id === activeId,
           text: h.messages.map((m) => m.content).join("\n"),
+          meta: [
+            h.model ? modelLabel(h.model) : null,
+            t("playground.library.history.messages", {
+              count: h.messages.length,
+            }),
+          ]
+            .filter(Boolean)
+            .join(" · "),
         }))}
         activeId={activeId}
         locale={locale}

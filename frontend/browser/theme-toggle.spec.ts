@@ -30,7 +30,10 @@ for (const width of [1440, 1280])
       const m = await page.evaluate((toggleSel) => {
         const bar = document.querySelector("header.shell-bar") as HTMLElement;
         const toggle = bar.querySelector(toggleSel) as HTMLElement;
-        const t = toggle.getBoundingClientRect();
+        // the control at the right edge is the capsule that holds the toggle
+        const t = (
+          toggle.closest("[data-toolbar-capsule]") ?? toggle
+        ).getBoundingClientRect();
         // the left-most visible pill of the bar (breadcrumb or title) sets the left margin
         const lefts = Array.from(bar.querySelectorAll<HTMLElement>(".bar-pill"))
           .map((el) => el.getBoundingClientRect())

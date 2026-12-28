@@ -809,7 +809,7 @@ test.describe("iPhone width (402x874)", () => {
     await openModels(page);
     const card = page.getByTestId("memory-summary");
     const kids = card.locator(":scope > *");
-    await expect(kids).toHaveCount(3);
+    await expect(kids).toHaveCount(2);
     const xs = await kids.evaluateAll((els) =>
       els.map((e) => Math.round(e.getBoundingClientRect().left)),
     );

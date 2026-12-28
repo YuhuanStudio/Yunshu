@@ -31,6 +31,7 @@ export const SETTINGS_SECTIONS = [
   "config",
   "service",
   "network",
+  "mcp",
   "shortcuts",
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];

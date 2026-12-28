@@ -76,6 +76,7 @@ const shell: Shape<typeof zh> = {
   "footer.load.waitingHelp": " {n} waiting for other requests.",
   "waitingPart": " · Waiting {n}",
   "footer.sentenceEnd": ".",
+  "nav.tools": "Page tools",
   "nav.skip": "Skip to main content",
   "nav.tabs": "Tabs",
   "nav.ariaLabel": "Console navigation",
