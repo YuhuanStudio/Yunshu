@@ -351,5 +351,17 @@ const playground: Shape<typeof zh> = {
   "server.loading": "读取中…",
   "server.empty": "服务器上没有保存的对话。",
   "library.history.export": "导出 {format}",
+  "mcp.tools": "{count} 个工具",
+  "mcp.approveHint": "这个工具要经过你同意才会运行。",
+  "mcp.allow": "允许",
+  "mcp.deny": "拒绝",
+  "mcp.picture": "图片",
+  "mcp.video": "视频",
+  "mcp.connectors": "MCP 服务器",
+  "mcp.connectorsOn": "已开 {count} 个",
+  "mcp.connect": "登录",
+  "mcp.reconnect": "检查设置",
+  "mcp.connecting": "连接中",
+  "mcp.manage": "管理服务器",
 };
 export default playground;

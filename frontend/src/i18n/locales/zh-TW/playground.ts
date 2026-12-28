@@ -348,5 +348,17 @@ const playground = {
   "server.loading": "讀取中…",
   "server.empty": "伺服器上沒有儲存的對話。",
   "library.history.export": "匯出 {format}",
+  "mcp.tools": "{count} 個工具",
+  "mcp.approveHint": "這個工具要先經過你同意才會執行。",
+  "mcp.allow": "允許",
+  "mcp.deny": "拒絕",
+  "mcp.picture": "圖片",
+  "mcp.video": "影片",
+  "mcp.connectors": "MCP 伺服器",
+  "mcp.connectorsOn": "已開 {count} 個",
+  "mcp.connect": "登入",
+  "mcp.reconnect": "檢查設定",
+  "mcp.connecting": "連線中",
+  "mcp.manage": "管理伺服器",
 };
 export default playground;

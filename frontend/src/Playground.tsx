@@ -101,6 +101,10 @@ import {
   withMime,
 } from "./playground-files";
 import { mergeSearch, mergeSources, sourceHost } from "./web-search";
+import { mergeMcp } from "./mcp-events.ts";
+import type { McpCall } from "./mcp-entries";
+import { loadMcpEntries, mcpEntries } from "./mcp-lazy";
+import { useMcpConnectors } from "./use-mcp-connectors";
 import { composerModelItems, selectModelOptions } from "./chat/model-items";
 import { ErrorNote } from "./error-note";
 import { DIALECT_LABEL, UNDO_WINDOW_MS } from "./playground-ui-state";
@@ -197,6 +201,9 @@ export type Run = {
   /** Server-side web searches this reply ran (Web search switch), and the pages it cites. */
   searches?: SearchProgress[];
   sources?: WebSource[];
+  /** MCP tool calls, and the Responses items to send back when an approval is answered. */
+  mcp?: McpCall[];
+  mcpItems?: unknown[];
 };
 type Message = Run & {
   id: string;
@@ -499,6 +506,10 @@ const renderAnswer = (run: Run): AgentReplyProps["renderContent"] =>
       </Suspense>
     );
   };
+type ToolAt = {
+  entry: AgentTimelineEntry;
+  offset?: { reasoning: number; content: number };
+};
 /** Map one reply's state onto YunUI's AgentReply: reasoning, one timeline of tool rows, the answer, its sources. */
 /** The reply in the order it arrived: thinking, the calls it made and the words between them. */
 function replyParts(
@@ -506,7 +517,7 @@ function replyParts(
   streaming: boolean,
   thinkingNow: boolean,
   thinkMs: number | undefined,
-  tools: AgentTimelineEntry[],
+  tools: ToolAt[],
 ): AgentReplyPart[] {
   const parts: AgentReplyPart[] = [];
   const reasoning = run.reasoning ?? "";
@@ -540,8 +551,7 @@ function replyParts(
     r = Math.max(r, toR);
     c = Math.max(c, toC);
   };
-  tools.forEach((entry, i) => {
-    const offset = run.searches![i].offset;
+  tools.forEach(({ entry, offset }, i) => {
     words(offset?.reasoning ?? reasoning.length, offset?.content ?? 0);
     const last = parts[parts.length - 1];
     if (last?.type === "tools") last.entries.push(entry);
@@ -571,7 +581,7 @@ function replyProps(
     run.timing?.thinkStart != null && run.timing.thinkEnd != null
       ? run.timing.thinkEnd - run.timing.thinkStart
       : undefined;
-  const tools: AgentTimelineEntry[] = (run.searches ?? []).map((q, i) => ({
+  const searched: AgentTimelineEntry[] = (run.searches ?? []).map((q, i) => ({
     kind: "tool" as const,
     id: `tool-${i}`,
     verb:
@@ -600,6 +610,14 @@ function replyProps(
         ? { output: toolDuration(q) }
         : {}),
   }));
+  const tools: ToolAt[] = [
+    ...searched.map((entry, i) => ({ entry, offset: run.searches![i].offset })),
+    ...mcpEntries(run.mcp),
+  ].sort(
+    (a, b) =>
+      (a.offset?.content ?? 0) - (b.offset?.content ?? 0) ||
+      (a.offset?.reasoning ?? Infinity) - (b.offset?.reasoning ?? Infinity),
+  );
   return {
     content: run.content,
     parts: replyParts(run, streaming, thinkingNow, thinkMs, tools),
@@ -767,6 +785,7 @@ function PlaygroundPage({
   const setModelB = (v: string) => setExtraModels((p) => [v, ...p.slice(1)]);
   // The conversation being kept in the history list; a new test or a resume changes it.
   const extras = useComposerExtras<Attached[]>();
+  const mcp = useMcpConnectors(connection, active);
   const conversationId = useRef(newId());
   const setError = (message: string) =>
     setErrorState(message ? { message } : null);
@@ -1025,6 +1044,7 @@ function PlaygroundPage({
   function requestBody(
     cfg: { model: string; temperature: number },
     history: Message[],
+    mcpReplay?: unknown[],
   ): CompletionBody {
     return {
       model: cfg.model,
@@ -1066,6 +1086,8 @@ function PlaygroundPage({
       // Web fetch is a Messages tool; code execution exists on Responses and Messages
       ...(webFetch && dialect === "messages" ? { webFetch: true } : {}),
       ...(codeTool && dialect !== "chat" ? { codeInterpreter: true } : {}),
+      ...(mcp.chosen.length ? { mcp: mcp.chosen } : {}),
+      ...(mcpReplay ? { mcpReplay } : {}),
     };
   }
   const [memoryWait, setMemoryWait] = useState(0);
@@ -1097,6 +1119,7 @@ function PlaygroundPage({
     cfg: { model: string; temperature: number },
     history: Message[],
     patch: (fn: (r: Run) => Run) => void,
+    mcpReplay?: unknown[],
   ) {
     const timing: RunTiming = { start: performance.now(), chunks: 0 };
     patch((r) => ({
@@ -1136,6 +1159,7 @@ function PlaygroundPage({
         }));
       },
     );
+    if (mcp.chosen.length) await loadMcpEntries();
     const { MemoryBusy, describeStreamError, streamCompletion } =
       await import("./stream");
     const requestId = randomId();
@@ -1143,7 +1167,7 @@ function PlaygroundPage({
     const attempt = () =>
       streamCompletion(
         connection,
-        requestBody(cfg, history),
+        requestBody(cfg, history, mcpReplay),
         (delta) => {
           if (!mounted.current) return;
           const t = performance.now();
@@ -1169,6 +1193,30 @@ function PlaygroundPage({
               return { ...m, searches };
             });
           }
+          const { mcp: call, mcpItem } = delta;
+          if (call) {
+            batcher.flush();
+            patch((m) => {
+              const known = m.mcp?.find((c) => c.id === call.id);
+              const offset = known?.offset ?? {
+                reasoning: m.reasoning?.length ?? 0,
+                content: m.content.length,
+              };
+              return {
+                ...m,
+                mcp: mergeMcp(m.mcp, { ...call, offset } as McpCall) as McpCall[],
+              };
+            });
+          }
+          // Responses: what a paused reply needs to be sent again once the person has answered
+          if (mcpItem && dialect === "responses" && mcp.chosen.length)
+            patch((m) => ({
+              ...m,
+              mcpItems:
+                (mcpItem as { type?: string }).type === "reasoning"
+                  ? m.mcpItems
+                  : [...(m.mcpItems ?? []), mcpItem],
+            }));
           if (sources)
             patch((m) => ({ ...m, sources: mergeSources(m.sources, sources) }));
           batcher.push({
@@ -1281,6 +1329,47 @@ function PlaygroundPage({
         .map((v, j) => (j === slot.at ? messages.slice(i) : v))
         .concat([[]]);
     setBranches({ ...branches, [key]: { list, at: list.length - 1 } });
+  }
+  /** The person's answer to a tool that asked first: once every question is answered, the reply goes on. */
+  async function answerApproval(i: number, id: string, approve: boolean) {
+    const reply = messages[i];
+    if (!reply?.mcp || controller.current || !canSend) return;
+    const calls = reply.mcp.map((c) =>
+      c.id === id ? { ...c, decision: approve } : c,
+    );
+    const answered = calls.filter((c) => c.type === "approval");
+    const patch = (fn: (r: Run) => Run) =>
+      setMessages((rows) =>
+        rows.map((r) => (r.id === reply.id ? { ...r, ...fn(r) } : r)),
+      );
+    patch((r) => ({ ...r, mcp: calls }));
+    if (answered.some((c) => c.decision === undefined)) return;
+    const c = new AbortController();
+    controller.current = c;
+    setLoading(true);
+    setError("");
+    try {
+      await execute(
+        c,
+        { model: reply.model, temperature: reply.temperature ?? temperature },
+        sentHistory(messages.slice(0, i)),
+        patch,
+        [
+          ...(reply.mcpItems ?? []),
+          ...answered.map((a) => ({
+            type: "mcp_approval_response",
+            approval_request_id: a.id,
+            approve: a.decision,
+          })),
+        ],
+      );
+    } finally {
+      if (controller.current === c) {
+        controller.current = null;
+        if (mounted.current) setLoading(false);
+      }
+      void engine.refresh();
+    }
   }
   function switchVersion(i: number, to: number) {
     if (controller.current) return;
@@ -2169,6 +2258,8 @@ function PlaygroundPage({
                 status: replyStatus(m, loading && lastId === m.id, now),
                 badges: <ReplyStats run={m} now={now} brief />,
                 actionBar: replyBar(m, i),
+                onApprove: (id: string) => void answerApproval(i, id, true),
+                onReject: (id: string) => void answerApproval(i, id, false),
                 ...replyProps(m, loading && lastId === m.id, siteIcon),
               };
         return [...markers(i), row];
@@ -2283,6 +2374,7 @@ function PlaygroundPage({
             pickModel(id);
           },
     tools: composerTools,
+    connectors: compare ? undefined : mcp.connectors,
     // one picker for pictures and documents; a model that cannot see takes no pictures
     attach: compare
       ? undefined
@@ -2361,6 +2453,13 @@ function PlaygroundPage({
       more: t("playground.composer.addFilesAndTools"),
       tools: t("playground.panel.tools"),
       removeSource: (label) => t("playground.web.removeTool", { label }),
+      connectors: t("playground.mcp.connectors"),
+      connectorsOn: (count: number) =>
+        t("playground.mcp.connectorsOn", { count }),
+      connect: t("playground.mcp.connect"),
+      reconnect: t("playground.mcp.reconnect"),
+      connecting: t("playground.mcp.connecting"),
+      manageConnectors: t("playground.mcp.manage"),
     },
   };
   const toLoad = [chosen, ...(compare ? [chosenB] : [])].filter(

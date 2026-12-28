@@ -1,0 +1,745 @@
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  CopyField,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  EmptyState,
+  Field,
+  IconTile,
+  Input,
+  Spinner,
+  StatusIndicator,
+  Switch,
+  confirm,
+} from "@yuhuanowo/yunui";
+import {
+  Banner,
+  ConnectedAccountRow,
+  RowList,
+} from "@yuhuanowo/yunui/patterns";
+import { MoreHorizontal, Plug, Plus, Server } from "lucide-react";
+import type { Connection } from "./api";
+import { AdminError } from "./admin-settings-api";
+import { AdminKeyButton } from "./AdminKeyButton";
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
+import { SectionCard } from "./ui";
+import { copyLabels } from "./copy-labels.ts";
+import { t, tr, useLocale } from "./i18n/index.ts";
+import {
+  addServer,
+  beginSignIn,
+  cancelSignIn,
+  finishSignIn,
+  isWebAddress,
+  listServers,
+  patchServer,
+  reconnectServer,
+  removeServer,
+  signInState,
+  signOutServer,
+  type McpServer,
+  type McpSignInAttempt,
+} from "./mcp-api";
+
+type Phase = "loading" | "ok" | "denied" | "unsupported" | "error";
+
+const stateTone = (s: McpServer["state"]) =>
+  s === "connected"
+    ? "online"
+    : s === "connecting" || s === "auth_required"
+      ? "away"
+      : s === "disabled"
+        ? "neutral"
+        : "busy";
+
+const failure = (e: unknown): string =>
+  e instanceof AdminError
+    ? e.status === 409
+      ? t("mcp.error.conflict")
+      : e.status === 403
+        ? t("mcp.error.refused")
+        : e.message
+    : t("settings.admin.error.network");
+
+/** Settings > MCP servers: the tool servers the engine connects to, their sign-ins and what their tools may do. */
+export default function McpSettings({
+  connection,
+}: {
+  connection: Connection;
+}) {
+  useLocale();
+  const epoch = useAdminKeyEpoch();
+  const [servers, setServers] = useState<McpServer[]>([]),
+    [phase, setPhase] = useState<Phase>("loading"),
+    [tick, setTick] = useState(0),
+    [notice, setNotice] = useState(""),
+    [busy, setBusy] = useState(""),
+    [editing, setEditing] = useState<McpServer | "new" | null>(null),
+    [toolsOf, setToolsOf] = useState<McpServer | null>(null),
+    [signingIn, setSigningIn] = useState<string | null>(null);
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listServers(connection, controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setServers(list);
+        setPhase("ok");
+      })
+      .catch((e: unknown) => {
+        if (controller.signal.aborted) return;
+        setPhase(
+          e instanceof AdminError
+            ? e.denied
+              ? "denied"
+              : e.unsupported
+                ? "unsupported"
+                : "error"
+            : "error",
+        );
+      });
+    return () => controller.abort();
+  }, [connection.baseUrl, connection.token, tick, epoch]);
+
+  // a server that is still connecting is asked about again
+  const connecting = servers.some((s) => s.state === "connecting");
+  useEffect(() => {
+    if (!connecting) return;
+    const timer = setTimeout(refresh, 2000);
+    return () => clearTimeout(timer);
+  }, [connecting, servers, refresh]);
+
+  async function act(name: string, run: () => Promise<void>) {
+    setNotice("");
+    setBusy(name);
+    try {
+      await run();
+    } catch (e) {
+      setNotice(failure(e));
+    } finally {
+      setBusy("");
+      refresh();
+    }
+  }
+  async function askRemove(s: McpServer) {
+    const sure = await confirm({
+      variant: "danger",
+      title: t("mcp.remove.title"),
+      message: t("mcp.remove.body", { name: s.name }),
+      confirmText: t("mcp.remove.confirm"),
+      cancelText: t("settings.admin.cancel"),
+    });
+    if (sure)
+      await act(s.name, () => removeServer(connection, s.name));
+  }
+
+  const add = (
+    <Button size="sm" onClick={() => setEditing("new")} data-testid="mcp-add">
+      <Plus size={14} />
+      {t("mcp.add")}
+    </Button>
+  );
+
+  return (
+    <SectionCard
+      icon={Plug}
+      title={t("mcp.title")}
+      description={t("mcp.description")}
+      action={phase === "ok" ? add : undefined}
+      data-testid="mcp-servers"
+    >
+      <div className="space-y-3">
+        {notice && (
+          <Banner tone="critical" title={notice} onDismiss={() => setNotice("")} />
+        )}
+        {phase === "loading" && <Spinner label={t("mcp.loading")} />}
+        {phase === "denied" && (
+          <Banner
+            tone="warning"
+            title={t("mcp.denied")}
+            actions={<AdminKeyButton baseUrl={connection.baseUrl} />}
+          />
+        )}
+        {phase === "unsupported" && (
+          <Banner tone="info" title={t("mcp.unsupported")} />
+        )}
+        {phase === "error" && (
+          <Banner
+            tone="critical"
+            title={t("mcp.error.load")}
+            actions={
+              <Button size="sm" variant="outline" onClick={refresh}>
+                {t("mcp.retry")}
+              </Button>
+            }
+          />
+        )}
+        {phase === "ok" && servers.length === 0 && (
+          <EmptyState
+            size="inline"
+            icon={<Server size={22} />}
+            title={t("mcp.empty.title")}
+            description={t("mcp.empty.description")}
+          />
+        )}
+        {phase === "ok" && servers.length > 0 && (
+          <RowList>
+            {servers.map((s) => (
+              <ServerRow
+                key={s.name}
+                s={s}
+                busy={busy === s.name}
+                onToggle={(on) =>
+                  void act(s.name, () =>
+                    patchServer(connection, s.name, { enabled: on }),
+                  )
+                }
+                onReconnect={() =>
+                  void act(s.name, () => reconnectServer(connection, s.name))
+                }
+                onSignIn={() => setSigningIn(s.name)}
+                onSignOut={() =>
+                  void act(s.name, () => signOutServer(connection, s.name))
+                }
+                onEdit={() => setEditing(s)}
+                onTools={() => setToolsOf(s)}
+                onRemove={() => void askRemove(s)}
+              />
+            ))}
+          </RowList>
+        )}
+      </div>
+      {editing && (
+        <ServerForm
+          target={editing}
+          connection={connection}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            refresh();
+          }}
+        />
+      )}
+      {toolsOf && (
+        <ToolsDialog
+          server={toolsOf}
+          connection={connection}
+          onClose={() => setToolsOf(null)}
+          onSaved={() => {
+            setToolsOf(null);
+            refresh();
+          }}
+        />
+      )}
+      {signingIn && (
+        <SignInDialog
+          name={signingIn}
+          connection={connection}
+          onClose={() => {
+            setSigningIn(null);
+            refresh();
+          }}
+        />
+      )}
+    </SectionCard>
+  );
+}
+
+function ServerRow({
+  s,
+  busy,
+  onToggle,
+  onReconnect,
+  onSignIn,
+  onSignOut,
+  onEdit,
+  onTools,
+  onRemove,
+}: {
+  s: McpServer;
+  busy: boolean;
+  onToggle: (on: boolean) => void;
+  onReconnect: () => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onEdit: () => void;
+  onTools: () => void;
+  onRemove: () => void;
+}) {
+  const remote = s.transport !== "stdio";
+  const signedIn = s.signIn === "signed_in" || s.signIn === "renewable";
+  const needsSignIn =
+    remote &&
+    s.enabled &&
+    (s.state === "auth_required" || s.signIn === "expired");
+  return (
+    <div data-testid={`mcp-server-${s.name}`} data-state={s.state}>
+      <ConnectedAccountRow
+        icon={
+          <IconTile size={28}>
+            {remote ? <Plug size={14} /> : <Server size={14} />}
+          </IconTile>
+        }
+        // as written: YunUI capitalises a provider's name, a server's name is the host's own
+        name={<span className="normal-case">{s.name}</span>}
+        detail={
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <StatusIndicator status={stateTone(s.state)}>
+              {/* i18n-keys: mcp.state. */}
+              {tr(`mcp.state.${s.state}`)}
+            </StatusIndicator>
+            <span>{t("mcp.toolCount", { count: s.tools })}</span>
+            {remote && s.signIn !== "none" && (
+              <Badge>
+                {/* i18n-keys: mcp.signIn. */}
+                {tr(`mcp.signIn.${s.signIn}`)}
+              </Badge>
+            )}
+          </span>
+        }
+        // its own line: beside the name an address was cut to "https://…" on a phone
+        time={
+          <span className="break-all">
+            {remote ? s.url : t("mcp.local")}
+          </span>
+        }
+        onUnlink={remote && signedIn ? onSignOut : undefined}
+        unlinking={busy}
+        unlinkLabel={t("mcp.signOutOf", { name: s.name })}
+        unlinkText={t("mcp.signOut")}
+        action={
+          <span className="flex items-center gap-2">
+            {needsSignIn && (
+              <Button size="sm" onClick={onSignIn}>
+                {t("mcp.signInButton")}
+              </Button>
+            )}
+            <Switch
+              label={t("mcp.enable", { name: s.name })}
+              checked={s.enabled}
+              disabled={busy || !s.editable}
+              onCheckedChange={onToggle}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("mcp.more", { name: s.name })}
+                >
+                  <MoreHorizontal size={16} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={onTools}>
+                  {t("mcp.tools.open")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={onReconnect}
+                  disabled={!s.enabled || !s.editable}
+                >
+                  {t("mcp.reconnect")}
+                </DropdownMenuItem>
+                {remote && s.enabled && s.signIn !== "fixed" && (
+                  <DropdownMenuItem onSelect={onSignIn}>
+                    {signedIn ? t("mcp.signInAgain") : t("mcp.signInButton")}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={onEdit} disabled={!s.editable || !remote}>
+                  {t("mcp.edit")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="text-error"
+                  onSelect={onRemove}
+                  disabled={!s.editable}
+                >
+                  {t("mcp.remove.button")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
+        }
+      />
+      {!s.editable && (
+        <p className="px-4 pb-2 text-xs text-muted-foreground">
+          {t("mcp.stdioReadOnly")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Actions({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap justify-end gap-2">{children}</div>;
+}
+
+function ServerForm({
+  target,
+  connection,
+  onClose,
+  onSaved,
+}: {
+  target: McpServer | "new";
+  connection: Connection;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const old = target === "new" ? null : target;
+  const [name, setName] = useState(old?.name ?? ""),
+    [url, setUrl] = useState(old?.url ?? ""),
+    [rights, setRights] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit() {
+    if (!name.trim()) return setError(t("mcp.form.nameRequired"));
+    if (!isWebAddress(url.trim())) return setError(t("mcp.form.urlRequired"));
+    setBusy(true);
+    setError("");
+    try {
+      if (!old)
+        await addServer(
+          connection,
+          name.trim(),
+          url.trim(),
+          rights.split(/[\s,]+/).filter(Boolean),
+        );
+      else if (url.trim() !== old.url)
+        await patchServer(connection, old.name, { url: url.trim() });
+      onSaved();
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent data-testid="mcp-form">
+        <DialogTitle>
+          {old ? t("mcp.form.editTitle", { name: old.name }) : t("mcp.add")}
+        </DialogTitle>
+        <DialogDescription>{t("mcp.form.help")}</DialogDescription>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          {!old && (
+            <Field label={t("mcp.form.name")}>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+              />
+            </Field>
+          )}
+          <Field label={t("mcp.form.url")} error={error || undefined}>
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://mcp.example.com/mcp"
+              inputMode="url"
+              spellCheck={false}
+            />
+          </Field>
+          {!old && (
+            <Field label={t("mcp.form.rights")} hint={t("mcp.form.rightsHint")}>
+              <Input
+                value={rights}
+                onChange={(e) => setRights(e.target.value)}
+                spellCheck={false}
+              />
+            </Field>
+          )}
+          <Actions>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              {t("settings.admin.cancel")}
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {t("mcp.form.save")}
+            </Button>
+          </Actions>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ToolsDialog({
+  server,
+  connection,
+  onClose,
+  onSaved,
+}: {
+  server: McpServer;
+  connection: Connection;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  // the server's tools, plus any the configuration names that the server does not list
+  const names = [
+    ...new Set([
+      ...server.toolNames.map((x) => x.name),
+      ...(server.allowedTools ?? []),
+      ...server.autoApprove,
+    ]),
+  ];
+  const [all, setAll] = useState(server.allowedTools === null),
+    [offered, setOffered] = useState<string[]>(server.allowedTools ?? names),
+    [auto, setAuto] = useState<string[]>(server.autoApprove),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const set = (list: string[], name: string, on: boolean) =>
+    on ? [...new Set([...list, name])] : list.filter((x) => x !== name);
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      await patchServer(connection, server.name, {
+        allowed_tools: all ? null : names.filter((n) => offered.includes(n)),
+        auto_approve: names.filter((n) => auto.includes(n)),
+      });
+      onSaved();
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent data-testid="mcp-tools">
+        <DialogTitle>{t("mcp.tools.title", { name: server.name })}</DialogTitle>
+        <DialogDescription>{t("mcp.tools.cost")}</DialogDescription>
+        {names.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("mcp.tools.none")}</p>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm">{t("mcp.tools.offerAll")}</span>
+              <Switch
+                label={t("mcp.tools.offerAll")}
+                checked={all}
+                disabled={!server.editable}
+                onCheckedChange={setAll}
+              />
+            </div>
+            <ul
+              className="max-h-[45dvh] divide-y divide-border overflow-y-auto"
+              data-testid="mcp-tool-list"
+            >
+              {names.map((n) => (
+                <li
+                  key={n}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
+                >
+                  <span className="min-w-40 flex-1 break-all font-mono text-xs">
+                    {n}
+                    {server.toolNames.find((x) => x.name === n)?.readOnly && (
+                      <Badge className="ml-2">{t("mcp.tools.readOnly")}</Badge>
+                    )}
+                  </span>
+                  <label className="flex items-center gap-1.5 text-xs">
+                    <Checkbox
+                      aria-label={t("mcp.tools.offerOne", { name: n })}
+                      checked={all || offered.includes(n)}
+                      disabled={all || !server.editable}
+                      onCheckedChange={(v) =>
+                        setOffered((x) => set(x, n, v === true))
+                      }
+                    />
+                    {t("mcp.tools.offer")}
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs">
+                    <Checkbox
+                      aria-label={t("mcp.tools.autoOne", { name: n })}
+                      checked={auto.includes(n)}
+                      disabled={!server.editable}
+                      onCheckedChange={(v) =>
+                        setAuto((x) => set(x, n, v === true))
+                      }
+                    />
+                    {t("mcp.tools.auto")}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {error && <p className="text-sm text-error">{error}</p>}
+        <Actions>
+          <Button variant="ghost" onClick={onClose}>
+            {t("settings.admin.cancel")}
+          </Button>
+          <Button
+            disabled={busy || !server.editable || names.length === 0}
+            onClick={() => void save()}
+          >
+            {t("mcp.form.save")}
+          </Button>
+        </Actions>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Open the server's page (here or on another device), then give the console the address the browser ended on. */
+function SignInDialog({
+  name,
+  connection,
+  onClose,
+}: {
+  name: string;
+  connection: Connection;
+  onClose: () => void;
+}) {
+  const [attempt, setAttempt] = useState<McpSignInAttempt | null>(null),
+    [state, setState] = useState<"starting" | "waiting" | "completed" | "gone">(
+      "starting",
+    ),
+    [address, setAddress] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+
+  async function start() {
+    setState("starting");
+    setError("");
+    try {
+      const made = await beginSignIn(connection, name);
+      if (!isWebAddress(made.url)) throw new AdminError(0, "", "invalid");
+      setAttempt(made);
+      setState("waiting");
+    } catch (e) {
+      setError(failure(e));
+      setState("gone");
+    }
+  }
+  useEffect(() => {
+    void start();
+  }, []);
+  // the sign-in may be finished elsewhere (the command line, this Mac's own browser)
+  useEffect(() => {
+    if (state !== "waiting" || !attempt) return;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      signInState(connection, name, attempt.id, controller.signal)
+        .then((s) => {
+          if (s === "completed") setState("completed");
+          else if (s !== "waiting") setState("gone");
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [state, attempt]);
+
+  async function finish() {
+    if (!attempt) return;
+    setBusy(true);
+    setError("");
+    try {
+      await finishSignIn(connection, name, attempt.id, address.trim());
+      setState("completed");
+    } catch (e) {
+      setError(
+        e instanceof AdminError && e.status === 400
+          ? t("mcp.login.wrongAddress")
+          : failure(e),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  function close() {
+    if (attempt && state === "waiting")
+      void cancelSignIn(connection, name, attempt.id).catch(() => undefined);
+    onClose();
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent data-testid="mcp-login">
+        <DialogTitle>{t("mcp.login.title", { name })}</DialogTitle>
+        <DialogDescription>{t("mcp.login.help")}</DialogDescription>
+        {state === "starting" && <Spinner label={t("mcp.login.starting")} />}
+        {state === "waiting" && attempt && (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void finish();
+            }}
+          >
+            <Button asChild>
+              <a href={attempt.url} target="_blank" rel="noopener noreferrer">
+                {t("mcp.login.open")}
+              </a>
+            </Button>
+            <Field label={t("mcp.login.other")}>
+              <CopyField
+                value={attempt.url}
+                labels={copyLabels(t("mcp.login.other"))}
+              />
+            </Field>
+            <Field
+              label={t("mcp.login.address")}
+              hint={t("mcp.login.addressHint")}
+              error={error || undefined}
+            >
+              <Input
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </Field>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Spinner size="sm" />
+              <span role="status">{t("mcp.login.waiting")}</span>
+            </div>
+            <Actions>
+              <Button type="button" variant="ghost" onClick={close}>
+                {t("mcp.login.cancel")}
+              </Button>
+              <Button type="submit" disabled={busy || !address.trim()}>
+                {t("mcp.login.finish")}
+              </Button>
+            </Actions>
+          </form>
+        )}
+        {(state === "completed" || state === "gone") && (
+          <>
+            <p className="text-sm" role="status">
+              {state === "completed"
+                ? t("mcp.login.done")
+                : error || t("mcp.login.expired")}
+            </p>
+            <Actions>
+              {state === "gone" && (
+                <Button variant="outline" onClick={() => void start()}>
+                  {t("mcp.login.again")}
+                </Button>
+              )}
+              <Button onClick={onClose}>{t("mcp.login.close")}</Button>
+            </Actions>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

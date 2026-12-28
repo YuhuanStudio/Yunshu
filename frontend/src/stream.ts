@@ -1,3 +1,8 @@
+import {
+  contentText,
+  mcpItemEvent,
+  type McpEvent,
+} from "./mcp-events.ts";
 import { failureMessage, statusMessage } from "./errors.ts";
 import { t } from "./i18n/index.ts";
 import { randomId } from "./secure-context.ts";
@@ -45,6 +50,10 @@ export interface CompletionBody {
   webFetch?: boolean;
   /** Responses and Messages: the server runs the model's code in a sandbox. */
   codeInterpreter?: boolean;
+  /** Names of configured MCP servers whose tools the model may use. */
+  mcp?: string[];
+  /** Responses only: items of a paused reply and the answers to its approval requests, sent after the messages. */
+  mcpReplay?: unknown[];
 }
 
 /** A page the reply cites. */
@@ -115,6 +124,10 @@ export interface CompletionDelta {
   finishReason?: string;
   usage?: CompletionUsage;
   search?: SearchProgress;
+  /** An MCP tool call, or a request to approve one. */
+  mcp?: McpEvent;
+  /** Responses: a finished output item, to send back when an approval is answered. */
+  mcpItem?: unknown;
   /** Pages cited by the reply (added as the server reports them). */
   sources?: WebSource[];
 }
@@ -291,12 +304,14 @@ export function buildPayload(
   dialect: Dialect,
   body: CompletionBody,
 ): Record<string, unknown> {
-  const { webSearch, webFetch, codeInterpreter, ...plain } = body;
+  const { webSearch, webFetch, codeInterpreter, mcp, mcpReplay, ...plain } =
+    body;
   if (dialect === "chat")
     return {
       ...plain,
       stream: true,
       ...(webSearch ? { web_search_options: {} } : {}),
+      ...(mcp?.length ? { mcp_servers: mcp } : {}),
     };
   const system = body.messages
     .filter((m) => m.role === "system")
@@ -308,7 +323,7 @@ export function buildPayload(
     return {
       model: body.model,
       ...(system ? { instructions: system } : {}),
-      input: turns.map((m) => ({
+      input: [...turns.map((m) => ({
         role: m.role,
         content:
           typeof m.content === "string"
@@ -328,7 +343,7 @@ export function buildPayload(
                       }
                     : { type: "input_image", image_url: part.image_url.url },
               ),
-      })),
+      })), ...(mcpReplay ?? [])],
       temperature: body.temperature,
       ...sampling(body),
       max_output_tokens: body.max_tokens,
@@ -339,9 +354,15 @@ export function buildPayload(
       ...(body.response_format
         ? { text: { format: { type: "json_object" } } }
         : {}),
-      ...(webSearch || codeInterpreter
+      ...(webSearch || codeInterpreter || mcp?.length
         ? {
             tools: [
+              // the operator's auto_approve list runs; every other tool asks first
+              ...(mcp ?? []).map((server_label) => ({
+                type: "mcp",
+                server_label,
+                require_approval: "never",
+              })),
               ...(webSearch ? [{ type: "web_search" }] : []),
               ...(codeInterpreter
                 ? [{ type: "code_interpreter", container: { type: "auto" } }]
@@ -382,6 +403,9 @@ export function buildPayload(
             }),
     })),
     max_tokens: maxTokens,
+    ...(mcp?.length
+      ? { mcp_servers: mcp.map((name) => ({ type: "url", name })) }
+      : {}),
     temperature: body.temperature,
     ...sampling(body),
     stream: true,
@@ -473,6 +497,14 @@ export function chatSearchDelta(
   delta: Record<string, unknown> | undefined,
 ): CompletionDelta | undefined {
   const out: CompletionDelta = {};
+  const mcp = obj(record.x_yunshu)?.mcp;
+  if (Array.isArray(mcp)) {
+    const events = mcp.flatMap((item) => {
+      const e = mcpItemEvent(item);
+      return e ? [e] : [];
+    });
+    if (events.length) out.mcp = events[events.length - 1];
+  }
   const ws = obj(obj(record.x_yunshu)?.web_search);
   if (ws && (ws.status === "searching" || ws.status === "completed"))
     out.search = {
@@ -512,6 +544,10 @@ function handleResponsesEvent(
     type === "response.output_item.done"
   ) {
     const item = obj(record.item);
+    const call = mcpItemEvent(item);
+    if (call) onDelta({ mcp: call });
+    if (type === "response.output_item.done" && item)
+      onDelta({ mcpItem: item });
     if (item?.type === "code_interpreter_call")
       onDelta({
         search: {
@@ -586,6 +622,8 @@ export interface MessagesState {
     number,
     { raw: string; kind: NonNullable<SearchProgress["kind"]> }
   >;
+  /** MCP calls whose input is being streamed, by content block index. */
+  mcp?: Map<number, { id: string; raw: string }>;
 }
 
 /** Read one Anthropic Messages stream event. Returns true on `message_stop`. */
@@ -609,6 +647,39 @@ function handleMessagesEvent(
   }
   if (type === "content_block_start") {
     const block = obj(record.content_block);
+    if (block?.type === "mcp_tool_use" && typeof block.id === "string") {
+      (state.mcp ??= new Map()).set(num(record.index) ?? -1, {
+        id: block.id,
+        raw: "",
+      });
+      onDelta({
+        mcp: {
+          type: "call",
+          id: block.id,
+          server:
+            typeof block.server_name === "string"
+              ? block.server_name
+              : undefined,
+          name: typeof block.name === "string" ? block.name : undefined,
+          status: "running",
+        },
+      });
+      return false;
+    }
+    if (
+      block?.type === "mcp_tool_result" &&
+      typeof block.tool_use_id === "string"
+    ) {
+      onDelta({
+        mcp: {
+          type: "call",
+          id: block.tool_use_id,
+          status: block.is_error === true ? "failed" : "done",
+          output: contentText(block.content),
+        },
+      });
+      return false;
+    }
     const kind = toolKind(
       block?.type === "server_tool_use" ? block.name : block?.type,
     );
@@ -637,6 +708,12 @@ function handleMessagesEvent(
   }
   if (type === "content_block_stop") {
     const index = num(record.index) ?? -1;
+    const call = state.mcp?.get(index);
+    if (call) {
+      state.mcp?.delete(index);
+      if (call.raw)
+        onDelta({ mcp: { type: "call", id: call.id, args: call.raw } });
+    }
     const pending = state.searches?.get(index);
     if (pending !== undefined) {
       state.searches?.delete(index);
@@ -655,7 +732,9 @@ function handleMessagesEvent(
   if (type === "content_block_delta") {
     const delta = obj(record.delta);
     const index = num(record.index) ?? -1;
-    if (
+    if (delta?.type === "input_json_delta" && state.mcp?.has(index))
+      state.mcp.get(index)!.raw += String(delta.partial_json ?? "");
+    else if (
       delta?.type === "input_json_delta" &&
       typeof delta.partial_json === "string" &&
       state.searches?.has(index)
