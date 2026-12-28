@@ -59,6 +59,7 @@ logger = logging.getLogger(__name__)
 _TIMEOUT_S = 15.0
 _MAX_BYTES = 1 << 20
 _RENEW_BEFORE_S = 60.0
+_CLOCK_SLACK_S = 60.0  # what setting the clock may move it back
 _SIGN_IN_S = 600.0  # how long the browser may take
 _CLIENT_NAME = "Yunshu"
 
@@ -152,16 +153,16 @@ class Credentials:
 
     def usable(self, now: float, before: float = 0) -> bool:
         if not self.access_token or (
-            self.issued_at is not None and now < self.issued_at
+            self.issued_at is not None and now < self.issued_at - _CLOCK_SLACK_S
         ):
             return False
         if self.expires_at is not None and now + before >= self.expires_at:
             return False
         if self.issued_steady is not None:
+            # below zero after a restart of the Mac: only the wall clock knows then, and a token without a refresh
+            # token must not be lost by a restart
             elapsed = time.monotonic() - self.issued_steady
-            if elapsed < 0 or (
-                self.lifetime_s is not None and elapsed + before >= self.lifetime_s
-            ):
+            if self.lifetime_s is not None and elapsed + before >= self.lifetime_s:
                 return False
         return True
 

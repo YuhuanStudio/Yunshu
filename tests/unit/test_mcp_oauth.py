@@ -18,6 +18,7 @@ from yunshu_engine import mcp_client, mcp_oauth
 from yunshu_engine.mcp_client import MCPCallError, MCPClientManager, parse_server
 from yunshu_engine.mcp_oauth import (
     AuthSettings,
+    Credentials,
     OAuthProvider,
     SignIn,
     SignInError,
@@ -981,3 +982,18 @@ async def test_remote_scope_guidance_cannot_inject_terminal_controls(store, capl
     )
     conn._refused(error)
     assert "\x1b" not in conn.reason + caplog.text
+
+
+def test_a_restart_of_the_mac_or_a_corrected_clock_does_not_end_a_sign_in(monkeypatch):
+    now = time.time()
+    made = Credentials(
+        "s",
+        "https://x.example/mcp",
+        access_token="t",
+        expires_at=now + 1000,
+        issued_at=now,
+        issued_steady=time.monotonic() + 10_000,  # the Mac ran longer before
+        lifetime_s=1000,
+    )
+    assert made.usable(now) and made.usable(now - 5)
+    assert not made.usable(now + 1001) and not made.usable(now - 3600)
