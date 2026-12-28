@@ -23,7 +23,9 @@ A version Yunshu does not serve is answered with `2025-11-25` by `initialize`, a
 - A tool call longer than half a second is answered as an event stream to a client that accepts
   `text/event-stream`, with `notifications/progress` when the request has a `progressToken`.
 - Closing the response, or `notifications/cancelled` from the same key and session, stops the work.
-- A foreign browser `Origin` gets `403` (local, same-origin and `YUNSHU_CORS_ORIGINS` pass).
+- A foreign browser `Origin` gets `403` (local, same-origin and `YUNSHU_CORS_ORIGINS` pass). The check is on every
+  `/v1/mcp` route, the `GET` reads included: a page that rebinds its own name to this machine would otherwise read
+  the tool list without a credential. A caller with no `Origin` at all is not a page, and is not checked.
 - A message without an `id` gets `202`. A JSON array (a batch) is not supported.
 - Not offered: server-to-client requests, list-change and resource subscriptions, resumption of a broken stream,
   OAuth sign-in to this server.

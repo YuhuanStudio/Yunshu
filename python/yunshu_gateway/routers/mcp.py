@@ -1201,6 +1201,8 @@ async def mcp_tools_discovery(request: Request):
     """REST endpoint for MCP tool discovery."""
     from ..auth_guard import check_permission as _check_permission
 
+    if refused := _foreign_origin(request):
+        return refused
     _check_permission(request, "can_infer")
     result = await _handle_tools_list(None, None)
     return result.get("result", {})
@@ -1265,6 +1267,8 @@ async def mcp_client_status(request: Request) -> dict:
     """Get MCP client connection status and discovered tools."""
     from ..auth_guard import check_permission as _check_permission
 
+    if refused := _foreign_origin(request):
+        return refused
     _check_permission(request, "can_infer")
     from ..auth_guard import is_admin
 
@@ -1290,6 +1294,8 @@ async def mcp_client_tools(request: Request) -> dict:
     """
     from ..auth_guard import check_permission as _check_permission
 
+    if refused := _foreign_origin(request):
+        return refused
     _check_permission(request, "can_infer")
     from ..auth_guard import is_admin
 
