@@ -148,6 +148,12 @@ async def test_the_rest_reads_check_the_origin_too(client, monkeypatch):
     foreign = {"origin": "https://evil.example"}
     for path in ("/v1/mcp/tools", "/v1/mcp/client/status", "/v1/mcp/client/tools"):
         assert (await client.get(path, headers=foreign)).status_code == 403, path
+    # each answers it in its own shape: the two client reads are REST and say so in "detail", the
+    # discovery route is JSON-RPC and says so in "error"
+    assert (
+        "detail" in (await client.get("/v1/mcp/client/status", headers=foreign)).json()
+    )
+    assert "error" in (await client.get("/v1/mcp/tools", headers=foreign)).json()
     # a caller with no Origin (a CLI, the console on another local port) still reads them
     assert (await client.get("/v1/mcp/tools")).status_code == 200
     assert (
