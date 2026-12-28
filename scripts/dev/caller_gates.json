@@ -170,6 +170,7 @@
  "engine PATCH /v1/yunshu/config": "admin",
  "engine PATCH /v1/yunshu/cors": "admin",
  "engine PATCH /v1/yunshu/keys/{key_id}": "admin",
+ "engine PATCH /v1/yunshu/mcp/servers/{name}": "admin",
  "engine POST /api/blobs/{digest}": "none",
  "engine POST /api/chat": "admin+infer",
  "engine POST /api/copy": "admin",

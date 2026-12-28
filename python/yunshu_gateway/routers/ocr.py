@@ -131,10 +131,7 @@ async def extract_text_from_image(
                     ocr_engine, ocr_model_id = engine, model
 
         if ocr_engine is not None:
-            # SECURITY: re-check the RESOLVED model against the key's scope.
-            # check_model_access(model) above is a no-op when model is empty (the
-            # default), so without this a model-scoped key could OCR through a model it
-            # cannot access simply by omitting `model`. Mirror isolation.
+            # Compatibility seam only: every authenticated key may use every model.
             check_model_access(request, ocr_model_id)
             from ..modality_metrics import note
 
@@ -237,9 +234,7 @@ async def extract_text_from_image(
                 or "No OCR engine available — load a VLM model (e.g. GLM-OCR-bf16) first",
             )
 
-        # SECURITY: re-check the RESOLVED fallback VLM against the key's scope
-        # (the empty-model default made the top-of-handler check_model_access a no-op,
-        # so a scoped key could OCR through any loaded VLM by omitting `model`).
+        # Same no-op model seam for the resolved fallback VLM.
         check_model_access(request, vlm_model_id)
 
         # Build OpenAI-style chat message with single image + extraction prompt.

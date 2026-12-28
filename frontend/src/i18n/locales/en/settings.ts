@@ -9,6 +9,7 @@ const settings: Shape<typeof zh> = {
   "nav.models": "Model retention",
   "nav.config": "Effective settings",
   "nav.service": "Service",
+  "nav.mcp": "MCP",
   "nav.network": "Network",
   "search.title": "Search providers",
   "search.description":

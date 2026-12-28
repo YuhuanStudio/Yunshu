@@ -77,8 +77,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { IDBadge } from "@yuhuanowo/yunui/model";
-import { Entity, Hanging, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { IDBadge, ModelEntity } from "@yuhuanowo/yunui/model";
+import { Hanging, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { StatusDot, type StatusShape, type StatusTone } from "./StatusDot";
 import { UnknownModelIcon } from "./GlyphTile";
 import { t } from "./i18n/index.ts";
@@ -920,7 +920,7 @@ export function Requests({
           // A trend line needs a few samples that actually vary; a flat run of zeros is not data.
           const spark = hasTrend(tile.data);
           return (
-            <StatCard
+            <StatCard wrapSubtext
               key={tile.label}
               compact
               icon={tile.icon}
@@ -1338,38 +1338,41 @@ export function Requests({
                                 {/* w-0 min-w-full: the cell's intrinsic width stays zero, so the column takes what the others leave
                                     instead of the name plus the id (372 px, which pushed the table 76 px past its card). */}
                                 <div className="w-0 min-w-full">
-                                  <Entity
-                                    icon={
-                                      row.model ? (
-                                        <LocalModelIcon
-                                          id={row.model}
-                                          size={24}
-                                        />
-                                      ) : (
-                                        <UnknownModelIcon size={24} />
-                                      )
-                                    }
+                                  <div
                                     title={row.model ?? undefined}
-                                    idInline
-                                    name={
-                                      row.model
-                                        ? modelLabel(row.model)
-                                        : t("requests.list.modelUnknown")
-                                    }
-                                    // one line: on a phone the figures follow it, the id is in the detail
-                                    id={
-                                      showId && tablet ? (
-                                        // YunUI cuts a long id in the middle to the room it has
-                                        <span className="flex w-28 shrink-0">
-                                          <IDBadge text={row.id} truncate />
+                                    // the cell's intrinsic width stays zero, so the column takes what the others leave
+                                    className="w-0 min-w-full"
+                                  >
+                                    <ModelEntity
+                                      layout="inline"
+                                      icon={
+                                        row.model ? (
+                                          <LocalModelIcon
+                                            id={row.model}
+                                            size={24}
+                                          />
+                                        ) : (
+                                          <UnknownModelIcon size={24} />
+                                        )
+                                      }
+                                      name={
+                                        <span data-entity-name="" className="block truncate">
+                                          {row.model
+                                            ? modelLabel(row.model)
+                                            : t("requests.list.modelUnknown")}
                                         </span>
-                                      ) : (
-                                        <span className="sr-only">
-                                          {row.id}
-                                        </span>
-                                      )
-                                    }
-                                  />
+                                      }
+                                      // one line: on a phone the figures follow it, the id is in the detail
+                                      id={showId && tablet ? row.id : undefined}
+                                      badges={
+                                        showId && tablet ? undefined : (
+                                          <span className="sr-only">
+                                            {row.id}
+                                          </span>
+                                        )
+                                      }
+                                    />
+                                  </div>
                                   {/* A phone's second line: whole readings only, what does not fit is left out. */}
                                   <Readings
                                     className="md:hidden"
@@ -1566,7 +1569,7 @@ export function Requests({
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="shrink-0 h-7 w-7"
+                                    className="h-7 w-7"
                                     data-open-detail=""
                                     aria-label={t("requests.list.details")}
                                     title={t("requests.list.details")}

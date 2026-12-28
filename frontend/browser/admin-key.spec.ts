@@ -69,7 +69,7 @@ async function changeSetting(page: Page) {
     .getByRole("switch", { name: "YUNSHU_JUMP_FORWARD" })
     .click();
   await page
-    .getByTestId("config-actions")
+    .getByTestId("config-view")
     .getByRole("button", { name: "儲存", exact: true })
     .click();
 }

@@ -10,13 +10,14 @@ import {
   CopyButton,
   Field,
 } from "@yuhuanowo/yunui";
+import { AudioPlayer, type AudioPlayerHandle } from "@yuhuanowo/yunui/patterns";
 import { Download, Mic, Square } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import { KINDS, ResultSlot, StudioLayout, StudioModelField, TextHistory, ensureLoaded, useChosenModel, useRun, useStudioHistory, useStudioModels } from "./studio-parts";
-import { ClipPlayer, useRecorder } from "./studio-audio";
+import { useRecorder } from "./studio-audio";
 import { clock, parseTranscript, segmentAt, toSrt, toVtt, type Segment } from "./studio-lib";
 import { postJson } from "./studio-net";
 
@@ -39,7 +40,8 @@ export function TranscribeSection({ connection, engine, visible = true }: { conn
   const [shown, setShown] = useState<Shown | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [time, setTime] = useState(0);
-  const audio = useRef<HTMLAudioElement | null>(null);
+  const player = useRef<AudioPlayerHandle | null>(null);
+  const box = useRef<HTMLDivElement | null>(null);
   const rec = useRecorder();
   // recording with the section out of sight would be a microphone nobody knows is on: keep the clip, stop
   useEffect(() => {
@@ -84,10 +86,8 @@ export function TranscribeSection({ connection, engine, visible = true }: { conn
 
   const active = shown ? segmentAt(shown.segments, time) : -1;
   const seek = (s: number) => {
-    if (audio.current) {
-      audio.current.currentTime = s;
-      void audio.current.play();
-    }
+    player.current?.seek(s);
+    void box.current?.querySelector("audio")?.play();
   };
   const exportAs = (kind: "txt" | "srt" | "vtt") => {
     if (!shown) return;
@@ -153,8 +153,13 @@ export function TranscribeSection({ connection, engine, visible = true }: { conn
     <StudioLayout controls={controls}>
       <ResultSlot testId="transcribe-result" minH="min-h-80" busy={run.busy} filled={!!shown} onCancel={run.cancel} error={run.error} cancelled={run.cancelled} status={t("studio.transcribe.working")}>
         {url && (
-          <div className="mb-3">
-            <ClipPlayer src={url} audioRef={audio} onTime={setTime} testId="transcribe-audio" />
+          <div className="mb-3" ref={box} data-testid="transcribe-audio">
+            <AudioPlayer
+              ref={player}
+              src={url}
+              onTimeUpdate={setTime}
+              labels={{ play: t("studio.play"), pause: t("studio.pause"), seek: t("studio.seek") }}
+            />
           </div>
         )}
         {shown ? (

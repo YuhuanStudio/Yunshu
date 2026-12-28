@@ -252,7 +252,11 @@ class MCPServerConnection:
     def is_connected(self) -> bool:
         process = self._process
         exited = process is not None and process.returncode is not None
-        return self._connected and not exited
+        return (
+            self._connected
+            and not exited
+            and (self._http is None or getattr(self._http, "connected", True))
+        )
 
     def _set(self, state: str, reason: str = "") -> None:
         if self.config.url:  # it may carry a key
@@ -366,6 +370,9 @@ class MCPServerConnection:
         options: dict[str, Any] = {}
         if self.config.timeout:
             options["timeout"] = self.config.timeout
+        old, self._http = self._http, None
+        if old is not None:
+            await old.close()
         conn = McpConnection(
             self.config.url,
             headers=dict(self.config.headers or {}),
@@ -519,10 +526,15 @@ class MCPServerConnection:
         """Execute a tool call on this server; the JSON-RPC ``result``. A failure is an ``MCPCallError``."""
         if self.config.transport == "stdio":
             await self._restart_if_down()
+        if self.config.transport != "stdio":
+            await self.ensure()
         if self._http is not None:
             try:
                 return (await self._http.call_tool(tool_name, arguments)).raw
             except McpError as e:
+                if not getattr(self._http, "connected", True):
+                    self._connected = False
+                    self._set("failed", "the HTTP connection was lost")
                 reason = self.reason if self._refused(e) else e.message
                 raise MCPCallError(
                     f"MCP server {self.config.server_id}: {reason}",
@@ -611,76 +623,101 @@ class MCPServerConnection:
             except (OSError, RuntimeError):  # a dead child's closed pipe
                 await self._lost()
                 return self._failed(strict, "the server closed the connection")
+            except asyncio.CancelledError:
+                await self._cancel_stdio(req_id, method)
+                raise
 
-            if self._process.stdout:
-                # Read lines until we get the response whose id MATCHES our request
-                # (skip notifications, and skip a stray response for a different id).
-                deadline = asyncio.get_event_loop().time() + (
-                    self.config.timeout or 30.0
-                )
-                while True:
-                    remaining = deadline - asyncio.get_event_loop().time()
-                    if remaining <= 0:
-                        logger.warning(
-                            f"MCP stdio timeout waiting for response to {method}"
-                        )
-                        return self._failed(
-                            strict, "timed out waiting for the response", True
-                        )
-                    try:
-                        response_line = await asyncio.wait_for(
-                            self._process.stdout.readline(), timeout=remaining
-                        )
-                    except (ValueError, asyncio.LimitOverrunError):
-                        # A line past the stream limit leaves the buffer undefined: the server is unusable.
-                        logger.error(
-                            "MCP stdio: response line over %d bytes", _STDIO_LINE_LIMIT
-                        )
-                        await self._lost()
-                        return self._failed(
-                            strict, "response line over the size limit", True
-                        )
-                    if not response_line:
-                        await self._lost()
-                        return self._failed(
-                            strict, "the server closed the connection", True
-                        )
-                    try:
-                        response = json.loads(response_line.decode())
-                    except json.JSONDecodeError:
-                        logger.debug("MCP stdio: skipping non-JSON line")
-                        continue
-                    if isinstance(response, dict) and "method" in response:
-                        # the server's own message; its request ids are not ours
-                        await self._side_message(response)
-                        continue
-                    # Skip notifications (no "id" field) — they're informational
-                    if "id" not in response:
-                        logger.debug(
-                            f"MCP stdio: skipping notification: {response.get('method', '?')}"
-                        )
-                        continue
-                    # Only accept the response for OUR request id — a mismatched
-                    # id is a leftover/out-of-order frame; keep reading.
-                    if response.get("id") != req_id:
-                        logger.debug(
-                            "MCP stdio: skipping response for id %r (want %r)",
-                            response.get("id"),
-                            req_id,
-                        )
-                        continue
-                    # Check for error response
-                    if "error" in response:
-                        err = response["error"]
-                        logger.error(
-                            f"MCP server error: {err.get('code')} {err.get('message')}"
-                        )
-                        return self._failed(
-                            strict,
-                            f"JSON-RPC error {err.get('code')}: {err.get('message')}",
-                        )
-                    return complete_result(response.get("result"))
+            try:
+                if self._process.stdout:
+                    # Read lines until we get the response whose id MATCHES our request
+                    # (skip notifications, and skip a stray response for a different id).
+                    deadline = asyncio.get_event_loop().time() + (
+                        self.config.timeout or 30.0
+                    )
+                    while True:
+                        remaining = deadline - asyncio.get_event_loop().time()
+                        if remaining <= 0:
+                            logger.warning(
+                                f"MCP stdio timeout waiting for response to {method}"
+                            )
+                            raise TimeoutError
+                        try:
+                            response_line = await asyncio.wait_for(
+                                self._process.stdout.readline(), timeout=remaining
+                            )
+                        except (ValueError, asyncio.LimitOverrunError):
+                            # A line past the stream limit leaves the buffer undefined: the server is unusable.
+                            logger.error(
+                                "MCP stdio: response line over %d bytes",
+                                _STDIO_LINE_LIMIT,
+                            )
+                            await self._lost()
+                            return self._failed(
+                                strict, "response line over the size limit", True
+                            )
+                        if not response_line:
+                            await self._lost()
+                            return self._failed(
+                                strict, "the server closed the connection", True
+                            )
+                        try:
+                            response = json.loads(response_line.decode())
+                        except json.JSONDecodeError:
+                            logger.debug("MCP stdio: skipping non-JSON line")
+                            continue
+                        if isinstance(response, dict) and "method" in response:
+                            # the server's own message; its request ids are not ours
+                            await self._side_message(response)
+                            continue
+                        # Skip notifications (no "id" field) — they're informational
+                        if "id" not in response:
+                            logger.debug(
+                                f"MCP stdio: skipping notification: {response.get('method', '?')}"
+                            )
+                            continue
+                        # Only accept the response for OUR request id — a mismatched
+                        # id is a leftover/out-of-order frame; keep reading.
+                        if response.get("id") != req_id:
+                            logger.debug(
+                                "MCP stdio: skipping response for id %r (want %r)",
+                                response.get("id"),
+                                req_id,
+                            )
+                            continue
+                        # Check for error response
+                        if "error" in response:
+                            err = response["error"]
+                            logger.error(
+                                f"MCP server error: {err.get('code')} {err.get('message')}"
+                            )
+                            return self._failed(
+                                strict,
+                                f"JSON-RPC error {err.get('code')}: {err.get('message')}",
+                            )
+                        return complete_result(response.get("result"))
+            except (TimeoutError, asyncio.CancelledError) as exc:
+                await self._cancel_stdio(req_id, method)
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+                return self._failed(strict, "timed out waiting for the response", True)
         return self._failed(strict, "no response")
+
+    async def _cancel_stdio(self, req_id: int, method: str) -> None:
+        """The caller holds the pipe lock, including while a cancelled write is being drained."""
+        if method == "initialize" or not (self._process and self._process.stdin):
+            return
+        payload = {
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": {
+                "requestId": req_id,
+                "reason": "The caller cancelled or timed out",
+            },
+        }
+        with contextlib.suppress(OSError, RuntimeError, TimeoutError):
+            async with asyncio.timeout(1.0):
+                self._process.stdin.write((json.dumps(payload) + "\n").encode())
+                await self._process.stdin.drain()
 
     async def _side_message(self, msg: dict) -> None:
         """A changed tool list, or a request of the server: only ``ping`` was ever offered a result. The caller holds
@@ -904,6 +941,18 @@ class MCPClientManager:
             conn = self._servers[name] = MCPServerConnection(old.config)
             await conn._connect_once()
             conn.start()
+
+    def tool_names(self, name: str) -> list[dict]:
+        """Every tool a connected server has (the operator's lists not applied): its name, and whether the
+        server says it only reads."""
+        conn = self._servers.get(name)
+        return [
+            {
+                "name": t.name,
+                "read_only": bool((t.annotations or {}).get("readOnlyHint")),
+            }
+            for t in (conn.tools if conn is not None else [])
+        ]
 
     def server(self, name: str) -> MCPServerHandle | None:
         """The configured server of this name, to list and call its tools."""

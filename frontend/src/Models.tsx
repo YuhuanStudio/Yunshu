@@ -8,7 +8,7 @@ import { ModelModalities } from "./ModelModalities";
 import { identityOf, useModelDirectory } from "./model-directory";
 import { ModelActivityCell } from "./ModelsActivity";
 import { kindLabel, shownKind } from "./model-activity";
-import { gbTotalText } from "./byte-format";
+import { memoryPairText } from "./byte-format";
 import { FitHint } from "./FitHint";
 import { LoadFailure } from "./LoadFailure";
 import { fitVerdict, modelsFreeMemory } from "./memory-api";
@@ -42,6 +42,7 @@ import {
   Banner,
   DashboardPage,
   SectionRow,
+  MetricBar,
 } from "@yuhuanowo/yunui/patterns";
 import {
   Box,
@@ -699,27 +700,16 @@ export function Models({
           {engine.status && <StaleStamp engine={engine} />}
           {memTotal != null && memTotal > 0 && (
             <Card
-              className="flex flex-col items-stretch gap-3 px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6"
+              className="flex flex-col items-stretch gap-3 px-5 py-4 sm:flex-row sm:items-center sm:gap-x-6"
               data-testid="memory-summary"
             >
-              <div className="min-w-0 text-left sm:min-w-32">
-                <p className="text-xs text-muted-foreground">
-                  {t("models.list.memoryUsage")}
-                </p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums">
-                  {fixed(memActive)}
-                  <span className="ml-1 text-xs font-normal text-muted-foreground">
-                    / {memTotal != null ? gbTotalText(memTotal) : "—"} GB
-                  </span>
-                </p>
-              </div>
-              <Progress
-                className="h-1.5 w-full sm:min-w-40 sm:flex-1"
-                value={Math.max(
-                  0,
-                  Math.min(100, ((memActive ?? 0) / memTotal) * 100),
-                )}
+              <MetricBar
+                className="w-full min-w-0 sm:flex-1"
+                icon={false}
                 label={t("models.list.memoryUsage")}
+                value={memoryPairText(memActive ?? 0, memTotal)}
+                valueWidth={15}
+                percentage={((memActive ?? 0) / memTotal) * 100}
               />
               <p
                 className="text-left text-xs tabular-nums text-muted-foreground sm:w-48 sm:shrink-0 sm:text-right"

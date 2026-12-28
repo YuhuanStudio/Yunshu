@@ -130,6 +130,25 @@ async def write_server(
             await sign_out(name, old.url)
 
 
+def read_entry(name: str, path: Path | None = None) -> dict[str, Any]:
+    """The entry as it is written, for an editor that changes some of its fields and keeps the rest."""
+    servers = _read(path or config_path())[2]
+    if isinstance(servers, dict):
+        entry = servers.get(name)
+    else:
+        entry = next(
+            (
+                raw
+                for raw, c in zip(servers, parse_servers(servers), strict=False)
+                if c.server_id == name
+            ),
+            None,
+        )
+    if not isinstance(entry, dict):
+        raise ConfigError("No MCP server has this name.", 404)
+    return dict(entry)
+
+
 def credential_state(config: MCPServerConfig) -> str:
     """A public state only; never the saved credential or a configured header value."""
     import time

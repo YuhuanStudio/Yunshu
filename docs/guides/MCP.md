@@ -32,7 +32,7 @@ The tools exposed are:
 
 | Tool | Purpose |
 |---|---|
-| `generate` | Text generation. The `model` argument names the served model; a key scoped to other models cannot reach it. Output is capped at 8192 tokens. |
+| `generate` | Text generation. The `model` argument names the served model; every authenticated inference key shares the same model set. Output is capped at 8192 tokens. |
 | `synthesize_speech` | Text to speech. |
 | `generate_image` | Image generation. |
 
@@ -104,6 +104,29 @@ YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
 Your coding agent can also connect to such a server itself; see
 [Remote MCP servers that need sign-in](../../frontend/docs/guides/agents.mdx#remote-mcp-servers-that-need-sign-in).
 
+### Cancellation and recovery
+
+The client sends `notifications/cancelled` for timed-out or cancelled stdio calls and for HTTP calls using
+session protocol versions. It never cancels `initialize`. For `2026-07-28` HTTP, closing the response stream
+is the cancellation signal, as specified by [MCP cancellation](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation).
+Notifications are best effort and bounded: an unreachable server cannot hold up local cancellation.
+A transport failure marks a configured HTTP connection disconnected; the next call opens it again and refreshes
+its tool list. A call whose answer was lost is not automatically replayed, because its side effects may already
+have happened. A late stdio answer is ignored by request id.
+
+The client currently consumes tools and tool-list change notifications. The following additions would help
+users, but are not implemented or advertised as client capabilities:
+
+| Possible client feature | User benefit |
+|---|---|
+| Resources and subscriptions | Read a server's documents directly and refresh them when they change. |
+| Prompts | Select server-maintained templates with validated arguments. |
+| Progress | Show a long tool's reported completion instead of only a waiting indicator. |
+| Elicitation | Ask the user for missing input or a consent step while a tool runs. |
+| Tasks | Follow durable background work, reconnect to its result and cancel it explicitly. |
+
+These are client limitations; Yunshu's MCP **server** serves its own resources and prompts as listed above.
+
 ### Servers that need a sign-in
 
 A server that answers 401 and follows the MCP authorization specification (OAuth 2.1) needs no key in the file:
@@ -161,9 +184,10 @@ These routes need `is_admin`: an admin key or the local operator when authentica
 
 | Method | Route | Body / result |
 | --- | --- | --- |
-| GET | `/v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, connection state, tool count and sign-in state. |
+| GET | `/v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, connection state, tool count, sign-in state, the address without user, query or fragment, `allowed_tools`, `auto_approve` the server's `tool_names` with `read_only`, and `editable`. |
 | POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`; adds a server. |
 | PUT | `/v1/yunshu/mcp/servers/{name}` | A complete replacement config object, such as `{"url":"https://mcp.example.com/mcp","enabled":false}`. |
+| PATCH | `/v1/yunshu/mcp/servers/{name}` | Any of `url`, `enabled`, `allowed_tools` (`null` offers every tool) and `auto_approve`; the other fields, headers and auth settings among them, are kept. A `url` at another origin (scheme, host or port) is refused with 409 while the entry has `headers` or `auth.client_secret`, so a secret is never sent to a new address: give them again with `PUT`, or remove the server and add it. |
 | DELETE | `/v1/yunshu/mcp/servers/{name}` | Removes the entry and its saved sign-in; revocation is attempted. |
 | POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | Tries connecting again now; returns the server's current state. |
 | POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` or `{"scopes":["files:read"]}`; returns `url`, `id`, `state: "waiting"` and `expires_in: 600`. |
@@ -175,6 +199,25 @@ These routes need `is_admin`: an admin key or the local operator when authentica
 Open the returned `url` on any device, then paste the browser's final callback address into the finish request body. A browser on another machine cannot reach this Mac's `127.0.0.1`; an HTTP-started sign-in always uses paste completion. Its private waiting file survives an engine restart for up to ten minutes. A new attempt supersedes the old one. A wrong callback or id does not consume the current attempt; a finished, cancelled or expired attempt cannot be replayed (`409` when finishing). After cancel or sign-out, polling returns `not_waiting`.
 
 Responses contain no header values, tokens or client secrets. The start response's browser link is the only authorization address returned. Keep the pasted callback out of URLs, logs and command history. File edits take effect immediately through HTTP and within about two seconds through the CLI. A malformed edited file keeps the last valid connections; the management API asks you to repair it. `PUT` replaces the entire entry, including optional headers and auth settings, so send all fields you want to retain. Files and backups are private; changes to an endpoint or auth settings forget the previous sign-in.
+
+### Client ID Metadata Documents
+
+An operator can host a public-client metadata document at an HTTPS URL and configure
+`auth.client_metadata_url` plus a fixed `auth.redirect_port`:
+
+```json
+{"auth": {"client_metadata_url": "https://client.example/oauth/yunshu.json", "redirect_port": 32879}}
+```
+
+The hosted JSON must contain the exact URL as `client_id`, a nonempty `client_name`, and a `redirect_uris`
+array including `http://127.0.0.1:32879/callback` (or the `localhost` equivalent). Set
+`token_endpoint_auth_method` to `none`, or omit it. Keep the document publicly reachable so the authorization
+server can fetch it. Yunshu validates the document through its checked HTTP transport before sign-in.
+
+An explicit pre-registered `client_id` takes precedence. Otherwise Yunshu uses the document when the
+issuer advertises `client_id_metadata_document_supported: true`; older issuers fall back to dynamic
+registration. A supplied document that fails validation ends sign-in. Yunshu does not publish a document or
+invent a public URL for a local installation. See [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#client-id-metadata-documents).
 
 ## 3. Use MCP tools in a conversation
 

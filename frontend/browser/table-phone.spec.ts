@@ -19,12 +19,12 @@ const PAGES: Target[] = [
   { name: "logs" },
   {
     name: "downloads",
-    nameSel: "[data-testid=download-row] td span.font-medium",
+    nameSel: "[data-testid=download-row] [data-yunui=model-entity] div.font-medium",
     statusSel: "[data-testid=download-row] [data-state-cell]",
   },
   {
     name: "diagnostics",
-    nameSel: "table.yunui-table td span.font-medium",
+    nameSel: "table.yunui-table td [data-yunui=model-entity] div.font-medium",
     before: async (page) => {
       await page
         .locator("button.nav-tab", { hasText: "快取" })

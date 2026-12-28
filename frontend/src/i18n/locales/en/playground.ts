@@ -223,6 +223,7 @@ const playground: Shape<typeof zh> = {
     "No custom presets yet. They stay in this browser and apply to this service address only.",
   "library.history.clear": "Clear all history",
   "library.history.empty": "No conversations yet",
+  "library.history.messages": "{count, plural, one {# message} other {# messages}}",
   "library.history.untitled": "(untitled)",
   "library.storageFailed":
     "The browser refused to store this; the lists live only on this page.",
@@ -375,5 +376,17 @@ const playground: Shape<typeof zh> = {
   "server.loading": "Loading…",
   "server.empty": "No conversations stored on the server.",
   "library.history.export": "Export {format}",
+  "mcp.tools": "{count, plural, one {# tool} other {# tools}}",
+  "mcp.approveHint": "This tool asks you before it runs.",
+  "mcp.allow": "Allow",
+  "mcp.deny": "Deny",
+  "mcp.picture": "Picture",
+  "mcp.video": "Video",
+  "mcp.connectors": "MCP servers",
+  "mcp.connectorsOn": "{count} on",
+  "mcp.connect": "Sign in",
+  "mcp.reconnect": "Check settings",
+  "mcp.connecting": "Connecting",
+  "mcp.manage": "Manage servers",
 };
 export default playground;

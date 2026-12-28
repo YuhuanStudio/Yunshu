@@ -19,6 +19,7 @@ Yunshu 在兩個方向上支援 Model Context Protocol。
 <Endpoint method="GET" path="/v1/yunshu/mcp/servers" />
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers" />
 <Endpoint method="PUT" path="/v1/yunshu/mcp/servers/{name}" />
+<Endpoint method="PATCH" path="/v1/yunshu/mcp/servers/{name}" />
 <Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}" />
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/reconnect" />
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/login" />
@@ -195,6 +196,7 @@ Ollama 和 Gemini 使用單次生成管線，不會進入這個迴圈。Realtime
 | GET | `/v1/yunshu/mcp/servers` | `servers`：名稱、傳輸方式、啟用狀態、連線狀態、工具數與登入狀態。 |
 | POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`；新增伺服器。 |
 | PUT | `/v1/yunshu/mcp/servers/{name}` | 完整替換的設定物件，例如 `{"url":"https://mcp.example.com/mcp","enabled":false}`。 |
+| PATCH | `/v1/yunshu/mcp/servers/{name}` | 可改 `url`、`enabled`、`allowed_tools`（`null` 表示提供全部工具）與 `auto_approve`，其他欄位都保留，包含標頭與登入設定。設定裡有標頭或用戶端密鑰時，把 `url` 改到另一個來源會回 409。 |
 | DELETE | `/v1/yunshu/mcp/servers/{name}` | 移除項目及已儲存的登入，並嘗試撤銷權杖。 |
 | POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | 立即重新嘗試連線，回傳目前狀態。 |
 | POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` 或 `{"scopes":["files:read"]}`；回傳 `url`、`id`、`state: "waiting"` 與 `expires_in: 600`。 |
