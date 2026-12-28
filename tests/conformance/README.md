@@ -16,7 +16,7 @@ external `GPUQ_DIR`:
 
 ```sh
 GPUQ_OWNER=m0-golden GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq \
-YV_GPUQ=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq \
+YV_GPUQ=~/Yunshu/scripts/dev/gpuq \
 scripts/dev/yunshu-verify ab --base BASE_SHA --cand CAND_SHA --suite round-golden \
   --env M0_LAYER=qwen3_5 --label m0-golden-UNIQUE --priority -1 --detach
 scripts/dev/yunshu-verify ab-wait RUN_DIR

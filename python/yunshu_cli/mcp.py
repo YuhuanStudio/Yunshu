@@ -7,9 +7,11 @@ a sign-in within seconds; a changed list of servers needs a restart.
 from __future__ import annotations
 
 import asyncio
-import getpass
 import json
+import os
 import shutil
+import sys
+import termios
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -158,6 +160,84 @@ def status(
     emit({"servers": rows}, human)
 
 
+class _Unseen:
+    """The lines typed at the terminal, not shown: the address holds a one-time code. Hidden from before the question
+    until after the answer, so that a quick paste is not seen either. Read as it comes, because a terminal that edits
+    lines itself keeps only the first 1,024 characters of one, and such an address may be longer."""
+
+    def __init__(self, fd: int) -> None:
+        self.fd = fd
+        self.lines: asyncio.Queue[str] = asyncio.Queue()
+        self._typed = bytearray()
+
+    def __enter__(self) -> _Unseen:
+        self._before = termios.tcgetattr(self.fd)
+        unseen = termios.tcgetattr(self.fd)
+        unseen[3] &= ~(termios.ECHO | termios.ICANON)  # Ctrl-C still works
+        unseen[6][termios.VMIN], unseen[6][termios.VTIME] = 1, 0
+        termios.tcsetattr(self.fd, termios.TCSANOW, unseen)
+        asyncio.get_running_loop().add_reader(self.fd, self._more)
+        return self
+
+    def __exit__(self, *_) -> None:
+        asyncio.get_running_loop().remove_reader(self.fd)
+        # what is left of a paste must not reach the shell
+        termios.tcsetattr(self.fd, termios.TCSAFLUSH, self._before)
+
+    def _more(self) -> None:
+        try:
+            got = os.read(self.fd, 4096)
+        except BlockingIOError:
+            return
+        except OSError:
+            got = b""
+        if not got:  # the terminal is gone; the browser may still come back
+            asyncio.get_running_loop().remove_reader(self.fd)
+        for byte in got:
+            if byte in b"\r\n":
+                self.lines.put_nowait(self._typed.decode("utf-8", "replace"))
+                self._typed.clear()
+            elif byte in (0x7F, 0x08):
+                del self._typed[-1:]
+            elif len(self._typed) < 65536:
+                self._typed.append(byte)
+
+
+def _elsewhere() -> bool:
+    """Whether the person sits at another machine: a browser opened here would be seen by nobody."""
+    return any(os.environ.get(k) for k in ("SSH_CONNECTION", "SSH_TTY"))
+
+
+async def _browser_or_paste(sign_in, fd: int | None, question: str) -> None:
+    """Until the browser came back to this machine or its address was pasted, whichever is first."""
+    from yunshu_engine.mcp_oauth import SignInError
+
+    if fd is None:
+        await sign_in.wait()
+        return
+    with _Unseen(fd) as typed:
+        typer.echo(question, err=True)
+        waiting = asyncio.ensure_future(sign_in.wait())
+        try:
+            while not waiting.done():
+                line = asyncio.ensure_future(typed.lines.get())
+                await asyncio.wait({waiting, line}, return_when=asyncio.FIRST_COMPLETED)
+                if not line.done():
+                    line.cancel()
+                    break
+                if not line.result().strip():
+                    continue
+                try:
+                    sign_in.submit(line.result())
+                    break
+                except SignInError as e:
+                    typer.echo(f"{e} Paste it again:", err=True)
+            await waiting
+        finally:
+            waiting.cancel()
+            await asyncio.gather(waiting, return_exceptions=True)
+
+
 @mcp_app.command("login")
 def login(
     name: str = typer.Argument(..., help="The server's name in the configuration."),
@@ -168,14 +248,32 @@ def login(
     no_browser: bool = typer.Option(
         False,
         "--no-browser",
-        help="Print the address instead of opening it, and take the address the browser ended on.",
+        help="Only show the link. This is what happens over SSH anyway.",
+    ),
+    link: bool = typer.Option(
+        False,
+        "--link",
+        help="Show the link and end; --finish completes the sign-in within ten minutes.",
+    ),
+    finish: bool = typer.Option(
+        False,
+        "--finish",
+        help="Complete a sign-in begun with --link: asks for the address the browser ended on, or reads it from a pipe.",
     ),
     config: Path | None = _CONFIG,
 ) -> None:
-    """Sign in to a server in the browser. Yunshu keeps the token and renews it."""
+    """Sign in to a server. Yunshu keeps the token and renews it.
+
+    The link works in a browser on any device. When that is not this Mac, the browser ends on a page that does not
+    load: copy its address and paste it here.
+    """
     from yunshu_engine.mcp_client import MCPServerConnection
     from yunshu_engine.mcp_oauth import AuthSettings, SignIn, SignInError
 
+    if link and finish:
+        fail("Use --link first and --finish afterwards.", code=2)
+    if finish and scopes is not None:
+        fail("--scopes belongs to the beginning of a sign-in.", code=2)
     server = _server(name, config)
     if server.transport == "stdio":
         fail(
@@ -186,52 +284,71 @@ def login(
             f"MCP server {name} has a fixed Authorization header. Remove it to sign in instead.",
             code=2,
         )
+    fd = sys.stdin.fileno() if sys.stdin.isatty() else None
+    ended_on = (
+        "If the browser is on another device, it ends on a page that does not load. That is right: copy the address "
+        "of that page"
+    )
 
-    async def run() -> MCPServerConnection:
+    async def begin() -> SignIn:
         sign_in = SignIn(
             name,
             server.url,
             AuthSettings.read(server.auth),
             scopes=scopes.split() if scopes is not None else None,
         )
-        url = await sign_in.start()
-        opened = not no_browser and webbrowser.open(url)
-        typer.echo(
-            "Sign in in the browser window that opened."
-            if opened
-            else "Open this address and sign in:",
-            err=True,
-        )
-        if not opened:
-            typer.echo(url, err=True)
-        waiting = asyncio.ensure_future(sign_in.wait())
-        if no_browser:
-            # typed unseen: the address holds a one-time code
-            pasted = await asyncio.to_thread(
-                getpass.getpass,
-                "Paste the address the browser ended on (or press Return if it says it is done): ",
-            )
-            if pasted.strip():
-                try:
-                    sign_in.submit(pasted)
-                except SignInError:
-                    waiting.cancel()
-                    raise
-        await waiting
-        conn = MCPServerConnection(server)
-        await conn.connect()
-        return conn
+        await sign_in.start()
+        return sign_in
 
-    async def and_close() -> tuple[str, str, int]:
-        conn = await run()
-        found = conn.state, conn.reason, len(conn.tools)
-        await conn.disconnect()
-        return found
+    async def only_link() -> str:
+        sign_in = await begin()
+        await sign_in.put_aside()
+        return sign_in.url
+
+    async def run() -> tuple[str, str, int]:
+        if finish:
+            sign_in = SignIn.resume(name, server.url)
+            if fd is not None:
+                await _browser_or_paste(
+                    sign_in, fd, "Paste the address the browser ended on (not shown):"
+                )
+            else:
+                sign_in.submit(sys.stdin.read(65536))
+                await sign_in.wait()
+        else:
+            sign_in = await begin()
+            opened = not (no_browser or _elsewhere()) and webbrowser.open(sign_in.url)
+            typer.echo(
+                "Sign in in the browser window that opened, or open this link on any device:"
+                if opened
+                else "Open this link on any device and sign in:",
+                err=True,
+            )
+            typer.echo(f"\n{sign_in.url}\n", err=True)
+            await _browser_or_paste(
+                sign_in, fd, f"{ended_on} and paste it here (it is not shown):"
+            )
+        conn = MCPServerConnection(server)
+        try:
+            await conn.connect()
+            return conn.state, conn.reason, len(conn.tools)
+        finally:
+            await conn.disconnect()
 
     try:
-        state, reason, tools = asyncio.run(and_close())
+        if link:
+            url = asyncio.run(only_link())
+            emit(
+                {"server": name, "url": url, "expires_in": 600},
+                lambda: typer.echo(
+                    f"Open this link on any device and sign in within ten minutes:\n\n{url}\n\n"
+                    f"{ended_on} and paste it into: yunshu mcp login {name} --finish"
+                ),
+            )
+            return
+        state, reason, tools = asyncio.run(run())
     except SignInError as e:
-        fail(f"Not signed in to {name}: {e}.")
+        fail(f"Not signed in to {name}: {e}.".replace("..", "."))
     except KeyboardInterrupt:
         fail(f"Not signed in to {name}: stopped.", code=130)
     if state != "connected":

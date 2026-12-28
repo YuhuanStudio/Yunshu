@@ -130,7 +130,7 @@ Yunshu 可以在啟動時連到 MCP 工具伺服器，來源可以是檔案（`Y
 
 ### 需要登入的伺服器
 
-遠端伺服器如果回應 401，並遵循 MCP 授權規格（OAuth 2.1），就不必在檔案裡放金鑰。`yunshu mcp add design https://mcp.example.com/mcp` 會把它寫進 `~/.yunshu/mcp.json`，`yunshu mcp login design` 會開啟瀏覽器登入。Yunshu 把權杖存在只有你能讀的檔案，並自動更新；執行中的伺服器幾秒內就會連上。`yunshu mcp status` 顯示每台伺服器的回應，`yunshu mcp logout design` 登出。沒有螢幕的 Mac 可以用 `--no-browser`：它會印出網址，再請你貼回瀏覽器最後停住的網址。
+遠端伺服器如果回應 401，並遵循 MCP 授權規格（OAuth 2.1），就不必在檔案裡放金鑰。`yunshu mcp add design https://mcp.example.com/mcp` 會把它寫進 `~/.yunshu/mcp.json`，`yunshu mcp login design` 會開啟瀏覽器登入。Yunshu 把權杖存在只有你能讀的檔案，並自動更新；執行中的伺服器幾秒內就會連上。`yunshu mcp status` 顯示每台伺服器的回應，`yunshu mcp logout design` 登出。登入連結也能在其他裝置開啟：透過 SSH 執行時，指令只顯示連結。登入後瀏覽器會停在打不開的 `127.0.0.1` 頁面，把那一頁的網址複製下來，貼回等待中的指令即可。`--link` 和 `--finish` 把同一件事拆成兩個指令，適合由 coding agent 執行。
 
 只有需要 `scopes`（清單；預設是伺服器要求的權限）、`client_id`、`client_secret`、`redirect_port` 或 `issuer` 時，才要在項目裡寫 `auth`。`headers` 裡如果已有 `Authorization`，就用它而不登入。模型送給遠端伺服器的內容會離開這台 Mac，也可能用掉該帳號的點數。
 

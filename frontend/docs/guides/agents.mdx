@@ -167,6 +167,80 @@ These are the calls the agents make against a custom provider, and how Yunshu an
 
 MCP servers configured in an agent are client side: the agent connects to them and sends their tools to the model as ordinary function tools, so Yunshu only needs working tool calling. Claude Code's WebFetch is also client side. The server-side MCP connector (`mcp_servers` on Messages, `{type: mcp}` tools on Responses) is a separate feature, see [Server tools](/docs/api/server-tools).
 
+### Remote MCP servers that need sign-in
+
+An agent can also use remote MCP servers that ask for a browser sign-in (OAuth). The agent signs in, keeps the token and renews it; Yunshu only serves the model. (Yunshu can sign in to such a server itself too, see [MCP](/docs/api/mcp).) The steps are the same for any such server. Kling AI, which generates pictures and videos, is the example here: `https://kling.ai/mcp/plugin` for Global accounts, `https://klingai.com/mcp/plugin` for China Mainland accounts.
+
+Your prompts and any media you upload go to Kling AI, and generation uses that account's credits. Check the connection first with the read-only `who_am_i` tool. Global and China Mainland accounts, credits and tasks are separate, so use the endpoint for the site you normally sign in to.
+
+<Tabs items={["Claude Code", "Codex", "opencode"]}>
+<Tab value="Claude Code">
+
+```bash
+# China Mainland accounts: https://klingai.com/mcp/plugin
+claude mcp add --transport http kling-ai https://kling.ai/mcp/plugin
+yunshu launch claude
+```
+
+In Claude Code, run `/mcp`, select `kling-ai` and sign in. `claude mcp login kling-ai` does the same from the shell. `claude mcp add` applies to the current project directory by default, so launch from the same directory, or add `--scope user`.
+
+</Tab>
+<Tab value="Codex">
+
+Add the server to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.kling_ai]
+# China Mainland accounts: https://klingai.com/mcp/plugin
+url = "https://kling.ai/mcp/plugin"
+```
+
+```bash
+codex mcp login kling_ai
+yunshu launch codex
+```
+
+</Tab>
+<Tab value="opencode">
+
+Merge this into `~/.config/opencode/opencode.json`:
+
+```json
+{
+  "mcp": {
+    "kling-ai": {
+      "type": "remote",
+      "url": "https://kling.ai/mcp/plugin"
+    }
+  }
+}
+```
+
+This is the opencode v1 format; v2 puts the server under `mcp.servers.<name>`:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "kling-ai": {
+        "type": "remote",
+        "url": "https://kling.ai/mcp/plugin"
+      }
+    }
+  }
+}
+```
+
+Then sign in and launch:
+
+```bash
+opencode mcp auth kling-ai
+yunshu launch opencode
+```
+
+</Tab>
+</Tabs>
+
 ## What works and what does not
 
 | Feature | Claude Code | Codex | opencode | Status |

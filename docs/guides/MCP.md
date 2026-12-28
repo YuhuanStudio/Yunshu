@@ -47,9 +47,10 @@ curl -s http://127.0.0.1:8000/v1/mcp \
 
 ## 2. Connect to MCP tool servers (`YUNSHU_MCP_CONFIG`)
 
-Yunshu can connect to MCP tool servers at boot and list their tools. Either write
-`~/.yunshu/mcp.json` (`yunshu mcp add` does), point `YUNSHU_MCP_CONFIG` at another JSON file, or pass the servers inline with `YUNSHU_MCP_SERVERS`. The file wins when it
-exists and lists servers; the inline array is used only when no file server loads.
+Yunshu can connect to MCP tool servers at boot and list their tools. The model only sees a tool that the request
+declares. Write the servers into `~/.yunshu/mcp.json` (`yunshu mcp add` does), point `YUNSHU_MCP_CONFIG` at another
+JSON file, or pass them inline with `YUNSHU_MCP_SERVERS`. The file wins when it exists and lists servers; the inline
+array is used only when no file server loads.
 
 ```json
 {
@@ -87,13 +88,16 @@ that server unusable; the log and the status name the key.
 YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
 ```
 
+Your coding agent can also connect to such a server itself; see
+[Remote MCP servers that need sign-in](../../frontend/docs/guides/agents.mdx#remote-mcp-servers-that-need-sign-in).
+
 ### Servers that need a sign-in
 
 A server that answers 401 and follows the MCP authorization specification (OAuth 2.1) needs no key in the file:
 
 ```bash
 yunshu mcp add design https://mcp.example.com/mcp
-yunshu mcp login design      # opens the browser; --no-browser prints the address instead
+yunshu mcp login design      # opens the browser and shows the link
 yunshu mcp status            # connects to every server and says what it answers
 yunshu mcp logout design     # tells the server and forgets the token
 ```
@@ -108,6 +112,16 @@ Only when the server needs it, `auth` holds `scopes` (a list; default: what the 
 (which authorization server, when there are several). Ask for less than everything where you can:
 `"auth": {"type": "oauth", "scopes": ["files:read"]}`. A right that turns out to be missing is named in the status; it
 is never added without you.
+
+**From another machine.** The link works in a browser on any device: a laptop, a phone. Over SSH `yunshu mcp login`
+opens no browser and shows the link. After you agree, the browser goes to an address on `127.0.0.1` that does not load
+there; copy that address and paste it into the waiting command (it is not shown, because it holds a one-time code).
+Where nobody can answer a question, for example when a coding agent runs the command, two commands do the same:
+
+```bash
+yunshu mcp login design --link                 # shows the link and ends
+pbpaste | yunshu mcp login design --finish     # within ten minutes, with the address the browser ended on
+```
 
 What you let a model send to a remote server leaves this Mac, and what it does there may cost money on that account.
 

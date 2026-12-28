@@ -167,6 +167,80 @@ codex
 
 在代理中配置的 MCP 服务器属于客户端：代理自己连接，并把它们的工具当作一般 function tool 传给模型，因此 Yunshu 只需要能正常运作的工具调用。Claude Code 的 WebFetch 同样在客户端运行。服务器端的 MCP connector（Messages 的 `mcp_servers`、Responses 的 `{type: mcp}` 工具）是另一项功能，见[服务器工具](/docs/api/server-tools)。
 
+### 需要登录的远程 MCP 服务器
+
+代理也能使用需要在浏览器登录（OAuth）的远程 MCP 服务器。登录、保存令牌和更新令牌都由代理处理，Yunshu 只提供模型。（Yunshu 自己也能登录这类服务器，见 [MCP](/docs/api/mcp)。）任何这类服务器的步骤都相同。这里以生成图片与视频的可灵 AI（Kling AI）为例：中国大陆账号用 `https://klingai.com/mcp/plugin`，海外账号用 `https://kling.ai/mcp/plugin`。
+
+你的提示词和上传的媒体会发送到可灵 AI，生成会扣除该账号的点数。请先用只读的 `who_am_i` 工具确认连接。中国大陆与海外的账号、点数和任务互不相通，请使用你平常登录的那个网站的端点。
+
+<Tabs items={["Claude Code", "Codex", "opencode"]}>
+<Tab value="Claude Code">
+
+```bash
+# 海外账号：https://kling.ai/mcp/plugin
+claude mcp add --transport http kling-ai https://klingai.com/mcp/plugin
+yunshu launch claude
+```
+
+在 Claude Code 里输入 `/mcp`，选择 `kling-ai` 并登录；在终端执行 `claude mcp login kling-ai` 效果相同。`claude mcp add` 默认只对当前的项目目录有效，请从同一个目录启动，或加上 `--scope user`。
+
+</Tab>
+<Tab value="Codex">
+
+把服务器加进 `~/.codex/config.toml`：
+
+```toml
+[mcp_servers.kling_ai]
+# 海外账号：https://kling.ai/mcp/plugin
+url = "https://klingai.com/mcp/plugin"
+```
+
+```bash
+codex mcp login kling_ai
+yunshu launch codex
+```
+
+</Tab>
+<Tab value="opencode">
+
+把这段合并进 `~/.config/opencode/opencode.json`：
+
+```json
+{
+  "mcp": {
+    "kling-ai": {
+      "type": "remote",
+      "url": "https://klingai.com/mcp/plugin"
+    }
+  }
+}
+```
+
+以上是 opencode v1 的格式；v2 把服务器放在 `mcp.servers.<name>` 下面：
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "kling-ai": {
+        "type": "remote",
+        "url": "https://klingai.com/mcp/plugin"
+      }
+    }
+  }
+}
+```
+
+然后登录并启动：
+
+```bash
+opencode mcp auth kling-ai
+yunshu launch opencode
+```
+
+</Tab>
+</Tabs>
+
 ## 哪些可用、哪些不可用
 
 | 功能 | Claude Code | Codex | opencode | 状态 |
