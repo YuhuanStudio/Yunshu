@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 _HIGH_WATER = 0
+_LAST_MLX_PEAK = 0
 
 
 def _write(record: dict) -> None:
@@ -53,16 +54,24 @@ def memory_record(nodeid: str) -> dict:
 def _memory(nodeid: str) -> None:
     if not os.environ.get("PYTEST_RESOURCE_LOG_DIR"):
         return
-    global _HIGH_WATER
+    global _HIGH_WATER, _LAST_MLX_PEAK
     record = memory_record(nodeid)
     peak = record["resident_peak_bytes"]
-    if peak > _HIGH_WATER:
+    mlx_peak = record.get("mlx_peak_bytes", 0)
+    # Metal buffers need not raise RSS. Keep their peak transitions (including
+    # a test resetting MLX's counter), as well as the resident high-water marks.
+    if peak > _HIGH_WATER or mlx_peak != _LAST_MLX_PEAK:
         _write(record)
-        _HIGH_WATER = peak
+        _HIGH_WATER = max(_HIGH_WATER, peak)
+        _LAST_MLX_PEAK = mlx_peak
 
 
 def pytest_collection_finish(session):
     _memory("<collection>")
+
+
+def pytest_sessionfinish(session, exitstatus):
+    _memory("<session>")
 
 
 @pytest.hookimpl(wrapper=True)
@@ -75,8 +84,10 @@ def pytest_runtest_protocol(item, nextitem):
 
 def pytest_runtest_logreport(report):
     # Reports from workers are also replayed on the controller. Keep the
-    # worker's own evidence once; the controller did not execute its tests.
+    # worker's skip evidence once. Attribute controller RSS growth to the
+    # report it received, so retained capture/report data is visible too.
     if getattr(report, "worker_id", None) and not os.environ.get("PYTEST_XDIST_WORKER"):
+        _memory(report.nodeid)
         return
     if report.skipped:
         _write(

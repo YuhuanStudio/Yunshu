@@ -36,6 +36,7 @@ def test_high_water_and_skip_evidence_are_saved_once_per_worker(tmp_path, monkey
     monkeypatch.setenv("PYTEST_RESOURCE_LOG_DIR", str(tmp_path))
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw2")
     monkeypatch.setattr(resources, "_HIGH_WATER", 0)
+    monkeypatch.setattr(resources, "_LAST_MLX_PEAK", 0)
     peak = iter([100, 80, 200])
     monkeypatch.setattr(
         resources,
@@ -58,5 +59,29 @@ def test_high_water_and_skip_evidence_are_saved_once_per_worker(tmp_path, monkey
     assert records[-1]["reason"] == "requires a checkpoint"
     monkeypatch.delenv("PYTEST_XDIST_WORKER")
     report.worker_id = "gw2"
+    received = []
+    monkeypatch.setattr(resources, "_memory", received.append)
     resources.pytest_runtest_logreport(report)
+    assert received == ["not-here"]
     assert not (tmp_path / f"main-{os.getpid()}.jsonl").exists()
+
+
+def test_metal_peak_growth_is_attributed_even_when_rss_does_not_grow(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("PYTEST_RESOURCE_LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(resources, "_HIGH_WATER", 100)
+    monkeypatch.setattr(resources, "_LAST_MLX_PEAK", 10)
+    monkeypatch.setattr(
+        resources,
+        "memory_record",
+        lambda node: {
+            "kind": "memory",
+            "nodeid": node,
+            "resident_peak_bytes": 100,
+            "mlx_peak_bytes": 20,
+        },
+    )
+    resources._memory("metal-growth")
+    record = json.loads(next(tmp_path.glob("*.jsonl")).read_text())
+    assert record["nodeid"] == "metal-growth" and record["mlx_peak_bytes"] == 20

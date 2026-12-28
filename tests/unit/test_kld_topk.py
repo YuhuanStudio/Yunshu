@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.kldcap import capture, metrics  # noqa: E402
+
 from tests.support.tf32 import without_tf32  # noqa: E402
 
 # the captures run on Metal; MLX's CPU sort keeps another order (10 of 14 cases differ there)

@@ -174,12 +174,17 @@ def _attention_self_check(made: Any, module: Any) -> None:
 
             return KVCache() if fresh_cache else None
 
-        g, w = made.native(x, None, cache(), **kw), module(x, None, cache(), **kw)
-        g, w = (
-            (g[0] if isinstance(g, tuple) else g),
-            (w[0] if isinstance(w, tuple) else w),
-        )
-        mx.eval(g, w)
+        w = module(x, None, cache(), **kw)
+        w = w[0] if isinstance(w, tuple) else w
+        mx.eval(w)
+        try:
+            g = made.native(x, None, cache(), **kw)
+            g = g[0] if isinstance(g, tuple) else g
+            mx.eval(g)
+        except Exception as exc:  # noqa: BLE001 - the stock module just proved this input is valid
+            reason = f"{type(made).__name__}.native failed where the module runs ({type(exc).__name__}: {str(exc)[:120]})"
+            _CHECKED[key] = reason
+            _refuse(made, reason)
         return g, w
 
     try:
@@ -190,6 +195,8 @@ def _attention_self_check(made: Any, module: Any) -> None:
                 raise
             # Qwen3-Omni's Thinker attention (mlx-vlm) reads cache.offset: a bare call needs an empty cache, not None
             got, want = _probe(True)
+    except BindRefusedError:
+        raise
     except Exception as exc:  # noqa: BLE001 - the module cannot take this bare call (it needs model state: shared KV, positions)
         _CHECKED[key] = None
         _skipped(

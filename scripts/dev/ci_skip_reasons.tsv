@@ -4,7 +4,7 @@
 pass	test_or_fixture	line	cases	reason	disposition
 paravirtual	tests/support/tf32.py::run	45	1	skipped in the TF32-off process: s                                                                        [100%]	existing predicate; dependency/capability named by the test
 paravirtual	tests/unit/test_agentic_harness_env.py::test_zsh_heredoc_works_in_sandbox	46	1	sandbox-exec unavailable here (not macOS, or nested inside another sandbox)	existing predicate; dependency/capability named by the test
-paravirtual	tests/unit/test_agentic_tasks.py::test_custom_tasks_reference_passes	54	1	agentic pyenv missing: /Volumes/P5Plus/yunshu-test-envs/agentic-clis/pyenv/bin/python	existing predicate; dependency/capability named by the test
+paravirtual	tests/unit/test_agentic_tasks.py::test_custom_tasks_reference_passes	54	1	agentic pyenv missing: $TEST_ENVS_ROOT/agentic-clis/pyenv/bin/python	existing predicate; dependency/capability named by the test
 paravirtual	tests/unit/test_ane_qwen3_program.py::test_reference_matches_huggingface_and_packing_is_independent	64	1	could not import 'torch': No module named 'torch'	removed: imagegen installs torch
 paravirtual	tests/unit/test_ane_small_models.py::test_encoder_embedder_host_path_matches_huggingface	202	2	ms-marco-MiniLM-L-6-v2 not on this machine	existing predicate; dependency/capability named by the test
 paravirtual	tests/unit/test_ane_small_models.py::test_qwen3_embedding_host_path_matches_huggingface	118	1	Qwen3-Embedding-0.6B not on this machine	existing predicate; dependency/capability named by the test
@@ -649,7 +649,7 @@ paravirtual	tests/unit/turn_detect/test_atd_cpu.py::test_reference_decode_chain	
 paravirtual	tests/unit/turn_detect/test_atd_parity_real.py::test_atd_reference_chunks_on_converted_checkpoint	17	1	converted Fish ATD checkpoint and reference fixtures absent	existing predicate; dependency/capability named by the test
 plain	tests/support/tf32.py::run	45	1	skipped in the TF32-off process: s                                                                        [100%]	existing predicate; dependency/capability named by the test
 plain	tests/unit/test_agentic_harness_env.py::test_zsh_heredoc_works_in_sandbox	46	1	sandbox-exec unavailable here (not macOS, or nested inside another sandbox)	existing predicate; dependency/capability named by the test
-plain	tests/unit/test_agentic_tasks.py::test_custom_tasks_reference_passes	54	1	agentic pyenv missing: /Volumes/P5Plus/yunshu-test-envs/agentic-clis/pyenv/bin/python	existing predicate; dependency/capability named by the test
+plain	tests/unit/test_agentic_tasks.py::test_custom_tasks_reference_passes	54	1	agentic pyenv missing: $TEST_ENVS_ROOT/agentic-clis/pyenv/bin/python	existing predicate; dependency/capability named by the test
 plain	tests/unit/test_ane_qwen3_program.py::test_reference_matches_huggingface_and_packing_is_independent	64	1	could not import 'torch': No module named 'torch'	removed: imagegen installs torch
 plain	tests/unit/test_ane_small_models.py::test_encoder_embedder_host_path_matches_huggingface	202	2	ms-marco-MiniLM-L-6-v2 not on this machine	existing predicate; dependency/capability named by the test
 plain	tests/unit/test_ane_small_models.py::test_qwen3_embedding_host_path_matches_huggingface	118	1	Qwen3-Embedding-0.6B not on this machine	existing predicate; dependency/capability named by the test
@@ -1085,3 +1085,5 @@ plain	tests/unit/test_zh_streaming_text.py::test_a_chinese_stop_string_cuts_the_
 plain	tests/unit/test_zh_streaming_text.py::test_streamed_segments_rebuild_the_text_without_replacement_chars	30	1	27B checkpoint not on this machine	existing predicate; dependency/capability named by the test
 plain	tests/unit/turn_detect/test_atd_cpu.py::test_reference_decode_chain	69	3	Fish ATD checkpoint fixtures absent	existing predicate; dependency/capability named by the test
 plain	tests/unit/turn_detect/test_atd_parity_real.py::test_atd_reference_chunks_on_converted_checkpoint	17	1	converted Fish ATD checkpoint and reference fixtures absent	existing predicate; dependency/capability named by the test
+paravirtual	tests/unit/test_hybrid_spec_gateway_e2e.py::test_mtp_lane_matches_plain_decode		2	packed MTP/DFlash serving requires physical Metal; the VM driver offers neither speculation nor APC	moved unchanged numerical identities from the CPU module to the GPU tier; physical ci-local runs them
+paravirtual	tests/unit/test_hybrid_spec_gateway_e2e.py::test_dflash_lane_matches_plain_decode		1	packed MTP/DFlash serving requires physical Metal; the VM driver offers neither speculation nor APC	moved unchanged numerical identities from the CPU module to the GPU tier; physical ci-local runs them

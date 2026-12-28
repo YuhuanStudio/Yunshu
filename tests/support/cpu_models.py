@@ -11,6 +11,7 @@ it skip when it is absent.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,9 @@ GGUF_URL = (
     "https://raw.githubusercontent.com/ggml-org/llama.cpp/master/models/"
     "ggml-vocab-qwen2.gguf"
 )
+# The vocabulary is fixture data: a remote update must not silently change
+# token ids, prompt lengths or the meaning of the identity comparisons.
+GGUF_SHA256 = "44c2f46b715f585c6ab513970e8a006bfa5badd6108560054921cf598d154d8c"
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 DEFAULT_GGUF = FIXTURES / ".cache" / "ggml-vocab-qwen2.gguf"
 TEMPLATES = FIXTURES / "glmspark_templates"
@@ -44,6 +48,7 @@ def fetch_qwen_vocab() -> Path:
     fd, tmp = tempfile.mkstemp(dir=DEFAULT_GGUF.parent, prefix=".gguf-", suffix=".part")
     os.close(fd)
     try:
+        digest = hashlib.sha256()
         with (
             urllib.request.urlopen(GGUF_URL, timeout=60) as r,
             open(tmp, "wb") as fh,
@@ -53,6 +58,11 @@ def fetch_qwen_vocab() -> Path:
                 if not chunk:
                     break
                 fh.write(chunk)
+                digest.update(chunk)
+        if digest.hexdigest() != GGUF_SHA256:
+            raise ValueError(
+                "Qwen vocabulary checksum mismatch; fixture was not installed"
+            )
         os.replace(tmp, DEFAULT_GGUF)
     finally:
         if os.path.exists(tmp):

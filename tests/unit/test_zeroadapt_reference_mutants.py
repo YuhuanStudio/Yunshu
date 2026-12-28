@@ -17,6 +17,7 @@ pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
 from tests.support import zeroadapt_reference as ref  # noqa: E402
+from tests.support.metal_cleanup import metal_numbers, release_metal_state  # noqa: E402
 
 # one worker runs every model-loading test (xdist_group): eight workers on the 36 GB M3
 # helper exhaust the Metal working set when these pile up ("only 0.00 GiB of the Metal
@@ -24,19 +25,6 @@ from tests.support import zeroadapt_reference as ref  # noqa: E402
 pytestmark = pytest.mark.xdist_group("metal-serve")
 
 TOPS = [[-1.0, -2.0, -3.0, -4.0, -5.0], [-1.5, -2.5, -3.5, -4.5, -5.5]]
-
-# Arrays kept alive by an earlier case in this process; a leftover here is what the admission gate then counts.
-_LEFTOVER: list = []
-
-
-def release_metal_state() -> None:
-    """Drop this process's freed MLX buffers and cycles so one case's memory cannot make the next case's admission refuse."""
-    import gc
-
-    import mlx.core as mx
-
-    gc.collect()
-    mx.clear_cache()
 
 
 @pytest.fixture(autouse=True)
@@ -54,23 +42,6 @@ def _device_info_put_back(monkeypatch):
     for owner in (mx, getattr(mx, "metal", None)):
         if hasattr(owner, "device_info"):
             monkeypatch.setattr(owner, "device_info", owner.device_info)
-
-
-def _gib(n) -> str:
-    return "n/a" if n is None else f"{int(n) / (1 << 30):.2f} GiB"
-
-
-def metal_numbers() -> str:
-    """The raw numbers the admission gate compares, for a refusal message."""
-    import mlx.core as mx
-
-    from yunshu_engine import memory_admission as ma
-
-    return (
-        f"limit={_gib(ma.gate_limit(None, ma.working_set_bytes()))} "
-        f"active={_gib(mx.get_active_memory())} cache={_gib(mx.get_cache_memory())} "
-        f"footprint={_gib(ma.process_footprint())}"
-    )
 
 
 def test_marker_tokens_only_in_the_text_pass():
@@ -181,33 +152,6 @@ def _run(damage):
         if "of the Metal working set is free" in str(exc):
             raise RuntimeError(f"{exc} | {metal_numbers()}") from exc
         raise
-
-
-@pytest.mark.gpu
-def test_the_cleanup_releases_memory_left_by_an_earlier_case():
-    import mlx.core as mx
-
-    # Engine loads can disable the allocator cache. This regression explicitly
-    # exercises a cached leftover, independent of a previous file's cache limit.
-    with mx.stream(mx.gpu):
-        previous = mx.set_cache_limit(128 << 20)
-        try:
-            _check_cleanup_releases_cached_memory(mx)
-        finally:
-            mx.set_cache_limit(previous)
-
-
-def _check_cleanup_releases_cached_memory(mx):
-    # 64 MiB float32, kept alive by this module
-    _LEFTOVER.append(mx.ones((1024, 1024, 16)))
-    mx.eval(_LEFTOVER[-1])
-    # freed, but MLX keeps the buffer in its cache once the stream has finished with it
-    _LEFTOVER.clear()
-    mx.synchronize()
-    cached = mx.get_cache_memory()
-    assert cached >= 32 << 20, metal_numbers()
-    release_metal_state()
-    assert mx.get_cache_memory() < cached // 2, metal_numbers()
 
 
 @needs_gguf
