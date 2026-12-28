@@ -912,3 +912,59 @@ async def test_a_provider_refuses_credentials_from_a_different_pinned_issuer(
         await OAuthProvider("s", s.url, store, issuer=s.issuer + "/changed").headers()
         == {}
     )
+
+
+async def test_same_origin_is_not_permission_for_public_dns_to_turn_private(
+    monkeypatch,
+):
+    from yunshu_engine.netguard import Target, UrlNotAllowedError
+
+    async def rebound(url, *, allow_private):
+        if not allow_private:
+            raise UrlNotAllowedError("private answer")
+        return Target(url, "public.example", 443, "https", "127.0.0.1")
+
+    monkeypatch.setattr(mcp_oauth, "resolve_target", rebound)
+    with pytest.raises(SignInError, match="not allowed"):
+        await mcp_oauth._allowed(
+            "https://public.example/token", "https://public.example/mcp"
+        )
+
+
+async def test_an_operator_configured_private_dns_origin_can_still_sign_in_and_revoke(
+    server, store, monkeypatch
+):
+    from yunshu_engine import mcp_connection
+    from yunshu_engine.netguard import Target, UrlNotAllowedError
+
+    s = server()
+    s.origin = s.origin.replace("127.0.0.1", "configured.lan")
+    s.url, s.issuer = s.origin + "/mcp/plugin", s.origin + "/auth"
+    s.resource = s.url
+    real = mcp_oauth.resolve_target
+
+    async def resolved(url, *, allow_private):
+        parts = urlsplit(url)
+        if parts.hostname == "configured.lan":
+            if not allow_private:
+                raise UrlNotAllowedError("private")
+            return Target(url, "configured.lan", parts.port, "http", "127.0.0.1")
+        return await real(url, allow_private=allow_private)
+
+    monkeypatch.setattr(mcp_oauth, "resolve_target", resolved)
+    monkeypatch.setattr(mcp_connection, "resolve_target", resolved)
+    made = await signed_in(s, store)
+    assert made.private_origin is True
+    assert await sign_out("s", s.url, store) is True
+
+
+async def test_a_public_origin_cannot_turn_private_during_refresh(
+    server, store, monkeypatch
+):
+    s = server()
+    made = await signed_in(s, store)
+    made.private_origin = False
+    made.expires_at = time.time() - 1
+    store.save(made)
+    assert await OAuthProvider("s", s.url, store).headers() == {}
+    assert len(s.bodies("/auth/token")) == 1

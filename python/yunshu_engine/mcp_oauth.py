@@ -24,6 +24,7 @@ import fcntl
 import hashlib
 import hmac
 import html
+import ipaddress
 import json
 import logging
 import math
@@ -31,6 +32,7 @@ import os
 import re
 import secrets
 import time
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -40,6 +42,7 @@ import httpx
 
 from .mcp_connection import McpConnection, McpError
 from .netguard import (
+    Target,
     UrlNotAllowedError,
     is_forbidden_ip,
     join_url,
@@ -139,6 +142,9 @@ class Credentials:
     refresh_token: str = ""
     expires_at: float | None = None  # wall clock; None: the server did not say
     sign_in_id: str = ""
+    private_origin: bool | None = (
+        None  # established at sign-in, never widened by a remote document
+    )
 
     issued_at: float | None = None
     issued_steady: float | None = None
@@ -239,12 +245,52 @@ class TokenStore:
 # ── requests ──
 
 
+_origin_target: ContextVar[tuple[str, Target] | None] = ContextVar(
+    "mcp_oauth_origin", default=None
+)
+
+
+def _literal_private(url: str) -> bool:
+    host = urlsplit(url).hostname or ""
+    if host.lower() == "localhost":
+        return True
+    try:
+        ipaddress.ip_address(host)
+        return is_forbidden_ip(host)
+    except ValueError:
+        return False
+
+
+@contextlib.asynccontextmanager
+async def _network(url: str, *, allow_private: bool):
+    """Pin the operator's origin for this operation. A public origin cannot become a private one on a later renewal."""
+    try:
+        async with asyncio.timeout(_TIMEOUT_S):
+            target = await resolve_target(url, allow_private=allow_private)
+    except (UrlNotAllowedError, TimeoutError):
+        raise SignInError(
+            "the configured sign-in origin is not allowed or cannot be reached"
+        ) from None
+    token = _origin_target.set((url, target))
+    try:
+        yield target
+    finally:
+        _origin_target.reset(token)
+
+
 async def _allowed(url: str, server_url: str):
     """The checked address of ``url``. A document of a remote server may name any address, so: HTTPS on a public one,
     or the origin the operator configured himself (a server on this machine or network)."""
     try:
         if same_origin(url, server_url):
-            target = await resolve_target(url, allow_private=True)
+            trusted = _origin_target.get()
+            target = (
+                trusted[1]
+                if trusted and same_origin(trusted[0], server_url)
+                else await resolve_target(
+                    url, allow_private=_literal_private(server_url)
+                )
+            )
             if target.scheme != "https" and not is_forbidden_ip(target.ip):
                 raise SignInError("the server names an address that is not HTTPS")
             return target
@@ -568,13 +614,17 @@ def _client_auth(c: Credentials) -> tuple[dict[str, str], dict[str, str]]:
 async def _token_request(c: Credentials, form: dict[str, str]) -> None:
     """Ask the token endpoint and put its answer into ``c``."""
     fields, headers = _client_auth(c)
-    status, found = await _send(
-        "POST",
-        c.token_endpoint,
-        c.url,
-        form={**form, **fields, "resource": c.resource},
-        headers=headers,
+    private = (
+        c.private_origin if c.private_origin is not None else _literal_private(c.url)
     )
+    async with _network(c.url, allow_private=private):
+        status, found = await _send(
+            "POST",
+            c.token_endpoint,
+            c.url,
+            form={**form, **fields, "resource": c.resource},
+            headers=headers,
+        )
     token = found.get("access_token")
     if status != 200 or not isinstance(token, str) or not token:
         code = _oauth_error(found)
@@ -643,7 +693,8 @@ class SignIn:
 
     async def start(self) -> str:
         try:
-            return await self._start()
+            async with _network(self.url_of_server, allow_private=True):
+                return await self._start()
         except BaseException:
             await self.close()
             raise
@@ -673,6 +724,7 @@ class SignIn:
             urlsplit(same.redirect_uri).port or 0 if same else 0
         )
         port = await self._listen(port)
+        origin = _origin_target.get()
         made = Credentials(
             self.server,
             self.url_of_server,
@@ -682,6 +734,7 @@ class SignIn:
             revocation_endpoint=found.endpoint("revocation_endpoint"),
             scopes=scopes,
             redirect_uri=f"http://127.0.0.1:{port}/callback",
+            private_origin=is_forbidden_ip(origin[1].ip) if origin else False,
         )
         if self.settings.client_id:
             made.client_id = self.settings.client_id
@@ -1012,22 +1065,32 @@ async def sign_out(
         try:
             if made and made.revocation_endpoint:
                 fields, headers = _client_auth(made)
-                answers = [
-                    (
-                        await _send(
-                            "POST",
-                            made.revocation_endpoint,
-                            url,
-                            form={"token": token, "token_type_hint": kind, **fields},
-                            headers=headers,
+                private = (
+                    made.private_origin
+                    if made.private_origin is not None
+                    else _literal_private(url)
+                )
+                async with _network(url, allow_private=private):
+                    answers = [
+                        (
+                            await _send(
+                                "POST",
+                                made.revocation_endpoint,
+                                url,
+                                form={
+                                    "token": token,
+                                    "token_type_hint": kind,
+                                    **fields,
+                                },
+                                headers=headers,
+                            )
+                        )[0]
+                        for kind, token in (
+                            ("refresh_token", made.refresh_token),
+                            ("access_token", made.access_token),
                         )
-                    )[0]
-                    for kind, token in (
-                        ("refresh_token", made.refresh_token),
-                        ("access_token", made.access_token),
-                    )
-                    if token
-                ]
+                        if token
+                    ]
                 told = bool(answers) and all(a == 200 for a in answers)
         except SignInError:
             told = False
