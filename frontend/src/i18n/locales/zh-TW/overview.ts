@@ -81,6 +81,8 @@ const overview = {
   "active.title": "進行中請求",
   "active.window": "近 {s} 秒結束 {n} 筆",
   "active.all": "全部",
+  "active.hidden":
+    "有請求正在進行，但屬於其他金鑰，這裡看不到明細。用管理員金鑰登入就能查看。",
   "active.idleDesc": "沒有進行中的請求",
   "active.idleDescPool":
     "沒有進行中的請求 · {gb} GB 保留池會在不活動後歸還系統",

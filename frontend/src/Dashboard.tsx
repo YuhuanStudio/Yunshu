@@ -829,7 +829,8 @@ export function Dashboard({
                 data-stat-grid=""
               >
                 <SpeedPair status={status} />
-                <StatCard wrapSubtext
+                <StatCard
+                  wrapSubtext
                   compact
                   icon={Timer}
                   label={t("overview.stats.ttft")}
@@ -852,7 +853,8 @@ export function Dashboard({
                         )
                   }
                 />
-                <StatCard wrapSubtext
+                <StatCard
+                  wrapSubtext
                   compact
                   icon={Gauge}
                   label={t("overview.stats.prefixRate")}
@@ -877,7 +879,8 @@ export function Dashboard({
                       : prefixHitWindow(hit, recentRequests.supported === true)
                   }
                 />
-                <StatCard wrapSubtext
+                <StatCard
+                  wrapSubtext
                   compact
                   icon={HardDrive}
                   label={t("overview.stats.metal")}
@@ -1059,11 +1062,14 @@ export function Dashboard({
             </ul>
             {lanes.every((l) => !l) && (
               <p className="absolute inset-x-0 top-0 py-3 text-xs tabular-nums text-muted-foreground">
-                {memory?.cache_gb
-                  ? t("overview.active.idleDescPool", {
-                      gb: number(memory.cache_gb),
-                    })
-                  : t("overview.active.idleDesc")}
+                {/* a viewer without the rights gets the count and no rows */}
+                {status && activity(status).counts.active > 0 && !items.length
+                  ? t("overview.active.hidden")
+                  : memory?.cache_gb
+                    ? t("overview.active.idleDescPool", {
+                        gb: number(memory.cache_gb),
+                      })
+                    : t("overview.active.idleDesc")}
               </p>
             )}
           </ScrollFade>
