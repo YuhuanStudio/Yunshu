@@ -149,7 +149,12 @@ async def test_a_client_registered_by_hand_is_used_as_it_is(server, store):
     with pytest.raises(SignInError, match="auth.client_id"):
         await SignIn("s", s.url, store=store).start()
     s.clients["mine"] = {"redirect_uris": []}
-    sign_in = SignIn("s", s.url, AuthSettings.read({"client_id": "mine"}), store=store)
+    sign_in = SignIn(
+        "s",
+        s.url,
+        AuthSettings.read({"client_id": "mine", "issuer": s.issuer}),
+        store=store,
+    )
     url = await sign_in.start()
     s.clients["mine"]["redirect_uris"] = [
         parse_qs(urlsplit(url).query)["redirect_uri"][0]
@@ -531,3 +536,19 @@ async def test_a_wrong_auth_object_is_named_without_its_value(auth, words):
 )
 async def test_challenges(header, found):
     assert parse_challenge(header) == found
+
+
+async def test_pre_registered_credentials_require_their_issuer(server, store):
+    s = server()
+    sign_in = SignIn(
+        "s",
+        s.url,
+        AuthSettings(client_id="registered", client_secret="private"),
+        store=store,
+    )
+    try:
+        with pytest.raises(SignInError, match="auth.issuer"):
+            await sign_in.start()
+        assert not s.bodies("/auth/register")
+    finally:
+        await sign_in.close()

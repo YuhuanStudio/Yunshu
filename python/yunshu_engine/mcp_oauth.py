@@ -602,6 +602,10 @@ class SignIn:
             raise
 
     async def _start(self) -> str:
+        if self.settings.client_id and not self.settings.issuer:
+            raise SignInError(
+                "a pre-registered client needs auth.issuer to bind it to its authorization server"
+            )
         found = self._found = await discover(self.url_of_server, self.settings)
         old = self.store.load(self.server, self.url_of_server)
         same = old if old and old.issuer == found.issuer else None
