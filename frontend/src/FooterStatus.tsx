@@ -20,34 +20,6 @@ import type { IslandDot } from "./StatusIslandContent";
 type IslandContentComponent =
   typeof import("./StatusIslandContent").StatusIslandContent;
 
-/**
- * Where the island grows from, read from the capsule's real rect when it opens: the whole card is placed so that the capsule is the
- * pill it opens from and closes back into (styles.css reads these as --island-*). On a phone the capsule is the pill in the top bar and
- * the card grows downward from it; on a wide screen it is a capsule in the band at the bottom and the card grows upward from it.
- */
-function placeIsland(capsule: Element, anchor: Element | null, phone: boolean) {
-  const c = capsule.getBoundingClientRect();
-  const a = (anchor ?? capsule).getBoundingClientRect();
-  const vw = window.innerWidth;
-  // the card's own left edge and width, as YunUI's island computes them
-  const width = phone ? vw - 24 : Math.min(360, vw - 24);
-  const left = phone ? 12 : Math.min(Math.max(12, a.left), vw - width - 12);
-  const root = document.documentElement;
-  root.dataset.islandFrom = phone ? "top" : "bottom";
-  // the card settles 8 px clear of its capsule (the other capsules of the band stay tappable, the header pills stay visible) and moves
-  // between that place and the capsule by translation alone while it opens and closes
-  root.style.setProperty(
-    "--island-y",
-    String(phone ? c.bottom + 8 : c.top - 8),
-  );
-  root.style.setProperty("--island-shift", String(c.height + 8));
-  root.style.setProperty("--island-pl", String(Math.max(0, c.left - left)));
-  root.style.setProperty(
-    "--island-pr",
-    String(Math.max(0, left + width - c.right)),
-  );
-  root.style.setProperty("--island-ph", String(c.height));
-}
 import { LiveNumber } from "./LiveNumber";
 import { useHostTelemetry } from "./host-hook";
 
@@ -187,57 +159,34 @@ export function FooterStatus({
           ? "away"
           : "neutral";
   const pill = useRef<HTMLButtonElement | null>(null);
-  const pressOnCapsule = useRef(false);
+  const bar = useRef<HTMLDivElement | null>(null);
   const toggle = () => {
-    pressOnCapsule.current = false;
-    if (pill.current) placeIsland(pill.current, anchorRef.current, true);
+    anchorRef.current = pill.current;
     setOpen((v) => !v);
   };
-  // Which capsule the card grew from. Tapping another capsule while open glides the card to it (no
-  // close and reopen): the island's outside-press close is skipped for a press that lands on a capsule,
-  // and a resize event makes the island re-measure against its new anchor.
+  // Which capsule the card grew from. Pressing another one while it is open carries the card there
+  // (motion="morph"); the bar is the group of triggers, so that press is not an outside press.
   const [openKey, setOpenKey] = useState<string | null>(null);
-  useEffect(() => {
-    const down = (e: PointerEvent) => {
-      pressOnCapsule.current = !!(e.target as Element | null)?.closest?.(
-        "[data-island-capsule]",
-      );
-    };
-    window.addEventListener("pointerdown", down, true);
-    return () => window.removeEventListener("pointerdown", down, true);
-  }, []);
-  const close = () => {
-    if (pressOnCapsule.current) return;
-    setOpen(false);
-  };
+  const close = () => setOpen(false);
   const openFrom = (key: string, el: HTMLElement) => {
-    pressOnCapsule.current = false;
     anchorRef.current = el;
-    placeIsland(el.closest("li") ?? el, el, false);
     if (open && openKey === key) return setOpen(false);
-    if (open) setSwapped(true);
     setOpenKey(key);
-    if (open)
-      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-    else setOpen(true);
+    setOpen(true);
   };
-  // The content cross-fades only when the card switches capsules while it is open; while it opens the content is there from the first
-  // frame at full opacity (the cross-fade class is not on it).
-  const [swapped, setSwapped] = useState(false);
-  useEffect(() => {
-    if (!open) setSwapped(false);
-  }, [open]);
   const island = (
     <StatusIsland
       open={open}
       onClose={close}
       anchorRef={anchorRef}
+      anchorGroupRef={bar}
+      motion="morph"
       label={t("shell.footer.sheetTitle")}
     >
       {IslandContent && (
         <div
           key={openKey ?? ""}
-          className={`${swapped ? "island-swap " : ""}flex flex-col gap-2`}
+          className="flex flex-col gap-2"
         >
           <IslandContent
             engine={engine}
@@ -253,8 +202,7 @@ export function FooterStatus({
       )}
     </StatusIsland>
   );
-  // The pill sits in the top bar, right side, in the title pill's style. The card still grows from the
-  // bottom edge (YunUI's island is a bottom sheet on a phone), so its anchor is a point on that edge.
+  // The pill sits in the top bar, right side, in the title pill's style; the card grows out of it.
   const wasOpen = useRef(false);
   useEffect(() => {
     if (wasOpen.current && !open) pill.current?.focus({ preventScroll: true });
@@ -263,7 +211,7 @@ export function FooterStatus({
   if (wide)
     return (
       <>
-        <div className="w-fit max-w-full px-4 pb-3 lg:px-6">
+        <div ref={bar} className="w-fit max-w-full px-4 pb-3 lg:px-6">
           {/* Islands, like the iPhone's Dynamic Island: each reading is its own capsule floating over the
               page (no band behind them), its width following its content. Each capsule is its own trigger and the
               card grows out of the capsule that was tapped. */}
@@ -287,8 +235,6 @@ export function FooterStatus({
                       aria-haspopup="dialog"
                       aria-expanded={open && openKey === p.key}
                       aria-label={`${t("shell.island.trigger")}: ${p.label}`}
-                      // not the pill's `help`: its tooltip layer takes the island's Esc and outside press
-                      aria-description={p.help}
                       data-testid={
                         i === 0 ? "footer-trigger" : `footer-trigger-${p.key}`
                       }
@@ -299,6 +245,7 @@ export function FooterStatus({
                     />
                   </>
                 }
+                help={p.help}
                 tone={p.tone}
                 dot={p.dot}
                 className={`${NARROW_HIDES[p.key] ?? ""} ${ISLAND_CAPSULE} transition-[translate,box-shadow] duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-px hover:shadow-[0_10px_24px_-8px_rgb(0_0_0/0.4)] ${open && openKey === p.key ? "-translate-y-px" : ""}`}
@@ -320,13 +267,6 @@ export function FooterStatus({
   const detail = online ? (idleShort ?? live.detail) : "";
   return (
     <>
-      <span
-        ref={(el) => {
-          anchorRef.current = el;
-        }}
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 bottom-0 h-0"
-      />
       <Button
         variant="ghost"
         ref={pill}

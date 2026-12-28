@@ -205,6 +205,7 @@ const playground = {
     "還沒有自訂預設。儲存後會留在這個瀏覽器，只對這個服務位址有效。",
   "library.history.clear": "清除全部紀錄",
   "library.history.empty": "尚無紀錄",
+  "library.history.messages": "{count} 則訊息",
   "library.history.untitled": "（無標題）",
   "library.storageFailed": "瀏覽器拒絕儲存，清單只存在於這個頁面。",
   "library.preset.edit": "編輯",

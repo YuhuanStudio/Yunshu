@@ -428,7 +428,7 @@ export function TextHistory({
                   </span>
                 </span>
               </Button>
-              <Button size="icon" className="shrink-0" variant="ghost" aria-label={t("studio.delete")} onClick={() => onRemove(e.id)}>
+              <Button size="icon" variant="ghost" aria-label={t("studio.delete")} onClick={() => onRemove(e.id)}>
                 <Trash2 className="size-4" />
               </Button>
             </li>

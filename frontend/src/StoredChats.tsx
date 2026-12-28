@@ -106,6 +106,7 @@ export default function StoredChats({
             (typeof row.title === "string" && row.title) ||
             t("playground.library.history.untitled"),
           text: row.model ? modelLabel(String(row.model)) : undefined,
+          meta: row.model ? modelLabel(String(row.model)) : undefined,
           updatedAt:
             typeof row.created === "number" ? row.created * 1000 : undefined,
         }))}

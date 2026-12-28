@@ -78,7 +78,7 @@ test("transcribe: segments, click to seek, SRT export", async ({ page }) => {
   const segs = page.getByTestId("transcribe-segments").getByRole("button");
   await expect(segs).toHaveCount(2);
   await segs.nth(1).click();
-  await expect.poll(() => page.getByTestId("transcribe-audio").evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThanOrEqual(1.9);
+  await expect.poll(() => page.getByTestId("transcribe-audio").locator("audio").evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThanOrEqual(1.9);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "SRT" }).click();
   expect((await download).suggestedFilename()).toBe("yunshu-transcript.srt");

@@ -152,7 +152,7 @@ export function PlaygroundLibrary({
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 shrink-0"
+                              className="h-8 w-8"
                               aria-label={t("requests.list.moreActions")}
                             >
                               <MoreHorizontal size={16} />
@@ -262,14 +262,14 @@ export function PlaygroundLibrary({
                 {t("playground.library.transfer.export")}
               </Button>
               <FileDropzone
+                variant="button"
+                buttonProps={{ variant: "ghost", size: "sm" }}
                 labels={dropLabels()}
                 accept="application/json,.json"
                 onFiles={(files) => files[0] && onImport(files[0])}
-                className="btn btn-ghost btn-sm h-[34px] w-fit flex-row gap-1.5 border-0 px-3 py-0"
-              >
-                <Upload size={13} />
-                {t("playground.library.transfer.import")}
-              </FileDropzone>
+                label={t("playground.library.transfer.import")}
+                icon={<Upload size={13} />}
+              />
             </div>
             <p className="text-xs text-muted-foreground">
               {t("playground.library.transfer.help")}

@@ -142,7 +142,7 @@ import { useComposerExtras } from "./use-composer-extras.ts";
 import { microphoneAvailable } from "./secure-context.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
-import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { copyText, randomId } from "./secure-context.ts";
 const CodeBlock = lazyPart(() =>
   import("@yuhuanowo/yunui/code").then((m) => ({ default: m.CodeBlock })),
@@ -2499,7 +2499,7 @@ function PlaygroundPage({
           data-testid="playground-chat"
           // the shell's status capsules float over the bottom; the transcript keeps a scrollbar gutter on both sides
           // and the dock takes the same room (report D8)
-          dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))] md:px-[calc(1.5rem+var(--yunui-scrollbar,0px))]"
+          dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))]"
           header={header}
           assistantAvatar={<BrandMark size={20} />}
           empty={empty}

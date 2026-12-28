@@ -6,7 +6,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   Field,
-  Input,
+  NumberInput,
 } from "@yuhuanowo/yunui";
 import { t } from "./i18n";
 import {
@@ -52,25 +52,17 @@ export default function PlaygroundSampling({
               layout="row"
               label={t(`playground.params.${f.key}`)}
             >
-              <Input
+              <NumberInput
                 id={`sampling-${f.key}`}
-                type="number"
+                allowEmpty
                 min={0}
                 max={f.key === "seed" ? undefined : f.max}
                 step={f.step}
-                className="w-36 text-right"
+                className="w-36"
                 placeholder={t("playground.params.thinkAuto")}
-                value={value[f.key] ?? ""}
-                onChange={(e) =>
-                  onChange(
-                    parseSampling({
-                      ...value,
-                      [f.key]:
-                        e.target.value === ""
-                          ? undefined
-                          : Number(e.target.value),
-                    }),
-                  )
+                value={value[f.key] ?? undefined}
+                onChange={(v) =>
+                  onChange(parseSampling({ ...value, [f.key]: v }))
                 }
               />
             </Field>

@@ -68,6 +68,7 @@ const shell = {
   "footer.load.waitingHelp": "另有 {n} 個在等其他請求先完成。",
   "waitingPart": " · 等待 {n}",
   "footer.sentenceEnd": "。",
+  "nav.tools": "頁面工具",
   "nav.skip": "跳到主要內容",
   "nav.tabs": "分頁",
   "nav.ariaLabel": "控制台導覽",

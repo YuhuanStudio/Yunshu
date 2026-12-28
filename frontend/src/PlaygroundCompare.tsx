@@ -30,7 +30,8 @@ import { selectModelOptions } from "./chat/model-items";
 import { t } from "./i18n/index.ts";
 import type { Pair, Run } from "./Playground";
 import { compareOutputs, runStats } from "./playground-metrics";
-import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { ModelEntity } from "@yuhuanowo/yunui/model";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { LocalModelIcon, modelLabel, number, supportsChat } from "./ui";
 
 // Compare mode of the Playground: two to four columns, their model menus and the table of their numbers. Its own file,
@@ -548,13 +549,13 @@ export function CompareTranscript({
                             label={t("playground.compare.col.run")}
                             className={ENTITY_CELL}
                           >
-                            <Entity
+                            <ModelEntity
+                              layout="inline"
                               icon={
                                 <LocalModelIcon id={colModels[i]} size={28} />
                               }
                               name={modelLabel(colModels[i])}
-                              title={colModels[i]}
-                              badges={
+                                                            badges={
                                 <span className="shrink-0 whitespace-nowrap text-xs font-normal text-muted-foreground">
                                   {columnLetter(i)} ·{" "}
                                   {t("playground.compare.order", {

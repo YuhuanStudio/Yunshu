@@ -1,6 +1,7 @@
+import { IconTile } from "@yuhuanowo/yunui";
 import { CircleHelp, type LucideIcon } from "lucide-react";
 
-/** A neutral tile with one glyph, in the size box of a model's icon. */
+/** A neutral tile with one glyph, in the size box of a model's icon (YunUI IconTile). */
 export function GlyphTile({
   glyph: Glyph,
   size,
@@ -9,14 +10,9 @@ export function GlyphTile({
   size: number;
 }) {
   return (
-    <span
-      data-icon-slot=""
-      aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground"
-      style={{ width: size, height: size }}
-    >
-      <Glyph size={Math.round(size * 0.5)} strokeWidth={1.75} />
-    </span>
+    <IconTile size={size} data-icon-slot="" aria-hidden="true">
+      <Glyph strokeWidth={1.75} />
+    </IconTile>
   );
 }
 

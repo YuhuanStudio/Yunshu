@@ -7,7 +7,7 @@ async function pills(page: Page) {
   return page.locator("header").evaluate((header) => {
     const all = [
       ...header.querySelectorAll<HTMLElement>(
-        "button, nav, [data-testid=live-phase], [data-testid=mobile-title]",
+        "[data-toolbar-capsule], button, nav, [data-testid=live-phase], [data-testid=mobile-title]",
       ),
     ].filter((e) => e.getBoundingClientRect().width > 0);
     // outermost only: a pill's inner controls are not pills

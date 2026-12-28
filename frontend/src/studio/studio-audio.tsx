@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useState, type Ref, useRef } from "react";
-import { Button, Slider } from "@yuhuanowo/yunui";
-import { Pause, Play } from "lucide-react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { t } from "../i18n/index.ts";
 export { useRecorder } from "../use-recorder.ts";
-import { clock, peaks, nextStart } from "./studio-lib";
+import { peaks, nextStart } from "./studio-lib";
 
 /** Peaks of an audio blob for the waveform strip (decoded in the browser; empty when it cannot be decoded). */
 export async function blobPeaks(blob: Blob, bars: number): Promise<{ peaks: number[]; duration: number }> {
@@ -100,59 +98,4 @@ export class StreamPlayer {
     void this.ctx?.close();
     this.ctx = null;
   }
-}
-
-/** Play or pause, a seek slider and the time: a small player over one hidden audio element. `audioRef` gives the page the element to seek; `onTime` reports the position. */
-export function ClipPlayer({
-  src,
-  audioRef,
-  onTime,
-  testId,
-}: {
-  src: string;
-  audioRef?: Ref<HTMLAudioElement>;
-  onTime?: (seconds: number) => void;
-  testId?: string;
-}) {
-  const own = useRef<HTMLAudioElement | null>(null);
-  const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const bind = (el: HTMLAudioElement | null) => {
-    own.current = el;
-    if (typeof audioRef === "function") audioRef(el);
-    else if (audioRef) (audioRef as { current: HTMLAudioElement | null }).current = el;
-  };
-  return (
-    <div className="flex items-center gap-3">
-      <audio
-        ref={bind}
-        src={src}
-        data-testid={testId}
-        onTimeUpdate={(e) => {
-          setTime(e.currentTarget.currentTime);
-          onTime?.(e.currentTarget.currentTime);
-        }}
-        onLoadedMetadata={(e) => setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-      />
-      <Button size="icon" className="shrink-0" variant="outline" aria-label={playing ? t("studio.pause") : t("studio.play")} onClick={() => (playing ? own.current?.pause() : void own.current?.play())}>
-        {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-      </Button>
-      <Slider
-        className="min-w-0 flex-1"
-        min={0}
-        max={Math.max(duration, 0.1)}
-        step={0.1}
-        value={[Math.min(time, duration || 0)]}
-        onValueChange={(v) => own.current && (own.current.currentTime = v[0] ?? 0)}
-        label={t("studio.seek")}
-      />
-      <span className="w-24 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">
-        {clock(time)} / {clock(duration)}
-      </span>
-    </div>
-  );
 }

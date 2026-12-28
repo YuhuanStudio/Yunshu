@@ -223,6 +223,7 @@ const playground: Shape<typeof zh> = {
     "No custom presets yet. They stay in this browser and apply to this service address only.",
   "library.history.clear": "Clear all history",
   "library.history.empty": "No conversations yet",
+  "library.history.messages": "{count, plural, one {# message} other {# messages}}",
   "library.history.untitled": "(untitled)",
   "library.storageFailed":
     "The browser refused to store this; the lists live only on this page.",

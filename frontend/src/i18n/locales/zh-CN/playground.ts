@@ -208,6 +208,7 @@ const playground: Shape<typeof zh> = {
     "还没有自定义预设。保存后会留在这个浏览器，只对这个服务地址有效。",
   "library.history.clear": "清除全部记录",
   "library.history.empty": "暂无记录",
+  "library.history.messages": "{count} 条消息",
   "library.history.untitled": "（无标题）",
   "library.storageFailed": "浏览器拒绝保存，列表只存在于当前页面。",
   "library.preset.edit": "编辑",

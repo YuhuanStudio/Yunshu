@@ -218,18 +218,18 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
                     </Button>
                   ) : (
                     <>
-                      <Button size="icon" className="shrink-0" variant="ghost" aria-label={t("studio.video.again")} onClick={() => { setPrompt(e.title); setSeconds(m.seconds); setSize(m.size); setTurbo(m.turbo); }}>
+                      <Button size="icon" variant="ghost" aria-label={t("studio.video.again")} onClick={() => { setPrompt(e.title); setSeconds(m.seconds); setSize(m.size); setTurbo(m.turbo); }}>
                         <RotateCcw className="size-4" />
                       </Button>
                       {e.blob && (
-                        <Button size="icon" className="shrink-0" variant="ghost" aria-label={t("studio.download")} onClick={() => saveBlob(`yunshu-${m.jobId}.mp4`, e.blob as Blob)}>
+                        <Button size="icon" variant="ghost" aria-label={t("studio.download")} onClick={() => saveBlob(`yunshu-${m.jobId}.mp4`, e.blob as Blob)}>
                           <Download className="size-4" />
                         </Button>
                       )}
                     </>
                   )}
                   {!active && (
-                    <Button size="icon" className="shrink-0" variant="ghost" aria-label={t("studio.delete")} onClick={() => void discard(e)}>
+                    <Button size="icon" variant="ghost" aria-label={t("studio.delete")} onClick={() => void discard(e)}>
                       <Trash2 className="size-4" />
                     </Button>
                   )}
