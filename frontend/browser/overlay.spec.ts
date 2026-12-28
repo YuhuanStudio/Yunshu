@@ -269,7 +269,7 @@ test("the bell groups repeats: one row with a count, one unread, marked read on 
   ].sort((a, b) => (b.at as number) - (a.at as number));
   await install(page, { notifications: list });
   await page.goto("/console/#/overview");
-  const badge = page.getByTestId("bell-badge");
+  const badge = page.locator('[data-testid="bell"] button > span');
   await expect(
     badge,
     "three groups with something unread, not eleven events",

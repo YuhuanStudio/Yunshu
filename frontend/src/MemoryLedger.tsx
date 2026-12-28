@@ -1,3 +1,4 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { pairText } from "./pair-text.ts";
 import {
@@ -106,20 +107,14 @@ function Stat({
   title?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-md border px-3 py-2" title={title}>
-      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-      <dd
-        className={`mt-0.5 text-lg font-semibold tabular-nums leading-6 ${
-          tone === "error"
-            ? "text-error"
-            : tone === "warning"
-              ? "text-warning"
-              : ""
-        }`}
-        data-testid={testid}
-      >
-        {value}
-      </dd>
+    <div className="min-w-0" title={title}>
+      <StatCard
+        compact
+        className="h-full"
+        label={label}
+        tone={tone}
+        value={<span data-testid={testid}>{value}</span>}
+      />
     </div>
   );
 }
@@ -145,7 +140,7 @@ export function AdmissionPanel({ data }: { data: MemoryLedgerData }) {
       aria-label={t("overview.admission.title")}
     >
       <h3 className="text-sm font-semibold">{t("overview.admission.title")}</h3>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         <Stat
           label={t("overview.admission.admit")}
           value={n(a?.admit)}
@@ -192,7 +187,7 @@ export function AdmissionPanel({ data }: { data: MemoryLedgerData }) {
           testid="admission-restore-pool"
           title={t("overview.admission.restorePoolTip")}
         />
-      </dl>
+      </div>
       <p
         className="min-h-4 truncate text-xs text-muted-foreground"
         data-testid="admission-busy-last"

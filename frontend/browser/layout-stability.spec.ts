@@ -118,6 +118,8 @@ function snapshot(page: Page, selector: string) {
           el.querySelector("[data-testid=live-phase]")
         )
           continue;
+        // The bell's count floats over the bell and comes with the first unread notice: it takes no room.
+        if (el.closest("[data-testid=bell] button > span")) continue;
         // A model icon loads lazily into a slot of fixed size: the slot is a box, its content is not.
         if (
           el.closest("[data-icon-slot]") &&

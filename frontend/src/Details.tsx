@@ -1,8 +1,13 @@
-import { useState, type ReactNode } from "react";
-import { Button } from "@yuhuanowo/yunui";
+import type { ReactNode } from "react";
+import {
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@yuhuanowo/yunui";
 import { ChevronDown } from "lucide-react";
 
-/** Text that is there for who asks: one small label that opens it, in place of the browser's own triangle. */
+/** Text that is there for who asks: one small label that opens it. */
 export function Details({
   label,
   className = "",
@@ -12,22 +17,24 @@ export function Details({
   className?: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <div className={`text-xs text-muted-foreground ${className}`}>
-      <Button
-        variant="link"
-        className="h-auto gap-1 bg-none! p-0 text-xs text-muted-foreground"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {label}
-        <ChevronDown
-          size={12}
-          className={`transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </Button>
-      <div hidden={!open}>{children}</div>
-    </div>
+    <Collapsible className={`text-xs text-muted-foreground ${className}`}>
+      <CollapsibleTrigger asChild>
+        <Button
+          variant="link"
+          className="group h-auto gap-1 bg-none! p-0 text-xs text-muted-foreground"
+        >
+          {label}
+          <ChevronDown
+            size={12}
+            className="transition-transform group-data-[state=open]:rotate-180"
+          />
+        </Button>
+      </CollapsibleTrigger>
+      {/* kept in the page while folded: controls and counts inside go on working */}
+      <CollapsibleContent forceMount className="data-[state=closed]:hidden">
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

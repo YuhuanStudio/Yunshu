@@ -1,4 +1,3 @@
-import { dropLabels } from "./drop-labels.ts";
 import { useState } from "react";
 import {
   Alert,
@@ -8,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
   FileDropzone,
+  ScrollFade,
 } from "@yuhuanowo/yunui";
 import { SettingRow } from "@yuhuanowo/yunui/patterns";
 import { Archive, Download, Upload } from "lucide-react";
@@ -271,10 +271,10 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
         description={t("settings.backup.restoreHelp")}
         control={
           <FileDropzone
-            labels={dropLabels()}
             accept="application/json,.json"
             onFiles={(files) => files[0] && void preview(files[0])}
-            className="btn btn-secondary btn-sm h-[34px] w-fit flex-row gap-1.5 border border-solid px-3 py-0"
+            variant="button"
+            buttonProps={{ size: "sm", variant: "secondary" }}
           >
             <Upload size={13} />
             {t("settings.backup.choose")}
@@ -298,29 +298,32 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
               replaced,
             })}
           </DialogDescription>
-          <ul className="mt-4 max-h-72 divide-y divide-border overflow-y-auto text-sm">
-            {items.map((x, i) => (
-              <li key={i} className="flex items-baseline gap-4 py-2">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate" title={x.name}>
-                    {x.name || t("settings.backup.untitled")}
-                  </span>
-                  {services > 1 && (
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {x.scope}
-                    </span>
-                  )}
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {t(
-                    x.replaced
-                      ? "settings.backup.replaced"
-                      : "settings.backup.added",
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <ScrollFade className="mt-4 max-h-72">
+            <ul>
+              {items.map((x, i) => (
+                <li key={i}>
+                  <SettingRow
+                    stack={false}
+                    title={
+                      <span className="block truncate" title={x.name}>
+                        {x.name || t("settings.backup.untitled")}
+                      </span>
+                    }
+                    description={services > 1 ? x.scope : undefined}
+                    control={
+                      <span className="text-xs text-muted-foreground">
+                        {t(
+                          x.replaced
+                            ? "settings.backup.replaced"
+                            : "settings.backup.added",
+                        )}
+                      </span>
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          </ScrollFade>
           <div className="mt-4 flex justify-end gap-2">
             <Button
               size="sm"

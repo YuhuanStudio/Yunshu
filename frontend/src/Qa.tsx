@@ -1,3 +1,4 @@
+import { CodeBlock } from "./LazyCodeBlock";
 import Quality from "./Quality";
 import { pairText } from "./pair-text.ts";
 import { useState } from "react";
@@ -361,9 +362,9 @@ function Receipts({ cells }: { cells: QaCell[] }) {
               )}
               {c.probes != null && (
                 <Details className="ml-6" label={t("qa.receipts.probes")}>
-                  <pre className="mt-1 max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-[11px]">
+                  <CodeBlock language="json">
                     {JSON.stringify(c.probes, null, 2)}
-                  </pre>
+                  </CodeBlock>
                 </Details>
               )}
             </li>
@@ -624,18 +625,21 @@ function Verification({ connection }: { connection: Connection }) {
       <SectionRow title={t("qa.engine")} />
       {latest && (
         <StatGrid>
-          <StatCard wrapSubtext
+          <StatCard
+            wrapSubtext
             icon={ClipboardCheck}
             label={t("qa.stat.latest")}
             value={statusText(latest.verdict)}
             subtext={latest.tier ?? undefined}
           />
-          <StatCard wrapSubtext
+          <StatCard
+            wrapSubtext
             icon={Layers}
             label={t("qa.stat.runs")}
             value={number(list.length, 0)}
           />
-          <StatCard wrapSubtext
+          <StatCard
+            wrapSubtext
             icon={ListChecks}
             label={t("qa.stat.coverage")}
             value={coverage.data ? percent(greenShare(totals), 1) : "—"}
@@ -645,7 +649,8 @@ function Verification({ connection }: { connection: Connection }) {
                 : undefined
             }
           />
-          <StatCard wrapSubtext
+          <StatCard
+            wrapSubtext
             icon={Timer}
             label={t("qa.stat.wall")}
             value={

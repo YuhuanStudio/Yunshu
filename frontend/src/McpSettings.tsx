@@ -21,11 +21,13 @@ import {
   StatusIndicator,
   Switch,
   confirm,
+  ScrollFade,
 } from "@yuhuanowo/yunui";
 import {
   Banner,
   ConnectedAccountRow,
   RowList,
+  SettingRow,
 } from "@yuhuanowo/yunui/patterns";
 import { MoreHorizontal, Plug, Plus, Server } from "lucide-react";
 import type { Connection } from "./api";
@@ -140,8 +142,7 @@ export default function McpSettings({
       confirmText: t("mcp.remove.confirm"),
       cancelText: t("settings.admin.cancel"),
     });
-    if (sure)
-      await act(s.name, () => removeServer(connection, s.name));
+    if (sure) await act(s.name, () => removeServer(connection, s.name));
   }
 
   const add = (
@@ -161,7 +162,11 @@ export default function McpSettings({
     >
       <div className="space-y-3">
         {notice && (
-          <Banner tone="critical" title={notice} onDismiss={() => setNotice("")} />
+          <Banner
+            tone="critical"
+            title={notice}
+            onDismiss={() => setNotice("")}
+          />
         )}
         {phase === "loading" && <Spinner label={t("mcp.loading")} />}
         {phase === "denied" && (
@@ -310,9 +315,7 @@ function ServerRow({
         }
         // its own line: beside the name an address was cut to "https://…" on a phone
         time={
-          <span className="break-all">
-            {remote ? s.url : t("mcp.local")}
-          </span>
+          <span className="break-all">{remote ? s.url : t("mcp.local")}</span>
         }
         action={
           <span className="flex items-center gap-2">
@@ -357,7 +360,10 @@ function ServerRow({
                     {t("mcp.signOut")}
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuItem onSelect={onEdit} disabled={!s.editable || !remote}>
+                <DropdownMenuItem
+                  onSelect={onEdit}
+                  disabled={!s.editable || !remote}
+                >
                   {t("mcp.edit")}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -544,46 +550,53 @@ function ToolsDialog({
                 onCheckedChange={setAll}
               />
             </div>
-            <ul
-              className="max-h-[45dvh] divide-y divide-border overflow-y-auto"
-              data-testid="mcp-tool-list"
-            >
-              {names.map((n) => (
-                <li
-                  key={n}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
-                >
-                  <span className="min-w-40 flex-1 break-all font-mono text-xs">
-                    {n}
-                    {server.toolNames.find((x) => x.name === n)?.readOnly && (
-                      <Badge className="ml-2">{t("mcp.tools.readOnly")}</Badge>
-                    )}
-                  </span>
-                  <label className="flex items-center gap-1.5 text-xs">
-                    <Checkbox
-                      aria-label={t("mcp.tools.offerOne", { name: n })}
-                      checked={all || offered.includes(n)}
-                      disabled={all || !server.editable}
-                      onCheckedChange={(v) =>
-                        setOffered((x) => set(x, n, v === true))
+            <ScrollFade className="max-h-[45dvh]" data-testid="mcp-tool-list">
+              <ul>
+                {names.map((n) => (
+                  <li key={n}>
+                    <SettingRow
+                      title={
+                        <span className="break-all font-mono text-xs">
+                          {n}
+                          {server.toolNames.find((x) => x.name === n)
+                            ?.readOnly && (
+                            <Badge className="ml-2">
+                              {t("mcp.tools.readOnly")}
+                            </Badge>
+                          )}
+                        </span>
+                      }
+                      control={
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                          <label className="flex items-center gap-1.5 text-xs">
+                            <Checkbox
+                              aria-label={t("mcp.tools.offerOne", { name: n })}
+                              checked={all || offered.includes(n)}
+                              disabled={all || !server.editable}
+                              onCheckedChange={(v) =>
+                                setOffered((x) => set(x, n, v === true))
+                              }
+                            />
+                            {t("mcp.tools.offer")}
+                          </label>
+                          <label className="flex items-center gap-1.5 text-xs">
+                            <Checkbox
+                              aria-label={t("mcp.tools.autoOne", { name: n })}
+                              checked={auto.includes(n)}
+                              disabled={!server.editable}
+                              onCheckedChange={(v) =>
+                                setAuto((x) => set(x, n, v === true))
+                              }
+                            />
+                            {t("mcp.tools.auto")}
+                          </label>
+                        </div>
                       }
                     />
-                    {t("mcp.tools.offer")}
-                  </label>
-                  <label className="flex items-center gap-1.5 text-xs">
-                    <Checkbox
-                      aria-label={t("mcp.tools.autoOne", { name: n })}
-                      checked={auto.includes(n)}
-                      disabled={!server.editable}
-                      onCheckedChange={(v) =>
-                        setAuto((x) => set(x, n, v === true))
-                      }
-                    />
-                    {t("mcp.tools.auto")}
-                  </label>
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ul>
+            </ScrollFade>
           </>
         )}
         {error && <p className="text-sm text-error">{error}</p>}

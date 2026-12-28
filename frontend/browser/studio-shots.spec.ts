@@ -24,7 +24,7 @@ async function populate(page: Page, section: string) {
   } else if (section === "speech") {
     await page.getByTestId("speech-text").fill("你好，歡迎使用雲舒語音合成。");
     await page.getByTestId("speech-go").click();
-    await page.getByTestId("waveform").waitFor();
+    await page.getByTestId("speech-result").getByRole("button", { name: "播放" }).waitFor();
   } else if (section === "transcribe") {
     await file("meeting.wav", "audio/wav", wav(sinePcm(7)));
     await page.getByTestId("transcribe-go").click();

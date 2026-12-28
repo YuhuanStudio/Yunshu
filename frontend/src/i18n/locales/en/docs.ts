@@ -48,6 +48,7 @@ const docs: Shape<typeof zh> = {
   "reference.link": "OpenAPI ↗",
   sse: "Server-Sent Events",
   "toc.title": "On this page",
+  "nav.hidden": "{n} more",
   "nav.back": "Back to the console",
   "nav.reference": "Interactive reference (OpenAPI)",
   "pager": "Previous and next page",

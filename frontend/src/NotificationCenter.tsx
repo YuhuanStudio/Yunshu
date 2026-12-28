@@ -50,18 +50,11 @@ export function NotificationCenter() {
   return (
     <Popover open={open} onOpenChange={change}>
       <PopoverAnchor asChild>
-        <span ref={anchor} className="relative inline-flex">
-          {/* The badge is always in the tree (hidden at zero), so one arriving changes no box. */}
-          <span
-            aria-hidden="true"
-            data-testid="bell-badge"
-            className={`pointer-events-none absolute -right-0.5 -top-0.5 z-10 flex h-4 w-5 items-center justify-center rounded-full bg-(--error) text-[10px] tabular-nums font-bold text-pure-white ${unread ? "" : "invisible"}`}
-          >
-            {unread > 9 ? "9+" : unread || 0}
-          </span>
+        <span ref={anchor} className="relative inline-flex" data-testid="bell">
           <NotificationBell
             className="size-7 rounded-full p-0"
-            count={0}
+            count={unread}
+            max={9}
             label={
               unread
                 ? t("shell.notif.bellUnread", { n: unread })
