@@ -161,5 +161,6 @@ def test_other_families_keep_the_stock_special_tokens():
 def test_no_media_tokenize_site_hardcodes_special_tokens():
     import yunshu_engine.batch_runner as br
 
+    # source-scan: four call sites deep in media preparation, each needing a real processor to run
     src = Path(br.__file__).read_text()
     assert "add_special_tokens=True" not in src
