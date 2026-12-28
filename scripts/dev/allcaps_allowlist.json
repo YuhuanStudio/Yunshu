@@ -1,4 +1,8 @@
 {
+  "yunshu_engine/apc_manager.py:DEFAULT_PREFILL_TPS": "the prefill speed assumed until one is measured",
+  "yunshu_engine/apc_manager.py:PREFILL_SAMPLE_TOKENS": "sample floor of a measurement, derived beside it",
+  "yunshu_engine/apc_manager.py:EVICT_WAIT_S": "how long an evicted conversation may make its next turn wait, derived beside it",
+  "yunshu_engine/apc_manager.py:OVERSIZED_WRITE_BPS": "estimate of the serialize speed on the calling thread, derived beside it",
   "yunshu_engine/engine.py:PROBE_DEEP": "the context the packed prefill probe measures at (round_driver/probe.py default)",
   "yunshu_engine/probe_memo.py:PREFILL_REVISION": "H119 L5: not a tunable; raised when the probed prefill changes within one release, so an old measurement is not used",
   "yunshu_engine/kernels/vision_head_pad.py:PAD_TO": "the width of MLX's NAX attention instantiation next above 72 / 80; a kernel fact, not a choice",
