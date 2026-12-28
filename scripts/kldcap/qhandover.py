@@ -17,9 +17,6 @@ MARGIN = {"prefill": (0.10, 0.010), "decode": (0.25, 0.020)}
 # a request is broken when its mean KLD is this much above its cold run, and this many times it. Sound requests of Qwen4-35B-A3B (12-24, 20 of them) were at most
 # 0.005 nats and 1.3 times above; the two broken ones 3 and 4 nats
 BROKEN_NATS, BROKEN_TIMES = 0.05, 3.0
-SHARED = (
-    0.5  # of the scored tokens both arms must have: a checkpoint may lie at another cut
-)
 
 
 def _within(cmp: dict, path: str) -> qrule.Judged:
@@ -76,12 +73,18 @@ def against(
         x, y = (
             qjudge.scores(ref, qjudge.load_path(d, "id", path)) for d in (base, cand)
         )
-        most = max(len(x), len(y))
-        x, y = qjudge.common(x, y)
-        if len(x) < SHARED * most:
+        # qjudge.common is the one rule: at least SHARED of the *smaller* arm. Each arm scores
+        # [where its own checkpoint was restored, the end of the same prompt], so the spans differ by
+        # how much was restored and the ratio against the larger one says nothing (q149full: 1324 of
+        # 5420, all of the base's, refused a path whose text was the same). The spans are named so a
+        # reader sees the asymmetry instead of a fraction of it.
+        spans = (len(x), len(y))
+        try:
+            x, y = qjudge.common(x, y)
+        except qjudge.RecordError as why:
             raise qjudge.RecordError(
-                f"{path}: the arms share only {len(x)} of {most} scored tokens"
-            )
+                f"{path}: {why} (base scored {spans[0]}, candidate {spans[1]})"
+            ) from None
         cmp = qjudge.compare_scores(x, y, boot=boot)
         judged = _within(cmp, path)
         new = {

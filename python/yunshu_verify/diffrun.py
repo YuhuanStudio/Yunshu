@@ -17,6 +17,11 @@ of its new counters read 0). The rule:
    that does: ``--covered-elsewhere FUNCTION=tests/unit/test_x.py``; the file must exist in the candidate and mention the function. It is printed
    and stored with the verdict. The same goes for a change under 5, and for code that runs only while the server loads or warms up
    (installers, cached kernel builders, the bodies ``mx.compile`` traces once): the report says when a block ran only there.
+7. A setting the candidate runs with and the base does not (``--cand-env``) is not a block: it is a name the engine reads, so it is judged by the
+   counters that switch and the code that names it. It counts as taken when the code reading it ran in a scored request or while the server loaded;
+   none of them ran: the reason names the setting and the value. When the candidate differs by its environment alone there are no changed blocks at
+   all, and the report then names the counters the captures moved and those of the files they ran that none of them moved (rule 3 of SPEC-165:
+   "351 of 412 changed blocks" was thirty merged changes read as one, so an environment-only difference was answered with a block count of 0).
 
 Statements are compared by their syntax tree, so comments, docstrings, formatting and a moved function are not changes. CPU only."""
 
@@ -45,7 +50,7 @@ class Unit:
 
     file: str
     where: str  # qualified function name, or "<module>"
-    what: str  # "block", "removed", "signature", "constant", "data file", and rule 5's "order", "import", "bases", "except", "module"
+    what: str  # "block", "removed", "signature", "constant", "data file", "setting", and rule 5's "order", "import", "bases", "except", "module"
     lines: list[tuple[int, int]] = field(default_factory=list)
     names: tuple[str, ...] = ()
     required: bool = True
@@ -53,6 +58,12 @@ class Unit:
     ran_in: tuple[str, ...] = ()
     ran_loading: bool = False
     elsewhere: str = ""
+    value: str = ""  # a setting's value in the candidate, which the base does not have
+
+    @property
+    def setting(self) -> bool:
+        """A setting the candidate runs with and the base does not: not a block of engine code (rule 7)."""
+        return self.what == "setting"
 
     @property
     def ran(self) -> bool:
@@ -622,8 +633,9 @@ def _mentions(fn, names: set[str]) -> set[str]:
 
 
 def _settle_constants(units: list[Unit], cand: Path, ran: Ran) -> None:
-    """A constant ran where a function naming it ran; a constant built from it (``B = f(A)``) passes that on."""
-    want = {n: u for u in units if u.what == "constant" for n in u.names}
+    """A constant ran where a function naming it ran; a constant built from it (``B = f(A)``) passes that on. A setting (rule 7) is read where
+    the run is built, so the code that reads it counts while loading too."""
+    want = {n: u for u in units if u.what in ("constant", "setting") for n in u.names}
     if not want:
         return
     parsed = {
@@ -644,11 +656,16 @@ def _settle_constants(units: list[Unit], cand: Path, ran: Ran) -> None:
         for fn in m.functions.values():
             got = _mentions(fn, set(wanted))
             if got:
-                phases = ran.phases(f, [_body_range(fn)])
+                at = [_body_range(fn)]
+                phases = ran.phases(f, at)
+                # "load" is ran.py's own phase name: no scored request belongs to it
+                load = bool(ran.while_loading(f, at))
                 for c in got:
                     for n, carried in alias.items():
                         if c in carried:
                             hits[n].update(phases)
+                            if load and want[n].setting:
+                                hits[n].add("load")
     for n, u in want.items():
         u.ran_in = tuple(sorted(hits[n]))
 
@@ -661,9 +678,27 @@ class Evidence:
     counts: dict[str, int]
     missing: list[Unit]  # required blocks that never ran
     unjudged: list[Unit]  # changes executed lines cannot show
+    moved: dict[str, int] = field(
+        default_factory=dict
+    )  # engagement counters the captures moved
+    idle: list[str] = field(
+        default_factory=list
+    )  # of the files they ran, counters none moved
+
+    @property
+    def settings(self) -> dict[str, str]:
+        """What the candidate runs with and the base does not (rule 7)."""
+        return {", ".join(u.names): u.value for u in self.change.units if u.setting}
+
+    @property
+    def not_taken(self) -> dict[str, str]:
+        """Switched settings the captures did not take (`_not_taken`)."""
+        return _not_taken(self.change.units)
 
     def doc(self) -> dict:
-        req = [u for u in self.change.units if u.required and u.traceable]
+        req = [
+            u for u in self.change.units if u.required and u.traceable and not u.setting
+        ]
         return dict(
             ok=self.ok,
             reasons=self.reasons,
@@ -671,6 +706,10 @@ class Evidence:
             touched_counters={
                 n: self.counts[n] for n in sorted(self.change.touched_counters)
             },
+            settings=self.settings,
+            not_taken=self.not_taken,
+            moved={k: v for k, v in sorted(self.moved.items()) if v},
+            idle=list(self.idle),
             blocks=len(req),
             blocks_ran=sum(u.ran for u in req),
             not_run=[u.label() for u in self.missing],
@@ -723,6 +762,26 @@ def parse_elsewhere(items: list[str], cand: Path) -> dict[str, str]:
     return out
 
 
+def _not_taken(units: list[Unit]) -> dict[str, str]:
+    """Switched settings (rule 7) that no scored request and no load named and no test stands for: key -> the value the candidate runs with."""
+    return {
+        ", ".join(u.names): u.value
+        for u in units
+        if u.setting and not u.ran and not u.elsewhere
+    }
+
+
+def _not_moved(known: set[str], moved: Counter) -> list[str]:
+    """Counters of ``known`` that nothing moved (``prefix*`` for a name built at run time)."""
+    return sorted(
+        k
+        for k in known
+        if not (
+            any(t.startswith(k[:-1]) for t in moved) if k.endswith("*") else k in moved
+        )
+    )
+
+
 def judge(
     base: Path,
     cand: Path,
@@ -730,13 +789,18 @@ def judge(
     *,
     records_differ: bool,
     elsewhere: dict[str, str] | None = None,
-    settings: tuple[str, ...] = (),
+    settings: tuple[tuple[str, str], ...] = (),
 ) -> Evidence:
-    """Whether the candidate's captures ran its change (the rule in the module docstring). ``settings``: settings the candidate arm alone
-    turns on (``--cand-env``), judged like changed constants."""
+    """Whether the candidate's captures ran its change (the rule in the module docstring). ``settings``: the (key, value) of every setting the
+    candidate arm runs with and the base does not (``--cand-env``); rule 7 judges those, not as blocks."""
     change = change_between(base, cand)
-    for s in settings:
-        change.units.append(Unit("settings", "<module>", "constant", [], (s,)))
+    alone = (
+        not change.units
+    )  # the candidate differs by its environment alone: no engine code changed
+    for key, value in settings:
+        change.units.append(
+            Unit("settings", "<module>", "setting", [], (key,), value=value)
+        )
     ran = Ran.read(*(arm_dirs if isinstance(arm_dirs, list) else [arm_dirs]))
     if ran is None:
         return Evidence(
@@ -744,11 +808,11 @@ def judge(
             ["the candidate's captures recorded no executed lines"],
             change,
             Counter(),
-            [u for u in change.units if u.required and u.traceable],
+            [u for u in change.units if u.required and u.traceable and not u.setting],
             [u for u in change.units if not u.traceable],
         )
     for u in change.units:
-        if not u.traceable:
+        if not u.traceable or u.setting:
             continue
         if u.what == "data file":
             u.ran_in = ("records differ",) if records_differ else ()
@@ -771,9 +835,22 @@ def judge(
     missing = [
         u
         for u in change.units
-        if u.traceable and u.required and not u.ran and not u.elsewhere
+        if u.traceable
+        and u.required
+        and not u.ran
+        and not u.elsewhere
+        and not u.setting
     ]
     unjudged = [u for u in change.units if not u.traceable and not u.elsewhere]
+    moved = Counter({k: n for k, n in ran.counters.items() if n})
+    idle: list[str] = []
+    if alone:  # rule 7: an environment-only difference is named by the counters and the settings, not by blocks
+        known: set[str] = set()
+        for name in {f for got in ran.lines.values() for f in got} | set(ran.loading):
+            f = cand / "python" / name
+            if f.is_file():
+                known |= counters(f.read_text())
+        idle = _not_moved(known, moved)
     reasons = []
     if not change.units:
         reasons.append("the candidate changes no engine code: nothing to judge")
@@ -789,7 +866,9 @@ def judge(
                 f"a part of the change did not run: counters it adds are 0 ({', '.join(sorted(still - named))}); name the test of each (--covered-elsewhere)"
             )
     if missing:
-        required = sum(u.required and u.traceable for u in change.units)
+        required = sum(
+            u.required and u.traceable and not u.setting for u in change.units
+        )
         reasons.append(
             f"{len(missing)} of {required} changed blocks never ran in a scored request"
         )
@@ -797,7 +876,15 @@ def judge(
         reasons.append(
             f"{len(unjudged)} changes cannot be judged from the lines that ran: name the test of each (--covered-elsewhere)"
         )
-    return Evidence(not reasons, reasons, change, counts, missing, unjudged)
+    if dead := _not_taken(change.units):
+        reasons.append(
+            "the candidate differs from the base by its environment alone and the captures did not take it: "
+            + ", ".join(f"{k}={v}" for k, v in dead.items())
+            + "; name the test of each (--covered-elsewhere)"
+        )
+    return Evidence(
+        not reasons, reasons, change, counts, missing, unjudged, dict(moved), idle
+    )
 
 
 def ways(arm_dirs: list[Path], tree: Path, limit: int = 14) -> list[str]:
@@ -847,21 +934,55 @@ def ways(arm_dirs: list[Path], tree: Path, limit: int = 14) -> list[str]:
 def lines_of(e: Evidence, limit: int = 40) -> list[str]:
     """The report's lines."""
     d = e.doc()
-    out = [
-        f"change: {d['blocks_ran']} of {d['blocks']} changed engine blocks ran in the captures"
-        + (
-            f", {len(d['covered_elsewhere'])} covered elsewhere"
-            if d["covered_elsewhere"]
-            else ""
+    if not d["blocks"]:
+        out = [
+            "change: the candidate changes no engine code: the settings it switches and the counters that move are the evidence (rule 7)"
+        ]
+    else:
+        out = [
+            f"change: {d['blocks_ran']} of {d['blocks']} changed engine blocks ran in the captures"
+            + (
+                f", {len(d['covered_elsewhere'])} covered elsewhere"
+                if d["covered_elsewhere"]
+                else ""
+            )
+            + (
+                f"; {len(d['outside_the_engine'])} changed files outside the engine are not judged here"
+                if d["outside_the_engine"]
+                else ""
+            )
+        ]
+    if d["settings"]:
+        out.append(
+            "settings the candidate runs with and the base does not: "
+            + "  ".join(f"{k}={v}" for k, v in d["settings"].items())
         )
-        + (
-            f"; {len(d['outside_the_engine'])} changed files outside the engine are not judged here"
-            if d["outside_the_engine"]
-            else ""
+        if d["not_taken"]:
+            out.append(
+                "  switched, and no scored request and no load took it: "
+                + ", ".join(f"{k}={v}" for k, v in d["not_taken"].items())
+            )
+    if d["moved"]:
+        out.append(
+            "counters the captures moved: "
+            + "  ".join(f"{k}={v}" for k, v in d["moved"].items())
         )
-    ]
-    if not d["new_counters"] and not d["touched_counters"]:
-        out.append("no counter in the change: judged by the lines that ran only")
+        if d["idle"]:
+            out.append(
+                f"  {len(d['idle'])} counter{'s' if len(d['idle']) != 1 else ''} of the files they ran that none of them moved: "
+                + "  ".join(d["idle"][:limit])
+                + (
+                    f"  ... and {len(d['idle']) - limit} more"
+                    if len(d["idle"]) > limit
+                    else ""
+                )
+            )
+    if not d["new_counters"] and not d["touched_counters"] and not d["moved"]:
+        out.append(
+            "no counter in the change"
+            + ("" if d["blocks"] else " and none in the captures")
+            + ": judged by the lines that ran only"
+        )
     for title, key in (
         ("counters it adds", "new_counters"),
         ("counters it touches", "touched_counters"),

@@ -854,9 +854,13 @@ therefore changes four things at the root.
 4. **A PASS needs power.** "No significant loss seen" in too few tokens is INCONCLUSIVE. A path passes only when the 95 % upper limit of its loss, in KLD and in top-1
    agreement, is under the path's margin, and the single-row decode paths that differ must also pass together under a tighter one. Every verdict prints both limits: what
    it excludes, and the smallest loss it would have failed four times in five.
-5. **Every verdict carries its own positive controls**, computed from the base's stored records (no GPU): logits x 0.985 and x 0.97 on the prefill paths, logits
-   x 0.95 on the decode paths together (+10 % KLD, the margin), and another first choice on 2 % of the tokens of both. They must FAIL. If one does not, the comparison
-   could not have seen such a loss, and it is INCONCLUSIVE. Concurrent rows and the cache paths have no control of their own; there only the margin protects.
+5. **Every verdict carries its own positive controls**, computed from the base's stored records (no GPU): logits scaled down and another first choice on 2 % of the tokens of
+   both, on the prefill paths and on the decode paths together. The down-scaling control has no scale of its own: each prefill path walks 0.99, 0.985, 0.98, 0.975, 0.97, 0.965,
+   0.96 and takes the first whose own KLD cost reaches 1.5 x that path's floor, and that one must FAIL; the report prints the scale, what it cost and the floor it had to beat
+   per path, so a reader can see whether the control could have seen anything on this checkpoint at all. A fixed x 0.985 cost 0.4 % on Qwen4-35B-A3B against floors of 1.4 to
+   2.5 %, so it could never FAIL and every verdict was INCONCLUSIVE for a reason that says nothing about the change. logits x 0.97 on three prefill paths, logits x 0.95 on
+   the decode paths together (+10 % KLD, the margin) and the two first-choice flips are as they were. They must FAIL. If one does not, the comparison could not have seen such
+   a loss, and it is INCONCLUSIVE. Concurrent rows and the cache paths have no control of their own; there only the margin protects.
 
 A path whose records are bit-identical to the base's passes as such (no NaN from a zero variance).
 
@@ -1305,7 +1309,7 @@ Where the old anchor has no capture, nothing is known about what was lost before
 | positive control | paths FAILed |
 |---|---|
 | logits x 0.97 | 6 of 9, and pooled |
-| logits x 0.985 | `prefill`, `long_prefill`. It is hardly a loss (mean KLD -0.2 % on `prefill`, +0.5 % on `long_prefill`): it shows precision, not power |
+| logits scaled per path | the three prefill paths: x 0.97 on `prefill` (3.2 % of the KLD against a floor of 1.4 %), x 0.97 on `chunk` (3.4 % / 1.4 %), x 0.975 on `long_prefill` (4.3 % / 2.5 %) — FAILs all three |
 | tie order reversed on equal top logits | `prefill`, `chunk`, `long_prefill`, and pooled |
 | logits rounded to a 0.25 grid | 9 of 9 |
 | one middle layer's scales / biases rounded to 3 mantissa bits | 8 of 9; `apc_decode` INCONCLUSIVE |
