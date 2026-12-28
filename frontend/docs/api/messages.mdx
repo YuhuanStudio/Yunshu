@@ -70,7 +70,7 @@ Thinking is a property of the loaded model. For models whose chat template does 
 | `tools[].cache_control` | object | Participates in cache accounting (see below). | supported |
 | `bash_*`, `text_editor_*`, `memory_*`, `computer_*` typed tools | object | Declared by `type` and `name` only. Yunshu fills in the documented `input_schema` so a local model can produce a valid `tool_use`; your client executes the tool and sends back the `tool_result`. `computer_*` supports `display_width_px`, `display_height_px`, `display_number` and `enable_zoom`. The newer `computer_toolset_20260801` protocol is not implemented. | partial |
 | `web_search_*`, `web_fetch_*`, `mcp_toolset` and top-level `mcp_servers` | array | Executed by the server. See [Server tools](/docs/api/server-tools). | supported |
-| `code_execution_*` and other hosted tools | | Not available. | not supported |
+| `code_execution_*` | object | Opt-in: bash, the text editor and Python in this machine's sandbox runtime (`srt`), plus programmatic tool calling. `YUNSHU_CODE_EXECUTION=1` turns it on; with the flag off the request is a `400` naming it, and on without srt a `503`. See the [code execution guide](/docs/guides/code-execution). | partial |
 
 Client tool results go back as `tool_result` blocks in a user message, as in the hosted API. A `tool_result` may contain text and image blocks.
 
@@ -322,7 +322,8 @@ Errors use Anthropic's envelope, also for denials from the authentication and ra
 | `cache_control` | <Support status="partial">hints and accounting; the cache itself is automatic</Support> |
 | `metadata`, `service_tier`, `container` | <Support status="partial">accepted and ignored</Support> |
 | `context_management` (`clear_tool_uses`, `clear_thinking`) | <Support status="supported">applied; `applied_edits` reported</Support> |
-| Code execution, hosted memory tool, `search_result` blocks, signed or redacted thinking | <Support status="unsupported">not supported</Support> |
+| Code execution | <Support status="partial">opt-in (`YUNSHU_CODE_EXECUTION`)</Support> |
+| Hosted memory tool, `search_result` blocks, signed or redacted thinking | <Support status="unsupported">not supported</Support> |
 
 ## Related
 
