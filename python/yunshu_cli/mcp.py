@@ -1,13 +1,12 @@
 """``yunshu mcp``: the MCP tool servers the models may use, and signing in to them.
 
 It reads and writes the same configuration file and the same private token files as the server. A running server sees
-a sign-in within seconds; a changed list of servers needs a restart.
+sign-ins and changes to the server list within seconds.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import sys
 import termios
@@ -31,11 +30,9 @@ _CONFIG = typer.Option(
 
 
 def _config_path(given: Path | None) -> Path:
-    from yunshu_engine import settings
-    from yunshu_engine.mcp_client import default_config_path
+    from yunshu_engine.mcp_config import config_path
 
-    configured = settings.get("YUNSHU_MCP_CONFIG")
-    return (given or Path(configured or default_config_path())).expanduser()
+    return config_path(given)
 
 
 def _servers(config: Path | None):
@@ -380,29 +377,13 @@ def logout(
     )
 
 
-def _edit(path: Path, change) -> None:
-    """Change the servers of the file and keep everything else in it; the file before is kept beside it."""
-    from yunshu_engine.private_files import atomic_write
+def _write(name: str, entry: dict | None, path: Path) -> None:
+    from yunshu_engine.mcp_config import ConfigError, write_server
 
     try:
-        data = json.loads(path.read_text("utf-8")) if path.exists() else {}
-    except (OSError, ValueError):
-        fail(f"{path} is not readable JSON; nothing was changed.")
-    key = "servers" if "mcpServers" not in data and "servers" in data else "mcpServers"
-    servers = data.setdefault(key, {}) if isinstance(data, dict) else None
-    if not isinstance(servers, dict):
-        fail(f"{path} lists its servers in an array; change it by hand.")
-    change(servers)
-    if path.exists():
-        atomic_write(
-            path.with_name(path.name + ".bak"), path.read_bytes(), private=True
-        )
-    # headers and variables in it may be secrets
-    atomic_write(
-        path,
-        (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode(),
-        private=True,
-    )
+        asyncio.run(write_server(name, entry, path=path))
+    except ConfigError as e:
+        fail(str(e), code=2)
 
 
 @mcp_app.command("add")
@@ -439,17 +420,12 @@ def add(
         fail(f"{problem}.", code=2)
     path = _config_path(config)
 
-    def change(servers: dict) -> None:
-        if name in servers:
-            fail(f"There is a server named {name} already in {path}.", code=2)
-        servers[name] = entry
-
-    _edit(path, change)
+    _write(name, entry, path)
     emit(
         {"server": name, "config": str(path)},
         lambda: typer.echo(
             f"Added {name} to {path}. If it wants a sign-in: yunshu mcp login {name}. "
-            "Restart the server to use it."
+            "A running server picks it up within seconds."
         ),
     )
 
@@ -465,12 +441,7 @@ def remove(
     server = {s.server_id: s for s in _servers(config)}.get(name)
     path = _config_path(config)
 
-    def change(servers: dict) -> None:
-        if name not in servers:
-            fail(f"No MCP server named {name} in {path}.", code=2)
-        del servers[name]
-
-    _edit(path, change)
+    _write(name, None, path)
     if server is not None and server.url:
         asyncio.run(sign_out(name, server.url))
     emit(

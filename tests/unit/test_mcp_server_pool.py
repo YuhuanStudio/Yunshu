@@ -357,3 +357,96 @@ async def test_a_program_on_this_machine_in_both_eras(tmp_path, pool, era):
         assert (await server.call_tool("one", {})).text == "hi {}"
     finally:
         await m.disconnect_all()
+
+
+@pytest.mark.asyncio
+async def test_running_pool_notices_cli_add_change_and_remove_without_restart(
+    serve, tmp_path, monkeypatch
+):
+    from typer.testing import CliRunner
+    from yunshu_cli import app
+
+    monkeypatch.setattr(mcp_client, "_SIGN_IN_LOOK_S", 0.02)
+    monkeypatch.delenv("YUNSHU_MCP_SERVERS", raising=False)
+    path = tmp_path / "mcp.json"
+    s, other = (
+        serve(plain_server(tools=("first",))),
+        serve(plain_server(tools=("second",))),
+    )
+    m = MCPClientManager()
+    m.start(str(path))  # no file and no servers when the engine starts
+    try:
+        added = await asyncio.to_thread(
+            CliRunner().invoke, app, ["mcp", "add", "s", s.url, "--config", str(path)]
+        )
+        assert added.exit_code == 0, added.output
+        await until(lambda: m.server("s") is not None)
+        assert [t.name for t in await m.server("s").list_tools()] == ["first"]
+        retired = m.server("s")
+        path.write_text(json.dumps({"mcpServers": {"s": {"url": other.url}}}))
+        await until(lambda: m.server("s").config.url == other.url)
+        assert [t.name for t in await m.server("s").list_tools()] == ["second"]
+        with pytest.raises(MCPCallError):
+            await retired.list_tools()
+        removed = await asyncio.to_thread(
+            CliRunner().invoke, app, ["mcp", "remove", "s", "--config", str(path)]
+        )
+        assert removed.exit_code == 0, removed.output
+        await until(lambda: m.server("s") is None)
+        assert not m.list_tools()
+    finally:
+        await m.disconnect_all()
+
+
+@pytest.mark.asyncio
+async def test_shared_editor_preserves_array_files_and_serializes_changes(tmp_path):
+    from yunshu_engine.mcp_config import ConfigError, write_server
+
+    path = tmp_path / "mcp.json"
+    before = {
+        "note": "keep",
+        "servers": [{"name": "old", "url": "https://old.example/mcp"}],
+    }
+    path.write_text(json.dumps(before))
+    await asyncio.gather(
+        *(
+            write_server(f"s{i}", {"url": f"https://s{i}.example/mcp"}, path=path)
+            for i in range(12)
+        )
+    )
+    data = json.loads(path.read_text())
+    assert data["note"] == "keep" and len(data["servers"]) == 13
+    await write_server(
+        "old", {"url": "https://changed.example/mcp"}, path=path, replace=True
+    )
+    await write_server("old", None, path=path)
+    assert len(json.loads(path.read_text())["servers"]) == 12
+    with pytest.raises(ConfigError):
+        await write_server(
+            "stdio", {"command": "does-not-run"}, path=path, allow_stdio=False
+        )
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.asyncio
+async def test_an_empty_file_overrides_env_and_a_broken_reload_keeps_the_last_valid_servers(
+    serve, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("YUNSHU_MCP_SERVERS", '[{"id":"env","command":"does-not-run"}]')
+    monkeypatch.setattr(mcp_client, "_SIGN_IN_LOOK_S", 0.02)
+    s = serve(plain_server())
+    path = tmp_path / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": {"s": {"url": s.url}}}))
+    m = MCPClientManager()
+    m.start(str(path))
+    try:
+        handle = m.server("s")
+        await handle.list_tools()
+        path.write_text("{broken")
+        await asyncio.sleep(0.06)
+        assert m.server("s").config == handle.config
+        assert [t.name for t in await handle.list_tools()] == ["echo"]
+        path.write_text('{"mcpServers":{}}')
+        await until(lambda: not m.get_stats()["servers"])
+    finally:
+        await m.disconnect_all()
