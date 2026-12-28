@@ -84,7 +84,9 @@ def replay(
     piece_tokens=16384,
     turns=2702,
     seed=157,
+    evict_gain=GAIN,
 ) -> Result:
+    """``evict_gain``: tokens the SSD may be behind when the RAM copy goes (``gain_on_evict``)."""
     rng = random.Random(seed)
     out = Result(budget_gib, conversations, gain_on_evict, piece_tokens)
     ram: collections.OrderedDict[int, int] = collections.OrderedDict()
@@ -101,7 +103,7 @@ def replay(
         have = disk.get(cid, 0)
         if have == n:
             return
-        if not force and gain_on_evict and have and 0 < n - have < GAIN:
+        if not force and gain_on_evict and have and 0 < n - have < evict_gain:
             out.deferred += 1
             out.avoided_bytes += STATE + ((n - 1) % piece_tokens + 1) * BPT
             return
