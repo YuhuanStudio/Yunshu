@@ -1,21 +1,26 @@
 """Which settings and options that change K/V values are in the APC key (RAM and SSD), and what removes old entries.
 
 The table is the record: ``in_key`` names what carries the setting, or says why it stays out. A change to K/V that is
-"bits only" is another rounding that the quality gate accepts; a LOSSY one must never be read back by a lossless run."""
+"bits only" is another rounding that the quality gate accepts; a LOSSY one must never be read back by a lossless run.
+
+Which settings those are is ``tests/unit/test_apc_key_inputs.py``'s to say (B-144): it scans ``settings.py`` for the
+word lossy and fails when one is in neither ``key_settings`` table. That file is mlx tier, so the check below runs the
+same scan here against the same two tables — the cpu tier has no MLX to run it with — and keeps its own rows only for
+what ``arithmetic_extra`` carries, not a second inventory to drift from it."""
 
 from __future__ import annotations
 
+import inspect
 import os
 import re
 import time
-from pathlib import Path
 
 import pytest
 
+from yunshu_engine import settings
 from yunshu_engine.apc import fingerprint as fp
+from yunshu_engine.apc import key_settings
 from yunshu_engine.apc.disk_budget import DiskBudget, write_marker
-
-ROOT = Path(__file__).resolve().parents[2] / "python/yunshu_engine"
 
 # setting / option -> (changes K/V how, what carries it in the key)
 ARITHMETIC = "arithmetic_extra"  # apc/fingerprint.py: only while it is on
@@ -97,17 +102,20 @@ def test_another_mlx_build_is_another_namespace(tmp_path, monkeypatch):
     assert names[0] != names[1]
 
 
-def test_every_setting_that_says_lossy_is_in_the_table():
-    """A new lossy option needs a row (and a key, unless it cannot reach K/V)."""
+def test_every_setting_that_says_lossy_is_in_the_inventory():
+    """A new lossy option needs a row in ``key_settings`` (and a key, unless it cannot reach K/V). The inventory is
+    the one ``key_settings`` holds; this is its check where MLX does not run (B-144)."""
     # source-scan: reason: the registry is the list of options; importing it would not tell which are lossy
-    text = (ROOT / "settings.py").read_text()
+    text = inspect.getsource(settings)
     lossy = {
         m.group(1)
         for m in re.finditer(r'^_add\("(YUNSHU_[A-Z0-9_]+)".*$', text, re.M)
         if "lossy" in m.group(0).lower()
     }
-    not_kv = {"YUNSHU_AUX_PLACEMENT"}  # rerank / embedding / OCR placement: no K/V
-    assert lossy - set(TABLE) - not_kv == set()
+    listed = set(key_settings.KEYED_WHEN_SET) | set(key_settings.KEYED_ELSEWHERE)
+    assert lossy - listed == set(), "say how these reach the cache key"
+    for name in listed:
+        settings.get(name)  # gone settings leave the inventory
 
 
 def test_old_namespaces_are_removed_by_the_budget(tmp_path):
