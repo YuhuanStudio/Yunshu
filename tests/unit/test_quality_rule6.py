@@ -16,9 +16,17 @@ are exact. The invented model, so that any figure below can be done by hand:
     a_i      = (b_i + N) * exp(r_i) - N   the candidate's KLD, so log((a_i+N)/(b_i+N)) = r_i exactly
     top1_arm = 0.95 - u_i, u_i = um + us * e_i     the loss of agreement of text i
     N        = 0.0002 nats, block_se = 0.0025 nats a text, T = 2.05 (28 texts) and 2.02 (42 texts)
+    blocks   the blocks a text carries, its token count over qstats.BLOCK: 8 on decode, 63 on long, so
+             every invented text holds a spread of its own and section 4's clause 4 can be taken
 
 A part's error is the error of its texts joined the way rule 5 joins it (``qlong._joined``):
 ``se = sqrt(sum of the squared errors) / n = block_se / sqrt(number of texts in the part)``.
+
+Two of them moved on the lead's answers of 12-28 15:50 (rsi/SPEC-150.md): 6.2 (pairs of neutral arms
+among themselves) is a report and not a condition, 6.1 is about the direction the gate judges -- a
+candidate against the base -- and its "beyond its cap" means beyond it *and* over that kind's own limit.
+Section 4's clause 4 is taken only where the text holds two or more blocks; each of the three has its
+own test below.
 """
 
 from __future__ import annotations
@@ -32,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 N_NATS = 0.0002  # section 2 of the draft
 BLOCK_SE = 0.0025  # nats, one text
+BLOCK_POS = 256  # qstats.BLOCK, the positions of one bootstrap block a text's spread is counted in
 T28, T42 = 2.05, 2.02  # section 4, the one-sided upper bound of a path
 T_CRIT = 3.5  # section 4, the t of a FAIL
 BASE28, BASE42 = (
@@ -156,6 +165,13 @@ def _part_stats(rs, n_texts=None):
     return {"n": k, "kld": mean, "kld_t": mean / se, "loss": math.exp(mean) - 1}
 
 
+def _blocks(n_tokens):
+    """How many of rule 5's blocks a text of ``n_tokens`` carries: 2000 positions at 256 is 8, 16000 is
+    63. The invented texts carry the blocks their own token count implies, so every text of every
+    invented arm holds a spread of its own and section 4's clause 4 can be taken on them (lead 12-28)."""
+    return -(-n_tokens // BLOCK_POS)
+
+
 def _build(path, raw, e, base, *, r, um=0.0, us=0.0, parts=None):
     """One invented arm: the per-text records, the path scalars, and the parts it is judged in."""
     texts = {}
@@ -171,6 +187,7 @@ def _build(path, raw, e, base, *, r, um=0.0, us=0.0, parts=None):
             "top1_base": TOP1_BASE,
             "top1_arm": TOP1_BASE - (um + us * ei),
             "block_se": BLOCK_SE,
+            "blocks": _blocks(TOKENS["long" if raw is KIND42 else "decode"]),
             "tokens": TOKENS["long" if raw is KIND42 else "decode"],
         }
     bs = [t["base"] for t in texts.values()]
@@ -287,9 +304,12 @@ def _exchange(rec):
 # ---------------------------------------------------------------- condition 1
 
 
-def test_condition_one_the_five_neutral_arms_never_fail():
-    """Section 6.1: each neutral arm, as candidate and as base, is no FAIL on any path and no kind
-    beyond its cap.
+def test_condition_one_no_neutral_arm_fails_against_the_base():
+    """Section 6.1 as restated by the lead on 12-28 15:50 (SPEC-150 answer 2): no neutral arm FAILs as
+    **candidate against the base** on any path, and no kind of it is beyond its cap -- where "beyond its
+    cap" means beyond it **and over that kind's own limit**, which is what makes it a FAIL rather than
+    the INCONCLUSIVE of section 5. The other direction (a neutral arm turned into the base) is not part of
+    the condition and is checked beside it, since condition 7 asks what the exchange does.
 
     Worked out by hand for the largest arm, n-chunk768 on decode (b = 0.005, N = 0.0002): mean r =
     0.036, sd 0.14, se 0.14/sqrt(28) = 0.026458, t = 1.3606, loss exp(0.036) - 1 = 3.67 %, the size
@@ -327,8 +347,13 @@ def test_condition_one_the_five_neutral_arms_never_fail():
             assert got["kld"]["loss"] == pytest_approx(hand["loss"])
             assert mod.judge(rec, path).verdict == "PASS", (name, path)
             for part, cap in got["kinds"].items():
-                assert cap["loss"] < CAP28, (name, path, part, cap["loss"])
-            turned = _exchange(rec)
+                # the lead's "beyond its cap": beyond it AND over its limit, which is the FAIL of
+                # section 5; and on these invented numbers none is beyond the cap at all
+                assert not cap["over"], (name, path, part)
+                assert cap["loss"] < cap["cap"], (name, path, part, cap["loss"])
+            turned = _exchange(
+                rec
+            )  # reported, not the condition (lead 12-28; condition 7)
             assert mod.judge(turned, path).verdict == "PASS", (name, path, "as base")
         for path in ("long_prefill", "apc_long_prefill"):
             rec = _whole(path, m, s, um=um, us=us)
@@ -343,7 +368,8 @@ def test_condition_one_the_five_neutral_arms_never_fail():
             )
             assert mod.judge(rec, path).verdict == "PASS", (name, path)
             for part, cap in got["kinds"].items():
-                assert cap["loss"] < CAP42, (name, path, part, cap["loss"])
+                assert not cap["over"], (name, path, part)
+                assert cap["loss"] < cap["cap"], (name, path, part, cap["loss"])
             assert mod.judge(_exchange(rec), path).verdict == "PASS", (
                 name,
                 path,
@@ -367,12 +393,14 @@ class _Approx:
         return f"~{self.value:.6g}"
 
 
-# ---------------------------------------------------------------- condition 2
+# ------------------------------------------------- the report of section 6.2
 
 
-def test_condition_two_at_most_one_fail_among_the_twenty_pairs():
-    """Section 6.2: among the five neutral arms compared with one another, the 20 ordered pairs give at
-    most one FAIL in all paths together. Two or more: the rule is not taken.
+def test_reported_the_twenty_pairs_among_the_neutral_arms():
+    """Section 6.2, **demoted to a report by the lead on 12-28 15:50** (SPEC-150 answer 2): pairs of
+    neutral arms among themselves are reported, not a condition -- the gate judges a candidate against a
+    base, never an arm against an arm. The count is kept here because the report needs a number and the
+    invented design has one to give.
 
     Worked out by hand for the pair with the largest difference, n-qsa-dense -> n-chunk768 on decode:
     the ratio of two texts is (0.036 - 0.004) + (0.14 - 0.10) * e_i = 0.032 + 0.04 * e_i, so mean 0.032,
@@ -385,6 +413,7 @@ def test_condition_two_at_most_one_fail_among_the_twenty_pairs():
     """
     mod = _rule6()
     names = list(NEUTRAL)
+    counted: dict[str, list] = {}
     for path in ("decode", "rows", "long_prefill", "apc_long_prefill"):
         fails = []
         for left in names:
@@ -403,11 +432,10 @@ def test_condition_two_at_most_one_fail_among_the_twenty_pairs():
                 )
                 if mod.judge(rec, path).verdict == "FAIL":
                     fails.append((left, right))
-        assert len(fails) <= 1, (path, fails)
-        if path == "decode":
-            assert fails == [], (
-                fails
-            )  # the invented design: not one pair reaches a FAIL
+        counted[path] = fails  # 20 ordered pairs per path, the count the report carries
+    assert counted == {p: [] for p in counted}, (
+        counted
+    )  # the invented design: not one of the 80 pairs reaches a FAIL
 
 
 # ---------------------------------------------------------------- condition 3
@@ -519,6 +547,79 @@ def test_condition_four_a_loss_in_one_kind_and_a_text_from_another_prompt():
         277.25887, 1e-6
     )  # the text's own t
     assert mod.judge(rec, "decode").verdict == "FAIL", "one text from another prompt"
+
+
+def test_clause_four_is_taken_only_where_the_text_has_two_blocks():
+    """Section 4 clause 4 as narrowed by the lead on 12-28 15:50 (SPEC-150 answer 1): a single text at
+    least doubled is a FAIL only where that text holds ``MIN_BLOCKS`` (2) or more blocks. One block has
+    no spread to judge it by, so its t *is* its own block error; the path and the kind clauses still hold
+    on such a text.
+
+    Worked out by hand on the record of 6.4's second half -- one text of 28 at exactly twice the base,
+    r_0 = log 2 and every other text 0. The text's own t is log 2 / 0.0025 = 277.25887 and its own loss
+    is 100 %, while the path mean is log 2 / 28 = 0.024755 with the se the same figure, so the path t is
+    exactly 1.0, its loss 2.51 % is below the smallest loss this comparison can see
+    (N / (b + N) = 0.0002 / 0.0052 = 3.85 %, above the 0.3 % floor), its upper bound is 7.84 % inside
+    the 25 % margin of a decode path, and the code kind alone moves, to 10.4 % inside the 50 % cap.
+    Clause 4 is therefore the only clause that can see this record at all: it FAILs on a text of 8
+    blocks (2000 positions over qstats.BLOCK 256) and on one of exactly 2, and gives way to a PASS at 1.
+
+    The narrowing opens no hole in the other clauses. c-int8 on decode has four texts at or above
+    log 2 (r 0.77430, 0.72433, 0.74931, 0.77430, at t 309.7, 289.7, 299.7, 309.7, and no kind of it
+    beyond the 50 % cap: 43.4 to 49.7 %); with every text of the arm left at one block none of the four
+    is a FAIL of its own, and the path clause still FAILs the arm at t 7.7066 with its 47.0 %.
+    """
+    mod = _rule6()
+    rec = _build(
+        "decode", KIND28, E28, BASE28, r=lambda i, ei: math.log(2.0) if i == 0 else 0.0
+    )
+    rec["_rs"] = [math.log(2.0)] + [0.0] * 27
+    rec["parts"] = _kind_parts(KIND28, E28, rec["_rs"])
+    got = mod.measure(rec, "decode")
+    assert got["n"] == 28 and got["T"] == T28
+    assert got["kld"]["t"] == pytest_approx(1.0, 1e-12)
+    assert got["kld"]["loss"] == pytest_approx(0.0250642, 1e-6)
+    assert got["least"] == pytest_approx(0.0384615, 1e-6)
+    assert got["kld"]["upper"] == pytest_approx(0.0784270, 1e-6)
+    assert got["kinds"]["code"]["loss"] == pytest_approx(0.1040895, 1e-6)
+    t0 = got["texts"]["t00"]
+    assert t0["r"] == pytest_approx(math.log(2.0), 1e-12)
+    assert t0["t"] == pytest_approx(277.25887, 1e-5)
+    assert t0["blocks"] == _blocks(TOKENS["decode"]) == 8
+    for blocks, verdict in ((8, "FAIL"), (2, "FAIL"), (1, "PASS"), (0, "PASS")):
+        rec["texts"]["t00"]["blocks"] = blocks
+        seen = mod.measure(rec, "decode")["texts"]["t00"]
+        assert seen["doubled"] is (verdict == "FAIL"), (blocks, seen)
+        j = mod.judge(rec, "decode")
+        assert j.verdict == verdict, (blocks, j.verdict, j.reason)
+        if verdict == "FAIL":
+            assert f"over {blocks} blocks" in j.reason, (blocks, j.reason)
+
+    m, s = LOSS28["c-int8"]
+    arm = _whole("decode", m, s)
+    seen = mod.measure(arm, "decode")["texts"]
+    assert sorted(n for n, x in seen.items() if x["doubled"]) == [
+        "t00",
+        "t08",
+        "t16",
+        "t24",
+    ]
+    assert mod.judge(arm, "decode").verdict == "FAIL"
+    said = [ln for ln in mod.lines(arm, "decode") if ln.endswith("doubled")]
+    assert len(said) == 4 and all("8 blocks) doubled" in ln for ln in said), said
+    for t in arm["texts"].values():
+        t["blocks"] = 1
+    one = mod.measure(arm, "decode")
+    assert not any(x["doubled"] for x in one["texts"].values())
+    assert not [ln for ln in mod.lines(arm, "decode") if ln.endswith("doubled")]
+    j = mod.judge(arm, "decode")
+    assert j.verdict == "FAIL", (
+        j.verdict
+    )  # the path clause still holds a text of one block
+    assert "mean KLD of the 28 texts worse by 47.0 %" in j.reason, j.reason
+    assert one["texts"]["t00"]["t"] == pytest_approx(
+        (m + s * E28[0]) / BLOCK_SE, 1e-9
+    )  # the text's own t is still published; only the clause is narrowed
 
 
 # ---------------------------------------------------------------- condition 5

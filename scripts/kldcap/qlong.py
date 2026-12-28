@@ -189,6 +189,7 @@ def compare(
                 top1_arm=float(r[4]),  # without changing anything rule 5 judges
                 block_se=float(tp_of[n][1]),
                 top1_se=float(tp_of[n][3]),
+                blocks=blocks_of(b),
             )
             for i, ((n, k), r) in enumerate(zip(names.items(), v, strict=True))
         },
@@ -210,6 +211,14 @@ def _check_whole(ref, name: str, recs: dict[str, dict], path: str) -> None:
         raise qjudge.RecordError(
             f"{path}: {name} holds {len(pos)} of {n} positions, {first} to {last}"
         )
+
+
+def blocks_of(b: qstats.ArmScores, inside=None) -> int:
+    """How many of rule 5's blocks fall inside one text, or inside a band of it -- the same count the
+    error of ``_part`` is computed from, published so that ``qrule6`` can tell a text that has a spread
+    of its own from one that holds a single block."""
+    m = np.ones(len(b), bool) if inside is None else inside
+    return int(len(np.unique(b.block[m])))
 
 
 def _part(b: qstats.ArmScores, a: qstats.ArmScores, inside=None) -> tuple:

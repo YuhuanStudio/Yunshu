@@ -26,6 +26,12 @@ Two conditions of section 6 are **not met by the draft as written**, and are rep
   (``exp(-m) - 1 = 1 / (1 + loss) - 1``), so the verdict is one-sided on purpose and the two
   directions can differ. The exchanged record is judged here and the difference reported.
 
+One condition of section 4 is **narrowed by the lead, 12-28 15:50** (SPEC-150 answer 1): clause 4 -- a
+single text at least doubled -- is taken only where that text holds ``MIN_BLOCKS`` or more blocks. A
+text of one block has one error term, so its t *is* that term, and on a short decode text the block
+error is the floor and the t says nothing; the path and the kind clauses still hold there. No threshold
+of the draft moved.
+
 The top-1 statistic is in **points** of agreement (a fraction: 0.3 points is 0.003, the caps are 4.0
 and 1.0 points, the PASS margins 2.0 and 1.0), and its error is floored at ``qstats.SE_FLOOR`` the
 way rule 5 floors every error, so a degenerate comparison reports a finite t at the floor instead of
@@ -54,6 +60,7 @@ T_BY_N = {28: 2.05, 42: 2.02}  # section 4, T of the one-sided upper bound of a 
 T_CRIT = 3.5  # section 4, the t of a FAIL, and of a kind beyond its cap on a long path
 FLOOR = 0.003  # section 4, 0.3 % of a KLD, 0.3 points of a top-1
 DOUBLED = math.log(2.0)  # section 4 condition 4, a single text at least doubled
+MIN_BLOCKS = 2  # lead 12-28: clause 4 needs a spread of its own; one block has none to judge it by
 CAP = {
     "decode": 0.50,
     "long": 0.10,
@@ -147,12 +154,18 @@ def measure(cmp: dict, path: str) -> dict:
         r = _ratio(t)
         se = max(float(t.get("block_se", 0.0)), qstats.SE_FLOOR)
         ti = r / se
+        # lead 12-28 (b): a text of one block has one error term, so its t is that term and nothing else;
+        # on a short decode text the block error is the floor and the t is meaningless. Clause 4 is taken
+        # only where the text holds a spread of its own. A record that does not say how many blocks it has
+        # is not taken either: the clause fails closed, as every other number here does.
+        blocks = int(t.get("blocks", 0))
         per_text[name] = dict(
             kind=t["kind"],
             r=r,
             t=ti,
+            blocks=blocks,
             loss=qrule.share_of(r),
-            doubled=r >= DOUBLED and ti > T_CRIT,
+            doubled=r >= DOUBLED and ti > T_CRIT and blocks >= MIN_BLOCKS,
         )
     return {
         "path": path,
@@ -222,7 +235,7 @@ def judge(cmp: dict, path: str, blocks: dict | None = None) -> qrule.Judged:
                     x["t"],
                     name,
                     f"{name}: its own KLD worse by {100 * x['loss']:.0f} % at t {x['t']:.1f}, "
-                    f"one text of {m['n']}",
+                    f"one text of {m['n']} over {x['blocks']} blocks",
                 )
             )
     worst_t, worst_cell, _worst_why = max(
@@ -337,7 +350,8 @@ def lines(cmp: dict, path: str) -> list[str]:
     for name, x in m["texts"].items():
         if x["doubled"]:
             out.append(
-                f"    {name:16} text  KLD {100 * x['loss']:+6.2f} % (t {x['t']:+7.1f}) doubled"
+                f"    {name:16} text  KLD {100 * x['loss']:+6.2f} % (t {x['t']:+7.1f}, "
+                f"{x['blocks']} blocks) doubled"
             )
     for why in not_met(m):
         out.append(f"    not met: {why}")
@@ -394,6 +408,7 @@ def compare(
             top1_arm=qlong._top1(aa),
             block_se=max(tp[1], qstats.SE_FLOOR),
             top1_se=max(tp[3], qstats.SE_FLOOR),
+            blocks=qlong.blocks_of(bb),
             tokens=len(bb),
         )
         grouped[kind].append(tp)

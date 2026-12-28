@@ -20,6 +20,11 @@ Every record is invented and its statistics are exact: ``r_i`` is planted, the c
 5's join (``block_se / sqrt(texts in the part)``), and a pattern's ratios have mean exactly ``m`` and
 path t exactly ``t``. Nothing here reads a capture.
 
+Every text also says how many of rule 5's blocks it holds, because section 4's clause 4 -- one text at
+least doubled -- is taken by the lead's answer of 12-28 only where that text has two or more blocks:
+one block has one error term, whose t *is* the term, so it has no spread to judge a doubling by. The
+record that holds one block is there for that narrowing, and two mutants below move it.
+
 Not covered, and why: the mutants H144 lists on the *capture* side (``shared`` swapped in
 ``qrule6.compare``, the candidate's ``apc_long_prefill`` judged by the two windows only, a text that
 ends early, ``spec`` with three texts, n-qsa-dense left out of the long servers) need real arm records
@@ -44,6 +49,7 @@ N = qrule6.N_NATS
 TOP1_BASE = 0.95
 KINDS = ("code", "math", "zh", "prose")
 ROWS_SCALE = 1.6  # qrule.SE_SCALE["rows"], written out so the record's t is exact without importing it
+BLOCKS_EACH = 8  # 2000 tokens at qstats.BLOCK of 256 is 8 whole blocks -- the count every text holds
 
 
 def _rec(
@@ -53,9 +59,11 @@ def _rec(
     top1: float = 0.0,
     base: float = 0.005,
     path: str = "decode",
+    blocks: int = BLOCKS_EACH,
 ) -> dict:
     """One invented comparison record. ``ratios`` is every text's planted log ratio; the kinds are
-    contiguous blocks of seven texts, so "one kind worse" means one part of the record."""
+    contiguous blocks of seven texts, so "one kind worse" means one part of the record. ``blocks`` is how
+    many of rule 5's bootstrap blocks each text carries -- the count clause 4 needs."""
     size = max(1, len(ratios) // len(KINDS))
     texts: dict[str, dict] = {}
     per_kind: dict[str, list[float]] = defaultdict(list)
@@ -69,6 +77,7 @@ def _rec(
             top1_arm=TOP1_BASE - top1,
             block_se=block_se,
             tokens=2000,
+            blocks=blocks,
         )
         per_kind[kind].append(r)
     parts = {}
@@ -118,6 +127,12 @@ def _records() -> dict[str, dict]:
         "kind_below": _rec([0.45 if i < 7 else 0.0 for i in range(28)], block_se=1.0),
         # one text at +123 %, at t 320: doubled, and nothing else fires.
         "doubled": _rec([0.8 if i == 3 else 0.0 for i in range(28)]),
+        # the very same record, but each text holds one block: clause 4 is not taken there (lead 12-28),
+        # so the doubling of t03 -- still t 320 -- reports nothing and the comparison PASSes. The kind
+        # clause stays quiet too (its 10.8 % is under the 50 % cap), and the path's t is 1.0.
+        "doubled_one_block": _rec(
+            [0.8 if i == 3 else 0.0 for i in range(28)], blocks=1
+        ),
         # the same text at +123 % but at t 2.67, under 3.5: section 4 asks for both, so this PASSes.
         "doubled_low_t": _rec(
             [0.8 if i == 3 else 0.0 for i in range(28)], block_se=0.3
@@ -204,10 +219,31 @@ MUTANTS = [
     ),
     (
         "doubled_without_its_t",
-        "doubled=r >= DOUBLED and ti > T_CRIT,",
+        "doubled=r >= DOUBLED and ti > T_CRIT and blocks >= MIN_BLOCKS,",
         "doubled=r >= DOUBLED,",
-        "a text that doubled by chance, at a t below 3.5, FAILs the comparison",
-        ("doubled_low_t",),
+        "a text that doubled by chance, at a t below 3.5, FAILs the comparison -- and with it the "
+        "one-block record, whose clause is not taken by its t but by the count of its blocks",
+        ("doubled_low_t", "doubled_one_block"),
+        "decode",
+        "verdict",
+    ),
+    (
+        "the_blocks_condition_is_dropped",
+        "doubled=r >= DOUBLED and ti > T_CRIT and blocks >= MIN_BLOCKS,",
+        "doubled=r >= DOUBLED and ti > T_CRIT,",
+        "a text of a single block FAILs on its own doubling: one block has one error term, so its t is "
+        "that term and the floor, not a spread -- exactly what the lead's answer of 12-28 ruled out",
+        ("doubled_one_block",),
+        "decode",
+        "verdict",
+    ),
+    (
+        "one_block_is_enough_for_clause_four",
+        "blocks >= MIN_BLOCKS,",
+        "blocks >= 1,",
+        "the narrowing is undone by a number instead of by a name: the constant that says two blocks "
+        "becomes one, and the one-block record FAILs again",
+        ("doubled_one_block",),
         "decode",
         "verdict",
     ),
@@ -370,6 +406,12 @@ def test_the_rule_as_it_stands_reports_what_each_record_is_for():
     assert round(m(r["kind_below"], "decode")["kinds"]["code"]["kld_t"], 2) == 1.19
     assert j(r["doubled"], "decode").verdict == "FAIL"
     assert "t 320.0" in j(r["doubled"], "decode").reason
+    assert "over 8 blocks" in j(r["doubled"], "decode").reason
+    # the same record at one block: the doubling is still measured (t 320) and still published, and the
+    # clause that would FAIL on it is not taken, so the comparison PASSes
+    assert round(m(r["doubled_one_block"], "decode")["texts"]["t03"]["t"], 6) == 320.0
+    assert not m(r["doubled_one_block"], "decode")["texts"]["t03"]["doubled"]
+    assert j(r["doubled_one_block"], "decode").verdict == "PASS"
     assert j(r["doubled_low_t"], "decode").verdict == "PASS"
     assert round(m(r["doubled_low_t"], "decode")["texts"]["t03"]["t"], 2) == 2.67
     assert j(r["top1_floor"], "decode").verdict == "PASS"
