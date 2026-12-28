@@ -364,6 +364,7 @@ async def test_running_pool_notices_cli_add_change_and_remove_without_restart(
     serve, tmp_path, monkeypatch
 ):
     from typer.testing import CliRunner
+
     from yunshu_cli import app
 
     monkeypatch.setattr(mcp_client, "_SIGN_IN_LOOK_S", 0.02)

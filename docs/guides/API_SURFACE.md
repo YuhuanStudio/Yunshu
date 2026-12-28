@@ -181,6 +181,16 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | POST | `/v1/images/generations/stream` | OpenAI | extension | SSE previews (`preview_interval`) |
 | POST | `/v1/images/variations` | OpenAI | gaps | Local diffusion models; `size`, `n`, `response_format` per spec, plus `num_inference_steps`, `seed`, `denoise_strength`, `control_scale` |
 | POST | `/v1/mcp` | MCP | spec | MCP server (JSON-RPC over streamable HTTP; legacy SSE) |
+| GET | `/v1/yunshu/mcp/servers` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| PUT | `/v1/yunshu/mcp/servers/{name}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| DELETE | `/v1/yunshu/mcp/servers/{name}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers/{name}/login` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| GET | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| DELETE | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
+| POST | `/v1/yunshu/mcp/servers/{name}/logout` | MCP | extension | access: admin; MCP configuration and persisted sign-in lifecycle; unit `test_admin_mcp.py` |
 | GET | `/v1/mcp/client/status` | MCP | extension | Gateway-side MCP client state |
 | GET | `/v1/mcp/client/tools` | MCP | extension | Gateway-side MCP client state |
 | GET | `/v1/mcp/sse` | MCP | spec | MCP server (JSON-RPC over streamable HTTP; legacy SSE) |

@@ -56,23 +56,9 @@ def _server(name: str, config: Path | None):
 
 
 def _signed_in(server) -> str:
-    """none, fixed, signed_in, renewable or expired."""
-    import time
+    from yunshu_engine.mcp_config import credential_state
 
-    from yunshu_engine.mcp_oauth import TokenStore
-
-    if any(k.lower() == "authorization" for k in server.headers):
-        return "fixed"
-    made = (
-        TokenStore().load(server.server_id, server.url)
-        if server.transport != "stdio"
-        else None
-    )
-    if made is None or not made.access_token:
-        return "none"
-    if made.usable(time.time()):
-        return "signed_in"
-    return "renewable" if made.refresh_token else "expired"
+    return credential_state(server)
 
 
 _SAYS = {
@@ -345,6 +331,8 @@ def login(
         state, reason, tools = asyncio.run(run())
     except SignInError as e:
         fail(f"Not signed in to {name}: {e}.".replace("..", "."))
+    except OSError:
+        fail("The sign-in could not be saved; check the host's storage.")
     except KeyboardInterrupt:
         fail(f"Not signed in to {name}: stopped.", code=130)
     if state != "connected":
@@ -364,7 +352,10 @@ def logout(
     from yunshu_engine.mcp_oauth import sign_out
 
     server = _server(name, config)
-    told = asyncio.run(sign_out(name, server.url))
+    try:
+        told = asyncio.run(sign_out(name, server.url))
+    except OSError:
+        fail("The sign-in could not be removed; check the host's storage.")
     says = {
         True: f"Signed out of {name}.",
         False: f"The token for {name} is gone from this Mac. The server could not be told, so the token may work "
@@ -384,6 +375,8 @@ def _write(name: str, entry: dict | None, path: Path) -> None:
         asyncio.run(write_server(name, entry, path=path))
     except ConfigError as e:
         fail(str(e), code=2)
+    except OSError:
+        fail("The MCP configuration could not be saved; check the host's storage.")
 
 
 @mcp_app.command("add")
@@ -399,6 +392,10 @@ def add(
     client_id: str = typer.Option(
         None, help="A client registered by hand, for servers that register none."
     ),
+    issuer: str = typer.Option(
+        None,
+        help="The issuer of a client registered by hand (required with --client-id).",
+    ),
     config: Path | None = _CONFIG,
 ) -> None:
     """Add a remote server to the configuration."""
@@ -413,6 +410,7 @@ def add(
     auth = {
         **({"scopes": scopes.split()} if scopes else {}),
         **({"client_id": client_id} if client_id else {}),
+        **({"issuer": issuer} if issuer else {}),
     }
     if auth:
         entry["auth"] = {"type": "oauth", **auth}
@@ -436,14 +434,9 @@ def remove(
     config: Path | None = _CONFIG,
 ) -> None:
     """Remove a server from the configuration and forget its sign-in."""
-    from yunshu_engine.mcp_oauth import sign_out
-
-    server = {s.server_id: s for s in _servers(config)}.get(name)
     path = _config_path(config)
 
     _write(name, None, path)
-    if server is not None and server.url:
-        asyncio.run(sign_out(name, server.url))
     emit(
         {"server": name, "config": str(path)},
         lambda: typer.echo(f"Removed {name} from {path}."),

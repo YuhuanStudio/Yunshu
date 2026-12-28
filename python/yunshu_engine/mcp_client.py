@@ -224,7 +224,11 @@ class MCPServerConnection:
         # a fixed Authorization header is the operator's choice; else a sign-in is used as soon as there is one
         fixed = any(k.lower() == "authorization" for k in config.headers)
         self._auth = (
-            OAuthProvider(config.server_id, config.url)
+            OAuthProvider(
+                config.server_id,
+                config.url,
+                issuer=(config.auth or {}).get("issuer", ""),
+            )
             if config.url and config.transport != "stdio" and not fixed
             else None
         )
@@ -266,6 +270,8 @@ class MCPServerConnection:
 
     async def _connect_once(self) -> bool:
         async with self._connect_lock:
+            if self._retired or self.state in ("disabled", "invalid"):
+                return False
             return self.is_connected or await self.connect()
 
     async def ensure(self) -> None:
@@ -767,7 +773,8 @@ class MCPClientManager:
     def _configs(
         self, config_path: str | None, *, strict: bool = False
     ) -> list[MCPServerConfig]:
-        from .mcp_config import ConfigError, config_path as choose_path, read_servers
+        from .mcp_config import ConfigError, read_servers
+        from .mcp_config import config_path as choose_path
 
         path = choose_path(config_path)
         try:

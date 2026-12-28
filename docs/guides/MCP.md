@@ -49,8 +49,8 @@ curl -s http://127.0.0.1:8000/v1/mcp \
 
 Yunshu can connect to MCP tool servers at boot and list their tools. The model only sees a tool that the request
 declares. Write the servers into `~/.yunshu/mcp.json` (`yunshu mcp add` does), point `YUNSHU_MCP_CONFIG` at another
-JSON file, or pass them inline with `YUNSHU_MCP_SERVERS`. The file wins when it exists and lists servers; the inline
-array is used only when no file server loads.
+JSON file, or pass them inline with `YUNSHU_MCP_SERVERS`. An existing file wins, including an empty server list. The inline
+array is used only when the file does not exist. File changes apply within about two seconds without a restart.
 
 ```json
 {
@@ -111,7 +111,8 @@ Only when the server needs it, `auth` holds `scopes` (a list; default: what the 
 `client_secret` (a client you registered by hand), `redirect_port` (a fixed port for its return address) and `issuer`
 (which authorization server, when there are several). Ask for less than everything where you can:
 `"auth": {"type": "oauth", "scopes": ["files:read"]}`. A right that turns out to be missing is named in the status; it
-is never added without you.
+is never added without you. A pre-registered `client_id` requires its matching `auth.issuer`; set both with
+`yunshu mcp add design URL --client-id ID --issuer ISSUER`.
 
 **From another machine.** The link works in a browser on any device: a laptop, a phone. Over SSH `yunshu mcp login`
 opens no browser and shows the link. After you agree, the browser goes to an address on `127.0.0.1` that does not load
@@ -140,6 +141,27 @@ unknown and never sent twice.
 Stdio servers run on this machine with your user's rights. Keep `YUNSHU_MCP_CONFIG` and the headers in it
 private; `YUNSHU_MCP_SERVERS` is a secret setting and is read-only over HTTP unless
 `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS` is set.
+
+### Admin HTTP management
+
+These routes need `is_admin`: an admin key or the local operator when authentication is not configured. Writes from another browser origin are refused even with an admin key. Through HTTP, adding, changing, removing or reconnecting a stdio server requires `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true` on the host. Remote servers use the same configuration editor and sign-in implementation as `yunshu mcp`.
+
+| Method | Route | Body / result |
+| --- | --- | --- |
+| GET | `/v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, connection state, tool count and sign-in state. |
+| POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`; adds a server. |
+| PUT | `/v1/yunshu/mcp/servers/{name}` | A complete replacement config object, such as `{"url":"https://mcp.example.com/mcp","enabled":false}`. |
+| DELETE | `/v1/yunshu/mcp/servers/{name}` | Removes the entry and its saved sign-in; revocation is attempted. |
+| POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | Tries connecting again now; returns the server's current state. |
+| POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` or `{"scopes":["files:read"]}`; returns `url`, `id`, `state: "waiting"` and `expires_in: 600`. |
+| GET | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | `state`: `waiting`, `completed`, `expired` or `not_waiting`. |
+| POST | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish` | `{"callback_url":"<the browser's final address>"}`; returns `completed` and the connection state. |
+| DELETE | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | Cancels that attempt; returns `cancelled`. |
+| POST | `/v1/yunshu/mcp/servers/{name}/logout` | Forgets credentials and pending sign-in; `revoked` says whether the remote server confirmed revocation. |
+
+Open the returned `url` on any device, then paste the browser's final callback address into the finish request body. A browser on another machine cannot reach this Mac's `127.0.0.1`; an HTTP-started sign-in always uses paste completion. Its private waiting file survives an engine restart for up to ten minutes. A new attempt supersedes the old one. A wrong callback or id does not consume the current attempt; a finished, cancelled or expired attempt cannot be replayed (`409` when finishing). After cancel or sign-out, polling returns `not_waiting`.
+
+Responses contain no header values, tokens or client secrets. The start response's browser link is the only authorization address returned. Keep the pasted callback out of URLs, logs and command history. File edits take effect immediately through HTTP and within about two seconds through the CLI. A malformed edited file keeps the last valid connections; the management API asks you to repair it. `PUT` replaces the entire entry, including optional headers and auth settings, so send all fields you want to retain. Files and backups are private; changes to an endpoint or auth settings forget the previous sign-in.
 
 ## 3. Run MCP servers named in a request (MCP connector)
 

@@ -6,7 +6,7 @@ description: Yunshu as an MCP server (JSON-RPC over HTTP) that exposes generatio
 Yunshu speaks the Model Context Protocol in two directions.
 
 - As an **MCP server**, `POST /v1/mcp` accepts JSON-RPC 2.0 requests and exposes the local models as tools: text generation, speech synthesis and image generation. Any MCP-capable agent can use your local models this way.
-- As an **MCP client**, Yunshu can connect at startup to MCP tool servers you configure and report what it found on two read-only routes.
+- As an **MCP client**, Yunshu can connect at startup to MCP tool servers you configure and report discovered tools, apply live configuration edits and manage sign-ins through admin routes.
 
 Calling remote MCP servers from a Messages or Responses request (the `mcp_servers` and `mcp` tool features) is a separate feature, described in [Server tools](/docs/api/server-tools).
 
@@ -15,6 +15,16 @@ Calling remote MCP servers from a Messages or Responses request (the `mcp_server
 <Endpoint method="GET" path="/v1/mcp/tools" />
 <Endpoint method="GET" path="/v1/mcp/client/status" />
 <Endpoint method="GET" path="/v1/mcp/client/tools" />
+<Endpoint method="GET" path="/v1/yunshu/mcp/servers" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers" />
+<Endpoint method="PUT" path="/v1/yunshu/mcp/servers/{name}" />
+<Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/reconnect" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/login" />
+<Endpoint method="GET" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish" />
+<Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}" />
+<Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/logout" />
 
 <Callout type="info">
 Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set; send `Authorization: Bearer <token>` or `x-api-key`. An authentication or permission failure on `POST /v1/mcp` is returned as a JSON-RPC error object (code `-32600`) with the HTTP status, so MCP clients can parse it. Keys that are restricted to certain models are also checked for the `generate`, `synthesize_speech` and `generate_image` tools.
@@ -124,7 +134,7 @@ At startup Yunshu can connect to MCP tool servers, from a file (`YUNSHU_MCP_CONF
 | `allowed_tools` | The only tools of this server that may be listed and run for a request. Default: all. |
 | `timeout` | Seconds one call may take. Default: `YUNSHU_MCP_CONNECTOR_TIMEOUT`. |
 
-Servers connect in the background, side by side, so the engine does not wait for them. One that cannot be reached is tried again after 2 seconds, then at growing intervals up to 5 minutes, and at once when a request needs it. A mistake in one entry makes only that server unusable. Changing the configuration needs a restart. Yunshu speaks MCP versions `2024-11-05` to `2025-11-25` and `2026-07-28`, and asks for a changed tool list again.
+Servers connect in the background, side by side, so the engine does not wait for them. One that cannot be reached is tried again after 2 seconds, then at growing intervals up to 5 minutes, and at once when a request needs it. A mistake in one entry makes only that server unusable. The running engine notices file edits within about two seconds, including a file first created after startup. Yunshu speaks MCP versions `2024-11-05` to `2025-11-25` and `2026-07-28`, and asks for a changed tool list again.
 
 The tools are not run by themselves: a tool call the model makes is returned to your client, and the model only sees tools that the request declares. A call whose result is lost (a timeout, a broken connection) is reported as unknown and never sent again.
 
@@ -132,7 +142,28 @@ The tools are not run by themselves: a tool call the model makes is returned to 
 
 A remote server that answers 401 and follows the MCP authorization specification (OAuth 2.1) needs no key in the file. `yunshu mcp add design https://mcp.example.com/mcp` writes it to `~/.yunshu/mcp.json`, and `yunshu mcp login design` opens the browser. Yunshu keeps the token in a private file and renews it; the running server connects within seconds. `yunshu mcp status` shows what every server answers, `yunshu mcp logout design` signs out. The link also works on another device: over SSH the command only shows it. The browser then ends on a `127.0.0.1` page that does not load; copy its address and paste it into the waiting command. `--link` and `--finish` do the same in two commands, for a coding agent.
 
-`auth` in an entry is needed only for `scopes` (a list; default: what the server asks for), `client_id`, `client_secret`, `redirect_port` and `issuer`. An `Authorization` header in `headers` is used instead of a sign-in. What a model sends to a remote server leaves this Mac, and may use credits of that account.
+A pre-registered `client_id` requires the matching `auth.issuer`; Yunshu refuses to send that client to another issuer. `yunshu mcp add --client-id ID --issuer ISSUER` sets both. `auth` in an entry is otherwise needed only for `scopes` (a list; default: what the server asks for), `client_id`, `client_secret`, `redirect_port` and `issuer`. An `Authorization` header in `headers` is used instead of a sign-in. What a model sends to a remote server leaves this Mac, and may use credits of that account.
+
+### Console management over HTTP
+
+These routes need `is_admin`: an admin key or the local operator when authentication is not configured. Writes from another browser origin are refused even with an admin key. Through HTTP, adding, changing, removing or reconnecting a stdio server requires `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true` on the host. Remote servers use the same configuration editor and sign-in implementation as `yunshu mcp`.
+
+| Method | Route | Body / result |
+| --- | --- | --- |
+| GET | `/v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, connection state, tool count and sign-in state. |
+| POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`; adds a server. |
+| PUT | `/v1/yunshu/mcp/servers/{name}` | A complete replacement config object, such as `{"url":"https://mcp.example.com/mcp","enabled":false}`. |
+| DELETE | `/v1/yunshu/mcp/servers/{name}` | Removes the entry and its saved sign-in; revocation is attempted. |
+| POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | Tries connecting again now; returns the server's current state. |
+| POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` or `{"scopes":["files:read"]}`; returns `url`, `id`, `state: "waiting"` and `expires_in: 600`. |
+| GET | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | `state`: `waiting`, `completed`, `expired` or `not_waiting`. |
+| POST | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish` | `{"callback_url":"<the browser's final address>"}`; returns `completed` and the connection state. |
+| DELETE | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | Cancels that attempt; returns `cancelled`. |
+| POST | `/v1/yunshu/mcp/servers/{name}/logout` | Forgets credentials and pending sign-in; `revoked` says whether the remote server confirmed revocation. |
+
+Open the returned `url` on any device, then paste the browser's final callback address into the finish request body. A browser on another machine cannot reach this Mac's `127.0.0.1`; an HTTP-started sign-in always uses paste completion. Its private waiting file survives an engine restart for up to ten minutes. A new attempt supersedes the old one. A wrong callback or id does not consume the current attempt; a finished, cancelled or expired attempt cannot be replayed (`409` when finishing). After cancel or sign-out, polling returns `not_waiting`.
+
+Responses contain no header values, tokens or client secrets. The start response's browser link is the only authorization address returned. Keep the pasted callback out of URLs, logs and command history. File edits take effect immediately through HTTP and within about two seconds through the CLI. A malformed edited file keeps the last valid connections; the management API asks you to repair it. `PUT` replaces the entire entry, including optional headers and auth settings, so send all fields you want to retain. Files and backups are private; changes to an endpoint or auth settings forget the previous sign-in.
 
 ### Status and tools
 
@@ -151,7 +182,7 @@ A remote server that answers 401 and follows the MCP authorization specification
 
 `state` is `connecting`, `connected`, `auth_required` (the server wants a sign-in), `failed`, `invalid` (a mistake in the entry) or `disabled`; `reason` says why. Only an admin key sees `servers`.
 
-With no pool configured it returns `{"enabled": false, "connected_servers": 0, "total_tools": 0}`.
+An empty running pool reports zero connected servers and tools. An embedded app without a manager reports `enabled: false`.
 
 `GET /v1/mcp/client/tools` returns `{"tools": [{name, description, server_id, input_schema}], "openai_format": [{type: "function", function: {name, description, parameters}}]}`; with no pool both lists are empty. The `openai_format` list can be passed directly as `tools` in a Chat Completions request.
 
@@ -175,7 +206,7 @@ With no pool configured it returns `{"enabled": false, "connected_servers": 0, "
 | `generate`, `synthesize_speech`, `generate_image` tools | <Support status="supported">supported (the last two need a loaded TTS or image model)</Support> |
 | Sessions, JSON-RPC batches, server-to-client requests, progress, subscriptions | <Support status="unsupported">not supported</Support> |
 | Replies on the legacy SSE stream | <Support status="unsupported">not supported (replies are in the POST body)</Support> |
-| MCP client pool (stdio, SSE, streamable HTTP), status routes | <Support status="partial">configured at startup; results are reported, not fed back to the model</Support> |
+| MCP client pool (stdio, SSE, streamable HTTP), status routes | <Support status="partial">live configuration and OAuth; tool execution inside a model loop is described in Server tools</Support> |
 
 ## Related
 

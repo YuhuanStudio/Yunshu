@@ -29,7 +29,7 @@ def cross_origin_write(conn) -> bool:
     scheme = scope.get("scheme") or "http"
     scheme = {"ws": "http", "wss": "https"}.get(scheme, scheme)
 
-    def address(url):
+    def address(url: str) -> tuple[str, str, int]:
         parsed = urlsplit(url)
         if (
             parsed.scheme not in ("http", "https")

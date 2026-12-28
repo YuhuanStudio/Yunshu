@@ -13,7 +13,7 @@ from .mcp_client import (
     parse_server,
     parse_servers,
 )
-from .mcp_oauth import TokenStore
+from .mcp_oauth import TokenStore, sign_out
 from .netguard import UrlNotAllowedError, parse_url
 from .private_files import atomic_write
 
@@ -122,3 +122,28 @@ async def write_server(
             (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode(),
             private=True,
         )
+        if (
+            old is not None
+            and old.url
+            and (new is None or old.url != new.url or old.auth != new.auth)
+        ):
+            await sign_out(name, old.url)
+
+
+def credential_state(config: MCPServerConfig) -> str:
+    """A public state only; never the saved credential or a configured header value."""
+    import time
+
+    if any(k.lower() == "authorization" for k in config.headers):
+        return "fixed"
+    made = (
+        TokenStore().load(config.server_id, config.url)
+        if config.transport != "stdio"
+        else None
+    )
+    issuer = (config.auth or {}).get("issuer")
+    if made is None or not made.access_token or (issuer and issuer != made.issuer):
+        return "none"
+    if made.usable(time.time()):
+        return "signed_in"
+    return "renewable" if made.refresh_token else "expired"
