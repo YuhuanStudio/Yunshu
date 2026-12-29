@@ -95,7 +95,7 @@ def isolated(model_type: str, timeout: int = 300) -> dict:
     """``one`` in its own process: a native crash of one family must not take the others down."""
     try:
         run = subprocess.run(
-            [sys.executable, "-m", "tests.support.rows_two", model_type],
+            [sys.executable, "-X", "faulthandler", "-m", "tests.support.rows_two", model_type],
             capture_output=True, text=True, timeout=timeout, cwd=REPO,
             env={**os.environ, "PYTHONPATH": f"{REPO / 'python'}{os.pathsep}{REPO}"},
         )  # fmt: skip
@@ -110,8 +110,12 @@ def isolated(model_type: str, timeout: int = 300) -> dict:
             # child diagnostics beside an explicitly requested census record.
             with open(out + ".stderr.log", "a") as f:
                 f.write(f"\n--- {model_type} ---\n{run.stderr}\n")
-        return json.loads(lines[-1][8:])
-    return {"status": "crash", "msg": f"rc={run.returncode} {run.stderr[-200:]}"}
+        verdict = json.loads(lines[-1][8:])
+        if verdict["status"] not in {"pass", "untested"}:
+            print(run.stderr, file=sys.stderr)
+        return verdict
+    print(run.stderr, file=sys.stderr)
+    return {"status": "crash", "msg": f"rc={run.returncode} {run.stderr}"}
 
 
 if __name__ == "__main__":

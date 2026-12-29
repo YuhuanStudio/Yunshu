@@ -320,7 +320,7 @@ class CacheCost(tuple):
 
 def _probe_position_capacity(lm: Any) -> int | None:
     """A learned position table is a hard bound, unlike an extendable rotary base."""
-    for holder in (lm, getattr(lm, "model", None)):
+    for holder in (lm, getattr(lm, "model", None), getattr(lm, "transformer", None)):
         for name in ("wpe", "embed_positions", "position_embeddings"):
             table = getattr(holder, name, None)
             shape: tuple[int, ...] = getattr(

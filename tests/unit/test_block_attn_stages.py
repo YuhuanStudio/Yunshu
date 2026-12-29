@@ -20,6 +20,37 @@ from yunshu_engine.blocks import registry  # noqa: E402
 D, H, HKV, HD = 32, 4, 2, 16
 
 
+def test_sliding_rows_keep_the_upstream_forward_for_merged_head_norms():
+    from mlx_vlm.models.olmo3.config import ModelConfig
+    from mlx_vlm.models.olmo3.language import Olmo3Attention
+
+    from yunshu_engine.blocks.attn_stages import StagedGQA
+    from yunshu_engine.blocks.attn_window import SlidingWindowAttention
+
+    cfg = ModelConfig(
+        model_type="olmo3",
+        num_hidden_layers=1,
+        intermediate_size=128,
+        rms_norm_eps=1e-6,
+        vocab_size=100,
+        max_position_embeddings=512,
+        rope_theta=10000,
+        hidden_size=64,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=16,
+        layer_types=["sliding_attention"],
+        sliding_window=64,
+    )
+    attention = Olmo3Attention(cfg, 0)
+    with pytest.raises(ValueError, match="not a per-head norm"):
+        StagedGQA(attention)
+    block = SlidingWindowAttention.bind(attention, cfg)
+    assert not block.stackable
+    x = mx.ones((1, 1, 64))
+    assert mx.array_equal(block.native(x), attention(x)).item()
+
+
 def _randomize(module):
     """Norm weights are ones by default: a skipped norm or gate must be visible in the output."""
     keys = iter(mx.random.split(mx.random.key(7), 400))
