@@ -67,7 +67,7 @@ def q(tmp_path, monkeypatch):
     (tmp_path / "jobs").mkdir()
     (tmp_path / "logs").mkdir()
     for k in list(os.environ):
-        if k.startswith("GPUQ_") and k != "GPUQ_DIR":
+        if k.startswith("GPUQ_") and k not in ("GPUQ_DIR", "GPUQ_MACHINE_LOCK"):
             monkeypatch.delenv(k)
     # Jobs get SIGINT on timeout / cancel. A suite started from a background shell
     # job runs with SIGINT ignored, which the jobs would inherit (each such test
