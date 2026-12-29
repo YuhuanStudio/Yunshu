@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from tests.support.wire_harness import Script, install
+from yunshu_engine.model_manager import ModelType
 
 THINK = [("plan", "reasoning")]
 
@@ -70,7 +71,9 @@ class _Entry:
 
     model_id = "scripted"
     model_path = "/nonexistent/scripted"
-    model_type = None
+    # every real entry carries a detected type (ModelEntry defaults to LLM); None here would be
+    # a shape the manager never builds
+    model_type = ModelType.LLM
     is_loaded = True
     is_loading = False
     is_pinned = False
@@ -140,6 +143,14 @@ def test_v1_load_and_unload(monkeypatch, tmp_path):
     listed = client.get("/api/v1/models").json()["models"][0]
     assert config["context_length"] == 40960 == listed["max_context_length"]
     assert config["quantization"] == listed["quantization"]["name"]
+
+    # the instance serves while it is loaded
+    served = client.post(
+        "/v1/chat/completions",
+        json={"model": "scripted", "messages": [{"role": "user", "content": "Hi"}]},
+    )
+    assert served.status_code == 200, served.text
+    assert served.json()["choices"][0]["message"]["content"]
 
     # a config this server does not have per instance is named, not silently dropped
     for knob in (
@@ -272,3 +283,19 @@ def test_v1_download_status_reports_the_job(monkeypatch):
 
     unknown = client.get("/api/v1/models/download/status/job_nope")
     assert unknown.status_code == 404, unknown.text
+
+
+def test_the_download_status_of_this_server_is_not_an_open_route(monkeypatch):
+    """Reading a job's status names the checkpoint this machine is pulling, so the route carries
+    the gate ``GET /v1/yunshu/downloads/{job_id}`` carries: with no auth configured, a caller that
+    is not this machine is refused instead of answered (deny by default)."""
+    from yunshu_gateway import downloads as dl
+
+    client, _ = install(monkeypatch)
+    monkeypatch.setattr(
+        dl, "get_registry", lambda: _Registry(_Job(id="job_9", state="downloading"))
+    )
+    monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
+
+    asked = client.get("/api/v1/models/download/status/job_9")
+    assert asked.status_code == 401, asked.text

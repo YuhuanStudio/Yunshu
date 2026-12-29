@@ -1299,6 +1299,21 @@ reason = "LM Studio's native REST API: /api/v0 and /api/v1 models, chat plain an
 
 
 [[unit]]
+legacy = "route_checks.lmstudio_model_routes"
+tests = ["tests/unit/test_lmstudio_native.py::test_v1_load_and_unload"]
+note = "the named CPU test drives the real router over a scripted engine and asserts every fact the old check did: the load answers status loaded with the instance named by the model id, echo_load_config carries the context the instance runs at, the instance serves a completion in between, a load knob this server has no per instance of is refused by name, and unload answers with the instance id. The old check ran it on a second real checkpoint (needs = multi); here the second model is the scripted engine's"
+
+[[unit]]
+legacy = "route_checks.lmstudio_download_status"
+tests = ["tests/unit/test_lmstudio_native.py::test_v1_download_status_reports_the_job", "tests/unit/test_lmstudio_native.py::test_v1_download_names_what_it_cannot_take"]
+note = "the named CPU tests read a job through the LM Studio fields (a finished job as status completed with its bytes whole and no estimate, a running one with its rate and estimate) and the 404 of an id this server does not know; the old check read the same view off a real README download the registry held"
+
+[[unit]]
+legacy = "route_checks.console_pointer"
+tests = ["tests/unit/test_console_pointer.py::test_redirects_to_the_console_process_when_it_answers", "tests/unit/test_console_pointer.py::test_explains_how_to_start_it_when_nothing_answers", "tests/unit/test_console_pointer.py::test_the_engine_no_longer_serves_console_files"]
+note = "the three named CPU tests cover both served answers of the pointer: 307 to the console port keeping the path, the query and the host, the how-to page when nothing listens (its words included), and the engine serving no console file of its own"
+
+[[unit]]
 legacy = "route_checks.configured_mcp_management"
 tests = ["tests/unit/test_admin_mcp.py::test_the_registered_route_probe_exercises_the_complete_fake_lifecycle"]
 note = "The named CPU test executes the registered HTTP management probe with a disposable HOME and fake OAuth server, asserting every add/change/reconnect/login/status/finish/logout/cancel/remove step. No model or external account is needed."
