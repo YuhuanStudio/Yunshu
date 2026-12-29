@@ -309,6 +309,8 @@ def build_batch_runner(eng: Any, model_path: str):
                     "DFlash drafter %s: causal draft blocks (as declared)", external
                 )
             validate_drafter_compatibility(eng._model, drafter, draft_kind)
+            if draft_kind == "dflash":
+                drafter = hooks.adapt_dflash_drafter(drafter, loaded_dir)
         except Exception:
             if not choice.automatic:
                 raise
