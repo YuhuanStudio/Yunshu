@@ -60,3 +60,61 @@ def test_every_executor_kind_has_a_negative_control_or_is_on_the_shrinking_basel
     assert kinds >= NEGATIVE_CONTROL_BASELINE, (
         "baseline names a kind that no longer exists"
     )
+
+
+def test_saved_gate_controls_detect_token_flip_slowdown_and_same_trace_body_change():
+    """Standing controls replay recorded numeric evidence, not executor-kind names."""
+    import copy
+    import hashlib
+    import json
+
+    from yunshu_verify import ab, pairedspeed, refactorgate, scoreboard
+
+    fixture = Path(__file__).parents[1] / "fixtures/verify/gate_controls.json"
+    saved = json.loads(fixture.read_text())
+    verdicts = []
+    for key, expected in (("aa", "PASS"), ("slowdown", "FAIL")):
+        record = saved[key]
+        pairs = record["pairs"]
+        row = pairedspeed.summarize(
+            pairedspeed.Workload("decode", tag="prose"),
+            [p["base"] for p in pairs],
+            [p["cand"] for p in pairs],
+            residency=[p["residency"] for p in pairs],
+        )
+        status = pairedspeed.overall([row])[0]
+        assert status == expected, row
+        overall, code = ab.overall([{"name": "speed", "status": status}], ["speed"])
+        assert overall == expected and code == (0 if expected == "PASS" else 1)
+        verdicts.append(
+            {
+                "label": key,
+                "base": {"commit": "same" if key == "aa" else "base"},
+                "cand": {"commit": "same" if key == "aa" else "cand"},
+                "base_env": {},
+                "cand_env": {},
+                "overall": overall,
+                "stages": [{"name": "speed", "status": status}],
+            }
+        )
+    sb = scoreboard.scoreboard(verdicts)
+    assert sb["overall"] == {"PASS": 1, "FAIL": 1}
+    assert sb["aa_runs"] == 1 and sb["aa_fail_runs"] == 0
+
+    capture = saved["identity"]
+    assert ab.compare_digests(capture, copy.deepcopy(capture), strict=True)["ok"]
+    changed = copy.deepcopy(capture)
+    changed["prompt"]["tokens"][1] += 1
+    changed["prompt"]["digest"] = hashlib.sha256(
+        json.dumps(changed["prompt"]["tokens"]).encode()
+    ).hexdigest()
+    result = ab.compare_digests(capture, changed, strict=True)
+    assert not result["ok"] and "tokens differ at position 1" in result["mismatches"][0]
+
+    same_trace = saved["same_trace"]
+    for path in saved["changed_body_paths"]:
+        differs = refactorgate.runtime_may_differ("base", "cand", lambda *_: [path])
+        assert not refactorgate.equivalent_everywhere([same_trace], differs)
+        assert refactorgate.prefill_skips(
+            ["speed"], [same_trace], runtime_differs=differs
+        )[:2] == ([], [])

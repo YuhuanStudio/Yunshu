@@ -2,7 +2,7 @@
 # Run a command on the helper Mac (the user's M3 Max) against this checkout's exact tree, so small-model
 # correctness checks and unit suites do not wait behind 27B timing jobs in the M5's GPU queue.
 #
-#   scripts/dev/m3run [--model PATH]... [--also-tree NAME=REF]... [--no-lock] [--committed] [--no-cache] [--stall-min M] -- CMD ARGS...
+#   scripts/dev/m3run [--model PATH]... [--also-tree NAME=REF]... [--no-lock] [--committed] [--no-cache] [--accept-cached] [--stall-min M] -- CMD ARGS...
 #   scripts/dev/m3run --repeat N [options] -- CMD ARGS...   N real runs in a row (never the result cache), one summary line each
 #   scripts/dev/m3run --status
 #   scripts/dev/m3run --cancel [JOB]   kill the run in progress on the helper (its recorded pid tree; only runs started through m3run)
@@ -20,7 +20,8 @@
 # A RUNNING job is watched the same way: every 2 s a watcher on the helper runs m3run_guard.py client-gone; when
 # the client is gone it kills the job's process tree by pid (never pkill), releases the lock and exits 76.
 # Waiters take the lock in queue order (FIFO, older_waiting). A pytest command whose inputs (git tree, --also-tree commits, model files,
-# the models on the helper, argv) all equal a run that PASSED returns the cached result without queueing (m3run_cache.py; --no-cache forces a run).
+# the models on the helper, argv) all equal a run that PASSED reuses the cached result only with --accept-cached.
+# Repeated ordinary invocations execute independently by default; --repeat always forces real runs.
 # --committed ships HEAD only (no uncommitted tracked edits); use it for reproducible runs such as m3sweep's.
 # Stall guard: once the job starts, if it prints nothing for M minutes (default 15, --stall-min 0 disables) the
 # guard kills that job's process tree on the helper by pid (never pkill) and exits 124. Pure logic lives in
@@ -78,7 +79,7 @@ if [ -z "${M3RUN_SSH:-}${M3RUN_ANYWAY:-}" ] && [ -f "$hold" ]; then
 fi
 guard="$(dirname "$0")/m3run_guard.py"
 cache="$(dirname "$0")/m3run_cache.py"
-models=() rels=() alsos=() lock=1 committed=0 stall=15 status=0 nocache=0 cancel=0 cancel_id="" drop=()
+models=() rels=() alsos=() lock=1 committed=0 stall=15 status=0 nocache=0 acceptcached=() cancel=0 cancel_id="" drop=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --model) models+=("$2"); rels+=("$(basename "${2%/}")"); shift 2 ;;
@@ -87,6 +88,7 @@ while [ $# -gt 0 ]; do
     --no-lock) lock=0; shift ;;
     --committed) committed=1; shift ;;
     --no-cache) nocache=1; shift ;;
+    --accept-cached) acceptcached=(--accept-cached); shift ;;
     --stall-min) stall=$2; shift 2 ;;
     --status) status=1; shift ;;
     --drop) shift; drop=("$@"); break ;;   # NAME...: remove these checkpoints from the helper (a job's pinned ones stay)
@@ -198,7 +200,7 @@ sha=$(git -C "$top" stash create 2>/dev/null || true)   # HEAD + uncommitted tra
 [ -n "$sha" ] || sha=$(git -C "$top" rev-parse HEAD)
 [ $committed = 0 ] || sha=$(git -C "$top" rev-parse HEAD)
 # Result cache (m3run_cache.py): a pytest command whose inputs all equal an already PASSED run's returns that result at once instead of
-# queueing for ~4 min; --no-cache forces a real run. Only passes are stored. The models on the helper are an input as well: tests read
+# queueing for ~4 min, only with --accept-cached; default invocations execute independently. Only passes are stored. The models on the helper are an input as well: tests read
 # $M3_MODELS without --model. An unreachable helper gives an empty fingerprint, and then nothing is replayed or stored.
 tree=$(git -C "$top" rev-parse "$sha^{tree}")
 i=0
@@ -209,7 +211,7 @@ helper_models() {
 }
 fp=""
 [ $nocache = 1 ] || fp=$(helper_models "$@")
-if [ $nocache = 0 ] && python3 "$cache" get --tree "$tree" "${cacheargs[@]+"${cacheargs[@]}"}" --helper "$fp" -- "$@"; then
+if [ $nocache = 0 ] && python3 "$cache" get "${acceptcached[@]+"${acceptcached[@]}"}" --tree "$tree" "${cacheargs[@]+"${cacheargs[@]}"}" --helper "$fp" -- "$@"; then
   echo "m3run: RESULT exit=0 (PASS, cached)" >&2
   exit 0
 fi

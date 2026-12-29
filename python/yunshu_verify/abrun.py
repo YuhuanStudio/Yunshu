@@ -1560,6 +1560,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             ),  # the proxy gate's refequiv probe is paid GPU time of this verdict
             "layerdiff": ld,
             "dropped_underpowered": list(getattr(self.a, "drop_cells", None) or ()),
+            "proxy_refequiv": getattr(self.a, "proxy_refequiv", None),
             "proxy_skipped": list(getattr(self.a, "skip_ttft_prefill", None) or ()),
             "loads": self.loads,
             "base_reused": self.reused,

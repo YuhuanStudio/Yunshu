@@ -1756,7 +1756,7 @@ def main() -> int:
     sub.add_parser("stats").add_argument("--hours", type=float, default=24.0)
     sub.add_parser("log").add_argument("id")
     sub.add_parser("cancel").add_argument("id")
-    rp = sub.add_parser("reprioritize")
+    rp = sub.add_parser("reprioritize", help="change pending priority; does not add the job to WINDOW_FIRST")
     rp.add_argument("id")
     rp.add_argument("priority", type=int)
     hp = sub.add_parser(
@@ -1878,6 +1878,7 @@ def main() -> int:
         if not _reprioritize(paths.jobs / f"{a.id}.json", a.priority):
             print(f"gpuq: {a.id} is not pending", file=sys.stderr)
             return 1
+        print(f"gpuq: {a.id} priority set to {a.priority}; this does not add it to WINDOW_FIRST. In a speed window only that list grants first-group order; other jobs keep their own_priority for new-work/backlog order.")
     elif a.op == "_daemon":
         # A daemon started from a background shell job inherits SIGINT ignored,
         # and so would every job: timeouts and cancels (SIGINT first) would then

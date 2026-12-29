@@ -213,7 +213,7 @@ def cmd_refequiv(a) -> int:
     except Exception as exc:  # noqa: BLE001  the verdict does not depend on the store
         print(f"results store: refequiv not recorded ({exc})", file=sys.stderr)
     print("\n".join(rq.describe(r) for r in results))
-    return 1 if any(r["status"] == "FAIL" for r in results) else 0
+    return rq.completion_code(results, modes)
 
 
 def cmd_cold_ab_worker(a) -> int:
