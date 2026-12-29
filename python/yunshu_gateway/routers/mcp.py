@@ -242,14 +242,27 @@ async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> d
                     "max_tokens": {"type": "integer", "default": 512},
                     "temperature": {
                         "type": "number",
+                        "minimum": 0,
+                        "maximum": 2,
                         "description": "Omitted: the model's generation_config value, else 1.0.",
                     },
-                    "top_p": {"type": "number"},
+                    # the ranges are the ones the request model declares; a value outside them is an
+                    # INVALID_PARAMS error naming the field. ``top_k`` has no lower bound because a
+                    # negative one is the vLLM / llama.cpp spelling of "disabled" and reads as 0.
+                    "top_p": {"type": "number", "minimum": 0, "maximum": 1},
                     "top_k": {"type": "integer"},
-                    "min_p": {"type": "number"},
-                    "repetition_penalty": {"type": "number"},
-                    "frequency_penalty": {"type": "number"},
-                    "presence_penalty": {"type": "number"},
+                    "min_p": {"type": "number", "minimum": 0, "maximum": 1},
+                    "repetition_penalty": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 2,
+                    },
+                    "frequency_penalty": {
+                        "type": "number",
+                        "minimum": -2,
+                        "maximum": 2,
+                    },
+                    "presence_penalty": {"type": "number", "minimum": -2, "maximum": 2},
                     "enable_thinking": {"type": "boolean"},
                     "seed": {"type": "integer"},
                     "stop": {"type": "array", "items": {"type": "string"}},
@@ -341,9 +354,17 @@ async def _tool_generate(
     from ..wire.parsers.sampled import SAMPLING_KEYS
     from ..wire.parsers.sampled import parse as parse_sampled
     from ..wire.request import to_engine_kwargs
+    from ..wire.sampling_bounds import SamplingRefusedError, check
     from ..x_yunshu import account_tokens, reserve_quota
 
-    _smp: dict[str, Any] = {f: args.get(f) for f in SAMPLING_KEYS}
+    # the caller's values are judged before the model's own defaults fill the gaps: an impossible
+    # value is a refused call naming the field, never a value spent inside a generation step
+    asked = {f: args.get(f) for f in SAMPLING_KEYS}
+    try:
+        asked = check(asked)
+    except SamplingRefusedError as refused:
+        return _rpc_error(JSONRPCError.INVALID_PARAMS, str(refused), req_id)
+    _smp: dict[str, Any] = {f: asked.get(f) for f in SAMPLING_KEYS}
     fill_sampling(_smp, model_path_for(registry, model))
     enable_thinking = args.get("enable_thinking")
     seed = args.get("seed")
