@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import sys
 import time
 import urllib.parse
 import uuid
@@ -110,10 +111,14 @@ def _original():
 
 def install() -> None:
     """Put this module's ``give_up`` in place of ``qrun.give_up`` for as long as the process runs. Idempotent. Called from ``qbusy.given_up`` with a lazy
-    import, because ``qrun`` imports ``qbusy`` and must not import this at module level."""
+    import, because ``qrun`` imports ``qbusy`` and must not import this at module level. A capture runs as ``python -m kldcap.qrun``: there the running
+    module is ``__main__``, and ``kldcap.qrun`` is a second copy nobody calls, so both get it."""
     global _ORIGINAL
     from . import qrun
 
     if _ORIGINAL is None:
         _ORIGINAL = qrun.give_up
     qrun.give_up = give_up
+    main = sys.modules.get("__main__")
+    if getattr(getattr(main, "__spec__", None), "name", None) == qrun.__name__:
+        main.give_up = give_up

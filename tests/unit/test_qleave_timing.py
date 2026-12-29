@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -183,3 +185,28 @@ def qbusy_group():
         for i in range(3)
     ]
     return qplan.Group("shortafter", reqs, concurrent=True)
+
+
+def test_a_capture_started_as_a_program_uses_this_client():
+    """``python -m kldcap.qrun`` runs a copy named ``__main__``; the client has to be in that one (12-29: it was only in the other, and no run used it)."""
+    code = (
+        "import runpy, sys\n"
+        "from kldcap import qbusy, qleave, qplan\n"
+        "seen = {}\n"
+        "def main_of_qrun(*a, **k):\n"
+        "    qleave.install()\n"
+        "    seen['ok'] = sys.modules['__main__'].give_up is qleave.give_up\n"
+        "import argparse\n"
+        "argparse.ArgumentParser.parse_args = main_of_qrun\n"
+        "try:\n"
+        "    runpy.run_module('kldcap.qrun', run_name='__main__', alter_sys=True)\n"
+        "except (AttributeError, TypeError):\n"
+        "    pass\n"
+        "print(seen)\n"
+    )
+    root = Path(__file__).resolve().parents[2]
+    env = dict(
+        os.environ, PYTHONPATH=f"{root / 'scripts'}{os.pathsep}{root / 'python'}"
+    )
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)  # fmt: skip
+    assert "{'ok': True}" in done.stdout, done.stdout + done.stderr[-2000:]
