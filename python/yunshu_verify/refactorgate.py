@@ -105,7 +105,12 @@ def decode_only_env_change(
 
 # A dispatch trace names kernels, grids and shapes, not their bodies or the MLX build under them: an arm pair that differs in any of these
 # can move a prefill with an identical trace, so the proxy must never skip a wall pair for it.
-RUNTIME_PATHS = ("python/yunshu_engine/kernels/", "uv.lock", "pyproject.toml")
+RUNTIME_PATHS = (
+    "python/yunshu_engine/kernels/",
+    "python/yunshu_engine/blocks/",
+    "uv.lock",
+    "pyproject.toml",
+)
 RUNTIME_SUFFIXES = (".metal", ".mm", ".cpp", ".h")
 
 
@@ -125,7 +130,10 @@ def runtime_may_differ(base: str | None, cand: str | None, git_names=None) -> bo
     if names is None:
         return True
     return any(
-        n.startswith(RUNTIME_PATHS) or n.endswith(RUNTIME_SUFFIXES) for n in names
+        n.startswith(RUNTIME_PATHS)
+        or n.endswith(RUNTIME_SUFFIXES)
+        or (n.startswith("python/yunshu_engine/arch/") and "/kernels/" in n)
+        for n in names
     )
 
 

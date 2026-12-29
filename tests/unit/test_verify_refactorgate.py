@@ -386,3 +386,17 @@ def test_refequiv_timeout_is_learned_from_the_finished_gpuq_jobs(tmp_path):
     assert cr.learned_timeout_min("m", 12, jobs)[0] == 12
     # no history: the declared value
     assert cr.learned_timeout_min("nobody", 42, jobs)[0] == 42
+
+
+def test_embedded_kernel_body_changes_keep_same_trace_wall_pairs():
+    for path in (
+        "python/yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py",
+        "python/yunshu_engine/blocks/attn_chain.py",
+    ):
+        differs = rg.runtime_may_differ("base", "cand", lambda *_: [path])
+        assert differs, path
+        results = [{**_res(), "prefill_nth": 2}]
+        assert not rg.equivalent_everywhere(results, differs)
+        assert rg.prefill_skips(
+            ["speed", "speed_ttft_long"], results, runtime_differs=differs
+        )[:2] == ([], [])
