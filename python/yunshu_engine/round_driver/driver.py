@@ -105,6 +105,7 @@ from .contracts import (
     static_rows,
     window_processed,
 )
+from .finite import NONFINITE_TOKEN, checked_tokens, safe_tokens
 from .layer import language_model
 from .recovery import Recovery, command_failed, device_failure
 from .speech_tap import SpeechTap
@@ -326,8 +327,7 @@ def generic_processors(
 
 
 def _report_lp(req, lp: mx.array, x: mx.array) -> mx.array:
-    """The logprobs a request reports: the ones the token was drawn from, in float32 when asked (the cast
-    is for the reported values only; the draw never depends on whether logprobs are requested)."""
+    """Model logprobs before temperature/truncation; reporting never changes a draw."""
     if req.logprobs and x.dtype != mx.float32:
         return row_logprobs(x.astype(mx.float32))
     return lp
@@ -536,6 +536,9 @@ class _Row:
     models_asked_at: float = 0.0  # since when idle models are unloaded for its next chunk (``BatchRunner._models_go_for``)
     # the row ended on a fault event (grammar dead end): it leaves like a finished row, and nothing of its reply is stored
     faulted: bool = False
+    window_keys: set = field(default_factory=set)
+    replay_key: Any = None
+    quarantined: bool = False  # non-finite target logits: no state may leave this row
     # its own processors or constraint raised: the row fails at its next event, the step goes on for the others
     code_fault: BaseException | None = None
     repeat: RepeatWatch | None = (
@@ -631,6 +634,7 @@ def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
     processors: the grammar mask of every position on its path, then the processors one window row at a time in list
     order for a generic row (as the serial step draws it), else the static bans here and the penalty in the keyed draw.
     A raising matcher or processor is that row's own failure."""
+    raw_drawn = drawn
     guide = row.req.guide
     try:
         if guide is not None and masks_every_row(guide):
@@ -656,7 +660,10 @@ def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
     except Exception as exc:  # noqa: BLE001 - the request's own grammar or processor
         _row_broke(row, exc)
 
+    normalizers: list[mx.array] = []
+
     def draw(penalty) -> tuple:
+        normalizers.clear()
         return cast(
             tuple,
             keyed_sampling.tree_target_rows(
@@ -667,14 +674,29 @@ def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
                 SimpleNamespace(logprobs=row.req.logprobs),
                 penalty,
                 window,
+                normalizers=normalizers,
             ),
         )
 
     try:
-        return draw(None if row.generic else row.penalty)
+        tokens, lp = draw(None if row.generic else row.penalty)
+        return checked_tokens(
+            tokens,
+            raw_drawn[0],
+            normalizer=normalizers[0]
+            if drawn is raw_drawn and row.penalty is None
+            else None,
+        ), lp
     except Exception as exc:  # noqa: BLE001 - the request's own penalty; the row is leaving either way
         _row_broke(row, exc)
-        return draw(None)
+        tokens, lp = draw(None)
+        return checked_tokens(
+            tokens,
+            raw_drawn[0],
+            normalizer=normalizers[0]
+            if drawn is raw_drawn and row.penalty is None
+            else None,
+        ), lp
 
 
 class RoundDriver:
@@ -1040,6 +1062,46 @@ class RoundDriver:
             else:
                 vocab.set_context(req.ids)
         self.rows.append(row)
+        stats = getattr(req.handle, "stats", None)
+        if stats is not None:
+            from ..spec_eligibility import add_details
+
+            stats.used_draft = bool(draft or row.ngram is not None)
+            stats.spec_mode = (
+                row.ngram.mode
+                if row.ngram is not None
+                else ("dflash" if self.dflash is not None else "mtp")
+                if draft
+                else None
+            )
+            details = []
+            if req.draft and not draft:
+                details.extend(self.draft_refusals(req))
+            if req.ngram and not ngram:
+                details.extend(self.ngram_refusals(req))
+            if not req.draft and not req.ngram:
+                details.append("draft: disabled for this request")
+            if req.guide is not None and settings.get("YUNSHU_JUMP_FORWARD"):
+                if req.sampling is not None and row.keyed is None:
+                    details.append(
+                        "jump_forward: sampled windows need a position-keyed sampler"
+                    )
+                if req.budget is not None:
+                    details.append(
+                        "jump_forward: thinking_budget needs serial host state"
+                    )
+                if req.processors and not windowable(req.processors):
+                    details.append(
+                        "jump_forward: logits_processors cannot verify a window"
+                    )
+            add_details(stats, details)
+            stats.spec_reason = (
+                "drafting"
+                if stats.used_draft
+                else "request_ineligible"
+                if not req.draft or self.can_draft or req.ngram
+                else "no_drafter"
+            )
         try:
             if req.adapter:
                 # one reference for the row's life (released in ``_release``): another request's adapter load
@@ -1090,15 +1152,43 @@ class RoundDriver:
         layers keep their batch-invariant tree verify), a greedy or keyed-sampler row without guide or thinking budget,
         with windowable processors. Logprobs do not exclude a row: the draw never depends on them and a
         window reports each row through its own one-row reduction (``row_logprobs``), the plain step's bits."""
-        return bool(
-            req.ngram
-            and self.layer.caps.ngram
-            and (req.sampling is None or keyed_sampling.supports(req.sampling))
-            and req.guide is None
-            and req.budget is None
-            and req.prompt_logprobs is None
-            and windowable(req.processors)
-        )
+        return not self.ngram_refusals(req)
+
+    def ngram_refusals(self, req: Request) -> list[str]:
+        from ..spec_eligibility import processor_refusal, sampler_refusals
+
+        reasons = []
+        if not req.ngram:
+            reasons.append("ngram: disabled for this request")
+        if not self.layer.caps.ngram:
+            reasons.append(f"ngram: the {self.layer.name} layer has no n-gram drafter")
+        reasons.extend(sampler_refusals(req.sampling))
+        if req.guide is not None:
+            reasons.append("guide: n-gram drafts cannot advance a grammar mask")
+        if req.budget is not None:
+            reasons.append(
+                "thinking_budget: n-gram drafts cannot advance its host state"
+            )
+        if req.prompt_logprobs is not None:
+            reasons.append(
+                "prompt_logprobs: n-gram drafting is off while scoring the prompt"
+            )
+        if not windowable(req.processors):
+            reasons.append(processor_refusal(req.processors))
+        return reasons
+
+    def draft_refusals(self, req: Request) -> list[str]:
+        from ..spec_eligibility import processor_refusal, sampler_refusals
+
+        reasons = []
+        if not req.draft:
+            reasons.append("draft: disabled for this request")
+        if not self.can_draft:
+            reasons.append("draft: no drafter is attached to this model")
+        reasons.extend(sampler_refusals(req.sampling))
+        if not self._processors_draft(req.processors, req.logprobs, req.guide):
+            reasons.append(processor_refusal(req.processors))
+        return reasons
 
     def _ngram_window(self, row: _Row) -> list[int]:
         """The drafts of this step's window for an n-gram row. Every greedy row drafts its own window (a
@@ -1154,13 +1244,8 @@ class RoundDriver:
         return bool(
             draft
             and self.can_draft
-            and (
-                sampling is None
-                or (
-                    self._processors_draft(processors, logprobs)
-                    and keyed_sampling.supports(sampling)
-                )
-            )
+            and self._processors_draft(processors, logprobs)
+            and (sampling is None or keyed_sampling.supports(sampling))
         )
 
     def apc_salt(self, extra_hash: int, drafting: bool, ngram: bool = False) -> int:
@@ -1848,8 +1933,10 @@ class RoundDriver:
             layers = self.dflash.window(row)
             if layers is None:
                 return
+            key = self._window_key(row.salt, _prefix(_keys(row.req), end))
+            row.window_keys.add(key)
             win.put(
-                self._window_key(row.salt, _prefix(_keys(row.req), end)),
+                key,
                 layers,
                 sum(int(x.nbytes) for x in layers),
             )
@@ -1864,7 +1951,9 @@ class RoundDriver:
             return
         from yunshu_engine.blocks import window_store as win
 
-        layers = win.get(self._window_key(row.salt, _prefix(_keys(row.req), row.hit)))
+        key = self._window_key(row.salt, _prefix(_keys(row.req), row.hit))
+        row.window_keys.add(key)
+        layers = win.get(key)
         if layers is None:
             return
         self.dflash.seed(row, layers)
@@ -1893,7 +1982,11 @@ class RoundDriver:
     ) -> None:
         """Store the APC checkpoint at ``end``: from the row's cache, or from ``snap`` = (per-layer clones, their
         arrays) taken while a layer-major prefill passed ``end`` (the row's cache has moved on by then)."""
-        if not row.req.cache_store or row.apc is None:
+        if (
+            getattr(row, "quarantined", False)
+            or not row.req.cache_store
+            or row.apc is None
+        ):
             return  # X-Yunshu-Cache-Store: off, or no cache for this row (its checkpoints are plan cuts only): the plan and lookup stay an ordinary request's
         self._store_window(row, end)
         assert row.cache is not None
@@ -2334,6 +2427,10 @@ class RoundDriver:
                     ng.cost_report(),
                 )
         for r in gone:
+            if getattr(r, "quarantined", False):
+                r.adopted_point = r.reference_point = r.restore_point = None
+                r.cache = r.head_cache = r.mtp_cache = None
+                continue
             if getattr(r, "adopted_point", None) is not None:
                 if (r.faulted or not r.finished) and r.cache:
                     # cancelled or failed: the tip this row took over goes back at its own length
@@ -2376,7 +2473,7 @@ class RoundDriver:
             if r.finished and not r.faulted and self.finish_hook is not None:
                 if self._store_reply(r, alone):
                     break  # the device failed: nothing more is copied out of this step
-        if alone and gone[0].cache:
+        if alone and gone[0].cache and not getattr(gone[0], "quarantined", False):
             # The last row leaves with its own K/V buffers that no store took: pool them for the next request's
             # cache hit, as the runner's _finish does (restore writes into a pooled buffer instead of allocating
             # a context-sized one).
@@ -2579,15 +2676,26 @@ class RoundDriver:
             if target_logits is None
             else target_logits[indices]
         )
+        model_lg = lg  # before masks/processors introduce legitimate -inf bans
         # Serial greedy decoding samples ``logits - logsumexp(logits)`` in the logits
         # dtype, so its argmax runs over rounded log-probabilities: two adjacent bf16
         # logits can land on one value and the tie goes to the lower id. Take the same
         # argmax so a verified row picks the token serial decode would (omlx 26375259).
         # the argmax of ``lg`` is computed on first use: None while ``lg`` changes below
+        greedy_norm: mx.array | None = None
+        # (the row's normalizer, its logits are the model's own; None: its tokens are checked already)
+        checks: list[tuple[list[mx.array], bool | None]] = []
         greedy: mx.array | None = None
+        greedy_ok: mx.array | None = (
+            None  # ``greedy`` with the marker of an invalid row
+        )
         draws: list[tuple[Item, Any, Any]] = []
         for it, off, n in outs:
             row = it.row
+            normalizers: list[mx.array] = []
+            checks.append(
+                (normalizers, not row.req.processors and row.req.guide is None)
+            )
             if row.replay:
                 # its tokens are known, and its grammar and processors are past them
                 draws.append((it, mx.array(row.replay[:n], dtype=mx.int32), None))
@@ -2703,7 +2811,11 @@ class RoundDriver:
                 report = None
                 if req.logprobs:  # the forced token reports its own logprob
                     x = draw_logits(lg[off : off + 1])
-                    report = _report(req, _report_lp(req, row_logprobs(x), x), token)
+                    report = _report(
+                        req,
+                        _report_lp(req, row_logprobs(x, normalizers=normalizers), x),
+                        token,
+                    )
                 draws.append((it, token, report))
                 row.force_drawn, row.force = row.force[:1], row.force[1:]
                 continue
@@ -2718,15 +2830,24 @@ class RoundDriver:
                 and not req.logprobs
             ):
                 if greedy is None:
-                    greedy = mx.argmax(
-                        lg - mx.logsumexp(lg, axis=-1, keepdims=True), axis=-1
-                    )
+                    greedy_norm = mx.logsumexp(lg, axis=-1, keepdims=True)
+                    greedy = mx.argmax(lg - greedy_norm, axis=-1)
+                    greedy_ok = None
+                if checks[-1][1]:
+                    # one check for every greedy row of the step (one per row cost 0.1 ms a step at four rows)
+                    if greedy_ok is None:
+                        greedy_ok = checked_tokens(greedy, lg, normalizer=greedy_norm)
+                    checks[-1] = (normalizers, None)
+                    draws.append((it, greedy_ok[off : off + n], None))
+                    continue
+                assert greedy_norm is not None
+                normalizers.append(greedy_norm[off : off + n])
                 draws.append((it, greedy[off : off + n], None))
                 continue
             if row.keyed is not None:
                 # window position j is generation index generated + j
                 x = draw_logits(lg[off : off + n])
-                lp = row_logprobs(x)
+                lp = row_logprobs(x, normalizers=normalizers)
                 tok = row.keyed.sample_positions(
                     lp, list(range(row.generated + ahead, row.generated + ahead + n))
                 )
@@ -2748,10 +2869,25 @@ class RoundDriver:
                     x = lg[off : off + 1]
             if row.base is not None:
                 x = draw_logits(x)
-            lp = row_logprobs(x)
+            lp = row_logprobs(x, normalizers=normalizers)
             tok = self._sample(row, lp, ahead)
             draws.append((it, tok, _report(req, _report_lp(req, lp, x), tok)))
-        return draws
+        return [
+            (
+                it,
+                tok
+                if untouched is None
+                else checked_tokens(
+                    tok,
+                    model_lg[off : off + n],
+                    normalizer=norms[0] if norms and untouched else None,
+                ),
+                report,
+            )
+            for (it, tok, report), (_, off, n), (norms, untouched) in zip(
+                draws, outs, checks, strict=True
+            )
+        ]
 
     # ── one step ─────────────────────────────────────────────────────────
     @contextlib.contextmanager
@@ -3109,7 +3245,7 @@ class RoundDriver:
         next_turn.record("preempted")
         return []
 
-    def _replay_key(self, it: Item):
+    def _replay_key(self, it: Item, *, allow_finished: bool = False):
         """Replay key of a prompt's final block, or None when ``it`` is not one."""
         row = it.row
         ids = _keys(
@@ -3121,7 +3257,7 @@ class RoundDriver:
         if (
             not self.layer.caps.replay
             or row.req.prompt_logprobs is not None
-            or row.finished
+            or (row.finished and not allow_finished)
             or not replay.eligible(it.start, it.end, len(ids))
         ):
             return None
@@ -3240,8 +3376,14 @@ class RoundDriver:
     def _record_tail(self, items: list[Item], hidden, captures) -> None:
         """Keep the final block a real forward produced for the next identical prompt."""
         for it in items:
-            key = self._replay_key(it)
-            if key is None or it.seg is None or not it.row.req.cache_store:
+            key = self._replay_key(it, allow_finished=True)
+            it.row.replay_key = key
+            if (
+                key is None
+                or it.seg is None
+                or not it.row.req.cache_store
+                or getattr(it.row, "quarantined", False)
+            ):
                 continue
             assert it.row.cache is not None
             try:
@@ -3490,6 +3632,7 @@ class RoundDriver:
         tail_key = None
         if len(items) == 1 and items[0].seg is not None:
             tail_key = self._replay_key(items[0])
+            items[0].row.replay_key = tail_key
             if tail_key is not None:
                 assert items[0].row.cache is not None
                 entry = replay.lookup(
@@ -3679,13 +3822,13 @@ class RoundDriver:
         tm.mark("wait")
         if self.layer.caps.fn_trace and len(span_t) == len(items) + 2:
             self._log_spans(items, span_t, time.perf_counter() - t_eval)
-        if entry is None:
-            self._record_tail(items, hidden, captures)
-        tm.mark("ckpt")
         events: list[Event] = []
         for it, tok, extra in draws:
             self._emit(it.row, [int(tok.tolist()[0])], extra, events)
         tm.mark("emit")
+        if entry is None:
+            self._record_tail(items, hidden, captures)
+        tm.mark("ckpt")
         if self.dflash is not None and captures:
             self.dflash.absorb(items, captures)
         tm.mark("capture")
@@ -3724,6 +3867,8 @@ class RoundDriver:
             return row.finished and not row.faulted
 
         for it in items:
+            if getattr(it.row, "quarantined", False):
+                continue
             if (
                 it.row.inline_at
                 and it.seg is not None
@@ -3943,11 +4088,16 @@ class RoundDriver:
         mx.async_eval(
             *[d[1] for d in draws], *_report_arrays(draws)
         )  # step N runs while step N+1's graph is built
-        tokens = mx.concatenate([d[1].reshape(-1) for d in draws]).astype(mx.int32)
+        tokens = safe_tokens(
+            mx.concatenate([d[1].reshape(-1) for d in draws]).astype(mx.int32)
+        )
         hidden = self._forward(rows, [1] * len(rows), tokens)
         self._open = True
         items = [Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
-        feeds = {id(r): d[1].reshape(-1) for r, d in zip(rows, draws, strict=True)}
+        feeds = {
+            id(r): safe_tokens(d[1].reshape(-1))
+            for r, d in zip(rows, draws, strict=True)
+        }
         nxt = self._draw(items, hidden, ahead=1, feeds=feeds)
         for row, (_, tok, rep) in zip(rows, nxt, strict=True):
             row.ahead = tok
@@ -4351,6 +4501,26 @@ class RoundDriver:
 
     def _emit(self, row: _Row, committed: list[int], extra, out: list) -> int:
         """``_emit_row``, or for a row that runs its reply tokens again after a failed step: go past them."""
+        if NONFINITE_TOKEN in committed:
+            row.quarantined = True
+            if row.apc is not None:
+                quarantine = getattr(row.apc, "quarantine", None)
+                if quarantine is not None:
+                    quarantine()
+            from ..blocks import window_store as win
+
+            win.invalidate(row.window_keys)
+            replay.invalidate(row.replay_key)
+            row.generated += 1
+            self._fault_row(
+                row,
+                0,
+                RuntimeError(
+                    "Model produced non-finite logits; request cache discarded"
+                ),
+                out,
+            )
+            return 1
         if row.replay:
             n = len(committed)
             row.pending, row.replay = row.replay[n - 1], row.replay[n:]

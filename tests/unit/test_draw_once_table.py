@@ -113,6 +113,7 @@ class _Seen:
 
     def __init__(self, sampler, seen):
         self.sampler, self.seen = sampler, seen
+        self.params = sampler.params
 
     def sample_positions(self, lp, positions):
         self.seen.append(lp)
@@ -243,8 +244,9 @@ def _case(path, sampling, logprobs, guided, combo, generated):
         return f"token {got} != {expected}"
     if report is not None:
         said = float(report[0].item())
-        if abs(said - float(ref[0, got].item())) > 1e-4:
-            return f"reported logprob {said} != {float(ref[0, got].item())}"
+        reported_ref = ref
+        if abs(said - float(reported_ref[0, got].item())) > 1e-4:
+            return f"reported logprob {said} != {float(reported_ref[0, got].item())}"
     return None
 
 

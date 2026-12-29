@@ -169,6 +169,7 @@ class RunStats:
     request_id: str | None = None
     cache_reason: str | None = None
     spec_reason: str | None = None
+    spec_details: list[str] = field(default_factory=list)
     spec_depth_drafted: list[int] = field(default_factory=list)
     spec_depth_accepted: list[int] = field(default_factory=list)
     structured_output: dict | None = None
@@ -285,6 +286,28 @@ def driver_allow_draft(
     if guide is not None:
         return driver_guide(guide, logprobs, rest)
     return windowable(rest)
+
+
+def driver_draft_refusals(
+    allow_draft: bool, processors, logprobs: bool, guide, *, sampling=None
+) -> list[str]:
+    """Named versions of ``driver_allow_draft``'s restrictions, retained until admission."""
+    from .constrained_spec import driver_guide
+    from .round_driver.driver import windowable
+    from .spec_eligibility import processor_refusal, sampler_refusals
+
+    reasons = []
+    if not allow_draft:
+        reasons.append("draft: disabled for this request")
+    reasons.extend(sampler_refusals(sampling))
+    rest = [p for p in (processors or []) if not isinstance(p, Fp32LogitsProcessor)]
+    if not windowable(rest):
+        reasons.append(processor_refusal(rest))
+    if guide is not None and not driver_guide(guide, logprobs, ()):
+        reasons.append(
+            f"guide: {type(guide).__name__} has no invariant speculative mask"
+        )
+    return reasons
 
 
 def static_masks_only(processors) -> bool:
@@ -1192,6 +1215,14 @@ class BatchRunner(SliceHost):
             xtc=bool(xtc_probability) or bool(mirostat),
             sampled=not greedy,
         )
+        from .spec_eligibility import add_details
+
+        add_details(
+            stats,
+            driver_draft_refusals(
+                allow_draft, processors, logprobs, guide, sampling=job.sampling
+            ),
+        )
         stats.used_draft = use_draft
         stats.t_submit = time.perf_counter()
         with contextlib.suppress(Exception):
@@ -1487,7 +1518,7 @@ class BatchRunner(SliceHost):
         )
         if unsupported:
             raise ValueError(
-                f"round driver: prompt features {unsupported} are not carried (media model)"
+                f"round driver: prompt features {unsupported} are not carried by packed model {type(self.model).__name__}"
             )
         embeds = pkw.get("inputs_embeds")
         if embeds is None:
@@ -1715,20 +1746,17 @@ class BatchRunner(SliceHost):
         job.stats.prefill_total = len(job.ids) - hit
         job.stats.prefill_known = True
         job.stats.used_apc = use_apc
-        # set by the driver's ``add``: n-gram, draft LM or Gemma-4 assistant row
-        ngram_row = job.stats.spec_mode not in (None, "mtp", "dflash")
-        job.stats.used_draft = bool((job.allow_draft and driver.can_draft) or ngram_row)
-        if job.stats.used_draft and not ngram_row:
-            job.stats.spec_mode = (
-                "dflash" if getattr(driver, "dflash", None) is not None else "mtp"
-            )
+        # ``used_draft`` / ``spec_mode``: the driver's ``add`` said what the admitted row does (its eligibility may have
+        # changed since the job was planned)
+        if not job.stats.used_draft:
+            job.stats.spec_mode = None
         if job.stats.used_draft:
             job.stats.spec_reason = "drafting"
             batch_draft = getattr(getattr(driver, "batch", None), "draft", None)
             block = getattr(getattr(batch_draft, "config", None), "block_size", None)
             job.stats.spec_block = int(block) if isinstance(block, int) else None
         else:
-            job.stats.spec_reason = (
+            job.stats.spec_reason = job.stats.spec_reason or (
                 "request_ineligible" if not job.allow_draft else "no_drafter"
             )
         if not job.stats.used_draft:

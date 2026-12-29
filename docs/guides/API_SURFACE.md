@@ -850,6 +850,11 @@ template-derived formats. While nothing is ready the stream carries a keep-alive
 
 ## Sampling contract
 
+`logprobs` and `top_logprobs` report the model distribution after request logit
+processors and constraint masks, before temperature, top-k/top-p/min-p, XTC or
+Mirostat truncation. This applies to plain rows and speculative windows alike;
+requesting a report does not change the token draw.
+
 - **Seeded sampling is position-keyed.** On every VLM-runner path (the round driver, alone or
   mixed with other requests) the token drawn at generation index `g` is a function
   of `(logits, seed, g)` only, so the same `seed` gives the same stream whatever the admission

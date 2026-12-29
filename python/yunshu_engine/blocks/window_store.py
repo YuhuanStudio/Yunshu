@@ -22,6 +22,7 @@ from __future__ import annotations
 import collections
 import hashlib
 import logging
+import threading
 import uuid
 from typing import Any
 
@@ -33,6 +34,8 @@ DISK_CAP = 4 << 30  # bytes of windows kept on disk per namespace (~40 at 32K)
 # (its target layers: the window is their captured states) and the writer thread
 _DISK: dict[str, Any] = {"dir": None, "budget": None, "tag": None, "queue": None}
 _STORE: collections.OrderedDict = collections.OrderedDict()
+_QUARANTINE_LOCK = threading.RLock()
+_WRITE_EPOCHS: dict = {}
 _STATS = {
     "stored": 0,
     "seeded": 0,
@@ -91,6 +94,33 @@ def stats() -> dict:
 def clear() -> None:
     _STORE.clear()
     _STATE.pop("decode_tail", None)
+
+
+def invalidate(keys) -> None:
+    """Drop exact window keys; stale queued/active writes cannot republish them."""
+    with _QUARANTINE_LOCK:
+        paths = set()
+        for key in keys:
+            _STORE.pop(key, None)
+            path = _disk_path(key)
+            if path is None:
+                continue
+            paths.add(path)
+            _WRITE_EPOCHS[path] = _WRITE_EPOCHS.get(path, 0) + 1
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.with_suffix(path.suffix + ".quarantined").touch()
+            path.unlink(missing_ok=True)
+        q = _DISK["queue"]
+        if q is not None:
+            with q.mutex:
+                removed = [item for item in q.queue if item[0] in paths]
+                q.queue = collections.deque(
+                    item for item in q.queue if item[0] not in paths
+                )
+                q.unfinished_tasks -= len(removed)
+                if q.unfinished_tasks == 0:
+                    q.all_tasks_done.notify_all()
+                q.not_full.notify_all()
 
 
 def drop(targets: set[str]) -> None:
@@ -187,7 +217,9 @@ def persist(key: tuple) -> bool:
     stacked = mx.stack(layers).view(mx.uint16)
     mx.eval(stacked)
     host = np.array(stacked, copy=True)
-    _writer().put((path, host))
+    with _QUARANTINE_LOCK:
+        path.with_suffix(path.suffix + ".quarantined").unlink(missing_ok=True)
+        _writer().put((path, host, _WRITE_EPOCHS.get(path, 0)))
     return True
 
 
@@ -206,13 +238,20 @@ def _write_loop(q) -> None:
     import numpy as np
 
     while True:
-        path, host = q.get()
+        path, host, epoch = q.get()
         try:
+            with _QUARANTINE_LOCK:
+                if epoch != _WRITE_EPOCHS.get(path, 0):
+                    continue
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(path.name + ".tmp")
             with open(tmp, "wb") as f:
                 np.save(f, host)
-            tmp.replace(path)
+            with _QUARANTINE_LOCK:
+                if epoch != _WRITE_EPOCHS.get(path, 0):
+                    tmp.unlink(missing_ok=True)
+                    continue
+                tmp.replace(path)
             _STATS["disk_written"] += 1
             budget = _DISK["budget"]
             if budget is not None:
@@ -235,7 +274,13 @@ def _disk_trim(directory) -> None:
 
 def _disk_get(key: tuple):
     path = _disk_path(key)
-    if path is None or not path.exists():
+    if path is None:
+        return None
+    with _QUARANTINE_LOCK:
+        if path.with_suffix(path.suffix + ".quarantined").exists():
+            path.unlink(missing_ok=True)
+            return None
+    if not path.exists():
         return None
     import os
 

@@ -61,8 +61,7 @@ def parse(
         reasoning_effort=req.reasoning_effort,
         logprobs=req.logprobs,
         top_logprobs=req.top_logprobs,
-        # only the non-stream body carries prompt logprobs; a stream never reads them
-        prompt_logprobs=None if req.stream else req.prompt_logprobs,
+        prompt_logprobs=req.prompt_logprobs,
         spec_decode=req.spec_decode,
         timeout=req.timeout,
         json_schema=json_schema,
@@ -364,6 +363,10 @@ class ChatCompletionRequest(RequestCommon):
                 )
         if self.prompt_logprobs is not None and self.prompt_logprobs < 0:
             raise ValueError("prompt_logprobs: must be >= 0")
+        if self.prompt_logprobs is not None and self.stream:
+            raise ValueError(
+                "prompt_logprobs: available only with stream=false on chat completions"
+            )
         return self
 
     def max_tokens_source(self) -> str:

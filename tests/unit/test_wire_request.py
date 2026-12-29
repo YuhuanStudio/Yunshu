@@ -208,9 +208,10 @@ def test_anthropic_parallel_flag_and_thinking():
     assert creq.tool_kwargs["parallel_tool_calls"] is False
 
 
-def test_chat_stream_carries_no_prompt_logprobs():
+def test_chat_stream_refuses_prompt_logprobs_it_cannot_report():
     assert p_chat.parse(_chat(prompt_logprobs=2)).prompt_logprobs == 2
-    assert p_chat.parse(_chat(prompt_logprobs=2, stream=True)).prompt_logprobs is None
+    with pytest.raises(ValueError, match="prompt_logprobs"):
+        _chat(prompt_logprobs=2, stream=True)
 
 
 def _all_four(**common):

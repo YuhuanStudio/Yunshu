@@ -390,14 +390,22 @@ def tree_penalty_counts(penalty, shape, window, vocab: int):
 
 
 def tree_target_rows(
-    logits, shape, committed: int, sampler, request=None, penalty=None, window=None
+    logits,
+    shape,
+    committed: int,
+    sampler,
+    request=None,
+    penalty=None,
+    window=None,
+    *,
+    normalizers=None,
 ):
     """Draw after every tree node, using depth rather than storage row order.
 
     The pending root token has already been emitted: its distribution predicts token
     ``committed``. Siblings at a depth share the same noise. This function also handles
     copy windows, represented as chains. It never advances the sampler's serial cursor.
-    Return unfiltered target logprobs for accepted-token reporting. ``penalty`` (a
+    Return untruncated model logprobs for accepted-token reporting. ``penalty`` (a
     ``GeneratedTokenPenalty``) is applied per row over ``window``'s tokens, with the
     arithmetic of the serial ``window_row`` (same elementwise ops on the same rows).
     """
@@ -409,11 +417,11 @@ def tree_target_rows(
         logits = penalty._apply(counts[None], logits)
     if sampler is not None:
         # a sampled draw normalizes in float32 (blocks.head.draw_logits), the report is the same distribution
-        probs = normalize_rows(draw_logits(logits))
+        probs = normalize_rows(draw_logits(logits), normalizers=normalizers)
         target = sampler.sample_positions(probs, shape.depth_array() + committed)
     else:
         # greedy: the argmax of the logits' own rounded log-probabilities (serial greedy's tie rule)
-        probs = normalize_rows(logits)
+        probs = normalize_rows(logits, normalizers=normalizers)
         target = mx.argmax(probs, axis=-1)
         if request is not None and request.logprobs and logits.dtype != mx.float32:
             probs = normalize_rows(

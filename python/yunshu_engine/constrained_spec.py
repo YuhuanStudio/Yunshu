@@ -502,11 +502,11 @@ def forced_tokens(
     return out
 
 
-def normalize_rows(logits):
+def normalize_rows(logits, *, normalizers=None):
     """``logits`` [1, T, V] through ``blocks.head.row_logprobs``: serial [1, V] reductions at each position, bf16 rounding included."""
     from .blocks.head import row_logprobs
 
-    return row_logprobs(logits[0])
+    return row_logprobs(logits[0], normalizers=normalizers)
 
 
 # Context length every penalty processor built by ``batch_runner.build_penalty_processors``

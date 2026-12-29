@@ -1,4 +1,5 @@
 {
+  "yunshu_engine/round_driver/finite.py:NONFINITE_TOKEN": "invalid token protocol marker outside the nonnegative model vocabulary, not a tunable",
   "yunshu_engine/apc_manager.py:DEFAULT_PREFILL_TPS": "the prefill speed assumed until one is measured",
   "yunshu_engine/apc_manager.py:PREFILL_SAMPLE_TOKENS": "sample floor of a measurement, derived beside it",
   "yunshu_engine/apc_manager.py:EVICT_WAIT_S": "how long an evicted conversation may make its next turn wait, derived beside it",
