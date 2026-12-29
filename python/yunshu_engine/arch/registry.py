@@ -43,7 +43,11 @@ class ArchEntry:
 # checkpoint aliases for (glm5_next), which it runs through its own upstream forward.
 ENTRIES: tuple[ArchEntry, ...] = (
     # fish_thinker: the Qwen3.5-MoE layers behind an audio tower (arch/fish_omni holds that wrapper)
-    ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe", "fish_thinker")),
+    # minicpmo5_5: the same layers behind MiniCPM-V 4.7's eyes and an audio encoder (arch/minicpm_o)
+    ArchEntry(
+        "qwen35",
+        ("qwen3_5", "qwen3_6", "qwen3_5_moe", "fish_thinker", "minicpmo5_5"),
+    ),
     ArchEntry("qwen4", _qwen4_types),
     ArchEntry("yunmo_next", ("yunmo_next",)),
     ArchEntry("generic", ("glm5_next",)),

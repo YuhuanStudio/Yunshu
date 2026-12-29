@@ -101,10 +101,11 @@ BLOCKS: dict[B, Support] = {
 
 
 def install_mlx_vlm_model() -> None:
-    """The one model_type of this family that mlx-vlm does not ship (``fish_thinker``)."""
-    from .. import fish_omni
+    """The model_types of this family that mlx-vlm does not ship (``fish_thinker``, ``minicpmo5_5``)."""
+    from .. import fish_omni, minicpm_o
 
     fish_omni.install()
+    minicpm_o.install()
 
 
 def tokenizer_fence_classes() -> tuple[type, ...]:
