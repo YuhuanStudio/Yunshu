@@ -37,6 +37,31 @@ def _metal_compiler_in_chain(
     ) or _metal_compiler_in_chain(exc.__context__, _depth + 1, seen)
 
 
+async def _give_idle_cache_back(request: Request) -> dict | None:
+    """The served engine's cache gives its idle checkpoints back, or None when there is nothing to ask.
+
+    On the MLX thread like every other cache call, and unowned: the request that raised is over, so
+    there is no lease to hold, and a cache that cannot be reached (no engine, a test double, the ANE
+    path) must not turn a 507 into a 500."""
+    registry = getattr(request.app.state, "registry", None)
+    if registry is None:
+        return None
+    engine = registry.get_engine()
+    fn = getattr(engine, "apc_release_idle", None)
+    if not callable(fn):
+        return None
+    from yunshu_engine.engine_work import run_unowned
+
+    try:
+        gave: dict | None = await run_unowned(fn)
+        return gave
+    except Exception:  # noqa: BLE001
+        logger.debug(
+            "idle cache release after a live-buffer refusal failed", exc_info=True
+        )
+        return None
+
+
 def install_error_handlers(app: FastAPI) -> None:
     # ── Custom exception handlers for consistent error formats ──
 
@@ -277,13 +302,27 @@ def install_error_handlers(app: FastAPI) -> None:
         from yunshu_engine.exceptions import is_resource_count_failure
 
         if is_resource_count_failure(exc):
-            # the Metal live-buffer maximum is held for the life of the process: say so
-            logger.error(
-                "Metal live-buffer limit on %s %s: %s",
-                request.method,
-                request.url.path,
-                exc,
-            )
+            # the Metal live-buffer maximum is a count of buffers, not bytes: freeing memory does not
+            # clear it and the ledger's byte reclaim never fires on it, so the cache gives its idle
+            # checkpoints back here and the next request starts from a cache that let them go
+            gave = await _give_idle_cache_back(request)
+            if gave is not None:
+                logger.error(
+                    "Metal live-buffer limit on %s %s: %s (gave %d idle checkpoint(s) back, %d -> %d buffers)",
+                    request.method,
+                    request.url.path,
+                    exc,
+                    gave.get("dropped", 0),
+                    gave.get("buffers_before", 0),
+                    gave.get("buffers_after", 0),
+                )
+            else:
+                logger.error(
+                    "Metal live-buffer limit on %s %s: %s",
+                    request.method,
+                    request.url.path,
+                    exc,
+                )
             msg = (
                 "The GPU live-buffer limit was reached; restart the server to clear it"
             )
