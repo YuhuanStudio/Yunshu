@@ -470,6 +470,13 @@ def _special_tokens_for(model: Any, processor: Any) -> bool:
     )
 
 
+def budget_tokenizer(processor: Any, tokenizer: Any) -> Any:
+    """The tokenizer a thinking budget reads its template close from: the processor's own when there is one,
+    the engine's otherwise. A text-only load has no processor ("text does not need the processor"), so without
+    the fallback the budget reaches mlx-vlm with ``None`` and dies inside the generation step."""
+    return getattr(processor, "tokenizer", None) or tokenizer
+
+
 class BatchRunner(SliceHost):
     """The AR runner: owns the APC manager, the drafter and the admission of requests into the round driver. The slice
     loop it runs on is ``SliceHost``'s."""
@@ -496,6 +503,7 @@ class BatchRunner(SliceHost):
         draft_kind: str = "mtp",
         executor: Any = None,
         head_drafter: Any = None,
+        tokenizer: Any = None,
     ):
         super().__init__(executor, model=model)
         from .media_ids import media_token_ids
@@ -507,6 +515,9 @@ class BatchRunner(SliceHost):
             __file__,
         )
         self.processor = processor
+        # The engine's tokenizer: a text load has no processor, and a thinking budget reads the
+        # template's close from a tokenizer either way.
+        self.tokenizer = tokenizer
         # MemoryGate, set by the engine (None = no memory admission)
         self.memory_gate: Any = None
         # Engine-side APC RAM budget recheck, set by the engine (None = no recheck): the RAM
@@ -1125,7 +1136,7 @@ class BatchRunner(SliceHost):
         if thinking_budget is not None:
             from .thinking_budget import make_forced_close_criteria
 
-            _tok = getattr(self.processor, "tokenizer", self.processor)
+            _tok = budget_tokenizer(self.processor, self.tokenizer)
             budget = make_forced_close_criteria(
                 _tok,
                 self.processor,
