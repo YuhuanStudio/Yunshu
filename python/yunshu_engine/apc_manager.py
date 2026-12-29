@@ -6607,13 +6607,21 @@ class YunshuAPCManager(APCManager):
         try:
             # what was read, plus the bytes dropped since: the next pass's reading (None: it reads)
             headroom_now: int | None = None
+            required = self.memory_reserve_bytes + (
+                self._prefill_reserve_bytes + allocation_bytes
+                if retain_bytes
+                else max(self._prefill_reserve_bytes, allocation_bytes)
+            )
             if self._anchors:
                 headroom = self._memory_headroom()
-                required = self.memory_reserve_bytes + (
-                    self._prefill_reserve_bytes + allocation_bytes
-                    if retain_bytes
-                    else max(self._prefill_reserve_bytes, allocation_bytes)
-                )
+                if headroom < required:
+                    # SPEC-192 B-677, order 1 of what gives way: the Metal buffers a finished step
+                    # already released go back before the reading that decides how much cache must give
+                    # way. Counted while they were still held, that short reading sets a target which
+                    # drops checkpoints the machine did not need. Nothing is paid when the reading
+                    # already fits (one comparison), and a release with nothing to give back is a no-op.
+                    release_freed_buffers(1 << 40)
+                    headroom = self._memory_headroom()
                 dropped = 0
                 with self.lock:
                     # once: recomputed from the shrinking resident bytes, a short headroom would never be met
