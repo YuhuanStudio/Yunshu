@@ -2683,8 +2683,12 @@ class RoundDriver:
         # argmax so a verified row picks the token serial decode would (omlx 26375259).
         # the argmax of ``lg`` is computed on first use: None while ``lg`` changes below
         greedy_norm: mx.array | None = None
-        checks: list[tuple[list[mx.array], bool]] = []
+        # (the row's normalizer, its logits are the model's own; None: its tokens are checked already)
+        checks: list[tuple[list[mx.array], bool | None]] = []
         greedy: mx.array | None = None
+        greedy_ok: mx.array | None = (
+            None  # ``greedy`` with the marker of an invalid row
+        )
         draws: list[tuple[Item, Any, Any]] = []
         for it, off, n in outs:
             row = it.row
@@ -2828,6 +2832,14 @@ class RoundDriver:
                 if greedy is None:
                     greedy_norm = mx.logsumexp(lg, axis=-1, keepdims=True)
                     greedy = mx.argmax(lg - greedy_norm, axis=-1)
+                    greedy_ok = None
+                if checks[-1][1]:
+                    # one check for every greedy row of the step (one per row cost 0.1 ms a step at four rows)
+                    if greedy_ok is None:
+                        greedy_ok = checked_tokens(greedy, lg, normalizer=greedy_norm)
+                    checks[-1] = (normalizers, None)
+                    draws.append((it, greedy_ok[off : off + n], None))
+                    continue
                 assert greedy_norm is not None
                 normalizers.append(greedy_norm[off : off + n])
                 draws.append((it, greedy[off : off + n], None))
@@ -2863,7 +2875,9 @@ class RoundDriver:
         return [
             (
                 it,
-                checked_tokens(
+                tok
+                if untouched is None
+                else checked_tokens(
                     tok,
                     model_lg[off : off + n],
                     normalizer=norms[0] if norms and untouched else None,

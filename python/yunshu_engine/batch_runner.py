@@ -1517,15 +1517,8 @@ class BatchRunner(SliceHost):
             k for k in self._MEDIA_KWARGS_FEATURES if pkw.get(k) is not None
         )
         if unsupported:
-            config = getattr(self.model, "config", None)
-            model_type = (
-                config.get("model_type")
-                if isinstance(config, dict)
-                else getattr(config, "model_type", None)
-            )
-            model_name = model_type or type(self.model).__name__
             raise ValueError(
-                f"round driver: prompt features {unsupported} are not carried by packed model {model_name}"
+                f"round driver: prompt features {unsupported} are not carried by packed model {type(self.model).__name__}"
             )
         embeds = pkw.get("inputs_embeds")
         if embeds is None:
@@ -1753,13 +1746,8 @@ class BatchRunner(SliceHost):
         job.stats.prefill_total = len(job.ids) - hit
         job.stats.prefill_known = True
         job.stats.used_apc = use_apc
-        # Eligibility may have changed since the job was planned; only the admitted row vouches for a drafter.
-        row = next(
-            (r for r in getattr(driver, "rows", ()) if r.req.handle is job), None
-        )
-        job.stats.used_draft = bool(
-            row is not None and (row.drafting or row.ngram is not None)
-        )
+        # ``used_draft`` / ``spec_mode``: the driver's ``add`` said what the admitted row does (its eligibility may have
+        # changed since the job was planned)
         if not job.stats.used_draft:
             job.stats.spec_mode = None
         if job.stats.used_draft:

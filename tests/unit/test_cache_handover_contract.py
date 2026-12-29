@@ -747,6 +747,7 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:SpillDiskStore._write_chunked": "queued_write",
     "apc_manager:SpillDiskStore._write_payload_impl": "queued_write",
     "apc_manager:SpillDiskStore.write_now": "queued_write",
+    "apc_manager:SpillDiskStore._enqueue_shard": "queued_write",
     "apc_manager:YunshuAPCManager._apply_inflight_serve": "inflight_serve",
     "apc_manager:YunshuAPCManager._covered_elsewhere": READS,
     "apc_manager:YunshuAPCManager._drain_unpersisted_locked": "ram_lookup",
