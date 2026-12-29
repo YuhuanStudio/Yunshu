@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -31,15 +32,26 @@ import capmatrix  # noqa: E402
 
 def ready(url: str, proc, limit: float) -> str:
     t0 = time.time()
+    last = "no answer yet"
     while time.time() - t0 < limit:
         if proc.poll() is not None:
             raise RuntimeError(f"server exited early rc={proc.returncode}")
         try:
             with urllib.request.urlopen(url + "/v1/models", timeout=3) as r:
                 return json.load(r)["data"][0]["id"]
-        except Exception:
-            time.sleep(2)
-    raise RuntimeError("server not ready")
+        except urllib.error.HTTPError as e:
+            # A refused request is an answering server: say what it refused, so a
+            # policy (401/403) does not read as a load that never finished.
+            last = f"HTTP {e.code}"
+            if e.code in (401, 403):
+                raise RuntimeError(
+                    f"server answers but refuses /v1/models ({last}); the harness's own "
+                    "server needs YUNSHU_AUTH_DISABLED"
+                ) from e
+        except Exception as e:
+            last = f"{type(e).__name__}: {e}"
+        time.sleep(2)
+    raise RuntimeError(f"server not ready in {limit:.0f}s: last probe: {last}")
 
 
 def main(argv=None) -> int:
@@ -68,11 +80,26 @@ def main(argv=None) -> int:
             "TFB_YUNSHU_BIN",
             str(Path(host.MAIN_CHECKOUT) / ".venv/bin/yunshu"),
         )
-        cmd = [binp, "serve", "-m", a.model, "--port", str(a.port)]
+        # Loopback only: the config on this Mac binds 0.0.0.0, and the CLI refuses an
+        # open bind with auth off. A benchmark server has no reason to be reachable.
+        cmd = [
+            binp,
+            "serve",
+            "-m",
+            a.model,
+            "--port",
+            str(a.port),
+            "--host",
+            "127.0.0.1",
+        ]
         env.update(
             HF_HUB_OFFLINE="1",
             NO_PROXY="127.0.0.1",
             PYTHONPATH=str(HERE.parents[1] / "python"),
+            # This is the harness's own loopback server for one measurement. The Mac's
+            # ~/.yunshu/keys.json is inherited, and stored keys make the gateway demand a
+            # Bearer key on every route, so the matrix would meet 401 everywhere.
+            YUNSHU_AUTH_DISABLED="1",
         )
     else:
         import bench_engines as be
