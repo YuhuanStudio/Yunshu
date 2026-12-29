@@ -85,6 +85,23 @@ def test_workspace_margin_rounds_up():
     assert point.reservation % (1 << 20) == 0
 
 
+@pytest.mark.parametrize(
+    "side,references,nbytes,source",
+    [
+        (512, 0, 0, "zero is not a measurement"),
+        (512, 0, -1, "invalid"),
+        (512, -1, GIB, "invalid"),
+        (0, 0, GIB, "invalid"),
+        (512, 0, GIB, ""),
+    ],
+)
+def test_invalid_measurements_cannot_silently_restore_zero_admission(
+    side, references, nbytes, source
+):
+    with pytest.raises(ValueError, match="workspace:"):
+        PictureWorkspace(side, references, nbytes, source)
+
+
 @pytest.mark.parametrize("references", [0, 4])
 async def test_decorated_entry_acquires_real_ledger_lease_before_native_work(
     monkeypatch, references

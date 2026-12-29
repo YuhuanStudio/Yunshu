@@ -27,6 +27,17 @@ class PictureWorkspace:
     nbytes: int
     source: str
 
+    def __post_init__(self) -> None:
+        if (
+            self.side < 64
+            or self.references < 0
+            or self.nbytes <= 0
+            or not self.source.strip()
+        ):
+            raise ValueError(
+                "workspace: a measurement needs a valid side, reference count, positive bytes and source"
+            )
+
     @property
     def reservation(self) -> int:
         # Ten percent spare, rounded UP to MiB; no interpolation/extrapolation.
