@@ -15,6 +15,10 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+# the width of the key a request seed becomes (``mx.random.key`` takes 64 bits, and the position-keyed
+# draws mix the same width); a seed of any width is reduced to it once, where the parameters are built
+SEED_MASK64 = 0xFFFFFFFFFFFFFFFF
+
 
 class RequestStatus(enum.IntEnum):
     """Request lifecycle states.
@@ -105,6 +109,13 @@ class SamplingParams:
     min_tokens: int = 0
     ignore_eos: bool = False
     suppress_tokens: list[int] | None = None
+
+    def __post_init__(self) -> None:
+        # one 64-bit number for every consumer of the seed (the PRNG key, the position-keyed draws,
+        # mirostat): whatever width the caller sent, a wider or negative integer used to raise inside
+        # the generation step instead of drawing.
+        if self.seed is not None:
+            self.seed = int(self.seed) & SEED_MASK64
 
 
 @dataclass

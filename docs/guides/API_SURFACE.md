@@ -859,8 +859,10 @@ template-derived formats. While nothing is ready the stream carries a keep-alive
 - **`top_p`** always keeps the most probable token; `top_p = 0` therefore means greedy over the
   filtered row.
 - **`top_k`** at or above the vocabulary size means "no truncation" (no error); `0` disables it.
-- **`n > 1`** choice `i` uses seed `seed + i` wrapped to signed 64 bits (choice 0 keeps `seed`),
+- **`n > 1`** choice `i` uses seed `seed + i` reduced to 64 bits (choice 0 keeps `seed`),
   identically on chat, completions and responses.
+- **`seed`** may be any integer of any width: it is reduced to the 64 bits the sampler keys on, so
+  `7`, `2**64 + 7` and `-(2**64) + 7` ask for the same stream.
 
 Prompt-cache boundaries on the batch runner are resolved against the full rendered
 chat template. Anthropic `cache_control` on system text blocks, native tool
