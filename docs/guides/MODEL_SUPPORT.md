@@ -172,6 +172,9 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 | `d1-3B` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
 | `d1-3B-MLX-8bit` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
 | `Lance-3B-bf16` | qwen2_5_vl image specialist | FAIL | untested | untested | untested | untested | load: RuntimeError: server not ready after 174s; :     127.0.0.1:62413 - "GET /v1/yunshu/status HTTP/1; chat: load failed; stream: load failed; tools: load failed; vision: load failed |
+| `MiniCPM5-2B-mlx-4Bit` | `llama` (generic layer, an OpenBMB model) | pass | pass | pass | pass | untested | 2026-12-30 receipt: 42 of 51 rows applicable, all pass; image / video / audio / embeddings `na` — the card advertises no vision tower |
+| `MiniCPM-V-4.6-4bit` | `minicpmv4_6` (generic layer) | pass | pass | pass | pass | pass | 2026-12-30 receipt: 49 of 51 rows applicable, all pass, one picture, three, a document page, a video, a picture in a later turn |
+| `MiniCPM-V-4.7-1B-4bit` | `minicpmv4_7` (generic layer) | pass | pass | pass | pass | pass | 2026-12-30 receipt: 49 of 51 rows applicable, all pass, same vision set as 4.6 |
 
 `Lance-3B-bf16` is an image-to-image specialist, not a chat checkpoint: the server never became ready within 174 s (the reason was not captured; not re-run). Qwen3.5-4B (broken Hugging Face cache link), DeepSeek-V4-Flash and Qwen3.8-Flash-Next were not run.
 
@@ -188,6 +191,49 @@ A looped mixture-of-experts model: 24 layers whose middle 12 (layers 6 to 17) ru
 - **Memory:** the famcheck server peaked at 27.6 GB (M5 Max).
 - **Receipt (real server, 2026-11-30, gpuq `1130-091729-00-inkling2-famcheck-merged`):** load, chat, stream, tools, reasoning and vision all pass.
 - **A loading bug found here:** the engine's VLM load skipped NVFP4 outer scales and served garbage for this model until 2026-11-30; a dropped scale tensor now refuses the load, and `tests/unit/test_load_model_mirror.py` guards the loader against upstream steps it does not mirror.
+
+## MiniCPM (OpenBMB)
+
+Three ready MLX builds of OpenBMB's small models, all Apache-2.0, all served on the **generic layer** — the model's own
+upstream forward per row, no family code in the engine. The output framing, tool grammar and reasoning split come from
+each checkpoint's own chat template.
+
+- **Checkpoints:** `mlx-community/MiniCPM5-2B-mlx-4Bit` (1.3 GB, `model_type: llama`, text only),
+  `mlx-community/MiniCPM-V-4.6-4bit` (2.0 GB, `minicpmv4_6`) and `mlx-community/MiniCPM-V-4.7-1B-4bit` (2.5 GB,
+  `minicpmv4_7`). The two V builds take images, several pictures in one conversation, a document page and a video;
+  MiniCPM5-2B has no vision tower, so every image, video, audio and embedding row is `na`, not a failure.
+- **Naming:** MiniCPM5-2B's converter exports a `llama` architecture, so the family is taken from the card's
+  `base_model: openbmb/MiniCPM5-2B`, not from `model_type`; all three are reported as OpenBMB / MiniCPM.
+- **Speculation:** none. The checkpoints carry no MTP head (0 `mtp.*` tensors) and the vendor's DSpark drafters
+  (`openbmb/MiniCPM5-2B-DSpark`, `openbmb/MiniCPM-V-4.7-1B-DSpark`) are separate 5-layer models whose keys
+  (`dspark_target_layer_ids`, `mtp.<n>.*`) no local checkpoint declares, so our draft path refuses them at
+  `spec_select` with "model family has no speculative path". N-gram speculation is what the generic layer offers here.
+- **Receipt (real server, 2026-12-30, gpuq jobs `1229-233816` … `1230-000048`):** chat, stream, tools (auto, forced,
+  named, parallel, two calls in one turn), JSON schema, regex and grammar, thinking on and off, a 32K prompt, ten
+  prefix-cache turns, four concurrent requests and a mid-stream cancel all pass on all three.
+- **Speed against stock mlx-vlm 0.8.0 (2026-12-30, M5 Max, time to first token, 1K / 8K / 32K):** ours is faster on
+  every prefill cell of all three, and decode is level or better — MiniCPM5-2B 267 / 262 / 268 tok/s against stock's
+  265 / 264 / 260, MiniCPM-V-4.6 313 / 283 / 278 against 304 / 217 / 204, MiniCPM-V-4.7 362 / 318 / 370 against
+  302 / 216 / 212. A cold 32K document prompt is the widest gap (MiniCPM5-2B 0.28 s against 6.32 s). **Two caveats:**
+  all six timing jobs came back `contended` from gpuq (a foreign process held ~100% CPU for the window), and one cell
+  is unexplained — MiniCPM5-2B's 8K cold document prompt took 2.89 s against stock's 1.31 s *while holding more*
+  cached tokens (6144 against 864). `scripts/research/s179_speed.py` reproduces the table.
+- **Memory:** server footprint peak over a whole speed run, 6.2 GiB (MiniCPM5-2B), 5.9 GiB (4.6), 6.3 GiB (4.7)
+  against stock's 5.2 / 3.7 / 4.2. The catalog rows carry no `mem_gb`: no verify job has run these yet, and the
+  default reservation (weights × 1.2 + 8 GiB = 10 / 11 / 11) does not under-declare the measured peak.
+- **Blocks (counters from the three speed runs' status pages):** all three serve on the generic layer. MiniCPM5-2B
+  binds the native dense GQA and SwiGLU calls (`plain_gqa_native`, `swiglu_dense_native`, 1554 each), the prefill
+  window (287), ragged KV (18) and the write-behind APC tier (`apc_persist_deferred`, 20). The two V builds bind
+  SwiGLU (39360) and the prefill window (598), but their attention steps down to upstream for the gated-delta step
+  (`layer_native:attention:gated_delta`, 18 calls on each) and the media prefix probe is refused once per run on
+  each (`media_prefix_probe_refused`). None gets a **split-invariant prefill** — the generic layer does not install
+  one — and none reports a drafter alarm.
+- **A thinking default we do not share with upstream:** MiniCPM-V-4.7's chat template opens a think block unless
+  `enable_thinking` arrives explicitly false, and our engine sends no default where stock mlx-vlm fills one in
+  (`prompt_utils.py:972-975` of 0.8.0). A plain chat on 4.7 therefore answers with reasoning first — inside a
+  16-token budget, with no content at all. 4.6's own template defaults the variable to false, so it behaves. The
+  per-checkpoint knob that exists today is `model_settings.json`'s `enable_thinking`; changing the engine-wide
+  default for every family whose template has no default is a separate decision and was not taken here.
 
 ## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
 
