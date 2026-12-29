@@ -22,6 +22,7 @@ byte-identical to the engine's audio-first render, or the order clip not found e
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import sys
 from pathlib import Path
@@ -55,7 +56,10 @@ class _TextCapture:
                 outer.captured = text
             return orig(proc_self, *args, **kwargs)
 
-        self._cls.__call__ = spy
+        # mlx_vlm's process_inputs inspects the class __call__ signature to decide whether it may pass
+        # the audio parameter; functools.wraps sets __wrapped__, so inspect.signature follows back to
+        # the real signature instead of seeing (*args, **kwargs) and rejecting the audio.
+        self._cls.__call__ = functools.wraps(orig)(spy)
         return self
 
     def __exit__(self, *exc):

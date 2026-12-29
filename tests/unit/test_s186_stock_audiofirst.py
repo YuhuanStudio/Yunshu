@@ -7,6 +7,8 @@ the processor class sees, and the order-clip lookup that fails closed unless exa
 
 from __future__ import annotations
 
+import inspect
+
 from tests.support.harness_path import harness_path, load_script
 
 
@@ -37,6 +39,20 @@ def test_capture_records_the_first_text_and_restores_the_class():
     assert type(proc).__call__ is orig
     assert proc(text="again") == "out3"
     assert cap.captured == "the-render"
+
+
+def test_capture_keeps_the_signature_so_audio_stays_passable():
+    # The first GPU run of this proof died inside mlx_vlm's process_inputs: it inspects the class
+    # __call__ signature to decide whether it may forward the audio parameter, and an opaque
+    # (*args, **kwargs) spy made it raise "does not support audio parameter". The capture must be
+    # signature-transparent while it is installed.
+    m = _script()
+    proc = _FakeProcessor()
+    with m._TextCapture(proc):
+        params = inspect.signature(proc).parameters
+        assert "audio" in params, "the spy hid audio from inspect.signature"
+        assert "text" in params
+    assert "audio" in inspect.signature(proc).parameters
 
 
 def test_capture_unwraps_a_single_element_list():
