@@ -274,7 +274,11 @@ def _to_openai_messages(messages: list[dict]) -> list[dict]:
                     "type": "function",
                     "function": {
                         "name": tc["function"]["name"],
-                        "arguments": json.dumps(tc["function"].get("arguments") or {}),
+                        # As it arrived: Ollama's wire carries the arguments as a JSON string and a
+                        # client may echo back the object this router answers with. Encoding here
+                        # made the string a JSON string of a JSON string; the chat parser encodes
+                        # what is already typed and passes a string through untouched.
+                        "arguments": tc["function"].get("arguments") or {},
                     },
                 }
                 for i, tc in enumerate(m["tool_calls"])
