@@ -2845,6 +2845,40 @@ def _pinned_beyond_views(cache, kv_share, pinned_roots) -> int:
     return int(max(0, total))
 
 
+def _cache_buffers(value, seen: set, leaves: set) -> int:
+    """Adds the ids of the arrays ``value`` reaches to ``leaves`` and returns how many it added.
+
+    The walk of ``mlx_vlm.models.cache.cache_nbytes`` counting objects instead of bytes. The two differ
+    where it matters: ``cache_nbytes`` stops at a cache's own ``nbytes``, which is right for bytes and
+    wrong for a count, because one 64-layer K/V cache is many Metal buffers. So this walks into
+    ``state`` / ``meta_state`` down to the arrays themselves.
+
+    Two sets, because they answer different questions. ``seen`` is the walk's own memo — the same cache
+    object reached twice is not entered twice — and it holds the containers on the way down, which are
+    Python objects and not buffers. ``leaves`` is what Metal is counted in: the array ids only, so a
+    K/V buffer several checkpoints alias (``_alias_or_clone``) is added once for the whole cache.
+    Counting ``len(seen)`` instead would report a number of Python objects, several times the buffers.
+    """
+    if value is None:
+        return 0
+    if id(value) in seen:
+        return 0
+    seen.add(id(value))
+    if isinstance(value, dict):
+        return sum(_cache_buffers(v, seen, leaves) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return sum(_cache_buffers(v, seen, leaves) for v in value)
+    state = getattr(value, "state", None)
+    if state is not None:
+        return _cache_buffers(state, seen, leaves) + _cache_buffers(
+            getattr(value, "meta_state", None), seen, leaves
+        )
+    if id(value) in leaves:
+        return 0
+    leaves.add(id(value))
+    return 1
+
+
 def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False):
     """Capture one deferred-checkpoint component, aliasing the append-frozen K/V buffers instead of
     copying them (READY-T3 item 4: the APC prefill clone/store transient).
@@ -6442,6 +6476,21 @@ class YunshuAPCManager(APCManager):
                 del memo[key]
             return max(0, own + pinned)
 
+    def held_buffers(self) -> int:
+        """How many Metal buffers the cache keeps alive, one buffer two checkpoints alias counted once.
+
+        The count Metal refuses on (``[metal::malloc] Resource limit (...) exceeded``) is a number of
+        buffers, not a number of bytes, and Python cannot read it back (``mlx.core.metal`` offers
+        memory getters only). This is what the cache itself can say about it: how much of that number
+        is ours. Read under the lock, so it never sees an entry half dropped.
+        """
+        with self.lock:
+            leaves: set = set()
+            seen: set = set()
+            for entry in self._exact_cache.values():
+                _cache_buffers(getattr(entry, "prompt_cache", None), seen, leaves)
+            return len(leaves)
+
     def anchor_budget_bytes(self) -> int:
         return min(
             ANCHOR_BUDGET_MAX_BYTES, int(ANCHOR_BUDGET_FRACTION * self.memory_max_bytes)
@@ -6527,6 +6576,40 @@ class YunshuAPCManager(APCManager):
                 before >> 20,
             )
         return dropped
+
+    def release_idle_checkpoints(self) -> dict:
+        """Give every idle checkpoint back and return the buffers the cache went from holding to holding.
+
+        Called when Metal has just refused an allocation for want of live buffers. That refusal is not
+        a byte shortage, so the ledger's reclaim — which judges on bytes and never fires here — cannot
+        answer it; the only thing that clears the count is handing buffers back. An idle checkpoint is
+        one no running row references (``_head_keys``), that this request does not restore from
+        (``_retry_anchor``), and that the SSD tier can restore (``require_disk=True``), so what goes is
+        rebuilt from disk rather than lost; ``forget=False`` keeps its registration, which is what
+        protects that copy from the disk supersede. The freed Metal buffers go back with
+        ``release_freed_buffers`` for the next allocation to use.
+        """
+        before = self.held_buffers()
+        with self._plock:
+            idle = len(self._anchors)
+        dropped = 0
+        while self._drop_anchor(forget=False, require_disk=True):
+            dropped += 1
+        release_freed_buffers(1 << 40)
+        after = self.held_buffers()
+        if dropped:
+            logger.info(
+                "APC: gave %d idle checkpoint(s) back after a live-buffer refusal, %d -> %d buffers",
+                dropped,
+                before,
+                after,
+            )
+        return {
+            "dropped": dropped,
+            "idle": idle,
+            "buffers_before": before,
+            "buffers_after": after,
+        }
 
     def prepare_prefill(self, reserve_bytes: int) -> bool:
         """Admit a RAM hit without joining an unrelated bounded SSD write.

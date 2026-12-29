@@ -2,7 +2,7 @@
 
 import dataclasses
 
-from ..manifest import Family, Support, Traits, no, yes
+from ..manifest import ApcCapacity, Family, Support, Traits, no, yes
 from ..manifest import Feature as F
 from . import ple_prepare as PREPARE  # noqa: F401, N812  (registry.prepare_module reads it)
 from .family import PREVIEW_MODEL_TYPE, QWEN4_MODEL_TYPES
@@ -91,6 +91,34 @@ BLOCKS: dict[B, Support] = {
     B.ROUTED_MOE: yes("fused router + experts"),
     B.GDN_ROWS: no("own chunked GDN (kernels/qwen4_gdn.py)"),
 }
+
+# Empirical resident size of a stored checkpoint, from the checkpoints the running engine had written:
+# 61.5 MiB fixed (the 30 GDN recurrent states at fp32 plus their conv states) and 26092 B per token.
+# The per-token part is the attention geometry (20480) plus what the geometry cannot see: the QSA indexer keys,
+# positions and block summaries (3564) and the MTP layer's own K/V (2048), at 1.27x the geometry rate. The derived
+# fallback in engine._derived_apc_capacity reads the admission probe, which measures the geometry alone, so it is
+# that much low; a shape this table does not measure keeps falling through to it.
+APC_CAPACITY: tuple[ApcCapacity, ...] = (
+    ApcCapacity(
+        match=(
+            ("num_hidden_layers", 40),
+            ("full_attention_interval", 4),
+            ("num_key_value_heads", 2),
+            ("head_dim", 256),
+            ("linear_num_value_heads", 32),
+            ("linear_key_head_dim", 128),
+            ("linear_value_head_dim", 128),
+        ),
+        fixed_bytes=64536592,
+        per_token_bytes=26092,
+        # the family tables' margin: short history growth and the chunk overhead of a nominal fit
+        margin=1.2,
+        calibrated_from=(
+            "102 chunked APC checkpoints of Qwen4-35B-A3B-oQ4e-mtp at 8960..87936 tokens, every array of each "
+            "checkpoint's own chunk manifest accounted for; the fixed part is identical in all of them"
+        ),
+    ),
+)
 
 
 def defer_cache_types() -> tuple[type, ...]:

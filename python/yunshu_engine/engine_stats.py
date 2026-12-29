@@ -65,6 +65,22 @@ class StatsMixin:
                 release()
         return fn(tier) if callable(fn) else None
 
+    def apc_release_idle(self) -> dict | None:
+        """Give the prefix cache's idle checkpoints back (a Metal live-buffer refusal); None when off.
+
+        Runs on the MLX thread like every other cache call. The buffers a finished reply is still held
+        for go back first: they are idle too, and they would be stored again after the release."""
+        apc = self._apc_backend
+        fn = getattr(apc, "release_idle_checkpoints", None)
+        if not callable(fn):
+            return None
+        runner = self._batch_runner
+        release = getattr(runner, "release_held_decode", None)
+        if callable(release):
+            release()
+        gave: dict | None = fn()
+        return gave
+
     def memory_admission_snapshot(self) -> dict | None:
         """Memory-admission counters and live headroom (None when the gate is off)."""
         runner = self._batch_runner
