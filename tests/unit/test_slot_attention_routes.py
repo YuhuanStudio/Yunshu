@@ -53,8 +53,7 @@ def test_batch_attend_picks_the_tile_family_and_keeps_a_masked_sdpa_for_non_bf16
 
 def test_dense_lane_attention_tile_condition():
     f = _fn("blocks/kv.py", "dense_lane_attention")
-    # one token takes the one-token kernel: the tile kernel pads it to 8 and computes all of them
-    assert "tile = queries.shape[2] > 1 and tile_for(" in f
+    assert "tile = tile_for(keys.shape[-1], queries.shape[1] // keys.shape[1])" in f
     assert 'impl="tile" if tile else "auto"' in f
 
 
