@@ -215,7 +215,11 @@ def test_the_laptop_stop_checks_whose_process_it_is(q, tmp_path):
 def test_restart_replaces_the_running_daemon(tmp_path):
     """Through the real CLI: afterwards another daemon holds the lock."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GPUQ")}
-    env.update(GPUQ_DIR=str(tmp_path), GPUQ_M3_IDLE_S="0")
+    env.update(
+        GPUQ_DIR=str(tmp_path),
+        GPUQ_M3_IDLE_S="0",
+        GPUQ_MACHINE_LOCK=str(tmp_path / "machine.lock"),
+    )
     lock = tmp_path / "daemon.lock"
 
     def cli(*args):

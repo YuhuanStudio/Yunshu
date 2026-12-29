@@ -445,6 +445,7 @@ def submit_once(
     argv: list[str],
     timeout: float,
     estimate: float | None = None,
+    stall_min: float = 10,
 ) -> None:
     estimate = estimate or ctx.mem
     # a fixed --mem-gb is a ceiling for every cell, not a floor: the cell's own measurement decides below it
@@ -461,7 +462,7 @@ def submit_once(
             argv,
             timeout_min=timeout,
             mem_gb=mem,
-            stall_min=10,
+            stall_min=stall_min,
             priority=ctx.priority,
             cwd=REPO_ROOT,
             # teacher-forced logits do not depend on timing: captures run beside production (user 2026-12-11:
