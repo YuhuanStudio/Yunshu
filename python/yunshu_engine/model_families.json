@@ -164,6 +164,11 @@
    "embeddinggemma",
    "Google",
    "EmbeddingGemma"
+  ],
+  [
+   "minicpm",
+   "OpenBMB",
+   "MiniCPM"
   ]
  ],
  "hub_orgs": {
@@ -187,6 +192,7 @@
   "mistralai": "Mistral AI",
   "deepseek-ai": "DeepSeek",
   "microsoft": "Microsoft",
-  "thinkingmachines": "Thinking Machines"
+  "thinkingmachines": "Thinking Machines",
+  "openbmb": "OpenBMB"
  }
 }
