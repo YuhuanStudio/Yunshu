@@ -211,23 +211,37 @@ each checkpoint's own chat template.
 - **Receipt (real server, 2026-12-30, gpuq jobs `1229-233816` … `1230-000048`):** chat, stream, tools (auto, forced,
   named, parallel, two calls in one turn), JSON schema, regex and grammar, thinking on and off, a 32K prompt, ten
   prefix-cache turns, four concurrent requests and a mid-stream cancel all pass on all three.
-- **Speed against stock mlx-vlm 0.8.0 (2026-12-30, M5 Max, time to first token, 1K / 8K / 32K):** ours is faster on
-  every prefill cell of all three, and decode is level or better — MiniCPM5-2B 267 / 262 / 268 tok/s against stock's
-  265 / 264 / 260, MiniCPM-V-4.6 313 / 283 / 278 against 304 / 217 / 204, MiniCPM-V-4.7 362 / 318 / 370 against
-  302 / 216 / 212. A cold 32K document prompt is the widest gap (MiniCPM5-2B 0.28 s against 6.32 s). **Two caveats:**
-  all six timing jobs came back `contended` from gpuq (a foreign process held ~100% CPU for the window), and one cell
-  is unexplained — MiniCPM5-2B's 8K cold document prompt took 2.89 s against stock's 1.31 s *while holding more*
-  cached tokens (6144 against 864). `scripts/research/s179_speed.py` reproduces the table.
-- **Memory:** server footprint peak over a whole speed run, 6.2 GiB (MiniCPM5-2B), 5.9 GiB (4.6), 6.3 GiB (4.7)
-  against stock's 5.2 / 3.7 / 4.2. The catalog rows carry no `mem_gb`: no verify job has run these yet, and the
-  default reservation (weights × 1.2 + 8 GiB = 10 / 11 / 11) does not under-declare the measured peak.
-- **Blocks (counters from the three speed runs' status pages):** all three serve on the generic layer. MiniCPM5-2B
-  binds the native dense GQA and SwiGLU calls (`plain_gqa_native`, `swiglu_dense_native`, 1554 each), the prefill
-  window (287), ragged KV (18) and the write-behind APC tier (`apc_persist_deferred`, 20). The two V builds bind
-  SwiGLU (39360) and the prefill window (598), but their attention steps down to upstream for the gated-delta step
-  (`layer_native:attention:gated_delta`, 18 calls on each) and the media prefix probe is refused once per run on
-  each (`media_prefix_probe_refused`). None gets a **split-invariant prefill** — the generic layer does not install
-  one — and none reports a drafter alarm.
+- **Speed against stock mlx-vlm 0.8.0 (2026-12-30, M5 Max, one resident server per prompt size, `enable_thinking=false`
+  sent explicitly to both servers so they do the same work):** ours is faster on every prefill and every prefix-reuse
+  cell of all three, and decode is level or better. Time to first token on a cold short prompt, milliseconds
+  (1K / 8K / 32K): MiniCPM5-2B **42 / 28 / 29** against stock's 212 / 198 / 310, MiniCPM-V-4.6 **34 / 25 / 24**
+  against 178 / 177 / 180, MiniCPM-V-4.7 **33 / 26 / 25** against 195 / 194 / 214. The same three sizes of cold
+  document prompt: 2B **93 / 656 / 3742 ms** against 234 / 1310 / 6600, 4.6 **46 / 301 / 1438** against 167 / 535 /
+  1816, 4.7 **50 / 301 / 1426** against 162 / 505 / 1948. Decode tok/s on a 512-token code prompt: 2B
+  **258 / 262 / 259** against 260 / 246 / 253, 4.6 **313 / 283 / 278** against 304 / 217 / 204, 4.7 **292 / 285 /
+  285** against 287 / 213 / 185. Prefix reuse is the widest gap: the same document a second time costs
+  **16 / 23 / 177 ms** on the 2B against stock's 169 / 364 / 931, **15 / 21 / 40** against 116 / 137 / 218 on 4.6 and
+  **13 / 21 / 42** against 116 / 173 / 219 on 4.7. **Two caveats:** every timing job came back `contended` from gpuq
+  (a foreign process held CPU for the window), and the 32K cold cell is cold on neither engine — the 8K document is an
+  exact prefix of the 32K one and both servers share one APC tier per run, so 6144 tokens are already resident on
+  ours *and* on stock's. `scripts/research/s179_speed.py` reproduces the table.
+- **Memory, two different numbers.** The engine's own live peak — the largest buffer the round driver held over a whole
+  51-row capability run — is **10.2 GiB** (MiniCPM5-2B), **6.2 GiB** (4.6), **6.6 GiB** (4.7). The process-tree
+  footprint gpuq measures over the same run is higher, **22.3 / 7.9 / 7.8 GiB**, because the engine raises the Metal
+  wired limit for generation (capped to the live load room — 46.5 GiB on the 2B) and the pool grows toward it. Over a
+  speed run the footprints are **5.8 / 6.2 / 7.3 GiB** against stock's 5.4 / 4.0 / 4.5. The catalog rows carry no
+  `mem_gb`: no verify job has run these yet.
+- **Blocks (counters from the speed runs' status pages and each server's `Layer blocks` line):** MiniCPM5-2B is a
+  text-model load and serves on the **dense** layer (42 layers), where it binds the native GQA and SwiGLU blocks
+  (`plain_gqa_native`, `swiglu_dense_native`, 2184 calls each), the prefill window (902), ragged KV (18) and the
+  write-behind APC tier (`apc_persist_deferred`, 20); the bind self-check reports `plain_gqa` at a relative
+  difference of `0.00e+00`. The two V builds serve on the **generic** layer (24 layers) and bind SwiGLU (39360) and
+  the prefill window (598), but their attention steps down to upstream for the gated-delta step
+  (`layer_native:attention:gated_delta`, 18 calls on each, with `dense_layer_unsupported` once per run) and the media
+  prefix probe is refused once per run on each (`media_prefix_probe_refused`). None gets a **split-invariant prefill**
+  — the generic layer does not install one — and none reports a drafter alarm. All three log one
+  `apc_capacity_unmeasured` fallback per run: the APC capacity probe measures nothing on these families, so the engine
+  admits every prompt through the upstream path.
 - **Thinking follows each template's own default — the engine stays neutral:** MiniCPM-V-4.7's chat template opens a
   think block unless `enable_thinking` arrives explicitly false, 4.6's template sets the variable to false, and
   MiniCPM5-2B's emits nothing. That spread is the documented rule (`sampling_defaults.request_mode`): a model whose
