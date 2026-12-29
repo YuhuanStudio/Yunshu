@@ -97,7 +97,10 @@ def served(model_path: Path, clips: list[Path], scratch: Path, src: str, log: Pa
                 if clip:
                     data = base64.b64encode(clip.read_bytes()).decode()
                     audio = {"data": data, "format": "wav"}
-                    content.insert(0, {"type": "input_audio", "input_audio": audio})
+                    # The text stays first, like the stock arm's bare-text render above: the engine places
+                    # the media where the message put it (SPEC-177); inserting the audio first asked a
+                    # different question than the stock arm (SPEC-186).
+                    content.append({"type": "input_audio", "input_audio": audio})
                 for temperature, seed in SETTINGS:
                     r = client.post(
                         f"{srv.url}/v1/chat/completions",
