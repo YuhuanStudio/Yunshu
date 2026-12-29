@@ -423,18 +423,28 @@ class ReplSession:
             self.kill()
 
 
+def _cell_busy(s: ReplSession) -> bool:
+    """A cell is being driven, or it is paused waiting for the client's tool results."""
+    return s.paused or s._active
+
+
 class ReplPool:
     def __init__(self) -> None:
         self.sessions: dict[str, ReplSession] = {}
         self._reaper: asyncio.Task | None = None
         self._closed: set[str] = set()  # containers whose process this pool closed
 
+    def busy(self, cid: str) -> bool:
+        """A cell of this container is being driven, or it waits for the client's tool results.
+        Container GC reads this before it deletes a container out from under a running command."""
+        s = self.sessions.get(cid)
+        return s is not None and _cell_busy(s)
+
     def reap(self, keep: str = "") -> None:
         """Close the processes nobody used for ``IDLE_TTL``; a running or paused cell stays."""
         now = time.monotonic()
         for cid, s in list(self.sessions.items()):
-            busy = s.paused or s._active
-            if cid != keep and not busy and now - s.last_used > IDLE_TTL:
+            if cid != keep and not _cell_busy(s) and now - s.last_used > IDLE_TTL:
                 self.drop(cid)
 
     async def _reap_loop(self) -> None:
