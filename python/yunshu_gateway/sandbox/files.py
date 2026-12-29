@@ -298,7 +298,9 @@ def _remove(dfd: int, name: str) -> None:
         fd = os.open(name, _DIR, dir_fd=dfd)
         try:
             for child in os.listdir(fd):
-                _remove(fd, child)
+                # one entry the command locked does not keep the others here
+                with contextlib.suppress(OSError):
+                    _remove(fd, child)
         finally:
             os.close(fd)
         with contextlib.suppress(FileNotFoundError):

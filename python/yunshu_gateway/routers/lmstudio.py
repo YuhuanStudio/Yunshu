@@ -282,7 +282,9 @@ async def v1_download(request: Request) -> dict:
 @router.get("/api/v1/models/download/status/{job_id}")
 async def v1_download_status(job_id: str, request: Request) -> dict:
     from .. import downloads as dl
+    from ..auth_guard import check_permission
 
+    check_permission(request, "can_manage_models")  # as GET /v1/yunshu/downloads/{id}
     job = dl.get_registry().get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")

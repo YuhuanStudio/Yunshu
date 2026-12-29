@@ -219,9 +219,7 @@ def documented_error_codes(line, marker, official):
     )
     if other in segment:
         segment = segment.split(other, 1)[0]
-    return [
-        code for run in code_runs(segment) if set(run) & official for code in run
-    ]
+    return [code for run in code_runs(segment) if set(run) & official for code in run]
 
 
 @pytest.mark.parametrize(
@@ -247,7 +245,9 @@ def test_error_code_lists_are_read():
     # The scan above is only as good as this: a wrong code in a real list is caught, and a
     # field name on the same line is not mistaken for one.
     good = "`web_search_tool_result_error`: `invalid_tool_input`, `query_too_long`."
-    assert documented_error_codes(good, "web_search_tool_result_error", SEARCH_ERROR_CODES) == [
+    assert documented_error_codes(
+        good, "web_search_tool_result_error", SEARCH_ERROR_CODES
+    ) == [
         "invalid_tool_input",
         "query_too_long",
     ]

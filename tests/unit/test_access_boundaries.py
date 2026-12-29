@@ -201,3 +201,19 @@ def test_a_socket_counts_against_the_limit_like_a_request():
     ):
         pass
     assert refused.value.code == 1013
+
+
+def test_an_entry_the_command_locked_does_not_keep_the_others(box):
+    c, _ = box
+    out = cfiles.make_output_dir(c, "call")
+    locked = out / "locked"
+    locked.mkdir()
+    (locked / "in").write_bytes(b"x")
+    for i in range(5):
+        (out / f"f{i}").write_bytes(b"x")
+    locked.chmod(0)
+    try:
+        cfiles.drop_output_dir(c, "call")
+        assert [p.name for p in out.iterdir()] == ["locked"]
+    finally:
+        locked.chmod(0o700)

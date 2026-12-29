@@ -53,3 +53,15 @@ def test_the_operator_reads_are_this_machine_only(app_for):
     local = _client(app_for, LOCAL)
     for path in OPERATOR_READS:
         assert local.get(path).status_code == 200, path
+
+
+def test_a_download_is_followed_under_the_same_rule_on_both_paths(app_for):
+    """LM Studio's path reads the same job as our own, so it asks for the same right."""
+    from yunshu_gateway.routers import admin_models, lmstudio
+
+    app_for.include_router(admin_models.router, prefix="/v1")
+    app_for.include_router(lmstudio.router)
+    paths = ("/v1/yunshu/downloads/none", "/api/v1/models/download/status/none")
+    for path in paths:
+        assert _client(app_for, REMOTE).get(path).status_code == 401, path
+        assert _client(app_for, LOCAL).get(path).status_code == 404, path
