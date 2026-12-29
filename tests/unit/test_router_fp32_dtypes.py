@@ -20,8 +20,6 @@ from tests.support.text_family_sweep_support import _TXT, tiny_config  # noqa: E
 from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.kernels import router_fp32  # noqa: E402
 
-pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs a Metal GPU")
-
 MOE_MARKS = ("switch_mlp", "SwitchGLU", "SwitchMLP")
 # tiny values the shared names of the sweep leave to a default that does not fit four experts
 TINY = dict(
@@ -34,6 +32,11 @@ TINY = dict(
 )
 _HYBRID = dict(layer_types=["linear_attention", "full_attention"])
 FIX = {
+    # This family spells its dimensions differently: the shared tiny values
+    # otherwise leave a 32-layer, width-2560 model (20.36 GiB peak in ci-local).
+    "phixtral": dict(
+        num_vocab=256, model_dim=64, num_heads=4, num_layers=2, rotary_dim=16
+    ),
     "qwen3_5_moe": _HYBRID,
     "gemma4": dict(layer_types=["sliding_attention", "full_attention"]),
     "gemma4_text": dict(layer_types=["sliding_attention", "full_attention"]),
@@ -175,6 +178,18 @@ UNBUILT: dict[str, str] = {
 }
 
 
+def test_phixtral_router_fixture_is_tiny_before_allocating_its_weights():
+    config = next(_configs("phixtral"))()[0]
+    assert (
+        config.num_vocab,
+        config.model_dim,
+        config.num_heads,
+        config.num_layers,
+        config.rotary_dim,
+    ) == (256, 64, 4, 2, 16)
+
+
+@pytest.mark.skipif(not mx.metal.is_available(), reason="needs a Metal GPU")
 @pytest.mark.parametrize("family", _families())
 def test_the_fp32_router_leaves_every_type_as_it_was(family):
     try:
