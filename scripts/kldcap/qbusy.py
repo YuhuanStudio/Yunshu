@@ -18,7 +18,8 @@ HOOKS = 1  # legacy marker; qidentity now fingerprints the capture dependencies
 SERVER = "I"
 GROUPS = ("shortbusy", "shortafter")
 RECORDED = {"shortbusy": ("short_busy_decode",), "shortafter": ("short_after_decode",)}
-# the busy server's client: how it gives up a request that continues the conversation. After its first tokens, or while its prompt is computed
+# the busy server's client: how it gives up a request that continues the conversation. After its first tokens, or while its prompt is computed — which
+# ``qleave`` waits for by asking the server for the row's phase, not by sleeping a fixed 0.25 s (a slow model is not admitted inside 0.25 s)
 CUT = {"shortbusy": "tokens", "shortafter": "prompt"}
 LEAVER = 12000  # characters of other text the request to give up adds to the conversation: its prompt takes several steps
 MIN_REMOVED = 24  # rows the engine dropped in the middle of a reply, and as many in the middle of a prompt
@@ -74,6 +75,10 @@ def given_up(group: qplan.Group) -> tuple[str, str] | None:
     when = CUT.get(group.name)
     if not when:
         return None
+    # this suite's client only: qrun imports qbusy, so the link runs the other way and stays lazy
+    from . import qleave
+
+    qleave.install()
     last = group.reqs[-1]
     n = int(hashlib.sha256((last.wid + group.name).encode()).hexdigest()[:8], 16)
     return last.text + "Let me think about this text.\n" + filler(n), when
