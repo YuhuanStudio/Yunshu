@@ -8,7 +8,6 @@ limits admission will use. Reference inputs use the upstream maximum conditionin
 from __future__ import annotations
 
 import argparse
-import contextlib
 import hashlib
 import io
 import json
@@ -25,6 +24,7 @@ def measure(engine, side: int, references: int, out: Path) -> dict:
 
     from yunshu_engine import mflux_layer
     from yunshu_engine.idle_memory import model_parameter_bytes
+    from yunshu_engine.image_engine import picture_steps
     from yunshu_engine.qwen21_image_engine import encode_png
 
     family = engine._family
@@ -62,53 +62,38 @@ def measure(engine, side: int, references: int, out: Path) -> dict:
     weights = model_parameter_bytes(model)
     mx.reset_peak_memory()
     slices = []
-    vae_calls = []
-
-    # Observe native VAE boundaries without replacing its math or its layout.
-    def observed(name, call):
-        def run(*a, **kw):
-            start = time.perf_counter()
-            value = call(*a, **kw)
-            mx.eval(value)
-            vae_calls.append(
-                {"operation": name, "seconds": time.perf_counter() - start}
-            )
-            return value
-
-        return run
-
-    with contextlib.ExitStack() as stack:
-        for name in ("encode", "decode", "decode_packed_latents"):
-            call = getattr(model.vae, name, None)
-            if call is not None:
-                stack.enter_context(
-                    mflux_layer._method(model.vae, name, observed(name, call))
-                )
-        driver = mflux_layer.native_steps(
+    # Adding evals around native VAE calls would change lazy graph lifetimes and
+    # the peak being measured. The final driver interval holds the whole decode
+    # and image conversion, exactly as the serving engine thread does.
+    driver = picture_steps(
+        mflux_layer.native_steps(
             model,
             arguments,
             blobs,
             family.reference_argument,
             encoding_method=family.encoding_method,
         )
-        try:
-            while True:
-                start = time.perf_counter()
-                try:
-                    phase = next(driver)
-                except StopIteration as finished:
-                    generated = finished.value
-                    slices.append(
-                        {"phase": "finish", "seconds": time.perf_counter() - start}
-                    )
-                    break
-                slices.append({"phase": phase, "seconds": time.perf_counter() - start})
-        finally:
-            driver.close()
+    )
+    try:
+        while True:
+            start = time.perf_counter()
+            try:
+                phase = next(driver)
+            except StopIteration as finished:
+                generated = finished.value
+                slices.append(
+                    {"phase": "decode_finish", "seconds": time.perf_counter() - start}
+                )
+                break
+            slices.append({"phase": phase, "seconds": time.perf_counter() - start})
+    finally:
+        driver.close()
     mx.synchronize()
     peak = mx.get_peak_memory()
     image = generated.image
+    start = time.perf_counter()
     png = encode_png(image, transparent=False)
+    slices[-1]["seconds"] += time.perf_counter() - start
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{side}-{references}.png").write_bytes(png)
     return {
@@ -121,7 +106,6 @@ def measure(engine, side: int, references: int, out: Path) -> dict:
         "workspace_bytes": max(0, peak - before),
         "peak_above_weights_bytes": max(0, peak - weights),
         "slices": slices,
-        "vae_calls": vae_calls,
         "checks": {
             "size": image.size == (side, side),
             "nonconstant": float(np.asarray(image).var()) > 0,

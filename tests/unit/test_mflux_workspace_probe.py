@@ -27,12 +27,11 @@ def test_workspace_records_each_slice_and_actual_decode(tmp_path, family, refere
     assert row["weights_bytes"] > 0
     assert row["workspace_bytes"] >= 0
     assert row["peak_above_weights_bytes"] >= 0
-    assert row["slices"][-1]["phase"] == "finish"
+    assert row["slices"][-1]["phase"] == "decode_finish"
     assert (
         len([s for s in row["slices"] if isinstance(s["phase"], int)]) == family.steps
     )
-    assert any("decode" in s["operation"] for s in row["vae_calls"])
-    assert all(s["seconds"] >= 0 for s in row["slices"] + row["vae_calls"])
+    assert all(s["seconds"] >= 0 for s in row["slices"])
     assert engine._model.callbacks.in_loop == []
     assert (tmp_path / f"64-{references}.png").is_file()
 
