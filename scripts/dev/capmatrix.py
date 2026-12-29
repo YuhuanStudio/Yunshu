@@ -274,7 +274,9 @@ def _vid_b64() -> str:
     if not w.isOpened():
         raise RuntimeError("cv2 cannot write an mp4 here; the video row cannot be built")
     for _ in range(4):
-        w.write(np.full((64, 64, 3), VIDEO_RGB, dtype=np.uint8))
+        # cv2 takes BGR. Writing VIDEO_RGB straight in stored it as blue, and every model that
+        # answered the clip's real colour was failed for it (MiniCPM-V-4.6 and -4.7 both said "Blue").
+        w.write(np.full((64, 64, 3), VIDEO_RGB, dtype=np.uint8)[:, :, ::-1])
     w.release()
     with open(path, "rb") as f:
         return base64.b64encode(f.read()).decode()

@@ -189,6 +189,23 @@ def test_the_media_generators_make_what_the_rows_claim():
     )  # a portrait page, not a tile
     clip = base64.b64decode(cm._vid_b64())
     assert clip[4:8] == b"ftyp"  # a real mp4, readable by the video loader
+    # ... and it carries the colour the row asks about. cv2 writes BGR, so a clip built from an
+    # RGB triple without converting stored blue and the row failed models that answered correctly.
+    import tempfile
+
+    import cv2
+
+    path = tempfile.mkdtemp(prefix="capmatrix-test-") + "/clip.mp4"
+    with open(path, "wb") as f:
+        f.write(clip)
+    cap = cv2.VideoCapture(path)
+    try:
+        ok, frame = cap.read()
+    finally:
+        cap.release()
+    assert ok and frame is not None
+    b, g, r = (int(frame[:, :, i].mean()) for i in range(3))
+    assert r > 128 and b < 64 and g < 64, (b, g, r)  # red as declared, not cv2's blue
     # and the placeholders reach the body as the parts the gateway accepts
     parts = [
         {"type": "image_url", "image_url": {"url": "IMG_GREEN"}},
