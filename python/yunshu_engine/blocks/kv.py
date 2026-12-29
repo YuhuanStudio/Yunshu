@@ -26,8 +26,8 @@ from ..kernels import scope
 from ..kernels.patching import PatchSet
 from ..kernels.ragged_attention import (
     ragged_decode_attention,
-    tile_for,
     tile_ready,
+    tile_serves,
 )
 
 STEP = 256
@@ -310,7 +310,9 @@ def dense_lane_attention(queries: mx.array, cache: Any, scale: float):
     # reads K/V once); the key-parallel fallback (no tensor ops) keeps the
     # same per-token bits for any T but reads K/V once per token.
     # tile attention kernel is built for head_dim 256 (TREE_VERIFY_SHAPE.attn_head_dim)
-    tile = tile_for(keys.shape[-1], queries.shape[1] // keys.shape[1])
+    tile = tile_serves(
+        keys.shape[-1], queries.shape[1] // keys.shape[1], queries.shape[2]
+    )
     if tile and keys.shape[2] % 64:
         # The tile kernel walks keys in 64-key windows at absolute positions,
         # but pulls the last window back inside a buffer whose capacity is not
