@@ -349,7 +349,8 @@ def attend(
         # int8 rows run the same token-tile family as bf16 (the int8 tile kernel dequantizes in-kernel), so
         # plain decode, MTP verify and tree verify share one arithmetic
         # tile attention kernel takes at most 8 query heads per KV head (TREE_VERIFY_SHAPE.max_gqa)
-        tile = ra.tile_for(D, H // HKV)
+        # one token a row: the tile kernel serves 8 tokens a launch, so it padded the row's one to 8 and computed all of them
+        tile = ra.tile_for(D, H // HKV) and (T > 1 or slots.int8)
         k_now, v_now = slots.k[i], slots.v[i]
         assert k_now is not None and v_now is not None
         out = ra.ragged_decode_attention(
