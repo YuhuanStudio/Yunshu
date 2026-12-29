@@ -100,6 +100,12 @@ def main(argv=None) -> int:
             # ~/.yunshu/keys.json is inherited, and stored keys make the gateway demand a
             # Bearer key on every route, so the matrix would meet 401 everywhere.
             YUNSHU_AUTH_DISABLED="1",
+            # The prompt cache's SSD tier outlives the server, and the matrix sends the same
+            # deterministic documents every run. On the shared tier a run's first long prompt
+            # restored the previous run's checkpoint (2048 tokens on the first turn of the
+            # cache row, which asserts a cold start) and every long-prompt row began warm.
+            # One tier per run: cold at start, disposable with the results directory.
+            YUNSHU_APC_DISK_DIR=str(a.out / "apc"),
         )
     else:
         import bench_engines as be
