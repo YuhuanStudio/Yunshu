@@ -21,7 +21,12 @@ GPUQ = Path(__file__).resolve().parents[2] / "scripts/dev/gpuq.py"
 
 def _env(root):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GPUQ")}
-    return {**env, "GPUQ_DIR": str(root), "GPUQ_M3_IDLE_S": "0"}
+    return {
+        **env,
+        "GPUQ_DIR": str(root),
+        "GPUQ_M3_IDLE_S": "0",
+        "GPUQ_MACHINE_LOCK": str(Path(root) / "machine.lock"),
+    }
 
 
 def test_a_new_daemon_survives_the_record_and_runs_the_next_job(q):  # noqa: F811
