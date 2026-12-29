@@ -328,9 +328,14 @@ def _subst(o):
 def build_body(row, model, think_off_style=None):
     body = _subst(json.loads(json.dumps(row["body"])))
     body.setdefault("model", model)
-    if row.get("think") is False and row.get("path") == "/v1/chat/completions":
-        body.setdefault("chat_template_kwargs", {"enable_thinking": False})
-        body.setdefault("enable_thinking", False)
+    # A row that asks about thinking asks for it, in both spellings the gateway reads. Several cards
+    # keep the think block closed until ``enable_thinking`` is true (MiniCPM5-2B, MiniCPM-V-4.6), so
+    # a row that only hopes for thinking measures the card's default instead of the split. The off
+    # case has always been sent this way, so every engine in ``applies`` already takes the field.
+    if row.get("think") is not None and row.get("path") == "/v1/chat/completions":
+        on = bool(row["think"])
+        body.setdefault("chat_template_kwargs", {"enable_thinking": on})
+        body.setdefault("enable_thinking", on)
     return body
 
 

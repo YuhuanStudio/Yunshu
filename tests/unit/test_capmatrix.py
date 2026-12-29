@@ -216,6 +216,29 @@ def test_the_media_generators_make_what_the_rows_claim():
     assert io.BytesIO(base64.b64decode(urls[1].split(",", 1)[1])).read(4) == b"\x89PNG"
 
 
+def test_a_thinking_row_asks_for_thinking():
+    """The rows that measure thinking ask for it, in both spellings the gateway reads.
+
+    Several cards keep the think block closed until ``enable_thinking`` is true (MiniCPM5-2B and
+    MiniCPM-V-4.6 among them), so a row that only hopes for thinking measures the card's default
+    instead of the split — and fails a model that splits correctly. The off spelling has always
+    been sent, so no engine in ``applies`` meets a field it does not take."""
+    rows = {r["id"]: r for r in cm.load_matrix()["rows"]}
+    for rid, want in (
+        ("reasoning_split", True),
+        ("reasoning_stream", True),
+        ("reasoning_off", False),
+        ("chat_basic", False),
+    ):
+        body = cm.build_body(rows[rid], "m")
+        assert body["enable_thinking"] is want
+        assert body["chat_template_kwargs"] == {"enable_thinking": want}
+    # a row that says nothing about thinking sends no switch at all
+    for rid in ("models_list", "error_shape"):
+        body = cm.build_body(rows[rid], "m")
+        assert "enable_thinking" not in body and "chat_template_kwargs" not in body
+
+
 def test_four_concurrent_rows_each_get_their_own_word():
     srv, url = serve("echo")
     try:
