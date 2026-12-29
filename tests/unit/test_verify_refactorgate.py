@@ -400,3 +400,19 @@ def test_embedded_kernel_body_changes_keep_same_trace_wall_pairs():
         assert rg.prefill_skips(
             ["speed", "speed_ttft_long"], results, runtime_differs=differs
         )[:2] == ([], [])
+
+
+def test_proxy_continues_full_pairs_and_records_inconclusive(monkeypatch):
+    cli, _ = _fake(
+        monkeypatch,
+        "perf: touch up",
+        [{**_res(status="INCONCLUSIVE"), "prefill_nth": 2}],
+        rc=2,
+    )
+    monkeypatch.setattr(rg, "runtime_may_differ", lambda *a: False)
+    a = _ns()
+    cli._prefill_proxy_gate(a)
+    assert not getattr(a, "skip_stages", ())
+    assert not getattr(a, "skip_ttft_prefill", ())
+    assert a.proxy_refequiv["exit_code"] == 2
+    assert a.proxy_refequiv["results"][0]["status"] == "INCONCLUSIVE"

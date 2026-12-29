@@ -659,6 +659,31 @@ def describe(res: dict) -> str:
     return "\n".join(lines)
 
 
+def completion_code(results: list[dict], modes: list[str]) -> int:
+    """0: every requested mode PASS or ACCEPTED with a recorded exception reason.
+    1: at least one FAIL. 2: incomplete, INCONCLUSIVE or unknown result.
+    An ACCEPTED trace change still requests wall pairs; it is not trace identity.
+    """
+    if any(r.get("status") == "FAIL" for r in results):
+        return 1
+    if not modes or len(results) != len(set(modes)):
+        return 2
+    if {r.get("mode") for r in results} != set(modes):
+        return 2
+    return (
+        0
+        if all(
+            r.get("status") == "PASS"
+            or (
+                r.get("status") == "ACCEPTED"
+                and str(r.get("accepted_reason") or "").strip()
+            )
+            for r in results
+        )
+        else 2
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base-tree", required=True)
@@ -690,7 +715,7 @@ def main(argv: list[str] | None = None) -> int:
         n: dict(kv.split("=", 1) for kv in getattr(a, f"{n}_env"))
         for n in ("base", "cand")
     }
-    results, failed = [], False
+    results = []
     for mode in a.mode:
         r = measure(
             a.base_tree,
@@ -712,9 +737,8 @@ def main(argv: list[str] | None = None) -> int:
         if r["status"] == "ACCEPTED":
             print(accepted.describe(r), flush=True)
         results.append(r)
-        failed |= r["status"] == "FAIL"
         a.out.write_text(json.dumps(results, indent=1))
-    return 1 if failed else 0
+    return completion_code(results, a.mode)
 
 
 if __name__ == "__main__":
