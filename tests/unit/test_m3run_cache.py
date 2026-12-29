@@ -51,7 +51,9 @@ def put(tmp_path, monkeypatch, tail, rc=0, tree="t1", argv=PYTEST, **inputs):
 
 def get(monkeypatch, tmp_path, tree="t1", argv=PYTEST, **inputs):
     monkeypatch.setenv("M3RUN_CACHE_DIR", str(tmp_path / "cache"))
-    return c.main(["get", "--tree", tree, *_inputs(**inputs), "--", *argv])
+    return c.main(
+        ["get", "--accept-cached", "--tree", tree, *_inputs(**inputs), "--", *argv]
+    )
 
 
 def test_pass_is_replayed_for_the_same_tree_and_command(tmp_path, monkeypatch, capsys):
@@ -158,10 +160,18 @@ def test_m3run_runs_again_for_another_comparison_tree_or_model(tmp_path):
         "FAKE_MODELS": "one",
     }
 
-    def run(*opts, **more):
+    def run(*opts, accept_cached=True, **more):
         before = runs.read_text().count("RUN") if runs.exists() else 0
         r = subprocess.run(
-            [str(_m3run_script()), "--no-lock", *opts, "--", "pytest", "t.py"],
+            [
+                str(_m3run_script()),
+                "--no-lock",
+                *(["--accept-cached"] if accept_cached else []),
+                *opts,
+                "--",
+                "pytest",
+                "t.py",
+            ],
             cwd=repo,
             env={**env, **more},
             capture_output=True,
@@ -170,7 +180,7 @@ def test_m3run_runs_again_for_another_comparison_tree_or_model(tmp_path):
         )
         assert r.returncode == 0, r.stderr
         now = runs.read_text().count("RUN") if runs.exists() else 0
-        assert ("cached" in r.stderr) == (now == before), r.stderr
+        assert ("(PASS, cached)" in r.stderr) == (now == before), r.stderr
         return now - before
 
     base = lambda sha: ("--also-tree", f"BASE={sha}")  # noqa: E731
@@ -184,6 +194,8 @@ def test_m3run_runs_again_for_another_comparison_tree_or_model(tmp_path):
     assert run(*with_model) == 1
     assert run() == 1
     assert run() == 0
+    assert run(accept_cached=False) == 1
+    assert run(accept_cached=False) == 1
     assert run(FAKE_MODELS="two") == 1
     assert run(FAKE_NO_FP="1") == 1
     assert run(FAKE_NO_FP="1") == 1
@@ -310,3 +322,12 @@ def test_a_new_test_file_git_does_not_know_is_refused(tmp_path):
     (repo / "notes.txt").write_text("not shipped, not needed")
     (repo / refused).unlink()
     assert "notes.txt" not in run().stderr
+
+
+def test_cache_replay_requires_explicit_acknowledgement(tmp_path, monkeypatch, capsys):
+    put(tmp_path, monkeypatch, PASS_TAIL)
+    args = ["get", "--tree", "t1", "--helper", "models-1", "--", *PYTEST]
+    assert c.main(args) == 1
+    assert c.main(args) == 1  # another invocation is still not an independent run
+    assert "--accept-cached" in capsys.readouterr().err
+    assert c.main([*args[:1], "--accept-cached", *args[1:]]) == 0

@@ -48,7 +48,7 @@ default (for example `YUNSHU_KV_PRECISION`). A lossless optimization (layouts, k
 temporary (`CLAUDE.md`).
 
 **Prior art first.** Read the upstream source before writing code. Local reference clones are under
-`/Volumes/Micron/yunshu-reference/` (heads in `REFSYNC.md` there, refreshed by `scripts/dev/refsync.sh`, repos in
+the reference directory (heads in `REFSYNC.md` there, refreshed by `scripts/dev/refsync.sh`, repos in
 `scripts/dev/refsync_repos.txt`). For the upstream model code use `mlx-vlm/mlx_vlm/models/<model_type>/`, for the
 APC plan `mlx_vlm/apc.py` (`model_apc_plan`), for speculative drafters `mlx_vlm/speculative/`. For published MLX
 checkpoints, `scripts/dev/prior_art_check.py` searches without importing MLX or downloading weights.
@@ -290,7 +290,7 @@ Replace `<model>`, `<sha>`, `<label>`.
 | # | Gate | Command | Passes when |
 |---|---|---|---|
 | 0 | Catalog entry and coverage | edit `python/yunshu_verify/catalog/models.toml`; `scripts/dev/yunshu-verify coverage` | exit 0; the model has `dir`, `traits`, `mem_gb` |
-| 1 | Receipt: load, chat, stream, tools, vision | `GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq python3 scripts/dev/gpuq.py submit --label realcheck-fam-<model> --priority 3 -- python3 scripts/research/model_family_check.py --model <DIR> --out <receipt.json>` | every cell `pass`, or `untested` with a reason (`judge()`); vision is untested unless the card advertises image input |
+| 1 | Receipt: load, chat, stream, tools, vision | `GPUQ_DIR=/path/to/yunshu-gpuq python3 scripts/dev/gpuq.py submit --label realcheck-fam-<model> --priority 3 -- python3 scripts/research/model_family_check.py --model <DIR> --out <receipt.json>` | every cell `pass`, or `untested` with a reason (`judge()`); vision is untested unless the card advertises image input |
 | 2 | Verification session | `scripts/dev/yunshu-verify gpu --model <id> --tier bringup` (queues one gpuq job, stores results); `yunshu-verify runs` shows the verdicts | every cell in section 2(h) passes or is N/A with a named trait; INCONCLUSIVE is not a pass |
 | 3 | Memory ladder 1K / 8K / 32K | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite memory --label <label>` | the `memory` stage reports peak per size with no regression beyond its limit; a request beyond what fits is refused (`memory_limit`), and swap did not grow |
 | 4 | APC hit equals cold, token ids | `scripts/dev/yunshu-verify ab --base <sha> --cand <sha> --model <id> --suite apc --label <label>` | the `apc` stage reports 0 token mismatches and `cached_tokens > 0` on the warm request |

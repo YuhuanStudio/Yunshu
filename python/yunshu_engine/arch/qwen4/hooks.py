@@ -69,7 +69,7 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         lm.model._yunshu_draft_reduction = family.draft_hidden_reduction(self._config)
         logger.info("DFlash target hidden: %s", lm.model._yunshu_draft_reduction)
 
-    def tokenizer_dir(self, model_path):
+    def tokenizer_dir(self, model_path, *, config: dict | None = None):
         """The release ships its tokenizer and processor as remote code (tiktoken, a Python chat encoder); the stock loaders get a
         directory with a plain fast tokenizer and the processor settings instead (tokenizer_compat.ensure_frontend_dir). The preview
         checkpoints are read as they are, except that one without tokenizer.json gets a tokenizer built from tiktoken.model."""
@@ -78,7 +78,7 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.arch.qwen4 import family, tokenizer_compat
 
         path = Path(model_path)
-        config = self._config or {}
+        config = config if config is not None else self._config or {}
         model_type = config.get("model_type")
         if (
             isinstance(model_type, str)

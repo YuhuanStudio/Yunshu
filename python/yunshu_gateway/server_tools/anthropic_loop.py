@@ -87,6 +87,7 @@ async def engine_round(req, request) -> RoundStream:
     from ..memory_refusal import anthropic_prompt_too_long
     from ..routers.anthropic import anthropic_round
     from ..streaming import anthropic_ping, with_sse_keepalive
+    from ..wire.errors import anthropic_error
 
     rnd = await anthropic_round(req, request)
     if rnd.response is not None:
@@ -106,10 +107,8 @@ async def engine_round(req, request) -> RoundStream:
             body = anthropic_prompt_too_long(exc)
             for d in enc.abort():
                 yield d
-            yield body or {
-                "type": "error",
-                "error": {"type": "overloaded_error", "message": "Out of GPU memory"},
-            }
+            # the classifier's envelope, as the Messages stream says it (with the retry delay)
+            yield body or anthropic_error(exc)[1]
         except Exception as exc:
             logger.error("Anthropic server-tool round failed", exc_info=True)
             for d in enc.abort():

@@ -5,8 +5,9 @@ well-hardened, with two cross-layer/cross-endpoint inconsistencies fixed here:
   [0, 0.5] (raises ValueError deep in the GPU sampler) → a request with xtc_probability>0
   and xtc_threshold in (0.5, 1.0] passed Pydantic then 500'd instead of a clean 422.
   Tightened all 4 to le=0.5.
-- completions `seed` had no 64-bit bound (chat.py:449 does) → an out-of-range seed could
-  overflow the downstream numpy/Gumbel PRNG. Added parity bound.
+- `seed` was bounded to the signed 64-bit range on some of the four request models and unbounded
+  on others, so the same value was a 400 on one endpoint and an error inside the generation step
+  on another. All four now reduce it to the 64-bit width the sampler keys on.
 
 (The /batch raw-dict path HIGH and image-cancel MEDIUM from the same hunt round are
 separate passes.)
@@ -50,10 +51,26 @@ def test_xtc_threshold_half_still_allowed():
     )
 
 
-def test_completions_seed_64bit_bound():
-    with pytest.raises(pydantic.ValidationError):
-        CompletionRequest(model="m", prompt="hi", seed=2**63)
-    with pytest.raises(pydantic.ValidationError):
-        CompletionRequest(model="m", prompt="hi", seed=-(2**63) - 1)
-    # in-range is fine
+def test_every_request_model_folds_the_seed_the_same_way():
+    # a seed wider than 64 bits, or negative, is accepted and reduced to the width the sampler
+    # keys on — all four request models do it identically (two spellings of one value agree)
+    for model in (
+        ChatCompletionRequest(
+            model="m", messages=[{"role": "user", "content": "hi"}], seed=2**200
+        ),
+        CompletionRequest(model="m", prompt="hi", seed=2**200),
+        ResponsesRequest(model="m", input="hi", seed=2**200),
+        AnthropicMessagesRequest(
+            model="m",
+            messages=[{"role": "user", "content": "hi"}],
+            max_tokens=16,
+            seed=2**200,
+        ),
+    ):
+        assert model.seed == 2**200 & 0xFFFFFFFFFFFFFFFF
+    assert (
+        CompletionRequest(model="m", prompt="hi", seed=-(2**64) + 12345).seed == 12345
+    )
+    # in-range is untouched, and unset stays unset
     assert CompletionRequest(model="m", prompt="hi", seed=12345).seed == 12345
+    assert CompletionRequest(model="m", prompt="hi").seed is None

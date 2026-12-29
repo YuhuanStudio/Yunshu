@@ -38,22 +38,19 @@ def draw_logits(x: mx.array) -> mx.array:
     return x.astype(mx.float32)
 
 
-def row_logprobs(x: mx.array) -> mx.array:
+def row_logprobs(x: mx.array, *, normalizers: list[mx.array] | None = None) -> mx.array:
     """Log-probabilities of the rows of ``x`` [n, V], each through its own ``[1, V]`` reduction.
 
     A verify window of n rows and n plain steps must report the same bits: the sum inside ``logsumexp`` is one fixed
     reduction per row only when it is called on one row, so a window's rows are never reduced as one ``[n, V]`` block.
     The one rule behind the round driver's reports and ``constrained_spec.normalize_rows``."""
     n = int(x.shape[0])
+    norms = [mx.logsumexp(x[j : j + 1], axis=-1, keepdims=True) for j in range(n)]
+    if normalizers is not None:
+        normalizers.append(norms[0] if n == 1 else mx.concatenate(norms, axis=0))
     if n == 1:
-        return x - mx.logsumexp(x, axis=-1, keepdims=True)
-    return mx.concatenate(
-        [
-            x[j : j + 1] - mx.logsumexp(x[j : j + 1], axis=-1, keepdims=True)
-            for j in range(n)
-        ],
-        axis=0,
-    )
+        return x - norms[0]
+    return mx.concatenate([x[j : j + 1] - norms[j] for j in range(n)], axis=0)
 
 
 def _orderable_u32(x: mx.array) -> mx.array:

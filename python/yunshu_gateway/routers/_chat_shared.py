@@ -10,6 +10,7 @@ import math
 
 from fastapi import HTTPException
 
+from ..request_common import fold_seed
 from ..wire.image_url import is_safe_image_url
 from ..wire.request import RequestError, normalize_logit_bias, parse_response_format
 
@@ -211,10 +212,9 @@ def per_choice_seed(user_seed: int | None, idx: int) -> int:
     the same family of bug seen for VLM determinism.
     """
     if user_seed is not None:
-        # Choice 0 keeps the caller's seed (so n=1 and choice 0 of n>1 are the same stream);
-        # the others add the index and wrap in the signed 64-bit range the API accepts.
-        v = (int(user_seed) + int(idx)) & ((1 << 64) - 1)
-        return v - (1 << 64) if v >= 1 << 63 else v
+        # Choice 0 keeps the caller's seed (so n=1 and choice 0 of n>1 are the same stream); the
+        # others add the index, and every one of them is one 64-bit number like any other seed.
+        return fold_seed(int(user_seed) + int(idx))
     import time as _t
 
     from yunshu_engine.orphan_adoption import AutoSeed

@@ -107,7 +107,7 @@ There is no image-index fallback for DDG/Wikipedia. Requested image descriptions
 
 ## Reproducible client checks
 
-Install real SDK packages only in an isolated environment under `/Volumes/P5Plus/yunshu-test-envs`.
+Install real SDK packages only in an isolated environment outside the serving venv.
 `uv` installs Python packages; do not install them into the serving venv. Run:
 
 ```sh

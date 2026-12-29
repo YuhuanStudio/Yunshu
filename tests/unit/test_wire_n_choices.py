@@ -1,4 +1,4 @@
-"""R23: n > 1 on chat and completions: per-choice seeds stay inside the signed 64-bit range
+"""R23: n > 1 on chat and completions: per-choice seeds are 64-bit values the sampler can key on
 and differ (streaming n > 1 included), and every choice shares the logical request's
 cancel event (usage billing for n > 1 is in test_wire_usage_invariants)."""
 
@@ -27,8 +27,10 @@ def test_per_choice_seeds_are_valid_and_distinct(monkeypatch, seed):
     assert len(seeds) == 6
     for group in (seeds[:3], seeds[3:]):
         assert len(set(group)) == 3, group
-        assert all(-(2**63) <= s < 2**63 for s in group), group
-        assert group[0] == seed  # choice 0 is the stream n=1 would give
+        assert all(0 <= s <= 0xFFFFFFFFFFFFFFFF for s in group), group
+        assert (
+            group[0] == seed & 0xFFFFFFFFFFFFFFFF
+        )  # choice 0 is the stream n=1 would give
 
 
 def test_streamed_n_choices_are_served_by_index_with_distinct_seeds(monkeypatch):

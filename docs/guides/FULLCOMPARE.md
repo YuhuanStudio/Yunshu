@@ -59,7 +59,7 @@ row mixed four binaries. The rules now are:
 
 ### 2.1 Census and manifest
 
-1. **Census refresh.** `census.json` in the run directory (`/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/`)
+1. **Census refresh.** `census.json` in the run directory (`$YV_BUILD_ROOT/competitors/compsync/fullcmp-1103/`)
    holds every engine's version, release date and pin. Refresh it when an engine version changes, and re-check that
    each pin matches the binary on disk. A stale census fails closed: a run for an engine whose version the census
    lacks is refused, and the tests that read the census fail. Apply any engine-specific census overlay (for example a
@@ -86,7 +86,7 @@ row mixed four binaries. The rules now are:
 3. **Dry run.** Always run the batch with `--dry-run` first. It prints every job and touches no GPU and no queue:
 
    ```sh
-   GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq .venv/bin/python scripts/research/fullcmp_run.py \
+   GPUQ_DIR=/path/to/yunshu-gpuq .venv/bin/python scripts/research/fullcmp_run.py \
      --batch B1 --manifest $M/manifest.jsonl --raw-root $RAW --work-dir $WORK --dry-run > $M/dryrun_B1.txt
    ```
 
@@ -132,7 +132,7 @@ row mixed four binaries. The rules now are:
    not as a child of the Claude Code process, with sleep prevention:
 
    ```sh
-   cd <worktree> && GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq \
+   cd <worktree> && GPUQ_DIR=/path/to/yunshu-gpuq \
      caffeinate -i .venv/bin/python scripts/research/fullcmp_run.py --batch B1 --manifest $M/manifest.jsonl \
        --raw-root $RAW --work-dir $WORK --log-usage-sample > $M/run_B1.log 2>&1 &
    ```
@@ -145,7 +145,7 @@ row mixed four binaries. The rules now are:
 5. **Live view.** Stream the run to Weights & Biases, unattended and at low priority:
 
    ```sh
-   taskpolicy -b nice -n 19 /Volumes/P5Plus/yunshu-build/venv-wandb/bin/python scripts/dev/fullcmp_wandb.py \
+   taskpolicy -b nice -n 19 /path/to/venv-wandb/bin/python scripts/dev/fullcmp_wandb.py \
      --raw $RAW --manifest $M/manifest.jsonl --project yunshu-fullcmp --group <run> --until-pid <driver pid>
    ```
 
@@ -313,7 +313,7 @@ purpose. Two sets of tests validate that real state and cannot be hermetic:
   submit-argv and driver dry-run checks against the real census and pins).
 
 `conftest.py` skips them with the reason "needs the benchmark machine's fullcmp-1103 run dir" when
-`/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/census.json` is not a file. **This is part of the
+`$YV_BUILD_ROOT/competitors/compsync/fullcmp-1103/census.json` is not a file. **This is part of the
 harness preflight:** on the benchmark machine the run dir exists, so the same command must report none of these tests
 skipped. Run `python -m pytest -m fullcmp_quick -q -rs tests/unit | grep "benchmark machine"` before a comparison; any
 output line means the run dir is missing or unreadable and the preflight has failed. Every other harness test is

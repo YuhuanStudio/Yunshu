@@ -1229,11 +1229,13 @@ def test_the_teacher_of_the_65k_window_declares_its_own_memory(tmp_path, monkeyp
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
     ctx = quality.Ctx(_weights(tmp_path, 32.8), "ident", "corpus", None, 54.0)
     asked = []
-    monkeypatch.setattr(quality, "submit_once", lambda c, label, what, argv, t, estimate: asked.append((what, argv, estimate)))  # fmt: skip
+    monkeypatch.setattr(quality, "submit_once", lambda c, label, what, argv, t, estimate, stall_min: asked.append((what, argv, estimate, stall_min)))  # fmt: skip
     root = qt.ensure(ctx, "main")
-    assert [w for w, _, _ in asked] == [f"teacher/main {k}of5" for k in range(5)]
-    assert all("MLX_ENABLE_TF32=0" in argv for _, argv, _ in asked)
+    assert [a[0] for a in asked] == [f"teacher/main {k}of5" for k in range(5)]
+    assert all("MLX_ENABLE_TF32=0" in a[1] for a in asked)
     assert asked[-1][2] > asked[0][2]
+    # one silent 65K window took longer than ten minutes: only the job's own time limit ends it
+    assert asked[0][3] == 10 and asked[-1][3] == ctx.timeout * 1.75
     (root / "t0" / "_done.teacher.0of5.json").write_text("{}")
     asked.clear()
     qt.ensure(ctx, "main")

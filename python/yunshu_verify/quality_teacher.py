@@ -108,5 +108,7 @@ def ensure(ctx: Ctx, suite: str) -> Path:
             ],
             ctx.timeout * (1.75 if longest else 1),
             estimate=needs_gb(ctx.model, longest),
+            # it prints once per window, and the exact 65K window of a 27B alone takes longer than ten minutes
+            stall_min=ctx.timeout * 1.75 if longest else 10,
         )
     return where

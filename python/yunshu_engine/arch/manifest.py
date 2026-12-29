@@ -220,7 +220,7 @@ class LoadHooks:
         """The config ``mlx_vlm.utils.get_model_and_args`` reads to pick the model package (default: as is)."""
         return config
 
-    def tokenizer_dir(self, model_path):
+    def tokenizer_dir(self, model_path, *, config: dict | None = None):
         """The directory the stock tokenizer loader reads for this checkpoint (default: the checkpoint itself). A family whose
         checkpoint ships a tokenizer only as remote code returns a directory with a plain fast tokenizer."""
         return model_path

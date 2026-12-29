@@ -34,13 +34,13 @@ Prepare and inspect a plan without starting a server:
 
 ```bash
 python scripts/research/gaptable.py plan --manifest /path/manifest.json \
-  --src /path/to/final-main --out /Volumes/P5Plus/results/final
+  --src /path/to/final-main --out /path/to/results/final
 ```
 
 The lead starts the full run only after the final merges:
 
 ```bash
-ROOT=/path/to/final-main OUT=/Volumes/P5Plus/results/final \
+ROOT=/path/to/final-main OUT=/path/to/results/final \
   MANIFEST=/path/manifest.json scripts/research/gaptable_full.sh
 ```
 

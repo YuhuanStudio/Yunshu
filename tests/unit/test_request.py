@@ -48,6 +48,14 @@ class TestSamplingParams:
         assert sp.temperature == 0.0
         assert sp.top_p == 0.9
 
+    def test_seed_is_one_64bit_value(self):
+        # every consumer of the seed keys on 64 bits (the PRNG key, the position-keyed draws,
+        # mirostat), so the parameters carry one number of that width whatever arrived
+        assert SamplingParams(seed=2**200).seed == 2**200 & 0xFFFFFFFFFFFFFFFF
+        assert SamplingParams(seed=-(2**200)).seed == (-(2**200)) & 0xFFFFFFFFFFFFFFFF
+        assert SamplingParams(seed=12345).seed == 12345
+        assert SamplingParams().seed is None
+
 
 class TestRequestOutput:
     def test_defaults(self):

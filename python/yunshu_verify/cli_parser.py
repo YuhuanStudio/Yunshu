@@ -41,6 +41,16 @@ def main(argv: list[str] | None = None) -> int:
         help="drop baseline entries that are mapped or gone",
     )
     c.set_defaults(fn=C.cmd_coverage)
+    from .followups import cmd_followups
+
+    fu = sub.add_parser(
+        "followups",
+        help="fallback and review ownership; fail on unlisted engaged kinds in a saved verdict",
+    )
+    fu.add_argument(
+        "--verdict", help="saved A/B verdict.json to check for completeness"
+    )
+    fu.set_defaults(fn=cmd_followups)
     om = sub.add_parser(
         "optmatrix",
         help="the optimization engagement matrix: each path_matrix optimization on each path with its proof (served cell, unit test, or nothing)",

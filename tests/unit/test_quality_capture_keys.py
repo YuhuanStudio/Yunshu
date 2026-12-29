@@ -78,6 +78,16 @@ def test_short_plan_and_busy_server_are_independent_of_hand_and_texts(sources):
     assert all(after[s] == before[s] for s in ("hand", "texts"))
 
 
+def test_the_busy_client_moves_busy_alone(sources):
+    """SPEC-196: when the busy client leaves is part of the busy suite's identity and of nothing else's, so a change
+    there repeats the busy captures and neither the other servers nor the teacher."""
+    before = _keys()
+    _edit(sources, "qleave", "give_up")
+    after = _keys()
+    assert after["busy"] != before["busy"]
+    assert all(after[s] == before[s] for s in ("short", "hand", "texts"))
+
+
 def test_engine_hooks_do_not_invalidate_exact_teachers(sources, monkeypatch):
     ctx = quality.Ctx(Path("/model"), "ident", "corpus", None, 1.0)
     monkeypatch.setattr(quality.refcache, "runtime_id", lambda _: "runtime")
@@ -111,9 +121,11 @@ def test_unchanged_frozen_sources_keep_the_names_of_old_arms(frozen_sources, tmp
         stem = arm.name.removesuffix(".ran")
         short = quality_short.beside(arm)
         assert short.name == f"{stem}.short-{legacy['short']}"
-        assert qbusy.beside(short).name == f"{stem}.busy-{legacy['busy']}"
         assert qhand.beside(arm).name == f"{stem}.hand-{legacy['hand']}"
         assert qlong.beside(arm).name == f"{stem}.texts-{legacy['texts']}"
+        # busy is not here any more: its client is new (SPEC-196), so the frozen sources of e8f5042c7 are no longer the
+        # sources the busy suite runs and no busy arm can keep its old name. test_the_busy_client_moves_busy_alone
+        # below covers what this suite has to keep proving.
     assert all(
         (p.stat().st_size, p.stat().st_mtime_ns) == value for p, value in stamps.items()
     )

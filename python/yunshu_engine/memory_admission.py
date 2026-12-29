@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import cast
 
 from . import fallbacks
-from .exceptions import EngineStoppedError
+from .exceptions import EngineStoppedError, OutOfMemoryError, is_resource_count_failure
 
 logger = logging.getLogger(__name__)
 
@@ -476,6 +476,8 @@ MEMORY_BUSY_MARK = "[memory_busy] "
 BUSY_RETRY_S = 5
 STOPPED_MARK = "[engine_stopped] "
 MEMORY_OTHER_MARK = "[memory_other] "
+# the device ran out of memory while the request was running: retryable, unlike the two above
+OUT_OF_MEMORY_MARK = "[memory_oom] "
 
 
 def memory_limit_error(text: str) -> Exception | None:
@@ -491,6 +493,9 @@ def memory_limit_error(text: str) -> Exception | None:
     if text.startswith(MEMORY_BUSY_MARK):
         seconds, _, detail = text[len(MEMORY_BUSY_MARK) :].partition(" ")
         return MemoryBusyError(detail, int(seconds))
+    if text.startswith(OUT_OF_MEMORY_MARK):
+        seconds, _, detail = text[len(OUT_OF_MEMORY_MARK) :].partition(" ")
+        return OutOfMemoryError(detail, retry_after_s=int(seconds))
     if text.startswith(PROMPT_TOO_LONG_MARK):
         parts = text[len(PROMPT_TOO_LONG_MARK) :].split(" ", 2)
         n, m = int(parts[0]), int(parts[1])
@@ -508,7 +513,28 @@ def refusal_text(exc: BaseException) -> str:
         return f"{MEMORY_OTHER_MARK}{exc.other_bytes} {exc.detail}"
     if isinstance(exc, MemoryBusyError):
         return f"{MEMORY_BUSY_MARK}{exc.retry_after_s} {exc}"
+    if isinstance(exc, OutOfMemoryError):
+        return f"{OUT_OF_MEMORY_MARK}{exc.retry_after_s} {exc}"
     return MEMORY_LIMIT_MARK + str(exc)
+
+
+def is_memory_refusal(exc: BaseException) -> bool:
+    """Whether ``refusal_text`` publishes ``exc`` as a marked refusal rather than as raw text.
+
+    The engine's failures cross to the gateway as text (its output queue carries no exception), so
+    one side decides and the other reads it back; this is that decision, shared by the generator and
+    the row-end path so a new refusal class cannot be published unmarked."""
+    return isinstance(
+        exc,
+        (
+            EngineStoppedError,
+            PromptTooLongError,
+            OtherModelMemoryError,
+            MemoryBusyError,
+            MemoryAdmissionError,
+            OutOfMemoryError,
+        ),
+    )
 
 
 METAL_OOM_MARKS = (
@@ -516,17 +542,42 @@ METAL_OOM_MARKS = (
     "Insufficient Memory",
 )
 
+# every spelling the engine itself calls a memory shortage (``out_of_memory``): a Python
+# MemoryError, an allocation MLX refused, and the two command-buffer marks
+SHORTAGE_PREFIX = ("[metal::malloc]", "[malloc]")
+# one array larger than the device's largest buffer: no amount of free memory makes it fit
+BUFFER_TOO_LARGE = "maximum allowed buffer size"
 
-def metal_oom_refusal(exc: BaseException) -> MemoryAdmissionError | None:
-    """A Metal out-of-memory failure of a step, as the refusal its request earns.
 
-    The admission estimate is a prediction; when the real run still exhausts the working set, the
-    request that grew past it is answered with the same memory refusal as an estimated one (a clear
-    client error naming memory), never an opaque internal error. None for any other failure."""
-    text = str(exc)
-    if not any(mark in text for mark in METAL_OOM_MARKS):
+def metal_oom_refusal(
+    exc: BaseException,
+) -> OutOfMemoryError | MemoryAdmissionError | None:
+    """A Metal memory refusal of a step, as the retryable refusal its request earns.
+
+    The admission estimate is a prediction; when the real run still exhausts the working set the
+    request that grew past it is answered with a 503 and a ``Retry-After`` (come back once memory is
+    free), never an opaque internal error. A single array above the device's largest buffer is refused
+    for good instead (507): the same request fails the same way however often it returns. None for
+    a failure that is not the device running out of memory, and for one that already is a refusal."""
+    if is_memory_refusal(exc):
         return None
-    return MemoryAdmissionError(
+    text = str(exc)
+    if is_resource_count_failure(text):
+        # the live-buffer maximum is held for the life of the process: restarting clears it, a retry
+        # never does, so it keeps its own answer
+        return None
+    if text.startswith(SHORTAGE_PREFIX) and BUFFER_TOO_LARGE in text:
+        return MemoryAdmissionError(
+            "the request needs one array larger than the largest buffer this device allows; "
+            "shorten the prompt or send smaller media"
+        )
+    if not (
+        isinstance(exc, MemoryError)  # the builtin, as MLX and the allocator raise it
+        or text.startswith(SHORTAGE_PREFIX)
+        or any(mark in text for mark in METAL_OOM_MARKS)
+    ):
+        return None
+    return OutOfMemoryError(
         "the request ran out of Metal memory while it was being processed; shorten the prompt "
         "or max_tokens, or lower the number of concurrent requests"
     )
@@ -535,7 +586,7 @@ def metal_oom_refusal(exc: BaseException) -> MemoryAdmissionError | None:
 def out_of_memory(exc: BaseException) -> bool:
     return (
         isinstance(exc, MemoryError)
-        or str(exc).startswith("[metal::malloc]")
+        or str(exc).startswith(SHORTAGE_PREFIX)
         or metal_oom_refusal(exc) is not None
     )
 

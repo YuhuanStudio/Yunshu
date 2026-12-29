@@ -309,7 +309,7 @@ the drain file is written; `gpuq restart --abandon-remote` restarts anyway and l
 
 ```bash
 cd ~/Yunshu
-export GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq
+export GPUQ_DIR=/path/to/yunshu-gpuq
 scripts/dev/gpuq status                    # inspect running/paused jobs (adopted after restart)
 GPUQ_DAEMON_PID="$(lsof -t "$GPUQ_DIR/daemon.lock")"
 ps -p "$GPUQ_DAEMON_PID" -o pid=,command=   # must be gpuq.py _daemon
@@ -340,17 +340,17 @@ peak memory; a 16 GB 27B 4-bit correctness smoke fits this admission limit.
 
 ```bash
 scripts/dev/gpuq submit --device m3 --label worker-tiny-smoke-unique --mem-gb 3 \
-  --out /Volumes/P5Plus/yunshu-build/smoke.jsonl --expect-complete -- \
-  python scripts/dev/m3q_smoke.py --model /Volumes/P5Plus/models/small-model \
-  --out /Volumes/P5Plus/yunshu-build/smoke.jsonl
+  --out /path/to/smoke.jsonl --expect-complete -- \
+  python scripts/dev/m3q_smoke.py --model /path/to/small-model \
+  --out /path/to/smoke.jsonl
 ```
 
 The remote snapshot contains HEAD plus tracked edits (including staged new
 files), in a detached `.m3-wt/gpuq-<id>` worktree. The command and environment map
 worktree paths and venv executables to their remote equivalents. Checkpoints
-under `/Volumes/P5Plus/models` or `/Volumes/Micron/models` map to
+under either model root (primary or secondary) map to
 `.m3-home/models/<checkpoint-name>`; checksum rsync reuses the retained copy.
-Outputs under `/Volumes/P5Plus/yunshu-build` map to `.m3-home/out` and declared
+Outputs under the build root map to `.m3-home/out` and declared
 outputs return to their original paths even when the command fails. Declare
 outputs with queue-level `--out` or command-level `--out`/`--output`. Other
 external output destinations are rejected. Logs stream to the usual queue log.

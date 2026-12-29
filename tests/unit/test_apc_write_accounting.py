@@ -100,6 +100,8 @@ def test_deferred_eviction_reports_its_gap_and_estimates_the_payload_without_eva
     # Three 64-row chunks are shared; the remaining 96 rows and recurrent state
     # would be emitted. Headers are intentionally not claimed in the estimate.
     expected += sum(int(a.nbytes) * 96 // 288 for a in pc[1].state)
+    # The token list is payload, not a header: a chunked file writes it as text beside the arrays
+    expected += sum(len(str(t)) for t in _ids(288)) + 287
 
     def forbidden(*args, **kwargs):
         pytest.fail("a size estimate must not evaluate MLX arrays")

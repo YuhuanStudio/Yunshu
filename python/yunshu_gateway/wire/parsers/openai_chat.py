@@ -61,8 +61,7 @@ def parse(
         reasoning_effort=req.reasoning_effort,
         logprobs=req.logprobs,
         top_logprobs=req.top_logprobs,
-        # only the non-stream body carries prompt logprobs; a stream never reads them
-        prompt_logprobs=None if req.stream else req.prompt_logprobs,
+        prompt_logprobs=req.prompt_logprobs,
         spec_decode=req.spec_decode,
         timeout=req.timeout,
         json_schema=json_schema,
@@ -283,9 +282,7 @@ class ChatCompletionRequest(RequestCommon):
         if self.stop_token_ids and len(self.stop_token_ids) > 16:
             raise ValueError("stop_token_ids: maximum 16 stop token IDs")
         validate_logit_bias(self.logit_bias)
-        # Bound seed to 64-bit signed range (downstream samplers may overflow)
-        if self.seed is not None and (self.seed < -(2**63) or self.seed >= 2**63):
-            raise ValueError("seed: must fit within signed 64-bit integer range")
+        # the seed is not refused for its width: ``RequestCommon`` folds it to 64 bits
         # Validate response_format type if provided
         if self.response_format is not None:
             rf_type = (
@@ -366,6 +363,10 @@ class ChatCompletionRequest(RequestCommon):
                 )
         if self.prompt_logprobs is not None and self.prompt_logprobs < 0:
             raise ValueError("prompt_logprobs: must be >= 0")
+        if self.prompt_logprobs is not None and self.stream:
+            raise ValueError(
+                "prompt_logprobs: available only with stream=false on chat completions"
+            )
         return self
 
     def max_tokens_source(self) -> str:

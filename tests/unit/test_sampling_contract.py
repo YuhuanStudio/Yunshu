@@ -71,17 +71,21 @@ from yunshu_gateway.routers._chat_shared import per_choice_seed  # noqa: E402
 _ROUTERS = pathlib.Path(__file__).resolve().parents[2] / "python/yunshu_gateway/routers"
 
 
-@pytest.mark.parametrize("seed", [0, 7, -1, -(2**63), 2**63 - 1])
+_MASK64 = 0xFFFFFFFFFFFFFFFF
+
+
+@pytest.mark.parametrize("seed", [0, 7, -1, -(2**63), 2**63 - 1, 2**200])
 def test_choice_zero_keeps_the_callers_seed(seed):
-    # n=1 and choice 0 of an n>1 request must draw the same stream.
-    assert per_choice_seed(seed, 0) == seed
+    # n=1 and choice 0 of an n>1 request must draw the same stream, and both carry the seed
+    # reduced to the 64 bits the sampler keys on.
+    assert per_choice_seed(seed, 0) == seed & _MASK64
 
 
-@pytest.mark.parametrize("seed", [0, -1, 2**63 - 2, 2**63 - 1])
-def test_choice_seeds_stay_signed_64_and_distinct(seed):
+@pytest.mark.parametrize("seed", [0, -1, 2**63 - 2, 2**63 - 1, 2**200])
+def test_choice_seeds_are_one_64bit_value_each_and_distinct(seed):
     seeds = [per_choice_seed(seed, i) for i in range(8)]
     assert len(set(seeds)) == 8
-    assert all(-(2**63) <= s < 2**63 for s in seeds)
+    assert all(0 <= s <= _MASK64 for s in seeds)
 
 
 def test_every_route_derives_choice_seeds_through_the_shared_helper():

@@ -13,6 +13,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from ..request_common import fold_seed
+
 logger = logging.getLogger(__name__)
 
 
@@ -253,9 +255,13 @@ def to_engine_kwargs(creq: CanonicalRequest, **overrides: Any) -> dict[str, Any]
     kw["timeout_seconds"] = creq.timeout
     if creq.prompt_logprobs is not None:
         kw["prompt_logprobs"] = creq.prompt_logprobs
-    if creq.json_schema:
+    if creq.json_schema is not None:
         kw["json_schema"] = creq.json_schema
     kw.update(creq.tool_kwargs)
     kw.update({k: v for k, v in creq.extra.items() if v is not None})
     kw.update(overrides)
+    # the seed of a request built here rather than parsed (MCP ``generate``) and the per-choice seed
+    # derived after parsing (``n > 1``) never went through the request model's fold
+    if kw.get("seed") is not None:
+        kw["seed"] = fold_seed(kw["seed"])
     return kw

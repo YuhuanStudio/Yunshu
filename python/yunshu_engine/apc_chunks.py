@@ -9,7 +9,10 @@ turns of one conversation, so a second conversation pushed the first one's only 
 
 A checkpoint file now keeps its small arrays and the last ``< CHUNK_TOKENS`` rows of every per-token array. The
 full ``CHUNK_TOKENS``-row ranges before that go to chunk files named by the xxh3-128 hash of their bytes (with
-each array's name, dtype and shape), so a range already on disk is referenced instead of written. Two
+each array's name, dtype and shape), so a range already on disk is referenced instead of written. An array that
+runs slower than the tokens -- Qwen4's quarter-resolution index blocks, one row per four tokens -- is cut on its
+own rows (a manifest ``rates`` field says which, and how many), so the 54.7 MiB of block summaries a long
+conversation rewrote every store are shared too. Two
 checkpoints share a chunk only when the bytes are identical, never because the tokens are: a range recomputed
 cold (Qwen4's prefill is not split-invariant) is a different chunk. A restore concatenates the same bytes back,
 so a hit is the checkpoint that was stored, bit for bit.
@@ -73,14 +76,61 @@ def byte_view(array: Any) -> np.ndarray | None:
     return flat.reshape(*tuple(int(d) for d in array.shape), item)
 
 
-def seq_axes(arrays: dict[str, Any], n_tokens: int) -> dict[str, int]:
-    """Arrays with exactly one axis of ``n_tokens`` entries: the per-token rows a chunk splits."""
+def seq_axes(
+    arrays: dict[str, Any],
+    n_tokens: int,
+    rates: dict[str, tuple[int, int]] | None = None,
+) -> dict[str, int]:
+    """Arrays with exactly one axis of ``n_tokens`` entries: the per-token rows a chunk splits. A name in ``rates``
+    (name -> (rows per token, rows), from :func:`block_rates`) takes the axis of its own ``rows`` instead, so an
+    array that runs slower than the tokens is cut and shared on its own rows."""
     out = {}
     for name, a in arrays.items():
-        axes = [i for i, d in enumerate(a.shape) if int(d) == n_tokens]
+        want = rates[name][1] if rates and name in rates else n_tokens
+        axes = [i for i, d in enumerate(a.shape) if int(d) == want]
         if len(axes) == 1:
             out[name] = axes[0]
     return out
+
+
+def block_rates(
+    arrays: dict[str, Any], n_tokens: int, declared: dict[str, int]
+) -> dict[str, tuple[int, int]]:
+    """The declared arrays that run at their own row rate: ``{name: (rows per token, rows)}``.
+
+    ``declared`` names the arrays whose cache produced them runs at a fixed number of tokens per row (Qwen4's
+    quarter-resolution index blocks: one row per four tokens). An entry is kept only when that array really has one
+    axis of ``n_tokens // rate`` rows; anything else -- an axis that is ambiguous, a name that is not in the
+    checkpoint -- is dropped and the array is written whole, as before.
+
+    A length the rate does not divide needs no special case: a chunk covers ``CHUNK_TOKENS // rate`` whole rows and
+    the rows past the last chunk border stay in the checkpoint's own file, exactly as the tokens of a chunk's tail do
+    for a per-token array. The cache itself holds ``n_tokens // rate`` rows, so the tokens of an incomplete last row
+    are in no array to begin with."""
+    out: dict[str, tuple[int, int]] = {}
+    for name, rate in declared.items():
+        a = arrays.get(name)
+        if a is None or rate < 2:
+            continue
+        width = chunk_rows(CHUNK_TOKENS, rate)
+        if width is None:
+            continue
+        # one case is left that no chunk can take: a length whose rows end exactly on a chunk border has no row past
+        # the last one, and a safetensors file cannot hold a zero-extent array ("cannot cast view with zeros in shape").
+        # Such a checkpoint keeps the array whole, as every checkpoint without a rate always did.
+        if n_tokens // rate == full_chunks(n_tokens) * width:
+            continue
+        n_rows = n_tokens // rate
+        axes = [i for i, d in enumerate(a.shape) if int(d) == n_rows]
+        if len(axes) == 1:
+            out[name] = (rate, n_rows)
+    return out
+
+
+def chunk_rows(chunk_tokens: int, rate: int) -> int | None:
+    """Rows one chunk holds for an array whose rows run at ``rate`` tokens each; None when a chunk border would fall
+    inside a row (the rate does not divide the chunk), which keeps that array out of the chunks."""
+    return chunk_tokens // rate if rate >= 1 and chunk_tokens % rate == 0 else None
 
 
 def full_chunks(n_tokens: int) -> int:
@@ -168,6 +218,13 @@ def read_info(metadata: dict) -> dict | None:
         info["axes"] = {str(k): int(v) for k, v in info["axes"].items()}
         info["ids"] = [str(c) for c in info["ids"]]
         info["n"] = int(info["n"])
+        # arrays that run at their own row rate: {name: (tokens per row, rows)}. A reader that does not know this
+        # field pieces the same arrays out at n rows and the lengths do not add up, so it refuses the file.
+        info["rates"] = {
+            str(k): (int(v[0]), int(v[1]))
+            for k, v in (info.get("rates") or {}).items()
+            if len(v) == 2
+        }
         return info
     except (TypeError, ValueError, KeyError):
         return None
