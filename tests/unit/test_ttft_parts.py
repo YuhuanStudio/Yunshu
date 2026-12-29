@@ -7,6 +7,7 @@ part that does not add up rather than as a slower machine.
 from __future__ import annotations
 
 import re
+import time
 
 import pytest
 
@@ -353,7 +354,8 @@ def test_no_timestamp_of_an_adopted_request_is_older_than_the_adoption():
     from yunshu_engine import orphan_adoption
     from yunshu_engine.batch_runner import RunStats
 
-    now = 9000.0
+    # the clock itself: a fixed number is "later" than now on a machine started less than that many seconds ago
+    now = time.perf_counter()
     orig = RunStats()
     stamps = [n for n in orig.__dataclass_fields__ if n.startswith("t_")]
     assert len(stamps) >= 6, stamps  # a new timestamp field has to be rebased too
