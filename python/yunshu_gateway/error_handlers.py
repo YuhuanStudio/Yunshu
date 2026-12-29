@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 from fastapi import FastAPI, Request
@@ -54,7 +55,8 @@ def _cache_owners(registry: object) -> list[object]:
 
     model = getattr(current_request_info.get(), "model", None)
     if model:
-        add(registry.engine_if_loaded(registry.canonical_id(model)))  # type: ignore[attr-defined]
+        with contextlib.suppress(Exception):  # an unknown name still gets its 507
+            add(registry.engine_if_loaded(registry.canonical_id(model)))  # type: ignore[attr-defined]
     add(getattr(registry, "engine", None))
     manager = getattr(registry, "model_manager", None)
     if manager is not None:
