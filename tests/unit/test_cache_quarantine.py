@@ -491,3 +491,29 @@ def test_healthy_republication_does_not_deduplicate_onto_a_leased_poison_file(tm
         assert disk.load_exact_cache(key) is not None
     finally:
         disk.close()
+
+
+def test_a_store_does_not_wait_for_the_cleanup_of_older_prefixes(tmp_path):
+    """The hook after a write scans the tier; the quarantine lock is free meanwhile, or the MLX thread's next store waits."""
+    m = _disk_mgr(tmp_path, persist_on_store=True, persist_min_gain=0)
+    free = []
+
+    def hook(*_):
+        lock = m.disk._quarantine_state()[0]
+
+        def other_thread():
+            got = lock.acquire(timeout=1)
+            free.append(got)
+            if got:
+                lock.release()
+
+        t = threading.Thread(target=other_thread)
+        t.start()
+        t.join()
+
+    m.disk.on_exact_written = hook
+    ids = tuple(range(40))
+    key = _sequence_hash(ids, 0, m.block_size)
+    assert m.disk.write_now(key, ids, 0, _cache(40), True)
+    m.disk.flush()
+    assert free and all(free)

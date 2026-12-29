@@ -1427,13 +1427,15 @@ class SpillDiskStore(DiskBlockStore):
                 from .cache_observation import disk_event
 
                 disk_event(self, "admission", int(h), len(tokens), "ssd_write")
-                hook = self.on_exact_written
-                if hook is not None:
-                    try:
-                        hook(int(h), tokens, int(payload.extra_hash))
-                    except Exception:
-                        logger.warning("APC disk: supersede hook failed", exc_info=True)
-            return ok
+        # Outside the lock: the hook reads the headers of every older prefix (seconds in a full tier), and a store on
+        # the MLX thread takes the same lock. A quarantine that comes in between costs an older prefix, never a wrong hit.
+        hook = self.on_exact_written
+        if ok and h is not None and hook is not None:
+            try:
+                hook(int(h), tokens, int(payload.extra_hash))
+            except Exception:
+                logger.warning("APC disk: supersede hook failed", exc_info=True)
+        return ok
 
     @staticmethod
     def _record_cancelled_write(payload) -> None:
