@@ -7,6 +7,8 @@ import contextlib
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from yunshu_engine.arch import registry
 from yunshu_engine.engine import Engine
 
@@ -20,6 +22,17 @@ QWEN27_TEXT = {
     "num_key_value_heads": 4,
     "head_dim": 256,
     "hidden_size": 5120,
+}
+# the production Qwen4 shape: 40 layers, one in four full attention, 30 GDN mixers of 32 value heads
+QWEN4_TEXT = {
+    "model_type": "qwen4_moe_text",
+    "num_hidden_layers": 40,
+    "full_attention_interval": 4,
+    "num_key_value_heads": 2,
+    "head_dim": 256,
+    "linear_num_value_heads": 32,
+    "linear_key_head_dim": 128,
+    "linear_value_head_dim": 128,
 }
 
 
@@ -133,7 +146,7 @@ def test_uncalibrated_backend_build_counts_once_per_engine():
 
 
 def test_a_family_without_a_table_gets_its_capacity_from_the_measured_cache_cost():
-    """Qwen4-35B-A3B declares no table: the admission probe's per-token cache cost (20 KiB) and fixed state size the APC."""
+    """A shape no table measures falls through to the admission probe's per-token cache cost (20 KiB) and fixed state size."""
     engine = _engine({"model_type": "qwen4_moe_text"}, 1 << 30)
     engine._batch_runner = SimpleNamespace(
         memory_gate=SimpleNamespace(kv_per_token=20480, cache_fixed=64 << 20)
@@ -151,3 +164,88 @@ def test_without_a_probe_every_prompt_is_admitted():
     assert engine._apc_capacity_allows(_Ids(range(10**6)))
     engine._batch_runner = SimpleNamespace(memory_gate=SimpleNamespace(kv_per_token=0))
     assert engine._derived_apc_capacity() is None
+
+
+def test_the_production_qwen4_shape_declares_its_calibration():
+    """The Flash-Next shape the engine serves in production carries the same declared table Qwen3.8-27B does: without
+    one the gate has to lean on the admission probe, and that probe measures the attention geometry only."""
+    entry = registry.apc_capacity({"text_config": QWEN4_TEXT})
+    assert entry is not None
+    assert entry.calibrated_from
+    # the family tables' margin: short history growth and the chunk overhead of a nominal fit
+    assert entry.margin == 1.2
+
+
+def test_the_qwen4_calibration_is_a_measured_bound_around_the_geometry_rate():
+    """Relations, not the two constants: the resident cost of this layer has to sit above what the attention
+    geometry alone can account for (the QSA indexer keys, the MTP layer's K/V and the recurrent state are extra)
+    and nowhere near twice it, which is how a wrong table would show up."""
+    entry = registry.apc_capacity({"text_config": QWEN4_TEXT})
+    assert entry is not None
+    full_layers = (
+        QWEN4_TEXT["num_hidden_layers"] // QWEN4_TEXT["full_attention_interval"]
+    )
+    # K and V of every full-attention layer at bf16: the pure attention geometry
+    geometry = (
+        full_layers * 2 * QWEN4_TEXT["num_key_value_heads"] * QWEN4_TEXT["head_dim"] * 2
+    )
+    assert geometry == 20480
+    assert geometry <= entry.per_token_bytes <= geometry * 2
+    # the GDN recurrent state alone, fp32, one (value, key, dim) state per linear layer
+    linear = QWEN4_TEXT["num_hidden_layers"] - full_layers
+    gdn = (
+        linear
+        * QWEN4_TEXT["linear_num_value_heads"]
+        * QWEN4_TEXT["linear_key_head_dim"]
+        * QWEN4_TEXT["linear_value_head_dim"]
+        * 4
+    )
+    assert gdn == 62914560
+    assert gdn <= entry.fixed_bytes <= gdn * 2
+
+
+def test_the_qwen4_calibration_is_stricter_than_the_geometry_rate_by_the_measured_ratio():
+    """The admission probe measures the attention geometry alone and is that much low for this layer (the QSA indexer
+    keys and the MTP layer's K/V are extra), so the declared table admits a shorter prompt than the derived rate
+    would. That is the repair, not a new refusal: a prompt whose checkpoint does not fit RAM costs a chunked prefill."""
+    entry = registry.apc_capacity({"text_config": QWEN4_TEXT})
+    assert entry is not None
+    geometry = (
+        (QWEN4_TEXT["num_hidden_layers"] // QWEN4_TEXT["full_attention_interval"])
+        * 2
+        * QWEN4_TEXT["num_key_value_heads"]
+        * QWEN4_TEXT["head_dim"]
+        * 2
+    )
+    budget = 1 << 30
+    measured_limit = (
+        int(budget / entry.margin - entry.fixed_bytes) // entry.per_token_bytes
+    )
+    geometry_limit = int(budget / 1.2 - (64 << 20)) // geometry
+    assert 0 < measured_limit < geometry_limit
+    assert measured_limit / geometry_limit == pytest.approx(
+        geometry / entry.per_token_bytes, abs=0.02
+    )
+
+    engine = _engine(QWEN4_TEXT, budget)
+    engine._batch_runner = SimpleNamespace(
+        memory_gate=SimpleNamespace(kv_per_token=geometry, cache_fixed=64 << 20)
+    )
+    assert engine._apc_capacity_allows(_Ids(range(measured_limit)))
+    assert not engine._apc_capacity_allows(
+        _Ids(range(measured_limit + entry.per_token_bytes))
+    )
+
+
+def test_an_unmeasured_qwen4_shape_still_falls_through():
+    """Only the measured shape is calibrated: another depth keeps today's behaviour (no table, the probe's rate)."""
+    assert (
+        registry.apc_capacity({"text_config": dict(QWEN4_TEXT, num_hidden_layers=48)})
+        is None
+    )
+    assert (
+        registry.apc_capacity(
+            {"text_config": dict(QWEN4_TEXT, linear_num_value_heads=16)}
+        )
+        is None
+    )
