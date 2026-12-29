@@ -118,6 +118,22 @@ def test_a_row_never_admitted_is_an_error_and_not_a_quiet_close(fake, monkeypatc
         qleave.give_up(_url(fake), "m", "text", "prompt")
 
 
+def test_no_poll_gap_can_step_over_a_prompt_that_is_already_over(monkeypatch):
+    """The lead's review of 12-29 21:45: Qwen4 computes the leaver's whole prompt in about a second, so a gap that slows
+    down to half a second can miss the prefill between two polls and the run then dies with "in decode before its prompt
+    was seen". The bound is a property of the schedule, not of one run: every gap is at most MAX_GAP, MAX_GAP is at most a
+    tenth of a second, and the client stops on the first poll that says prefill instead of waiting the sequence out."""
+    assert qleave.MAX_GAP <= 0.1
+    answers = iter(["queued", "queued", "prefill", "decode"])
+    monkeypatch.setattr(qleave, "_poll", lambda host, rid: next(answers))
+    waited: list[float] = []
+    qleave.wait_for_prefill("http://127.0.0.1:1", "qleave.x", sleep=waited.append)
+    assert waited == pytest.approx(
+        [qleave.FIRST_GAP, qleave.FIRST_GAP * 1.6, qleave.MAX_GAP]
+    )
+    assert all(gap <= qleave.MAX_GAP + 1e-9 for gap in waited)
+
+
 def test_every_other_cut_is_the_client_on_disk(fake, monkeypatch):
     called: list[tuple] = []
 

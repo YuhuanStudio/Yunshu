@@ -25,7 +25,9 @@ PREFILL = "prefill"  # the phase that means it
 # phases past it: the prompt is over, so closing now would be a reply cut
 PAST = ("decode", "done")
 FIRST_GAP = 0.05  # the first poll, right after the request is sent
-MAX_GAP = 0.5  # polls slow down to here: a prompt of thousands of tokens is not over in a blink
+# polls slow down to here, and no further: the fastest model computes the leaver's whole prompt in about a second, so a
+# gap of half a second can step over the prefill and the run then dies with "in decode before its prompt was seen".
+MAX_GAP = 0.1
 DEADLINE = 30.0  # seconds to wait for admission and the first prefill atom; then the run fails, closed
 
 _ORIGINAL = None  # qrun.give_up as it is on disk, for every ``when`` but ``prompt``
