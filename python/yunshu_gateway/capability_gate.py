@@ -45,43 +45,32 @@ def _dump(obj: Any) -> Any:
 
 
 def enforce_anthropic(registry: EngineRegistry, req: Any) -> None:
+    probe = req.model_dump(exclude_unset=True, mode="json")
+    probe.update(_generate_text=True, messages=_dump(req.messages))
     enforce(
         registry,
         req.model,
-        {
-            "_generate_text": True,
-            "messages": _dump(req.messages),
-            "tools": _dump(req.tools),
-            "tool_choice": req.tool_choice,
-            "response_format": req.response_format,
-            "logprobs": req.logprobs,
-        },
+        probe,
     )
 
 
 def enforce_responses(registry: EngineRegistry, req: Any) -> None:
     items = req.input if isinstance(req.input, list) else []
+    # logprobs may have been derived from include, so it need not be in model_fields_set.
+    probe = req.model_dump(exclude_unset=True, mode="json")
+    probe.update(_generate_text=True, messages=_dump(items), logprobs=req.logprobs)
     enforce(
         registry,
         req.model,
-        {
-            "_generate_text": True,
-            "messages": _dump(items),
-            "tools": _dump(req.tools),
-            "tool_choice": req.tool_choice,
-            "response_format": req.response_format,
-            "logprobs": req.logprobs,
-        },
+        probe,
     )
 
 
 def enforce_completion(registry: EngineRegistry, req: Any) -> None:
+    probe = req.model_dump(exclude_unset=True, mode="json")
+    probe["_generate_text"] = True
     enforce(
         registry,
         req.model,
-        {
-            "response_format": req.response_format,
-            "grammar": req.grammar,
-            "logprobs": req.logprobs,
-        },
+        probe,
     )

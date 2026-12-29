@@ -367,6 +367,23 @@ def test_a_chunked_write_refused_by_the_reserve_leaves_no_orphan_chunks(
     assert set(_chunk_files(tmp_path)) == before
 
 
+def test_quarantined_checkpoint_drops_only_its_chunk_references(tmp_path):
+    store, base = _store(tmp_path), _base()
+    try:
+        bad, tokens = _put(store, 300, base)
+        good, good_tokens = _put(store, 300, base, tokens=tuple(range(1000, 1300)))
+        before = set(_chunk_files(tmp_path))
+        assert before
+        store.invalidate_exact({bad})
+        assert bad not in store._exact_index
+        loaded_tokens, _, cache = store.load_exact_cache(good)
+        assert loaded_tokens == good_tokens
+        _same(cache, base, 300)
+        assert set(_chunk_files(tmp_path)) <= before
+    finally:
+        store.close()
+
+
 # --- SPEC-194: an array that runs at its own row rate (Qwen4's quarter-resolution index blocks) ---
 
 

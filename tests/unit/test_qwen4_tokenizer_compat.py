@@ -224,16 +224,26 @@ def test_frontend_dir_serves_tokenizer_and_processor_without_remote_code(tmp_pat
     assert other != out  # another loader view is another directory
 
 
-def test_hooks_build_the_frontend_dir_for_the_release_only(tmp_path, monkeypatch):
+@pytest.mark.parametrize("prefetch", [False, True])
+def test_hooks_build_the_frontend_dir_for_the_release_only(
+    tmp_path, monkeypatch, prefetch
+):
     from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 
     monkeypatch.setattr("yunshu_engine.paths.home", lambda: tmp_path / "home")
     model = _checkpoint(tmp_path)
     hooks = Qwen4Hooks()
-    hooks.before_load(
-        {"model_type": "qwen4_moe", "text_config": {"model_type": "qwen4_moe_text"}}
+    config = {
+        "model_type": "qwen4_moe",
+        "text_config": {"model_type": "qwen4_moe_text"},
+    }
+    if not prefetch:
+        hooks.before_load(config)
+    out = (
+        hooks.tokenizer_dir(model, config=config)
+        if prefetch
+        else hooks.tokenizer_dir(model)
     )
-    out = hooks.tokenizer_dir(model)
     assert json.loads((out / "config.json").read_text())["model_type"] == "qwen4_exp"
     preview = Qwen4Hooks()
     preview.before_load({"model_type": "qwen4_exp"})

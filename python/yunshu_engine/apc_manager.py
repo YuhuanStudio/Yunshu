@@ -715,6 +715,11 @@ class _ChunkSpaceRefusedError(Exception):
 COMING_MAX_S = 10.0
 
 
+@dataclass(frozen=True)
+class _QuarantineSnapshot(_upstream_apc._DiskExactCacheSnapshot):
+    write_epoch: int = 0
+
+
 class SpillDiskStore(DiskBlockStore):
     """SSD tier that receives a checkpoint when RAM evicts it, not when it is stored.
 
@@ -744,6 +749,83 @@ class SpillDiskStore(DiskBlockStore):
     # complete chunks from a write whose later file failed, not torn temp files.
     written_bytes = 0
     last_write_deferred_gap: int | None = None
+
+    def _quarantine_state(self):
+        return self.__dict__.setdefault("_quarantines", (threading.RLock(), {}, set()))
+
+    def _quarantine_marker(self, key):
+        # The key lives in the name: an interrupted zero-byte marker creation
+        # cannot leave a truncated key that forgets a disconnected lower tier.
+        return self.dir / f"quarantine_{int(key):016x}.key"
+
+    def _rebuild_index(self):
+        # Keep the key until a healthy publication replaces it. A lower tier
+        # may be disconnected now and return after this process starts.
+        for marker in self.dir.glob("quarantine_*.key"):
+            try:
+                key = int(marker.stem.removeprefix("quarantine_"), 16)
+            except ValueError:
+                continue
+            self._shard_path(self._exact_id_for(key)).unlink(missing_ok=True)
+            _lock, epochs, invalid = self._quarantine_state()
+            epochs[key] = epochs.get(key, 0) + 1
+            invalid.add(key)
+        return super()._rebuild_index()
+
+    def _purge_exact_file(self, key):
+        path = self._shard_path(self._exact_id_for(int(key)))
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        self._drop_index_for_path(path)
+        unlink = getattr(self, "_unlink_when_free", None)
+        if unlink is None:
+            path.unlink(missing_ok=True)
+        else:
+            unlink(path)
+        self._disk_bytes = max(0, self._disk_bytes - size)
+        if self._chunks is not None:
+            self._delete_chunks(self._chunks.drop(path))
+        if self.budget is not None:
+            self.budget.forget(path)
+
+    def invalidate_exact(self, keys):
+        """Quarantine only these keys, including queued and active publications.
+
+        No writer join: its generation check removes an active write on completion.
+        The tiny durable marker also prevents resurrection after a process restart.
+        """
+        keys = set(keys)
+        lock, epochs, invalid = self._quarantine_state()
+        with lock:
+            for key in keys:
+                epochs[key] = epochs.get(key, 0) + 1
+                invalid.add(key)
+                path = self._shard_path(self._exact_id_for(int(key)))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                self._quarantine_marker(key).touch()
+                self._purge_exact_file(key)
+            self._serve_pop(keys)
+        # Remove queued payloads under the queue's own mutex; the worker may
+        # already own one, which is rejected before/after its write below.
+        cancelled = []
+        q = self._q
+        with q.mutex:
+            kept = collections.deque()
+            while q.queue:
+                item = q.queue.popleft()
+                if item is not None and keys.intersection(item[1]):
+                    cancelled.append(item)
+                else:
+                    kept.append(item)
+            q.queue.extend(kept)
+            q.not_full.notify_all()
+        for _shard, hashes, _payload, ev, size in cancelled:
+            with self._pending_lock:
+                self._pending_bytes -= size
+            self._finish_write(hashes, ev)
+            q.task_done()
 
     def _count_written(self, size: int) -> None:
         lock = self.__dict__.setdefault("_written_bytes_lock", threading.Lock())
@@ -1056,14 +1138,21 @@ class SpillDiskStore(DiskBlockStore):
             return  # a layer-major payload: not an exact-cache checkpoint
         if _owned_cells(pc) is None:
             return  # it could not be handed to a second holder
-        state = self.__dict__.setdefault("_serve", (threading.Lock(), {}))
-        lock, regs = state
-        with lock:
-            regs[int(block_hashes[0])] = (
-                tuple(map(int, toks)),
-                pc,
-                int(getattr(payload, "extra_hash", 0) or 0),
-            )
+        guard, epochs, invalid = self._quarantine_state()
+        key = int(block_hashes[0])
+        with guard:
+            if key in invalid or getattr(payload, "write_epoch", 0) != epochs.get(
+                key, 0
+            ):
+                return
+            state = self.__dict__.setdefault("_serve", (threading.Lock(), {}))
+            lock, regs = state
+            with lock:
+                regs[int(block_hashes[0])] = (
+                    tuple(map(int, toks)),
+                    pc,
+                    int(getattr(payload, "extra_hash", 0) or 0),
+                )
 
     def _serve_pop(self, block_hashes) -> None:
         state = self.__dict__.get("_serve")
@@ -1128,12 +1217,40 @@ class SpillDiskStore(DiskBlockStore):
         headroom fell 23 -> 6 GiB with 80 GiB free under the working set, and every 246K / 480K-token restore was
         skipped (107-286 s cold each): checkpoints written at store time (ea34cfdc9) were deduplicated when RAM evicted
         them later."""
+        if hasattr(payload, "cache_hash"):
+            key = int(payload.cache_hash)
+            lock, epochs, invalid = self._quarantine_state()
+            with lock:
+                if key in invalid:
+                    with self._in_flight_lock:
+                        if key in self._in_flight:
+                            return False  # the old write still owns this destination
+                    path = self._shard_path(shard_id)
+                    if getattr(self, "_leases", {}).get(path, 0):
+                        return False  # a reader still owns the old destination
+                    self._purge_exact_file(key)
+                    self._quarantine_marker(key).unlink(missing_ok=True)
+                    invalid.discard(key)
+                payload = _QuarantineSnapshot(
+                    payload.cache_hash,
+                    payload.token_ids,
+                    payload.extra_hash,
+                    payload.prompt_cache,
+                    epochs.get(key, 0),
+                )
         # DEFECT-4: keep the payload serveable from memory while it is written. Captured BEFORE the enqueue: a small
         # file can land before the enqueue returns, and a capture made after its ``_finish_write`` would never be popped.
         self._serve_capture(block_hashes, payload)
         ok = False
         try:
             ok = super()._enqueue_shard(shard_id, block_hashes, payload, **kw)
+            if hasattr(payload, "cache_hash"):
+                lock, epochs, invalid = self._quarantine_state()
+                with lock:
+                    stale = payload.write_epoch != epochs.get(payload.cache_hash, 0)
+                if stale:
+                    self.invalidate_exact(block_hashes)
+                    ok = False
         finally:
             with self._in_flight_lock:
                 writing = any(int(h) in self._in_flight for h in block_hashes)
@@ -1283,30 +1400,40 @@ class SpillDiskStore(DiskBlockStore):
             # The worker may have removed this item just as the deadline fired.
             self._record_cancelled_write(payload)
             return False
+        key = getattr(payload, "cache_hash", None)
+        lock, epochs, invalid = self._quarantine_state()
+        epoch = getattr(payload, "write_epoch", 0)
+        with lock:
+            if key in invalid or epoch != epochs.get(key, 0):
+                return False
         t1 = time.perf_counter()
         ok = self._write_payload_impl(shard_id, block_hashes, payload)
-        if writer:
-            logger.info(
-                "APC write-behind: file written (ok=%s) in %.0f ms, %d tokens, wall %.3f",
-                ok,
-                (time.perf_counter() - t1) * 1e3,
-                len(getattr(payload, "token_ids", ())),
-                time.time() % 1000,
-            )
-        h = getattr(payload, "cache_hash", None)
-        if ok and h is not None:
-            tokens = tuple(map(int, payload.token_ids))
-            self._tok_cache()[int(h)] = (_compact(tokens), int(payload.extra_hash))
-            from .cache_observation import disk_event
+        with lock:
+            if key in invalid or epoch != epochs.get(key, 0):
+                self._purge_exact_file(key)
+                return False
+            if writer:
+                logger.info(
+                    "APC write-behind: file written (ok=%s) in %.0f ms, %d tokens, wall %.3f",
+                    ok,
+                    (time.perf_counter() - t1) * 1e3,
+                    len(getattr(payload, "token_ids", ())),
+                    time.time() % 1000,
+                )
+            h = getattr(payload, "cache_hash", None)
+            if ok and h is not None:
+                tokens = tuple(map(int, payload.token_ids))
+                self._tok_cache()[int(h)] = (_compact(tokens), int(payload.extra_hash))
+                from .cache_observation import disk_event
 
-            disk_event(self, "admission", int(h), len(tokens), "ssd_write")
-            hook = self.on_exact_written
-            if hook is not None:
-                try:
-                    hook(int(h), tokens, int(payload.extra_hash))
-                except Exception:
-                    logger.warning("APC disk: supersede hook failed", exc_info=True)
-        return ok
+                disk_event(self, "admission", int(h), len(tokens), "ssd_write")
+                hook = self.on_exact_written
+                if hook is not None:
+                    try:
+                        hook(int(h), tokens, int(payload.extra_hash))
+                    except Exception:
+                        logger.warning("APC disk: supersede hook failed", exc_info=True)
+            return ok
 
     @staticmethod
     def _record_cancelled_write(payload) -> None:
@@ -2414,6 +2541,7 @@ class SpillDiskStore(DiskBlockStore):
                         ),
                     )
                 return None
+        self.last_loaded_key = int(cache_hash)
         scope = _DISK_RESTORE.get()
         if scope is not None:
             scope[0] = int(_upstream_apc._cache_nbytes(loaded[2]))
@@ -3435,6 +3563,8 @@ class _Coordinator(APCCoordinator):
             find = self._lookup_canonical
         else:
             find = functools.partial(self._lookup_planned, policy)
+        self.manager.__dict__["_last_lookup_key"] = None
+        standing = self.manager.__dict__.get("_standing")
         hit = self._lookup_choosing(token_ids, find, **kwargs)
         # ``fits`` reads the restored state's indexer on the device (one sync): named, because it is
         # the last thing a lookup does and it was in no part
@@ -3443,6 +3573,17 @@ class _Coordinator(APCCoordinator):
         if hit is not None and not fits:
             self._drop_misindexed(token_ids, hit)
             return None
+        if hit is not None and hit.get("warm_cache") is not None:
+            # SSD restores may publish a shortened RAM promotion as well as
+            # borrowing the longer on-disk source. Both carry the same poison.
+            self._remember_checkpoint(
+                token_ids[: int(hit["prefix_len"])], self._lookup_extra
+            )
+            key = self.manager.__dict__.get("_last_lookup_key")
+            if hit.get("standing") and standing is not None:
+                self._remember_checkpoint(standing[0], standing[2])
+            elif key is not None:
+                self.__dict__.setdefault("_quarantine_keys", set()).add(key)
         return hit
 
     def _drop_misindexed(self, token_ids, hit: dict) -> None:
@@ -4013,9 +4154,18 @@ class _Coordinator(APCCoordinator):
                 return merged, prefix
         return super().merge_rows(picks, prefix_lens, kv_quant_config=kv_quant_config)
 
+    def _remember_checkpoint(self, token_ids, extra_hash):
+        key = _sequence_hash(token_ids, int(extra_hash), self.manager.block_size)
+        self.__dict__.setdefault("_quarantine_keys", set()).add(key)
+
+    def quarantine(self):
+        self.discard_deferred_checkpoints()
+        self.manager.invalidate_exact(self.__dict__.pop("_quarantine_keys", set()))
+
     def store_checkpoint(
         self, token_ids, prompt_cache, *, extra_hash=0, batch_idx=None, alias_leading=0
     ) -> bool:
+        self._remember_checkpoint(token_ids, extra_hash)
         # alias_leading: the number of LEADING prompt_cache components whose K/V may be aliased
         # instead of copied (the row's own caches). The MTP head caches the driver appends after
         # them are trimmed during decode and stay on the copying path (see _alias_or_clone).
@@ -4199,6 +4349,7 @@ class _Coordinator(APCCoordinator):
         self.__dict__.setdefault("_reference_keys", set()).add(
             (tokens, int(extra_hash))
         )
+        self._remember_checkpoint(tokens, extra_hash)
         pending = self.__dict__.setdefault("_deferred_checkpoints", [])
         pending.append(
             (
@@ -8062,6 +8213,8 @@ class YunshuAPCManager(APCManager):
                 cache, adopt_key = adopted
                 n = int(adopt_at)
         if cache is None:
+            if self.disk is not None:
+                self.disk.__dict__["last_loaded_key"] = None
             scope_token = _DISK_RESTORE.set([None])
             phase_token = _LOOKUP_PHASES.set(phases)
             prepaid_token = _PREPAID.set(self._prepaid_bytes(token_ids, args, kwargs))
@@ -8157,6 +8310,11 @@ class YunshuAPCManager(APCManager):
             Lookup(
                 len(token_ids), int(n), tier, round(ms, 1), time.perf_counter(), device
             )
+        )
+        self._last_lookup_key = (
+            (getattr(self.disk, "last_loaded_key", None) if tier == "ssd" else key)
+            if n
+            else None
         )
         return cache, n
 
@@ -9022,6 +9180,54 @@ class YunshuAPCManager(APCManager):
             "entries": entries,
             "entries_truncated": n_ram + n_warm > len(entries),
         }
+
+    def invalidate_exact(self, keys):
+        """Forget a quarantined row's publications and restore source, without spill."""
+        keys = set(keys)
+        with self.lock:
+            for key in keys:
+                self._exact_cache.pop(key, None)
+                self._unpersisted.pop(key, None)
+        if self.warm is not None:
+            self.warm.invalidate_exact(keys)
+        with self._plock:
+            for key in keys:
+                for name in (
+                    "_born",
+                    "_anchors",
+                    "_anchor_sig",
+                    "_kv_share",
+                    "_retention",
+                    "_tail_keys",
+                    "_restore_births",
+                ):
+                    self.__dict__.get(name, {}).pop(key, None)
+                self._head_keys.discard(key)
+        self._hit_undo = collections.deque(
+            (
+                u
+                for u in self._hit_undo
+                if u.get("okey") not in keys
+                and (u.get("adopted") or (None,))[0] not in keys
+            ),
+            maxlen=64,
+        )
+        for name in ("_standing", "_last_hit"):
+            held = self.__dict__.get(name)
+            if held is not None:
+                salt = held[2] if name == "_standing" else held[1]
+                if _sequence_hash(held[0], salt, self.block_size) in keys:
+                    if name == "_last_hit":
+                        self._last_hit = None
+                    else:
+                        self.__dict__.pop(name, None)
+        tail_lengths = self.__dict__.get("_decode_tail_lengths", {})
+        for salt, tails in tail_lengths.items():
+            tail_lengths[salt] = [t for t in tails if t[2] not in keys]
+        if isinstance(self.disk, SpillDiskStore):
+            self.disk.invalidate_exact(keys)
+        self._note_shared()
+        _engagement.count("apc_quarantine")
 
     def clear_tier(self, tier: str) -> dict:
         """Drop every entry of one tier (``ram`` / ``warm`` / ``ssd``); returns bytes freed.

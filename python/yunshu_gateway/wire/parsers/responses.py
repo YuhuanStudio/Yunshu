@@ -278,6 +278,15 @@ class ResponsesRequest(RequestCommon):
     @classmethod
     def _text_format_to_response_format(cls, data):
         """Responses API structured output: ``text.format`` -> the chat-style field."""
+        if isinstance(data, dict) and isinstance(data.get("text"), dict):
+            form = data["text"].get("format")
+            if form is not None and (
+                not isinstance(form, dict)
+                or form.get("type") not in ("text", "json_object", "json_schema")
+            ):
+                raise ValueError(
+                    "text.format.type: must be text, json_object or json_schema"
+                )
         if isinstance(data, dict) and data.get("response_format") is None:
             fmt = (
                 (data.get("text") or {}).get("format")

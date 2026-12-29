@@ -122,7 +122,7 @@ description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、l
 | --- | --- | --- | --- |
 | `logprobs` | boolean | 在 `choices[].logprobs.content` 回傳每個 token 的對數機率。 | 支援 |
 | `top_logprobs` | integer | 每個 token 的候選數，`0` 至 `20`。需要 `logprobs: true`。 | 支援 |
-| `prompt_logprobs` | integer | 提示詞各 token 的 logprobs，回傳在 `choices[].prompt_logprobs`。 | 擴充 |
+| `prompt_logprobs` | integer | 提示詞各 token 的 logprobs，回傳在 `choices[].prompt_logprobs`。僅限 `stream: false`；串流請求帶此欄位會收到具名錯誤。 | 擴充 |
 
 ### 快取
 

@@ -834,6 +834,11 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         "reasons": {
             "cache": getattr(st, "cache_reason", None),
             "spec": _spec_reason(st),
+            **(
+                {"spec_details": list(st.spec_details)}
+                if getattr(st, "spec_details", ())
+                else {}
+            ),
             "queue": (
                 {
                     "reason": "memory",

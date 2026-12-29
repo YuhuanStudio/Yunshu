@@ -255,7 +255,7 @@ def to_engine_kwargs(creq: CanonicalRequest, **overrides: Any) -> dict[str, Any]
     kw["timeout_seconds"] = creq.timeout
     if creq.prompt_logprobs is not None:
         kw["prompt_logprobs"] = creq.prompt_logprobs
-    if creq.json_schema:
+    if creq.json_schema is not None:
         kw["json_schema"] = creq.json_schema
     kw.update(creq.tool_kwargs)
     kw.update({k: v for k, v in creq.extra.items() if v is not None})
