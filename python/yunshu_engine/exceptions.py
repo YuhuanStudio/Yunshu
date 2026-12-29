@@ -119,30 +119,33 @@ class MemoryError(YunshuError):
     pass
 
 
-class OutOfMemoryError(MemoryError):
+# the seconds a client waits before retrying a request the device ran memory for: the same number
+# MemoryLedger.RETRY_AFTER_S asks of a request held behind other work
+OUT_OF_MEMORY_RETRY_S = 5
+
+
+class OutOfMemoryError(builtins.MemoryError):
+    """The device refused memory *while this request was being processed*: the admission estimate
+    was a prediction and the run grew past it. A retry may succeed once memory is free, so the
+    client is told to come back (503 + ``Retry-After``) — unlike a request that never fit
+    (``MemoryAdmissionError``, 507, no prompt cures it).
+
+    The *builtin* ``MemoryError`` (this module defines its own, different ``MemoryError``, and
+    ``MemoryGuardRejectedError`` below is builtin too) so the engine's own memory predicate
+    (``memory_admission.out_of_memory``, and with it ``device_failure`` and recovery) keeps
+    treating it as a device failure, and so no route can answer it as an internal error."""
+
     def __init__(
         self,
         message: str,
         requested_bytes: int | None = None,
         available_bytes: int | None = None,
+        retry_after_s: int = OUT_OF_MEMORY_RETRY_S,
     ):
         super().__init__(message)
         self.requested_bytes = requested_bytes
         self.available_bytes = available_bytes
-
-
-class PrefillMemoryExceededError(MemoryError):
-    def __init__(
-        self,
-        message: str,
-        request_id: str | None = None,
-        estimated_bytes: int | None = None,
-        limit_bytes: int | None = None,
-    ):
-        super().__init__(message)
-        self.request_id = request_id
-        self.estimated_bytes = estimated_bytes
-        self.limit_bytes = limit_bytes
+        self.retry_after_s = retry_after_s
 
 
 # ── Engine Pool ──
