@@ -5,6 +5,17 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 
 
+@pytest.fixture(autouse=True)
+def _no_record_left_behind(monkeypatch):
+    """Each test wraps its own adapter. An install over it has to be taken back before ``monkeypatch`` puts the
+    former function back, or a production install stays in place with no record that could undo it."""
+    from yunshu_engine.kernels import cache_restore
+
+    cache_restore.uninstall()
+    yield
+    cache_restore.uninstall()
+
+
 def test_native_restore_bypasses_snapshot_clone_and_store_uses_it(monkeypatch):
     from mlx_vlm import apc_adapters
     from mlx_vlm.models.cache import KVCache
