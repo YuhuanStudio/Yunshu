@@ -85,13 +85,16 @@ class ChunkedAudioModel(AudioModel):
             x = x + attn.out_proj(y.transpose(0, 2, 1, 3).reshape(1, steps, -1))
             y = layer.final_layer_norm(x)
             x = x + layer.fc2(nn.gelu(layer.fc1(y)))
-        return self.layer_norm(x)[0]
+        states: mx.array = self.layer_norm(x)[0]
+        return states
 
 
 class Model(MiniCPMVModel):
     def __init__(self, config: ModelConfig):
         super().__init__(config)
         audio = config.audio_config
+        if audio is None:
+            raise ValueError("minicpmo5_5: the config has no audio_config")
         self.audio_tower = ChunkedAudioModel(audio)
         self.audio_projection_layer = AudioProjector(
             audio.encoder_ffn_dim // 4, config.text_config.hidden_size

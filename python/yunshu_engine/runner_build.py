@@ -253,7 +253,7 @@ def build_batch_runner(eng: Any, model_path: str):
         # kernel install repacks them): every round-driver row uses them.
         from .blocks import linear as lane_linear
 
-        lanes = lane_linear.convert(lm)
+        lanes = lane_linear.convert(lm, skip=hooks.stock_layout_paths(lm))
         driver_lanes = lanes["converted"]
         if lm.args.tie_word_embeddings:
             lm._yunshu_lane_head = lane_linear.lane_head(lm.model.embed_tokens)

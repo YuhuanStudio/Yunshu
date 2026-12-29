@@ -40,6 +40,7 @@ SPECIAL = [
     "<image_id>",
     "</image_id>",
     "\n",
+    "<|tts_eos|>",
 ]
 VOCAB = 128
 SOURCE = {
@@ -187,6 +188,7 @@ def converted(tmp_path_factory):
         # "\n" is whitespace to this word tokenizer
         script.TOKENS, kept = dict(script.TOKENS), script.build_config
         script.build_config = lambda cfg, _: kept(cfg, ids.__getitem__)
+        (source / "generation_config.json").write_text('{"eos_token_id": [2, 3]}')
         script.main()
     finally:
         script.build_config, sys.argv = kept, argv
@@ -199,6 +201,8 @@ def test_the_converter_gives_the_model_its_own_weights_back(converted):
     model, _, out = converted
     config = json.loads((out / "config.json").read_text())
     assert config["model_type"] == "minicpmo5_5"
+    ends = json.loads((out / "generation_config.json").read_text())["eos_token_id"]
+    assert ends == [2, 3, SPECIAL.index("<|tts_eos|>")]
     held = {}
     for path in out.glob("*.safetensors"):
         held |= mx.load(str(path))
@@ -344,3 +348,27 @@ def test_a_prompt_with_two_pictures_and_two_sounds(converted):
     )
     assert set(np.flatnonzero(moved)) <= set(np.flatnonzero(flat == SPECIAL.index("<|audio_pad|>")))  # fmt: skip
     assert moved.any()
+
+
+def test_a_decode_step_hands_the_hidden_dtype_on(converted):
+    """The router's fp32 values must not turn every later layer into fp32 (12-30: 33 instead of 70 tok/s on the real model)."""
+    from yunshu_engine.blocks.mlp import RoutedMoE
+
+    model, _, _ = converted
+    mlp = model.language_model.model.layers[0].mlp
+
+    class Verifier:
+        def _feed_forward(self, block, x):
+            return block(x).astype(mx.float32)
+
+    x = mx.ones((1, 3, 128), dtype=mx.bfloat16)
+    assert RoutedMoE(mlp).verified(Verifier(), x).dtype == mx.bfloat16
+
+
+def test_an_unquantized_block_keeps_its_lanes(converted):
+    from yunshu_engine.arch.qwen35 import routed_rows
+
+    lm = converted[0].language_model
+    assert routed_rows.plan_of(lm.model.layers[0].mlp) is None
+    assert routed_rows.stock_layout_paths(lm) == ()
+    assert routed_rows.step(lm.model.layers[0].mlp, mx.ones((2, 128))) is None

@@ -2588,6 +2588,25 @@ def verify_moe(block, x):
 # ---------------------------------------------------------------- Yunshu wrappers
 
 
+def run_plan(plan: _Plan, x):
+    """1 to ``MOE_WINDOW_MAX_ROWS`` rows ``[n, hidden]`` through an already built plan (``decode_moe`` / ``verify_moe``'s launches), or
+    None (fallback counted). For a caller that keeps the plan: another kernel may since have replaced a module it was built from."""
+    kind = "routed_rows"
+    try:
+        logits = plan.router_logits(x)
+        if x.shape[0] == 1:
+            if not _topk_folds(plan, logits):
+                return _decline(kind, "router top-k not foldable")
+            return routed_decode_logits(plan, x, logits)
+        if plan.topk_kernel is not None and softmax_topk_eligible(logits):
+            return _window_down(plan, *_gate_up_topk(plan, x, logits))
+        indices, scores = _window_routing(logits, plan.top_k, plan.dtype)
+        return routed_window(plan, x, indices, scores)
+    except Exception as exc:  # noqa: BLE001 - optional native path, fails closed
+        _disable()
+        return _decline(kind, f"launch failed, disabled for the process: {exc}")
+
+
 def enabled() -> bool:
     """Whether the oMLX decode path is requested (YUNSHU_QWEN4_OMLX_DECODE, on by default)."""
     value = _ENABLED

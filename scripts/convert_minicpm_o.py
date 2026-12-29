@@ -19,7 +19,7 @@ import shutil
 from pathlib import Path
 
 BASE = {"group_size": 64, "bits": 4, "mode": "affine"}
-# read by every token and 0.5 GB each: 8 bits
+# the embeddings (0.5 GB each) and the one-row gate of the shared expert, which weighs a whole expert: 8 bits
 FINE = {"group_size": 64, "bits": 8, "mode": "affine"}
 FINE_PATHS = ("language_model.model.embed_tokens", "language_model.lm_head")
 QUANT = re.compile(
@@ -68,7 +68,11 @@ def build_config(source: dict, token_id) -> dict:
         "newline_id": token_id("\n"),
         **{name: token_id(token) for name, token in TOKENS.items()},
     }
-    quant = dict(BASE) | {p: FINE for p in FINE_PATHS}
+    gates = tuple(
+        f"language_model.model.layers.{i}.mlp.shared_expert_gate"
+        for i in range(len(kinds))
+    )
+    quant = dict(BASE) | {p: FINE for p in FINE_PATHS + gates}
     config["quantization"] = config["quantization_config"] = quant
     return config
 
@@ -96,7 +100,7 @@ def text_weight(key: str, value) -> list[tuple[str, object]]:
 
 
 def scheme(path: str) -> dict | None:
-    if path in FINE_PATHS:
+    if path in FINE_PATHS or path.endswith("mlp.shared_expert_gate"):
         return FINE
     return BASE if path.startswith("language_model.") and QUANT.search(path) else None
 
@@ -129,6 +133,28 @@ def convert_shard(src: Path, dest: Path) -> None:
         raise SystemExit(f"{dest.name}: the written file is not what was converted")
     part.rename(dest)
     mx.clear_cache()
+
+
+def end_tokens(out: Path, token_id) -> None:
+    """After a sound the model ends its answer with ``<|tts_eos|>`` (the reference stops there too): one more end token."""
+    path = out / "generation_config.json"
+    data = json.loads(path.read_text()) if path.exists() else {}
+    held = data.get("eos_token_id") or []
+    held = held if isinstance(held, list) else [held]
+    data["eos_token_id"] = list(dict.fromkeys([*held, token_id("<|tts_eos|>")]))
+    path.write_text(json.dumps(data, indent=2))
+
+
+def copy_file(src: Path, dest: Path) -> None:
+    """A side file; a JSON one without the pointers to the release's own Python (``auto_map``), which is never run."""
+    if src.suffix != ".json":
+        shutil.copyfile(src, dest)
+        return
+    data = json.loads(src.read_text())
+    if isinstance(data, dict) and data.pop("auto_map", None) and "backend" in data:
+        # the tokenizer: its class only adds names for tokens that are in tokenizer.json
+        data["tokenizer_class"] = "PreTrainedTokenizerFast"
+    dest.write_text(json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def index(out: Path) -> dict:
@@ -195,7 +221,8 @@ def main() -> None:
             )
             and path.resolve() != (args.out / path.name).resolve()
         ):
-            shutil.copyfile(path, args.out / path.name)
+            copy_file(path, args.out / path.name)
+    end_tokens(args.out, token_id)
     found = index(args.out)
     (args.out / "model.safetensors.index.json").write_text(json.dumps(found, indent=1))
     (args.out / "config.json").write_text(json.dumps(config, indent=2))
