@@ -292,3 +292,14 @@ def test_no_reservation_beside_a_serving_production(q, monkeypatch, off):
     won = q._admit(jobs, gate)
     assert (won is None) is off
     assert (jobs[0].get("reserve_started") is not None) is off
+
+
+def test_starved_interactive_p0_does_not_bypass_reservation_or_gain_preemption(q):
+    old = mk("old", 0, wait=9 * H, mem_gb=10)
+    big = mk("big", 1, wait=3 * H, mem_gb=100)
+    assert admit(q, [big, old, mk("fresh", 2)]) is None
+    assert old["waiting"] == "drain"
+    fresh0 = mk("fresh0", 0)
+    backlog = mk("backlog", -3, wait=9 * H)
+    assert q._preempting([old, fresh0, backlog]) == [old, fresh0]
+    assert old["priority"] == 0  # preemption eligibility is raw p>=0, independent of age

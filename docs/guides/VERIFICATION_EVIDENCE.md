@@ -185,3 +185,24 @@ Committed on `line-verify2-evidence` (see git log). Each corrected expectation h
 
 - The speed cells (`speed_*`, `speed_ttft_long`) ran on the helper; the helper is not a timing lane, so their PASS is NOT timing evidence.
 - `identity_digest` and `logprob_drift` have no golden for these checkpoints and are INCONCLUSIVE; no golden was recorded.
+
+## Queue starvation exception and speed windows
+
+Ordinary aging keeps a job's declared priority. The retained bounded starvation admission in
+`scripts/dev/gpuq_policy.py::starved_job` is an explicit exception: after `AGE_STARVE_S` (default two hours),
+one waiting p>=0 job per lane per `AGE_STARVE_WINDOW_S` (one hour) may tie the waiting top in `_pick`.
+Thus a starved p0 can pass a fresh p2. At the effective-priority tie, gate jobs precede non-gates,
+then the starvation candidate, then raw priority and the ordinary fairness rules. Completed/running
+admission stamps bound reuse across daemon restarts. This prevents an endless higher-priority stream
+from parking interactive work forever; it is not a strict no-inversion policy.
+
+The separate p<0 backlog share waits four hours and reaches priority 2 at most, once per lane per six hours.
+Neither share changes raw preemption eligibility (p>=0 can pause backlog, never running p>=0 work),
+or bypasses memory admission/drain reservations. Both shares are suspended
+while M5 window jobs wait. The unit tests for aging, starvation, drain reservations and window order pin
+these exceptions with synthetic queue records; they make no production timing claim.
+
+In a speed window, `WINDOW_FIRST` alone grants the first group's order. Remaining jobs use their saved
+`own_priority` and submission age to distinguish new work from backlog (with a bounded backlog turn).
+`gpuq reprioritize ID 10` changes the pending priority but does not add ID to `WINDOW_FIRST`, and says so.
+A lead that wants first-group order must edit the configured `window_first` file (default `$GPUQ_DIR/WINDOW_FIRST`).

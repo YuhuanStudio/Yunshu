@@ -677,7 +677,7 @@ def _defer_for_quiet(
     return cands[0]
 
 
-# Aging. Priority is never inverted by waiting (2026-11-28 audit: a p4 that waited 60 min reached eff p6, tied a fresh p6
+# Aging. Ordinary aging never raises priority; bounded starvation admission below can invert it (2026-11-28 audit: a p4 that waited 60 min reached eff p6, tied a fresh p6
 # and won by age; p3 verification jobs then sat 6 h behind p4/p6 work). A pending job at priority >= 0 keeps its
 # declared priority; waiting AGE_S only wins it a tie by submit time against jobs of the SAME declared priority
 # (an old p1 beats a fresh p1 stream of another owner). A lower-priority job that waited AGE_STARVE_S gets ONE
@@ -932,7 +932,8 @@ def _interleave_choice(jobs, pending, winner, now) -> dict | None:
 
 
 def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
-    """Highest priority first; within it, the owner that last ran longest ago
+    """Highest priority first, except the bounded starvation admission (starved_job).
+    Within it, the owner that last ran longest ago
     (round-robin across agents), then that owner's oldest job. `eligible` filters
     out jobs the serving gate / memory admission currently blocks."""
     pending = [j for j in jobs if j["state"] == "pending"]
@@ -978,7 +979,7 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
             j is not starved,
             -max(
                 j.get("priority", 0), 0
-            ),  # an aged job never ties a higher declared priority
+            ),  # raw priority breaks ties after gate/starvation precedence
             # short jobs first, and a long one that has waited LONG_AS_SHORT_S counts as short
             not (
                 _is_short(j)
