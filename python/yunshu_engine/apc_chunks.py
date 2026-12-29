@@ -100,12 +100,25 @@ def block_rates(
 
     ``declared`` names the arrays whose cache produced them runs at a fixed number of tokens per row (Qwen4's
     quarter-resolution index blocks: one row per four tokens). An entry is kept only when that array really has one
-    axis of ``n_tokens // rate`` rows; anything else -- a length that does not divide, an axis that is ambiguous, a
-    name that is not in the checkpoint -- is dropped and the array is written whole, as before."""
+    axis of ``n_tokens // rate`` rows; anything else -- an axis that is ambiguous, a name that is not in the
+    checkpoint -- is dropped and the array is written whole, as before.
+
+    A length the rate does not divide needs no special case: a chunk covers ``CHUNK_TOKENS // rate`` whole rows and
+    the rows past the last chunk border stay in the checkpoint's own file, exactly as the tokens of a chunk's tail do
+    for a per-token array. The cache itself holds ``n_tokens // rate`` rows, so the tokens of an incomplete last row
+    are in no array to begin with."""
     out: dict[str, tuple[int, int]] = {}
     for name, rate in declared.items():
         a = arrays.get(name)
-        if a is None or rate < 2 or n_tokens % rate:
+        if a is None or rate < 2:
+            continue
+        width = chunk_rows(CHUNK_TOKENS, rate)
+        if width is None:
+            continue
+        # one case is left that no chunk can take: a length whose rows end exactly on a chunk border has no row past
+        # the last one, and a safetensors file cannot hold a zero-extent array ("cannot cast view with zeros in shape").
+        # Such a checkpoint keeps the array whole, as every checkpoint without a rate always did.
+        if n_tokens // rate == full_chunks(n_tokens) * width:
             continue
         n_rows = n_tokens // rate
         axes = [i for i, d in enumerate(a.shape) if int(d) == n_rows]

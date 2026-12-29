@@ -595,16 +595,44 @@ def test_a_padded_restore_does_not_pad_the_block_array(tmp_path):
     assert mx.array_equal(blocks, wblocks)
 
 
-def test_a_length_the_rate_does_not_divide_keeps_the_blocks_whole(tmp_path):
+def test_a_length_the_rate_does_not_divide_keeps_its_rest_in_the_tail(tmp_path):
+    """302 tokens are not a multiple of four, and that is no reason to write the block array whole: the chunks still
+    take whole rows (four of them, S // 4 = 16 rows each) and the 11 rows past the last chunk border stay in this
+    checkpoint's own file, exactly as the tokens of a chunk's tail do for a per-token array. The two tokens of an
+    incomplete last row are in no array to begin with -- the cache holds 302 // 4 rows."""
     store = _store(tmp_path)
     base = _qsa_base(400)
-    n = 302  # not a multiple of four: no whole rows past them, so the array goes back to being written whole
+    n = 302
+    key, _, path = _put_qsa(store, n, base)
+    man = _chunked_of(path)
+    assert man["rates"] == {"c1_t4": [4, 75]}
+    assert "c1_t4" in man["axes"]
+    main, _ = _shapes(path)
+    assert main["c1_t4"] == [
+        1,
+        1,
+        75 - 4 * (S // 4),
+        8,
+    ]  # the 11 rows past the chunks, not the whole 75
+    _assert_same(
+        _qsa_state(store.load_exact_cache(key, prefix_len=n)[2][1]),
+        _qsa_state(_qsa(n, base)),
+    )
+
+
+def test_a_length_whose_rows_end_on_a_chunk_border_keeps_the_blocks_whole(tmp_path):
+    """257 tokens: whole chunks' worth of rows and not one row past them. This is the one length a chunk cannot take --
+    the tail array would be empty and a safetensors file cannot hold a zero-extent array -- so the block array goes
+    back to being written whole, as every checkpoint without a rate always did. Three lengths in CHUNK_TOKENS."""
+    store = _store(tmp_path)
+    base = _qsa_base(400)
+    n = 4 * S + 1
     key, _, path = _put_qsa(store, n, base)
     man = _chunked_of(path)
     assert "rates" not in man
     assert "c1_t4" not in man["axes"]
     main, _ = _shapes(path)
-    assert main["c1_t4"] == [1, 1, 75, 8]
+    assert main["c1_t4"] == [1, 1, n // 4, 8]
     _assert_same(
         _qsa_state(store.load_exact_cache(key, prefix_len=n)[2][1]),
         _qsa_state(_qsa(n, base)),

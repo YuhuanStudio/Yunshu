@@ -430,7 +430,9 @@ def _index_block_rates(prompt_cache, arrays) -> dict[str, int]:
 def _declared_rates(prompt_cache, arrays, n_tokens: int) -> dict[str, tuple[int, int]]:
     """The per-token arrays that run at their own row rate and that chunk borders can cut: ``{name: (tokens per row,
     rows)}``, empty for a checkpoint without one. A rate a chunk would end inside (``CHUNK_TOKENS`` not a multiple of
-    it) or a length that does not divide is dropped, and with it the array goes back to being written whole."""
+    it) is dropped, and with it the array goes back to being written whole. A checkpoint length the rate does not
+    divide is not a reason to: the chunks take whole rows and the rows past the last border stay in this file. Only a
+    length whose rows end exactly on a chunk border is (``apc_chunks.block_rates``: its tail would be empty)."""
     declared = _index_block_rates(prompt_cache, arrays)
     if not declared:
         return {}
