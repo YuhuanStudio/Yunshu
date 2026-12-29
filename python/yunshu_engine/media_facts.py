@@ -42,8 +42,13 @@ def _picture(path: Path) -> dict:
     from .diffusion_adapters import model_file_dirs, resolve_controlnet_file
     from .image_pipeline import image_engine_class
 
-    engine: Any = image_engine_class(str(path))
-    family = family_for_path(path)
+    try:
+        family = family_for_path(path)
+        engine: Any = image_engine_class(str(path))
+    except ValueError:
+        # An undeclared family is a known limitation, not an unreadable checkpoint.
+        # Hidden entries still have cards (e.g. the admin's inventory of left-out models).
+        return {}
     if family is not None:
         engine = SimpleNamespace()
         family.configure(engine)

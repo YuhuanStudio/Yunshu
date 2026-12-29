@@ -2,13 +2,20 @@
 
 import importlib.util
 from concurrent.futures import Future
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from test_mflux_native_tiny import drain, model_for
 
-from yunshu_engine.arch.formats.picture_families import KLEIN, MING, QWEN_EDIT, SEEDVR2
+from yunshu_engine.arch.formats.picture_families import (
+    KLEIN,
+    MING,
+    QWEN_EDIT,
+    SEEDVR2,
+    PictureWorkspace,
+)
 from yunshu_engine.mflux_image_engine import MfluxImageEngine
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +53,14 @@ async def test_real_probe_records_exact_png_parity_for_every_declaration(
 ):
     engine = MfluxImageEngine(family.key)
     engine._model = model_for(family)
+    # This fixture has tiny random weights, not the real checkpoint measured for
+    # serving. Keep the pipeline parity test independent of full-weight admission.
+    engine._family = replace(
+        family,
+        workspace=(
+            PictureWorkspace(64, family.references, 1 << 20, "tiny CPU parity fixture"),
+        ),
+    )
 
     # Tiny arrays were built on this test's CPU stream; keep both reference and candidate
     # there. The real probe uses the engine's single MLX executor, which also loads weights.

@@ -254,3 +254,31 @@ def test_a_rule_that_fails_leaves_nothing_out_and_breaks_no_list(monkeypatch):
     for fresh in (False, True):
         got = asyncio.run(model_offer.lists(manager, fresh=fresh))
         assert got.left_out == {}
+
+
+def test_undeclared_picture_variants_are_left_out_without_tracebacks(tmp_path, caplog):
+    _model(tmp_path, "chat", LLAMA)
+    for name, cls in [
+        ("flux-dev", "FluxPipeline"),
+        ("FLUX.2-klein-9B", "Flux2KleinPipeline"),
+    ]:
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "model_index.json").write_text(json.dumps({"_class_name": cls}))
+        for part in ("transformer", "vae", "text_encoder"):
+            (folder / part).mkdir()
+            _weights(folder / part)
+        assert model_offer.reason_left_out(folder, "IMAGE_GEN") == "undeclared_picture"
+    app = FastAPI()
+    manager = _manager(tmp_path)
+    app.state.registry = type("Registry", (), {"model_manager": manager})()
+    app.include_router(models_router.router, prefix="/v1")
+    with TestClient(app) as client:
+        for _ in range(2):
+            response = client.get("/v1/models")
+            assert response.status_code == 200
+            assert {m["id"] for m in response.json()["data"]} == {"chat"}
+    assert set(manager._offer_lists.value.left_out) == {"flux-dev", "FLUX.2-klein-9B"}
+    assert all(record.exc_info is None for record in caplog.records)
+    assert "could not read the parameters" not in caplog.text
+    assert "undeclared_picture" in model_offer.REASONS

@@ -15,6 +15,26 @@ from typing import Any
 
 
 @dataclass(frozen=True)
+class PictureWorkspace:
+    """A real-checkpoint peak above resident weights, at a square output and reference bound.
+
+    All Klein reference measurements use four 1024px inputs (upstream's maximum
+    conditioning area). A point covers smaller rectangles/counts, never larger ones.
+    """
+
+    side: int
+    references: int
+    nbytes: int
+    source: str
+
+    @property
+    def reservation(self) -> int:
+        # Ten percent spare, rounded UP to MiB; no interpolation/extrapolation.
+        mib = 1 << 20
+        return ((self.nbytes * 110 + 100 * mib - 1) // (100 * mib)) * mib
+
+
+@dataclass(frozen=True)
 class PictureFamily:
     key: str
     title: str
@@ -52,6 +72,36 @@ class PictureFamily:
     latent_channels: int = 16
     vae_scale: int = 8
     control_family: str = "z-image"
+    workspace: tuple[PictureWorkspace, ...] = ()
+
+    def workspace_bytes(self, width: int, height: int, references: int) -> int:
+        """The smallest measured envelope, or a named refusal before any GPU work."""
+        side = max(width, height)
+        if (
+            min(width, height) < 64
+            or side > self.max_side
+            or width % self.dimension_multiple
+            or height % self.dimension_multiple
+        ):
+            raise ValueError(
+                f"size: {self.title} draws sides of 64..{self.max_side}, "
+                f"multiples of {self.dimension_multiple}"
+            )
+        for point in sorted(self.workspace, key=lambda p: (p.side, p.references)):
+            if side <= point.side and references <= point.references:
+                return point.reservation
+        largest = max(
+            (p.side for p in self.workspace if references <= p.references), default=0
+        )
+        if not largest:
+            raise ValueError(
+                f"size: {self.title} has no measured workspace for {references} references; "
+                "serving requires a real-weight memory measurement first"
+            )
+        raise ValueError(
+            f"size: {self.title} has measured workspace only up to {largest}x{largest} "
+            f"with {references} references; larger sides are not served"
+        )
 
     def complete(self, root: Path) -> tuple[bool, str]:
         """All declared local parts, including every indexed shard, before discovery offers a download."""
@@ -340,6 +390,8 @@ def family_for_path(model_path: str | Path) -> PictureFamily | None:
     if index.get("_class_name") == "QwenImage21Pipeline":
         return QWEN21_TURBO if "sample_sigmas" in index else QWEN21
     name = _checkpoint_name(root)
+    if index.get("_class_name") == "ZImagePipeline":
+        return Z_TURBO if "turbo" in name else Z_BASE
     if (
         "klein" in name
         and "4b" in name

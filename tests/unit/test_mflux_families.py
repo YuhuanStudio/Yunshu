@@ -38,7 +38,12 @@ def test_one_engine_for_all_new_families(tmp_path, family):
     assert e.default_steps == family.steps
     assert e.max_references == family.references
     assert e.supports_transparency == family.transparency
-    assert e.workspace_bytes("generate_image", {}) == 0
+    params = {"images": [b"source"] if family.minimum_references else []}
+    if family.workspace:
+        assert e.workspace_bytes("generate_image", params) > 0
+    else:
+        with pytest.raises(ValueError, match="size:.*no measured workspace"):
+            e.workspace_bytes("generate_image", params)
 
 
 def test_renamed_checkpoints_and_wrong_variants(tmp_path):

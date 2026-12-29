@@ -52,8 +52,20 @@ class MfluxImageEngine(ImageGenEngine):
         say_bits_what_runs(self.model_name, self._quantize, model)
 
     def workspace_bytes(self, entry: str, params: dict) -> int:
-        # Z-Image's measured workspace estimate cannot be used for these architectures.
-        return 0
+        # inspect.signature binds **kwargs as a nested dict. Account for references in
+        # both that real entry-point shape and direct estimate callers.
+        options = dict(params.get("kwargs") or {}) | params
+        refs = list(options.get("images") or [])
+        if options.get("image") is not None:
+            refs.insert(0, options["image"])
+        if not self._family.minimum_references <= len(refs) <= self._family.references:
+            raise ValueError(
+                f"images: {self._family.title} needs "
+                f"{self._family.minimum_references}..{self._family.references} source/reference images"
+            )
+        return self._family.workspace_bytes(
+            int(options.get("width", 1024)), int(options.get("height", 1024)), len(refs)
+        )
 
     def get_stats(self) -> dict:
         return super().get_stats() | {"family": self._family.key}

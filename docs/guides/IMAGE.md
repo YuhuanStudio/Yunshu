@@ -14,8 +14,10 @@ depends on the checkpoint; the engine is chosen from the model directory (`image
 | Ming-Image-0.1-Design | `inclusionAI/Ming-Image-0.1-Design` (52.883 GB original snapshot) | generations; RGBA; guidance | 12 | MIT |
 
 The four new declarations are checked with real tiny random-weight transformers and upstream denoise loops on CPU.
-Real-weight pictures and peaks await the lead's downloads and one GPU queue run per checkpoint; these are not measured
-quality or memory claims. [The complete pinned catalog](MFLUX_MODELS.md) covers all 26 model directories and 58 variants
+Klein and SeedVR2 also passed real-weight direct/served PNG parity and fixed-seed checks at 512 px. Edit-2511 and Ming
+await the lead's downloads and real-weight measurements. Native families reserve measured transient workspace through
+the memory ledger before drawing: an unmeasured family, reference count or larger side is refused with a `size:` answer,
+never admitted with a zero-byte estimate. [The complete pinned catalog](MFLUX_MODELS.md) covers all 26 model directories and 58 variants
 in mflux main, licences and agreements, exact published download bytes, estimated conversion sizes, steps and downloads.
 An unlisted edit/reference/inpaint/control/upscale/transparency capability in that table is not offered by that family.
 
@@ -45,12 +47,15 @@ For example, upscale a square input using JSON (multipart works too):
 ```
 
 Send this to `/v1/images/edits`; omit `prompt` and `denoise_strength`. A rectangular input needs a matching rectangle.
-The API's common dimension bounds remain 64–2048 px, in multiples of 64.
+The API's common dimension bounds remain 64–2048 px, in multiples of 64. Each native family's measured maximum side
+can be smaller; its declaration and `/v1/models` descriptor give that limit. Edit-2511 and Ming are declared for
+compatibility testing but drawing remains refused until their real-weight workspace is measured.
 
 mflux-save folders may have no root config. Keep a recognizable family name, or write a local `model_index.json` with
 `{"yunshu_image_family":"flux2-klein-4b"}` (likewise `seedvr2-3b`, `qwen-image-edit-2511`, `ming-image-design`) when
 renaming one. This selects an existing declaration; it does not change the weights. Klein 9B/base and other undeclared
-FLUX/Qwen variants are refused instead of being loaded into Z-Image.
+FLUX/Qwen variants are refused instead of being loaded into Z-Image. Their folders are omitted from model lists with
+the named reason `undeclared_picture`; reading their inventory cards does not log a parameter-reading traceback.
 
 ### Better sentences and Qwen halfway pictures
 
