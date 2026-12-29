@@ -11,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from kldcap import qask, qbusy, qhand, qidentity, qlong  # noqa: E402
 
 from tests.support.quality_identity_support import edit as _edit  # noqa: E402
-from tests.support.quality_identity_support import sources as copy_sources
 from tests.support.quality_identity_support import frozen_sources as copy_frozen_sources
+from tests.support.quality_identity_support import sources as copy_sources
 from yunshu_verify import quality, quality_short, quality_teacher  # noqa: E402
 
 

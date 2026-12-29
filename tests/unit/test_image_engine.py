@@ -7,6 +7,7 @@ import asyncio
 import io
 import json
 import struct
+from pathlib import Path
 
 import mlx.core as mx
 import pytest
@@ -37,6 +38,30 @@ def engine(model, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(ie, "model_file_dirs", lambda *a: [tmp_path])
     e = ie.ImageGenEngine(str(tmp_path / "z-image-turbo"))
     e._model = model
+    # This fixture replaces the full checkpoint by width-64/32 random modules
+    # (the VAE stays full-sized). Its first three 64px renders grew sampled CPU
+    # phys_footprint by 790,086,376 bytes, including lazy weights/imports:
+    # fixtures/tiny_image_workspace.json. Reserve a whole GiB, still through
+    # the real ledger; the full checkpoint's measured 512px floor is 5.055 GiB
+    # and does not describe this injected model. Keep that production table.
+    footprint = json.loads(
+        (Path(__file__).parents[1] / "fixtures/tiny_image_workspace.json").read_text()
+    )
+    assert [
+        model.transformer.dim,
+        len(model.transformer.layers),
+        *model.text_encoder.embed_tokens.weight.shape,
+        len(model.text_encoder.layers),
+        model.tokenizers["z_image"].max_length,
+    ] == footprint["geometry"]
+    budget = footprint["fixture_workspace_bytes"]
+    assert footprint["growth_bytes"] < budget
+    full_workspace = e.workspace_bytes
+    monkeypatch.setattr(
+        e,
+        "workspace_bytes",
+        lambda entry, params: min(full_workspace(entry, params), budget),
+    )
     return e
 
 
@@ -56,6 +81,28 @@ def _png(color=(200, 30, 90), mode="RGB"):
 def test_a_seed_repeats_and_no_seed_does_not(engine):
     assert _picture(engine) == _picture(engine)
     assert _picture(engine, seed=None) != _picture(engine, seed=None)
+
+
+def test_the_tiny_picture_reserves_its_workspace_and_refuses_when_it_cannot_fit(
+    engine, monkeypatch
+):
+    from yunshu_engine.memory_admission import MemoryAdmissionError
+    from yunshu_engine.memory_ledger import get_ledger
+
+    ledger, seen = get_ledger(), []
+    make = engine._make
+
+    def observe(*args, **kwargs):
+        seen.append(ledger.total("workspace"))
+        return make(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "_make", observe)
+    assert _picture(engine)
+    assert seen == [1 << 30] and ledger.total("workspace") == 0
+    monkeypatch.setattr(ledger.admission(), "_ceiling_free", lambda: 512 << 20)
+    with pytest.raises(MemoryAdmissionError, match="Metal working set"):
+        _picture(engine)
+    assert seen == [1 << 30]  # refused before building the picture generator
 
 
 def test_requests_are_refused_before_anything_runs(engine):

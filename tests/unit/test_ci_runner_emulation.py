@@ -1,5 +1,6 @@
 """ci-local must see what the hosted runner sees: the pieces that emulate it are pure and checked here without a GPU."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +28,7 @@ os.close(root)
     subprocess.run(
         [sys.executable, "-c", code],
         cwd=tmp_path,
-        env={**__import__("os").environ, "PYTHONPATH": str(ROOT)},
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
         check=True,
     )
 
