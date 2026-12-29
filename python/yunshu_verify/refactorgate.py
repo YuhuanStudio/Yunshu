@@ -4,8 +4,8 @@ A commit declares it with a subject starting ``refactor`` (optionally ``refactor
 ``Lossless: no`` trailer declares the opposite. EVERY engine-touching non-merge commit of ``base..cand`` must declare lossless (one
 undeclared or ``no`` commit means the candidate is not declared lossless: fail closed; docs / tests / scripts commits and merges need none). ``scripts/dev/commit_lossless_check.py`` is the commit-msg check that makes
 the declaration mandatory for a commit touching engine code, so the default does not depend on an author remembering a convention.
-The dispatch trace of a decode round and a prefill span must be identical and the host time within noise; then the speed stages (paired
-wall-clock pairs) are skipped, because equivalent dispatch traces cannot differ in speed beyond what the host time already bounds. A
+The dispatch trace of a decode round and a prefill span must be identical and the host time within noise; and the arms must share kernel bodies and dependencies; only then are the speed stages (paired
+wall-clock pairs) skipped. Equal dispatch names alone do not bound device runtime. A
 trace that differs, or an unclear host time, runs the whole suite as given. ``--refactor`` forces the gate, ``--no-refequiv`` skips it.
 """
 
@@ -63,8 +63,14 @@ def range_commits(base: str, cand: str, git) -> list[tuple[str, list[str]]]:
     return commits
 
 
-def stages_after_gate(stages: list[str], results: list[dict]) -> tuple[list[str], str]:
-    """The stages still to run after a passing refequiv (every mode PASS and no mode asked for speed pairs), and why."""
+def stages_after_gate(
+    stages: list[str], results: list[dict], runtime_differs: bool = False
+) -> tuple[list[str], str]:
+    """The stages still to run after refequiv (every mode PASS, shared runtime, no request for speed pairs), and why."""
+    if runtime_differs:
+        return list(
+            stages
+        ), "runtime source may differ under identical traces: speed pairs retained"
     if results and all(
         r["status"] == "PASS" and not r.get("speed_pairs") for r in results
     ):

@@ -274,7 +274,9 @@ def _refactor_gate(a) -> int | None:
         )
         return rc
     suite, stages = ab.parse_suite(a.suite)
-    kept, why = refactorgate.stages_after_gate(stages, ns.refequiv_results)
+    kept, why = refactorgate.stages_after_gate(
+        stages, ns.refequiv_results, refactorgate.runtime_may_differ(a.base, a.cand)
+    )
     print(f"yunshu-verify ab: {why}")
     if kept != stages:
         if not kept:

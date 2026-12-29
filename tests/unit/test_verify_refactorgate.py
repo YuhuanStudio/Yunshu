@@ -416,3 +416,11 @@ def test_proxy_continues_full_pairs_and_records_inconclusive(monkeypatch):
     assert not getattr(a, "skip_ttft_prefill", ())
     assert a.proxy_refequiv["exit_code"] == 2
     assert a.proxy_refequiv["results"][0]["status"] == "INCONCLUSIVE"
+
+
+def test_forced_refactor_cannot_skip_pairs_after_embedded_body_change(monkeypatch):
+    cli, _ = _fake(monkeypatch, "refactor: kernel body", [_res(), _res()])
+    monkeypatch.setattr(rg, "runtime_may_differ", lambda *a: True)
+    a = _ns(refactor=True)
+    assert cli._refactor_gate(a) is None
+    assert a.suite == "smoke,identity,speed"
