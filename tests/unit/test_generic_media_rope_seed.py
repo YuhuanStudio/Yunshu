@@ -83,6 +83,58 @@ class _GlmLikeLM:
         return mx.zeros((1, n, 8))
 
 
+class _CanvasLikeLM:
+    """MiniCPM-V 4.7's contract: the canvas index is built from crop grids inside ``get_input_embeddings``
+    and handed to the language model as a ``position_ids`` prompt kwarg; asked for it from token IDs alone
+    the family is refused ("require crop grids")."""
+
+    def __init__(self):
+        self._position_ids = None
+        self._rope_deltas = None
+        self.observed = []
+
+    def get_rope_index(self, ids, image_grid_thw, video_grid_thw, mask):
+        raise ValueError(
+            "MiniCPM-V 4.7 visual positions require crop grids from get_input_embeddings."
+        )
+
+    def __call__(self, ids, cache=None, position_ids=None, **kwargs):
+        n = int(ids.shape[1])
+        # the chunk's own slice of the prompt's index, whatever numbered it
+        self.observed.extend(position_ids[0, 0, :n].tolist())
+        return mx.zeros((1, n, 8))
+
+
+def _canvas_row(total):
+    from yunshu_engine.round_driver.generic import PromptFeatures
+
+    index = mx.broadcast_to(mx.arange(total).reshape(1, 1, total) + 11, (3, 1, total))
+    return _CanvasLikeLM(), SimpleNamespace(
+        req=SimpleNamespace(ids=list(range(total)), media=True),
+        cache=[],
+        features=PromptFeatures(
+            {"inputs_embeds": mx.zeros((1, total, 8)), "position_ids": index},
+            total,
+        ),
+        state=generic.RowState(),
+    )
+
+
+def test_a_model_that_hands_its_own_positions_is_not_asked_to_rebuild_them():
+    lm, row = _canvas_row(12)
+    generic.seed_media_rope(lm, row, row.features)
+    assert row.state.saved == {}
+
+
+def test_a_canvas_models_media_prompt_longer_than_the_chunk_keeps_its_own_positions():
+    total = 10
+    lm, row = _canvas_row(total)
+    generic.prefill(lm, row, 0, 4)
+    generic.prefill(lm, row, 4, 8)
+    generic.prefill(lm, row, 8, total)
+    assert lm.observed == [i + 11 for i in range(total)]
+
+
 def test_a_media_prompt_longer_than_the_chunk_numbers_every_chunk_from_the_whole_prompts_index():
     from yunshu_engine.round_driver.generic import PromptFeatures
 

@@ -484,6 +484,12 @@ def seed_media_rope(lm: Any, row: Any, feats: PromptFeatures) -> None:
     get_index = getattr(lm, "get_rope_index", None)
     if get_index is None or not hasattr(lm, "_position_ids"):
         return
+    if feats.kwargs.get("position_ids") is not None:
+        # The family already built the index and handed it to us: MiniCPM-V 4.7 numbers its prompt from
+        # crop grids inside ``get_input_embeddings`` (the canvas) and returns the positions as a prompt
+        # kwarg, and refuses to be asked for them from token IDs alone. Those positions ride along in
+        # every chunk (they are sequence aligned), so there is nothing here to rebuild.
+        return
     ids = mx.array(row.req.ids, dtype=mx.int32)[None]
     position_ids, deltas = get_index(
         ids,
