@@ -9,8 +9,13 @@ bundle.py    GET /yunshu/bundle, /yunshu/bundle/manifest
 leases.py    GET|POST /yunshu/leases, GET|DELETE /yunshu/leases/{id} (memory and GPU time of jobs outside the server; internal)
 maintenance.py GET|POST /yunshu/maintenance (pause serving: unload every model, inference 503, gateway up)
 
-Access follows the inference endpoints: open on a default local server, gated by
-``YUNSHU_AUTH_TOKEN`` when one is set.
+Access is two rules, not one. Inference (``/yunshu/status``, ``/requests/recent``, the ``/requests``
+routes, ``/yunshu/config`` with no auth configured) follows the inference endpoints and is open to
+anyone who can reach the port. Everything else here asks for more: ``can_manage_models``,
+``can_unload_models`` or ``admin``. With no auth configured that is granted only to a caller from
+this machine (``local_operator``: the console, ``curl`` on loopback); a remote one gets a 401 saying
+to set a token. With ``YUNSHU_AUTH_TOKEN`` or stored keys, every route including inference needs a
+credential, and these need an ``admin``-scope key. Pinned by ``tests/unit/test_yunshu_operator_access.py``.
 """
 
 from fastapi import APIRouter

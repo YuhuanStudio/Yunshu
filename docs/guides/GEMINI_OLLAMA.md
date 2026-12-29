@@ -21,10 +21,15 @@ Routes:
 Model names may carry the `models/` prefix. The key is read from `x-goog-api-key`, from `Authorization: Bearer`, or
 from `?key=` on Gemini paths. Errors use Google's `{"error": {"code", "message", "status"}}` envelope.
 
-Not supported: `candidateCount` other than 1 (a 400), `safetySettings`, `cachedContent` and hosted tools such as
-`googleSearch`, which are ignored, as is any `generationConfig` key that is not a sampling, stop, schema, logprobs or thinking
-field (the supported keys are in the API_SURFACE Gemini table). Function calling, JSON-schema output, thinking config and usage metadata are
-supported.
+`safetySettings` is accepted and ignored (no safety classifier runs, so no `safetyRatings` come back);
+`cachedContent` is a 400 — the prefix cache is automatic.
+Three hosted tools run on this server's own tools and answer in Gemini's shape: `googleSearch`
+(`groundingMetadata`), `urlContext` (`urlContextMetadata`) and `codeExecution` (`executableCode` /
+`codeExecutionResult` parts; it needs `YUNSHU_CODE_EXECUTION`). A streaming request answers after that loop
+finishes, one chunk per part. Every other hosted tool — `googleMaps`, `fileSearch`, `computerUse`, `retrieval`,
+`mcpServers` — is a 400 naming it. So is `candidateCount` other than 1. Any `generationConfig` key that is not a
+sampling, stop, schema, logprobs or thinking field is ignored (the supported keys are in the API_SURFACE Gemini
+table). Function calling, JSON-schema output, thinking config and usage metadata are supported.
 
 ### google-genai SDK
 

@@ -436,23 +436,29 @@ def validate_context_window(
     model_id: str | None = None,
     engine=None,
 ) -> None:
-    """Validate that prompt token count does not exceed max context window.
+    """Validate that the prompt leaves room for an answer inside the context window.
 
-    Raises HTTPException 400 if the prompt is too long.
+    Raises HTTPException 400 if the prompt is too long. A prompt that *fills* the window is too
+    long as well: there is no token left to decode, and :func:`token_budget.plan` refuses the same
+    request — one boundary, one sentence (``token_budget.no_room_message``), so a caller that runs
+    this guard alone cannot hand a full window to the engine.
     """
     from fastapi import HTTPException
 
+    from .token_budget import no_room_message
+
     max_ctx = get_max_context_window(model_id, engine)
-    if max_ctx and num_prompt_tokens > max_ctx:
-        raise HTTPException(
-            status_code=400,
+    if max_ctx and num_prompt_tokens >= max_ctx:
+        if num_prompt_tokens > max_ctx:
             # The leading clause is Anthropic's own wording: Claude Code parses
             # "prompt is too long: N tokens > M" to learn the real window and compact.
-            detail=(
+            detail = (
                 f"prompt is too long: {num_prompt_tokens} tokens > {max_ctx} maximum; "
                 f"the prompt exceeds max context window of {max_ctx} tokens"
-            ),
-        )
+            )
+        else:
+            detail = no_room_message(num_prompt_tokens, max_ctx)
+        raise HTTPException(status_code=400, detail=detail)
 
 
 def get_max_prefill_tokens() -> int:

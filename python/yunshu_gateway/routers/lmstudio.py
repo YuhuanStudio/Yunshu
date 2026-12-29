@@ -9,7 +9,9 @@ integrations do not exist here (an ephemeral MCP server does)."""
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -147,6 +149,144 @@ def _v1_model(m: dict) -> dict:
 @router.get("/api/v1/models")
 async def v1_models(request: Request) -> dict:
     return {"models": [_v1_model(m) for m in _v1_listed(await _listed(request))]}
+
+
+# ── /api/v1/models/{load,unload,download} ──────────────────────────────────
+
+
+async def _object_body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        raise _bad("the body is not JSON") from None
+    if not isinstance(body, dict):
+        raise _bad("the body is a JSON object")
+    return body
+
+
+# LM Studio loads an instance with a config of its own. A model here is loaded once by the
+# server, at the server's settings: no per-instance context length, expert count, attention
+# toggle, KV placement or evaluation batch. A request that asks for one is told so, rather
+# than told the model loaded with a config it never got.
+_LOAD_KNOBS = {
+    "context_length": "the context a model runs at is a server setting, not per instance",
+    "eval_batch_size": "evaluation batch size is a server setting, not per instance",
+    "flash_attention": "attention is what the checkpoint's layer runs; there is no toggle",
+    "num_experts": "the expert count is the checkpoint's, not a load option",
+    "offload_kv_cache_to_gpu": "KV placement is a server setting, not per instance",
+}
+
+
+@router.post("/api/v1/models/load")
+async def v1_load(request: Request) -> dict:
+    """Load a model (LM Studio's own path, our model manager behind it)."""
+    from .models import LoadModelRequest, load_model
+
+    body = await _object_body(request)
+    asked = [knob for knob in _LOAD_KNOBS if body.get(knob) not in (None, False)]
+    if asked:
+        raise _bad(
+            "{} cannot be set here: {}".format(
+                ", ".join(sorted(asked)),
+                "; ".join(_LOAD_KNOBS[knob] for knob in sorted(asked)),
+            )
+        )
+    model = body.get("model")
+    if not isinstance(model, str) or not model.strip():
+        raise _bad("model is required")
+    started = time.monotonic()
+    result = await load_model(LoadModelRequest(model=model.strip()), request)
+    card = next((m for m in await _listed(request) if m["id"] == model.strip()), None)
+    facts = _facts(card) if card else {}
+    loaded: dict[str, Any] = {
+        "type": _v1_model(card)["type"] if card else "llm",
+        # one instance per model here, named by the model id, as /api/v1/models lists it
+        "instance_id": model.strip(),
+        "load_time_seconds": round(time.monotonic() - started, 3),
+        "status": result.get("status") or "loaded",
+    }
+    if body.get("echo_load_config"):
+        # what the model actually runs at, as far as this server knows it
+        loaded["load_config"] = {
+            "context_length": facts.get("max_context_length"),
+            "quantization": facts.get("quantization"),
+        }
+    return loaded
+
+
+@router.post("/api/v1/models/unload")
+async def v1_unload(request: Request) -> dict:
+    """Unload a model instance (LM Studio's body, our unload route behind it)."""
+    from .models import unload_model
+
+    body = await _object_body(request)
+    instance_id = body.get("instance_id")
+    if not isinstance(instance_id, str) or not instance_id.strip():
+        raise _bad("instance_id is required")
+    await unload_model(instance_id.strip(), request)
+    return {"instance_id": instance_id.strip()}
+
+
+# LM Studio's download states; ours are more of them, so a cancelled job is a failed one.
+_DOWNLOAD_STATES: dict[str | None, str] = {
+    "queued": "downloading",
+    "running": "downloading",
+    "paused": "paused",
+    "done": "completed",
+    "failed": "failed",
+    "cancelled": "failed",
+}
+
+
+def _iso(seconds: float | None) -> str | None:
+    return (
+        datetime.fromtimestamp(seconds, UTC).isoformat().replace("+00:00", "Z")
+        if seconds is not None
+        else None
+    )
+
+
+def _download_view(job: dict) -> dict[str, Any]:
+    eta = job.get("eta_s")
+    return {
+        "job_id": job["id"],
+        "status": _DOWNLOAD_STATES.get(job.get("state"), "failed"),
+        **({"bytes_per_second": job["rate_bps"]} if job.get("rate_bps") else {}),
+        **({"estimated_completion": _iso(time.time() + eta)} if eta else {}),
+        **({"completed_at": _iso(job["finished"])} if job.get("finished") else {}),
+        **({"total_size_bytes": job["bytes_total"]} if job.get("bytes_total") else {}),
+        "downloaded_bytes": job.get("bytes_done") or 0,
+        **({"started_at": _iso(job["started"])} if job.get("started") else {}),
+        **({"error": job["error"]} if job.get("error") else {}),
+    }
+
+
+@router.post("/api/v1/models/download", status_code=202)
+async def v1_download(request: Request) -> dict:
+    """Start a hub download (LM Studio's path, the download registry behind it)."""
+    from .admin_models import DownloadRequest, start_download
+
+    body = await _object_body(request)
+    # a quantization is a choice of checkpoint here, carried by the repo id
+    if body.get("quantization") not in (None, ""):
+        raise _bad(
+            "quantization cannot be set here: pick the checkpoint by its repo id"
+        )
+    repo = body.get("model")
+    if not isinstance(repo, str) or not repo.strip():
+        raise _bad("model is required")
+    job = await start_download(DownloadRequest(repo=repo.strip()), request)
+    return _download_view(job)
+
+
+@router.get("/api/v1/models/download/status/{job_id}")
+async def v1_download_status(job_id: str, request: Request) -> dict:
+    from .. import downloads as dl
+
+    job = dl.get_registry().get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    return _download_view(job.to_dict())
 
 
 # ── /api/v1/chat ────────────────────────────────────────────────────────────

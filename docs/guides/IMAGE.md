@@ -126,8 +126,9 @@ this model and answer 501 by name. Reference images are resized by mflux to a 10
 - **ControlNet**: put `Qwen-Image-2.1-Fun-Controlnet-Union.safetensors` (7.6 GB, `alibaba-pai`, its own licence) in the
   models directory or `controlnet/` under it and send `control_image` to `/v1/images/generations`. Its file name has to
   say `qwen`. The branch is read on first use and shares the loaded model.
-- **LoRA and LoKr**: `<lora:NAME:0.8>` in the prompt, found as for Z-Image, or `load_lora_adapter`. Every key of the
-  file has to name a layer of the transformer, otherwise `400`.
+- **LoRA and LoKr**: `<lora:NAME:0.8>` in the prompt, found as for Z-Image, or `load_lora_adapter(path, scale)` — the
+  strength the pictures are drawn at until `unload_lora_adapter()`. The rank is the file's own; a file-based adapter
+  carries it in the shapes it stores. Every key of the file has to name a layer of the transformer, otherwise `400`.
 
 **Licence.** The Qwen Research License allows personal and research use; commercial use needs a separate licence from
 Alibaba. The weights are not redistributed by Yunshu.

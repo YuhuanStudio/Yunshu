@@ -24,7 +24,10 @@ Yunshu 在 `/v1beta` 下提供 Gemini API，因此為它寫的工具（`google-g
 | `POST .../{model}:countTokens` | <Support status="supported">真實</Support> | 以聊天模板計算 `contents`（及 `generateContentRequest`）的 token 數。 |
 | `GET /v1beta/models`、`GET /v1beta/models/{model}` | <Support status="supported">真實</Support> | `name`、`baseModelId`、`inputTokenLimit`、`supportedGenerationMethods`。 |
 | `candidateCount` 不為 1 | <Support status="unsupported">400</Support> | 每個請求只有一個候選。 |
-| `safetySettings`、`cachedContent`、`googleSearch` 與其他託管工具 | <Support status="unsupported">忽略</Support> | 接受但忽略；自動前綴快取就是 `cachedContent` 的替代。 |
+| `safetySettings` | <Support status="partial">接受但忽略</Support> | 不執行安全分類器，因此不會返回 `safetyRatings`。 |
+| `cachedContent` | <Support status="unsupported">400</Support> | 自動前綴快取已經做了這件事。 |
+| `googleSearch`、`urlContext`、`codeExecution` | <Support status="supported">真實</Support> | 由本服務的自有工具執行，並以 Gemini 的形狀回覆：`groundingMetadata`、`urlContextMetadata`、`executableCode` / `codeExecutionResult` 部件。串流回應在工具迴圈結束後依部件逐塊回覆。`codeExecution` 需要 `YUNSHU_CODE_EXECUTION`。 |
+| `googleMaps`、`fileSearch`、`computerUse`、`retrieval`、`mcpServers` 等其他託管工具 | <Support status="unsupported">400</Support> | 錯誤中會指出名稱。 |
 
 ## 用戶端
 

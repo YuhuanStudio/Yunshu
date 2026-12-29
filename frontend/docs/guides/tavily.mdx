@@ -45,10 +45,10 @@ Errors use `detail.error`, with 400, 401, 403, 404, 413, 429 and 500 as applicab
 
 ## Retrieval and latency
 
-The SERP is a provider. Built-in metasearch runs direct DDG HTML and Wikipedia, plus configured keyed sources, in parallel, and reciprocal-rank fusion deduplicates candidates.
+The SERP is a provider. Built-in metasearch runs the keyless sources (Wikipedia plus weather and news feeds) and configured keyed sources, in parallel, and reciprocal-rank fusion deduplicates candidates.
 
 <Callout type="warn">
-Query text leaves the machine to these providers. DDG is best effort and can block automation. SearXNG is optional and needs an explicit instance; it is never required or recommended.
+Query text leaves the machine to these providers. DDG HTML is opt-in with `YUNSHU_WEB_DDG=1`: it is best effort and blocks automation, so it stays off by default. SearXNG is optional and needs an explicit instance; it is never required or recommended.
 </Callout>
 
 `yunshu config` shows the most recent query-free provider health snapshot; `GET /tavily/providers` shows live health. Three consecutive failures trigger bounded exponential backoff, and a half-open probe restores a recovered source. Captcha and rate limits back off immediately.

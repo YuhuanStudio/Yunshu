@@ -14,7 +14,7 @@ The code lives in `python/yunshu_gateway/sandbox/` and is wired in as a server t
 - **`containers.py`** keeps one workspace directory per container, with idle expiry and a total size cap.
 - **`executor.py`** turns a tool call into a sandboxed process. `bash_code_execution` runs under `srt`; `text_editor_code_execution` (`view`, `create`, `str_replace`) runs in-process with paths confined to the container.
 
-The model sees two sub-tools under one declared tool (`code_execution_20250825`, with the `20260120` and `20260521` types accepted and behaving the same). The server runs the tool loop and returns `server_tool_use` and result blocks like the official API.
+The model sees up to three sub-tools under one declared tool: `bash_code_execution`, `text_editor_code_execution` and `code_execution` (Python). Which ones it gets depends on the declared version — `code_execution_20250522` is Python only with a fresh interpreter per call, `code_execution_20250825` is bash and the text editor plus Python when the request lets the code call client tools, and `code_execution_20260120` or later is all three with the interpreter's state persisting between calls in the container. A client tool that lists a `code_execution_*` caller in `allowed_callers` is offered to the code, not to the model. The server runs the tool loop and returns `server_tool_use` and result blocks like the official API.
 
 ## Why
 
@@ -95,15 +95,15 @@ Violations are logged as metadata only (container id, return code, byte counts).
 ## Differences from Anthropic's container
 
 - It runs on macOS, not Linux x86_64. The Python is the interpreter Yunshu runs on, with the standard library only.
-- There is no REPL state between calls and no programmatic tool calling.
-- OpenAI `code_interpreter` and `shell` are not served yet.
+- OpenAI `code_interpreter` and hosted `shell` run in the same sandbox on the Responses path, and answer in OpenAI's shape (`code_interpreter_call` with `code_interpreter_call.outputs`, `shell_call`).
 - The sandbox depends on macOS `sandbox-exec`, which Apple marks deprecated, and `srt` is a 0.0.x release (the guide records 0.0.81 as tested).
 
 ## How to verify
 
 ```bash
 yunshu doctor        # the "code execution" row shows the srt version and a self-test
-uv run pytest tests/unit/test_sandbox_core.py tests/unit/test_server_tools_code_execution.py -q
+uv run pytest tests/unit/test_sandbox_core.py tests/unit/test_server_tools_code_execution.py \
+    tests/unit/test_server_tools_responses_code.py tests/unit/test_server_tools_code_programmatic.py -q
 ```
 
 `tests/unit/test_sandbox_srt_integration.py` exercises a real `srt` when one is installed.

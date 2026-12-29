@@ -24,7 +24,10 @@ Send the key as `x-goog-api-key`, `Authorization: Bearer ...` or, on Gemini path
 | `POST .../{model}:countTokens` | <Support status="supported">real</Support> | The chat template's token count of `contents` (and `generateContentRequest`). |
 | `GET /v1beta/models`, `GET /v1beta/models/{model}` | <Support status="supported">real</Support> | `name`, `baseModelId`, `inputTokenLimit`, `supportedGenerationMethods`. |
 | `candidateCount` other than 1 | <Support status="unsupported">400</Support> | One candidate per request. |
-| `safetySettings`, `cachedContent`, `googleSearch` and other hosted tools | <Support status="unsupported">ignored</Support> | Accepted and ignored; the automatic prefix cache does the job of `cachedContent`. |
+| `safetySettings` | <Support status="partial">accepted and ignored</Support> | No safety classifier runs, so no `safetyRatings` come back. |
+| `cachedContent` | <Support status="unsupported">400</Support> | The automatic prefix cache does the job. |
+| `googleSearch`, `urlContext`, `codeExecution` | <Support status="supported">real</Support> | Run on this server's own tools and answer in Gemini's shape: `groundingMetadata`, `urlContextMetadata`, `executableCode` / `codeExecutionResult` parts. A stream answers after the tool loop, one chunk per part. `codeExecution` needs `YUNSHU_CODE_EXECUTION`. |
+| `googleMaps`, `fileSearch`, `computerUse`, `retrieval`, `mcpServers` and other hosted tools | <Support status="unsupported">400</Support> | Named in the error. |
 
 ## Clients
 

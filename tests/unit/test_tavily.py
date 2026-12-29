@@ -94,9 +94,10 @@ def test_every_sdk_search_field_and_empty_values(client, srv):
         "start_date": "",
         "end_date": [],
         "days": 7,
-        "max_age_hours": 0,
+        # Tavily's default: no limit. 0 would mean "only what is newer than this instant"
+        # and now that the window is honoured it drops the fixture result (dated 2026-10-07).
+        "max_age_hours": -1,
         "fetch_timeout": 1,
-        "cache_fallback": True,
         "include_published_date": True,
         "filter_by_published_date": True,
         "include_answer": False,
@@ -156,6 +157,52 @@ def test_answer_only_requested_and_zero_results(client, srv):
     assert len([call for call in srv.calls if call[0] == "generate"]) == 1
     response = client.post("/tavily/search", json={"query": "Paris", "max_results": 0})
     assert response.json()["results"] == []
+
+
+def test_max_age_hours_accepts_the_default_and_filters(client, srv):
+    """The fixture result is dated 2026-10-07, months older than any hour window a test
+    can ask for. Tavily's own default (-1) means "no limit" and must not be refused; a
+    window in hours must actually drop what is older than it."""
+    default = client.post(
+        "/tavily/search", json={"query": "Paris weather", "max_age_hours": -1}
+    )
+    assert default.status_code == 200, default.text
+    assert len(default.json()["results"]) == 1
+
+    recent = client.post(
+        "/tavily/search", json={"query": "Paris weather", "max_age_hours": 24}
+    )
+    assert recent.status_code == 200, recent.text
+    assert recent.json()["results"] == []
+
+
+def test_a_field_nothing_honours_is_refused_by_name(client):
+    """`cache_fallback` (search) and `categories` (crawl, map) are declared here but are
+    not part of Tavily's own request shape for those endpoints, and nothing acts on
+    either: no search result is stored to fall back to, and a crawl returns the pages
+    the site holds. A client that asks for one is told, instead of being served a result
+    it did not ask for. Leaving the default alone stays a 200."""
+    asked = client.post(
+        "/tavily/search", json={"query": "Paris weather", "cache_fallback": True}
+    )
+    assert asked.status_code == 400, asked.text
+    assert "cache_fallback" in asked.text
+
+    default = client.post(
+        "/tavily/search", json={"query": "Paris weather", "cache_fallback": False}
+    )
+    assert default.status_code == 200, default.text
+
+    for endpoint in ("crawl", "map"):
+        named = client.post(
+            f"/tavily/{endpoint}",
+            json={"url": "example.org", "categories": ["news"]},
+        )
+        assert named.status_code == 400, named.text
+        assert "categories" in named.text
+
+        plain = client.post(f"/tavily/{endpoint}", json={"url": "example.org"})
+        assert plain.status_code == 200, plain.text
 
 
 def test_extract_failures_and_single_url(client):

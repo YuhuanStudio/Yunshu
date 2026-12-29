@@ -16,7 +16,7 @@ See [Server tools](/docs/api/server-tools) for the request and response shapes, 
 A Responses request may carry `web_search` together with the client's own freeform custom or namespace tools (every Codex request that enables web search). The server-tool loop reads such a round like any other Responses stream; it used to discard it and end the response with `response.failed` ("generation failed").
 
 <Callout type="warn">
-Web search is not offline inference. With the default settings the **query text, and your IP address, leave the machine** to reach DuckDuckGo, Wikipedia and any provider you configured. Queries are written by the model and can contain context from the conversation. Fetched URLs are visible to the origin sites. No conversation history and no client credentials are forwarded, and provider keys go only to their own search APIs. To keep everything local, set `YUNSHU_WEB_SEARCH_PROVIDER=none`.
+Web search is not offline inference. With the default settings the **query text, and your IP address, leave the machine** to reach the keyless sources (Wikipedia plus weather and news feeds) and any provider you configured. Queries are written by the model and can contain context from the conversation. Fetched URLs are visible to the origin sites. No conversation history and no client credentials are forwarded, and provider keys go only to their own search APIs. To keep everything local, set `YUNSHU_WEB_SEARCH_PROVIDER=none`.
 </Callout>
 
 ## Choose a search provider
@@ -25,11 +25,11 @@ Web search is not offline inference. With the default settings the **query text,
 
 | Value | Behavior |
 |---|---|
-| `auto` | Runs the keyless sources (DuckDuckGo HTML and Wikipedia) and every provider that has credentials in parallel. Results are deduplicated and fused with reciprocal-rank fusion, and each source has health backoff so a failing source stops slowing queries down |
+| `auto` | Runs the keyless sources (Wikipedia, plus weather and news feeds, and DuckDuckGo HTML if you enable it below) and every provider that has credentials in parallel. Results are deduplicated and fused with reciprocal-rank fusion, and each source has health backoff so a failing source stops slowing queries down |
 | `none` | Disables server-side search. Requests that declare a search tool get an `unavailable` tool error |
 | `searxng`, `brave`, `tavily`, `exa`, `serper`, `perplexity`, `mojeek`, `marginalia`, `ddg_html`, `wikipedia`, `mwmbl` | Use exactly that provider |
 
-DuckDuckGo HTML is best effort: it may block automated queries. `YUNSHU_WEB_KEYLESS=0` turns off the keyless sources (DuckDuckGo and Wikipedia), which leaves only providers you configured.
+DuckDuckGo HTML is best effort and blocks automated queries, so `YUNSHU_WEB_DDG=1` is what turns it on. `YUNSHU_WEB_KEYLESS=0` turns off every keyless source, which leaves only providers you configured.
 
 ```bash
 # Default: keyless sources plus any configured provider
@@ -51,10 +51,11 @@ All of these are registered in the settings registry and listed in [Configuratio
 |---|---|---|
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | provider selector, see above |
 | `YUNSHU_WEB_SEARCH_RESULTS` | `5` | results returned per `web_search` call |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `1.0` | per-provider deadline in seconds in metasearch, so a slow source cannot hold up the query |
-| `YUNSHU_WEB_KEYLESS` | on | allow keyless DuckDuckGo and Wikipedia |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `4.0` | per-provider deadline in seconds in metasearch, so a slow source cannot hold up the query. At 1 s a cold connection timed out and `web_search` failed with no keyed provider |
+| `YUNSHU_WEB_KEYLESS` | on | allow the keyless sources: Wikipedia, the weather and news feeds, and DuckDuckGo when enabled below |
 | `YUNSHU_SEARXNG_URL` | unset | base URL of your own SearXNG instance with JSON output enabled. Optional: the built-in metasearch needs no SearXNG |
 | `YUNSHU_BRAVE_API_KEY`, `YUNSHU_TAVILY_API_KEY`, `YUNSHU_EXA_API_KEY`, `YUNSHU_SERPER_API_KEY`, `YUNSHU_PERPLEXITY_API_KEY`, `YUNSHU_MOJEEK_API_KEY`, `YUNSHU_MARGINALIA_API_KEY` | unset | credentials for hosted search APIs. A configured key joins `auto` |
+| `YUNSHU_WEB_DDG` | off | opt in to DuckDuckGo HTML. Best effort and it answers automated queries with a challenge, so it stays off until you want it |
 | `YUNSHU_WEB_MWMBL` | off | opt in to the Mwmbl small-web index. Its data is CC-BY-NC-SA 4.0 (noncommercial, attribution, share-alike). Choosing `mwmbl` explicitly also opts in |
 | `YUNSHU_WEB_SEARCH_HEALTH_FILE` | `~/.yunshu/cache/websearch-health.json` | a small snapshot of provider health. It stores no query text and no result pages |
 | `YUNSHU_WEB_RESEARCH` | off | enrich snippets with excerpts from the origin pages (extra fetches: those URLs leave the machine too) |
@@ -93,7 +94,7 @@ Extracted pages are treated as untrusted data. The research enrichment removes h
 
 ## Tool errors
 
-A failed search or fetch does not fail the request. The model gets a tool result with an error code and can continue. Search codes follow Anthropic's `web_search_tool_result_error`: `too_many_requests`, `invalid_input`, `max_uses_exceeded`, `query_too_long` and `unavailable`. Fetch codes follow `web_fetch_tool_result_error`: `invalid_tool_input`, `url_too_long`, `url_not_allowed`, `url_not_accessible`, `too_many_requests`, `unsupported_content_type`, `max_uses_exceeded` and `unavailable`. When search is disabled, the error hints at the setting that enables it.
+A failed search or fetch does not fail the request. The model gets a tool result with an error code and can continue. Search codes follow Anthropic's `web_search_tool_result_error`: `invalid_tool_input`, `query_too_long`, `too_many_requests`, `max_uses_exceeded` and `unavailable`. Fetch codes follow `web_fetch_tool_result_error`: `invalid_tool_input`, `url_too_long`, `url_not_allowed`, `url_not_accessible`, `too_many_requests`, `unsupported_content_type`, `max_uses_exceeded` and `unavailable`. When search is disabled, the error hints at the setting that enables it.
 
 ## Local Tavily-compatible API
 

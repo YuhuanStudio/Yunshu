@@ -203,6 +203,29 @@ def test_an_adapter_changes_the_picture_and_is_taken_off(engine, tmp_path, kind)
     assert _run(engine)[0] == before
 
 
+def test_the_scale_a_loaded_adapter_was_asked_for_is_the_one_the_picture_wears(
+    engine, tmp_path
+):
+    """The strength ``load_lora_adapter`` was asked for is the one the picture path puts on the model."""
+    path = tmp_path / "warm.safetensors"
+    base = "diffusion_model.transformer_blocks.0.attn.to_q"
+    mx.save_safetensors(
+        str(path),
+        {
+            f"{base}.lora_A.weight": mx.random.normal((2, 32)),
+            f"{base}.lora_B.weight": mx.random.normal((32, 2)),
+        },
+    )
+    assert engine.load_lora_adapter(str(path), scale=2.0)
+    assert engine._loaded_loras == [(str(path), 2.0)]
+    assert (
+        _run(engine, loras=engine._loaded_loras)[0]
+        != _run(engine, loras=[(str(path), 1.0)])[0]
+    )
+    engine.unload_lora_adapter()
+    assert engine._loaded_loras == []
+
+
 @pytest.mark.parametrize("control", [False, True])
 def test_a_large_picture_is_decoded_in_parts(engine, monkeypatch, control):
     monkeypatch.setattr(mflux_layer, "DECODE_IN_PARTS_ABOVE_PIXELS", 0)

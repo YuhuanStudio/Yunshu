@@ -108,7 +108,7 @@ description: Claude Code、Codex CLI 與 opencode 實際會呼叫什麼、Yunshu
 | 設定 | 預設 | 效果 |
 |---|---|---|
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | 搜尋後端；`none` 停用搜尋 |
-| `YUNSHU_WEB_KEYLESS` | on | 允許免金鑰的 DuckDuckGo 與 Wikipedia（盡力而為）；設為 `0` 可停用免金鑰後備 |
+| `YUNSHU_WEB_KEYLESS` | on | 允許免金鑰來源（Wikipedia，以及天氣與新聞源；DuckDuckGo HTML 還需 `YUNSHU_WEB_DDG=1`）；設為 `0` 可停用 |
 | `YUNSHU_WEB_RESEARCH` | off | 選擇性啟用的來源擷取、抽取與本地排序；在成對品質評測完成前維持關閉 |
 | `YUNSHU_WEB_RESEARCH_MODEL` | unset | 指定一個已載入的本地嵌入模型；Yunshu 絕不自行載入，也不會退回使用生成模型 |
 | `YUNSHU_WEB_FETCH` | on | 提供伺服器端 `web_fetch` 工具；私有、loopback 與 link-local 位址會被封鎖 |

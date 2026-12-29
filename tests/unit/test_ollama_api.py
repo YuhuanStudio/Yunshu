@@ -188,6 +188,31 @@ def test_tool_result_messages_are_translated(client):
     assert msgs[2]["role"] == "tool" and msgs[2]["tool_call_id"]
 
 
+@pytest.mark.parametrize("arguments", [{"a": 1}, '{"a": 1}'])
+def test_call_arguments_reach_the_model_whichever_way_they_come(client, arguments):
+    """Ollama's own wire spells a call's arguments as a JSON string, and a client may send back the
+    object this router answers with. Encoding whatever arrived turned the string into a JSON string
+    of a JSON string: the model was shown an escaped blob instead of the arguments."""
+    client.post(
+        "/api/chat",
+        json={
+            "model": "demo-4bit",
+            "stream": False,
+            "messages": [
+                {"role": "user", "content": "w?"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{"function": {"name": "f", "arguments": arguments}}],
+                },
+                {"role": "tool", "content": "sunny", "tool_name": "f"},
+            ],
+        },
+    )
+    msgs = client.seen[-1]["messages"]
+    assert json.loads(msgs[1]["tool_calls"][0]["function"]["arguments"]) == {"a": 1}
+
+
 def test_generate_and_empty_prompt(client, monkeypatch):
     r = client.post(
         "/api/generate",

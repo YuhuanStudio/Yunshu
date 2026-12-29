@@ -50,3 +50,40 @@ def test_a_failed_load_is_not_not_found(exc, status, text):
 def test_paused_serving_keeps_its_own_handler():
     with pytest.raises(ServingPausedError):
         _load(_Manager(ServingPausedError("window")))
+
+
+def test_a_chat_request_for_a_model_that_cannot_fit_is_507(gateway_registry):
+    """The chat preflight kept the text of a failed load and threw the exception away, so its
+    "it never fits" branch could not be reached and every failed load answered 503 — a "try
+    again" for a model that has no room on this machine at any moment."""
+    from types import SimpleNamespace
+
+    from tests.support.gateway_registry import fake_request
+    from yunshu_engine.model_manager import ModelType
+    from yunshu_gateway.routers.chat import _prepare_vlm_chat
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+
+    manager = SimpleNamespace(
+        list_entries=lambda: [
+            SimpleNamespace(
+                is_loaded=False,
+                model_id="m",
+                model_type=ModelType.VLM,
+                engine=None,
+            )
+        ],
+        resolve_model_id=lambda name: "m",
+    )
+
+    async def never(event_name):
+        raise MemoryError("needs 9.3 GiB, 9.2 are available")
+
+    manager.get_engine = never
+    gateway_registry.model_manager = manager
+    messages = [{"role": "user", "content": "hi"}]
+    req = ChatCompletionRequest(model="m", messages=messages)
+
+    with pytest.raises(HTTPException) as got:
+        asyncio.run(_prepare_vlm_chat(req, messages, fake_request()))
+    assert got.value.status_code == 507
+    assert "needs 9.3 GiB" in got.value.detail
