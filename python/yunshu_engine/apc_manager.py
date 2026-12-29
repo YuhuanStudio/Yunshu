@@ -750,9 +750,12 @@ class SpillDiskStore(DiskBlockStore):
         if size and self.budget is not None:
             self.budget.count_written(size)
 
-    def estimate_append_bytes(self, prompt_cache, n: int, previous: int) -> int:
+    def estimate_append_bytes(
+        self, prompt_cache, n: int, previous: int, token_ids=None
+    ) -> int:
         """Shape-only estimate for a deferred write; headers and content reuse
         beyond the matching prefix are unknown. No arrays are evaluated or copied.
+        ``token_ids`` adds the one part of a chunked file that is not an array: the token list, written as text.
         """
         arrays: dict[str, Any] = {}
         metadata: dict[str, str] = {}
@@ -781,6 +784,11 @@ class SpillDiskStore(DiskBlockStore):
                 apc_chunks.CHUNK_TOKENS // rate
             )
             size += int(a.nbytes) * past // (rows if rate > 1 else n)
+        if token_ids is not None:
+            # the token list is written as text and no array estimate ever counted it: sum(len(str(x))) + n - 1 commas
+            # (measured 0.55 MiB of a 240 MiB store at 78,528 tokens; at a tiny checkpoint's dimensions that text was
+            # half the file, which is the whole of the gap the chunked-store premise saw)
+            size += sum(len(str(int(t))) for t in token_ids) + max(0, n - 1)
         return size
 
     @property
@@ -5253,7 +5261,7 @@ class YunshuAPCManager(APCManager):
             # serializer cannot describe its footprint.
             try:
                 self.persist_avoided_estimate_bytes += disk.estimate_append_bytes(
-                    prompt_cache, len(token_ids), len(token_ids) - gap
+                    prompt_cache, len(token_ids), len(token_ids) - gap, token_ids
                 )
             except Exception:
                 logger.debug(
@@ -5282,7 +5290,7 @@ class YunshuAPCManager(APCManager):
             try:
                 n = len(token_ids)
                 have = n - (gap or n)
-                size = self.disk.estimate_append_bytes(prompt_cache, n, have)
+                size = self.disk.estimate_append_bytes(prompt_cache, n, have, token_ids)
                 gain = max(gain, int(size / OVERSIZED_WRITE_BPS * self._prefill_rate()))
             except Exception:
                 logger.debug("APC: write size estimate unavailable", exc_info=True)

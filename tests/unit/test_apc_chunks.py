@@ -599,3 +599,27 @@ def test_a_reader_that_does_not_know_rates_refuses_the_file(tmp_path, monkeypatc
     assert store.load_exact_cache(key, prefix_len=len(tokens)) is None
     monkeypatch.setattr(apc_chunks, "read_info", real)
     assert store.load_exact_cache(key, prefix_len=len(tokens)) is not None
+
+
+def test_the_estimate_is_within_five_percent_of_what_is_written(tmp_path, monkeypatch):
+    """SPEC-194 row 3, at the production chunk size: a 40,960-token base grown by 512 and by 8192 tokens. The bytes
+    the store really put on the SSD against the estimate made before it -- the token list is part of a chunked file
+    and no array estimate ever counted it."""
+    from mlx_vlm.apc import _sequence_hash
+
+    monkeypatch.setattr(apc_chunks, "CHUNK_TOKENS", 16384)
+    store = _store(tmp_path)
+    n = 40960
+    base = _qsa_base(n + 8192)
+    _put_qsa(store, n, base)
+    for grow in (512, 8192):
+        m = n + grow
+        tokens = tuple(range(1, m + 1))
+        cache = _qsa_pair(m, base)
+        est = store.estimate_append_bytes(cache, m, n, tokens)
+        before = store.written_bytes
+        key = _sequence_hash(tokens, 0, BLOCK)
+        assert store.write_now(key, tokens, 0, cache, True)
+        store.flush()
+        written = store.written_bytes - before
+        assert abs(est - written) <= 0.05 * written, (grow, est, written)
