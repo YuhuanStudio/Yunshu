@@ -317,14 +317,16 @@ def compute_metrics(out: Path, slices: list[dict]) -> dict:
 
 
 def main() -> int:
+    from yunshu_verify import paths
+
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--tree", default=str(TREE))
     ap.add_argument(
         "--model-4bit",
-        default="/Volumes/P5Plus/models/mlx-community/gemma-4-e4b-it-4bit",
+        default=str(paths.MODELS_PRIMARY / "mlx-community/gemma-4-e4b-it-4bit"),
     )
     ap.add_argument(
-        "--model-bf16", default="/Volumes/P5Plus/models/gemma-4-e4b-it-bf16"
+        "--model-bf16", default=str(paths.MODELS_PRIMARY / "gemma-4-e4b-it-bf16")
     )
     ap.add_argument("--out", required=True)
     ap.add_argument(
