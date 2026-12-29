@@ -769,7 +769,7 @@ def main():
         body = {
             "model": cli.model,
             "messages": think_q,
-            "max_tokens": 600,
+            "max_tokens": 512,
             "temperature": 0,
             "enable_thinking": True,
             "chat_template_kwargs": {"enable_thinking": True},

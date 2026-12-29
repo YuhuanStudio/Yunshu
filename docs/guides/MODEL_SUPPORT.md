@@ -228,12 +228,15 @@ each checkpoint's own chat template.
   (`layer_native:attention:gated_delta`, 18 calls on each) and the media prefix probe is refused once per run on
   each (`media_prefix_probe_refused`). None gets a **split-invariant prefill** — the generic layer does not install
   one — and none reports a drafter alarm.
-- **A thinking default we do not share with upstream:** MiniCPM-V-4.7's chat template opens a think block unless
-  `enable_thinking` arrives explicitly false, and our engine sends no default where stock mlx-vlm fills one in
-  (`prompt_utils.py:972-975` of 0.8.0). A plain chat on 4.7 therefore answers with reasoning first — inside a
-  16-token budget, with no content at all. 4.6's own template defaults the variable to false, so it behaves. The
-  per-checkpoint knob that exists today is `model_settings.json`'s `enable_thinking`; changing the engine-wide
-  default for every family whose template has no default is a separate decision and was not taken here.
+- **Thinking follows each template's own default — the engine stays neutral:** MiniCPM-V-4.7's chat template opens a
+  think block unless `enable_thinking` arrives explicitly false, 4.6's template sets the variable to false, and
+  MiniCPM5-2B's emits nothing. That spread is the documented rule (`sampling_defaults.request_mode`): a model whose
+  template opens a think block thinks unless asked not to, as vLLM does, so no engine-wide `enable_thinking=false` is
+  added for this family. Stock mlx-vlm fills `False` into the template kwargs itself (`prompt_utils.py:972-975` of
+  0.8.0), so a caller that compares the two servers must send the flag explicitly to **both**, or the two render
+  different prompts and 4.7 spends its whole budget on reasoning. `scripts/research/s179_speed.py` does exactly that
+  (both spellings on every cell, 512 tokens on the thinking cell). A per-checkpoint override is still available in
+  `model_settings.json`'s `enable_thinking`.
 
 ## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
 

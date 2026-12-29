@@ -151,9 +151,15 @@ def main(argv=None) -> int:
     ap.add_argument("--port", type=int, default=18992)
     ap.add_argument("--sizes", default="1k,8k,32k")
     ap.add_argument("--ready-s", type=float, default=900)
-    # These checkpoints carry no thinking mode (MiniCPM5-2B's template has none), and an unknown
-    # chat_template_kwargs key is a 400 on some servers. Same setting for both engines either way.
-    ap.add_argument("--no-think", default="none")
+    # Both engines get the same explicit "no thinking" request. The engine stays neutral here: our documented rule
+    # is the template's own default (yunshu_gateway/sampling_defaults.request_mode), as vLLM does, so a model whose
+    # template opens a think block thinks unless asked not to — and MiniCPM-V-4.7's template does. Stock mlx-vlm
+    # fills enable_thinking=False into the template kwargs itself (prompt_utils.py), so without an explicit flag the
+    # two arms would render different prompts and the 4.7 cell would spend its budget on reasoning. Both spellings
+    # are accepted by both servers (stock's chat schema carries enable_thinking and allows extras).
+    ap.add_argument(
+        "--no-think", default="both", choices=["kwargs", "flag", "both", "none"]
+    )
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     home = a.out / f"home-{a.engine}"

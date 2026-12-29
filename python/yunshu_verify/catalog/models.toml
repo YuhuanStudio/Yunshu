@@ -185,9 +185,10 @@ devices = ["m5"]
 dir = "MiniCPM-V-4.7-1B-4bit"
 traits = ["chat", "vision", "video", "generic_layer", "no_draft", "kv_int8", "constrained"]
 # no mem_gb: no verify-job peak yet. The 2026-12-30 speed run peaked at 6.3 GiB against a reservation of 11.
-# reasoning_cannot_disable is NOT declared: the engine answers it, but the checkpoint's template opens a think block
-# unless enable_thinking is sent explicitly false (upstream mlx-vlm sends it), so short-budget cells spend the
-# budget on reasoning. The engine-wide default for a template with no default of its own is a separate decision.
+# reasoning_cannot_disable is NOT declared: the engine answers it. The checkpoint's template opens a think block
+# unless enable_thinking is sent explicitly false, and that is the documented rule — the engine stays neutral and a
+# template's own default decides (sampling_defaults.request_mode), as vLLM does; upstream mlx-vlm fills False in
+# itself, so a harness comparing the two sends the flag to both servers explicitly.
 note = "same vision set as 4.6 on a qwen3_5_text stack; 2.5 GB; generic layer; SPEC-179 receipt 49 of 51 rows"
 
 [[model]]
