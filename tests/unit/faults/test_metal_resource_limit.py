@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.support.gateway_registry import set_engine
+from tests.support.gateway_registry import fake_request, registry, set_engine
 
 mx = pytest.importorskip("mlx.core")
 
@@ -213,3 +213,116 @@ def test_the_bytes_of_the_refusal_are_still_the_bytes_answer(tmp_path, monkeypat
         r = c.get("/v1/files")
     files_store.reset_store()
     assert r.status_code != 507 or calls == []
+
+
+def _two_engines(calls: list, *, raises: str | None = None) -> tuple[object, object]:
+    """Two loaded models with caches that answer (or the named one raises): the order of the calls is
+    what the test reads."""
+
+    def make(mid: str):
+        def release():
+            calls.append(mid)
+            if mid == raises:
+                raise RuntimeError("cache gone")
+            return {"dropped": 2, "idle": 3, "buffers_before": 900, "buffers_after": 40}
+
+        return SimpleNamespace(apc_release_idle=release)
+
+    return make("b"), make("a")
+
+
+def _multi_model(monkeypatch, *engines) -> None:
+    """Put ``engines`` in the test registry's multi-model mode: every entry loaded, no pinned engine."""
+    from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType
+
+    reg = registry()
+    mgr = ModelManager()
+    for i, eng in enumerate(engines):
+        mgr._entries[f"model-{i}"] = ModelEntry(
+            model_id=f"model-{i}",
+            model_path="/does/not/exist",
+            model_type=ModelType.LLM,
+            engine=eng,
+            is_loaded=True,
+            estimated_bytes=0,
+        )
+    monkeypatch.setattr(reg, "engine", None)
+    monkeypatch.setattr(reg, "model_manager", mgr)
+
+
+async def test_with_two_models_loaded_every_cache_gives_its_idle_checkpoints_back(
+    monkeypatch, tmp_path
+):
+    # a live-buffer refusal counts buffers for the whole process, so one model's idle checkpoints
+    # cannot clear another's: with two models loaded both caches have to be asked (B-399 row 4)
+    monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
+    files_store.reset_store()
+    calls: list = []
+    b, a = _two_engines(calls)
+    _multi_model(monkeypatch, b, a)
+
+    def boom(*_a, **_k):
+        raise RuntimeError(MLX_MSG)
+
+    monkeypatch.setattr(files_store.FileStore, "list", boom)
+    with TestClient(create_app(), raise_server_exceptions=False) as c:
+        r = c.get("/v1/files")
+    files_store.reset_store()
+    assert r.status_code == 507
+    assert sorted(calls) == ["a", "b"], (
+        f"only {calls} were asked: with several models loaded the other cache stands"
+    )
+    assert r.json()["error"]["code"] == "gpu_resource_limit"
+
+
+async def test_the_model_the_request_named_is_released_first(monkeypatch, tmp_path):
+    # both caches go, and the one the request raised on goes first
+    from yunshu_engine.request_tracker import current_request_info
+
+    monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
+    files_store.reset_store()
+    calls: list = []
+    b, a = _two_engines(calls)
+    _multi_model(monkeypatch, b, a)
+    reg = registry()
+    reg.model_manager._entries["qwen-b"] = reg.model_manager._entries.pop("model-0")
+    reg.model_manager._entries["qwen-a"] = reg.model_manager._entries.pop("model-1")
+
+    from yunshu_gateway.error_handlers import _give_idle_cache_back
+
+    token = current_request_info.set(SimpleNamespace(model="qwen-b"))
+    try:
+        gave = await _give_idle_cache_back(fake_request())
+    finally:
+        current_request_info.reset(token)
+    assert calls == ["b", "a"], calls
+    assert gave == {
+        "dropped": 4,
+        "idle": 6,
+        "buffers_before": 1800,
+        "buffers_after": 80,
+        "engines": 2,
+    }, gave
+
+
+async def test_a_cache_that_raises_leaves_the_others_asking(monkeypatch, tmp_path):
+    # one engine's release failing must not swallow the rest, nor turn the 507 into a 500
+    from yunshu_engine.request_tracker import current_request_info
+
+    monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
+    files_store.reset_store()
+    calls: list = []
+    b, a = _two_engines(calls, raises="b")
+    _multi_model(monkeypatch, b, a)
+    reg = registry()
+    reg.model_manager._entries["qwen-b"] = reg.model_manager._entries.pop("model-0")
+    reg.model_manager._entries["qwen-a"] = reg.model_manager._entries.pop("model-1")
+    from yunshu_gateway.error_handlers import _give_idle_cache_back
+
+    token = current_request_info.set(SimpleNamespace(model="qwen-b"))
+    try:
+        gave = await _give_idle_cache_back(fake_request())
+    finally:
+        current_request_info.reset(token)
+    assert calls == ["b", "a"], calls
+    assert gave is not None and gave["dropped"] == 2 and gave["engines"] == 1, gave
