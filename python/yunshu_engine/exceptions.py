@@ -130,10 +130,10 @@ class OutOfMemoryError(builtins.MemoryError):
     client is told to come back (503 + ``Retry-After``) — unlike a request that never fit
     (``MemoryAdmissionError``, 507, no prompt cures it).
 
-    The *builtin* ``MemoryError`` (this module defines its own, different ``MemoryError``, and
-    ``MemoryGuardRejectedError`` below is builtin too) so the engine's own memory predicate
-    (``memory_admission.out_of_memory``, and with it ``device_failure`` and recovery) keeps
-    treating it as a device failure, and so no route can answer it as an internal error."""
+    The *builtin* ``MemoryError`` (this module defines its own, different ``MemoryError``) so the
+    engine's own memory predicate (``memory_admission.out_of_memory``, and with it
+    ``device_failure`` and recovery) keeps treating it as a device failure, and so no route can
+    answer it as an internal error."""
 
     def __init__(
         self,
@@ -222,16 +222,6 @@ CACHE_CORRUPTION_PATTERNS = [
 
 def is_cache_corruption_error(error: Exception) -> bool:
     return any(p in str(error) for p in CACHE_CORRUPTION_PATTERNS)
-
-
-# ── Admission ──
-
-
-class MemoryGuardRejectedError(builtins.MemoryError):
-    """The memory guard refused a request before it started (not enough memory for its
-    prompt + decode KV). The *builtin* ``MemoryError`` (this module defines its own, different
-    ``MemoryError``) so every route answers it the way it answers an out-of-memory generation
-    (507 / an ``oom`` error event), never as an empty completion."""
 
 
 # ── Metal live-buffer count ──
