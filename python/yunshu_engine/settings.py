@@ -1083,8 +1083,23 @@ def is_set(name: str) -> bool:
 
 
 def close_matches(name: str) -> list[str]:
-    """Registered names closest to ``name`` (typo hints)."""
-    return difflib.get_close_matches(name, REGISTRY, n=3, cutoff=0.6)
+    """Registered names closest to ``name`` (typo hints). The common prefix is left out: it alone made
+    names alike that share nothing else."""
+    bare = {n.removeprefix("YUNSHU_"): n for n in REGISTRY}
+    found = difflib.get_close_matches(
+        name.upper().removeprefix("YUNSHU_"), bare, n=3, cutoff=0.6
+    )
+    return [bare[n] for n in found]
+
+
+#: Settings of a released version that are gone, and what holds now. Read only to tell a person whose
+#: configuration still names one; the value is ignored.  Named without the prefix: these are not settings.
+RETIRED = {
+    "ALLOW_AUTO_LOAD": "an audio request loads the model it names, as chat does",
+    "AUXILIARY_SCHEDULING": "background requests always give way to interactive ones",
+    "DIFFUSION_SCHEDULER": "a picture model uses the schedule it was made with",
+    "SHARED_PREFIX": "every conversation restores from the prefix cache the ordinary way",
+}
 
 
 def unknown_names(
@@ -1117,6 +1132,8 @@ def validate(
     for name, close in unknown_names(environ):
         hint = f" (did you mean {', '.join(close)}?)" if close else ""
         msg = f"{name} is not a Yunshu setting and is ignored{hint}"
+        if now := RETIRED.get(name.removeprefix("YUNSHU_")):
+            msg = f"{name} no longer exists and is ignored: {now}"
         warnings.append(msg)
         if warn:
             logger.warning(msg)
