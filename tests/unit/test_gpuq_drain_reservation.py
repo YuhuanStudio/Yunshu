@@ -302,4 +302,6 @@ def test_starved_interactive_p0_does_not_bypass_reservation_or_gain_preemption(q
     fresh0 = mk("fresh0", 0)
     backlog = mk("backlog", -3, wait=9 * H)
     assert q._preempting([old, fresh0, backlog]) == [old, fresh0]
-    assert old["priority"] == 0  # preemption eligibility is raw p>=0, independent of age
+    assert (
+        old["priority"] == 0
+    )  # preemption eligibility is raw p>=0, independent of age

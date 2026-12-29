@@ -6,7 +6,6 @@ import time
 
 import httpx
 import pytest
-
 from scripts.research import conc_probe as p
 
 

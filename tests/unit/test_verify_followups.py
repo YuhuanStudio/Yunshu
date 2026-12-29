@@ -38,6 +38,7 @@ def test_owned_fallback_and_review_dispositions_require_reason_and_owner():
 
 def test_cli_reports_and_rejects_unowned_saved_fallback(tmp_path, capsys):
     import json
+
     from yunshu_verify.cli_parser import main
 
     path = tmp_path / "verdict.json"

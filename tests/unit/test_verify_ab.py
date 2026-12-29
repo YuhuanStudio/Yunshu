@@ -2220,8 +2220,14 @@ def test_smoke_fails_on_a_candidate_only_kind_in_any_round():
 def test_smoke_stays_inconclusive_when_no_base_round_recorded_fallbacks():
     out = _RoundsSmokeStub(
         {
-            0: [{"t": "arm", "arm": "base"}, _arm_event("cand", ["verify_max_rows_narrow"])],
-            1: [{"t": "arm", "arm": "base"}, _arm_event("cand", ["verify_max_rows_narrow"])],
+            0: [
+                {"t": "arm", "arm": "base"},
+                _arm_event("cand", ["verify_max_rows_narrow"]),
+            ],
+            1: [
+                {"t": "arm", "arm": "base"},
+                _arm_event("cand", ["verify_max_rows_narrow"]),
+            ],
         }
     ).stage_smoke()
     assert out["fail"] == [] and "reference cache" in out["nums"]["inconclusive"]

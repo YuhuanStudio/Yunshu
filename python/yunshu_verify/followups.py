@@ -16,7 +16,7 @@ REGISTRY = Path(__file__).with_suffix(".json")
 
 
 def load(path: Path = REGISTRY) -> list[dict]:
-    rows = json.loads(path.read_text())
+    rows: list[dict] = json.loads(path.read_text())
     ids = set()
     for r in rows:
         if (
