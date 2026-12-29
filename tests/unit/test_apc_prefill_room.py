@@ -1,12 +1,19 @@
-"""SPEC-192 row 1 (B-677): what gives way before a prefill starts, and in which order.
+"""SPEC-192 row 1 (B-677): what gives way before a prefill starts.
 
-The row's premise ("a prefill frees nothing before it starts; the prefix cache gives way only after
-an allocation is refused") is NOT true on main: ``prepare_prefill`` runs the protective eviction
-itself, so a checkpoint the SSD tier can restore gives way at admission and the checkpoint another
-live row references is spared. What IS missing is the order inside that admission: the Metal buffers
-a finished step already released are returned only AFTER checkpoints have been dropped, so the free
-memory reading that sets the eviction target still counts them and more checkpoints give way than the
-machine needs. The first test below records the premise, the last two the order.
+The row's premise ("a prefill frees nothing before it starts; the prefix cache gives way only after an
+allocation is refused") is NOT true: ``prepare_prefill`` runs the protective eviction itself, so a
+checkpoint the SSD tier can restore gives way at admission, the checkpoint another live row references
+and the one this request restores from are spared, and what gives way keeps its registration so the SSD
+tier can still restore it.
+
+The order inside that admission is pinned by measurement, not by taste. Returning the allocator's freed
+Metal buffers before the free-memory reading does NOT raise the reading: ``_memory_headroom`` reads
+``min(working set - active memory, psutil available + mx.get_cache_memory())``, and on this machine
+``mx.clear_cache()`` moves 4 GiB out of the cache while psutil's available (``inactive + free``) does
+not take them back, so the second reading comes out 4 GiB LOWER and the target drops more checkpoints
+than the first one did (gpuq 1229-134844-00-s192r1-metal: cache 4294967296 -> 0, available
+51117211648 -> 51117211648). The release stays where it is — after the drops — and these two tests pin
+what the admission does and does not give way.
 """
 
 from __future__ import annotations
@@ -60,24 +67,6 @@ def _anchored_set(tmp_path, n: int):
     m.memory_reserve_bytes = m._prefill_reserve_bytes = 0
     m.memory_max_bytes = 100 * ENTRY
     return m, keys
-
-
-def _pinned(monkeypatch, n: int, headroom: int):
-    """``n`` checkpoints of ``ENTRY`` bytes each; ``headroom`` free bytes on every reading."""
-    m = _mgr()
-    for i in range(n):
-        m._exact_cache[i] = SimpleNamespace(
-            prompt_cache=_cache(64), token_ids=tuple(_tokens(0)[:64]), extra_hash=0
-        )
-    monkeypatch.setattr(
-        YunshuAPCManager,
-        "_resident_bytes_locked",
-        lambda self: ENTRY * len(self._exact_cache),
-    )
-    m.memory_max_bytes = 100 * ENTRY
-    m.memory_reserve_bytes = m._prefill_reserve_bytes = 0
-    m._memory_headroom = lambda: headroom
-    return m
 
 
 def _drops(monkeypatch, m, seen: list | None = None):
@@ -136,44 +125,3 @@ def test_a_prefill_that_fits_frees_nothing(tmp_path, monkeypatch):
     assert list(m._exact_cache) == list(keys)
     assert [c for c in calls if c[0] == "anchor"] == []
     assert released == []
-
-
-def test_metal_buffers_are_freed_before_the_reading_that_sets_the_target(monkeypatch):
-    # order 1: the buffers a finished step already released go back BEFORE the free memory reading, so
-    # the target is not set against a short reading that counts memory the cache no longer holds
-    m = _pinned(monkeypatch, 3, 0)
-    m._anchors = dict.fromkeys(range(3), 64)
-    seen: list = []
-    released: list = []
-
-    def headroom():
-        seen.append("read")
-        return ENTRY * (3 - len(m._exact_cache))
-
-    def drop(self, forget=True, require_disk=False):
-        if not self._exact_cache:
-            return False
-        seen.append("anchor")
-        self._exact_cache.popitem(last=False)
-        return True
-
-    m._memory_headroom = headroom
-    monkeypatch.setattr(YunshuAPCManager, "_drop_anchor", drop)
-    monkeypatch.setattr(
-        _BASE,
-        "_make_room",
-        lambda self, a, *, retain_bytes=0: (seen.append("lru"), True)[1],
-    )
-    monkeypatch.setattr(
-        mod,
-        "release_freed_buffers",
-        lambda n: (seen.append("release"), released.append(n))[1],
-    )
-
-    assert m.prepare_prefill(ENTRY) is True
-    assert "release" in seen, f"no Metal buffer was freed: {seen}"
-    assert released[0] >= mod.RELEASE_FREED_BYTES
-    assert seen.index("release") < seen.index("anchor"), seen
-    assert seen[0] == "read", (
-        seen
-    )  # the first reading is the one that found the shortfall
