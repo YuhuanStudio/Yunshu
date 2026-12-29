@@ -113,7 +113,11 @@ def _canvas_row(total):
         req=SimpleNamespace(ids=list(range(total)), media=True),
         cache=[],
         features=PromptFeatures(
-            {"inputs_embeds": mx.zeros((1, total, 8)), "position_ids": index},
+            {
+                "inputs_embeds": mx.zeros((1, total, 8)),
+                "position_ids": index,
+                "rope_deltas": mx.array([[4]]),
+            },
             total,
         ),
         state=generic.RowState(),
@@ -123,7 +127,19 @@ def _canvas_row(total):
 def test_a_model_that_hands_its_own_positions_is_not_asked_to_rebuild_them():
     lm, row = _canvas_row(12)
     generic.seed_media_rope(lm, row, row.features)
-    assert row.state.saved == {}
+    # its own index and shift are the state, as after a rebuild (Qwen-VL style models hand both over too)
+    assert row.state.saved["_position_ids"] is row.features.kwargs["position_ids"]
+    assert int(row.state.saved["_rope_deltas"].item()) == 4
+
+
+def test_positions_without_their_shift_are_still_rebuilt():
+    lm, row = _FakeLM(), _row()
+    feats = generic.PromptFeatures(
+        {"inputs_embeds": mx.zeros((1, 12, 8)), "position_ids": mx.zeros((3, 1, 12))},
+        12,
+    )
+    generic.seed_media_rope(lm, row, feats)
+    assert len(lm.index_calls) == 1 and int(row.state.saved["_rope_deltas"].item()) == 7
 
 
 def test_a_canvas_models_media_prompt_longer_than_the_chunk_keeps_its_own_positions():
