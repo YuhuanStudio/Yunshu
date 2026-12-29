@@ -1,4 +1,3 @@
-# Upstream (extended): Blaizzy/mlx-vlm (MIT) speculative/drafters/qwen3_dflash @ v0.8.6
 """A first-generation DFlash drafter (z-lab's Qwen3 block, no convolutions, no candidate selector) on the DFlash2 draft path.
 
 The packed batch, the ring and the draft tree read a drafter through the DFlash2 names. A plain DFlash checkpoint has the same

@@ -28,7 +28,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from .. import engagement
-from ..kernels import arming, gdn_prefill, nax_prefill
+from ..kernels import arming, gdn_prefill, lane_qmv, nax_prefill
 from ..kernels.tensorfold import lane_qmm
 
 logger = logging.getLogger(__name__)
@@ -206,10 +206,14 @@ class _OnePlan:
     """A one-row launch plan (``lane_qmm.one_row_plan``) behind a plain object: an nn.Module stores a tuple attribute as a parameter
     container, which costs a ``__getattr__`` per read."""
 
-    __slots__ = ("plan",)
+    __slots__ = ("plan", "qmv_sk", "validated")
 
-    def __init__(self, plan: tuple | None) -> None:
+    def __init__(self, plan: tuple | None, qmv_sk: int | None = None) -> None:
         self.plan = plan
+        # K slices of the vector kernel (``lane_qmv``) when this projection's one-row call may use it, else None
+        self.qmv_sk = qmv_sk
+        # the lane plan is used once a full call has run (the vector kernel needs no validation)
+        self.validated = False
 
 
 class LaneLinear(nn.Module):
@@ -410,19 +414,66 @@ class LaneLinear(nn.Module):
             y = y + self["bias"]
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
+    def _one_row_plan(self) -> _OnePlan:
+        """The one-row launch plan of this projection, from its shape: the lane plan (used after a first full call) and,
+        where the layout and device take it, the vector kernel's K slices."""
+        plan = lane_qmm.one_row_plan(
+            self.output_dims,
+            self.input_dims,
+            tiled=self.tiled,
+            nt=self.nt,
+            sk=self.sk,
+            group=self.group_size,
+            bits=self.bits,
+        )
+        vector = (
+            plan is not None
+            and self.nt == lane_qmv.NT
+            and lane_qmv.supports(
+                self.output_dims,
+                self.input_dims,
+                self.bits,
+                self.group_size,
+                self.tiled,
+            )
+        )
+        return _OnePlan(
+            plan,
+            lane_qmv.split_k(self.output_dims, self.input_dims) if vector else None,
+        )
+
     def __call__(self, x: mx.array) -> mx.array:
-        one = self._one
         if (
-            one is not None
-            and one.plan is not None
-            and x.size == self.input_dims
+            x.size == self.input_dims
             and x.dtype == mx.bfloat16
             and not gdn_prefill.split_projection()
         ):
-            # one live row, the plan validated by this module's first full call: the same kernel without the per-call checks
-            y = lane_qmm.lane_matmul_one(
-                x, x.reshape(1, self.input_dims), self["weight"], self["sbt"], one.plan
-            )
+            # The plan is made on the first one-row call, before anything is traced: a layer's feed-forward is an
+            # mx.compile d function whose first call records this branch for good.
+            one = self._one
+            if one is None:
+                one = self._one = self._one_row_plan()
+            y = None
+            if one.qmv_sk is not None:
+                # one live row on the lane layout: the vector kernel (stock-qmv speed; the tensor-op lane kernel
+                # would run a 16-row tile for this one row)
+                y = lane_qmv.qmv_one(
+                    x,
+                    self["weight"],
+                    self["sbt"],
+                    self.output_dims,
+                    self.input_dims,
+                    one.qmv_sk,
+                )
+            elif one.validated and one.plan is not None:
+                # the plan was validated by this module's first full call: the same lane kernel without the per-call checks
+                y = lane_qmm.lane_matmul_one(
+                    x,
+                    x.reshape(1, self.input_dims),
+                    self["weight"],
+                    self["sbt"],
+                    one.plan,
+                )
             if y is not None:
                 _CALLS[0] += 1
                 ONE_ROW_HITS[0] += 1
@@ -483,18 +534,10 @@ class LaneLinear(nn.Module):
             )
         if "bias" in self:
             y = y + self["bias"]
-        if m == 1 and self._one is None:
-            self._one = _OnePlan(
-                lane_qmm.one_row_plan(
-                    self.output_dims,
-                    self.input_dims,
-                    tiled=self.tiled,
-                    nt=self.nt,
-                    sk=self.sk,
-                    group=self.group_size,
-                    bits=self.bits,
-                )
-            )
+        if m == 1:
+            if self._one is None:
+                self._one = self._one_row_plan()
+            self._one.validated = True
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
 

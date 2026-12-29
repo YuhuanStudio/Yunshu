@@ -66,6 +66,10 @@ MEASURED_DRAFT: dict[str, tuple[str, str]] = {
         "dflash",
         "triage-27b-dflash-explicit-vs-mtp-050b46e62df9 (qwen3.8-27b-oq4e-mtp, 32 pairs each): decode prose 78.1 (DFlash2) vs 55.25 (MTP) tok/s, code 96.0 vs 63.15, zh 52.65 vs 48.9; cold TTFT 1K 984.6 vs 974.9 ms, 8K 7666.8 vs 7592.95 ms (-1%, same)",
     ),
+    "minicpmo5_5": (
+        "none",
+        "o55 speed2 / speed3 2026-12-30 (M5 Max, one request, 256 tokens; the community DFlash drafter against none): code 242.9 vs 156.2 tok/s, prose 129.2 vs 156.3, zh 84.9 vs 158.3; 8 requests 163 vs 369",
+    ),
 }
 
 # model_type -> {(num_hidden_layers, hidden_size): the same-commit run where the checkpoint MTP head decoded slower than no drafting};

@@ -21,7 +21,8 @@ MAX_WINDOW = 8  # rows of one window launch; a wider step runs in pieces
 
 
 def _blocks(lm: Any) -> list[Any]:
-    return [layer.mlp for layer in lm.model.layers if hasattr(layer.mlp, "switch_mlp")]
+    layers = getattr(getattr(lm, "model", None), "layers", ())
+    return [layer.mlp for layer in layers if hasattr(layer.mlp, "switch_mlp")]
 
 
 def plan_of(mlp: Any) -> Any:
