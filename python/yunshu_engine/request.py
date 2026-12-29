@@ -113,8 +113,8 @@ class SamplingParams:
     def __post_init__(self) -> None:
         # one 64-bit number for every consumer of the seed (the PRNG key, the position-keyed draws,
         # mirostat): whatever width the caller sent, a wider or negative integer used to raise inside
-        # the generation step instead of drawing.
-        if self.seed is not None:
+        # the generation step instead of drawing. One that fits stays the object it is (``AutoSeed``).
+        if self.seed is not None and not 0 <= self.seed <= SEED_MASK64:
             self.seed = int(self.seed) & SEED_MASK64
 
 

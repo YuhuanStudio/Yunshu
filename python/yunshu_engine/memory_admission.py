@@ -544,15 +544,20 @@ METAL_OOM_MARKS = (
 
 # every spelling the engine itself calls a memory shortage (``out_of_memory``): a Python
 # MemoryError, an allocation MLX refused, and the two command-buffer marks
-SHORTAGE_PREFIX = "[metal::malloc]"
+SHORTAGE_PREFIX = ("[metal::malloc]", "[malloc]")
+# one array larger than the device's largest buffer: no amount of free memory makes it fit
+BUFFER_TOO_LARGE = "maximum allowed buffer size"
 
 
-def metal_oom_refusal(exc: BaseException) -> OutOfMemoryError | None:
+def metal_oom_refusal(
+    exc: BaseException,
+) -> OutOfMemoryError | MemoryAdmissionError | None:
     """A Metal memory refusal of a step, as the retryable refusal its request earns.
 
     The admission estimate is a prediction; when the real run still exhausts the working set the
     request that grew past it is answered with a 503 and a ``Retry-After`` (come back once memory is
-    free), never an opaque internal error and never a 507 that says no prompt can cure it. None for
+    free), never an opaque internal error. A single array above the device's largest buffer is refused
+    for good instead (507): the same request fails the same way however often it returns. None for
     a failure that is not the device running out of memory, and for one that already is a refusal."""
     if is_memory_refusal(exc):
         return None
@@ -561,6 +566,11 @@ def metal_oom_refusal(exc: BaseException) -> OutOfMemoryError | None:
         # the live-buffer maximum is held for the life of the process: restarting clears it, a retry
         # never does, so it keeps its own answer
         return None
+    if text.startswith(SHORTAGE_PREFIX) and BUFFER_TOO_LARGE in text:
+        return MemoryAdmissionError(
+            "the request needs one array larger than the largest buffer this device allows; "
+            "shorten the prompt or send smaller media"
+        )
     if not (
         isinstance(exc, MemoryError)  # the builtin, as MLX and the allocator raise it
         or text.startswith(SHORTAGE_PREFIX)

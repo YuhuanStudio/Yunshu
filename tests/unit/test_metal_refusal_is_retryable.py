@@ -11,27 +11,32 @@ import pytest
 
 from yunshu_engine.exceptions import OutOfMemoryError, is_resource_count_failure
 from yunshu_engine.memory_admission import (
+    MemoryAdmissionError,
     memory_limit_error,
     metal_oom_refusal,
     out_of_memory,
     refusal_text,
 )
 from yunshu_engine.request import RequestOutput
+from yunshu_gateway.wire.errors import classify
 
 from .faults.conftest import make_app  # noqa: F401
 from .faults.harness import FakeEngine, asgi_call, request_for, running_app
 
-# the spellings MLX raises for a byte shortage, as this repo's own tests carry them
-ALLOC_REFUSAL = (
-    "[metal::malloc] Attempting to allocate 1 bytes which is greater than the maximum "
-    "allowed buffer size"
+# what MLX raises when the device has no memory left (the prefix is the plain one)
+UNABLE_TO_ALLOCATE = "[malloc] Unable to allocate 4096 bytes."
+# one array above the device's largest buffer: a retry never helps
+TOO_LARGE = (
+    "[metal::malloc] Attempting to allocate 99 bytes which is greater than the maximum "
+    "allowed buffer size of 9 bytes."
 )
-UNABLE_TO_ALLOCATE = "[metal::malloc] Unable to allocate 4096 bytes"
 # the live-buffer maximum is a different failure: freeing memory does not clear it
 LIVE_BUFFER = "[metal::malloc] Resource limit (499000) exceeded."
 
 SHORTAGE = [
-    pytest.param(RuntimeError(ALLOC_REFUSAL), id="allocate"),
+    pytest.param(
+        RuntimeError("[metal::malloc] Unable to allocate 1 bytes"), id="metal"
+    ),
     pytest.param(RuntimeError(UNABLE_TO_ALLOCATE), id="unable"),
     pytest.param(MemoryError("Out of GPU memory"), id="builtin"),  # noqa: F821
 ]
@@ -111,6 +116,15 @@ def test_the_refusal_survives_the_text_boundary(exc):
     assert back.retry_after_s > 0
 
 
+def test_an_array_above_the_largest_buffer_is_refused_for_good():
+    exc = RuntimeError(TOO_LARGE)
+    assert out_of_memory(exc)
+    back = memory_limit_error(published(exc))
+    assert isinstance(back, MemoryAdmissionError), back
+    info = classify(back)
+    assert (info.status, info.retryable) == (507, False), info
+
+
 def test_the_live_buffer_limit_is_not_a_retry():
     """Restarting clears it, retrying never does: it keeps its own 507."""
     exc = RuntimeError(LIVE_BUFFER)
@@ -124,7 +138,7 @@ def test_the_live_buffer_limit_is_not_a_retry():
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
 async def test_a_device_refusal_is_a_retryable_503(make_app, dialect, stream):  # noqa: F811
-    app = make_app(_RefusingEngine(published(RuntimeError(ALLOC_REFUSAL))))
+    app = make_app(_RefusingEngine(published(RuntimeError(UNABLE_TO_ALLOCATE))))
     path, body = request_for(dialect, stream)
     async with running_app(app):
         r = await asgi_call(app, "POST", path, body)

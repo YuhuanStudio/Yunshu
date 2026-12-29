@@ -940,6 +940,6 @@
   "yunshu_engine/request.py:SEED_MASK64": "the 64-bit width a request seed is reduced to, the width the sampler keys on",
   "yunshu_gateway/request_common.py:SEED_MASK64": "the 64-bit width every dialect folds a request seed to",
   "yunshu_engine/exceptions.py:OUT_OF_MEMORY_RETRY_S": "seconds a client waits before retrying a request the device ran memory for: the number MemoryLedger.RETRY_AFTER_S already asks of a held request",
-  "yunshu_engine/memory_admission.py:OUT_OF_MEMORY_MARK": "a fixed wire mark of the engine's text error channel, not a tuning value",
-  "yunshu_engine/memory_admission.py:SHORTAGE_PREFIX": "the spelling MLX uses for a refused allocation, and the engine's own test of one"
+  "yunshu_engine/memory_admission.py:BUFFER_TOO_LARGE": "the words MLX uses for an array above the largest Metal buffer; not a tuning value",
+  "yunshu_engine/memory_admission.py:OUT_OF_MEMORY_MARK": "a fixed wire mark of the engine's text error channel, not a tuning value"
 }

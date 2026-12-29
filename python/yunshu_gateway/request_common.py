@@ -24,8 +24,13 @@ def fold_seed(seed: int) -> int: ...
 
 
 def fold_seed(seed: int | None) -> int | None:
-    """The seed as one 64-bit number, whatever width arrived. ``None`` stays ``None`` (unset)."""
-    return None if seed is None else int(seed) & SEED_MASK64
+    """The seed as one 64-bit number, whatever width arrived. ``None`` stays ``None`` (unset).
+
+    A seed that fits is returned as it came: ``AutoSeed`` marks one the server made up, and a request that
+    lost the mark is not recognised when its client sends it again after a broken connection."""
+    if seed is None or 0 <= seed <= SEED_MASK64:
+        return seed
+    return int(seed) & SEED_MASK64
 
 
 class RequestCommon(BaseModel):
