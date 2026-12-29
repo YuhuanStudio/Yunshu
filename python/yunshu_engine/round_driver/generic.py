@@ -484,6 +484,13 @@ def seed_media_rope(lm: Any, row: Any, feats: PromptFeatures) -> None:
     get_index = getattr(lm, "get_rope_index", None)
     if get_index is None or not hasattr(lm, "_position_ids"):
         return
+    given = feats.kwargs.get("position_ids")
+    if given is not None and feats.rope_deltas is not None:
+        # The family built the whole prompt's index itself. MiniCPM-V 4.7 numbers from its crop grids and refuses to be
+        # asked from token ids alone, so its own answer is taken; the state kept is the same as after a rebuild.
+        row.state.saved["_position_ids"] = given
+        row.state.saved["_rope_deltas"] = feats.rope_deltas
+        return
     ids = mx.array(row.req.ids, dtype=mx.int32)[None]
     position_ids, deltas = get_index(
         ids,

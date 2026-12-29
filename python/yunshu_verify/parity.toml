@@ -208,6 +208,11 @@ cells = ["capmatrix_core"]
 note = "the same row, run by the matrix's own runner inside the model session"
 
 [[map]]
+legacy = "capmatrix.concurrent_four"
+cells = ["capmatrix_core"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
 legacy = "capmatrix.stream_basic"
 cells = ["capmatrix_stream"]
 note = "the same row, run by the matrix's own runner inside the model session"
@@ -309,6 +314,26 @@ note = "the same row, run by the matrix's own runner inside the model session"
 
 [[map]]
 legacy = "capmatrix.vision_tools"
+cells = ["capmatrix_media"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.vision_three_images"
+cells = ["capmatrix_media"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.vision_later_turn_image"
+cells = ["capmatrix_media"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.vision_document_page"
+cells = ["capmatrix_media"]
+note = "the same row, run by the matrix's own runner inside the model session"
+
+[[map]]
+legacy = "capmatrix.vision_video"
 cells = ["capmatrix_media"]
 note = "the same row, run by the matrix's own runner inside the model session"
 

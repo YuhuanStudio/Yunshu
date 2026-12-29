@@ -129,3 +129,20 @@ def test_identity_owner_falls_back_to_the_developer_name():
     assert identity("glm-5-4bit", "glm")["developer_hf_owner"] == "zai-org"
     assert identity("whisper-large-v3", "whisper")["developer_hf_owner"] == "openai"
     assert identity("mystery-model")["developer_hf_owner"] is None
+
+
+def test_a_converter_architecture_does_not_rename_the_model(tmp_path):
+    # MiniCPM5-2B ships model_type "llama" because that is what the converter exported; its card names
+    # openbmb/MiniCPM5-2B. The architecture must not make it Meta's Llama.
+    d = _card(
+        tmp_path, "---\nbase_model: openbmb/MiniCPM5-2B\n---\n", "MiniCPM5-2B-mlx-4Bit"
+    )
+    got = identity("mlx-community/MiniCPM5-2B-mlx-4Bit", "llama", d)
+    assert (got["developer"], got["family_name"]) == ("OpenBMB", "MiniCPM")
+    assert got["developer_hf_owner"] == "openbmb"
+    # The same family by model_type, and the plain name path for the vision checkpoints.
+    assert identity("MiniCPM-V-4.7-1B-4bit", "minicpmv4_7")["family_name"] == "MiniCPM"
+    assert identity("MiniCPM-V-4.6-4bit", "minicpmv4_6")["developer"] == "OpenBMB"
+    # A card that names no known family leaves the architecture's family alone.
+    d2 = _card(tmp_path, "---\nbase_model: someone/Thing-8B\n---\n", "thing-4bit")
+    assert identity("thing-4bit", "llama", d2)["family_name"] == "Llama"

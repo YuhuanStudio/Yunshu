@@ -1164,6 +1164,10 @@ class LoadMixin:
                 getattr(self, "_hooks", None),
                 self._text_only,
             )
+        if self._processor is not None:
+            from .media_ids import carry_placeholder_ids
+
+            carry_placeholder_ids(self._model, self._processor)
 
         _enc = registry.chat_encoder(self._config.get("model_type"))
         if _enc is not None:

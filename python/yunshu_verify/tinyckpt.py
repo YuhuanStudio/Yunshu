@@ -103,6 +103,18 @@ PROFILES: dict[str, dict] = {
             "head_dim": 128,
         },
     },
+    # MiniCPM5-2B: OpenBMB's model exported under the ``llama`` type by the converter (see model_identity — the architecture does not rename the
+    # model), so the generic dense text path builds it from its own class. 42 layers -> 4; the head is untouched.
+    "minicpm5": {
+        "source": str(paths.MODELS_PRIMARY) + "/MiniCPM5-2B-mlx-4Bit",
+        "hf_repo": "mlx-community/MiniCPM5-2B-mlx-4Bit",
+        "revision": "86ad5182c5a8532a4681ab972011d34c3b89477a",
+        "builder": "text",
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "final_norm_key": "model.norm.weight",
+        "text": {"num_hidden_layers": 4},
+    },
     # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
     "gemma4": {
         "source": str(paths.MODELS_PRIMARY) + "/gemma-4-e4b-it-bf16",
