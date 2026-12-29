@@ -170,7 +170,7 @@ settings, or one another tool wrote as a bare `parameters` line, reads as `None`
 ## Not yet served
 
 - **MiniMax H3-Image** (33B, 4K output, six distilled steps): fits in memory beside the LLM but has no MLX Python port
-  and its weights are not on disk; see the SPEC-37 report for what it needs.
+  and its weights are not on disk.
 - **MiniMax H3 video**: feasibility only; a 15-second 2K clip is hours of compute on one M5 Max. The H3 licence
   excludes the US, EU, UK and South Korea.
 

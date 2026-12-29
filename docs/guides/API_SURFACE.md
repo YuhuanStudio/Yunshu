@@ -940,8 +940,7 @@ Qwen3-Reranker-0.6B, BGE-reranker-base, MiniLM-L-6-v2 (five pairs, including the
 `TextScoringEngine` through `instantiate_engine`; all rankings matched independent
 CPU Transformers float32 inference. Maximum probability errors were respectively
 0.000208504, 0.000011891, 0.000037973 and 0.000001683 (limit 0.003). Raw score
-activation, broadcasting and the registered embed-route checks passed. Evidence:
-`/Volumes/P5Plus/yunshu-build/verify/runs/rerank-tiny-heads-handoff-1007-08a91d280b74/verdict.json`.
+activation, broadcasting and the registered embed-route checks passed. Evidence: the run's `verdict.json` (kept outside the repository).
 This is numerical and API evidence, with no speed or retrieval-quality claim.
 
 ### Published retrieval checkpoints

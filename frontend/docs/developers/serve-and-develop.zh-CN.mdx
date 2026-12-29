@@ -123,7 +123,7 @@ scripts/dev/gpuq digest --label-prefix eval- --since 6h
 守护进程在启动时加载它的 Python 代码。队列变更合并之后，请暂停接受新的提交，并在作业边界重新启动守护进程；运行中与已暂停的作业会在重启时被接管。只终止持有 `daemon.lock` 的进程（以 PID，绝不用进程组），并用 `/usr/bin/python3` 启动替代者：
 
 ```bash
-export GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq
+export GPUQ_DIR=/path/to/yunshu-gpuq
 scripts/dev/gpuq status
 GPUQ_DAEMON_PID="$(lsof -t "$GPUQ_DIR/daemon.lock")"
 ps -p "$GPUQ_DAEMON_PID" -o pid=,command=   # must be gpuq.py _daemon
