@@ -19,6 +19,12 @@ probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
 
 
+@pytest.fixture
+def queue_digest(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts/dev"))
+    return importlib.import_module("gpuq_digest")
+
+
 def test_precheck_never_loads_or_downloads_and_missing_is_not_success(
     tmp_path, monkeypatch
 ):
@@ -36,7 +42,7 @@ def test_precheck_never_loads_or_downloads_and_missing_is_not_success(
 
 @pytest.mark.parametrize("family", [KLEIN, SEEDVR2, QWEN_EDIT, MING])
 async def test_real_probe_records_exact_png_parity_for_every_declaration(
-    tmp_path, family, monkeypatch
+    tmp_path, family, monkeypatch, queue_digest
 ):
     engine = MfluxImageEngine(family.key)
     engine._model = model_for(family)
@@ -64,6 +70,21 @@ async def test_real_probe_records_exact_png_parity_for_every_declaration(
     assert result["family"] == family.key
     assert len(result["png_sha256"]) == 64
     assert (tmp_path / family.key / "result.json").is_file()
+    job = {
+        "outputs": [str(tmp_path / family.key / "result.json")],
+        "expect_complete": True,
+        "cmd": [
+            "python",
+            "verify_mflux_family.py",
+            "--artifacts-dir",
+            str(tmp_path / family.key),
+        ],
+    }
+    assert queue_digest.output_issues(job) == []
+    monkeypatch.syspath_prepend(str(ROOT / "scripts/research"))
+    device_evidence = importlib.import_module("device_evidence")
+    device_evidence.stamp_output(job["outputs"][0], "m5", host="unit-test")
+    assert queue_digest.output_issues(job) == []
     if family is SEEDVR2:
         from PIL import Image
 
@@ -74,8 +95,9 @@ async def test_real_probe_records_exact_png_parity_for_every_declaration(
 
 
 @pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("output_flag", ["--out", "--artifacts-dir"])
 def test_main_loads_once_isolates_home_and_always_releases(
-    tmp_path, monkeypatch, fails
+    tmp_path, monkeypatch, fails, output_flag
 ):
     import os
 
@@ -113,7 +135,7 @@ def test_main_loads_once_isolates_home_and_always_releases(
     # Restore the environment after exercising the probe's process-isolation entry point.
     for name in ["HOME", "HF_HOME", "HF_HUB_OFFLINE", "HF_HUB_DISABLE_IMPLICIT_TOKEN"]:
         monkeypatch.setenv(name, os.environ.get(name, ""))
-    args = ["--model", str(root), "--out", str(tmp_path / "result")]
+    args = ["--model", str(root), output_flag, str(tmp_path / "result")]
     if fails:
         with pytest.raises(ValueError, match="verification failed"):
             probe.main(args)

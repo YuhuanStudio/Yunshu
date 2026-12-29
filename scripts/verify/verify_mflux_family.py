@@ -3,6 +3,8 @@
 Run only through gpuq submit --priority -3. Weights must already be local; no download
 or server request is made. --check is CPU-only and may be used as gpuq's precheck.
 The output records actual MLX peak bytes and pictures for the lead to inspect.
+Declare --out <artifacts-dir>/result.json on gpuq itself; pass --artifacts-dir
+to this probe so the queue's completion check sees a result file, not a directory.
 """
 
 from __future__ import annotations
@@ -128,16 +130,18 @@ async def verify(engine, out: Path, side: int, steps: int | None) -> dict:
         "seconds_uncontrolled": seconds,
         "peak_bytes": mx.get_peak_memory(),
         "png_sha256": hashlib.sha256(first).hexdigest(),
+        "probe_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "complete": all(checks.values()),
     }
-    (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    # gpuq --expect-complete accepts a complete=true JSON record on one line.
+    (out / "result.json").write_text(json.dumps(result) + "\n")
     return result
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--out", type=Path)
+    parser.add_argument("--artifacts-dir", "--out", dest="out", type=Path)
     parser.add_argument("--size", type=int, default=512)
     parser.add_argument("--steps", type=int)
     parser.add_argument("--quantize", type=int, choices=[4, 8])
@@ -151,7 +155,7 @@ def main(argv=None) -> int:
     if not os.environ.get("GPUQ_JOB_ID"):
         raise SystemExit("GPU work requires gpuq submit --priority -3")
     if args.out is None:
-        parser.error("--out is required for a real run")
+        parser.error("--artifacts-dir is required for a real run")
     # Isolate keys, settings and caches before importing any engine code. No paid credentials
     # or live key stores enter the process, including during lifecycle/admission probes.
     with tempfile.TemporaryDirectory(prefix="yunshu-picture-probe-home-") as directory:
