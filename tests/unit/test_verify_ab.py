@@ -2148,7 +2148,7 @@ def test_smoke_fails_when_only_the_candidate_fell_back_to_the_upstream_path():
     same = _SmokeStub(
         [_arm_event("base", ["x"]), _arm_event("cand", ["x"])]
     ).stage_smoke()
-    assert same["fail"] == []
+    assert "fallback completeness" in same["fail"][0]
 
 
 def test_layer_native_kinds_are_compared_when_both_arms_declare_layers_and_skipped_otherwise():
@@ -2220,8 +2220,8 @@ def test_smoke_fails_on_a_candidate_only_kind_in_any_round():
 def test_smoke_stays_inconclusive_when_no_base_round_recorded_fallbacks():
     out = _RoundsSmokeStub(
         {
-            0: [{"t": "arm", "arm": "base"}, _arm_event("cand", ["x"])],
-            1: [{"t": "arm", "arm": "base"}, _arm_event("cand", ["x"])],
+            0: [{"t": "arm", "arm": "base"}, _arm_event("cand", ["verify_max_rows_narrow"])],
+            1: [{"t": "arm", "arm": "base"}, _arm_event("cand", ["verify_max_rows_narrow"])],
         }
     ).stage_smoke()
     assert out["fail"] == [] and "reference cache" in out["nums"]["inconclusive"]

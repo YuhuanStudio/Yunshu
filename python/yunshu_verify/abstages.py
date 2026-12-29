@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from . import REPO_ROOT, ab, paths, probe, queue
+from . import REPO_ROOT, ab, followups, paths, probe, queue
 from .abhost import StageHost
 from .gpuq import InfraError
 
@@ -97,15 +97,9 @@ def engaged_specs(items: list[str]) -> tuple[list[str], list[str]]:
     return logs, modes
 
 
-# Kernel fallbacks the engine declares on purpose (yunshu_engine.fallbacks kinds): the output is identical, so a candidate that records one the base
-# (a tree from before the counting) did not is not a regression. Lead decision 2026-12-02: no lossy cast, an fp16 / fp32 ragged kernel is post-release perf.
+# One ownership registry also supplies the intentional identical-output exceptions.
 DECLARED_FALLBACKS = {
-    "qwen4_qsa_unplanned": "QSA plan declined; per-row selection",
-    "qwen4_segment_eager": "Flash-Next segment remains eager",
-    "moe_prefill_grouped_refused": "a routed block that never took the grouped prefill says so since 12-27; the path is unchanged",
-    "gdn_verify_gate": "GDN verify uses upstream path",
-    "spec_cache_cannot_trim": "Draft cache cannot roll back",
-    "ragged_attention_dtype": "the MTP head's fp16 / fp32 attention runs masked SDPA (the ragged Metal kernels take bf16 only); draft-only, identity 0 mismatches, no cast (it would be lossy)",
+    r["kind"]: r["reason"] for r in followups.load() if r.get("allow_new")
 }
 
 
@@ -207,6 +201,13 @@ class ExtraStages(StageHost):
                         f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)"
                     )
             nums["kernel_fallbacks"] = kinds
+            ownership = followups.report({"stages": [{"numbers": nums}]})
+            nums["followups"] = ownership
+            if ownership["unowned"]:
+                fail.append(
+                    "fallback completeness: unowned engaged kinds: "
+                    + ", ".join(ownership["unowned"])
+                )
         if getattr(self.a, "engaged_stage", None) and getattr(self.a, "engaged", None):
             # judged on that stage's own server logs, not on this single-row round-0 log
             nums["engaged_stage"] = self.a.engaged_stage

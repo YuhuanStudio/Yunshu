@@ -1,0 +1,986 @@
+[
+  {
+    "id": "qwen4_qsa_unplanned",
+    "kind": "qwen4_qsa_unplanned",
+    "status": "retained",
+    "owner": "engine kernels",
+    "reason": "QSA plan declined; per-row selection",
+    "allow_new": true
+  },
+  {
+    "id": "qwen4_segment_eager",
+    "kind": "qwen4_segment_eager",
+    "status": "retained",
+    "owner": "engine kernels",
+    "reason": "Flash-Next segment remains eager",
+    "allow_new": true
+  },
+  {
+    "id": "moe_prefill_grouped_refused",
+    "kind": "moe_prefill_grouped_refused",
+    "status": "retained",
+    "owner": "engine kernels",
+    "reason": "a routed block that never took the grouped prefill says so since 12-27; the path is unchanged",
+    "allow_new": true
+  },
+  {
+    "id": "gdn_verify_gate",
+    "kind": "gdn_verify_gate",
+    "status": "retained",
+    "owner": "engine kernels",
+    "reason": "GDN verify uses upstream path",
+    "allow_new": true
+  },
+  {
+    "id": "spec_cache_cannot_trim",
+    "kind": "spec_cache_cannot_trim",
+    "status": "retained",
+    "owner": "engine kernels",
+    "reason": "Draft cache cannot roll back",
+    "allow_new": true
+  },
+  {
+    "id": "ragged_attention_dtype",
+    "kind": "ragged_attention_dtype",
+    "status": "retained",
+    "owner": "engine kernels",
+    "reason": "the MTP head's fp16 / fp32 attention runs masked SDPA (the ragged Metal kernels take bf16 only); draft-only, identity 0 mismatches, no cast (it would be lossy)",
+    "allow_new": true
+  },
+  {
+    "id": "attn_prefill_header",
+    "kind": "attn_prefill_header",
+    "status": "retained",
+    "owner": "engine blocks",
+    "reason": "Installed MLX headers may refuse the prefill kernel; new occurrences remain a regression.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_gdn_prework",
+    "kind": "qwen4_gdn_prework",
+    "status": "retained",
+    "owner": "engine blocks",
+    "reason": "Native GDN prework fallback; compare engagement across arms.",
+    "allow_new": false
+  },
+  {
+    "id": "verify_max_rows_narrow",
+    "kind": "verify_max_rows_narrow",
+    "status": "retained",
+    "owner": "engine blocks",
+    "reason": "Verifier row width refusal; compare engagement across arms.",
+    "allow_new": false
+  },
+  {
+    "id": "layer_native:*",
+    "kind": "layer_native:*",
+    "status": "retained",
+    "owner": "engine blocks",
+    "reason": "Declared native layer blocks; compare only when the base declares layers.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_index_mismatch",
+    "kind": "apc_index_mismatch",
+    "status": "retained",
+    "owner": "python/yunshu_engine/apc_manager.py",
+    "reason": "Existing upstream recovery at apc_manager.py: f'{n} tokens: prefilled again'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_unwritten_share_dropped",
+    "kind": "apc_unwritten_share_dropped",
+    "status": "retained",
+    "owner": "python/yunshu_engine/apc_manager.py",
+    "reason": "Existing upstream recovery at apc_manager.py: f'{len(lost)} checkpoint(s)'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_restore_step_failed",
+    "kind": "apc_restore_step_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/apc_restore.py",
+    "reason": "Existing upstream recovery at apc_restore.py: reason. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "plan_unsupported",
+    "kind": "plan_unsupported",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/plan_build.py",
+    "reason": "Existing upstream recovery at plan_build.py: lambda r=reason: r. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "dflash_fast_unsupported",
+    "kind": "dflash_fast_unsupported",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen35/dflash_fast.py",
+    "reason": "Existing upstream recovery at dflash_fast.py: '27B Q4 wide lane not available'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen35_packed_structure",
+    "kind": "qwen35_packed_structure",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen35/hooks.py",
+    "reason": "Existing upstream recovery at hooks.py: reason. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "packed_layer_dtype",
+    "kind": "packed_layer_dtype",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen35/hooks.py",
+    "reason": "Existing upstream recovery at hooks.py: f'packed layer off: attention computes in {wrong}, the Qwen3.5 kernels take bf16 (serving on the generic layer)'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "lane_selftest_failed",
+    "kind": "lane_selftest_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen35/hooks.py",
+    "reason": "Existing upstream recovery at hooks.py: 'packed layer off: the lane arithmetic self-test failed (serving on the generic layer: other arithmetic, no speculation)'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "tree_verify_unsupported",
+    "kind": "tree_verify_unsupported",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen35/tree_verify.py",
+    "reason": "Existing upstream recovery at tree_verify.py: reason. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_unregistered_model_type",
+    "kind": "qwen4_unregistered_model_type",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/family.py",
+    "reason": "Existing upstream recovery at family.py: lambda : f'checkpoint model_type {name!r} has Qwen4-Exp architectures but is not in QWEN4_MODEL_TYPES; add {name!r} to python/yunshu_engine/arch/qwen4/family.py (one line). Until then its Qwen4 gates are skipped'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "flashnext_fused_pack",
+    "kind": "flashnext_fused_pack",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/flashnext.py",
+    "reason": "Existing upstream recovery at flashnext.py: lambda : f'dtype={dtype} device={mx.default_device()} hc_eligible={tf_hc_forward.eligible(lm.model)}: upstream layer loop'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qsa_index_drift",
+    "kind": "qsa_index_drift",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/flashnext.py",
+    "reason": "Existing upstream recovery at flashnext.py: f'index {length} keys for {cache.offset} of K/V'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_split_prefill_refused",
+    "kind": "qwen4_split_prefill_refused",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/hooks.py",
+    "reason": "Existing upstream recovery at hooks.py: 'NAX prefill device/ABI qualification unavailable'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_install_*",
+    "kind": "qwen4_install_*",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/hooks.py",
+    "reason": "Existing upstream recovery at hooks.py: 'install() returned False'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_hc_prefill",
+    "kind": "qwen4_hc_prefill",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/hc_prefill.py",
+    "reason": "Existing upstream recovery at hc_prefill.py: why. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qsa_sparse_prefill",
+    "kind": "qsa_sparse_prefill",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py",
+    "reason": "Existing upstream recovery at qsa_sparse_prefill.py: ineligible_reason(queries, keys, values, block_indices, kw['block_size']). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_attn_prologue",
+    "kind": "qwen4_attn_prologue",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py",
+    "reason": "Existing upstream recovery at qwen4_attn_prologue.py: lambda : f\"q {q_proj_output.dtype} {tuple(q_proj_output.shape)} keys {tuple(keys.shape)} position_embeddings={position_embeddings is not None} position_ids {getattr(position_ids, 'shape', None)}: upstream prologue\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_gdn_verify",
+    "kind": "qwen4_gdn_verify",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py",
+    "reason": "Existing upstream recovery at qwen4_gdn.py: lambda : f\"rows={length} cache={type(cache).__name__} lengths={getattr(cache, 'lengths', None) is not None} row_ok={row_ok} plan={('built' if plan is not None else 'none (geometry or projection layout not canonical)' if row_ok else 'not bui. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "tf_hc_forward_model",
+    "kind": "tf_hc_forward_model",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
+    "reason": "Existing upstream recovery at tf_hc_forward.py: lambda : f'hidden={hidden.dtype} layers={len(model.layers)}: upstream layer loop'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "tf_moe_rows",
+    "kind": "tf_moe_rows",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
+    "reason": "Existing upstream recovery at tf_hc_forward.py: lambda : f'{x2d.shape[0]} rows > MAX_ROWS {MAX_ROWS}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "ple_device",
+    "kind": "ple_device",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/ple_device.py",
+    "reason": "Existing upstream recovery at ple_device.py: \"PLE shards are not one quantized affine format: upstream's host lookup\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "media_keys_from_arrays",
+    "kind": "media_keys_from_arrays",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: 'media content named by its processed arrays (processor settings unknown or a file changed)'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "media_keys_unaligned",
+    "kind": "media_keys_unaligned",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: 'image placeholders do not line up with the images: all media key the prompt together'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_proc_fingerprint_failed",
+    "kind": "apc_proc_fingerprint_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "audio_feature_probe_failed",
+    "kind": "audio_feature_probe_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_store_failed",
+    "kind": "apc_store_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_standing_failed",
+    "kind": "apc_standing_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "memory_gate_failed",
+    "kind": "memory_gate_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_restore_touch_failed",
+    "kind": "apc_restore_touch_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_reply_reach_failed",
+    "kind": "apc_reply_reach_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_prefetch_check_failed",
+    "kind": "apc_prefetch_check_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_restore_begin_failed",
+    "kind": "apc_restore_begin_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "idle_pressure_check_failed",
+    "kind": "idle_pressure_check_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_admit_failed",
+    "kind": "apc_admit_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "row_hand_over_failed",
+    "kind": "row_hand_over_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "pressure_shed_failed",
+    "kind": "pressure_shed_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "restore_release_failed_on_fail",
+    "kind": "restore_release_failed_on_fail",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc2). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "window_abort_failed",
+    "kind": "window_abort_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc2). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "driver_remove_failed",
+    "kind": "driver_remove_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/batch_runner.py",
+    "reason": "Existing upstream recovery at batch_runner.py: repr(exc2). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "attn_prologue_scaled_rope",
+    "kind": "attn_prologue_scaled_rope",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/attn_chain.py",
+    "reason": "Existing upstream recovery at attn_chain.py: \"attention prologue: scaled MRoPE (YaRN) runs upstream's cos/sin path, not the fused kernel\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "plan_bind_failed",
+    "kind": "plan_bind_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/bind.py",
+    "reason": "Existing upstream recovery at bind.py: f'{name}:{choice.kind}: {reason}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "layer_declaration_missing",
+    "kind": "layer_declaration_missing",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/declare.py",
+    "reason": "Existing upstream recovery at declare.py: f'{layer_name}: the plan has no layers to declare'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "layer_native:*:*",
+    "kind": "layer_native:*:*",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/declare.py",
+    "reason": "Existing upstream recovery at declare.py: d.reason. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "gdn_norm_scale_head_dim",
+    "kind": "gdn_norm_scale_head_dim",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/gdn_split.py",
+    "reason": "Existing upstream recovery at gdn_split.py: lambda : f'q={tuple(q.shape)}: stock _normalize_qk'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "dense_lane_attention",
+    "kind": "dense_lane_attention",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/kv.py",
+    "reason": "Existing upstream recovery at kv.py: lambda : f'queries={tuple(queries.shape)} keys={tuple(keys.shape)} dtype={queries.dtype}: stock attention'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "ragged_kv_off",
+    "kind": "ragged_kv_off",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/kv.py",
+    "reason": "Existing upstream recovery at kv.py: lambda : f'ragged KV off: attention computes in {wrong}, the kernels take bf16'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "nax_prefill_shape",
+    "kind": "nax_prefill_shape",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/linear.py",
+    "reason": "Existing upstream recovery at linear.py: lambda : f'rows={m} K={k} N={n} bits={bits}: no NAX atom or tail, stock QMM'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "lane_projection_refused",
+    "kind": "lane_projection_refused",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/linear.py",
+    "reason": "Existing upstream recovery at linear.py: f'{path}: {reason}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "fused_experts_refused",
+    "kind": "fused_experts_refused",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/mlp_experts.py",
+    "reason": "Existing upstream recovery at mlp_experts.py: f'{type(sw).__name__}: rule={why}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "native_attention_signature",
+    "kind": "native_attention_signature",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/native.py",
+    "reason": "Existing upstream recovery at native.py: f'{type(self._wrapped).__name__} is called with {len(args)} positional arguments and keywords {sorted(kw)} after x'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "plan_bind_check_skipped",
+    "kind": "plan_bind_check_skipped",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/registry.py",
+    "reason": "Existing upstream recovery at registry.py: f'attention:{made.kind}: {reason}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "plan_bind_refused",
+    "kind": "plan_bind_refused",
+    "status": "retained",
+    "owner": "python/yunshu_engine/blocks/registry.py",
+    "reason": "Existing upstream recovery at registry.py: f'attention:{made.kind}: {reason}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_capacity_chunked",
+    "kind": "apc_capacity_chunked",
+    "status": "retained",
+    "owner": "python/yunshu_engine/engine.py",
+    "reason": "Existing upstream recovery at engine.py: 'prompt exceeds the APC RAM budget; chunked prefill'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "memory_plan_kv_unknown",
+    "kind": "memory_plan_kv_unknown",
+    "status": "retained",
+    "owner": "python/yunshu_engine/engine.py",
+    "reason": "Existing upstream recovery at engine.py: f\"{config.get('model_type') or 'unknown'}: load plan with no readable KV geometry\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "plan_alignment_mismatch",
+    "kind": "plan_alignment_mismatch",
+    "status": "retained",
+    "owner": "python/yunshu_engine/engine.py",
+    "reason": "Existing upstream recovery at engine.py: detail. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "assistant_setting_ignored",
+    "kind": "assistant_setting_ignored",
+    "status": "retained",
+    "owner": "python/yunshu_engine/engine.py",
+    "reason": "Existing upstream recovery at engine.py: 'this model declares no assistant drafter'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "plan_build_failed",
+    "kind": "plan_build_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/engine.py",
+    "reason": "Existing upstream recovery at engine.py: f'{type(exc).__name__}: {exc}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "cache_breakpoints_dropped",
+    "kind": "cache_breakpoints_dropped",
+    "status": "retained",
+    "owner": "python/yunshu_engine/engine.py",
+    "reason": "Existing upstream recovery at engine.py: lambda exc=exc: str(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "generic_known_structure",
+    "kind": "generic_known_structure",
+    "status": "retained",
+    "owner": "python/yunshu_engine/engine_load.py",
+    "reason": "Existing upstream recovery at engine_load.py: f'model_type {name!r} served by generic hooks resembles {hint}; registry has no family entry for this model_type'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "video_frames_as_images",
+    "kind": "video_frames_as_images",
+    "status": "retained",
+    "owner": "python/yunshu_engine/engine_media.py",
+    "reason": "Existing upstream recovery at engine_media.py: 'the request mixes images with a video' if self._video_native else \"this model's processor takes no whole videos\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "json_schema_inhouse",
+    "kind": "json_schema_inhouse",
+    "status": "retained",
+    "owner": "python/yunshu_engine/grammar_constraint.py",
+    "reason": "Existing upstream recovery at grammar_constraint.py: f'llguidance cannot take the JSON schema or this tokenizer ({reason})'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "attn_prefill_*",
+    "kind": "attn_prefill_*",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/attn_prefill.py",
+    "reason": "Existing upstream recovery at attn_prefill.py: lambda : f'queries={tuple(queries.shape)} keys={tuple(keys.shape)} values={tuple(values.shape)} dtype={queries.dtype} keys_dtype={keys.dtype}: stock SDPA'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "gdn_lossless_qk_unreviewed",
+    "kind": "gdn_lossless_qk_unreviewed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/gdn_qk_eps.py",
+    "reason": "Existing upstream recovery at gdn_qk_eps.py: lambda : f'mlx-vlm {installed} is not a reviewed version {REVIEWED_MLX_VLM}: the stock q/k norm stays and the fused norm-scale / fused-conv prefill paths that certify against the lossless default stay off'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "layer_rows_*",
+    "kind": "layer_rows_*",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/layer_rows.py",
+    "reason": "Existing upstream recovery at layer_rows.py: lambda : f'decoder layer not stacked across rows: {reason}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "moe_rows_*",
+    "kind": "moe_rows_*",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/moe_rows.py",
+    "reason": "Existing upstream recovery at moe_rows.py: lambda : f'sparse-MoE call not stacked across rows: {reason}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "moe_rows_output_shape",
+    "kind": "moe_rows_output_shape",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/moe_rows.py",
+    "reason": "Existing upstream recovery at moe_rows.py: lambda : f'{type(module).__name__}: output is not one row per input row; run one stock call per row'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "row_exact_qmv_*",
+    "kind": "row_exact_qmv_*",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/omlx/row_exact_qmv.py",
+    "reason": "Existing upstream recovery at row_exact_qmv.py: lambda : f\"rows={rows} bits={getattr(linear, 'bits', None)} group={getattr(linear, 'group_size', None)} mode={getattr(linear, 'mode', 'affine')} dtype={x.dtype} K={x.shape[-1]}: one launch per row\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "verify_qmm_no_route",
+    "kind": "verify_qmm_no_route",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/omlx/verify_qmm.py",
+    "reason": "Existing upstream recovery at verify_qmm.py: lambda : f'rows={rows} K={K} N={N} bits={bits} group={group_size}: stock qmm in an armed verify'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "verify_sdpa_split_unsupported",
+    "kind": "verify_sdpa_split_unsupported",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/omlx/verify_sdpa_split.py",
+    "reason": "Existing upstream recovery at verify_sdpa_split.py: lambda : f'queries={tuple(queries.shape)} keys={tuple(keys.shape)} dtype={queries.dtype}: stock attention'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "ragged_attention_bad_call",
+    "kind": "ragged_attention_bad_call",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/ragged_attention.py",
+    "reason": "Existing upstream recovery at ragged_attention.py: reason. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "row_lockstep_quantized_layout",
+    "kind": "row_lockstep_quantized_layout",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/row_lockstep.py",
+    "reason": "Existing upstream recovery at row_lockstep.py: lambda : f\"bits={getattr(module, 'bits', None)} group={getattr(module, 'group_size', None)} mode={getattr(module, 'mode', 'affine')} K={x.shape[-1]}: no row-exact multi-row kernel, one stock call per row\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "sdpa_chunk_head_dim",
+    "kind": "sdpa_chunk_head_dim",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/sdpa_chunk.py",
+    "reason": "Existing upstream recovery at sdpa_chunk.py: lambda : f'queries={tuple(queries.shape)} keys={tuple(keys.shape)}: head dim not in {HEAD_DIMS}, unchunked SDPA'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "select_*",
+    "kind": "select_*",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/select.py",
+    "reason": "Existing upstream recovery at select.py: lambda : f'shape={shape} dtype={dtype} quant={quant}: {reason}'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "window_rows_*",
+    "kind": "window_rows_*",
+    "status": "retained",
+    "owner": "python/yunshu_engine/kernels/window_rows.py",
+    "reason": "Existing upstream recovery at window_rows.py: lambda : f'{type(module).__name__} rows={_rows(x)} K={x.shape[-1]}: one launch per row'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "memory_gate_unavailable",
+    "kind": "memory_gate_unavailable",
+    "status": "retained",
+    "owner": "python/yunshu_engine/memory_admission.py",
+    "reason": "Existing upstream recovery at memory_admission.py: f\"{config.get('model_type') or 'unknown'}: no readable KV geometry and no measurement\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "mtp_head_not_loaded",
+    "kind": "mtp_head_not_loaded",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/draftlm.py",
+    "reason": "Existing upstream recovery at draftlm.py: msg. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "draft_model_ignored",
+    "kind": "draft_model_ignored",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/draftlm.py",
+    "reason": "Existing upstream recovery at draftlm.py: f'the assistant drafter {assistant_dir} is set, so YUNSHU_DRAFT_MODEL={draft_model} is not used'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "row_code_failed",
+    "kind": "row_code_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_reference",
+    "kind": "apc_reference",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda : 'cache types not ready for a reference snapshot: ' + ', '.join((f\"{name} ({info['reason']})\" for (name, info) in apc_reference.census(caches).items() if not info['ready'])). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_adopted_tip_unprotected",
+    "kind": "apc_adopted_tip_unprotected",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda : 'the adopted layout has no reference snapshot: a cancelled turn loses the RAM tip'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_plan_failed",
+    "kind": "apc_plan_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_lookup_failed",
+    "kind": "apc_lookup_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "reference_checkpoint_failed",
+    "kind": "reference_checkpoint_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "restore_republish_failed",
+    "kind": "restore_republish_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "drafter_window_store_failed",
+    "kind": "drafter_window_store_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "decode_store_failed",
+    "kind": "decode_store_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "ple_prefetch_failed",
+    "kind": "ple_prefetch_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "prefill_step_failed",
+    "kind": "prefill_step_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_reference_headroom_skipped",
+    "kind": "apc_reference_headroom_skipped",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda : 'int8 KV: the reference publishes without headroom'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_flush_failed",
+    "kind": "apc_flush_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "decode_cutout_failed",
+    "kind": "decode_cutout_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "replay_store_failed",
+    "kind": "replay_store_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "snapshot_probe_failed",
+    "kind": "snapshot_probe_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: lambda exc=exc: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "hand_over_without_head",
+    "kind": "hand_over_without_head",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: 'head state incomplete'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_reference_unstored",
+    "kind": "apc_reference_unstored",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/driver.py",
+    "reason": "Existing upstream recovery at driver.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "decode_step_failed",
+    "kind": "decode_step_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/round_driver/recovery.py",
+    "reason": "Existing upstream recovery at recovery.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "mtp_head_missing",
+    "kind": "mtp_head_missing",
+    "status": "retained",
+    "owner": "python/yunshu_engine/runner_build.py",
+    "reason": "Existing upstream recovery at runner_build.py: problem. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "mtp_head_unindexed",
+    "kind": "mtp_head_unindexed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/runner_build.py",
+    "reason": "Existing upstream recovery at runner_build.py: warning. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "apc_capacity_unmeasured",
+    "kind": "apc_capacity_unmeasured",
+    "status": "retained",
+    "owner": "python/yunshu_engine/runner_build.py",
+    "reason": "Existing upstream recovery at runner_build.py: f\"{text.get('model_type') or eng._config.get('model_type')}: APC admits every prompt, no declared resident size and no measured cache cost (memory admission off or the probe measured nothing)\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "spec_unsupported",
+    "kind": "spec_unsupported",
+    "status": "retained",
+    "owner": "python/yunshu_engine/runner_build.py",
+    "reason": "Existing upstream recovery at runner_build.py: f\"model_type {eng._config.get('model_type')!r}: spec family refused by the round driver; plain decode on the generic layer\". Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "dense_layer_unsupported",
+    "kind": "dense_layer_unsupported",
+    "status": "retained",
+    "owner": "python/yunshu_engine/runner_build.py",
+    "reason": "Existing upstream recovery at runner_build.py: reason. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "dflash_drafter_unusable",
+    "kind": "dflash_drafter_unusable",
+    "status": "retained",
+    "owner": "python/yunshu_engine/runner_build.py",
+    "reason": "Existing upstream recovery at runner_build.py: f'{external}: falling back to MTP'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "linear_rows_sg8",
+    "kind": "linear_rows_sg8",
+    "status": "retained",
+    "owner": "python/yunshu_engine/serving_kernels.py",
+    "reason": "Existing upstream recovery at serving_kernels.py: 'lane_qmm not ready: row-invariant projections run the sg8 kernel (own bits, slower than lane)'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "split_prefill_refused",
+    "kind": "split_prefill_refused",
+    "status": "retained",
+    "owner": "python/yunshu_engine/serving_kernels.py",
+    "reason": "Existing upstream recovery at serving_kernels.py: reason. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "wired_hold_failed",
+    "kind": "wired_hold_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/slice_host.py",
+    "reason": "Existing upstream recovery at slice_host.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "runner_schedule_failed",
+    "kind": "runner_schedule_failed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/slice_host.py",
+    "reason": "Existing upstream recovery at slice_host.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "runner_slice_crashed",
+    "kind": "runner_slice_crashed",
+    "status": "retained",
+    "owner": "python/yunshu_engine/slice_host.py",
+    "reason": "Existing upstream recovery at slice_host.py: repr(exc). Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "weight_quant_noop",
+    "kind": "weight_quant_noop",
+    "status": "retained",
+    "owner": "python/yunshu_engine/weight_quant.py",
+    "reason": "Existing upstream recovery at weight_quant.py: f'YUNSHU_QUANT_MODE={mode}: no layer is left to quantize (the checkpoint is already quantized)'. Ownership does not excuse a new candidate fallback.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_omlx_hc",
+    "kind": "qwen4_omlx_hc",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py",
+    "reason": "Existing kernel refusal reports its launch/layout reason; new candidate occurrences still fail engagement comparison.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_omlx_moe",
+    "kind": "qwen4_omlx_moe",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py",
+    "reason": "Existing kernel refusal reports its launch/layout reason; new candidate occurrences still fail engagement comparison.",
+    "allow_new": false
+  },
+  {
+    "id": "qwen4_omlx_moe_window",
+    "kind": "qwen4_omlx_moe_window",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py",
+    "reason": "Existing kernel refusal reports its launch/layout reason; new candidate occurrences still fail engagement comparison.",
+    "allow_new": false
+  },
+  {
+    "id": "tf_hc_plan",
+    "kind": "tf_hc_plan",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
+    "reason": "Existing kernel refusal reports its launch/layout reason; new candidate occurrences still fail engagement comparison.",
+    "allow_new": false
+  },
+  {
+    "id": "tf_moe_plan",
+    "kind": "tf_moe_plan",
+    "status": "retained",
+    "owner": "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
+    "reason": "Existing kernel refusal reports its launch/layout reason; new candidate occurrences still fail engagement comparison.",
+    "allow_new": false
+  }
+]
