@@ -365,3 +365,237 @@ def test_a_chunked_write_refused_by_the_reserve_leaves_no_orphan_chunks(
     )
     store.flush()
     assert set(_chunk_files(tmp_path)) == before
+
+
+# --- SPEC-194: an array that runs at its own row rate (Qwen4's quarter-resolution index blocks) ---
+
+
+def _qsa_base(n_max, seed=3, rate=4):
+    """A fixed-length draw that every checkpoint slices: a longer turn's chunks must be the bytes of the shorter
+    turn's prefix for the next turn to reuse them."""
+    rng = np.random.default_rng(seed)
+    return {
+        "k": rng.standard_normal((1, 2, n_max, 8)).astype(np.float32),
+        "v": rng.standard_normal((1, 2, n_max, 8)).astype(np.float32),
+        "ik": rng.standard_normal((1, n_max, 16)).astype(np.float32),
+        "pos": np.arange(n_max, dtype=np.int32)[None, :],
+        "blk": rng.standard_normal((1, 1, n_max // rate, 8)).astype(np.float32),
+    }
+
+
+def _qsa(n, base, rate=4):
+    """A Qwen4 QSA checkpoint carrying the quarter-resolution index blocks the fused-select kernel leaves on the
+    cache (``index_block_keys`` and its ``index_block_ratio``): the one array that runs at its own row rate."""
+    from mlx_vlm.models.qwen4_exp.language import QSAKVCache
+
+    q = QSAKVCache()
+    q.update_and_fetch(
+        mx.array(base["k"][:, :, :n]).astype(mx.bfloat16),
+        mx.array(base["v"][:, :, :n]).astype(mx.bfloat16),
+    )
+    q.update_indexer(
+        mx.array(base["ik"][:, :n]).astype(mx.bfloat16), mx.array(base["pos"][:, :n])
+    )
+    if rate:
+        q.index_block_keys = mx.array(base["blk"][:, :, : n // rate]).astype(
+            mx.bfloat16
+        )
+        q.index_block_ratio = rate
+    return q
+
+
+def _qsa_pair(n, base, rate=4):
+    from mlx_vlm.models.cache import ArraysCache
+
+    ac = ArraysCache(2)
+    ac.cache = [mx.ones((1, 3, 4), dtype=mx.bfloat16), mx.ones((1, 2, 2, 2))]
+    return [ac, _qsa(n, base, rate)]
+
+
+def _put_qsa(store, n, base, rate=4):
+    """Store one QSA checkpoint and return ``(key, tokens, the file it was written to)``."""
+    from mlx_vlm.apc import _sequence_hash
+
+    tokens = tuple(range(1, n + 1))
+    before = set(tmp_main_files(store))
+    key = _sequence_hash(tokens, 0, BLOCK)
+    assert store.write_now(key, tokens, 0, _qsa_pair(n, base, rate), True)
+    store.flush()
+    new = set(tmp_main_files(store)) - before
+    assert len(new) == 1, new
+    return key, tokens, new.pop()
+
+
+def tmp_main_files(store):
+    return sorted(store.dir.rglob("exact_*.safetensors"))
+
+
+def _shapes(path):
+    """The array shapes of a safetensors file as written."""
+    import json
+    import struct
+
+    with open(path, "rb") as fh:
+        size = struct.unpack("<Q", fh.read(8))[0]
+        header = json.loads(fh.read(size))
+    return {k: v["shape"] for k, v in header.items() if k != "__metadata__"}, header
+
+
+def _chunked_of(path):
+    import json
+
+    return json.loads(_shapes(path)[1]["__metadata__"][apc_chunks.META_KEY])
+
+
+def _qsa_state(cache):
+    from mlx_vlm.models.qwen4_exp.language import QSAKVCache
+
+    assert type(cache) is QSAKVCache
+    return [a for a in cache.state if a is not None]
+
+
+def _assert_same(got, want):
+    assert len(got) == len(want)
+    for a, b in zip(got, want, strict=True):
+        if not hasattr(
+            b, "shape"
+        ):  # the block ratio travels through the tree as a scalar
+            assert a == b
+            continue
+        assert a.dtype == b.dtype and mx.array_equal(a, b)
+
+
+def test_a_rate_array_is_cut_on_its_own_rows(tmp_path):
+    """SPEC-194 row 1: Qwen4's block summaries run one row per four tokens, so they are cut and shared on their own
+    rows (S / rate each) instead of being rewritten whole at every store."""
+    store = _store(tmp_path)
+    base = _qsa_base(400)
+    key, tokens, path = _put_qsa(
+        store, 300, base
+    )  # 4 chunks of 64 tokens + a 44-token tail, 75 block rows
+    man = _chunked_of(path)
+    assert man["rates"] == {"c1_t4": [4, 75]}
+    assert man["axes"]["c1_t4"] == 2  # its own axis, not a token axis
+    assert man["axes"]["c1_t0"] == 2
+    for p in _chunk_files(tmp_path):
+        shapes, _ = _shapes(p)
+        assert shapes["c1_t4"] == [1, 1, S // 4, 8]  # 16 rows a chunk, not 64
+        assert shapes["c1_t0"] == [1, 2, S, 8]
+    main, _ = _shapes(path)
+    assert main["c1_t4"] == [1, 1, 75 - 4 * (S // 4), 8]  # the 11 rows past the chunks
+    assert main["c1_t0"] == [1, 2, 300 - 4 * S, 8]
+    got, extra, cache = store.load_exact_cache(key, prefix_len=len(tokens))
+    assert got == tokens and extra == 0
+    _assert_same(_qsa_state(cache[1]), _qsa_state(_qsa(300, base)))
+
+
+def test_a_fixed_state_array_of_the_same_length_is_not_cut(tmp_path):
+    """The rate is declared by the cache, never read off a length: at n = 32768 a block array has n // 4 rows and so
+    does Qwen4's fixed-size recurrent state (c0_s0, 8192 rows), and cutting that one would share state across
+    checkpoints of different lengths."""
+    from mlx_vlm.apc import _sequence_hash
+    from mlx_vlm.models.cache import ArraysCache
+
+    store = _store(tmp_path)
+    base = _qsa_base(400)
+    n = 300
+    tokens = tuple(range(1, n + 1))
+    ac = ArraysCache(2)
+    ac.cache = [
+        mx.ones(
+            (1, 3, n // 4), dtype=mx.bfloat16
+        ),  # fixed size, exactly n // rate rows
+        mx.ones((1, 2, 2, 2)),
+    ]
+    key = _sequence_hash(tokens, 0, BLOCK)
+    assert store.write_now(key, tokens, 0, [ac, _qsa(n, base)], True)
+    store.flush()
+    path = tmp_main_files(store)[0]
+    man = _chunked_of(path)
+    assert man["rates"] == {"c1_t4": [4, 75]}
+    assert "c0_s0" not in man["axes"]  # written whole, at its own 75 rows
+    main, _ = _shapes(path)
+    assert main["c0_s0"] == [1, 3, 75]
+    _, _, cache = store.load_exact_cache(key, prefix_len=n)
+    assert mx.array_equal(cache[0].cache[0], ac.cache[0])
+
+
+def test_the_next_turn_of_a_rate_checkpoint_reuses_its_block_chunks(tmp_path):
+    store = _store(tmp_path)
+    base = _qsa_base(512)
+    _put_qsa(store, 300, base)
+    chunks_before = set(_chunk_files(tmp_path))
+    n = 300 + S
+    key, _, path = _put_qsa(store, n, base)  # 5 chunks: the first four shared, one new
+    assert len(set(_chunk_files(tmp_path)) - chunks_before) == 1
+    man = _chunked_of(path)
+    assert man["rates"] == {"c1_t4": [4, n // 4]}
+    new, _ = _shapes(sorted(set(_chunk_files(tmp_path)) - chunks_before)[0])
+    assert new["c1_t4"] == [1, 1, S // 4, 8]  # 16 rows, not the whole 91
+    main, _ = _shapes(path)
+    assert main["c1_t4"] == [1, 1, n // 4 - 5 * (S // 4), 8]
+    _assert_same(
+        _qsa_state(store.load_exact_cache(key, prefix_len=n)[2][1]),
+        _qsa_state(_qsa(n, base)),
+    )
+
+
+def test_a_padded_restore_does_not_pad_the_block_array(tmp_path):
+    """The fused-select kernel reuses the cached blocks only while their count is <= the complete blocks of the
+    prompt, so a capacity pad on a rate array would silently turn every block off after a restore."""
+    store = _store(tmp_path)
+    base = _qsa_base(400)
+    key, tokens, _ = _put_qsa(store, 300, base)
+    _, _, cache = store.load_exact_cache(
+        key, prefix_len=len(tokens), min_capacity_tokens=400
+    )
+    keys, values, ikeys, ipos, blocks, ratio = list(cache[1].state)
+    wkeys, wvalues, wikeys, wipos, wblocks, wratio = list(_qsa(300, base).state)
+    assert ratio == wratio == 4  # the declared rate, restored as it was stored
+    assert (
+        keys.shape[2] == 512
+    )  # the per-token arrays carry upstream's zero pad, as they always did
+    assert mx.array_equal(keys[..., :300, :], wkeys)
+    assert mx.array_equal(values[..., :300, :], wvalues)
+    assert mx.array_equal(ikeys[:, :300], wikeys)
+    assert mx.array_equal(ipos[:, :300], wipos)
+    # the pad stops at the tokens: a rate array is never padded past n // rate rows, or the kernel's block-reuse
+    # gate (shape[2] <= the complete blocks of the prompt) would turn every block off after this restore
+    assert tuple(blocks.shape) == (1, 1, 75, 8)
+    assert mx.array_equal(blocks, wblocks)
+
+
+def test_a_length_the_rate_does_not_divide_keeps_the_blocks_whole(tmp_path):
+    store = _store(tmp_path)
+    base = _qsa_base(400)
+    n = 302  # not a multiple of four: no whole rows past them, so the array goes back to being written whole
+    key, _, path = _put_qsa(store, n, base)
+    man = _chunked_of(path)
+    assert "rates" not in man
+    assert "c1_t4" not in man["axes"]
+    main, _ = _shapes(path)
+    assert main["c1_t4"] == [1, 1, 75, 8]
+    _assert_same(
+        _qsa_state(store.load_exact_cache(key, prefix_len=n)[2][1]),
+        _qsa_state(_qsa(n, base)),
+    )
+
+
+def test_a_reader_that_does_not_know_rates_refuses_the_file(tmp_path, monkeypatch):
+    """A version that does not know the ``rates`` field pieces the same arrays out at n rows, the lengths do not add
+    up, and the checkpoint is refused: a miss, never a wrong restore."""
+    store = _store(tmp_path)
+    base = _qsa_base(400)
+    key, tokens, _ = _put_qsa(store, 300, base)
+    real = apc_chunks.read_info
+
+    def old_reader(metadata):
+        info = real(metadata)
+        if info:
+            info.pop("rates", None)
+        return info
+
+    monkeypatch.setattr(apc_chunks, "read_info", old_reader)
+    assert store.load_exact_cache(key, prefix_len=len(tokens)) is None
+    monkeypatch.setattr(apc_chunks, "read_info", real)
+    assert store.load_exact_cache(key, prefix_len=len(tokens)) is not None

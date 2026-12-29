@@ -402,6 +402,46 @@ def _indexer_targets(c) -> list:
     ]
 
 
+def _index_block_rates(prompt_cache, arrays) -> dict[str, int]:
+    """``{array name: tokens per row}`` for the arrays a cache declares as running slower than the tokens: Qwen4's
+    quarter-resolution index blocks, one row per ``index_block_ratio`` tokens.
+
+    The rate comes from the cache object, never from a length. At ``n = 32768`` a block array has ``n // 4`` rows and
+    so does a fixed-size recurrent state array (``c0_s0``: 8192 rows), so a rule that read the shape would cut and
+    share that state across checkpoints of different lengths. Only an array that *is* a cache's own
+    ``index_block_keys`` counts, and a name declared twice with different rates counts as nothing: the array is then
+    written whole, as before."""
+    out: dict[str, int] = {}
+    for c in prompt_cache:
+        blocks = getattr(c, "index_block_keys", None)
+        ratio = getattr(c, "index_block_ratio", None)
+        if blocks is None or ratio is None:
+            continue
+        rate = int(ratio)
+        if rate < 2:
+            continue
+        for name, a in arrays.items():
+            if a is blocks:
+                if out.setdefault(name, rate) != rate:
+                    return {}
+    return out
+
+
+def _declared_rates(prompt_cache, arrays, n_tokens: int) -> dict[str, tuple[int, int]]:
+    """The per-token arrays that run at their own row rate and that chunk borders can cut: ``{name: (tokens per row,
+    rows)}``, empty for a checkpoint without one. A rate a chunk would end inside (``CHUNK_TOKENS`` not a multiple of
+    it) or a length that does not divide is dropped, and with it the array goes back to being written whole."""
+    declared = _index_block_rates(prompt_cache, arrays)
+    if not declared:
+        return {}
+    chunkable = {
+        name: rate
+        for name, rate in declared.items()
+        if apc_chunks.chunk_rows(apc_chunks.CHUNK_TOKENS, rate) is not None
+    }
+    return apc_chunks.block_rates(arrays, n_tokens, chunkable)
+
+
 def _install_owned_snapshot_clone() -> None:
     current = _upstream_apc._clone_prompt_cache_for_apc
     if getattr(current, "_yunshu_owned_snapshot", False):
@@ -726,14 +766,22 @@ class SpillDiskStore(DiskBlockStore):
             or any(apc_chunks.st_dtype(a) is None for a in arrays.values())
         ):
             return sum(int(a.nbytes) for a in arrays.values())
-        axes = apc_chunks.seq_axes(arrays, n)
+        rates = _declared_rates(prompt_cache, arrays, n)
+        axes = apc_chunks.seq_axes(arrays, n, rates)
         shared = min(apc_chunks.full_chunks(previous), apc_chunks.full_chunks(n))
-        return sum(
-            int(a.nbytes) * (n - shared * apc_chunks.CHUNK_TOKENS) // n
-            if name in axes
-            else int(a.nbytes)
-            for name, a in arrays.items()
-        )
+        size = 0
+        for name, a in arrays.items():
+            if name not in axes:
+                size += int(a.nbytes)
+                continue
+            rate, rows = rates.get(name, (1, n))
+            # the fraction of the array past the chunks another store already wrote: tokens for a per-token array,
+            # rows for one that runs at a rate (its chunks cover S / rate rows each)
+            past = (rows if rate > 1 else n) - shared * (
+                apc_chunks.CHUNK_TOKENS // rate
+            )
+            size += int(a.nbytes) * past // (rows if rate > 1 else n)
+        return size
 
     @property
     def queue_max_bytes(self) -> int:
@@ -1428,7 +1476,11 @@ class SpillDiskStore(DiskBlockStore):
             metadata[_upstream_apc._EMPTY_TENSORS_METADATA] = json.dumps(
                 empty, separators=(",", ":"), sort_keys=True
             )
-        axes = apc_chunks.seq_axes(arrays, n)
+        S: int = apc_chunks.CHUNK_TOKENS
+        # arrays that run at their own row rate are cut on their own rows (Qwen4's block summaries: 54.7 MiB of them a
+        # store at 81,408 tokens, growing 64 bytes a token, until now written whole every time)
+        rates = _declared_rates(snapshot.prompt_cache, arrays, n)
+        axes = apc_chunks.seq_axes(arrays, n, rates)
         if not axes:
             return None
         # what mx.save_safetensors evaluates; the arrays are detached (detach_for_writer): no graph runs on this thread
@@ -1456,7 +1508,6 @@ class SpillDiskStore(DiskBlockStore):
                 raise ValueError(f"{name}: no contiguous buffer")
             return out
 
-        S = apc_chunks.CHUNK_TOKENS
         full = apc_chunks.full_chunks(n)
         ids: list[str] = []
         new_bytes = 0
@@ -1467,28 +1518,43 @@ class SpillDiskStore(DiskBlockStore):
             refs.writing.add(path)
         lineage = self.__dict__.setdefault("_lineage", apc_chunks.ChunkLineage())
 
+        # one chunk covers CHUNK_TOKENS tokens, or CHUNK_TOKENS / rate rows for an array that runs at a rate; the
+        # division is whole because _declared_rates keeps only a rate a chunk border ends on
+        widths: dict[str, int] = {name: S // rates[name][0] for name in rates}
+
+        def chunk_width(name) -> int:
+            """Extent one chunk of ``name`` covers along its own sequence axis: tokens, or rows for a rate array."""
+            return widths.get(name, S)
+
         def chunk_part(k):
             part = {}
             for name, ax in axes.items():
+                w = chunk_width(name)
                 shape = [int(d) for d in arrays[name].shape]
-                shape[ax] = S
+                shape[ax] = w
                 part[name] = (
                     dtypes[name],
                     shape,
-                    rows_of(name, ax, k * S, (k + 1) * S),
+                    rows_of(name, ax, k * w, (k + 1) * w),
                 )
             return part
 
         # chunk lineage: the K/V rows below a checkpoint's length never change, so a chunk whose token prefix (with the
-        # extra hash and the chunked layout) an earlier store already covered keeps its id without hashing its bytes
+        # extra hash and the chunked layout) an earlier store already covered keeps its id without hashing its bytes.
+        # A rate array's chunk holds S / rate rows, so a store that has one must not reuse a key written by a store
+        # that did not; the clause is added to the rate arrays only, which keeps today's ids for every checkpoint
+        # without one (the old chunks stay shareable instead of being orphaned by this change).
         layout = sorted(
             (
-                name,
-                dtypes[name],
-                [
-                    -1 if i == axes[name] else int(d)
-                    for i, d in enumerate(arrays[name].shape)
-                ],
+                (
+                    name,
+                    dtypes[name],
+                    [
+                        -1 if i == axes[name] else int(d)
+                        for i, d in enumerate(arrays[name].shape)
+                    ],
+                )
+                + ((rates[name][0],) if name in rates else ())
             )
             for name in axes
         )
@@ -1572,8 +1638,11 @@ class SpillDiskStore(DiskBlockStore):
                 shape = [int(d) for d in a.shape]
                 if name in axes:
                     ax = axes[name]
-                    data = rows_of(name, ax, full * S, n)
-                    shape[ax] = n - full * S
+                    # a rate array's own length is its rows, not the tokens
+                    total = rates[name][1] if name in rates else n
+                    w = chunk_width(name)
+                    data = rows_of(name, ax, full * w, total)
+                    shape[ax] = total - full * w
                 elif views[name] is not None:
                     data = views[name]
                 else:
@@ -1581,9 +1650,14 @@ class SpillDiskStore(DiskBlockStore):
                     if data is None:
                         raise ValueError(f"{name}: strided scalar")
                 main[name] = (dtypes[name], shape, data)
-            metadata[apc_chunks.META_KEY] = json.dumps(
-                {"S": S, "n": n, "axes": axes, "ids": ids}, separators=(",", ":")
-            )
+            chunked: dict[str, Any] = {"S": S, "n": n, "axes": axes, "ids": ids}
+            if rates:
+                # {name: [tokens per row, rows]}: a reader that does not know this field pieces the same arrays out at n
+                # rows and the lengths do not add up, so it refuses the file instead of restoring a wrong checkpoint
+                chunked["rates"] = {
+                    name: [r, rows] for name, (r, rows) in rates.items()
+                }
+            metadata[apc_chunks.META_KEY] = json.dumps(chunked, separators=(",", ":"))
             if self.budget is not None and not self.budget.allow_write(
                 sum(int(d.nbytes) for _, _, d in main.values() if d is not None)
             ):
@@ -1806,19 +1880,24 @@ class SpillDiskStore(DiskBlockStore):
         logical = dict(entries)
         virtual = max((int(e["data_offsets"][1]) for e in entries.values()), default=0)
         n = int(info["n"])
+        rates = info.get("rates") or {}
         plans = []
         for name, ax in info["axes"].items():
             entry, tail = entries.get(name), arrays.get(name)
             if entry is None or tail is None or any(name not in p for p in parts):
                 return None
-            capacity = n
-            if min_capacity is not None and int(min_capacity) > n:
+            # an array that runs at a rate has n // rate rows, and it is never padded past them: the kernel reuses the
+            # cached blocks only while their count is <= the complete blocks of the prompt, so a capacity pad would
+            # silently turn every block off after a restore
+            total = int(rates[name][1]) if name in rates else n
+            capacity = total
+            if name not in rates and min_capacity is not None and int(min_capacity) > n:
                 step = int((metadata or {}).get(name.rsplit("_", 1)[0] + "_step", 256))
                 capacity = int(min_capacity)
                 if step > 0:
                     capacity = -(-capacity // step) * step
             pieces = [p[name] for p in parts] + [tail]
-            if sum(int(x.shape[ax]) for x in pieces) != n:
+            if sum(int(x.shape[ax]) for x in pieces) != total:
                 return None
             shape = list(pieces[0].shape)
             shape[ax] = capacity
@@ -1867,9 +1946,10 @@ class SpillDiskStore(DiskBlockStore):
             yield "copy", piece_bytes
         for name, ax, entry, _p, _s, capacity in plans:
             full = fulls[name]
-            nbytes = int(full.nbytes) * n // capacity
+            total = int(rates[name][1]) if name in rates else n
+            nbytes = int(full.nbytes) * total // capacity
             logical_shape = [int(d) for d in entry["shape"]]
-            logical_shape[ax] = n
+            logical_shape[ax] = total
             # offsets past the file's own data: the bounds check sees a consistent span, and no reader seeks there
             logical[name] = dict(
                 entry, shape=logical_shape, data_offsets=[virtual, virtual + nbytes]
