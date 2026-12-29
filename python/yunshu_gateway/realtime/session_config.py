@@ -333,6 +333,12 @@ class SessionConfig:
         elif key in self._SAMPLING:
             if not self._is_number(value):
                 return None, f"{key} must be a number"
+            from ..wire.sampling_bounds import SamplingRefusedError, check
+
+            try:  # the same bounds the HTTP request model declares
+                return check({key: value}).get(key), None
+            except SamplingRefusedError as refused:
+                return None, refused.message
         elif key in self.EXTRA_SAMPLERS:
             if value is None:
                 return None, None

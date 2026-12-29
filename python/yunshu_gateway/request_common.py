@@ -6,9 +6,26 @@ A protocol that folds more at the same step (OpenAI's ``allowed_tools``) overrid
 
 from __future__ import annotations
 
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, overload
 
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
+
+# the width of the key a request seed becomes; every dialect folds to it, so a caller may send any
+# integer and two spellings of one value (``7``, ``2**64 + 7``, ``-(2**64) + 7``) ask for one reply
+SEED_MASK64 = 0xFFFFFFFFFFFFFFFF
+
+
+@overload
+def fold_seed(seed: None) -> None: ...
+
+
+@overload
+def fold_seed(seed: int) -> int: ...
+
+
+def fold_seed(seed: int | None) -> int | None:
+    """The seed as one 64-bit number, whatever width arrived. ``None`` stays ``None`` (unset)."""
+    return None if seed is None else int(seed) & SEED_MASK64
 
 
 class RequestCommon(BaseModel):
@@ -38,6 +55,11 @@ class RequestCommon(BaseModel):
     )  # default \n : " *
     # subtracted from lower-case English word tokens inside Chinese prose; None = YUNSHU_CHINESE_ENGLISH_PENALTY
     chinese_english_penalty: float | None = Field(default=None, ge=0.0, le=100.0)
+
+    @field_validator("seed", check_fields=False)
+    @classmethod
+    def _fold_seed(cls, v):
+        return fold_seed(v)
 
     @field_validator("logits_processors", check_fields=False)
     @classmethod

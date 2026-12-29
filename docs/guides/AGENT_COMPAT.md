@@ -110,7 +110,7 @@ Documents drift, so the claims above are re-earned by one command with one verdi
 
 | Stage | What it proves |
 |---|---|
-| `install` | installs the newest Claude Code / Codex / opencode under `/Volumes/P5Plus/yunshu-build/agentic-clis-latest` (never global; `install_agents.sh` with `*_V=latest`) |
+| `install` | installs the newest Claude Code / Codex / opencode under an isolated directory outside the repository (never global; `install_agents.sh` with `*_V=latest`) |
 | `census` | the scripted sessions with those CLIs against the recording mock; diff against the pinned census (paths, query keys, headers, beta values, body fields, tool / block types); every new item must be named in this file |
 | `m3` | two bounded (20 min) gpuq M3 serve jobs (`m3_serve.py`, Qwen3.5-9B-4bit, loopback only) behind an `ssh -L` forward. Job 1: the first and last request of every census session plus nine SDK-shaped synthetic requests (`synthetic_requests.py`) are replayed (status 2xx, SSE event order and fields, bodies validated by the official `anthropic` / `openai` models). Job 2: the scripted agent tasks run with the latest CLIs (edit, bash, MCP, image, /context). Each job is stopped over a loopback control port; a dropped tunnel kills the client and fails the run; a job that does not end cleanly fails it and means the laptop must be checked by a person (the lane quarantines itself, never clear that marker unseen) |
 

@@ -29,7 +29,7 @@ yunshu serve -m Jundot/Qwen3.8-27B-oQ4e-mtp
 ```
 
 Models default to `~/.yunshu/models`. Change the directory with
-`yunshu config set models_dir /Volumes/Models`. Complete HF cache snapshots are
+`yunshu config set models_dir ~/models`. Complete HF cache snapshots are
 reused in place. Explicit `--revision <tag-or-sha>` resolves that revision even if
 another version is already downloaded. An interrupted pull resumes on retry.
 

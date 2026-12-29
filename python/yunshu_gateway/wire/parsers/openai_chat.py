@@ -283,9 +283,7 @@ class ChatCompletionRequest(RequestCommon):
         if self.stop_token_ids and len(self.stop_token_ids) > 16:
             raise ValueError("stop_token_ids: maximum 16 stop token IDs")
         validate_logit_bias(self.logit_bias)
-        # Bound seed to 64-bit signed range (downstream samplers may overflow)
-        if self.seed is not None and (self.seed < -(2**63) or self.seed >= 2**63):
-            raise ValueError("seed: must fit within signed 64-bit integer range")
+        # the seed is not refused for its width: ``RequestCommon`` folds it to 64 bits
         # Validate response_format type if provided
         if self.response_format is not None:
             rf_type = (

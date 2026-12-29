@@ -123,7 +123,7 @@ scripts/dev/gpuq digest --label-prefix eval- --since 6h
 常駐程式在啟動時載入它的 Python 程式碼。佇列變更合併之後，請暫停接受新的提交，並在工作邊界重新啟動常駐程式；執行中與已暫停的工作會在重啟時被接管。只終止持有 `daemon.lock` 的行程（以 PID，絕不用行程群組），並用 `/usr/bin/python3` 啟動替代者：
 
 ```bash
-export GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq
+export GPUQ_DIR=/path/to/yunshu-gpuq
 scripts/dev/gpuq status
 GPUQ_DAEMON_PID="$(lsof -t "$GPUQ_DIR/daemon.lock")"
 ps -p "$GPUQ_DAEMON_PID" -o pid=,command=   # must be gpuq.py _daemon

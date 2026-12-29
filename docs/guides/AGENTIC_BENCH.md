@@ -18,15 +18,15 @@ Per (agent, engine, task, repeat) run:
 - API errors (4xx/5xx and incomplete/error streams; metadata only), malformed tool-call arguments, tool-call markup leaking into text;
 - the server's peak physical footprint during the run.
 
-Agents (pinned copies under `/Volumes/P5Plus/yunshu-test-envs/agentic-clis`, installed by
+Agents (pinned copies in an isolated directory outside the repository, installed by
 `install_agents.sh`, never the ones on your PATH): **opencode** (Chat Completions), **Claude Code**
 (Messages), **Codex CLI** (Responses). Each run gets a fresh HOME, XDG dirs, TMPDIR, CLAUDE_CONFIG_DIR and
 CODEX_HOME, a scrubbed environment and a dummy key, and runs under `sandbox-exec` that blocks all network but
 loopback, hides the real `~/.claude`, `~/.codex`, `~/.config`, keychain and shell rc files, and only allows
 writes inside the run directory. Sampling is whatever each agent sends by default.
 
-Tasks (20): 12 Exercism Python exercises from the Aider polyglot benchmark (fetched to
-`/Volumes/P5Plus/datasets/agentic`, commit recorded in the meta row) and 8 custom multi-file tasks (bug fix,
+Tasks (20): 12 Exercism Python exercises from the Aider polyglot benchmark (fetched to an isolated
+dataset directory, commit recorded in the meta row) and 8 custom multi-file tasks (bug fix,
 CLI flag plus tests, three-file refactor, stdlib HTTP JSON API, parser from a spec, long-context locate and
 change in a ~2,100-line package, shell round trips over messy data, failing-suite triage).
 

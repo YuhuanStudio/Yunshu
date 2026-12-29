@@ -156,7 +156,7 @@ scripts/dev/agentcompat --stages install,census,m3
 
 | 階段 | 證明什麼 |
 |---|---|
-| `install` | 在 `/Volumes/P5Plus/yunshu-build/agentic-clis-latest` 下安裝最新的 Claude Code、Codex 與 opencode（絕不全域安裝；使用帶 `*_V=latest` 的 `install_agents.sh`） |
+| `install` | 在儲存庫外的獨立目錄下安裝最新的 Claude Code、Codex 與 opencode（絕不全域安裝；使用帶 `*_V=latest` 的 `install_agents.sh`） |
 | `census` | 用這些 CLI 對記錄用模擬伺服器跑腳本化工作階段；與固定版本的普查做差異比對（路徑、查詢鍵、標頭、beta 值、本文欄位、工具與區塊類型）。每個新項目都必須寫進本頁 |
 | `m3` | 在 M3 筆電上的兩個有時間上限的 gpuq 工作（`m3_serve.py`、小型 Qwen3.5 模型，僅 loopback，位於 `ssh -L` 轉發之後）。工作 1 重播每個普查工作階段的第一個與最後一個請求，加上 SDK 形狀的合成請求（狀態 2xx、SSE 事件順序與欄位、以官方 `anthropic` 與 `openai` 模型驗證的本文）。工作 2 用最新的 CLI 執行腳本化的 agent 任務（編輯、bash、MCP、圖片、`/context`）。通道中斷或工作未乾淨結束都會使該次執行失敗，並將該通道隔離，等人來檢查 |
 

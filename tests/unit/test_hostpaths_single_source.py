@@ -1,5 +1,8 @@
 """scripts/dev, release, verify, kldcap and vendor name no machine path (volume, home, helper address): the one place is
-python/yunshu_verify/paths.py (python scripts import it, shell scripts eval its --sh output)."""
+python/yunshu_verify/paths.py (python scripts import it, shell scripts eval its --sh output).
+
+The same holds for what a reader outside the repository is given: the public docs and the setting texts name no
+machine path and no internal work item either, because a label nobody can open says nothing."""
 
 from __future__ import annotations
 
@@ -105,6 +108,38 @@ def test_frontend_scripts_and_unit_conftest_name_no_machine_path():
             if LITERAL.search(line):
                 bad.append(f"{rel}:{n}")
     assert not bad, bad
+
+
+# what a reader outside gets: the top-level docs, the guides, the console's own docs pages, the README, the
+# changelog and the setting texts (docs/archive and docs/reports are internal notes and keep their labels).
+# Every setting text reaches a reader through docs/CONFIGURATION.md, which is generated from them.
+PUBLIC_TEXT = (
+    sorted(str(p.relative_to(REPO)) for p in REPO.glob("docs/*.md"))
+    + sorted(str(p.relative_to(REPO)) for p in (REPO / "docs/guides").rglob("*.md"))
+    + sorted(str(p.relative_to(REPO)) for p in REPO.glob("README*"))
+    + sorted(str(p.relative_to(REPO)) for p in (REPO / "frontend/docs").rglob("*.mdx"))
+    + ["CHANGELOG.md", "python/yunshu_engine/settings.py"]
+)
+# a work item of this repository's own development: a label, or the directory the records live in
+WORK_ITEM = re.compile(r"READY-[A-Z0-9]+|SPEC-[0-9]+|\brsi/")
+# a machine path, as in the shipped packages: a generic example (/Users/me, /Volumes/NAME) is not one
+PUBLIC_LITERAL = re.compile(
+    r"/Users/(?!me\b|you\b|someone\b|x\b)[a-z]+/|/Volumes/(?!(?:NAME|YOUR_DISK)\b)"
+    r"[A-Za-z0-9_.-]+|192\.168\.[0-9]"
+)
+
+
+def test_public_text_names_no_internal_label_and_no_machine_path():
+    bad = []
+    for rel in PUBLIC_TEXT:
+        for n, line in enumerate((REPO / rel).read_text().splitlines(), 1):
+            for pattern, what in (
+                (WORK_ITEM, "internal label"),
+                (PUBLIC_LITERAL, "machine path"),
+            ):
+                if pattern.search(line):
+                    bad.append(f"{rel}:{n}: {what}: {line.strip()[:100]}")
+    assert not bad, "public text names a label or a machine path:\n" + "\n".join(bad)
 
 
 def _research_files_with_literals() -> set[str]:

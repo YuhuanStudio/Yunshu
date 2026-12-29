@@ -2163,7 +2163,7 @@ match.
   the models directory) serves the local copy instead of downloading, and multi-model mode lists
   cached models next to the models directory (`YUNSHU_HF_CACHE_MODELS`, on by default).
 - `yunshu config set KEY VALUE` / `unset` / `path`: settings saved in `~/.yunshu/config.toml`, read
-  by every command and the service (e.g. `yunshu config set models_dir /Volumes/Models`).
+  by every command and the service (e.g. `yunshu config set models_dir ~/models`).
 - `yunshu service install|uninstall|start|stop|restart|status|logs`: a per-user launchd agent
   that starts Yunshu at login, restarts it after a crash, and logs to `~/Library/Logs/Yunshu`.
 - Docs: [connecting clients](docs/guides/CLIENTS.md), [service](docs/guides/SERVICE.md),

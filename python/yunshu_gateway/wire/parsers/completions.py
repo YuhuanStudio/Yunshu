@@ -245,8 +245,4 @@ class CompletionRequest(RequestCommon):
             if self.stream:
                 raise ValueError("best_of is not supported when stream is True")
         validate_logit_bias(self.logit_bias)
-        # bound seed to 64-bit signed range (parity with chat.py:449 — downstream
-        # samplers seed numpy/Gumbel PRNGs that overflow on an out-of-range int).
-        if self.seed is not None and (self.seed < -(2**63) or self.seed >= 2**63):
-            raise ValueError("seed: must be within the 64-bit signed integer range")
         return self

@@ -123,7 +123,7 @@ scripts/dev/gpuq digest --label-prefix eval- --since 6h
 The daemon keeps its Python code loaded at startup. After a queue change merges, hold new submissions and restart the daemon at a job boundary; running and paused jobs are adopted on restart. Terminate only the process holding `daemon.lock` (by PID, never a process group) and start the replacement with `/usr/bin/python3`:
 
 ```bash
-export GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq
+export GPUQ_DIR=/path/to/yunshu-gpuq
 scripts/dev/gpuq status
 GPUQ_DAEMON_PID="$(lsof -t "$GPUQ_DIR/daemon.lock")"
 ps -p "$GPUQ_DAEMON_PID" -o pid=,command=   # must be gpuq.py _daemon

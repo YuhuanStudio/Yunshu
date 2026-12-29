@@ -226,5 +226,5 @@ A cold prefill beyond roughly 32K needs about 83-85 GB at its peak (the extra is
 | `Qwen3-Omni-30B-A3B-Instruct-4bit` (20 GB, M5 only) | audio, image, video in; text + speech out | `real 2026-10-06 Qwen3-Omni-30B-A3B-Instruct-4bit`: `/v1/omni/speech/stream` (text, audio-in, image-in), native speech-to-speech on both Realtime sockets, repeated audio hits the prefix cache (112 of 113 tokens). Repeated-image APC fixed with complete dense checkpoints: M5 `apcomni-omni-smoke-1007d` (`d0497e10`) hits 104/105 tokens and 96/127 on a follow-up; raw IDs equal cold and baseline. Image-block Anthropic `cache_control` creates/reads 54 tokens. Image+audio together remains unverified by this cache fix. |
 | Qwen2.5-Omni | not served | mlx-vlm 0.7.6 has no `qwen2_5_omni` model; there is no small speech-out omni checkpoint Yunshu can serve, so speech out stays on the M5 with Qwen3-Omni. |
 
-2026-10-07 cache receipts live under `/Volumes/P5Plus/yunshu-build/verify/runs/apcomni-*`;
+2026-10-07 cache receipts live in the verification runs store, outside the repository (`verify/runs/apcomni-*`);
 long-context timing and the 200-item image-conditioned cache gate are recorded separately.

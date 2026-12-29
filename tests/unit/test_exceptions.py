@@ -1,5 +1,7 @@
 """Tests for Yunshu exception hierarchy."""
 
+import builtins
+
 from yunshu_engine.exceptions import (
     APIError,
     AuthenticationError,
@@ -10,14 +12,12 @@ from yunshu_engine.exceptions import (
     CacheStorageError,
     EnginePoolError,
     InvalidRequestError,
-    MemoryError,
     ModelError,
     ModelInferenceError,
     ModelLoadError,
     ModelNotFoundError,
     ModelTooLargeError,
     OutOfMemoryError,
-    PrefillMemoryExceededError,
     RateLimitError,
     RequestAbortedError,
     RequestError,
@@ -56,8 +56,11 @@ class TestExceptionHierarchy:
         assert issubclass(TokenizerError, ModelError)
 
     def test_memory_error_hierarchy(self):
-        assert issubclass(OutOfMemoryError, MemoryError)
-        assert issubclass(PrefillMemoryExceededError, MemoryError)
+        # a device failure *while a request runs* is the builtin MemoryError, so the engine's own
+        # memory predicate (memory_admission.out_of_memory) keeps treating it as a device failure;
+        # this module's MemoryError is a different class and a request that never fits is not one
+        assert issubclass(OutOfMemoryError, builtins.MemoryError)
+        assert not issubclass(OutOfMemoryError, YunshuError)
 
     def test_engine_pool_hierarchy(self):
         assert issubclass(ModelNotFoundError, EnginePoolError)
@@ -118,15 +121,6 @@ class TestExceptionAttributes:
         e = OutOfMemoryError("oom", requested_bytes=100, available_bytes=50)
         assert e.requested_bytes == 100
         assert e.available_bytes == 50
-
-    def test_prefill_memory_exceeded(self):
-        e = PrefillMemoryExceededError(
-            "too large",
-            request_id="req-1",
-            estimated_bytes=100,
-            limit_bytes=80,
-        )
-        assert e.request_id == "req-1"
 
     def test_invalid_request_with_field(self):
         e = InvalidRequestError("bad input", field="temperature")
