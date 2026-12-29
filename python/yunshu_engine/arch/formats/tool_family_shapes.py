@@ -24,4 +24,5 @@ TABLE: dict[str, dict[str, Any]] = {
     "llama3_pythonic": {"call": "python_call", "args": "python", "start": "bracket"},
     "pythonic": {"call": "python_call", "args": "python", "start": "bracket"},
     "gemma4": {"call": "quoted_call", "start": "call"},
+    "minicpm5": {"call": "param_call", "start": "call"},
 }
