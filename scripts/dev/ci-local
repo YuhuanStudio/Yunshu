@@ -104,23 +104,12 @@ mkdir -p "$CIHOME"
 mkdir -p "$CIHOME/tmp" "$CIHOME/shim"
 # The sandbox answers EPERM where the runner answers ENOENT (the paths do not exist there), and
 # Python 3.13's Path.exists() raises on EPERM. Report ENOENT for the denied roots, as on the runner.
+cp "$SRC/scripts/dev/ci_path_shim.py" "$CIHOME/shim/ci_path_shim.py"
 cat > "$CIHOME/shim/sitecustomize.py" <<PYEOF
-import os, sys
-_deny = ("$VOLROOT", "/Volumes", "$SRC")
-_stat, _lstat = os.stat, os.lstat
-def _wrap(fn):
-    def inner(path, *a, **k):
-        try:
-            return fn(path, *a, **k)
-        except PermissionError:
-            if isinstance(path, (str, bytes, os.PathLike)) and os.fspath(path) and str(os.fspath(path)).startswith(_deny):
-                raise FileNotFoundError(2, "No such file or directory", os.fspath(path)) from None
-            raise
-    return inner
+from ci_path_shim import install
 # Only 3.13+ raises on EPERM in Path.exists(); older interpreters (system python3 in the tool
 # tests' subprocesses) bind os.stat as a pathlib accessor method, which a Python wrapper breaks.
-if sys.version_info >= (3, 13):
-    os.stat, os.lstat = _wrap(_stat), _wrap(_lstat)
+install(("$VOLROOT", "/Volumes", "$SRC"))
 PYEOF
 # The sandboxed suite writes its output inside $WORK: if the caller redirected stdout to a denied
 # path (e.g. a log on the build volume), every write would fail and pytest would exit 120 silently.
