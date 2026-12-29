@@ -269,6 +269,21 @@ def test_a_loaded_adapter_is_on_every_picture_until_unloaded(engine, tmp_path):
     assert _picture(engine) == plain
 
 
+def test_the_scale_a_loaded_adapter_was_asked_for_reaches_the_picture(engine, tmp_path):
+    """The strength a caller asked for was the one the picture was drawn at, not 1.0."""
+    path = _adapter(tmp_path, "warm", "lora")
+    bare = _picture(engine)
+    engine.load_lora_adapter(path, scale=0.5)
+    half = _picture(engine)
+    engine.unload_lora_adapter()
+    engine.load_lora_adapter(path, scale=1.0)
+    full = _picture(engine)
+    engine.unload_lora_adapter()
+    assert half != bare and full != bare
+    assert half != full, "the scale asked for made no difference to the picture"
+    assert half == _picture(engine, "a fox <lora:warm:0.5>")
+
+
 def test_a_masked_edit_at_strength_zero_keeps_the_source(engine):
     alpha = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     buf = io.BytesIO()
