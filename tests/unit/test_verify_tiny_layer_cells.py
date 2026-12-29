@@ -21,12 +21,14 @@ NAMED = {
     "tiny-glm5",
     "tiny-dsv4",
     "tiny-flashnext",
+    "tiny-minicpm5",
 }
 EXPECTED = {
     "tiny-generic": "layer_generic",
     "tiny-gemma4": "layer_generic",
     "tiny-glm5": "layer_generic",
     "tiny-dsv4": "layer_generic",
+    "tiny-minicpm5": "layer_generic",
     "tiny-qwen35": "layer_packed",
     "tiny-flashnext": "layer_packed",
 }

@@ -1,0 +1,15 @@
+# Tiny random-weight MiniCPM5-2B (mlx-lm `llama` classes on the generic text path, Qwen2.5-style shapes) (T1), built by
+# `python -m yunshu_verify.tinyckpt build minicpm5` onto <secondary models dir>/tiny/minicpm5.
+# The two MiniCPM-V builds have no tiny profile: their vision tower keys (`vision_tower.encoder.N.`) are not the
+# `vision_tower.blocks.N.` / `vision_model.encoder.layers.N.` shapes the tiny builder shrinks, and 4.7's top-level
+# `insert_layer_id: 6` has no hook to clamp below a four-layer text stack.
+[[model]]
+id = "tiny-minicpm5"
+name = "tiny MiniCPM5-2B (llama classes, generic text path) (random weights)"
+engine = "LLM"
+family = "llama"
+devices = ["m3", "m5"]
+dir = "tiny/minicpm5"
+traits = ["chat", "text_engine", "tiny", "layer_generic", "generic_layer", "kv_int8", "constrained"]
+mem_gb = 2
+note = "T1: OpenBMB's model exported under the `llama` type by its converter, so the generic dense text path builds it from its own class; 42 -> 4 layers, head untouched; proves the generic layer loads and serves a converter-exported card, never quality or speed"
