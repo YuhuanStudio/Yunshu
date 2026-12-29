@@ -15,9 +15,11 @@ def _gc_scan():
     return [
         o
         for o in gc.get_objects()
-        if isinstance(o, types.ModuleType)
+        if issubclass(type(o), types.ModuleType)
         # the module's own dict: torch._classes' namespace modules answer any attribute with a RuntimeError
-        and str(vars(o).get("__file__", "")).endswith("fullcmp_run.py")
+        and str(
+            types.ModuleType.__getattribute__(o, "__dict__").get("__file__", "")
+        ).endswith("fullcmp_run.py")
     ]
 
 
@@ -27,8 +29,10 @@ def _every_lookup():
     unless the instances are unioned)."""
     found = {}
     for name, m in list(sys.modules.items()):
+        if name.split(".")[-1] != "conftest":
+            continue
         fn = getattr(m, "_loaded_driver_modules", None)
-        if callable(fn) and name.split(".")[-1] == "conftest":
+        if callable(fn):
             for o in fn():
                 found[id(o)] = o
     for o in cf._loaded_driver_modules():
@@ -73,3 +77,19 @@ def test_heap_scan_survives_torch_classes_namespace_modules():
     with pytest.raises(RuntimeError):
         _ = ns.__file__
     assert isinstance(_gc_scan(), list)
+
+
+def test_heap_scan_does_not_inspect_objects_pretending_to_be_modules(monkeypatch):
+    class ForeignLibrary:
+        # cffi's sounddevice library claims ModuleType, but fetching its dict
+        # resolves every C symbol (including Windows-only PaWasapi_IsLoopback).
+        __class__ = types.ModuleType
+
+        @property
+        def __dict__(self):
+            raise AssertionError("foreign symbols were resolved")
+
+    library = ForeignLibrary()
+    assert isinstance(library, types.ModuleType)
+    monkeypatch.setattr(gc, "get_objects", lambda: [library])
+    assert _gc_scan() == []

@@ -191,6 +191,14 @@ class StagedGQA:
             module, [p[0] for p in PRE_NORM_PAIRS]
         )  # a shared-KV layer norms its queries only
         self.k_norm = first_of(module, [p[1] for p in PRE_NORM_PAIRS])
+        for name, norm in (("q_norm", self.q_norm), ("k_norm", self.k_norm)):
+            shape = getattr(getattr(norm, "weight", None), "shape", ())
+            if shape and shape != (self.head_dim,):
+                # OLMo3, for example, normalizes the merged heads before the
+                # reshape. This block only implements norms over each head.
+                # SlidingWindowAttention also constructs us outside bind's
+                # native self-check, so reject the layout before stacking rows.
+                raise ValueError(f"staged_gqa: {name} is not a per-head norm")
         self.post = all(getattr(module, n, None) is not None for n in POST_NORMS)
         self.v_norm = getattr(module, VALUE_NORM, None)
         self.k_eq_v = getattr(module, "v_proj", None) is None and bool(

@@ -620,9 +620,11 @@ async def instantiate_engine(
         await decision_engine.start()
         return decision_engine
     if model_type == ModelType.IMAGE_GEN:
-        from .image_pipeline import image_engine_class
+        from .image_pipeline import image_engine_class, image_quantize_bits
 
-        engine = image_engine_class(model_path)(model_path, config)
+        engine = image_engine_class(model_path)(
+            model_path, config, quantize=image_quantize_bits(model_path)
+        )
         await engine.start()
         return engine
     if model_type in (ModelType.EMBEDDING, ModelType.RERANKER, ModelType.CLASSIFIER):

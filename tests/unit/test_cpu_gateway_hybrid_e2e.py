@@ -72,6 +72,24 @@ def cpu_bitmask(monkeypatch):
     install_cpu_bitmask(monkeypatch)
 
 
+def test_tiny_model_serves_a_long_prompt_with_125_gib_of_working_set_left(
+    model_dir, monkeypatch
+):
+    from yunshu_engine.memory_admission import ESTIMATE_MARGIN
+
+    with serve(model_dir, **WARM) as (client, engine):
+        gate = engine._batch_runner.memory_gate
+        room = 5 * (1 << 30) // 4
+        # The CI worker can already occupy ~4 GiB of its 5.25 GiB working set.
+        # That must not make the tiny model's 64-token atom cost the workspace
+        # of a 2048-token probe. The same headroom occurs on a small real Mac.
+        monkeypatch.setattr(gate, "_ceiling_free", lambda: room)
+        assert gate.estimate(1024, 4) * (1 + ESTIMATE_MARGIN) < room
+        reply = chat(client, user("word " * 900), max_tokens=4)
+        assert reply.status_code == 200, reply.text
+        assert reply.json()["usage"]["prompt_tokens"] > 600
+
+
 def _tool_turn(i):
     return [
         {

@@ -700,9 +700,17 @@ def test_several_unloads_wait_once(monkeypatch):
     for name in names:
         manager._entries[name].last_access = 0.0
         manager._entries[name].keep_alive_s = 1.0
-    t = time.monotonic()
+    waits = []
+
+    async def settled():
+        # A wait before every stop (or one per model) is observably wrong even
+        # on a loaded machine: all four leases must be gone at the sole wait.
+        waits.append((list(process.events), process.active, manager._footprint_goal))
+        manager._footprint_goal = None
+
+    monkeypatch.setattr(manager, "_settled", settled)
     assert sorted(asyncio.run(manager.check_ttl())) == names
-    assert 0.9 < time.monotonic() - t < 3.0  # one after the other they take 4 s
+    assert waits == [(names, 0, 2 * GB)]
     assert manager._footprint_goal is None
 
 

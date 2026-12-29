@@ -133,7 +133,7 @@ def _speech(path: Path, seconds: float) -> None:
 
 
 async def run_image(engine, probe: Probe, args) -> None:
-    for side in (512, 768, 1024, 1280, 1536, 2048):
+    for side in args.image_sides:
         await probe.measure(
             f"image_{side}",
             lambda s=side: engine.generate_image(
@@ -270,6 +270,9 @@ async def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--scratch", default=str(host.BUILD_ROOT / "tmp"))
     ap.add_argument("--media", default=None)
+    ap.add_argument(
+        "--image-sides", type=int, nargs="+", default=[512, 768, 1024, 1280, 1536, 2048]
+    )
     args = ap.parse_args()
     Path(args.scratch).mkdir(parents=True, exist_ok=True)
     mod, cls_name, runner = MODALITIES[args.modality]

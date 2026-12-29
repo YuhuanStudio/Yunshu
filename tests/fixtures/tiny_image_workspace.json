@@ -1,0 +1,12 @@
+{
+  "model": "test_mflux_layer.model: transformer dim64/2 layers, text hidden32/2 layers/16 tokens, full VAE",
+  "geometry": [64, 2, 100, 32, 2, 16],
+  "request": "three 64x64 pictures, 3 steps each, seeds 1/2/3",
+  "device": "CPU (cputest Metal commit guard active)",
+  "measurement": "approximation: phys_footprint sampled every 1ms; includes first-use weights and imports, not a Metal allocator peak",
+  "before_bytes": 147506064,
+  "peak_bytes": 937592440,
+  "growth_bytes": 790086376,
+  "fixture_workspace_bytes": 1073741824,
+  "note": "This only sizes the injected random-model fixture; it does not replace the production checkpoint workspace table."
+}

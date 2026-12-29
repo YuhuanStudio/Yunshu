@@ -29,6 +29,17 @@ ARCH = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine" / "arch"
 SOURCES = {}
 
 
+def test_picture_quantization_has_no_language_prefix_cache_to_invalidate(monkeypatch):
+    # Already inventoried on main: image engines never store language-model KV.
+    assert (
+        key_settings.KEYED_ELSEWHERE["YUNSHU_IMAGE_QUANTIZE"]
+        == "picture models; they keep no prefix cache"
+    )
+    before = key_settings.numeric_settings_key()
+    monkeypatch.setenv("YUNSHU_IMAGE_QUANTIZE", "8")
+    assert key_settings.numeric_settings_key() == before
+
+
 def _source(obj) -> str:
     return SOURCES.setdefault(obj, inspect.getsource(obj))
 

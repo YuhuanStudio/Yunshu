@@ -77,6 +77,7 @@ def test_model_settings_apply_overrides_and_export():
         "moe_top_k": 4,
         "kv_precision": "q4",
         "enable_thinking": False,
+        "quantize": 0,
     }
 
 
@@ -90,6 +91,7 @@ def test_model_settings_carries_only_fields_the_engine_reads(tmp_path, caplog):
         "kv_precision",
         "enable_thinking",
         "moe_top_k",
+        "quantize",
     }
     (tmp_path / "model_settings.json").write_text(
         json.dumps({"use_fast_path": False, "moe_top_k": 4})

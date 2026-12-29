@@ -26,16 +26,18 @@ GIB = 1 << 30
 SRC = Path(__file__).resolve().parents[2] / "python/yunshu_engine"
 
 
-def test_memory_probes_never_index_beyond_a_learned_position_table():
+@pytest.mark.parametrize("holder", ["model", "transformer"])
+def test_memory_probes_never_index_beyond_a_learned_position_table(holder):
     class Limited:
-        model = SimpleNamespace(
-            wpe=SimpleNamespace(weight=SimpleNamespace(shape=(16, 4)))
-        )
-
         def __call__(self, *args, **kwargs):
             pytest.fail("an oversized probe must not enter the model")
 
     lm = Limited()
+    setattr(
+        lm,
+        holder,
+        SimpleNamespace(wpe=SimpleNamespace(weight=SimpleNamespace(shape=(16, 4)))),
+    )
     assert generic.measure_prefill_workspace(lm, step=8) is None
     with pytest.raises(ValueError, match="position table"):
         generic.measure_cache_cost(lm, n1=8, n2=32)

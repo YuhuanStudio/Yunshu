@@ -1455,11 +1455,13 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     def _probe_key(self, measure: bool, packed_chunk: int | None) -> str:
         from . import probe_memo
+        from .memory_admission import PREFILL_STEP
 
         return probe_memo.name(
             self._model_path,
             kind="generic" if measure else "packed",
             chunk=packed_chunk,
+            step=PREFILL_STEP,
             split=None if measure else self._key_plan().split_invariant,
             memory=self._memory_total_bytes(),
             kv=self._kv_format,
@@ -1477,6 +1479,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         measured = None
         workspace = None
         from . import expert_stream
+        from .memory_admission import PREFILL_STEP
 
         # streamed experts: the probes run on shapes only, without reading the experts from disk
         with expert_stream.dry_run(getattr(self, "_estream_arenas", None)):
@@ -1496,7 +1499,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 except Exception:
                     logger.warning("cache cost probe failed", exc_info=True)
                 try:
-                    workspace = generic.measure_prefill_workspace(lm, between=between)
+                    workspace = generic.measure_prefill_workspace(
+                        lm, step=PREFILL_STEP, between=between
+                    )
                 except Exception:
                     logger.warning("prefill workspace probe failed", exc_info=True)
             elif packed_chunk is not None:
@@ -1524,6 +1529,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         chunk,
                         long_from,
                         LONG_CHUNK,
+                        step=PREFILL_STEP,
                         split=self._key_plan().split_invariant,
                         between=between,
                         **({} if deep else {"deep": 0}),
