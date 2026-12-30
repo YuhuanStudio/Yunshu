@@ -213,6 +213,21 @@ def test_real_seed_measurements_bound_a_rectangle_and_default_size():
     )
 
 
+@pytest.mark.parametrize("references", [0, 1, 2, 3, 4])
+def test_klein_large_rectangle_reserves_measured_2048_envelope(references):
+    engine = MfluxImageEngine(KLEIN.key)
+    assert KLEIN.max_side == 2048
+    point = KLEIN.workspace[-1 if references else -2]
+    assert point.side == 2048
+    assert (
+        engine.workspace_bytes(
+            "generate_image",
+            {"width": 2048, "height": 512, "images": [b"upload"] * references},
+        )
+        == point.reservation
+    )
+
+
 @pytest.mark.parametrize("unmeasured", [False, True])
 def test_http_size_refusal_names_the_limit_before_the_native_call(
     monkeypatch, unmeasured

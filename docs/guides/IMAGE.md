@@ -51,6 +51,45 @@ The API's common dimension bounds remain 64–2048 px, in multiples of 64. Each 
 can be smaller; its declaration and `/v1/models` descriptor give that limit. Edit-2511 and Ming are declared for
 compatibility testing but drawing remains refused until their real-weight workspace is measured.
 
+### Native workspace and chat waits
+
+Klein and SeedVR2 are bounded to 2048 px per side. The memory ledger reserves the next measured
+square output/reference envelope, adds 10%, and rounds up to MiB. A smaller rectangle uses the same envelope.
+Klein references use the measured four-reference bound, each at upstream's maximum conditioning area of 1024² pixels;
+small references receive that conservative reservation too. A larger or unmeasured request receives a `size:` error.
+
+Measured on M5 Max with mflux 0.24, Klein's 4-bit checkpoint and SeedVR2's original 3B FP16 weights:
+
+| Family / output | References | MLX peak, GB | Workspace above loaded weights/baseline, GB | First step, s | Later step, s | Decode and PNG, s |
+|---|---|---:|---:|---:|---:|---:|
+| Klein 512 | 0 | 5.785 | 1.177 | 0.250 | 0.203–0.205 | 0.244 |
+| Klein 512 | 4 × 1024 px | 15.447 | 10.839 | 6.941 | 4.658–4.701 | 0.246 |
+| Klein 1024 | 0 | 6.065 | 1.457 | 0.756 | 0.717–0.719 | 0.936 |
+| Klein 1024 | 4 × 1024 px | 15.447 | 10.839 | 8.356 | 6.028–6.050 | 0.908 |
+| Klein 2048 | 0 | 9.999 | 5.391 | 4.333 | 4.302–4.310 | 4.418 |
+| Klein 2048 | 4 × 1024 px | 15.447 | 10.839 | 15.998 | 13.146–13.175 | 4.414 |
+| SeedVR2 1024 | 1 × 512 px source | 10.027 | 2.742 | 1.335 | single step | 1.599 |
+| SeedVR2 2048 | 1 × 1024 px source | 10.983 | 3.698 | 4.845 | single step | 6.827 |
+
+GB here is decimal; the table gives raw measurements before the reservation's 10% spare. These are single-run
+engine-thread holds from quiet GPU jobs. The first edit step includes reference conditioning; the final interval
+includes native decode, image conversion and PNG encoding. Chat can run between those tasks and waits for the active
+task to finish. These native families run each step and final decode as whole tasks within their measured size limit.
+The declarations cite the measurement job for every memory point. SeedVR2 uses the larger transient above resident
+active bytes or counted parameters, since its parameter traversal counts shared arrays more than once.
+
+An independent Klein matrix at 1024 px output measured both reference count and reference size:
+
+| Reference side | 1 reference workspace, GB | 2 references workspace, GB | 4 references workspace, GB |
+|---|---:|---:|---:|
+| 512 px | 2.262 | 2.049 | 3.007 |
+| 1024 px | 5.693 | 7.442 | 10.839 |
+
+The peaks are not a linear function of reference count or output area. Admission therefore uses the conservative
+four-reference envelope for every edit, instead of extrapolating from this matrix. At 2048 px with four references,
+a chat request can wait about 16 seconds for the first step, 13.2 seconds for a later step, or 4.4 seconds for decode;
+SeedVR2's 2048 px decode holds the thread about 6.8 seconds. These are observed intervals, not latency guarantees.
+
 mflux-save folders may have no root config. Keep a recognizable family name, or write a local `model_index.json` with
 `{"yunshu_image_family":"flux2-klein-4b"}` (likewise `seedvr2-3b`, `qwen-image-edit-2511`, `ming-image-design`) when
 renaming one. This selects an existing declaration; it does not change the weights. Klein 9B/base and other undeclared
