@@ -1,3 +1,4 @@
+import { installEngine } from "./support/chat-fixture";
 import {
   expect,
   test,
@@ -123,22 +124,25 @@ test("api access generates commands for the base URL and model", async ({
     ).toBeVisible();
   }
   await expect(page.getByTestId("api-catalog")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "搜尋 API" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "搜尋 API" })).toBeVisible();
 });
 
 test("settings groups connection, appearance, retention and shortcuts", async ({
   page,
 }) => {
   await install(page, false);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/connection", {
+    waitUntil: "domcontentloaded",
+  });
   const settings = page.getByTestId("settings");
   await expect(settings.getByLabel("存取權杖")).toBeVisible();
   await expect(
     settings.getByRole("button", { name: "儲存並連線" }),
   ).toBeVisible();
   await page.goto("/console/#/settings/appearance");
-  // the appearance card has the theme picker (a dropdown button), not a dark-mode switch
-  await expect(settings.locator("[data-theme-toggle] button")).toBeVisible();
+  await expect(
+    page.getByTestId("settings-dialog").locator("[aria-current]"),
+  ).toHaveText("外觀");
   await page.goto("/console/#/settings/models");
   await expect(
     settings.getByRole("combobox", { name: "閒置保留時間" }),
@@ -232,14 +236,22 @@ test("diagnostics section tabs keep the scroll position and show one active tab"
   await checkStrip(page, "診斷類別");
 });
 
-test("settings section tabs keep the scroll position and show one active tab", async ({
+test("the settings list shows one selected section, whichever is chosen", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 300 });
+  await page.setViewportSize({ width: 1280, height: 700 });
   await install(page, false);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
-  // the first eight tabs are the settings sections; the rest are other pages that live under Settings
-  await checkStrip(page, "", 8, 40);
+  await page.goto("/console/#/settings/connection", {
+    waitUntil: "domcontentloaded",
+  });
+  const dialog = page.getByTestId("settings-dialog");
+  const chosen = dialog.locator("[aria-current]");
+  await expect(chosen).toHaveText("引擎連線");
+  for (const name of ["一般", "外觀", "服務", "網路"]) {
+    await dialog.getByText(name, { exact: true }).first().click();
+    await expect(chosen).toHaveCount(1);
+    await expect(chosen).toHaveText(name);
+  }
 });
 
 /** The smallest vertical gap between cards that sit one under another in the same box (null when none do). */
@@ -313,4 +325,81 @@ test("diagnostics: cards one under another keep at least 16 px between them on e
     clear.last,
     "the last card ends above the capsules",
   ).toBeLessThanOrEqual(clear.capsule);
+});
+
+test("the engine's pages are the sidebar while one is open, and the way back leads where you were", async ({
+  page,
+}) => {
+  await installEngine(page);
+  await page.setViewportSize({ width: 1320, height: 860 });
+  await page.goto("/console/#/notes");
+  await page.getByTestId("shell-engine").click();
+  const side = page.getByTestId("engine-side");
+  await expect(side.locator("[aria-current=page]")).toHaveText("總覽");
+  await expect(page.getByTestId("shell-places")).toHaveCount(0);
+  await side.getByRole("link", { name: "下載", exact: true }).click();
+  await expect(page).toHaveURL(/#\/downloads$/);
+  await expect(side.locator("[aria-current=page]")).toHaveText("下載");
+  await side.getByRole("link", { name: "返回", exact: true }).click();
+  await expect(page).toHaveURL(/#\/notes$/);
+  await expect(page.getByTestId("shell-places")).toBeVisible();
+  // where the sidebar is a drawer, the pages are listed over the page
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/console/#/logs");
+  await expect(page.getByTestId("page-tabs")).toBeVisible();
+});
+
+test("nothing moves between pages: the bar, the panel and where the content starts are the same everywhere", async ({
+  page,
+}) => {
+  await installEngine(page);
+  await page.setViewportSize({ width: 1320, height: 860 });
+  const frame = () =>
+    page.evaluate(() =>
+      [
+        "header.shell-bar",
+        "header.shell-bar [data-theme-toggle]",
+        ".shell-panel",
+      ].map((q) => {
+        const r = document.querySelector(q)!.getBoundingClientRect();
+        return [r.left, r.right, r.top, r.bottom].map(Math.round).join(" ");
+      }),
+    );
+  await page.goto("/console/#/playground");
+  await expect(page.locator(".shell-panel")).toBeVisible();
+  const chat = await frame();
+  for (const id of ["studio", "notes", "docs", "overview", "models", "logs"]) {
+    await page.goto(`/console/#/${id}`);
+    await expect.poll(frame, { message: id }).toEqual(chat);
+  }
+});
+
+test("the overview's sample command is not refilled with every status: at the end of the page nothing pulls the reader up", async ({
+  page,
+}) => {
+  await installEngine(page);
+  await page.setViewportSize({ width: 1320, height: 860 });
+  await page.goto("/console/#/overview");
+  const code = page.getByTestId("page-scroll").locator("pre code").last();
+  await expect(code).toContainText("curl");
+  // the highlighter fills it once, when it has loaded
+  await page.waitForTimeout(1500);
+  const scroller = page.getByTestId("page-scroll");
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await code.evaluate((el) => {
+    const w = window as unknown as { refills: number };
+    w.refills = 0;
+    new MutationObserver((l) => (w.refills += l.length)).observe(el, {
+      childList: true,
+      subtree: true,
+    });
+  });
+  const end = await scroller.evaluate((el) => el.scrollTop);
+  await page.waitForTimeout(6000);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { refills: number }).refills,
+    ),
+  ).toBe(0);
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(end);
 });

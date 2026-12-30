@@ -67,7 +67,7 @@ for (const [name, list] of [
     // the trigger button is inset inside the capsule's border: measure the capsule itself
     const capsule = (await page
       .getByTestId("footer-trigger")
-      .locator("xpath=ancestor::*[contains(@class,'rounded-full')][1]")
+      .locator("xpath=ancestor-or-self::*[contains(@class,'rounded-full')][1]")
       .boundingBox())!;
     expect(Math.abs(pill.height - capsule.height)).toBeLessThanOrEqual(0.5);
     expect(

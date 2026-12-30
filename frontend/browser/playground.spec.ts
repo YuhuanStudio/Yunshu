@@ -7,7 +7,15 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
-import { headerMenu, openLibrary, historyList, toCompare, openParams, closeParams, regenerate } from "./support/playground-ui";
+import {
+  headerMenu,
+  openLibrary,
+  historyList,
+  toCompare,
+  openParams,
+  closeParams,
+  regenerate,
+} from "./support/playground-ui";
 
 type ModelFixture = {
   id: string;
@@ -369,7 +377,7 @@ async function openPlayground(
   // Hash navigation, not the nav labels: the phone layout has no left nav (the same helper serves 390 px).
   // The live pill only exists from 640 px up; narrower, the engine's own answer is the signal.
   const pill = (page.viewportSize()?.width ?? 1280) >= 640;
-  await page.goto("/console/#/settings");
+  await page.goto("/console/#/settings/connection");
   if (pill)
     await expect(page.getByTestId("live-phase")).toContainText("未授權");
   // The settings page is still hydrating its lazy sections right after navigation, and a controlled
@@ -495,7 +503,7 @@ test("chat reply shows per-reply stats with TTFT and cache badge", async ({
   );
   const playground = await openPlayground(page, api);
   await playground.locator("textarea").first().fill("stats please");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   const stats = playground.locator("[data-generation-stats]");
   await expect(stats).toContainText("20");
@@ -520,7 +528,7 @@ test("a request page opens the Playground on the model that served it", async ({
     location.hash = "#/playground?action=use&model=Qwen3.5-9B";
   });
   await expect(
-    playground.getByRole("button", { name: /^測試模型/ }),
+    playground.getByRole("button", { name: /^對話模型/ }),
   ).toContainText("Qwen3.5-9B");
   // the intent is consumed: a reload or Back does not repeat it
   await expect
@@ -540,7 +548,7 @@ test("reply stats sit on the model-name line; copy/regenerate sit in the row und
   );
   const playground = await openPlayground(page, api);
   await playground.locator("textarea").first().fill("stats please");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   const turn = playground
     .locator('[data-yunui="chat-message"][data-role="assistant"]')
@@ -608,7 +616,7 @@ test("Stop cancels the in-flight request on the engine, not just the fetch", asy
     };
   });
   await playground.locator("textarea").first().fill("long answer please");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("partial");
   expect(api.cancelCount).toBe(0);
   await page.getByRole("button", { name: "停止生成", exact: true }).click();
@@ -636,7 +644,7 @@ test("compare mode runs sequentially and reports identical greedy output", async
   await playground.getByRole("tab", { name: "貪婪 T=0" }).nth(0).click();
   await playground.getByRole("tab", { name: "貪婪 T=0" }).nth(1).click();
   await playground.locator("textarea").first().fill("same prompt");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   const delta = playground.getByTestId("compare-delta");
   await expect(delta).toContainText("輸出完全一致");
   await expect(delta).toContainText("Δ tok/s");
@@ -678,7 +686,7 @@ test("compare can add a third and fourth column, runs them one after another and
   const add = page.getByTestId("compare-add-column").first();
   await add.click();
   await playground.locator("textarea").first().fill("same prompt");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground.getByTestId("compare-col-c")).toContainText("tok/s");
   const cmp = await page.evaluate(
     () =>
@@ -727,7 +735,7 @@ test.describe("phone", () => {
     await add.click();
     await add.click();
     await playground.locator("textarea").first().fill("same prompt");
-    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await page.getByRole("button", { name: "傳送", exact: true }).click();
     await expect(playground.getByTestId("compare-col-d")).toContainText(
       "tok/s",
     );
@@ -764,12 +772,6 @@ test("the Models compare link opens the Playground in compare mode with those mo
   await page.evaluate(() => {
     location.hash = "#/playground?action=compare&models=Qwen3.8-27B,Qwen3.5-9B";
   });
-  await expect(
-    page.getByRole("button", { name: "比較", exact: true }),
-  ).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
   await expect(page.getByTestId("compare-add-column").first()).toBeVisible();
 });
 
@@ -788,7 +790,7 @@ test("compare mode shows the first divergence offset and never claims identity",
   await playground.getByRole("tab", { name: "貪婪 T=0" }).nth(0).click();
   await playground.getByRole("tab", { name: "貪婪 T=0" }).nth(1).click();
   await playground.locator("textarea").first().fill("DIVERGE now");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   const delta = playground.getByTestId("compare-delta");
   await expect(delta).toContainText("首次分歧於字元偏移 15");
   await expect(delta).not.toContainText("輸出完全一致");
@@ -808,7 +810,7 @@ test("compare mode with sampling does not claim determinism", async ({
   const playground = await openPlayground(page, api);
   await toCompare(page);
   await playground.locator("textarea").first().fill("same prompt");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   const delta = playground.getByTestId("compare-delta");
   await expect(delta).toContainText("文字相同（取樣非貪婪");
   await expect(delta).not.toContainText("輸出完全一致");
@@ -944,7 +946,7 @@ for (const [dialect, label, path, text] of [
     const captured = await mockDialect(page, path);
     await pickDialect(page, playground, label);
     await playground.locator("textarea").first().fill("dialect check");
-    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await page.getByRole("button", { name: "傳送", exact: true }).click();
     await expect(playground).toContainText(text);
     // YunUI folds the reasoning away once the answer is there: its row opens it
     await playground.getByRole("button", { name: /思考了/ }).click();
@@ -990,7 +992,7 @@ test("view code reproduces the current request in curl, Python and JavaScript", 
   const playground = await openPlayground(page, api);
   await pickDialect(page, playground, "Responses");
   await playground.locator("textarea").first().fill("show me the code");
-  await playground.getByRole("button", { name: "檢視程式碼" }).click();
+  await headerMenu(page, "檢視程式碼");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Responses");
   const curl = dialog.getByTestId("code-curl");
@@ -1024,7 +1026,7 @@ test("view code reproduces the current request in curl, Python and JavaScript", 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await pickDialect(page, playground, "Anthropic Messages");
-  await playground.getByRole("button", { name: "檢視程式碼" }).click();
+  await headerMenu(page, "檢視程式碼");
   await expect(
     page.getByRole("dialog").getByTestId("code-javascript"),
   ).toContainText("/v1/messages");
@@ -1044,14 +1046,18 @@ test("the composer model menu lists chat models under loaded and available, one 
   const playground = await openPlayground(page, api);
   // chat mode has no model picker in the header or the side panel: the composer's own menu is the one place
   await expect(playground.getByTestId("playground-pickers")).toHaveCount(0);
-  await playground
-    .getByRole("button", { name: /^測試模型/ })
-    .click();
-  const menu = page.getByRole("listbox", { name: "測試模型" });
-  await expect(menu.getByText("Qwen3.5-9B").first()).toBeVisible();
-  // YunUI titles groups only when there are two (here both models are loaded): no heading to assert
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  await playground.getByRole("button", { name: /^對話模型/ }).click();
+  // every model at once, with its search and its stars: the same ModelSelect as on every page
+  const options = page.getByRole("option");
+  const other = options.filter({ hasText: "Qwen3.5-9B" });
+  await expect(other).toBeVisible();
+  await page.getByPlaceholder("搜尋名稱或 ID").fill("9b");
+  await expect(options).toHaveCount(1);
+  await other.click();
+  await expect(options).toHaveCount(0);
+  await expect(
+    playground.getByRole("button", { name: /^對話模型.*9B/ }),
+  ).toBeVisible();
   await verifyClean();
 });
 
@@ -1110,7 +1116,7 @@ test("presets: built-in applies, a saved preset persists per service address and
   );
   expect(stored).not.toContain(api.token);
   await page.reload();
-  await page.getByRole("link", { name: "推理測試", exact: true }).click();
+  await page.getByRole("link", { name: /^新對話/ }).click();
   await openLibrary(page);
   await expect(library.getByTestId("saved-preset")).toContainText("我的預設");
   await library.getByRole("button", { name: "更多動作" }).first().click();
@@ -1126,21 +1132,23 @@ test("history: a finished chat is kept locally, resumes after a new test, delete
   await api.attach(page);
   const playground = await openPlayground(page, api);
   await playground.locator("textarea").first().fill("remember this chat");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
-  await page.getByRole("button", { name: "新測試" }).click();
+  await page.getByRole("link", { name: /^新對話/ }).click();
   await expect(playground).not.toContainText("is four.");
   const list = historyList(page);
   await expect(list).toContainText("remember this chat");
   await list.locator("[data-row]").first().click();
   await expect(playground).toContainText("is four.");
-  await list.getByRole("button", { name: "更多動作" }).first().click();
+  await list.getByTestId("sidebar-row-more").first().click();
   await page.getByRole("menuitem", { name: "刪除" }).click();
   await expect(list.locator("[data-id]")).toHaveCount(0);
   // the header menu clears the whole history, after asking
-  await page.getByRole("button", { name: "新測試" }).click();
+  await page.getByRole("link", { name: /^新對話/ }).click();
+  // the new chat is on screen before words go into it
+  await expect(page.getByTestId("chat-title")).toHaveText("新對話");
   await playground.locator("textarea").first().fill("one more chat");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(list).toContainText("one more chat");
   await headerMenu(page, "清除全部紀錄");
   await page
@@ -1172,7 +1180,7 @@ test("storage that throws never breaks the playground", async ({ page }) => {
   });
   const playground = await openPlayground(page, api);
   await playground.locator("textarea").first().fill("no storage");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   await openLibrary(page);
   await expect(page.getByTestId("playground-library")).toContainText(
@@ -1187,7 +1195,7 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
   await api.attach(page);
   const playground = await openPlayground(page, api);
   await playground.locator("textarea").first().fill("branch me");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   await openLibrary(page);
   const library = page.getByTestId("playground-library");
@@ -1211,11 +1219,8 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
   await page.keyboard.press("Escape");
   await expect(library).toBeHidden();
   await expect(historyList(page).locator("[data-id]")).toHaveCount(1);
-  await historyList(page)
-    .getByRole("button", { name: "更多動作" })
-    .first()
-    .click();
-  await page.getByRole("menuitem", { name: "建立分支" }).click();
+  await historyList(page).getByTestId("sidebar-row-more").first().click();
+  await page.getByRole("menuitem", { name: "從這裡分支" }).click();
   await expect(historyList(page).locator("[data-id]")).toHaveCount(2);
   await expect(historyList(page)).toContainText("（分支）");
   await openLibrary(page);
@@ -1230,9 +1235,13 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
     mimeType: "application/json",
     buffer: Buffer.from('{"schema":9}'),
   });
-  await expect(page.getByText("不是推理測試的匯出檔").first()).toBeVisible();
+  await expect(page.getByText("不是對話的匯出檔").first()).toBeVisible();
   // a real download keeps its .json name; the temporary file Playwright saves has none, and the dropzone checks accept
-  await library.locator('input[type="file"]').setInputFiles({ name: "library.json", mimeType: "application/json", buffer: readFileSync(path!) });
+  await library.locator('input[type="file"]').setInputFiles({
+    name: "library.json",
+    mimeType: "application/json",
+    buffer: readFileSync(path!),
+  });
   await expect(
     page.getByText(/已匯入 1 個預設、2 則紀錄/).first(),
   ).toBeVisible();
@@ -1264,11 +1273,12 @@ test.describe("phone compare layout", () => {
     await expect(columns.getByRole("tab", { name: "貪婪 T=0" })).toHaveCount(3);
     await toggle.click();
     await playground.locator("textarea").first().fill("same prompt");
-    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await page.getByRole("button", { name: "傳送", exact: true }).click();
     const table = playground.getByTestId("compare-table");
-    await expect(table.getByTestId("compare-row-c")).toContainText("tok/s");
-    // cards: no <table>, nothing scrolls sideways, every card fits the phone
-    await expect(table.locator("table")).toHaveCount(0);
+    // YunUI's table stacks into labelled cards: each cell says its column, nothing scrolls sideways
+    await expect(
+      table.getByTestId("compare-row-c").locator('[data-label="tok/s"]'),
+    ).toBeVisible();
     for (const k of ["a", "b", "c"]) {
       const box = await table.getByTestId(`compare-row-${k}`).boundingBox();
       expect(box!.x + box!.width).toBeLessThanOrEqual(390);
@@ -1292,7 +1302,7 @@ for (const width of [1440, 1100])
     await api.attach(page);
     await openPlayground(page, api);
     await toCompare(page);
-    for (const name of ["測試模型", "比較模型"]) {
+    for (const name of ["對話模型", "比較模型"]) {
       const group = page.getByRole("group", { name, exact: true }).last();
       await group.locator("button").first().click();
       const panel = page.locator('[data-yunui="model-select-panel"]').last();
@@ -1396,7 +1406,7 @@ test("a long model list in a short window is capped to the room below the trigge
   await openPlayground(page, api);
   await toCompare(page);
   const trigger = page
-    .getByRole("group", { name: "測試模型", exact: true })
+    .getByRole("group", { name: "對話模型", exact: true })
     .last()
     .locator("button")
     .first();
@@ -1416,14 +1426,12 @@ test("a long model list in a short window is capped to the room below the trigge
   expect(first.x).toBeGreaterThanOrEqual(0);
   expect(first.r).toBeLessThanOrEqual(1440);
   // the list scrolls inside the capped panel
-  const scrolls = await page
-    .locator(`${sel} [role="listbox"]`)
-    .evaluate((el) =>
-      // the list or a box around it, within the panel
-      [el, el.parentElement!, el.parentElement!.parentElement!].some(
-        (box) => box.scrollHeight > box.clientHeight,
-      ),
-    );
+  const scrolls = await page.locator(`${sel} [role="listbox"]`).evaluate((el) =>
+    // the list or a box around it, within the panel
+    [el, el.parentElement!, el.parentElement!.parentElement!].some(
+      (box) => box.scrollHeight > box.clientHeight,
+    ),
+  );
   expect(scrolls).toBe(true);
 });
 
@@ -1469,7 +1477,7 @@ test("Tab leaves a ModelSelect panel for the control after the trigger, not the 
   await openPlayground(page, api);
   await toCompare(page);
   const trigger = page
-    .getByRole("group", { name: "測試模型", exact: true })
+    .getByRole("group", { name: "對話模型", exact: true })
     .last()
     .locator("button")
     .first();
@@ -1550,7 +1558,10 @@ for (const width of [1100, 1024, 820])
           '[data-testid="playground-toolbar"]',
         )!;
         return {
-          tabs: [...toolbar.querySelectorAll('[data-yunui="chat-header"] button')]
+          tabs: [
+            // the bar's own buttons, and the row the pickers stand under
+            ...document.querySelectorAll("header.shell-bar button"),
+          ]
             .map(rect)
             .filter((r) => r.w > 0),
           // the picker wrappers, then the add button (the last child)
@@ -1597,9 +1608,7 @@ const searchSse = (events: Array<[string, unknown]>) =>
 async function chooseTools(page: Page, names: string[]) {
   // choosing an item closes the menu: open it again for each tool
   for (const name of names) {
-    await page
-      .getByRole("button", { name: /^(工具|加入檔案與工具)$/ })
-      .click();
+    await page.getByRole("button", { name: /^(工具|加入檔案與工具)$/ }).click();
     await page
       .getByRole("dialog")
       .or(page.getByRole("listbox"))
@@ -1873,7 +1882,7 @@ for (const [dialect, label, path] of [
     if (dialect !== "chat") await pickDialect(page, playground, label);
     await openWebSearchPanel(page);
     await playground.locator("textarea").first().fill("查詢今日台北天氣");
-    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await page.getByRole("button", { name: "傳送", exact: true }).click();
     await expect(playground).toContainText("今天台北多雲");
     await expect(playground).toContainText(/搜尋\s*台北天氣/);
     const sources = playground.getByTestId("agent-reply-sources");
@@ -1986,7 +1995,7 @@ test("a PDF attached in the composer travels as a file part and shows as a chip 
     "report.pdf",
   );
   await playground.locator("textarea").first().fill("摘要這份文件");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground.getByTestId("doc-chip")).toContainText("report.pdf");
   await expect(playground).toContainText("文件說明。");
   const bodies = await page.evaluate(
@@ -2098,7 +2107,7 @@ test("web fetch and code interpreter switches: Messages sends all three tools, C
     .locator("textarea")
     .first()
     .fill("讀取 https://example.com/doc");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("已讀取頁面。");
   await expect(playground).toContainText("https://example.com/doc");
   expect(captured[0].body.tools).toEqual([
@@ -2150,7 +2159,7 @@ test("picking tools leaves the prompt as the user typed it: chips are the state,
   await box.fill("查詢今日台北天氣");
   await chooseTools(page, ["網路搜尋"]);
   await expect(box).toHaveValue("查詢今日台北天氣");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("好");
   const bodies = await page.evaluate(
     () =>
@@ -2190,17 +2199,15 @@ test("shots: the model menu and compare mode", async ({ page }) => {
   await api.attach(page);
   const playground = await openPlayground(page, api);
   const tag = `${width}-${process.env.S48_THEME ?? "default"}`;
-  await playground
-    .getByRole("button", { name: /^測試模型/ })
-    .click();
-  await page.getByRole("listbox", { name: "測試模型" }).waitFor();
+  await playground.getByRole("button", { name: /^對話模型/ }).click();
+  await page.getByRole("option").first().waitFor();
   // the model icons are a lazy chunk: wait until the menu shows real icons, not the placeholder
   await page.waitForTimeout(800);
   await shotIf(page, `ui-model-menu-${tag}`);
   await page.keyboard.press("Escape");
   await toCompare(page);
   await playground.locator("textarea").first().fill("比較這兩個模型");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground.getByTestId("compare-col-b")).toContainText("tok/s");
   await shotIf(page, `ui-compare-${tag}`);
 });
@@ -2212,7 +2219,7 @@ test("the Playground sends no max_tokens until the user sets one", async ({
   await api.attach(page);
   const playground = await openPlayground(page, api);
   await playground.locator("textarea").first().fill("hello");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("The answer is four.");
   const calls = await page.evaluate(
     () =>
@@ -2318,9 +2325,7 @@ for (const theme of ["light", "dark"] as const)
       const chat = playground.getByTestId("playground-chat");
       if (state !== "idle") {
         await playground.locator("textarea").first().fill("今天台北天氣如何？");
-        await page
-          .getByRole("button", { name: "傳送測試", exact: true })
-          .click();
+        await page.getByRole("button", { name: "傳送", exact: true }).click();
         if (state === "sources") {
           await expect(playground).toContainText("今天台北多雲");
           await page.waitForTimeout(900);
@@ -2360,13 +2365,17 @@ test("a prompt can be edited and resent, regenerated replies and edited prompts 
     page.evaluate(() => {
       const bodies = (window as unknown as { __bodies: any[] }).__bodies;
       const msgs = bodies.at(-1)?.messages ?? [];
-      return msgs.filter((m: any) => m.role === "user").map((m: any) => m.content);
+      return msgs
+        .filter((m: any) => m.role === "user")
+        .map((m: any) => m.content);
     });
   await playground.locator("textarea").first().fill("first prompt");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   // No versions yet: no switcher.
-  await expect(playground.getByRole("group", { name: "回覆版本" })).toHaveCount(0);
+  await expect(playground.getByRole("group", { name: "回覆版本" })).toHaveCount(
+    0,
+  );
   // Regenerate keeps the first reply as version 1 of 2.
   await regenerate(page);
   const replies = playground.getByRole("group", { name: "回覆版本" });
@@ -2378,13 +2387,17 @@ test("a prompt can be edited and resent, regenerated replies and edited prompts 
   await page.keyboard.press("ArrowUp");
   const editor = playground.getByRole("textbox", { name: "編輯訊息" });
   await expect(editor).toHaveValue("first prompt");
-  await expect(playground.getByRole("button", { name: "儲存並送出" })).toBeDisabled();
+  await expect(
+    playground.getByRole("button", { name: "儲存並送出" }),
+  ).toBeDisabled();
   // Escape cancels the editor and does nothing else.
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);
   // Edit and resend: the edited text is what the engine receives.
   await playground.getByRole("button", { name: "編輯訊息" }).click();
-  await playground.getByRole("textbox", { name: "編輯訊息" }).fill("second prompt");
+  await playground
+    .getByRole("textbox", { name: "編輯訊息" })
+    .fill("second prompt");
   await playground.getByRole("button", { name: "儲存並送出" }).click();
   await expect.poll(lastPrompt).toEqual(["second prompt"]);
   const prompts = playground.getByRole("group", { name: "提示版本" });
@@ -2421,8 +2434,12 @@ test("a pasted or dropped image attaches to the prompt", async ({ page }) => {
             Object.assign(new Event("paste", init), { clipboardData: dt }),
           );
         else {
-          target.dispatchEvent(Object.assign(new Event("dragenter", init), { dataTransfer: dt }));
-          target.dispatchEvent(Object.assign(new Event("drop", init), { dataTransfer: dt }));
+          target.dispatchEvent(
+            Object.assign(new Event("dragenter", init), { dataTransfer: dt }),
+          );
+          target.dispatchEvent(
+            Object.assign(new Event("drop", init), { dataTransfer: dt }),
+          );
         }
       },
       { kind, png },
@@ -2450,8 +2467,11 @@ test("shots: edit, versions and drop hint", async ({ page }) => {
   await api.attach(page);
   const playground = await openPlayground(page, api);
   const tag = `parity-${theme}-${width}`;
-  await playground.locator("textarea").first().fill("Summarise the release notes.");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await playground
+    .locator("textarea")
+    .first()
+    .fill("Summarise the release notes.");
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   await regenerate(page);
   await expect(
@@ -2470,13 +2490,14 @@ test("shots: edit, versions and drop hint", async ({ page }) => {
   await page.evaluate(() => {
     const dt = new DataTransfer();
     dt.items.add(new File(["x"], "notes.png", { type: "image/png" }));
-    document
-      .querySelector('[data-yunui="chat-composer"]')!
-      .dispatchEvent(
-        Object.assign(new Event("dragenter", { bubbles: true, cancelable: true }), {
+    document.querySelector('[data-yunui="chat-composer"]')!.dispatchEvent(
+      Object.assign(
+        new Event("dragenter", { bubbles: true, cancelable: true }),
+        {
           dataTransfer: dt,
-        }),
-      );
+        },
+      ),
+    );
   });
   await shotIf(page, `${tag}-drop`);
 });
@@ -2488,29 +2509,51 @@ test("history: search, rename (kept after resume), export Markdown and JSON, ver
   await api.attach(page);
   const playground = await openPlayground(page, api);
   await playground.locator("textarea").first().fill("alpha question");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   await regenerate(page);
-  await expect(playground.getByRole("group", { name: "回覆版本" })).toContainText("2 / 2");
-  await page.getByRole("button", { name: "新測試" }).click();
+  await expect(
+    playground.getByRole("group", { name: "回覆版本" }),
+  ).toContainText("2 / 2");
+  // the second version is written before the chat is left: one with no words yet is not a version to keep
+  await expect(page.getByRole("button", { name: "停止生成" })).toHaveCount(0);
+  await expect(playground).toContainText("is four.");
+  await page.getByRole("link", { name: /^新對話/ }).click();
+  // the new chat is on screen (and has restored its own empty draft) before words go into it
+  await expect(page.getByTestId("chat-title")).toHaveText("新對話");
   await playground.locator("textarea").first().fill("beta question");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   const list = historyList(page);
   await expect(list.locator("[data-id]")).toHaveCount(2);
-  // Search.
-  await list.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
-  await expect(list.locator("[data-id]")).toHaveCount(1);
-  await list.getByRole("searchbox", { name: "搜尋對話" }).fill("zzz");
-  await expect(list.getByText("沒有符合的對話")).toBeVisible();
-  await list.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
+  // Search: ⌘K finds a conversation by what it is about.
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("dialog").getByRole("combobox").fill("alpha");
+  await expect(
+    page.getByRole("option", { name: /alpha question/ }),
+  ).toBeVisible();
+  await expect(page.getByRole("option", { name: /beta question/ })).toHaveCount(
+    0,
+  );
+  await page.keyboard.press("Escape");
   // Rename, then export both formats.
-  await list.getByRole("button", { name: "更多動作" }).first().click();
+  await list
+    .locator("[data-id]")
+    .filter({ hasText: "alpha" })
+    .getByTestId("sidebar-row-more")
+    .click();
   await page.getByRole("menuitem", { name: "重新命名" }).click();
-  await list.getByRole("textbox", { name: "對話標題" }).fill("Renamed alpha");
+  await page
+    .getByRole("dialog", { name: "重新命名" })
+    .getByRole("textbox", { name: "對話名稱" })
+    .fill("Renamed alpha");
   await page.keyboard.press("Enter");
   await expect(list).toContainText("Renamed alpha");
-  await list.getByRole("button", { name: "更多動作" }).first().click();
+  await list
+    .locator("[data-id]")
+    .filter({ hasText: "alpha" })
+    .getByTestId("sidebar-row-more")
+    .click();
   const md = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: "匯出 Markdown" }).click();
   const mdFile = await md;
@@ -2519,16 +2562,24 @@ test("history: search, rename (kept after resume), export Markdown and JSON, ver
   expect(mdText).toContain("# Renamed alpha");
   expect(mdText).toContain("alpha question");
   const js = page.waitForEvent("download");
-  await list.getByRole("button", { name: "更多動作" }).first().click();
+  // the first menu is gone before the key is pressed again
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await list
+    .locator("[data-id]")
+    .filter({ hasText: "alpha" })
+    .getByTestId("sidebar-row-more")
+    .click();
   await page.getByRole("menuitem", { name: "匯出 JSON" }).click();
   const jsFile = await js;
   const exported = JSON.parse(readFileSync((await jsFile.path())!, "utf8"));
   expect(exported.kind).toBe("yunshu.conversation");
   expect(Object.keys(exported.conversation.branches ?? {})).toHaveLength(1);
   // Resume: the version switcher and the typed title come back.
-  await list.locator("[data-row]").first().click();
-  await expect(playground.getByRole("group", { name: "回覆版本" })).toContainText(/\d \/ 2/);
-  await page.getByRole("button", { name: "新測試" }).click();
+  await list.locator("[data-row]").filter({ hasText: "alpha" }).first().click();
+  await expect(
+    playground.getByRole("group", { name: "回覆版本" }),
+  ).toContainText(/\d \/ 2/);
+  await page.getByRole("link", { name: /^新對話/ }).click();
   await expect(list).toContainText("Renamed alpha");
 });
 
@@ -2545,20 +2596,34 @@ test("several files attach to one prompt: images and documents, each removable, 
     w.__bodies = [];
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async (input, init = {}) => {
-      const raw = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const raw =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
       if (new URL(raw, location.href).pathname.endsWith("/v1/chat/completions"))
         w.__bodies.push(JSON.parse(String(init.body ?? "{}")));
       return nativeFetch(input, init);
     };
-    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      ),
+      (c) => c.charCodeAt(0),
+    );
     const dt = new DataTransfer();
     dt.items.add(new File([png], "one.png", { type: "image/png" }));
     dt.items.add(new File([png], "two.png", { type: "image/png" }));
     dt.items.add(new File(["hello"], "notes.txt", { type: "text/plain" }));
     dt.items.add(new File(["x"], "movie.mov", { type: "video/quicktime" }));
-    document.querySelector('[data-testid="playground"] textarea')!.dispatchEvent(
-      Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: dt }),
-    );
+    document
+      .querySelector('[data-testid="playground"] textarea')!
+      .dispatchEvent(
+        Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+          clipboardData: dt,
+        }),
+      );
   });
   const pending = playground.getByRole("list", { name: "待傳送的檔案" });
   await expect(pending.getByRole("listitem")).toHaveCount(3);
@@ -2567,7 +2632,7 @@ test("several files attach to one prompt: images and documents, each removable, 
   await pending.getByRole("button", { name: "移除圖片" }).first().click();
   await expect(pending.getByRole("listitem")).toHaveCount(2);
   await playground.locator("textarea").first().fill("look at these");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("is four.");
   const parts = await page.evaluate(() => {
     const b = (window as unknown as { __bodies: any[] }).__bodies.at(-1);
@@ -2576,12 +2641,16 @@ test("several files attach to one prompt: images and documents, each removable, 
   expect(parts.sort()).toEqual(["file", "image_url", "text"]);
 });
 
-test("the shortcuts sheet lists the Playground's editing keys", async ({ page }) => {
+test("the shortcuts sheet lists the Playground's editing keys", async ({
+  page,
+}) => {
   const api = createApiFixture();
   await api.attach(page);
   const playground = await openPlayground(page, api);
   await expect(playground.locator("textarea").first()).toBeVisible();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() =>
+    (document.activeElement as HTMLElement | null)?.blur(),
+  );
   await page.keyboard.press("?");
   const sheet = page.getByRole("dialog");
   await expect(sheet).toContainText("在空輸入框編輯上一則提示");
@@ -2595,7 +2664,10 @@ test("shots: history library, several files, shortcuts", async ({ page }) => {
   const width = Number(process.env.S48_WIDTH ?? 1344);
   const theme = process.env.S48_THEME ?? "light";
   await page.setViewportSize({ width, height: 900 });
-  await page.addInitScript((t) => localStorage.setItem("yunshu.console.theme", t), theme);
+  await page.addInitScript(
+    (t) => localStorage.setItem("yunshu.console.theme", t),
+    theme,
+  );
   const api = createApiFixture();
   for (const m of api.models) (m as { kind: string }).kind = "vlm";
   await api.attach(page);
@@ -2603,9 +2675,9 @@ test("shots: history library, several files, shortcuts", async ({ page }) => {
   const tag = `parity2-${theme}-${width}`;
   for (const q of ["alpha question", "beta question"]) {
     await playground.locator("textarea").first().fill(q);
-    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await page.getByRole("button", { name: "傳送", exact: true }).click();
     await expect(playground).toContainText("is four.");
-    await page.getByRole("button", { name: "新測試" }).click();
+    await page.getByRole("link", { name: /^新對話/ }).click();
   }
   const library = historyList(page);
   await library.getByRole("searchbox", { name: "搜尋對話" }).fill("question");
@@ -2614,18 +2686,33 @@ test("shots: history library, several files, shortcuts", async ({ page }) => {
   await shotIf(page, `${tag}-library`);
   await page.keyboard.press("Escape");
   await page.evaluate(() => {
-    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      ),
+      (c) => c.charCodeAt(0),
+    );
     const dt = new DataTransfer();
     dt.items.add(new File([png], "diagram.png", { type: "image/png" }));
     dt.items.add(new File(["x"], "notes.txt", { type: "text/plain" }));
     dt.items.add(new File(["x"], "report.pdf", { type: "application/pdf" }));
-    document.querySelector('[data-testid="playground"] textarea')!.dispatchEvent(
-      Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: dt }),
-    );
+    document
+      .querySelector('[data-testid="playground"] textarea')!
+      .dispatchEvent(
+        Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+          clipboardData: dt,
+        }),
+      );
   });
-  await expect(playground.getByRole("list", { name: "待傳送的檔案" }).getByRole("listitem")).toHaveCount(3);
+  await expect(
+    playground
+      .getByRole("list", { name: "待傳送的檔案" })
+      .getByRole("listitem"),
+  ).toHaveCount(3);
   await shotIf(page, `${tag}-files`);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() =>
+    (document.activeElement as HTMLElement | null)?.blur(),
+  );
   await page.keyboard.press("?");
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.waitForTimeout(700);
@@ -2641,19 +2728,22 @@ test("branch from an earlier reply: the chat ends there, the whole one stays in 
   const box = playground.locator("textarea").first();
   for (const text of ["first turn", "second turn"]) {
     await box.fill(text);
-    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await page.getByRole("button", { name: "傳送", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "傳送測試", exact: true }),
+      page.getByRole("button", { name: "傳送", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await expect(playground).toContainText(text);
   }
-  // only an earlier reply offers it (in its "more" menu): at the last one it would be the whole chat again
+  // only an earlier reply offers it: at the last one it would be the whole chat again
   const more = page
     .locator('[data-yunui="chat-message"]')
     .getByRole("button", { name: "更多動作" });
-  await expect(more).toHaveCount(1);
-  await more.click();
-  await page.getByRole("menuitem", { name: "建立分支" }).click();
+  const branch = page.getByRole("menuitem", { name: "建立分支" });
+  await more.last().click();
+  await expect(branch).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await more.first().click();
+  await branch.click();
   await expect(playground).not.toContainText("second turn");
   await expect(playground).toContainText("first turn");
   await expect(historyList(page).locator("[data-id]")).toHaveCount(2);

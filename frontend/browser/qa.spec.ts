@@ -115,11 +115,13 @@ test.describe("verification page", () => {
     expect(errors).toEqual([]);
   });
 
-  test("it is a tab of Diagnostics", async ({ page }) => {
+  test("it is one of the engine's tabs", async ({ page }) => {
     await mock(page);
     await page.goto(QA_URL);
     await expect(
-      page.getByTestId("page-tabs").getByRole("button", { name: "品質驗證" }),
-    ).toHaveAttribute("aria-current", "true");
+      page
+        .getByTestId("engine-side")
+        .getByRole("link", { name: "品質驗證", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
   });
 });

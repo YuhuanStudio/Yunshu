@@ -5,7 +5,7 @@ test("backup previews additions and replacements and restores without keys", asy
   page,
 }) => {
   await waitingEngine(page);
-  await page.goto("/console/#/settings");
+  await page.goto("/console/#/settings/connection");
   await page.evaluate(async () => {
     const request = indexedDB.open("yunshu-playground", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("library");
@@ -93,11 +93,14 @@ test("backup previews additions and replacements and restores without keys", asy
     ],
     modelDefaults: {},
   };
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "backup.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(backup)),
-  });
+  await page
+    .getByTestId("settings-dialog")
+    .locator('input[type="file"]')
+    .setInputFiles({
+      name: "backup.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(backup)),
+    });
   await expect(page.getByText("將新增 1 項，取代 1 項。")).toBeVisible();
   // each item stands in a row with what happens to it
   await expect(
@@ -119,6 +122,7 @@ test("backup previews additions and replacements and restores without keys", asy
   expect(text).toContain("http://other.example");
   expect(text).not.toContain("secret-value");
   await page
+    .getByTestId("settings-dialog")
     .locator('input[type="file"]')
     .setInputFiles({
       name: "roundtrip.json",

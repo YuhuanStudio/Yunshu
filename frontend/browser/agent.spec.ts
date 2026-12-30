@@ -138,6 +138,13 @@ const open = async (page: Page) => {
   await page.getByTestId("agent").waitFor();
 };
 
+/** The first message starts the session. */
+const begin = async (page: Page) => {
+  const box = page.getByTestId("agent").locator("textarea");
+  await box.fill("fix the calculator");
+  await box.press("Enter");
+};
+
 test("start a session on an installed harness and read a finished one: tool rows, answered approvals and the answer", async ({
   page,
 }) => {
@@ -145,7 +152,11 @@ test("start a session on an installed harness and read a finished one: tool rows
   await mockAgent(page, events, calls);
   await open(page);
   await expect(page.getByTestId("agent-toolbar")).toContainText("opencode");
-  await page.getByRole("button", { name: /^Start$|^開始$/ }).click();
+  await begin(page);
+  // the session is made first, then takes what was typed
+  await expect
+    .poll(() => calls.map((c) => c.url))
+    .toEqual(["/sessions", "/sessions/s1/messages"]);
   const chat = page.getByTestId("agent-chat");
   await expect(chat).toContainText("Fixed and verified");
   await expect(chat.getByText(/^Allowed$|^已允許$/)).toHaveCount(2);
@@ -168,7 +179,7 @@ test("a pending edit asks with its diff and the three answers; one click sends t
   const ask = events.findIndex((e) => e.type === "approval");
   await mockAgent(page, events.slice(0, ask + 2), calls);
   await open(page);
-  await page.getByRole("button", { name: /^Start$|^開始$/ }).click();
+  await begin(page);
   const chat = page.getByTestId("agent-chat");
   await expect(
     chat.getByRole("button", { name: /^Allow$|^允許$/ }),
@@ -205,9 +216,7 @@ test("a harness that is not installed shows how to install it and cannot start",
   await expect(page.getByTestId("agent-install")).toContainText(
     "npm install -g @earendil-works/pi-coding-agent",
   );
-  await expect(
-    page.getByRole("button", { name: /^Start$|^開始$/ }),
-  ).toBeDisabled();
+  await expect(page.getByTestId("agent").locator("textarea")).toBeDisabled();
 });
 
 test("without the admin scope the agent API answers 403 and the page says why", async ({
@@ -226,12 +235,14 @@ test("sessions stand in the left column; the permission is a composer mode; clos
   await open(page);
   const list = page.getByTestId("agent-sessions");
   await expect(list.locator("[data-id]")).toHaveCount(0);
-  await page.getByRole("button", { name: /修改前先問|Ask before edits/ }).click();
+  await page
+    .getByRole("button", { name: /修改前先問|Ask before edits/ })
+    .click();
   await page
     .getByRole("menuitemradio", { name: /本次自動允許編輯|Auto-allow/ })
     .or(page.getByRole("menuitem", { name: /本次自動允許編輯|Auto-allow/ }))
     .click();
-  await page.getByRole("button", { name: /^Start$|^開始$/ }).click();
+  await begin(page);
   await expect(list).toContainText("calc-demo · opencode");
   expect(calls[0].body).toEqual(
     expect.objectContaining({ auto_approve_edits: true }),
@@ -241,7 +252,12 @@ test("sessions stand in the left column; the permission is a composer mode; clos
     .click();
   await expect(page.getByTestId("agent-toolbar")).toBeVisible();
   await list.locator("[data-row]").click();
-  await expect(page.getByTestId("agent-chat")).toContainText("Fixed and verified");
-  await page.getByRole("button", { name: /^結束$|^End$|^End session$/ }).first().click();
+  await expect(page.getByTestId("agent-chat")).toContainText(
+    "Fixed and verified",
+  );
+  await page
+    .getByRole("button", { name: /^結束$|^End$|^End session$/ })
+    .first()
+    .click();
   await expect(list.locator("[data-id]")).toHaveCount(0);
 });

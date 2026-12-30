@@ -46,8 +46,8 @@ test("quality lists results and confirms destructive actions", async ({
   });
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/console/#/qa");
-  await page.getByRole("button", { name: "Example" }).click();
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("row", { name: /Example/ }).click();
+  await page.getByRole("cell", { name: "Run", exact: true }).click();
   // the counts are the legend of the result bar
   await expect(page.getByTestId("quality-results")).toContainText("失敗1");
   await expect(page.getByTestId("quality-page")).toContainText("實際");

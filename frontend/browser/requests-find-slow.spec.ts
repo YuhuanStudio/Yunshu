@@ -334,7 +334,7 @@ test.describe("requests: phone profile (402x874)", () => {
     await page.setViewportSize({ width: 402, height: 874 });
     const { errors, requests } = await open(page, { running: true });
     await expect(requests.getByTestId("requests-footer")).toBeVisible();
-    const search = requests.getByRole("textbox", { name: "搜尋請求" });
+    const search = requests.getByRole("searchbox", { name: "搜尋請求" });
     // the field as drawn: YunUI's clearable field holds the icon, the text and the clear button side by side
     const sbox = (await search.locator("xpath=..").boundingBox())!;
     expect(sbox.width).toBeGreaterThan(402 - 2 * 24);

@@ -22,7 +22,7 @@ async function seed(page: Page, ageMs: number) {
 
 const PAUSE = { pause: { reason: "speed job", until: null } };
 
-test("paused for a measurement: Models, the sidebar rail and the Playground keep the last known models", async ({
+test("paused for a measurement: Models and the Playground keep the last known models", async ({
   page,
 }) => {
   await seed(page, 90_000);
@@ -35,15 +35,11 @@ test("paused for a measurement: Models, the sidebar rail and the Playground keep
   await expect(list).toContainText("Qwen3.8-27B");
   await expect(list).not.toContainText("等待模型清單");
   await expect(list.getByTestId("stale-stamp")).toContainText("因量測暫停");
-  const rail = page.getByTestId("model-rail");
-  await expect(rail).toContainText("Qwen3.8-27B");
-  await expect(page.getByTestId("model-rail-note")).toContainText("截至");
-  await expect(page.getByTestId("model-rail-note")).toContainText("截至");
   await page.evaluate(() => (location.hash = "#/playground"));
   const playground = page.getByTestId("playground");
   await expect(playground).toContainText("Qwen3.8-27B");
   await expect(playground).not.toContainText("選擇模型");
-  await expect(playground).toContainText("因量測暫停中");
+  await expect(playground).toContainText("因量測暫停");
   await expect(playground).not.toContainText("連接引擎");
 });
 

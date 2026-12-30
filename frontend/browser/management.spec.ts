@@ -300,7 +300,7 @@ test.describe("fixture-only API controls", () => {
     const { fixture, pageErrors } = await open(page, "models");
     const models = page.getByTestId("models");
 
-    await models.getByRole("button", { name: "匯入模型", exact: true }).click();
+    await page.getByRole("button", { name: "匯入模型", exact: true }).click();
     await page
       .getByRole("textbox", { name: "儲存庫 ID" })
       .fill("fixture-owner/tiny-mlx");
@@ -418,7 +418,7 @@ test.describe("fixture-only API controls", () => {
       catalog.getByText("此服務的完整 API", { exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("textbox", { name: "搜尋 API" })
+      .getByRole("searchbox", { name: "搜尋 API" })
       .fill("/v1/chat/completions");
     await expect(
       catalog.getByRole("row").filter({ hasText: "/v1/chat/completions" }),
@@ -511,7 +511,7 @@ test.describe("fixture-only API controls", () => {
     await models
       .getByRole("row")
       .filter({ hasText: "vision-vlm" })
-      .getByRole("button", { name: "測試", exact: true })
+      .getByRole("button", { name: "試用", exact: true })
       .click();
     const playground = page.getByTestId("playground");
     await expect(playground).toBeVisible();
@@ -520,37 +520,32 @@ test.describe("fixture-only API controls", () => {
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW1sAAAAASUVORK5CYII=",
       "base64",
     );
-    await page.locator('[data-yunui="chat-composer"] input[type="file"]').setInputFiles({
-      name: "fixture.png",
-      mimeType: "image/png",
-      buffer: png,
-    });
+    await page
+      .locator('[data-yunui="chat-composer"] input[type="file"]')
+      .setInputFiles({
+        name: "fixture.png",
+        mimeType: "image/png",
+        buffer: png,
+      });
     await expect(playground.getByTestId("image-pending")).toBeVisible();
     // thinking is the composer's effort control: the first step is off
     await playground.getByRole("button", { name: /^思考模式:/ }).click();
     await page.getByRole("slider", { name: "思考模式" }).press("Home");
     await page.keyboard.press("Escape");
-    const prompt = playground.getByPlaceholder("輸入測試提示詞…");
+    const prompt = playground.getByPlaceholder("輸入訊息…");
     await prompt.fill("Describe this fixture image");
 
-    const opener = playground.getByRole("button", {
-      name: "生成參數",
-      exact: true,
-    });
-    const sheet = await opener.isVisible();
-    if (sheet) await opener.click();
-    const settings = sheet
-      ? page.getByRole("dialog", { name: "生成參數" })
-      : page.getByTestId("playground-panel");
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "生成參數", exact: true }).click();
+    const sheet = true;
+    const settings = page.getByRole("dialog", { name: "生成參數" });
     await settings.getByRole("tab", { name: "JSON", exact: true }).click();
     if (sheet)
       await settings
         .getByRole("button", { name: "關閉生成參數", exact: true })
         .click();
 
-    await playground
-      .getByRole("button", { name: "傳送測試", exact: true })
-      .click();
+    await playground.getByRole("button", { name: "傳送", exact: true }).click();
     // The reply is a JSON value: the agent reply pretty-prints it ({"ok": true}).
     await expect(playground).toContainText('{"ok": true}');
     await expect(playground).toContainText("已達輸出上限");

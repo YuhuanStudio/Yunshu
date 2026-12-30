@@ -50,7 +50,7 @@ test("an unknown model id with the engine online says Model not found and links 
   const models = page.getByTestId("models");
   await expect(models).toContainText("找不到這個模型");
   await expect(models).not.toContainText("等待模型清單");
-  await models.getByRole("button", { name: "返回模型庫" }).click();
+  await models.getByRole("link", { name: "返回模型庫" }).click();
   await expect(page).toHaveURL(/#\/models$/);
 });
 
@@ -62,10 +62,11 @@ test("paused with nothing saved: the Playground picker is disabled and says why"
   await expect(page.getByTestId("outage-calm")).toBeVisible({
     timeout: 25_000,
   });
-  // The composer's model menu (YunUI's ChatComposer) has no model to offer: opened, it says why.
-  await page.locator("[data-model-trigger]").click();
-  await expect(
-    page.getByRole("option").filter({ hasText: "因量測暫停" }),
-  ).toBeVisible();
+  // The composer's model list has nothing to offer: it is shut and says why in the place of a name.
+  const picker = page
+    .getByTestId("playground")
+    .getByTestId("picker-unavailable");
+  await expect(picker).toContainText("因量測暫停");
+  await expect(picker).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("playground")).not.toContainText("選擇模型");
 });

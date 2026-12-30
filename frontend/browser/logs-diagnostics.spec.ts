@@ -104,7 +104,7 @@ test.describe("logs page", () => {
       m.calls.some((c) => c.startsWith("logs") && c.includes("level=ERROR")),
     ).toBe(true);
     await logs.getByRole("tab", { name: "全部", exact: true }).click();
-    await logs.getByRole("textbox", { name: "搜尋日誌" }).fill("pressure");
+    await logs.getByRole("searchbox", { name: "搜尋日誌" }).fill("pressure");
     await expect(logs.getByText("memory pressure 0.91")).toBeVisible();
     await expect(logs.getByText("model loaded")).toHaveCount(0);
     expect(m.calls.some((c) => c.includes("q=pressure"))).toBe(true);
@@ -167,7 +167,7 @@ test.describe("logs page", () => {
     await expect(logs.getByText("row 399", { exact: true })).toHaveCount(1);
     await expect(logs.getByText("row 700", { exact: true })).toHaveCount(1);
     // copy still covers every record, not only the rendered ones
-    await logs.getByRole("button", { name: "複製可見行" }).click();
+    await page.getByRole("button", { name: "複製可見行" }).click();
     const copied = await page.evaluate(() =>
       (window as unknown as { __copied: string[] }).__copied.at(-1),
     );
@@ -226,7 +226,7 @@ test.describe("logs page", () => {
     expect(copied.at(-1)).toMatch(/WARNING .*memory pressure 0\.91$/);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      logs.getByRole("button", { name: "下載可見行" }).click(),
+      page.getByRole("button", { name: "下載可見行" }).click(),
     ]);
     expect(download.suggestedFilename()).toMatch(/^yunshu-logs-.*\.log$/);
   });
@@ -417,5 +417,7 @@ test("phone profile (402x874): logs and diagnostics have no horizontal overflow"
     await expect(page.getByRole("button", { name })).toBeInViewport();
   // the secondary action sits in the page's "..." menu on a phone
   await page.getByTestId("page-more").click();
-  await expect(page.getByRole("menuitem", { name: "下載可見行" })).toBeInViewport();
+  await expect(
+    page.getByRole("menuitem", { name: "下載可見行" }),
+  ).toBeInViewport();
 });

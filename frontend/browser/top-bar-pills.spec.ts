@@ -17,7 +17,10 @@ async function pills(page: Page) {
       const cs = getComputedStyle(e);
       return {
         surface: [cs.borderTopWidth, cs.boxShadow !== "none"].join("/"),
-        name: e.getAttribute("data-testid") ?? e.getAttribute("aria-label") ?? e.tagName,
+        name:
+          e.getAttribute("data-testid") ??
+          e.getAttribute("aria-label") ??
+          e.tagName,
         h: r.height,
         mid: r.top + r.height / 2,
       };
@@ -36,17 +39,31 @@ for (const [w, h] of [
       await installEngine(page);
       await page.setViewportSize({ width: w, height: h });
       await page.goto(`/console/#/${hash}`, { waitUntil: "domcontentloaded" });
+      // on a phone the status pill stands on the engine's pages only
+      const phoneDocs = w < 640 && hash === "docs";
       await expect(
-        page.getByTestId(w < 640 ? "footer-compact" : "live-phase"),
+        page.getByTestId(
+          w >= 640
+            ? "live-phase"
+            : phoneDocs
+              ? "mobile-title"
+              : "footer-compact",
+        ),
       ).toBeVisible();
       await page.waitForTimeout(1500);
       const list = await pills(page);
       expect(list.length).toBeGreaterThanOrEqual(w < 640 ? 3 : 6);
       for (const p of list) {
-        expect(Math.abs(p.h - list[0].h), `${p.name} height ${p.h}`).toBeLessThanOrEqual(0.5);
+        expect(
+          Math.abs(p.h - list[0].h),
+          `${p.name} height ${p.h}`,
+        ).toBeLessThanOrEqual(0.5);
         // the same card surface: a 1 px border and the bar's shadow
         expect(p.surface, `${p.name} surface`).toBe(list[0].surface);
-        expect(Math.abs(p.mid - list[0].mid), `${p.name} centre ${p.mid}`).toBeLessThanOrEqual(0.5);
+        expect(
+          Math.abs(p.mid - list[0].mid),
+          `${p.name} centre ${p.mid}`,
+        ).toBeLessThanOrEqual(0.5);
       }
     });
   }

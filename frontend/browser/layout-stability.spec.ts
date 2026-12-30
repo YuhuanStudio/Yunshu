@@ -37,7 +37,8 @@ function frame(i: number) {
       },
     ],
     memory: {
-      active_gb: [9.9, 10.1, 99.9, 100.2, 24.8, 7, 0.5, 128][n],
+      // digits come and go; under the 90 % where the health list gets a row about memory
+      active_gb: [9.9, 10.1, 99.9, 100.2, 24.8, 7, 0.5, 112][n],
       cache_gb: n,
       peak_gb: 30 + n,
       total_gb: 137.4,
@@ -126,6 +127,8 @@ function snapshot(page: Page, selector: string) {
           !el.hasAttribute("data-icon-slot")
         )
           continue;
+        // So is a tile's trend line, drawn once there are samples: its slot stays.
+        if (el.parentElement?.closest("[data-trend-slot]")) continue;
         // A YunUI MetricBar moves its full-width fill back by what is unused: the fill is the reading, the track stays.
         if (el.classList.contains("yunui-bar-fill")) continue;
         const host = el.parentElement?.closest(
@@ -162,7 +165,8 @@ for (const route of ["overview", "requests", "models", "diagnostics"]) {
     // server) delivers the route chunk and the first status after the first frame, and what then appears is
     // loading, not a layout shift. Wait for both before the baseline frame.
     await expect(page.getByTestId("page-loading")).toHaveCount(0);
-    await expect(page.getByTestId("model-rail")).toBeVisible();
+    // the band names the loaded model once the first status is in
+    await expect(page.getByTestId("status-band")).toContainText("Qwen3.8-27B");
     const readings: Record<string, string[]> = {};
     const frames: Record<string, Awaited<ReturnType<typeof snapshot>>[]> = {};
     for (const name of Object.keys(ZONES)) frames[name] = [];
@@ -309,7 +313,7 @@ for (const [width, height] of [
       });
       running = n;
       await expect(page.locator("[data-live-list] > li")).toHaveCount(
-        Math.max(n, 3),
+        Math.max(n, 2),
         { timeout: 15_000 },
       );
       await expect(panel).not.toHaveAttribute("data-quiet", "true");

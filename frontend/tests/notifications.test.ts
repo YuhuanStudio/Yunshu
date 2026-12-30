@@ -6,6 +6,7 @@ import {
   initialTracker,
   loadNotifications,
   markAllRead,
+  hasRestarted,
   observe,
   groupNotifications,
   markGroupRead,
@@ -99,7 +100,7 @@ test("restart is detected from uptime and replaces the plain recovery", () => {
     initialTracker(),
     obs({ s: { uptime: 7200 } }),
     obs({ phase: "offline", status: null }),
-    obs({ s: { uptime: 12 } }),
+    obs({ s: { uptime: 4 } }),
   );
   assert.deepEqual(kinds(r.events), ["engine.offline", "engine.restart"]);
 });
@@ -251,4 +252,11 @@ test("repeats of one kind about one subject are one group: counted once, read to
   const read = markGroupRead(list, "memory.warn:mem");
   assert.equal(unreadCount(read), 1);
   assert.equal(read.filter((n) => n.read).length, 3);
+});
+
+test("a late answer of the same engine is not a restart", () => {
+  assert.equal(hasRestarted(1700, 1690, 3000), false);
+  assert.equal(hasRestarted(1700, 4, 9000), true);
+  // back after a long time away: it has run for a while, but not since the last answer
+  assert.equal(hasRestarted(1700, 600, 900_000), true);
 });

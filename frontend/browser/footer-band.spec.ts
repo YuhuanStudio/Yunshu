@@ -78,6 +78,17 @@ for (const width of [1024, 1280, 1440, 1920])
       )
       .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
     expect(boxes.length).toBeGreaterThan(2);
+    // a reading's figure takes the colour of its state (memory over its limit here), and each island has an outline
+    const inks = await page
+      .locator('[data-testid="status-band"] li:visible .font-mono > span')
+      .evaluateAll((els) => els.map((e) => getComputedStyle(e).color));
+    expect(new Set(inks).size, inks.join(" ")).toBeGreaterThan(1);
+    expect(
+      await page
+        .locator('[data-testid="status-band"] li:visible [data-island-capsule]')
+        .first()
+        .evaluate((e) => getComputedStyle(e).borderTopWidth),
+    ).toBe("1px");
     expect(new Set(boxes.map((b) => Math.round(b.top))).size).toBe(1);
     expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(width);
   });

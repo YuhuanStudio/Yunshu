@@ -279,6 +279,8 @@ test("the hero chart's series slide continuously and re-base when a sample lands
   await page.waitForTimeout(14_000); // a sample every 2.5 s; the chart needs several
   const box = page.locator('[data-yunui="metric-chart"][data-live]').first();
   await expect(box).toBeVisible();
+  // it slides only while it is in view
+  await box.scrollIntoViewIfNeeded();
   const shifts = (
     await watch(
       page,

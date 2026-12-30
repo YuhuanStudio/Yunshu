@@ -156,11 +156,14 @@ test("a restart raises a toast and a bell entry; the bell is calm until then", a
     "ok",
   );
   await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
-  w.uptime = 12;
+  // an engine that started again has run for less time than has passed since its last answer
+  w.uptime = 1;
   await expect(
     page.getByText(/引擎已重新啟動 · \d\d:\d\d/).first(),
   ).toBeVisible({ timeout: 9000 });
-  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible();
+  await expect(
+    page.locator('[data-testid="bell"] button > span'),
+  ).toBeVisible();
   await page.getByRole("button", { name: /通知，1 則未讀/ }).click();
   await expect(
     page
@@ -196,6 +199,7 @@ test("palette verbs deep-link into the page that owns the action", async ({
 }) => {
   await install(page, world());
   await page.goto("/console/#/overview");
+  await expect(page.getByTestId("overview")).toBeVisible();
   await page.keyboard.press("Control+k");
   await page
     .getByRole("combobox")
@@ -224,11 +228,7 @@ test("palette verbs deep-link into the page that owns the action", async ({
 test("after navigation focus is on the page heading", async ({ page }) => {
   await install(page, world());
   await page.goto("/console/#/overview");
-  await page
-    .getByRole("link", { name: "請求與效能" })
-    .first()
-    .click()
-    .catch(() => undefined);
+  await expect(page.getByTestId("overview")).toBeVisible();
   await page.evaluate(() => (location.hash = "#/diagnostics"));
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.tagName))
@@ -251,27 +251,33 @@ test("? opens the shortcuts sheet and g then r goes to requests", async ({
   await expect(page).toHaveURL(/#\/requests/);
 });
 
-test("the sidebar has the four groups; downloads, cache, logs and keys are tabs", async ({
+test("the sidebar has the places to work in, the engine and the settings; on an engine page it lists those", async ({
   page,
 }) => {
   await install(page, world());
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/console/#/overview");
+  await page.goto("/console/#/playground");
   const nav = page.getByRole("navigation", { name: "控制台導覽" });
-  for (const group of ["監控", "模型", "開發", "管理"])
-    await expect(nav.getByText(group, { exact: true })).toBeVisible();
-  for (const [from, label, hash] of [
-    ["models", "下載", "downloads"],
-    ["models", "快取", "cache"],
-    ["diagnostics", "日誌", "logs"],
-    ["settings", "金鑰", "keys"],
-    ["settings", "API 接入", "api"],
+  for (const place of [
+    "新對話",
+    "生成",
+    "專案",
+    "代理",
+    "群組",
+    "筆記",
+    "引擎",
+  ])
+    await expect(nav.getByText(place, { exact: true }).first()).toBeVisible();
+  await page.goto("/console/#/overview");
+  const side = page.getByTestId("engine-side");
+  for (const [label, hash] of [
+    ["模型", "models"],
+    ["請求", "requests"],
+    ["診斷", "diagnostics"],
+    ["日誌", "logs"],
+    ["快取", "cache"],
   ] as const) {
-    await page.goto(`/console/#/${from}`);
-    await page
-      .getByTestId("page-tabs")
-      .getByText(label, { exact: true })
-      .click();
+    await side.getByRole("link", { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#/${hash}`));
   }
 });
@@ -280,7 +286,7 @@ test("playground: Esc stops a running generation", async ({ page }) => {
   const w = world();
   await install(page, w);
   await page.goto("/console/#/playground");
-  const box = page.getByPlaceholder("輸入測試提示詞…");
+  const box = page.getByPlaceholder("輸入訊息…");
   await box.fill("hello");
   await box.press("Enter");
   await expect.poll(() => w.chatPending).toBe(true);
@@ -338,10 +344,7 @@ test("delayed navigation focus preserves a settings field already being edited",
   await page.goto("/console/#/overview");
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   const field = page.getByLabel("服務位址", { exact: true });
   await field.fill(`${new URL(page.url()).origin}/server-b`);
   await page.clock.runFor(250);

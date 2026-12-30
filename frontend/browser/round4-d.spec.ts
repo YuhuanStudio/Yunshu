@@ -123,7 +123,9 @@ test("settings lists effective config with changed rows and masked secrets", asy
   page,
 }) => {
   await install(page);
-  await page.goto("/console/#/settings/config", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/config", {
+    waitUntil: "domcontentloaded",
+  });
   const view = page.getByTestId("config-view");
   await expect(view.getByText("YUNSHU_PORT", { exact: true })).toBeVisible();
   await expect(view.locator('tr[data-changed="true"]')).toHaveCount(2);
@@ -141,7 +143,9 @@ test("settings lists effective config with changed rows and masked secrets", asy
 
 test("settings config falls back calmly on 404", async ({ page }) => {
   await install(page, { config: 404 });
-  await page.goto("/console/#/settings/config", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/config", {
+    waitUntil: "domcontentloaded",
+  });
   await expect(page.getByTestId("config-view")).toContainText(
     "尚未提供有效設定",
   );
@@ -179,24 +183,24 @@ test("playground: 5xx is zh-TW with details, clearing offers 復原, reasoning f
   });
   await page.goto("/console/#/playground", { waitUntil: "domcontentloaded" });
   const pg = page.getByTestId("playground");
-  const box = pg.getByPlaceholder("輸入測試提示詞…");
+  const box = pg.getByPlaceholder("輸入訊息…");
   await box.fill("hi");
-  await pg.getByRole("button", { name: "傳送測試" }).click();
+  await pg.getByRole("button", { name: "傳送" }).click();
   await expect(pg).toContainText("引擎內部錯誤");
   await expect(pg).not.toContainText("OpenAI API request failed");
   await expect(pg).toContainText("kaboom engine exploded");
   fail = false;
   await box.fill("again");
-  await pg.getByRole("button", { name: "傳送測試" }).click();
+  await pg.getByRole("button", { name: "傳送" }).click();
   await expect(pg).toContainText("final answer");
   const think = pg.getByRole("button", { name: /思考過程/ });
   await expect(think).toHaveAttribute("aria-expanded", "false");
   await think.click();
   await expect(think).toHaveAttribute("aria-expanded", "true");
-  await pg.getByRole("button", { name: "新測試" }).click();
+  await page.getByRole("link", { name: /^新對話/ }).click();
   await expect(pg).not.toContainText("final answer");
   // 復原 is a toast action now (rendered by the app Toaster, outside the playground).
-  await expect(page.getByText("已清除這段測試")).toBeVisible();
+  await expect(page.getByText("已開始新對話。")).toBeVisible();
   await page.getByRole("button", { name: "復原" }).click();
   await expect(pg).toContainText("final answer");
 });

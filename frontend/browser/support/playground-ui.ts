@@ -6,19 +6,12 @@ export async function headerMenu(page: Page, item: string) {
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-export const openLibrary = (page: Page) => headerMenu(page, "預設與紀錄");
+export const openLibrary = (page: Page) => headerMenu(page, "預設與備份");
 
 /** The history column beside the chat (a wide window). */
 export const historyList = (page: Page) => page.getByTestId("history-list");
 
-async function phoneHeader(page: Page) {
-  return (page.viewportSize()?.width ?? 1280) < 640;
-}
-
-export async function toCompare(page: Page) {
-  if (await phoneHeader(page)) return headerMenu(page, "比較");
-  await page.getByRole("button", { name: "比較", exact: true }).click();
-}
+export const toCompare = (page: Page) => headerMenu(page, "比較");
 
 /** The parameters sheet, opened from the header. */
 export async function openParams(page: Page) {
@@ -26,11 +19,7 @@ export async function openParams(page: Page) {
   const remembered = await page.evaluate(
     () => localStorage.getItem("yunshu.console.playground.params") === "1",
   );
-  if (!remembered) {
-    if (await phoneHeader(page)) await headerMenu(page, "生成參數");
-    else
-      await page.getByRole("button", { name: "生成參數", exact: true }).click();
-  }
+  if (!remembered) await headerMenu(page, "生成參數");
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -40,13 +29,13 @@ export async function closeParams(page: Page) {
   await expect(page.getByTestId("playground-panel")).toBeHidden();
 }
 
-/** "Try again" under the last reply: with another loaded model it is a menu, whose first row is the same model. */
+/** "Try again" under the last reply; the ways to ask differently and the other models are behind the arrow beside it. */
 export async function regenerate(page: Page) {
-  await page.getByRole("button", { name: "重新生成" }).click();
-  const again = page.getByRole("menuitem", { name: "重新生成" });
-  await again
-    .or(page.getByRole("button", { name: "停止" }))
-    .first()
-    .waitFor();
-  if (await again.isVisible()) await again.click();
+  const key = page.getByRole("button", { name: "重新生成", exact: true });
+  // with another chat model to try, the key opens a menu that begins with the same words
+  // (read before pressing: an open menu hides the key from the page)
+  const menu = (await key.getAttribute("aria-haspopup")) === "menu";
+  await key.click();
+  if (menu)
+    await page.getByRole("menuitem", { name: "重新生成", exact: true }).click();
 }

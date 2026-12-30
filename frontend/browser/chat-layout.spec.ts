@@ -291,22 +291,23 @@ test.describe("desktop", () => {
     await expect(page.getByTestId("history-list")).toBeVisible();
     const panel = page.getByTestId("playground-panel");
     await expect(panel).toHaveCount(0);
-    await page.getByRole("button", { name: "生成參數", exact: true }).click();
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "生成參數", exact: true }).click();
     await expect(panel.locator("#system")).toBeVisible();
     await expect(panel.getByRole("slider", { name: "溫度" })).toBeVisible();
-    await expect(panel.getByRole("group", { name: "測試模型" })).toHaveCount(0);
+    await expect(panel.getByRole("group", { name: "對話模型" })).toHaveCount(0);
     // request numbers live on the reply line, not repeated here
     await expect(panel.getByText("最近一次請求")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
-    await expect(page.getByRole("button", { name: /^測試模型/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^對話模型/ })).toBeVisible();
     // YunUI's own composer (textarea over a toolbar row), not a flattened one: a bounded box under the column.
     const composer = await box(page, '[data-yunui="chat-composer"]');
     expect(composer.height).toBeLessThan(180);
     await ask(page, input, "Explain the KV cache");
     await stop(page).waitFor({ state: "detached" });
-    const column = await box(page, "[data-chat-column]");
-    expect(column.width).toBeLessThanOrEqual(900);
+    const line = await box(page, '[data-yunui="chat-message"]');
+    expect(line.width).toBeLessThanOrEqual(900);
     await noOverflow(page);
   });
 
@@ -330,4 +331,3 @@ test.describe("desktop", () => {
     expect(composer.height).toBeLessThan(150);
   });
 });
-

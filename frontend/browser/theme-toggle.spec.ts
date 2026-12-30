@@ -1,9 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { installTables } from "./support/tables-fixture";
 
-// The theme toggle sits at the right edge of the floating top bar. With a visible classic scrollbar (about 15 px) its right margin
-// must equal the left margin of the left-most pill, and it must not touch or overlap the scrollbar (user, 12-04: a full 38 px
-// circle whose shadow looked cut at the right edge).
+// The theme toggle stands as far from the panel's right edge as the left-most pill from its left edge, on every page alike:
+// a scrollbar inside the page does not move the bar (user, 12-29: the bar jumped between the chat and the engine).
 test.use({
   launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
 });
@@ -39,28 +38,17 @@ for (const width of [1440, 1280])
           .map((el) => el.getBoundingClientRect())
           .filter((r) => r.width > 0);
         const l = lefts.reduce((a, b) => (b.left < a.left ? b : a));
-        // the page scroller owns the visible classic scrollbar: its content edge is its border box minus the bar
-        const scroller = document.querySelector<HTMLElement>(
-          '[data-testid="page-scroll"]',
-        )!;
-        const sr = scroller.getBoundingClientRect();
-        const scrollbar = scroller.offsetWidth - scroller.clientWidth;
-        const contentRight = sr.right - scrollbar;
+        const panel = document
+          .querySelector(".shell-panel")!
+          .getBoundingClientRect();
         return {
-          scrollbar,
-          contentRight,
-          rightMargin: contentRight - t.right,
-          leftMargin: l.left - sr.left,
-          toggleRight: t.right,
+          rightMargin: panel.right - t.right,
+          leftMargin: l.left - panel.left,
         };
       }, TOGGLE);
-      expect(m.scrollbar, "visible scrollbar").toBeGreaterThan(0);
+      expect(m.rightMargin, JSON.stringify(m)).toBeGreaterThan(0);
       expect(
         Math.abs(m.rightMargin - m.leftMargin),
         JSON.stringify(m),
       ).toBeLessThanOrEqual(1);
-      expect(m.toggleRight, JSON.stringify(m)).toBeLessThanOrEqual(
-        m.contentRight,
-      );
-      expect(m.rightMargin, JSON.stringify(m)).toBeGreaterThanOrEqual(0);
     });

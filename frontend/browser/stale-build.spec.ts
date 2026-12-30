@@ -21,12 +21,16 @@ test("a missing lazy part reloads the tab once and the part then works", async (
     },
   );
   await page.goto("/console/#/playground");
-  const open = page.getByRole("button", { name: "檢視程式碼" });
-  await expect(open).toBeVisible({ timeout: 25_000 });
+  const more = page.getByRole("button", { name: "更多操作" });
+  await expect(more).toBeVisible({ timeout: 25_000 });
+  const open = async () => {
+    await more.click();
+    await page.getByRole("menuitem", { name: "檢視程式碼" }).click();
+  };
   const reloaded = page.waitForEvent("load", { timeout: 25_000 });
-  await open.click();
+  await open();
   await reloaded;
   expect(killed).toBe(1);
-  await open.click();
+  await open();
   await expect(page.getByTestId("code-curl")).toBeVisible({ timeout: 25_000 });
 });

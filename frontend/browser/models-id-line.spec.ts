@@ -65,9 +65,9 @@ test.describe("phone", () => {
     await seed(page);
     await away(page, { pause: { reason: "speed job", until: null } });
     await page.goto("/console/#/models");
-    await expect(page.getByTestId("model-rows-mobile")).toBeVisible({
+    await expect(page.locator("[data-model-row]").first()).toBeVisible({
       timeout: 25_000,
     });
-    await ids(page, "model-rows-mobile");
+    await ids(page, "models");
   });
 });

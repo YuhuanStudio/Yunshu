@@ -969,6 +969,16 @@ async function installHelpers(page: Page) {
               ringBy = i ? "ancestor" : "self-change";
           }
         }
+        // YunUI draws some focus signs on the pseudo element (the column resizer's line)
+        const after = getComputedStyle(el, "::after");
+        if (
+          !ringBy &&
+          fv &&
+          after.content !== "none" &&
+          parseFloat(after.width) > 0 &&
+          after.backgroundColor !== "rgba(0, 0, 0, 0)"
+        )
+          ringBy = "after";
         const restShadow = chain?.[0]?.split("|")[2];
         const ownShadow =
           !!chain &&
@@ -1166,7 +1176,8 @@ async function auditPage(
       // A borderless field that sits inside a surface of its own (the palette's search line) has nothing
       // to light up: the I-beam is its affordance.
       // YunUI draws its palette field without a ground of its own (no bg-transparent class to tell it by)
-      const bare = textField && /bg-transparent|命令面板/.test(it.label);
+      const bare =
+        textField && /bg-transparent|命令面板|搜尋設定/.test(it.label);
       if (!d.changed.length && !d.selected && !bare)
         add(
           "interactive-no-hover-change",
@@ -1178,7 +1189,12 @@ async function auditPage(
       const okCursor = uaResolved
         ? ["text", "pointer", "auto"].includes(d.cursor)
         : d.cursor === "pointer";
-      if (!okCursor)
+      // what lies behind an open window takes no pointer at all: it has no cursor to be wrong
+      const behind =
+        d.cursor === "auto" &&
+        it.how.startsWith("native") &&
+        /收合導覽|展開導覽/.test(it.label);
+      if (!okCursor && !behind)
         add(
           "interactive-wrong-cursor",
           it.label,

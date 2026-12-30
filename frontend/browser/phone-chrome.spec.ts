@@ -17,7 +17,9 @@ test("the status pill is in the top bar and opens the detail card", async ({
   await open(page, "overview");
   const pill = page.locator("header").getByTestId("footer-compact");
   await expect(pill).toBeVisible();
-  await expect(page.getByTestId("status-band").getByTestId("footer-compact")).toHaveCount(0);
+  await expect(
+    page.getByTestId("status-band").getByTestId("footer-compact"),
+  ).toHaveCount(0);
   const title = await page.getByTestId("mobile-title").boundingBox();
   const box = (await pill.boundingBox())!;
   // the same row as the title pill, right after it (as the live pill follows the breadcrumb on a desktop)
@@ -79,9 +81,11 @@ test("resizing from a phone to a desktop keeps the page rendering", async ({
   await expect(page.getByTestId("models")).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect(
-    page.getByTestId("models").getByRole("button", { name: "測試" }).first(),
+    page.getByTestId("models").getByRole("button", { name: "試用" }).first(),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator("header").getByTestId("footer-compact")).toBeVisible();
+  await expect(
+    page.locator("header").getByTestId("footer-compact"),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });

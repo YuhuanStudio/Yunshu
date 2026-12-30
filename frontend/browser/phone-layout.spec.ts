@@ -5,15 +5,16 @@ import { installEngine, status } from "./support/chat-fixture";
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 for (const [hash, label] of [
-  ["api", "API 接入"],
-  ["keys", "金鑰"],
+  ["cache", "快取"],
   ["studio/voice", "語音對話"],
 ])
   test(`the active tab of ${hash} is in view`, async ({ page }) => {
     await installEngine(page);
     await page.goto(`/console/#/${hash}`);
     const tab = page.locator("nav .nav-tab.active").filter({ hasText: label });
-    await expect(tab).toBeInViewport({ ratio: 0.99 }) /* NavTabs centres the tab: a sub-pixel may stay outside */;
+    await expect(tab).toBeInViewport({
+      ratio: 0.99,
+    }); /* NavTabs centres the tab: a sub-pixel may stay outside */
   });
 
 test("the send button sits at the composer's right edge", async ({ page }) => {
@@ -26,8 +27,8 @@ test("the send button sits at the composer's right edge", async ({ page }) => {
     }),
   );
   await page.goto("/console/#/playground");
-  await expect(page.locator("[data-model-trigger]")).toContainText("oQ4e");
   const composer = page.locator('[data-yunui="chat-composer"]');
+  await expect(composer).toContainText("oQ4e");
   await expect(composer).toBeVisible();
   const box = (await composer.boundingBox())!;
   const send = (await composer.locator("button").last().boundingBox())!;

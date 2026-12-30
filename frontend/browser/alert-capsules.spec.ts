@@ -147,7 +147,7 @@ const capsules = (page: Page) => layer(page).locator("[data-alert-capsule]");
 async function bandCapsule(page: Page) {
   return (await page
     .getByTestId("footer-trigger")
-    .locator("xpath=ancestor::*[contains(@class,'rounded-full')][1]")
+    .locator("xpath=ancestor-or-self::*[contains(@class,'rounded-full')][1]")
     .boundingBox())!;
 }
 

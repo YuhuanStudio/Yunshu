@@ -299,13 +299,16 @@ test("phone top bar is the hamburger, the title and the status pill; search and 
     await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
     const header = page.locator("header").first();
     await expect(page.getByTestId("mobile-title")).toBeVisible();
+    await expect(header.getByTestId("footer-compact")).toBeVisible();
     const controls = await header
       .locator("button:visible, a:visible, input:visible")
       .count();
     expect(controls).toBe(2); // the hamburger and the status pill
     await expect(header.getByTestId("footer-compact")).toBeVisible();
     await expect(header.getByTestId("live-phase")).toHaveCount(0);
-    await expect(header.locator('[data-testid="bell"] button > span')).toHaveCount(0);
+    await expect(
+      header.locator('[data-testid="bell"] button > span'),
+    ).toHaveCount(0);
     const over = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
@@ -341,7 +344,8 @@ test("status band: separate capsule pills, no full-width bar, no hairline, runni
     document.body.append(probe);
     const success = getComputedStyle(probe).color;
     probe.remove();
-    const pills = [...ul.querySelectorAll("li[data-tone]")].map((li) => {
+    // each capsule is StatusPill drawn as the button inside its list item
+    const pills = [...ul.querySelectorAll("li > [data-tone]")].map((li) => {
       const cs = getComputedStyle(li);
       const dot = li.querySelector("span[aria-hidden]") as HTMLElement | null;
       return {
@@ -450,7 +454,8 @@ test("phone lint: every page at 402px has no hairlines in cards and no stray rul
     previous = await (
       await page.waitForFunction((old) => {
         for (const h of document.querySelectorAll(
-          "main h1:not([data-loading])",
+          // the settings are a window: their pages have their heading in it
+          "main h1:not([data-loading]), [data-testid=settings-dialog] h1, [data-testid=settings-dialog] h2",
         )) {
           const r = h.getBoundingClientRect();
           if (r.width > 0 && r.height > 0 && h.textContent !== old)

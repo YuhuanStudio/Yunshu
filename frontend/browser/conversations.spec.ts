@@ -155,7 +155,7 @@ test("New test leaves the old chat's versions behind (FE-06)", async ({
   await chat.getByRole("textbox", { name: "編輯訊息" }).fill("edited prompt");
   await chat.getByRole("button", { name: "儲存並送出" }).click();
   await expect(chat.getByRole("group", { name: "提示版本" })).toBeVisible();
-  await page.getByRole("button", { name: "新測試" }).click();
+  await page.getByRole("link", { name: /^新對話/ }).click();
   await send(page, "unrelated chat", "word2");
   await expect(chat.getByRole("group", { name: "提示版本" })).toHaveCount(0);
 });
@@ -279,4 +279,30 @@ test("a store module that cannot load is not reported as saved (H41-5)", async (
   await page.route("**/library-sync*", (route) => route.abort());
   await page.goto(PLAYGROUND);
   await expect(page.getByTestId("playground")).toContainText("尚未儲存");
+});
+
+/** "New chat" and another conversation used to do nothing while a reply was being written, and the next message then went
+ *  into the chat that was meant to be left. */
+test("a new chat or another one can be opened while a reply is written; what was written stays with its own chat", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1288, height: 668 });
+  await installEngine(page, { current: { words: 60, every: 40 } });
+  await page.goto(PLAYGROUND);
+  const box = page.locator('[data-yunui="chat-composer"] textarea').first();
+  const rows = historyList(page).locator("[data-id]");
+  const asked = page.locator('[data-yunui="chat-message"][data-role="user"]');
+  await box.fill("first question");
+  await box.press("Enter");
+  await expect(page.getByTestId("playground")).toContainText("word5");
+  await page.getByRole("link", { name: /^新對話/ }).click();
+  await expect(asked).toHaveCount(0);
+  await box.fill("second question");
+  await box.press("Enter");
+  await expect(page.getByTestId("playground")).toContainText("word5");
+  await expect(asked).toHaveText(["second question"]);
+  await rows.filter({ hasText: "first question" }).click();
+  await expect(asked).toHaveText(["first question"]);
+  await expect(page.getByTestId("playground")).toContainText("word5");
+  await expect(rows).toHaveCount(2);
 });

@@ -9,10 +9,10 @@ const seeHistory = (page: import("@playwright/test").Page) =>
 
 test("the sidebar opens the Studio and every section has a tab", async ({ page }) => {
   await installStudio(page);
-  await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
-  await page.getByRole("link", { name: "工作室" }).first().click();
+  await page.goto("/console/#/notes", { waitUntil: "domcontentloaded" });
+  await page.getByRole("link", { name: "生成" }).first().click();
   await expect(page.getByTestId("studio")).toBeVisible();
-  for (const name of ["圖像", "影片", "語音合成", "轉錄", "辨識文字", "語音對話", "搜尋工具"]) await expect(page.getByRole("link", { name }).or(page.getByRole("button", { name })).first()).toBeVisible();
+  for (const name of ["圖像", "影片", "語音合成", "轉錄", "辨識文字", "語音對話", "搜尋工具", "所有作品"]) await expect(page.getByRole("link", { name }).or(page.getByRole("button", { name })).first()).toBeVisible();
 });
 
 test("image: generate shows the picture, history survives a reload", async ({ page }) => {
@@ -66,7 +66,7 @@ test("speech: streamed synthesis ends with a waveform and a history entry", asyn
 test("speech: the voice list shows engine and custom voices", async ({ page }) => {
   await installStudio(page);
   await open(page, "speech");
-  await page.getByTestId("speech-voice").click();
+  await page.getByTestId("speech-voice").getByRole("button").click();
   await expect(page.getByRole("option", { name: /我的聲音/ })).toBeVisible();
 });
 
