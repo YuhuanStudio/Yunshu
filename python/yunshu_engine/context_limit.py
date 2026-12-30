@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .arch.formats.engine_kind import reserved_positions
+
 # window keys in the order a family is most likely to mean "the prompt window" (the last two are the older fallbacks)
 KEYS = (
     "max_position_embeddings",
@@ -62,14 +64,6 @@ def _sub_configs(config: dict, depth: int = 2):
                 yield (f"{name}.{label}" if label else name), sub
 
 
-def _reserved_positions(part: dict) -> int:
-    """RoBERTa counts positions from ``pad_token_id + 1``: bge-m3's 8194 rows of the table hold 8192 tokens."""
-    kind = str(part.get("model_type") or "").replace("-", "_")
-    if kind not in ("roberta", "xlm_roberta", "camembert"):
-        return 0
-    return int(part.get("pad_token_id") or 0) + 1
-
-
 def from_config(config: Any) -> tuple[int, str] | None:
     """(window, "<path>.<key>") from a checkpoint config dict, or None."""
     if not isinstance(config, dict):
@@ -89,7 +83,7 @@ def from_config(config: Any) -> tuple[int, str] | None:
         for label, part in parts:
             v = _positive(part.get(key))
             if v and key == "max_position_embeddings":
-                v -= _reserved_positions(part)
+                v -= reserved_positions(part)
             if v:
                 return v, f"{label + '.' if label else ''}{key}"
     return None
