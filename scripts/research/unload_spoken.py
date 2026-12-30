@@ -43,13 +43,19 @@ def requests(model: str) -> list[tuple[str, dict]]:
     ]
 
 
+def refused(response) -> None:
+    if response.status_code != 200:
+        response.read()
+        raise SystemExit(f"{response.status_code}: {response.text[:600]}")
+
+
 def ask(client, name: str, body: dict) -> None:
     if not body.get("stream"):
         response = client.post("/v1/chat/completions", json=body)
-        response.raise_for_status()
+        refused(response)
         return
     with client.stream("POST", "/v1/chat/completions", json=body) as response:
-        response.raise_for_status()
+        refused(response)
         for line in response.iter_lines():
             if '"audio"' in line and '"data"' in line:
                 return  # the client leaves at the first sound
@@ -123,6 +129,7 @@ def main(argv: list[str]) -> None:
         name = args.model.name  # a request loads the model it names
         for load in range(1, args.loads + 1):
             said.clear()
+            refused(client.post("/v1/models/load", json={"model": name}))
             steps = {}
             for kind, body in requests(name):
                 ask(client, kind, body)
@@ -131,7 +138,7 @@ def main(argv: list[str]) -> None:
             refs = voice_parts()
             time.sleep(2)  # the cancelled turn ends
             response = client.post(f"/v1/models/unload/{name}")
-            response.raise_for_status()
+            refused(response)
             row = {"load": load, "loaded_gb": steps, "said": said[-1] if said else None}
             row["active_gb"] = round(mx.get_active_memory() / 2**30, 2)
             row["footprint_gb"] = round(footprint_bytes() / 2**30, 2)
