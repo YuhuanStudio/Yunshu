@@ -149,6 +149,22 @@ class OmniEngine:
         eos = list(self._runner.stop_tokens or ()) if self._runner is not None else []
         return [TokenMaskProcessor(eos_ids=eos, **kw)]
 
+    def _row_options(self, sampling: dict | None) -> dict[str, Any]:
+        """A request's sampling words as the runner takes them: penalties and biases are logits processors there, made
+        by the function every chat request uses."""
+        from .batch_runner import build_penalty_processors
+
+        words = {"temperature": 0.0, **(sampling or {})}
+        bias = words.pop("logit_bias", None)
+        penalties = build_penalty_processors(
+            words.pop("repetition_penalty", 1.0),
+            words.pop("frequency_penalty", 0.0),
+            words.pop("presence_penalty", 0.0),
+            {int(k): float(v) for k, v in bias.items()} if bias else None,
+        )
+        own = self._thinker_processors() or []
+        return {**words, "logits_processors": [*penalties, *own] or None}
+
     def _neutralized(self, conv: list[dict]) -> list[dict]:
         """``conv`` with the template's structural special-token strings defused in the user's text (the served
         Engine does this for every chat request), so a spoken or typed ``<|im_end|>`` cannot close the turn."""
@@ -631,8 +647,7 @@ class OmniEngine:
                     cancel_event=event,
                     speech_tap=tap,
                     allow_draft=native.allow_draft,
-                    logits_processors=self._thinker_processors(),
-                    **{"temperature": 0.0, **(sampling or {})},
+                    **self._row_options(sampling),
                 ):
                     if cancel is not None and cancel.is_set():
                         event.set()

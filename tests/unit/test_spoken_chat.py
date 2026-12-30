@@ -252,3 +252,31 @@ def test_a_voice_that_fails_midway_ends_with_an_error_event_and_a_log_line(
     assert events[-1] == "data: [DONE]"
     assert "error" in json.loads(events[-2][6:])
     assert "the vocoder broke" in caplog.text
+
+
+def test_every_sampling_word_the_route_sends_is_one_the_runner_takes():
+    """The first real reply died here: ``repetition_penalty`` went to the runner as it came."""
+    import inspect
+
+    from yunshu_engine.batch_runner import BatchRunner
+    from yunshu_engine.omni_engine import OmniEngine
+
+    engine = OmniEngine.__new__(OmniEngine)
+    engine._suppress_ids = []
+    options = engine._row_options(
+        dict(
+            temperature=0.7,
+            top_p=0.9,
+            top_k=20,
+            min_p=0.05,
+            seed=3,
+            repetition_penalty=1.1,
+            frequency_penalty=0.2,
+            presence_penalty=0.3,
+            logit_bias={"5": -100},
+            cache_salt="s",
+        )
+    )
+    assert set(options) <= set(inspect.signature(BatchRunner._new_job).parameters)
+    assert len(options["logits_processors"]) == 3
+    assert engine._row_options(None) == {"temperature": 0.0, "logits_processors": None}
