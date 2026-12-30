@@ -275,6 +275,47 @@ def test_media_render_is_the_text_render_plus_placeholders(name):
     assert checked >= 10, checked
 
 
+@pytest.mark.parametrize(
+    "name",
+    sorted(
+        n
+        for n in set(TEMPLATES) - TEXT_ONLY
+        if not n.startswith("/") or _places_images(_tok_of(n))
+    ),
+)
+def test_text_picture_text_is_the_template_over_the_parts_as_sent(name):
+    tok = _tok_of(name)
+    render = tok.apply_chat_template
+    asked: list[dict] = []
+
+    def record(messages, **kw):
+        asked.append(kw)
+        return render(messages, **kw)
+
+    tok.apply_chat_template = record
+    media = _engine(tok)._apply_vlm_template_with_cache(
+        [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "look "},
+                    {"type": "image_url", "image_url": {"url": "file:///x.png"}},
+                    {"type": "text", "text": "closely"},
+                    {"type": "text", "text": "now"},
+                ],
+            }
+        ]
+    )
+    kw = asked[-1]
+    parts = [
+        {"type": "text", "text": "look "},
+        {"type": "image"},
+        {"type": "text", "text": "closely"},
+        {"type": "text", "text": "now"},
+    ]
+    assert media == render([{"role": "user", "content": parts}], **kw)
+
+
 def test_only_the_spacing_where_a_picture_stands_is_the_templates_own():
     assert _same_but_pictures("Q\n<image><end>", "Q<end>")
     assert _same_but_pictures("<image>\n<image>\nQ<end>", "Q<end>")
@@ -314,7 +355,7 @@ def test_tool_history_reasoning_and_ids_reach_the_media_messages():
     assert user["content"] == [
         {"type": "text", "text": "look"},
         {"type": "image"},
-        {"type": "text", "text": " closely"},
+        {"type": "text", "text": "closely"},
     ]
     assert assistant["content"] == ""
     assert assistant["reasoning_content"] == "thinking"
