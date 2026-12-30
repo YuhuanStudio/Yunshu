@@ -524,6 +524,36 @@ def spoken_question(out: Path, name: str, text: str) -> bytes:
     return wav.read_bytes()
 
 
+def siren(seconds: float = 4.0, rate: int = 16000) -> bytes:
+    """A two-tone emergency siren, as a WAV."""
+    import io
+    import math
+
+    samples = array(
+        "h",
+        (
+            int(
+                12000
+                * math.sin(
+                    2
+                    * math.pi
+                    * (600 if int(i / rate * 2) % 2 == 0 else 900)
+                    * i
+                    / rate
+                )
+            )
+            for i in range(int(seconds * rate))
+        ),
+    )
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(samples.tobytes())
+    return out.getvalue()
+
+
 def ask(client, model, messages, **more) -> dict:
     body = dict(
         model=model, messages=messages, temperature=0, max_tokens=200,
@@ -546,6 +576,7 @@ def ask(client, model, messages, **more) -> dict:
         sound=(message.get("audio") or {}).get("data"),
         prompt=usage.get("prompt_tokens"),
         cached=(usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0,
+        tool_calls=message.get("tool_calls"),
         seconds=round(time.perf_counter() - start, 3),
     )
 
@@ -625,6 +656,8 @@ def hearing(client, model, out, args, report):
             **score_set(chat, lang),
         )
 
+    release_prompts(client, model, report, sets)
+
     first = spoken_question(
         out, "q1", "My favourite colour is teal. Please remember it, and just say okay."
     )
@@ -693,6 +726,22 @@ def seeing(client, model, out, args, report):
             ],
         )
         report.note(f"picture-{side}", says(got, number, name), **got)
+    weather = {"type": "function", "function": {"name": "get_weather", "description": "The weather of a city", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}  # fmt: skip
+    got = ask(
+        client,
+        model,
+        [user(words("What is the weather in Taipei right now? Use the tool."))],
+        tools=[weather],
+    )
+    calls = got.get("tool_calls") or []
+    report.note(
+        "tool-call",
+        got["status"] == 200
+        and len(calls) == 1
+        and calls[0]["function"]["name"] == "get_weather"
+        and "taipei" in calls[0]["function"]["arguments"].lower(),
+        **got,
+    )
     one, two = drawn("14", (30, 30, 200), 448), drawn("68", (30, 140, 30), 448)
     got = ask(
         client,
@@ -763,6 +812,57 @@ def seeing(client, model, out, args, report):
         "video-as-frames",
         "video_frames_as_images" in log or "frames" in log,
         frames_in_log="video_frames_as_images" in log,
+    )
+
+
+def release_prompts(client, model, report, sets):
+    """The other audio tasks of the release, in the words its own documentation gives them."""
+    english = Path(sets["en"][4]["file"]).read_bytes()
+    chinese = Path(sets["zh"][4]["file"]).read_bytes()
+    got = ask(client, model, [user(clip(english), words(SAY["zh"]))])
+    report.note(
+        "translate-en-to-zh",
+        got["status"] == 200
+        and sum("\u4e00" <= c <= "\u9fff" for c in got["text"]) >= 5,
+        ref=sets["en"][4]["ref"],
+        **got,
+    )
+    got = ask(client, model, [user(clip(chinese), words(SAY["en"]))])
+    report.note(
+        "translate-zh-to-en",
+        got["status"] == 200
+        and len(got["text"].split()) >= 4
+        and got["text"].isascii(),
+        ref=sets["zh"][4]["ref"],
+        **got,
+    )
+    got = ask(
+        client,
+        model,
+        [user(clip(english), words("Summarize the main content of the audio."))],
+    )
+    report.note(
+        "summarize-audio",
+        got["status"] == 200 and len(got["text"]) > 20,
+        ref=sets["en"][4]["ref"],
+        **got,
+    )
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                clip(siren()),
+                words(
+                    "Utilize one keyword to convey the audio's content or the associated scene."
+                ),
+            )
+        ],
+    )
+    report.note(
+        "name-a-sound",
+        says(got, "siren") or says(got, "alarm") or says(got, "emergency"),
+        **got,
     )
 
 
