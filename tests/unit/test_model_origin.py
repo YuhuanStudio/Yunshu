@@ -5,7 +5,7 @@ import struct
 
 import numpy as np
 
-from yunshu_engine import model_origin
+from yunshu_engine import model_card, model_origin
 from yunshu_engine.arch.formats import engine_kind
 from yunshu_engine.context_limit import from_config
 from yunshu_engine.model_card import build_model_card, readme_summary, reasoning_levels
@@ -204,3 +204,13 @@ def test_loose_weights_are_a_part_and_a_voice_model_as_published_speaks(tmp_path
     rule = engine_kind.audio_kind_from_config
     assert rule("fish_omni", {"audio_decoder_config": {"x": 1}}, "drama-3") == "TTS"
     assert rule("fish_omni", {"audio_decoder_config": None}, "thinker") is None
+
+
+def test_a_model_that_clones_a_voice_takes_a_recording(tmp_path, monkeypatch):
+    path = tmp_path / "Some-TTS"
+    _weights(path / "model.safetensors", {"w": ("F32", (2,))})
+    (path / "config.json").write_text(json.dumps({"model_type": "qwen3_tts"}))
+    for takes, inputs in (({"ref_audio": {}}, ["text", "audio"]), ({}, ["text"])):
+        monkeypatch.setattr(model_card, "request_parameters", lambda *a, t=takes: t)
+        model_card._STATIC_CACHE.clear()
+        assert build_model_card(str(path)).input_modalities == inputs

@@ -1350,6 +1350,9 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         quant["weights_by_bits"] = {str(k): v for k, v in weights["bits"].items()}
     params, weight_bytes = count_parameters(p, block or quant)
     ins, outs = _modalities(kind, p, config)
+    takes = request_parameters(kind, p, config)
+    if kind == "tts" and "ref_audio" in takes:
+        ins = [*ins, "audio"]  # the recording whose voice it speaks in
     text_like = kind in ("chat", "vlm", "omni")
     tools_ok = text_like and ("tools" in template or "tool_call" in template)
     archs = config.get("architectures") or (
@@ -1423,7 +1426,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         ),
         audio=_audio(kind, p, config),
         image=_image(kind, p),
-        request_parameters=request_parameters(kind, p, config),
+        request_parameters=takes,
         speculative=_speculative(kind, p, config),
         prefix_cache=_prefix_cache(kind, config, text_cfg),
         support=_support(kind, p, config),
