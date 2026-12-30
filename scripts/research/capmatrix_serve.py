@@ -96,9 +96,12 @@ def main(argv=None) -> int:
             HF_HUB_OFFLINE="1",
             NO_PROXY="127.0.0.1",
             PYTHONPATH=str(HERE.parents[1] / "python"),
-            # This is the harness's own loopback server for one measurement. The Mac's
-            # ~/.yunshu/keys.json is inherited, and stored keys make the gateway demand a
-            # Bearer key on every route, so the matrix would meet 401 everywhere.
+            # A folder of its own: on the user's the server read their keys and settings and
+            # connected to the MCP servers they had signed in to.
+            HOME=str(home),
+            HF_HOME=os.environ.get("HF_HOME")
+            or str(Path.home() / ".cache" / "huggingface"),
+            # the harness's own loopback server for one measurement needs no key
             YUNSHU_AUTH_DISABLED="1",
             # The prompt cache's SSD tier outlives the server, and the matrix sends the same
             # deterministic documents every run. On the shared tier a run's first long prompt
