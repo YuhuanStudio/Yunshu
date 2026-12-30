@@ -136,15 +136,22 @@ test.describe("API reference operation picker on a phone", () => {
     const box = (await list.boundingBox())!;
     expect(box.height).toBeLessThanOrEqual(874);
     expect(box.x + box.width).toBeLessThanOrEqual(402);
-    // a long list is filled in as it is scrolled
-    const far = page.locator("[role=option]").nth(120);
+    // only the part in sight is drawn: the end of the list is there once it is scrolled to
+    const options = page.locator("[role=option]");
+    const first = await options.allTextContents();
+    expect(
+      Number(await options.first().getAttribute("aria-setsize")),
+    ).toBeGreaterThan(170);
+    await options.first().evaluate((el) => {
+      let box: Element | null = el;
+      while (box && box.scrollHeight <= box.clientHeight + 4)
+        box = box.parentElement;
+      if (box) box.scrollTop = box.scrollHeight;
+    });
+    const far = options.last();
     await expect
-      .poll(async () => {
-        await page.locator("[role=option]").last().scrollIntoViewIfNeeded();
-        return page.locator("[role=option]").count();
-      })
-      .toBeGreaterThan(121);
-    await far.scrollIntoViewIfNeeded();
+      .poll(async () => first.includes((await far.textContent()) ?? ""))
+      .toBe(false);
     await far.tap();
     await expect(page).toHaveURL(/reference\?operation=/);
   });
