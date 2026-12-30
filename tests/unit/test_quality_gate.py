@@ -84,7 +84,12 @@ def test_the_arm_key_names_the_source_the_mode_and_the_settings():
 
 def test_a_neutral_set_of_the_documented_kinds_and_controls_exist():
     names = {n[0] for n in quality.NEUTRAL}
-    assert {"n-ragged64", "n-lanesk1", "n-prefill-stock"} <= names and len(names) >= 5
+    assert {"n-rms2", "n-rms4", "n-rms8", "n-lanesk1", "n-prefill-stock"} <= names
+    assert len(names) >= 5
+    # calibration by default: the three fp32 reduction splits, which keep precision; the ragged splits change it
+    assert [n[0] for n in quality.chosen_neutral("")] == ["n-rms2", "n-rms4", "n-rms8"]
+    legacy = {n[0] for n in quality.DIAGNOSTIC}
+    assert {"n-ragged64", "n-ragged256"} <= legacy and not legacy & names
     assert {"scale0985", "tiesrev"} <= set(
         quality.OUTPUT_CONTROLS
     ) and quality.CONTROL_HOST in names
