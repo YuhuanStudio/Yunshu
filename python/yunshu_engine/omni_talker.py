@@ -12,10 +12,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
+
 import mlx.core as mx
 import numpy as np
 
 from .round_driver.speech_tap import SpeechTap
+from .omni_speaker import WAIT_FOR_TEXT, _OMNI_SPEAKERS, _prepare_inputs
 
 
 def multimodal_positions(model: Any, ids: list[int]) -> list[int]:
@@ -143,3 +145,116 @@ def talker_audio_stream(
         if wav is not None:
             mx.eval(wav)
             yield wav.astype(mx.float32)
+
+
+class TalkerSpeaker:
+    """The native Talker behind the shared spoken-answer interface."""
+
+    sample_rate = 24000
+    allow_draft = False
+
+    def __init__(self, model, processor, runner, checkpoint=None):
+        self.model, self.processor, self.runner = model, processor, runner
+
+    def voices(self):
+        cfg = getattr(getattr(self.model, "config", None), "talker_config", None)
+        return sorted(getattr(cfg, "speaker_id", None) or _OMNI_SPEAKERS)
+
+    def turn(self, prepared, voice, *, limit, temperature, chunk_size):
+        return TalkerTurn(self, prepared, voice, limit, temperature, chunk_size)
+
+    def prepare(self, conv: list[dict], with_tap: bool = True):
+        """On the MLX thread: the Thinker row's inputs (prompt ids, prompt kwargs, speech tap) for one turn."""
+        from .mrope import clear_rope_state
+
+        mi, _ = _prepare_inputs(self.processor, conv)
+        input_ids = mi["input_ids"]
+        ids = [int(t) for t in input_ids[0].tolist()]
+        mm = {
+            k: mi[k]
+            for k in (
+                "input_features",
+                "feature_attention_mask",
+                "audio_feature_lengths",
+                "pixel_values",
+                "pixel_values_videos",
+                "image_grid_thw",
+                "video_grid_thw",
+            )
+            if mi.get(k) is not None
+        }
+        tap = speech_tap_for(self.model, ids) if with_tap else None
+        pkw = None
+        if mm:
+            if not self.runner.busy():
+                clear_rope_state(self.model)
+            embed = self.model.thinker.get_input_embeddings(input_ids, **mm)
+            data = {
+                k: v
+                for k, v in mi.items()
+                if k not in ("input_ids", "pixel_values", "attention_mask")
+            }
+            pkw = {
+                **data,
+                **{k: v for k, v in embed.to_dict().items() if v is not None},
+            }
+            mx.eval(list(pkw.values()))
+        salt = None
+        if mm:
+            # Placeholder token ids do not identify what was heard or seen: every processor media input goes into
+            # the APC namespace of this row (with the model / processor identity, as the served Engine's rows do).
+            from mlx_vlm.apc import semantic_extra_hash
+
+            salt = semantic_extra_hash(
+                media={
+                    **mm,
+                    "second_per_grid_ts": mi.get("second_per_grid_ts"),
+                    "yunshu_media_boundary_schema": "omni-media-v1",
+                },
+                model=self.model.thinker,
+                processor=self.processor,
+            )
+        return input_ids, ids, pkw, tap, salt
+
+
+class TalkerTurn:
+    """One Talker turn; the existing stream is built only after its text is complete."""
+
+    def __init__(self, speaker, prepared, voice, limit, temperature, chunk_size):
+        self.speaker, self.prepared, self.voice = speaker, prepared, voice
+        self.limit, self.temperature, self.chunk_size = limit, temperature, chunk_size
+        self.generated = []
+        self.stream = None
+
+    def feed(self, token, hidden=None):
+        self.generated.append(token)
+
+    def finish(self, generated):
+        model = self.speaker.model
+        input_ids, _, _, tap, _ = self.prepared
+        seq = mx.concatenate(
+            [input_ids, mx.array(generated, dtype=input_ids.dtype)[None]], axis=1
+        )
+        embed = model.thinker.language_model.model.embed_tokens(seq)
+        hidden = scatter_hidden(
+            tap.rows(), tap.positions, int(seq.shape[1]), embed.dtype
+        )
+        self.stream = talker_audio_stream(
+            model,
+            input_ids,
+            seq,
+            hidden,
+            embed,
+            speaker=self.voice,
+            talker_max_new_tokens=self.limit,
+            talker_temperature=self.temperature,
+            chunk_size=self.chunk_size,
+            per_frame=True,
+        )
+
+    def audio(self):
+        return next(self.stream) if self.stream is not None else WAIT_FOR_TEXT
+
+    def close(self):
+        if self.stream is not None:
+            self.stream.close()

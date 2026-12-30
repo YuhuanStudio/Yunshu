@@ -4069,7 +4069,21 @@ class RoundDriver:
         for row, n in zip(rows, lens, strict=True):
             self.batch.begin_window(row, int(n))
         try:
-            return cast(mx.array, self.batch.forward(lens, tokens))
+            hidden = cast(mx.array, self.batch.forward(lens, tokens))
+            at = 0
+            for b, (row, n) in enumerate(zip(rows, lens, strict=True)):
+                tap = row.speech_tap
+                if getattr(tap, "generated", False):
+                    kept = (
+                        self.batch.speech_hiddens[b]
+                        if self.layer.caps.identity_logits
+                        else hidden[at : at + n]
+                    )
+                    tap.stage(
+                        row.n - len(row.req.ids), tokens[at : at + n].tolist(), kept
+                    )
+                at += n
+            return hidden
         except BaseException:
             self.batch.abort()
             raise
@@ -4536,7 +4550,10 @@ class RoundDriver:
         row.key_sent = row.key_draws - (row.ahead is not None)
         mark = len(out)
         try:
-            return self._emit_row(row, committed, extra, out)
+            used = self._emit_row(row, committed, extra, out)
+            if getattr(row.speech_tap, "generated", False):
+                row.speech_tap.accept(max(0, row.generated - 1))
+            return used
         finally:
             if len(out) > mark:
                 self._emitted += out[mark:]
