@@ -180,6 +180,7 @@ def _identity_of(
         else None,
         "input_modalities": card.input_modalities,
         "output_modalities": card.output_modalities,
+        "checkpoint_modalities": card.checkpoint_modalities,
         "context_length": (card.context or {}).get("length"),
     }
 

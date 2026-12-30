@@ -378,10 +378,14 @@ def retrieval_kind_from_path(path: str) -> str | None:
 
 
 def is_omni_config(config: dict) -> bool:
-    """A thinker with an audio tower, or an "omni" model_type: speech in / out beside text and vision."""
+    """A chat model that hears and speaks, or a thinker with an audio tower / an "omni" model_type (some ship no voice)."""
+    from . import senses
+
+    has = senses.of(config)
     thinker = config.get("thinker_config")
     return bool(
-        (isinstance(thinker, dict) and thinker.get("audio_config"))
+        ("audio" in has.inputs and has.speaks)
+        or (isinstance(thinker, dict) and thinker.get("audio_config"))
         or "omni" in str(config.get("model_type", "")).lower()
     )
 

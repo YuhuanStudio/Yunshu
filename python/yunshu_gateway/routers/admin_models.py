@@ -331,6 +331,8 @@ def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
         "family_name": card.family_name,
         "input_modalities": card.input_modalities,
         "output_modalities": card.output_modalities,
+        "checkpoint_modalities": card.checkpoint_modalities,
+        "support": card.support,
         "architecture": card.architecture,
         "family": card.family,
         "parameters": card.parameters,

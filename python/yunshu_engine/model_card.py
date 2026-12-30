@@ -25,7 +25,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .arch.formats import engine_kind
+from .arch.formats import engine_kind, senses
 from .media_facts import request_parameters
 
 logger = logging.getLogger(__name__)
@@ -113,7 +113,8 @@ _ENDPOINTS: dict[str, list[str]] = {
     "sts": [],
 }
 _ENDPOINTS["vlm"] = _ENDPOINTS["chat"]
-_ENDPOINTS["omni"] = _ENDPOINTS["chat"] + ["/v1/omni/speech/stream"]
+# the speech route follows from what the model answers with, not from its kind (_derive)
+_ENDPOINTS["omni"] = _ENDPOINTS["chat"]
 
 _API_FORMATS = {
     "/v1/chat/completions": "chat_completions",
@@ -449,6 +450,9 @@ class ModelCard:
     quantization: dict | None = None
     input_modalities: list[str] = field(default_factory=list)
     output_modalities: list[str] = field(default_factory=list)
+    # What the checkpoint itself can do, served here or not: {"input": [...], "output": [...], "full_duplex": bool,
+    # "not_served": ["audio output", "full duplex"]}. None for a model that is not a multimodal chat model.
+    checkpoint_modalities: dict | None = None
     context: dict = field(default_factory=dict)
     max_output_tokens: int | None = None
     reasoning: dict = field(default_factory=lambda: {"supported": False})
@@ -543,65 +547,31 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
         kind = engine_kind.retrieval_kind_from_path(str(model_path)) or kind
     if kind in ("chat", "vlm") and engine_kind.is_omni_config(config):
         kind = "omni"
-    if kind == "vlm" and not _has_vision(config):
+    if kind == "vlm" and not (senses.sees(config) or senses.hears(config)):
         # served by the VLM engine, but the checkpoint has no vision tower: no image input to claim
         kind = "chat"
     return kind
 
 
-_VISION_KEYS = (
-    "vision_config",
-    "image_token_id",
-    "image_token_index",
-    "vision_tower",
-    "visual",
-)
-
-
-def _has_vision(config: dict) -> bool:
-    """Whether the checkpoint config declares an image tower (at the top or inside a text/thinker wrapper)."""
-    if any(config.get(k) for k in _VISION_KEYS) or config.get("audio_config"):
-        return True
-    return any(
-        isinstance(v, dict) and any(v.get(k) for k in _VISION_KEYS)
-        for v in config.values()
+def _senses(kind: str, model_path: Path, config: dict) -> senses.Senses | None:
+    """What a chat checkpoint holds and what of it is served; None for the other kinds, whose shape is their kind's."""
+    if kind not in ("vlm", "omni"):
+        return None
+    return senses.of(
+        config,
+        clip_processor=(model_path / "video_preprocessor_config.json").exists(),
     )
 
 
 def _modalities(
     kind: str, model_path: Path, config: dict
 ) -> tuple[list[str], list[str]]:
-    thinker = (
-        config.get("thinker_config")
-        if isinstance(config.get("thinker_config"), dict)
-        else {}
-    )
-    has_video = bool(
-        config.get("video_token_id") is not None
-        or (model_path / "video_preprocessor_config.json").exists()
-        or thinker.get("video_token_id") is not None
-    )
+    """What a request may send to this model here, and what it can get back."""
+    has = _senses(kind, model_path, config)
+    if has is not None:
+        return list(has.served_inputs), list(has.served_outputs)
     if kind == "chat":
         return ["text"], ["text"]
-    if kind == "vlm":
-        # Gemma 4 E2B / E4B: a VLM with an audio tower (audio_config + audio_token_id)
-        has_audio = (
-            isinstance(config.get("audio_config"), dict)
-            and config.get("audio_token_id") is not None
-        )
-        # a config whose only tower is the audio one takes no images
-        sighted = _has_vision({k: v for k, v in config.items() if k != "audio_config"})
-        return (
-            ["text"]
-            + (["image"] if sighted or not has_audio else [])
-            + (["audio"] if has_audio else [])
-            + (["video"] if has_video else []),
-            ["text"],
-        )
-    if kind == "omni":
-        outs = ["text"] + (["audio"] if "talker_config" in config else [])
-        ins = ["text", "image", "audio"] + (["video"] if has_video else [])
-        return ins, outs
     if kind in ("embedding", "reranker"):
         ins = ["text"] + (["image"] if "vision_config" in config else [])
         return ins, ["embedding"] if kind == "embedding" else ["score"]
@@ -716,12 +686,37 @@ def _speculative(kind: str, model_path: Path, config: dict) -> dict:
     }
 
 
+def _known_architecture(config: dict) -> bool:
+    """Whether this installation has a model class for a chat checkpoint: an arch of ours, or a module of mlx-vlm / mlx-lm.
+    Looks at files only: a card is built without importing MLX."""
+    from importlib.util import find_spec
+
+    from .arch import registry
+
+    name = str(config.get("model_type") or "").lower().replace("-", "_")
+    if not name or registry.resolve(name) is not None:
+        return True
+    module = engine_kind.remap(name)
+    for package in ("mlx_vlm", "mlx_lm"):
+        spec = find_spec(package)
+        for root in (spec.submodule_search_locations or ()) if spec else ():
+            models = Path(root) / "models"
+            if (models / f"{module}.py").exists() or (models / module).is_dir():
+                return True
+    return False
+
+
 def _support(kind: str, model_path: Path, config: dict) -> dict:
     """The support tier of a checkpoint: from the family its architecture declares (arch ``FAMILY``), never from its file name."""
     if kind == "decision":
         return {"tier": "decisions", "label": "Decisions (joint schema head)"}
     if kind not in ("chat", "vlm", "omni"):
         return {"tier": "other_modality", "label": "Other modality"}
+    if not _known_architecture(config):
+        return {
+            "tier": "not_supported",
+            "label": f"This version of Yunshu cannot load the architecture {config.get('model_type')}",
+        }
     try:
         from .arch import registry
 
@@ -1255,6 +1250,14 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         quantization=quant,
         input_modalities=ins,
         output_modalities=outs,
+        checkpoint_modalities={
+            "input": list(has.inputs),
+            "output": list(has.outputs),
+            "full_duplex": has.full_duplex,
+            "not_served": has.missing(),
+        }
+        if (has := _senses(kind, p, config))
+        else None,
         context=ctx,
         max_output_tokens=max_out,
         reasoning=_reasoning(template, text_cfg, config)
@@ -1319,6 +1322,8 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
     if kind != "embedding" and not text_like:
         card.embeddings = None
     endpoints = list(_ENDPOINTS.get(kind, []))
+    if text_like and "audio" in outs:
+        endpoints.append("/v1/omni/speech/stream")
     if kind == "reranker" and any(
         a.endswith("ForSequenceClassification") for a in archs
     ):
