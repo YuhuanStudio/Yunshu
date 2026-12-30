@@ -117,3 +117,38 @@ def test_an_architecture_nobody_here_knows_is_said_before_a_load(tmp_path):
     card = _card(tmp_path, {**CPM_O, "model_type": "nobody_knows_this"})
     assert card.support["tier"] == "not_supported"
     assert "nobody_knows_this" in card.support["label"]
+
+
+def test_the_status_row_keeps_the_kind_of_the_card(tmp_path, monkeypatch):
+    """The console reads it there: the first deployment had popped it, and MiniCPM-o 5.5 was a vision model again."""
+    from types import SimpleNamespace
+
+    from yunshu_engine.model_manager import ModelType
+    from yunshu_gateway.routers.yunshu import snapshot
+
+    d = tmp_path / "MiniCPM-o-5_5-4bit"
+    d.mkdir()
+    (d / "config.json").write_text(json.dumps(CPM_O))
+    (d / "model.safetensors").write_bytes(b"0")
+    entry = SimpleNamespace(
+        model_id=d.name,
+        model_path=str(d),
+        model_type=ModelType.VLM,
+        engine=None,
+        is_loaded=False,
+        is_loading=False,
+        is_pinned=False,
+        waits_for=None,
+        estimated_bytes=1,
+        last_access=0,
+        load_error=None,
+    )
+    manager = SimpleNamespace(
+        list_entries=lambda: [entry],
+        effective_keep_alive=lambda e: None,
+        expires_in=lambda e: None,
+    )
+    monkeypatch.setattr(snapshot.model_offer, "kept_card", lambda *a: None)
+    [row] = snapshot._models(SimpleNamespace(model_manager=manager))
+    assert (row["kind"], row["card_kind"]) == ("vlm", "omni")
+    assert row["checkpoint_modalities"]["full_duplex"] is True
