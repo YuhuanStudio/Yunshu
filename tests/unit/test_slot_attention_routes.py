@@ -39,7 +39,7 @@ def test_slot_attention_bf16_is_stock_sdpa_per_position_and_int8_is_ragged_per_h
 
 def test_batch_attend_picks_the_tile_family_and_keeps_a_masked_sdpa_for_non_bf16():
     f = _fn("round_driver/batch.py", "attend")
-    assert "tile = ra.tile_serves(D, H // HKV, T, slots.int8)" in f
+    assert "tile = ra.tile_for(D, H // HKV)" in f
     assert (
         "if not slots.int8 and (queries.dtype != mx.bfloat16 or keys.dtype != mx.bfloat16):"
         in f
@@ -53,7 +53,7 @@ def test_batch_attend_picks_the_tile_family_and_keeps_a_masked_sdpa_for_non_bf16
 
 def test_dense_lane_attention_tile_condition():
     f = _fn("blocks/kv.py", "dense_lane_attention")
-    assert "tile = tile_serves(" in f
+    assert "tile = tile_for(keys.shape[-1], queries.shape[1] // keys.shape[1])" in f
     assert 'impl="tile" if tile else "auto"' in f
 
 
@@ -62,15 +62,3 @@ def test_ragged_decode_attention_groups_wide_windows_by_eight_and_requires_tile(
     assert "if T <= TILE_TOKENS:" in f
     assert 'if impl != "tile" or T > MAX_WINDOW:' in f
     assert "for g in range(0, T, TILE_TOKENS):" in f
-
-
-def test_the_one_token_kernel_serves_plain_steps_of_small_head_groups(monkeypatch):
-    from yunshu_engine.kernels import ragged_attention as ra
-
-    monkeypatch.setattr(ra, "tile_ready", lambda: True)
-    assert not ra.tile_serves(256, 4, 1)  # Qwen3.5-9B, a plain step
-    assert ra.tile_serves(256, 6, 1)  # Qwen3.8-27B
-    assert ra.tile_serves(256, 4, 2)  # its verify window
-    assert ra.tile_serves(256, 8, 1)  # MiniCPM-o 5.5
-    assert ra.tile_serves(256, 4, 1, q8=True)
-    assert not ra.tile_serves(128, 8, 4)

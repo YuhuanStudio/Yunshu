@@ -588,19 +588,6 @@ def tile_for(head_dim: int, group: int) -> bool:
     return head_dim == 256 and group <= 8 and tile_ready()
 
 
-ONE_TOKEN_MAX_GROUP = 4  # query heads per KV head up to which the one-token kernel beats the tile kernel (M5 Max, below)
-
-
-def tile_serves(head_dim: int, group: int, tokens: int, q8: bool = False) -> bool:
-    """Whether a step of ``tokens`` per row runs the tile kernel. A one-token step pads to 8 there, which the matrix units
-    repay only with enough heads a group. Served, tile against one-token: Qwen3.5-9B (4 heads) 74 -> 80 tok/s at 2300
-    entries; Qwen3.8-27B (6) 85 -> 74 with four rows and 118 -> 107 with eight, although its attention alone is 7 to 17 %
-    faster there; MiniCPM-o 5.5 (8) 120 -> 104. int8 keys: the tile family only."""
-    if not tile_for(head_dim, group):
-        return False
-    return q8 or tokens > 1 or group > ONE_TOKEN_MAX_GROUP
-
-
 def _tile_selftest() -> bool:
     """The tile attention certification, once per device + OS + MLX (``gpu_probe.certified``)."""
     try:

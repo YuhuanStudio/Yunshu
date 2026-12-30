@@ -35,7 +35,7 @@ def test_no_inline_tile_predicate_remains():
         assert (
             "<= 8 and tile_ready()" not in src and "<= 8 and ra.tile_ready()" not in src
         )
-        assert "tile_serves(" in src
+        assert "tile_for(" in src
 
 
 def _attention(head_dim, heads, kv_heads):
