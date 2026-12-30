@@ -954,5 +954,9 @@
   "yunshu_engine/arch/qwen35/dflash_plain.py:TOP_K": "DFlash2's own default number of candidates a position",
   "yunshu_engine/arch/qwen35/routed_rows.py:MAX_WINDOW": "the widest window the row-pair MoE kernel is built for (a kernel bound, not a tuning value)",
   "yunshu_gateway/model_hub.py:HUB": "the public address of the Hugging Face Hub, not a tuning value",
-  "yunshu_gateway/model_hub.py:VERSION": "the shape of a kept record, raised when it changes; not a tuning value"
+  "yunshu_gateway/model_hub.py:VERSION": "the shape of a kept record, raised when it changes; not a tuning value",
+  "yunshu_engine/arch/minicpm_o/causal_hift.py:HARMONICS": "MiniCPM-o 5.5 checkpoint source layer has nine harmonic inputs; fixed weight shape, not a tuning setting.",
+  "yunshu_engine/arch/minicpm_o/causal_hift.py:HOP": "MiniCPM-o 5.5 causal vocoder ABI: 480 PCM samples per 50 Hz mel frame at 24 kHz.",
+  "yunshu_engine/arch/minicpm_o/voice_stream.py:HISTORY": "MiniCPM-o 5.5 lead reference streaming decoder retains 100 mel frames (two seconds) in addition to the voice prompt; real-model qualification remains lead-owned in SPEC-207.",
+  "yunshu_engine/arch/minicpm_o/voice_stream.py:SILENCE": "MiniCPM-o 5.5 speech vocabulary ABI: token 4218 denotes 40 ms of silence."
 }

@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import tempfile
 from pathlib import Path
 
 
@@ -21,16 +22,19 @@ def digest(path: Path) -> str:
 
 
 def write_config(
-    checkpoint: Path, voices: dict[str, str], sources: dict[str, str]
+    checkpoint: Path,
+    voices: dict[str, str],
+    sources: dict[str, str],
+    folder: str = "voice",
 ) -> None:
     path = checkpoint / "config.json"
     config = json.loads(path.read_text())
     config["yunshu_speech"] = {
         "sample_rate": 24000,
-        "flow": "voice/flow.safetensors",
-        "vocoder": "voice/causal_hift.safetensors",
+        "flow": f"{folder}/flow.safetensors",
+        "vocoder": f"{folder}/causal_hift.safetensors",
         "voices": voices,
-        "reference_voices": {name: f"voice/{name}.wav" for name in voices},
+        "reference_voices": {name: f"{folder}/{name}.wav" for name in voices},
         "source_sha256": sources,
     }
     part = path.with_suffix(".voice.tmp")
@@ -39,6 +43,32 @@ def write_config(
 
 
 def convert(source: Path, checkpoint: Path) -> None:
+    # Use a fresh asset directory, then atomically publish its config. A failed
+    # reconversion never replaces files referenced by an existing config.
+    checkpoint = checkpoint.resolve()
+    if not (checkpoint / "config.json").is_file():
+        raise ValueError(f"checkpoint config is missing: {checkpoint}")
+    with tempfile.TemporaryDirectory(prefix=".voice-", dir=checkpoint) as temporary:
+        stage = Path(temporary)
+        sources = _convert(source, stage)
+        name = (
+            "voice-"
+            + hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()[
+                :16
+            ]
+        )
+        folder = checkpoint / "voice" / name
+        folder.parent.mkdir(exist_ok=True)
+        if folder.exists():
+            # The source bytes identify a completed immutable asset set.
+            folder = folder.with_name(name + "-" + stage.name.removeprefix(".voice-"))
+        stage.rename(folder)
+        relative = folder.relative_to(checkpoint).as_posix()
+        voices = {name: f"{relative}/{name}.safetensors" for name in ("zh", "en")}
+        write_config(checkpoint, voices, sources, relative)
+
+
+def _convert(source: Path, out: Path) -> dict[str, str]:
     import mlx.core as mx
     import numpy as np
     import onnxruntime as ort
@@ -52,6 +82,7 @@ def convert(source: Path, checkpoint: Path) -> None:
     from mlx_audio.codec.models.stepaudio2.speaker import StepAudio2CAMPPlus
     from mlx_audio.tts.models.chatterbox.s3gen.mel import mel_spectrogram
     from mlx_audio.utils import load_audio
+
     from yunshu_engine.arch.minicpm_o.causal_hift import CausalHiFT
 
     raw = source / "token2wav_causal_vocoder"
@@ -80,8 +111,6 @@ def convert(source: Path, checkpoint: Path) -> None:
     speaker.load_weights(
         list(sanitize_campplus_onnx_weights(speaker, raw / "campplus.onnx").items())
     )
-    out = checkpoint / "voice"
-    out.mkdir(exist_ok=True)
     from mlx.utils import tree_flatten
 
     for name, model in (("flow", flow), ("causal_hift", vocoder)):
@@ -92,7 +121,6 @@ def convert(source: Path, checkpoint: Path) -> None:
     session = ort.InferenceSession(
         str(raw / "speech_tokenizer_v2_25hz.onnx"), providers=["CPUExecutionProvider"]
     )
-    voices = {}
     for name, path in references.items():
         clip16 = load_audio(str(path), sample_rate=16000)
         clip24 = load_audio(str(path), sample_rate=24000)
@@ -131,17 +159,11 @@ def convert(source: Path, checkpoint: Path) -> None:
         mx.eval(prompt)
         mx.save_safetensors(str(out / f"{name}.safetensors"), prompt)
         shutil.copyfile(path, out / f"{name}.wav")
-        voices[name] = f"voice/{name}.safetensors"
     # Publish the config only after every asset is complete; a failed conversion
     # leaves the old refusal rather than exposing a half-converted voice.
-    write_config(
-        checkpoint,
-        voices,
-        {
-            str(p.relative_to(source)): digest(p)
-            for p in [*required, *references.values()]
-        },
-    )
+    return {
+        str(p.relative_to(source)): digest(p) for p in [*required, *references.values()]
+    }
 
 
 def main() -> None:

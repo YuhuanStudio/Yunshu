@@ -704,6 +704,7 @@ class GenericBatch(DecodeSet):
         self.hiddens: list = []
         # per row of the last forward: the tap hiddens of every window position (block drafters), [n, D]
         self.taps: list = []
+        self.speech_hiddens: list = []
         # ``time_rows``: evaluate and time the forward of every row with a drafter, so ``row_s[i]`` is that
         # row's own cost in a round that several rows share (None: not timed)
         self.time_rows = False
@@ -819,12 +820,15 @@ class GenericBatch(DecodeSet):
         elif taps := tap_kwargs(row):
             with row_adapter(self.lm, row), window_if(n):
                 out = self.lm(window, cache=row.cache, **taps, **kwargs)
-            self.taps[i] = tap_rows(out, row)
-            if getattr(getattr(row, "speech_tap", None), "generated", False):
-                self.speech_hiddens[i] = out.hidden_states[-1][0]
+            if tap_ids(row):
+                self.taps[i] = tap_rows(out, row)
         else:
             with row_adapter(self.lm, row), window_if(n):
                 out = self.lm(window, cache=row.cache, **kwargs)
+        if getattr(getattr(row, "speech_tap", None), "generated", False):
+            # MTP's needs_hidden branch and a block drafter's layer-tap branch
+            # both return the same final hidden row that speech consumes.
+            self.speech_hiddens[i] = out.hidden_states[-1][0]
         logits = _logits_of(out)
         return logits[:, -1, :] if n == 1 else logits[0, :n]
 
@@ -912,6 +916,9 @@ class GenericBatch(DecodeSet):
 
     def leave(self, gone: list) -> None:
         super().leave(gone)
+        # These are temporary forward results, already staged in each live
+        # speech tap. Do not retain a finished turn's graph on the batch.
+        self.speech_hiddens = []
 
     def can_trim(self, extra: int = 0, row: Any = None) -> bool:
         """Every cache of ``row`` (default: of the whole decode batch) can cut ``extra`` more window positions

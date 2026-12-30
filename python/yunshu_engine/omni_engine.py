@@ -17,17 +17,17 @@ from typing import Any, Literal
 import numpy as np
 
 from . import settings
-from .text_utils import detok_segment, final_segment
 from .omni_speaker import (  # noqa: F401 - compatibility exports
     _OMNI_SPEAKERS,
     _VOICE_ALIASES,
-    _resolve_speaker,
     _load_videos,
     _prepare_inputs,
+    _resolve_speaker,
     is_valid_speaker,
     speaker_names,
     voice_alias_names,
 )
+from .text_utils import detok_segment, final_segment
 
 logger = logging.getLogger(__name__)
 
@@ -208,6 +208,16 @@ class OmniEngine:
         self._setup_done = True
         logger.info("OmniEngine ready (talker present, round-driver Thinker).")
 
+    def can_speak(self) -> bool:
+        """A declared speech head; loading and asset validation happen in ``aload``.
+
+        Realtime's synchronous routing probe must neither load weights on its
+        event loop nor remember a failure after the served model changes.
+        """
+        from .omni_speaker import available
+
+        return available(self.model, self.model_path)
+
     async def aload(self) -> None:
         """Make the engine ready: a model_path engine starts a served Engine for it (the round driver hosts the
         Thinker), a reused model only runs the setup, on the thread that owns the model."""
@@ -387,7 +397,9 @@ class OmniEngine:
             ]
         )
         start = loop.time()
+        cancel = cancel or threading.Event()
         first_audio: float | None = None
+        first_text: float | None = None
         audio_samples = 0
         finish_reason = "stop"
         async with contextlib.aclosing(
@@ -399,6 +411,8 @@ class OmniEngine:
                     finish_reason = "length"
                 elif kind == "text":
                     if data:
+                        if first_text is None:
+                            first_text = now
                         yield OmniChunk("text", data, now)
                 elif kind == "audio":
                     if first_audio is None:
@@ -409,9 +423,20 @@ class OmniEngine:
             "done",
             {
                 "first_audio_s": first_audio,
+                "first_text_s": first_text,
+                "first_audio_after_text_s": (
+                    first_audio - first_text
+                    if first_audio is not None and first_text is not None
+                    else None
+                ),
                 "audio_seconds": audio_samples / self.sample_rate,
                 "total_s": loop.time() - start,
                 "finish_reason": finish_reason,
+                **(
+                    {"usage": cancel.speech_usage}
+                    if hasattr(cancel, "speech_usage")
+                    else {}
+                ),
             },
             loop.time() - start,
         )
@@ -539,7 +564,7 @@ class OmniEngine:
 
         from . import engagement
         from .mlx_executor import generation_stream
-        from .omni_talker import thinker_ids
+        from .omni_speaker import thinker_ids
 
         loop = asyncio.get_running_loop()
         ex = getattr(self._runner, "_executor", None) or self._get_executor()
@@ -549,6 +574,13 @@ class OmniEngine:
                 return self._prepare_driver(conv)
 
         input_ids, ids, pkw, tap, salt = await loop.run_in_executor(ex, _prep)
+        usage: dict[str, Any] = {
+            "prompt_tokens": len(ids),
+            "completion_tokens": 0,
+            "total_tokens": len(ids),
+        }
+        if cancel is not None:
+            cancel.speech_usage = usage  # type: ignore[attr-defined]
         event = (
             threading.Event()
         )  # private: set on every exit so the row never decodes on for a gone consumer
@@ -609,6 +641,16 @@ class OmniEngine:
                         continue
                     token = int(t)
                     out.append(token)
+                    usage["completion_tokens"] = len(out)
+                    usage["total_tokens"] = len(ids) + len(out)
+                    stats = getattr(event, "run_stats", None)
+                    if stats is not None:
+                        stats.consumed = len(out)
+                        usage["prompt_tokens_details"] = {
+                            "cached_tokens": stats.cached_tokens
+                        }
+                        if cancel is not None:
+                            cancel.run_stats = stats  # type: ignore[attr-defined]
                     queue.put_nowait(("token", token))
 
                     # A hidden-reading turn is fed by its driver's committed tap;
@@ -698,7 +740,9 @@ class OmniEngine:
             for task in (think, sound):
                 if not task.done():
                     task.cancel()
-            ex.submit(gen.close)
+            await asyncio.gather(think, sound, return_exceptions=True)
+            # Close on the owning thread before releasing the model lease.
+            await loop.run_in_executor(ex, gen.close)
 
 
 def _fresh_detokenizer(tok: Any) -> Any:

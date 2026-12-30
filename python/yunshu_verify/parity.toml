@@ -1352,3 +1352,7 @@ note = "the three named CPU tests cover both served answers of the pointer: 307 
 legacy = "route_checks.configured_mcp_management"
 tests = ["tests/unit/test_admin_mcp.py::test_the_registered_route_probe_exercises_the_complete_fake_lifecycle"]
 note = "The named CPU test executes the registered HTTP management probe with a disposable HOME and fake OAuth server, asserting every add/change/reconnect/login/status/finish/logout/cancel/remove step. No model or external account is needed."
+
+[[keep]]
+legacy = "realmodel.check_spoken_answer"
+reason = "SPEC-207 lead-owned real-model speech qualification; exact one-load gpuq commands and receipts are in READY-207.md, with separate generation and ASR jobs."

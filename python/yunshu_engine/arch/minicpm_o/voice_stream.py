@@ -134,7 +134,7 @@ class FlowStream:
     @staticmethod
     def _layers(layers, x, cache):
         kept = []
-        for layer, past in zip(layers, cache):
+        for layer, past in zip(layers, cache, strict=True):
             y, present = _attend(layer, layer.norm_mha(x), past)
             x = x + y
             x = x + layer.feed_forward(layer.norm_ff(x))
@@ -193,7 +193,7 @@ class FlowStream:
         for i, (mods, (shift, scale)) in enumerate(self.mods):
             h = net.in_proj(mx.concatenate([mx.concatenate([x, x]), fixed], axis=-1))
             layers = []
-            for block, mod, block_past in zip(net.blocks, mods, past[i]):
+            for block, mod, block_past in zip(net.blocks, mods, past[i], strict=True):
                 h, (pair, *tails) = self._block(block, h, mod, block_past)
                 layers.append((*_trim([pair], self.prompt, HISTORY), *tails))
             kept.append(layers)

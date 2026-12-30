@@ -12,12 +12,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-
 import mlx.core as mx
 import numpy as np
 
+from .omni_speaker import _OMNI_SPEAKERS, WAIT_FOR_TEXT, _prepare_inputs
+from .omni_speaker import thinker_ids as thinker_ids  # compatibility export
 from .round_driver.speech_tap import SpeechTap
-from .omni_speaker import WAIT_FOR_TEXT, _OMNI_SPEAKERS, _prepare_inputs
 
 
 def multimodal_positions(model: Any, ids: list[int]) -> list[int]:
@@ -31,20 +31,6 @@ def speech_tap_for(model: Any, ids: list[int]) -> SpeechTap:
     """The tap a Thinker row needs: the Talker's accept layer (output index = layer + 1) at the multimodal positions."""
     layer = model.config.talker_config.accept_hidden_layer + 1
     return SpeechTap(layer, multimodal_positions(model, ids))
-
-
-def thinker_ids(
-    generated: list[int], max_new: int, eos: int, stops: set[int]
-) -> list[int]:
-    """Generated ids as ``generate_stream`` reports them: a turn that ended on its end token keeps that token.
-
-    The driver may drop the stop token it ended on; a run shorter than the budget ended on one."""
-    out = list(generated)
-    if out and out[-1] in stops:
-        out[-1] = eos
-    elif len(out) < max_new:
-        out.append(eos)
-    return out
 
 
 def scatter_hidden(

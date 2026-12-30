@@ -12,16 +12,27 @@ class VoiceAssets:
     flow: Path
     vocoder: Path
     voices: dict[str, Path]
+    references: dict[str, Path]
 
     @classmethod
     def read(cls, checkpoint: Path) -> VoiceAssets:
         config = json.loads((checkpoint / "config.json").read_text())
         speech = config.get("yunshu_speech") or {}
         voices = speech.get("voices") or {}
-        if not speech.get("flow") or not speech.get("vocoder") or not voices:
+        references = speech.get("reference_voices") or {}
+        if (
+            not speech.get("flow")
+            or not speech.get("vocoder")
+            or not voices
+            or set(voices) != set(references)
+        ):
             raise ValueError(
                 "Native speech assets are missing: run scripts/convert_minicpm_voice.py "
                 "with the release's token2wav files and reference voices beside this checkpoint"
+            )
+        if speech.get("sample_rate", 24000) != 24000:
+            raise ValueError(
+                "Native speech assets must use the release's 24000 Hz rate"
             )
 
         def local(name):
@@ -36,4 +47,5 @@ class VoiceAssets:
             local(speech["flow"]),
             local(speech["vocoder"]),
             {name.lower(): local(path) for name, path in voices.items()},
+            {name.lower(): local(path) for name, path in references.items()},
         )

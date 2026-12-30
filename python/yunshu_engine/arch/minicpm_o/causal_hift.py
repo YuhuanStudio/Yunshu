@@ -51,7 +51,7 @@ class ResBlock(nn.Module):
 
     def __call__(self, x):
         for first, second, snake1, snake2 in zip(
-            self.convs1, self.convs2, self.activations1, self.activations2
+            self.convs1, self.convs2, self.activations1, self.activations2, strict=True
         ):
             x = x + second(snake2(first(snake1(x))))
         return x

@@ -9,6 +9,7 @@ release's layout; the speaker channel is switched off in the checkpoint, the voi
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -54,10 +55,24 @@ class SpeechHead(nn.Module):
     @classmethod
     def load(cls, checkpoint: Path, raw: dict[str, Any]) -> SpeechHead:
         weights: dict[str, mx.array] = {}
-        for f in sorted(checkpoint.glob("*.safetensors")):
-            weights |= {
-                k: v for k, v in mx.load(str(f)).items() if k.startswith("tts.")
-            }
+        index = checkpoint / "model.safetensors.index.json"
+        if index.is_file():
+            files = sorted(
+                {
+                    checkpoint / name
+                    for key, name in json.loads(index.read_text())["weight_map"].items()
+                    if key.startswith("tts.")
+                }
+            )
+        else:
+            files = sorted(checkpoint.glob("*.safetensors"))
+        for f in files:
+            shard = mx.load(str(f))
+            if not isinstance(shard, dict):
+                raise ValueError(
+                    f"{f.name}: speech weights must be a tensor dictionary"
+                )
+            weights |= {k: v for k, v in shard.items() if k.startswith("tts.")}
         if not weights:
             raise ValueError(f"{checkpoint.name}: no speech weights (tts.*)")
         head = cls(raw)

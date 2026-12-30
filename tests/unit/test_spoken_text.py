@@ -58,3 +58,49 @@ def test_tokens_after_omitted_markup_use_their_original_hidden_places():
     clause = c.take(final=True)
     assert tok.decode(clause.ids) == "hi  there."
     assert [raw[p] for p in clause.places] == list("hi  there.")
+
+
+def test_streaming_cannot_speak_a_partial_url_or_private_tag():
+    tok = Characters()
+    for omitted in ("https://private.example/code", "<think>private thought</think>"):
+        c = Clauses(tok)
+        chunks = []
+        raw = "hello there " + omitted + " Finished."
+        for token in tok.encode(raw):
+            c.feed(token)
+            while clause := c.take():
+                chunks.append(tok.decode(clause.ids))
+        while clause := c.take(final=True):
+            chunks.append(tok.decode(clause.ids))
+        spoken = "".join(chunks)
+        assert "private" not in spoken and "https" not in spoken
+        assert "think" not in spoken and "<" not in spoken
+        assert spoken == "hello there  Finished."
+
+
+def test_final_plain_word_releases_an_ambiguous_suffix():
+    tok = Characters()
+    c = Clauses(tok)
+    for token in tok.encode("hello there h"):
+        c.feed(token)
+    first = c.take()
+    assert tok.decode(first.ids) == "hello there "
+    assert tok.decode(c.take(final=True).ids) == "h"
+
+
+def test_tilde_fences_and_indented_code_are_omitted_while_streaming():
+    tok = Characters()
+    for raw in (
+        "~~~python\nsecret()\n~~~",
+        "    print('secret')\n",
+        "| secret | table |\n",
+    ):
+        clauses = Clauses(tok)
+        spoken = []
+        for token in tok.encode(raw):
+            clauses.feed(token)
+            while clause := clauses.take():
+                spoken.append(tok.decode(clause.ids))
+        while clause := clauses.take(final=True):
+            spoken.append(tok.decode(clause.ids))
+        assert not "".join(spoken).strip()

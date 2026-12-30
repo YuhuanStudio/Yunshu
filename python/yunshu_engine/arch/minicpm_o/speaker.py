@@ -9,7 +9,7 @@ from typing import Any
 import mlx.core as mx
 
 from ...omni_speaker import WAIT_FOR_TEXT
-from ...round_driver.speech_tap import CommittedSpeechTap
+from ...round_driver.contracts import CommittedSpeechTap
 from ...spoken_text import Clauses
 from .voice_assets import VoiceAssets
 
@@ -66,7 +66,9 @@ class NativeSpeaker:
         if self._head is not None:
             return
         import json
+
         from mlx_audio.codec.models.stepaudio2.flow import CausalMaskedDiffWithXvec
+
         from .causal_hift import CausalHiFT
         from .speech import SpeechHead
 
@@ -109,11 +111,10 @@ class NativeTurn:
         self.limit, self.temperature = limit, temperature
         self.finished = self.spoke = False
         self.tap = None
+        self.special = set(getattr(tokenizer, "all_special_ids", ()) or ())
 
     def feed(self, token, hidden=None):
-        if hidden is None or token in set(
-            getattr(self.tokenizer, "all_special_ids", ()) or ()
-        ):
+        if hidden is None or token in self.special:
             return
         self.clauses.feed(token)
         self.hidden.append(hidden)
@@ -127,8 +128,9 @@ class NativeTurn:
 
     def audio(self):
         if self.codes is None and self.ready:
-            from .spoken import respell
             from mlx_vlm.models.minicpmo.tts import TTSSamplingParams
+
+            from .spoken import respell
 
             clause = self.ready.popleft()
             ids, places = respell(self.tokenizer, clause.ids)
@@ -162,6 +164,7 @@ class NativeTurn:
             self.codes.close()
         if self.tap is not None:
             self.tap.feed = None
+            self.tap.clear()
         self.ready.clear()
         self.hidden.clear()
         self.waiting.clear()

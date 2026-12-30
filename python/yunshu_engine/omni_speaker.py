@@ -7,13 +7,25 @@ A turn owns its state; concurrent requests never share a decoder cache.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
 import logging
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
 
 WAIT_FOR_TEXT = object()
+
+
+def thinker_ids(
+    generated: list[int], max_new: int, eos: int, stops: set[int]
+) -> list[int]:
+    """Normalize the terminal token for a speaker after the driver's text row."""
+    out = list(generated)
+    if out and out[-1] in stops:
+        out[-1] = eos
+    elif len(out) < max_new:
+        out.append(eos)
+    return out
 
 
 class SpokenTurn(Protocol):
@@ -49,6 +61,7 @@ def available(
         getattr(model, "has_talker", False)
         or getattr(getattr(model, "config", None), "tts_config", None)
         or raw.get("tts_config")
+        or (raw.get("talker_config") and raw.get("enable_audio_output", True))
     )
 
 
@@ -59,16 +72,9 @@ def for_model(
     checkpoint: str | None = None,
     prepare: Any = None,
 ) -> Speaker:
-    config = getattr(model, "config", None)
-    if getattr(config, "tts_config", None) or _checkpoint_config(checkpoint).get(
-        "tts_config"
-    ):
-        from .arch.minicpm_o.speaker import NativeSpeaker
+    from .arch.speakers import for_model as bind
 
-        return NativeSpeaker(model, processor, runner, checkpoint, prepare)
-    from .omni_talker import TalkerSpeaker
-
-    return TalkerSpeaker(model, processor, runner, checkpoint)
+    return bind(model, processor, runner, checkpoint, prepare)
 
 
 # Qwen3-Omni Talker speakers (lowercased; the model raises NotImplementedError
@@ -155,9 +161,9 @@ def _load_videos(conv: list[dict]) -> list[dict]:
 
 
 def _prepare_inputs(processor: Any, conv: list[dict]) -> Any:
-    from mlx_vlm.models.qwen3_omni_moe.omni_utils import prepare_omni_inputs
+    from .arch.speakers import prepare_talker
 
-    return prepare_omni_inputs(processor, _load_videos(conv))
+    return prepare_talker(processor, _load_videos(conv))
 
 
 def _checkpoint_config(checkpoint):

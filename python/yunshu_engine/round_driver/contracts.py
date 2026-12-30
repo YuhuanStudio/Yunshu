@@ -13,6 +13,8 @@ from typing import Any
 
 import mlx.core as mx
 
+from .speech_tap import CommittedSpeechTap as CommittedSpeechTap
+
 
 @dataclass
 class Event:

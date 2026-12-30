@@ -6,13 +6,12 @@ import base64
 import contextlib
 import io
 import json
-import threading
 import time
 import wave
-from typing import Any
 
 import numpy as np
 from fastapi import HTTPException
+from fastapi.responses import JSONResponse
 
 from .streaming import ClosingStreamingResponse
 
@@ -53,7 +52,8 @@ async def _conversation(messages: list[dict], temporary: list[str]) -> list[dict
 
 
 def pcm16(sound) -> bytes:
-    return (np.clip(sound, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+    samples = np.asarray(sound, dtype=np.float32)
+    return bytes((np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes())
 
 
 def audio_bytes(pcm: bytes, rate: int, format: str) -> bytes:
@@ -70,7 +70,7 @@ def audio_bytes(pcm: bytes, rate: int, format: str) -> bytes:
 
 async def spoken_chat(
     req, request, served, messages, completion_id, *, json_schema=None
-):
+) -> ClosingStreamingResponse | JSONResponse:
     from .routers.omni import _cleanup_media, _get_omni_engine
 
     # These features need the chat parser / grammar loop; refuse them explicitly
@@ -85,6 +85,7 @@ async def spoken_chat(
             ("stop", req.stop),
             ("web_search_options", req.web_search_options),
             ("mcp_servers", req.mcp_servers),
+            ("prompt_cache_options", req.prompt_cache_options),
         )
         if value
     ]
@@ -118,7 +119,6 @@ async def spoken_chat(
     except BaseException:
         _cleanup_media(temporary)
         raise
-    cancel = threading.Event()
     created = int(time.time())
     audio_id = "audio_" + completion_id.removeprefix("chatcmpl-")
 
@@ -132,6 +132,10 @@ async def spoken_chat(
         }
 
     async def chunks():
+        from yunshu_engine.request_tracker import get_request_tracker
+
+        tracker = get_request_tracker()
+        cancel = tracker.register(completion_id, req.model).cancel_event
         try:
             async with contextlib.aclosing(
                 engine.stream(
@@ -144,7 +148,18 @@ async def spoken_chat(
                     != "off",
                     sampling={
                         k: getattr(req, k)
-                        for k in ("temperature", "top_p", "top_k", "min_p", "seed")
+                        for k in (
+                            "temperature",
+                            "top_p",
+                            "top_k",
+                            "min_p",
+                            "seed",
+                            "repetition_penalty",
+                            "frequency_penalty",
+                            "presence_penalty",
+                            "logit_bias",
+                            "cache_salt",
+                        )
                         if getattr(req, k) is not None
                     },
                 )
@@ -155,6 +170,7 @@ async def spoken_chat(
                     yield chunk
         finally:
             cancel.set()
+            tracker.unregister(completion_id)
             _cleanup_media(temporary)
 
     if req.stream:
@@ -186,6 +202,18 @@ async def spoken_chat(
                                 )
                                 + "\n\n"
                             )
+                            if req.stream_options and req.stream_options.include_usage:
+                                yield (
+                                    "data: "
+                                    + json.dumps(
+                                        {
+                                            **body({}),
+                                            "choices": [],
+                                            "usage": chunk.data.get("usage", {}),
+                                        }
+                                    )
+                                    + "\n\n"
+                                )
                             continue
                         yield (
                             "data: "
@@ -199,7 +227,7 @@ async def spoken_chat(
             yield "data: [DONE]\n\n"
 
         return ClosingStreamingResponse(stream(), media_type="text/event-stream")
-    text, pcm, finish = [], [], "stop"
+    text, pcm, finish, usage = [], [], "stop", {}
     async with contextlib.aclosing(chunks()) as turn:
         async for chunk in turn:
             if chunk.kind == "text":
@@ -208,28 +236,32 @@ async def spoken_chat(
                 pcm.append(pcm16(chunk.data))
             else:
                 finish = chunk.data.get("finish_reason", "stop")
+                usage = chunk.data.get("usage", {})
     transcript = "".join(text)
-    return {
-        "id": completion_id,
-        "object": "chat.completion",
-        "created": created,
-        "model": req.model,
-        "choices": [
-            {
-                "index": 0,
-                "finish_reason": finish,
-                "message": {
-                    "role": "assistant",
-                    "content": transcript,
-                    "audio": {
-                        "id": audio_id,
-                        "expires_at": created + 3600,
-                        "data": base64.b64encode(
-                            audio_bytes(b"".join(pcm), engine.sample_rate, format)
-                        ).decode(),
-                        "transcript": transcript,
+    return JSONResponse(
+        {
+            "id": completion_id,
+            "object": "chat.completion",
+            "created": created,
+            "model": req.model,
+            "usage": usage,
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": finish,
+                    "message": {
+                        "role": "assistant",
+                        "content": transcript,
+                        "audio": {
+                            "id": audio_id,
+                            "expires_at": created + 3600,
+                            "data": base64.b64encode(
+                                audio_bytes(b"".join(pcm), engine.sample_rate, format)
+                            ).decode(),
+                            "transcript": transcript,
+                        },
                     },
-                },
-            }
-        ],
-    }
+                }
+            ],
+        }
+    )

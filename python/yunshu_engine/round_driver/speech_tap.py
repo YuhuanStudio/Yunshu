@@ -93,3 +93,6 @@ class CommittedSpeechTap(SpeechTap):
             self._fed += 1
         # Future staged positions may be a queued pipeline step. A later
         # forward overwrites rejected draft positions before they can be accepted.
+
+    def clear(self) -> None:
+        self._pending.clear()

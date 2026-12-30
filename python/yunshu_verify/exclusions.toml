@@ -5509,3 +5509,10 @@ reason = "Named configured MCP servers, URL servers, client tools and web search
 owner = "mcp"
 expires = 2027-01-31
 tests = ["tests/unit/test_configured_mcp_loops.py::test_named_servers_roundtrip_original_results_and_context_limit", "tests/unit/test_configured_mcp_loops.py::test_named_url_search_and_client_tools_together"]
+
+[[exclude]]
+id = "legacy:realmodel.check_spoken_answer"
+kind = "legacy-exempt"
+reason = "SPEC-207 lead qualification: isolated HTTP 20 zh-TW + 20 English answers, PCM onset/RTF, a chat beside speech, Realtime and separate one-checkpoint ASR readback. Needs converted local MiniCPM-o voice assets and local ASR weights; parser/normalizer/production-port refusal are CPU unit-tested. No served capability is promoted by this script."
+owner = "lead-spec207"
+expires = 2027-03-31
