@@ -384,8 +384,11 @@ def test_a_borrowed_introduction_says_whose_it_is(tmp_path):
         path,
         family(**{repo: info(repo, SIZES, tags=[f"base_model:quantized:{ORIGINAL}"])}),
     )
-    card = model_cards._with_hub(_card(), str(path))
+    own = {"base_model": ["Qwen/Qwen3-8B"], "license_link": "LICENSE"}
+    card = model_cards._with_hub(_card(origin=own), str(path))
     assert card.origin["description_from"] == ORIGINAL
+    # what the checkpoint's own files say beside it stays
+    assert card.origin["base_model"] == own["base_model"]
 
 
 def test_a_copy_cannot_change_the_originals_licence(tmp_path):
