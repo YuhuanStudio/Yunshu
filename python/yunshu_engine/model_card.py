@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import struct
 import threading
@@ -25,6 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from . import model_origin
 from .arch.formats import engine_kind, senses
 from .media_facts import request_parameters
 
@@ -194,6 +196,8 @@ from .arch.registry import chat_encoder as registry_chat_encoder  # noqa: E402
 # ── template introspection ───────────────────────────────────────────────────
 
 _EFFORT_TUPLE = re.compile(r"reasoning_effort\s+not\s+in\s+\(([^)]*)\)")
+_EFFORT_MAP = re.compile(r"effort_map\s*=\s*\{([^}]*)\}")
+_EFFORT_SET = re.compile(r"set\s+reasoning_effort\s*=\s*['\"]([\w-]+)['\"]")
 _EFFORT_DEFAULT = re.compile(r"reasoning_effort\s*\|\s*default\(\s*['\"]([\w-]+)['\"]")
 
 
@@ -205,7 +209,17 @@ def reasoning_levels(template: str) -> tuple[list[str], str | None]:
     """
     m = _EFFORT_TUPLE.search(template)
     levels = re.findall(r"['\"]([\w-]+)['\"]", m.group(1)) if m else []
-    d = _EFFORT_DEFAULT.search(template)
+    if not levels and (m := _EFFORT_MAP.search(template)):
+        # Inkling: a table of names; "none" and "minimal" are thinking switched off (output_limits.fold_effort)
+        names = re.findall(r"['\"]([\w-]+)['\"]\s*:", m.group(1))
+        levels = [x for x in names if x not in ("none", "minimal")]
+    if not levels and "<|channel|>analysis" in template:
+        levels = [
+            "low",
+            "medium",
+            "high",
+        ]  # gpt-oss takes the word as it is; its card names these
+    d = _EFFORT_DEFAULT.search(template) or _EFFORT_SET.search(template)
     return levels, (d.group(1) if d else None)
 
 
@@ -346,7 +360,7 @@ def _safetensors_header(path: Path) -> dict:
 
 
 def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, int]:
-    """(parameter count, weight bytes) from the safetensors headers.
+    """(parameter count without lookup tables, weight bytes) from the safetensors headers. ``quant``: the config's block.
 
     Quantized linears store ``uint32`` words that hold ``32/bits`` weights each and a
     ``.scales`` / ``.biases`` pair; the count uses the layer's own bit width and skips the
@@ -360,18 +374,19 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
     if not files:
         files = sorted(model_path.rglob("*.safetensors"))
     if not files:
-        # npz / gguf / bin weights (whisper): size only, no tensor headers to read.
+        # whisper's npz names its arrays; gguf / bin weights: size only, no tensor headers to read
         others = [
             f for ext in ("*.npz", "*.gguf", "*.bin") for f in model_path.glob(ext)
         ]
-        return None, sum(f.stat().st_size for f in others)
+        size = sum(f.stat().st_size for f in others)
+        arrays = [
+            math.prod(a["shape"])
+            for f in others
+            if f.suffix == ".npz"
+            for a in model_origin.npz_header(f).values()
+        ]
+        return sum(arrays) or None, size
     total_bytes = sum(f.stat().st_size for f in files)
-    default_bits = int((quant or {}).get("bits") or 0)
-    per_layer = {
-        k: v.get("bits")
-        for k, v in (quant or {}).items()
-        if isinstance(v, dict) and v.get("bits")
-    }
     params = 0
     for f in files:
         try:
@@ -384,12 +399,12 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
                     name.rsplit(".", 1)[0] + ".weight" in header
                 ):
                     continue
+                if model_origin.is_lookup(name):
+                    continue
                 n = 1
                 for d in meta.get("shape", []):
                     n *= int(d)
-                if meta.get("dtype") == "U32" and name.endswith(".weight") and quant:
-                    base = name[: -len(".weight")]
-                    bits = per_layer.get(base) or default_bits or 4
+                if bits := model_origin.width_of(name, header, quant):
                     n = n * 32 // bits
                 file_params += n
             params += file_params
@@ -398,6 +413,17 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
             # with the rest (omlx 52252850: one bad file no longer kills the model list)
             continue
     return params, total_bytes
+
+
+def _headers(model_path: Path) -> list[dict]:
+    """Every readable weight header below the checkpoint."""
+    out = []
+    for f in sorted(model_path.rglob("*.safetensors")):
+        try:
+            out.append(_safetensors_header(f))
+        except (OSError, ValueError, struct.error):
+            continue
+    return out or [model_origin.npz_header(f) for f in model_path.glob("*.npz")]
 
 
 def quantization_info(config: dict, model_path: Path | None = None) -> dict | None:
@@ -448,6 +474,10 @@ class ModelCard:
     architecture: str | None = None
     parameters: int | None = None
     quantization: dict | None = None
+    # The float type of the weights that are not packed ("bf16"); for an unquantized checkpoint, its precision.
+    dtype: str | None = None
+    # {"license", "license_name", "license_link", "license_file", "base_model": [...], "languages": [...]} (model_origin)
+    origin: dict = field(default_factory=dict)
     input_modalities: list[str] = field(default_factory=list)
     output_modalities: list[str] = field(default_factory=list)
     # What the checkpoint itself can do, served here or not: {"input": [...], "output": [...], "full_duplex": bool,
@@ -572,8 +602,13 @@ def _modalities(
         return list(has.served_inputs), list(has.served_outputs)
     if kind == "chat":
         return ["text"], ["text"]
+    if kind in ("drafter", "encoder"):
+        return [], []  # a part of another model: nobody sends it anything
     if kind in ("embedding", "reranker"):
         ins = ["text"] + (["image"] if "vision_config" in config else [])
+        if engine_kind.is_embedding(str(config.get("model_type") or "")):
+            # EmbeddingGemma 2 puts sound and clips into the same space (gemma_embedding_engine)
+            ins = list(senses.of(config).inputs)
         return ins, ["embedding"] if kind == "embedding" else ["score"]
     if kind == "classifier":
         return ["text"], ["classification"]
@@ -1136,6 +1171,17 @@ def _is_conversion_note(paragraph: str) -> bool:
     # a lead-in to code ("Or from the command line:") or a fragment is not a description
     if paragraph.endswith(":") or len(paragraph) < 25:
         return True
+    if re.search(
+        r"\b(this|the) (model|checkpoint|repository|repo|bundle) (was|is|provides|contains|has been)\b.{0,60}\b(quantiz|checkpoint|weights|bundle)"
+        r"|\bquantized (using|with|from)\b|\bweight quantization\b|\boriginal model card\b|\bweights are stored\b|\bomlx\b|\bmlx port\b"
+        r"|\bone bundle\b|\btask prefix|\bFor more details\b|\bn-gram table\b|\bMLX 変換|\b量子化",
+        paragraph,
+        re.I,
+    ):
+        return True
+    # a description says what the model is: "X is a ...", "A draft for ...". Usage notes, sizes and test results do not.
+    if not re.search(r"\b(is|are) (a|an|the|our|one)\b|^(A|An|We) ", paragraph):
+        return True
     return bool(
         re.search(
             r"convert(ed)?\b.*\b(to|into|with|using|from)\b|\bmlx[- ](conversion|format|version|lm|vlm)\b"
@@ -1215,7 +1261,20 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
     kind = _kind_for(p, config, model_type_name)
     template = chat_template_text(p) if kind in ("chat", "vlm", "omni") else ""
     quant = quantization_info(config, p)
-    params, weight_bytes = count_parameters(p, quant)
+    block = config.get("quantization") or config.get("quantization_config")
+    block = block if isinstance(block, dict) and block.get("bits") else quant
+    weights = model_origin.precision(_headers(p), block)
+    if quant is None and weights["bits"]:
+        # packed weights whose config does not say so (mflux writes the width into a component's index)
+        quant = {
+            "bits": next(iter(weights["bits"])),
+            "group_size": 64,
+            "mode": "affine",
+            "layer_groups": {},
+        }
+    if quant is not None and len(weights["bits"]) > 1:
+        quant["weights_by_bits"] = {str(k): v for k, v in weights["bits"].items()}
+    params, weight_bytes = count_parameters(p, block or quant)
     ins, outs = _modalities(kind, p, config)
     text_like = kind in ("chat", "vlm", "omni")
     tools_ok = text_like and ("tools" in template or "tool_call" in template)
@@ -1248,6 +1307,8 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         architecture=archs[0] if archs else None,
         parameters=params,
         quantization=quant,
+        dtype=weights["dtype"],
+        origin=model_origin.origin(p),
         input_modalities=ins,
         output_modalities=outs,
         checkpoint_modalities={

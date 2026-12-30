@@ -19,7 +19,7 @@ from pathlib import Path
 
 # Packaging words, never part of a model's name.
 _PACKAGING = re.compile(
-    r"^(mlx|gguf|awq|gptq|bf16|fp16|fp32|f16|f32|\d+bit|\d+b?-?bit|oq\d\S*|q\d\S*|mtp|ple|ssd|dflash\d*|"
+    r"^(mlx|mflux|gguf|awq|gptq|bf16|fp16|fp32|f16|f32|\d+bit|\d+b?-?bit|oq\d\S*|q\d\S*|mtp|ple|ssd|dflash\d*|"
     r"int\d+|mxfp\d|nvfp\d|w\d+a\d+|g\d+|multishard|candidate|consistent)$",
     re.IGNORECASE,
 )
@@ -39,6 +39,11 @@ _ACRONYMS = {
     "rl",
     "dpo",
     "sft",
+    "xl",
+    "tdt",
+    "csm",
+    "snac",
+    "hd",
 }
 # Names whose own spelling the token rules would break.
 _SIZE = re.compile(r"^[a-z]?\d+(\.\d+)?[bkmt]$", re.IGNORECASE)  # 0.8B, 27B, e2b, 82M
@@ -193,7 +198,12 @@ def _card_candidates(model_path: str | Path) -> list[tuple[str, str]]:
                 candidates.append((org, "base_model"))
     own = _same_name(Path(model_path).name)
     links = _HUB_LINK.findall(text)
-    candidates += [(org, "own_link") for org, repo in links if _same_name(repo) == own]
+    # "RadixArk-Qwen4-35B-A3B-Dflash2": some folders carry the owner's name before the repository's
+    candidates += [
+        (org, "own_link")
+        for org, repo in links
+        if own in (_same_name(repo), _same_name(f"{org}-{repo}"))
+    ]
     candidates += [(org, "hf_link") for org, _repo in _HUB_LINK.findall(text[:6000])]
     candidates = [(o, src) for o, src in candidates if o.lower() not in _PORTERS]
     return candidates
@@ -252,6 +262,11 @@ def identity(
     # of a Qwen architecture by another org is that org's model, whatever its model_type says.
     if card_dev:
         developer = card_dev
+    # A folder that begins with an organisation's own name is that organisation's, whatever model it was made from: a
+    # drafter's base_model is the model it drafts for.
+    head = model_id.rsplit("/", 1)[-1].lower().split("-")[0]
+    if head in _HUB_ORGS and f"{head}-" in model_id.lower():
+        developer = _HUB_ORGS[head]
     override = _catalog().get(model_id.lower()) or (
         _catalog().get(Path(model_path).name.lower()) if model_path else None
     )

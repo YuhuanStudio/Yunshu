@@ -67,6 +67,6 @@ def test_none_without_readme_and_capped_with_wrapping(tmp_path):
         readme_summary(p, hub_cache=tmp_path / "hub")
         == "A fast model that wraps over two lines."
     )
-    p = _readme(tmp_path / "l", "word " * 400)
+    p = _readme(tmp_path / "l", "It is a " + "word " * 400)
     out = readme_summary(p, hub_cache=tmp_path / "hub")
     assert out is not None and len(out) <= 601 and out.endswith("…")

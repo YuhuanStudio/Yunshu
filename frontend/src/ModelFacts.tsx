@@ -146,8 +146,17 @@ export function ModelFacts({
           {bits != null && (
             <Fact label={t("models.detail.facts.quant")}>
               <span className="font-mono">
-                {t("models.detail.facts.bits", { bits })}
+                {t("models.detail.facts.bits", {
+                  bits: profile?.widths.length
+                    ? [...profile.widths].sort((a, b) => a - b).join(" / ")
+                    : bits,
+                })}
               </span>
+            </Fact>
+          )}
+          {bits == null && profile?.dtype && (
+            <Fact label={t("models.detail.facts.precision")}>
+              <span className="font-mono">{profile.dtype.toUpperCase()}</span>
             </Fact>
           )}
           {context != null && (
@@ -181,6 +190,27 @@ export function ModelFacts({
                 {local.complete
                   ? t("models.detail.facts.complete")
                   : t("models.detail.facts.incomplete")}
+              </span>
+            </Fact>
+          )}
+          {profile?.license && (
+            <Fact label={t("models.detail.facts.license")}>
+              <span className="break-words">{profile.license}</span>
+            </Fact>
+          )}
+          {profile && profile.baseModel.length > 0 && (
+            <Fact label={t("models.detail.facts.base")}>
+              <span className="break-all">{profile.baseModel[0]}</span>
+            </Fact>
+          )}
+          {profile && profile.languages.length > 0 && (
+            <Fact label={t("models.detail.facts.languages")}>
+              <span title={profile.languages.join(", ")}>
+                {profile.languages.length > 4
+                  ? t("models.detail.facts.languageCount", {
+                      count: profile.languages.length,
+                    })
+                  : profile.languages.join(", ")}
               </span>
             </Fact>
           )}

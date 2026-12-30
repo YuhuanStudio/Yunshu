@@ -343,6 +343,8 @@ def audio_kind_from_config(
     vocabulary that only its name tells apart."""
     if {"audio_num_codebooks", "audio_vocab_size", "backbone_flavor"} <= set(config):
         return "TTS"
+    if {"audio_vae_config", "dit_config", "lm_config"} <= set(config):
+        return "TTS"  # VoxCPM: 1.5 names no model_type, only its "architecture"
     if not model_type and str(config.get("target", "")).startswith(
         "nemo.collections.asr"
     ):

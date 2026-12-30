@@ -38,7 +38,7 @@ def test_developer_and_family_come_from_config_model_type_then_name():
         "developer_hf_owner": "google",
         "family_name": "Gemma",
     }
-    assert identity("Z-Image-Turbo-MLX-4bit")["developer"] == "Tongyi-MAI"
+    assert identity("Z-Image-Turbo-MLX-4bit")["developer"] == "Tongyi Lab (Alibaba)"
     assert identity("some-unknown-thing")["developer"] is None
 
 

@@ -17,6 +17,9 @@ const num = (v: unknown): number | null =>
 const str = (v: unknown): string | null =>
   typeof v === "string" && v ? v : null;
 
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
 export type DrafterKind = "mtp" | "dflash" | "none";
 
 export interface DrafterPlan {
@@ -40,6 +43,14 @@ export interface Profile {
   groupSize: number | null;
   contextLength: number | null;
   weightsBytes: number | null;
+  /** Weights held at each width of a mixed-precision build, widest use first; empty when there is one width. */
+  widths: number[];
+  /** Float type of the weights that are not packed: "bf16". */
+  dtype: string | null;
+  /** From the checkpoint's own README; null / empty where it says nothing. */
+  license: string | null;
+  baseModel: string[];
+  languages: string[];
   /** null: the card has no speculative block (not a text model, or an older server). */
   drafter: DrafterPlan | null;
   prefixCache: {
@@ -61,6 +72,7 @@ export function parseProfile(card: unknown): Profile | null {
   const y = rec(rec(card).yunshu);
   if (Object.keys(y).length === 0) return null;
   const q = y.quantization ? rec(y.quantization) : null;
+  const from = rec(y.origin);
   const sp = y.speculative ? rec(y.speculative) : null;
   const pc = y.prefix_cache ? rec(y.prefix_cache) : null;
   const method = str(sp?.method);
@@ -87,6 +99,13 @@ export function parseProfile(card: unknown): Profile | null {
     family: str(y.family),
     architecture: str(y.architecture),
     parameters: num(y.parameters),
+    widths: Object.entries(rec(q?.weights_by_bits))
+      .sort((a, b) => Number(b[1]) - Number(a[1]))
+      .map(([bits]) => Number(bits)),
+    dtype: str(y.dtype),
+    license: str(from.license_name) ?? str(from.license) ?? str(from.license_file),
+    baseModel: strs(from.base_model),
+    languages: strs(from.languages),
     quantBits: num(q?.bits),
     groupSize: num(q?.group_size),
     contextLength: num(rec(y.context).length),

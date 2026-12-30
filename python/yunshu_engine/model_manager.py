@@ -192,7 +192,10 @@ def _detect_model_type(model_path: str) -> ModelType:
     # Image gen: diffusion pipeline models have model_index.json
     if (p / "model_index.json").exists():
         return ModelType.IMAGE_GEN
-    if all((p / d).is_dir() for d in ("transformer", "vae", "text_encoder")):
+    if all((p / d).is_dir() for d in ("vae", "text_encoder")) and any(
+        (p / d).is_dir()
+        for d in ("transformer", "unet")  # Stable Diffusion's is a U-Net
+    ):
         return ModelType.IMAGE_GEN
 
     if (p / "rl_agent_config.json").exists():
