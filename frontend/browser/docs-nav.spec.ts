@@ -120,20 +120,30 @@ test.describe("API reference operation picker on a phone", () => {
     isMobile: true,
     hasTouch: true,
   });
-  test("the 177-operation list is capped to the screen, scrolls, and an operation far down can be picked", async ({
+  test("the long operation list is capped to the screen, scrolls, and an operation far down can be picked", async ({
     page,
     browserName,
   }) => {
     test.skip(browserName !== "webkit");
     await installEngine(page);
     await page.goto("/console/#/docs/api/reference");
-    await page.getByRole("combobox").first().tap();
+    await page
+      .getByRole("button", { name: "操作", exact: false })
+      .first()
+      .tap();
     const list = page.locator("[role=listbox]");
     await expect(list).toBeVisible();
     const box = (await list.boundingBox())!;
     expect(box.height).toBeLessThanOrEqual(874);
     expect(box.x + box.width).toBeLessThanOrEqual(402);
+    // a long list is filled in as it is scrolled
     const far = page.locator("[role=option]").nth(120);
+    await expect
+      .poll(async () => {
+        await page.locator("[role=option]").last().scrollIntoViewIfNeeded();
+        return page.locator("[role=option]").count();
+      })
+      .toBeGreaterThan(121);
     await far.scrollIntoViewIfNeeded();
     await far.tap();
     await expect(page).toHaveURL(/reference\?operation=/);

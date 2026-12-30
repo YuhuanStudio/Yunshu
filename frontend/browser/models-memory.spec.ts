@@ -127,9 +127,9 @@ test.describe("models page, mobile and memory ledger", () => {
     page,
   }) => {
     await install(page, null);
+    await page.goto("/console/#/models", { waitUntil: "domcontentloaded" });
     for (const width of [390, 768, 1024]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto("/console/#/models", { waitUntil: "domcontentloaded" });
       const models = page.getByTestId("models");
       // a row keeps Test and the "..." menu at every width (warm up and unload live in it)
       const names = ["試用", "的更多操作"];

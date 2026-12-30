@@ -870,16 +870,19 @@ export function Diagnostics({
               ariaLabel={t("diagnostics.tabs.aria")}
               activeKey={group}
               onChange={(value) => {
-                // The panel is short for an instant while it changes, and Safari pulls the page up at once: it is put back
-                // before the next frame is drawn.
-                const page = document.querySelector(
-                  "[data-testid=page-scroll]",
+                // The panel is short for an instant while it changes. Safari pulls the page up at once, and StableHeight
+                // takes that for the reader scrolling and lets its height go: the page keeps its height until the new
+                // panel stands.
+                const held = document.querySelector<HTMLElement>(
+                  "[data-testid=page-scroll] > *",
                 );
-                const top = page?.scrollTop ?? 0;
+                if (held) held.style.minHeight = `${held.offsetHeight}px`;
                 setGroup(value as Group);
-                requestAnimationFrame(() => {
-                  if (page && page.scrollTop < top) page.scrollTop = top;
-                });
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => {
+                    if (held) held.style.minHeight = "";
+                  }),
+                );
               }}
               tabs={[
                 {
