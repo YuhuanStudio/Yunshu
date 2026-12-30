@@ -19,7 +19,7 @@ from pathlib import Path
 
 # Packaging words, never part of a model's name.
 _PACKAGING = re.compile(
-    r"^(mlx|mflux|gguf|awq|gptq|bf16|fp16|fp32|f16|f32|\d+bit|\d+b?-?bit|oq\d\S*|q\d\S*|mtp|ple|ssd|dflash\d*|"
+    r"^(mlx|mflux|affine\d*|gguf|awq|gptq|bf16|fp16|fp32|f16|f32|\d+bit|\d+b?-?bit|oq\d\S*|q\d\S*|mtp|ple|ssd|dflash\d*|"
     r"int\d+|mxfp\d|nvfp\d|w\d+a\d+|g\d+|multishard|candidate|consistent)$",
     re.IGNORECASE,
 )
@@ -168,10 +168,26 @@ def _family_of(
     return None, None
 
 
-def _same_name(name: str) -> str:
+def same_name(name: str) -> str:
     """A repository name without its packaging words, case and separators."""
     tokens = re.split(r"[-_. ]+", name.lower())
     return "".join(t for t in tokens if t and not _PACKAGING.match(t))
+
+
+def plain_name(name: str) -> str:
+    """A repository name without its packaging words, else as written: what to search the Hub for."""
+    tokens = [t for t in re.split(r"[-_ ]+", name) if t and not _PACKAGING.match(t)]
+    return "-".join(tokens) or name
+
+
+def developer_name(owner: str) -> str:
+    """How a Hub owner is written: "zai-org" is Z.ai; an unknown one as it is."""
+    return _HUB_ORGS.get(owner.lower(), owner)
+
+
+def makes_models(owner: str) -> bool:
+    """Whether a Hub owner is an organisation this table knows as a maker of models, not of conversions."""
+    return owner.lower() in _HUB_ORGS
 
 
 def _card_candidates(model_path: str | Path) -> list[tuple[str, str]]:
@@ -196,17 +212,33 @@ def _card_candidates(model_path: str | Path) -> list[tuple[str, str]]:
         if m:
             for org in re.findall(r"([\w.-]+)/[\w.-]+", m.group(1)):
                 candidates.append((org, "base_model"))
-    own = _same_name(Path(model_path).name)
+    own = same_name(Path(model_path).name)
     links = _HUB_LINK.findall(text)
     # "RadixArk-Qwen4-35B-A3B-Dflash2": some folders carry the owner's name before the repository's
     candidates += [
         (org, "own_link")
         for org, repo in links
-        if own in (_same_name(repo), _same_name(f"{org}-{repo}"))
+        if own in (same_name(repo), same_name(f"{org}-{repo}"))
     ]
     candidates += [(org, "hf_link") for org, _repo in _HUB_LINK.findall(text[:6000])]
     candidates = [(o, src) for o, src in candidates if o.lower() not in _PORTERS]
     return candidates
+
+
+def linked_repositories(model_path: str | Path) -> list[str]:
+    """Repositories of the checkpoint's own name that its README links to, e.g. ``openbmb/MiniCPM-o-5_5``."""
+    try:
+        text = (Path(model_path) / "README.md").read_text(
+            encoding="utf-8", errors="ignore"
+        )[:200_000]
+    except OSError:
+        return []
+    own = same_name(Path(model_path).name)
+    return [
+        f"{org}/{repo}"
+        for org, repo in dict.fromkeys(_HUB_LINK.findall(text))
+        if own in (same_name(repo), same_name(f"{org}-{repo}"))
+    ]
 
 
 def developer_from_card(model_path: str | Path) -> tuple[str | None, str | None]:

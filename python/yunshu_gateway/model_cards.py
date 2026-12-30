@@ -16,10 +16,31 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _with_hub(card: ModelCard, path: str) -> ModelCard:
+    """The card with what an earlier Hub lookup found (nothing is asked here): the maker of the original model, and its
+    introduction, licence and languages where the checkpoint's own files have none."""
+    from yunshu_engine.model_identity import developer_name
+
+    from . import model_hub
+
+    up = (model_hub.cached(Path(path)) or {}).get("upstream")
+    if not up:
+        return card
+    card.developer = developer_name(up["author"])
+    card.developer_hf_owner = up["author"]
+    card.description = card.description or up.get("description")
+    card.origin = {
+        **card.origin,
+        "license": card.origin.get("license") or up.get("license"),
+        "languages": card.origin.get("languages") or up.get("languages") or [],
+    }
+    return card
+
+
 def _safe_card(path: str, **kw) -> ModelCard:
     """A card even when the checkpoint directory is unreadable (never breaks /v1/models)."""
     try:
-        return build_model_card(path, **kw)
+        return _with_hub(build_model_card(path, **kw), path)
     except Exception:
         logger.debug("model card derivation failed for %s", path, exc_info=True)
         mid = kw.get("model_id") or Path(path).name

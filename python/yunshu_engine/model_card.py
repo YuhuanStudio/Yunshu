@@ -14,6 +14,7 @@ This module has no MLX import and is cheap to call.
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import math
@@ -415,7 +416,7 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
     return params, total_bytes
 
 
-def _headers(model_path: Path) -> list[dict]:
+def weight_headers(model_path: Path) -> list[dict]:
     """Every readable weight header below the checkpoint."""
     out = []
     for f in sorted(model_path.rglob("*.safetensors")):
@@ -1243,12 +1244,49 @@ def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | Non
                 ]
                 if candidates:
                     break
-    if not candidates:
-        return None
-    out = candidates[0]
-    if len(out) > 600:
-        out = out[:600].rsplit(" ", 1)[0].rstrip(".,;: ") + "…"
-    return out
+    return _capped(candidates[0]) if candidates else None
+
+
+def _capped(text: str) -> str:
+    if len(text) <= 600:
+        return text
+    return text[:600].rsplit(" ", 1)[0].rstrip(".,;: ") + "…"
+
+
+_SAYS_WHAT = re.compile(
+    r"\b(is|are) (a|an|the|our|one)\b|\b(represents?|consists? of|introduc\w+|releas(e|ing)|open-sourc\w+|unif(y|ies))\b",
+    re.I,
+)
+_NOT_AN_INTRODUCTION = re.compile(
+    r"\b(install|pip|refer to|see the|click|download|visit|join|recommend\w*|guide|via APIs?|hard switch|soft switch|sampling|benchmark\w*|"
+    r"compare[ds]?|feedback|github|discord|technical report|licen[sc]e|cite|citation|for more (details|information)|hardware|bfloat16|"
+    r"converted|quantiz\w+|command|snippet|below|temperature|schedule|transformers|advise|latest version|weight repository|deploy\w*|"
+    r"leaderboard|elo-based|evaluat\w+|datasets?|for example|here is|set)\b",
+    re.I,
+)
+
+
+def introduction(readme: str, name: str) -> str | None:
+    """The paragraph of a model's own README that introduces it, or None. The one that names the model and says what it is
+    wins over earlier ones: makers put notes on sampling, hardware and news above and below it."""
+    words = [w for w in re.split(r"[-_ ]+", name) if len(w) > 2]
+    family = words[0].lower() if words else ""
+    best: tuple[float, str] | None = None
+    for i, raw in enumerate(_readme_paragraphs(readme)[1][:40]):
+        sentences = re.split(r"(?<=[.!?。])\s+", html.unescape(raw).strip())
+        while sentences and sentences[-1].rstrip().endswith(":"):
+            sentences.pop()  # "... brings these improvements:" leads into a list that is not here
+        p = " ".join(sentences)
+        if len(p) < 40:
+            continue
+        score = 3.0 * bool(_SAYS_WHAT.search(p[:220])) - 0.1 * i
+        score += 1.0 * (family in p[:160].lower()) + 1.0 * (len(p) >= 90)
+        # "MiniCPM-V 4.6 is our ...", not a note that mentions it on the way
+        score += 1.5 * p[:60].lower().replace("the ", "", 1).startswith(family)
+        score -= 1.5 * len(_NOT_AN_INTRODUCTION.findall(p[:300]))
+        if score >= 2.5 and (best is None or score > best[0]):
+            best = (score, p)
+    return _capped(best[1]) if best else None
 
 
 def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
@@ -1263,7 +1301,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
     quant = quantization_info(config, p)
     block = config.get("quantization") or config.get("quantization_config")
     block = block if isinstance(block, dict) and block.get("bits") else quant
-    weights = model_origin.precision(_headers(p), block)
+    weights = model_origin.precision(weight_headers(p), block)
     if quant is None and weights["bits"]:
         # packed weights whose config does not say so (mflux writes the width into a component's index)
         quant = {
