@@ -17,7 +17,9 @@ import time
 from pathlib import Path
 
 
-def measure(engine, side: int, references: int, out: Path) -> dict:
+def measure(
+    engine, side: int, references: int, out: Path, reference_side: int | None = None
+) -> dict:
     import mlx.core as mx
     import numpy as np
     from PIL import Image, ImageDraw
@@ -29,7 +31,7 @@ def measure(engine, side: int, references: int, out: Path) -> dict:
 
     family = engine._family
     model = family.for_references(engine._model, bool(references))
-    source_side = side // 2 if family.operation == "upscale" else 1024
+    source_side = side // 2 if family.operation == "upscale" else reference_side or 1024
     blobs = []
     for i in range(references):
         source = Image.new("RGB", (source_side, source_side), (40 + i * 30, 80, 140))
@@ -121,12 +123,23 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--references", required=True, help="comma-separated counts, e.g. 0,4"
     )
+    parser.add_argument(
+        "--reference-sides",
+        help="comma-separated reference sizes (Klein only); vary size independently of count/output",
+    )
     parser.add_argument("--memory-budget-gb", required=True, type=float)
     parser.add_argument("--artifacts-dir", required=True, type=Path)
     args = parser.parse_args(argv)
     if not os.environ.get("GPUQ_JOB_ID"):
         parser.error("GPU work requires gpuq submit --priority -3")
     counts = [int(value) for value in args.references.split(",")]
+    reference_sides = (
+        [int(value) for value in args.reference_sides.split(",")]
+        if args.reference_sides
+        else [None]
+    )
+    if any(side is not None and (side < 16 or side > 2048) for side in reference_sides):
+        parser.error("reference sides must be 16..2048")
     with tempfile.TemporaryDirectory(prefix="yunshu-workspace-home-") as directory:
         os.environ["HOME"] = directory
         os.environ["HF_HUB_OFFLINE"] = "1"
@@ -150,19 +163,31 @@ def main(argv=None) -> int:
                 for n in counts
             ):
                 raise ValueError("references: outside the declared range")
+            if args.reference_sides and engine._family.key != "flux2-klein-4b":
+                raise ValueError(
+                    "reference-sides: only Klein has independent references"
+                )
             await engine.start()
             try:
                 rows = []
-                for count in counts:
-                    row = await asyncio.wrap_future(
-                        engine._executor.submit(
-                            lambda count=count: measure(
-                                engine, args.size, count, args.artifacts_dir
+                for reference_side in reference_sides:
+                    for count in counts:
+                        if not count and reference_side != reference_sides[0]:
+                            continue
+                        out = args.artifacts_dir
+                        if reference_side is not None:
+                            out = out / f"references-{reference_side}"
+                        row = await asyncio.wrap_future(
+                            engine._executor.submit(
+                                lambda count=count, out=out, reference_side=reference_side: (
+                                    measure(
+                                        engine, args.size, count, out, reference_side
+                                    )
+                                )
                             )
                         )
-                    )
-                    rows.append(row)
-                    print(json.dumps(row), flush=True)
+                        rows.append(row)
+                        print(json.dumps(row), flush=True)
                 return {
                     "family": engine._family.key,
                     "rows": rows,

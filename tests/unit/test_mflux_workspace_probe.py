@@ -53,3 +53,18 @@ def test_workspace_probe_refuses_unqueued_execution(tmp_path, monkeypatch):
                 str(tmp_path),
             ]
         )
+
+
+@pytest.mark.parametrize("count,reference_side", [(1, 64), (1, 128), (2, 64), (2, 128)])
+def test_reference_geometry_is_independent_of_count_and_output(
+    tmp_path, count, reference_side
+):
+    engine = MfluxImageEngine(KLEIN.key)
+    engine._model = model_for(KLEIN)
+    out = tmp_path / f"references-{reference_side}"
+    row = probe.measure(engine, 64, count, out, reference_side)
+    assert row["references"] == count
+    assert row["reference_side"] == reference_side
+    assert row["side"] == 64
+    assert all(row["checks"].values())
+    assert (out / f"64-{count}.png").is_file()
