@@ -112,6 +112,7 @@ class LinearRoute(enum.Enum):
     STOCK_QMM = (
         "stock_qmm"  # NAX device, no atom or tail takes the rows: stock QMM, counted
     )
+    LANE_VECTOR = "lane_vector"  # one row on the lane layout: the vector kernel
     LANE_PIECE = "lane_piece"  # at most one piece of rows
     LANE_PIECES = "lane_pieces"  # more rows: the lane kernel in pieces
     # decode window: the vocabulary projection (quantized embedding read as a linear) over the window rows
@@ -131,9 +132,11 @@ def linear_route(
     *,
     split: bool,
     stock_rows: int,
+    nt: int | None = None,
 ) -> LinearRoute:
     """The kernel for an ``m``-row call of a ``k`` x ``n`` projection. ``split`` is split-invariant prefill running
-    (``span.split_active()`` in a prompt body); ``stock_rows`` is the armed stock-rows threshold (0: off).
+    (``span.split_active()`` in a prompt body); ``stock_rows`` is the armed stock-rows threshold (0: off); ``nt`` is the
+    lane layout's columns per tile (None: not the lane layout).
     Each envelope is the owning kernel's own predicate (``nax_prefill``); this function only orders them."""
     R = LinearRoute
     if split:
@@ -155,6 +158,8 @@ def linear_route(
             return R.STOCK_TAIL
         if n >= NARROW:
             return R.STOCK_QMM
+    if m == 1 and nt == lane_qmv.NT and lane_qmv.supports(n, k, bits, group, tiled):
+        return R.LANE_VECTOR
     return R.LANE_PIECE if m <= PIECE else R.LANE_PIECES
 
 
@@ -415,8 +420,8 @@ class LaneLinear(nn.Module):
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
     def _one_row_plan(self) -> _OnePlan:
-        """The one-row launch plan of this projection, from its shape: the lane plan (used after a first full call) and,
-        where the layout and device take it, the vector kernel's K slices."""
+        """What this projection's one-row call runs, decided once by ``linear_route``: the vector kernel (its K slices),
+        else the lane plan, used after a first full call."""
         plan = lane_qmm.one_row_plan(
             self.output_dims,
             self.input_dims,
@@ -426,20 +431,38 @@ class LaneLinear(nn.Module):
             group=self.group_size,
             bits=self.bits,
         )
+        # no plan: a device or layout without the lane's one-row launch, which keeps its own path
         vector = (
             plan is not None
-            and self.nt == lane_qmv.NT
-            and lane_qmv.supports(
-                self.output_dims,
+            and linear_route(
+                1,
                 self.input_dims,
+                self.output_dims,
                 self.bits,
                 self.group_size,
                 self.tiled,
+                split=False,
+                stock_rows=0,
+                nt=self.nt,
             )
+            is LinearRoute.LANE_VECTOR
         )
         return _OnePlan(
             plan,
             lane_qmv.split_k(self.output_dims, self.input_dims) if vector else None,
+        )
+
+    def _route(self, m: int, one_row: bool = False) -> LinearRoute:
+        return linear_route(
+            m,
+            self.input_dims,
+            self.output_dims,
+            self.bits,
+            self.group_size,
+            self.tiled,
+            split=gdn_prefill.split_projection(),
+            stock_rows=arming.stock_rows(),
+            nt=self.nt if one_row else None,
         )
 
     def __call__(self, x: mx.array) -> mx.array:
@@ -486,16 +509,9 @@ class LaneLinear(nn.Module):
         if dtype != mx.bfloat16:
             x2 = x2.astype(mx.bfloat16)
         m = int(x2.shape[0])
-        route = linear_route(
-            m,
-            self.input_dims,
-            self.output_dims,
-            self.bits,
-            self.group_size,
-            self.tiled,
-            split=gdn_prefill.split_projection(),
-            stock_rows=arming.stock_rows(),
-        )
+        if m == 1 and self._one is None:
+            self._one = self._one_row_plan()
+        route = self._route(m, m == 1 and self._one.plan is not None)
         R = LinearRoute
         reuse = x if arming.sum_reuse() and dtype == mx.bfloat16 and m <= 128 else None
         if route is R.SPLIT_NARROW_ATOM:
@@ -526,6 +542,10 @@ class LaneLinear(nn.Module):
             if nax_prefill.enabled():
                 _note_stock_prefill(m, self.input_dims, self.output_dims, self.bits)
             y = self._stock_qmm(x2)
+        elif route is R.LANE_VECTOR:
+            y = lane_qmv.qmv_one(
+                x2, self["weight"], self["sbt"], self.output_dims, self.input_dims
+            )
         elif route is R.LANE_PIECE:
             y = self._rows(x2, cache_input=reuse)
         else:
@@ -535,8 +555,6 @@ class LaneLinear(nn.Module):
         if "bias" in self:
             y = y + self["bias"]
         if m == 1:
-            if self._one is None:
-                self._one = self._one_row_plan()
             self._one.validated = True
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
