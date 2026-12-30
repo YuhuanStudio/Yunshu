@@ -12,6 +12,17 @@ Fails closed: no trace lines is an error.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -158,7 +169,7 @@ def driver(args) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     log_path = out.with_suffix(".server.log")
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="1",
         YUNSHU_APC_DISK="0",
@@ -242,6 +253,7 @@ def driver(args) -> int:
 
 
 def main() -> int:
+    _hermetic.scrub(in_place=True)
     argv = sys.argv[1:]
     if argv[:1] == ["--serve"]:
         install()

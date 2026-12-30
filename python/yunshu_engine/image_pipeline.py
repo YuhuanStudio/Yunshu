@@ -1,23 +1,9 @@
 from __future__ import annotations
 
-"""Image generation pipeline registry — pluggable diffusion architecture support.
+"""Picture pipeline metadata and driver selection from the shared family declarations.
 
-Provides a registry that maps model paths/names to the correct pipeline
-implementation. Currently supports:
-- Z-Image (Turbo/Dev) — ZImageTransformer + Qwen3 text encoder + VAE
-- Flux (Dev/Schnell) — placeholder for future Flux pipeline support
-- Flux2 (Klein) — placeholder for future Flux2 pipeline support
-- Qwen-Image — placeholder for future Qwen-Image pipeline support
-
-Architecture:
-  DiffusionPipeline: Abstract base for all image generation pipelines
-  PipelineRegistry: Maps model paths → pipeline classes
-  AutoPipeline: Auto-detects pipeline type from model directory structure
-
-Integration:
-  - ImageGenEngine delegates to the appropriate pipeline via registry
-  - Model manager detects pipeline type during model loading
-  - Gateway endpoints remain the same regardless of pipeline type
+Historic placeholder entries describe upstream architectures, not a promise they load.
+Supported variant metadata is taken from the same declaration as its serving engine.
 """
 
 import logging
@@ -35,6 +21,7 @@ class PipelineType(StrEnum):
     FLUX = "flux"
     FLUX2 = "flux2"
     QWEN_IMAGE = "qwen_image"
+    MFLUX = "mflux"
     UNKNOWN = "unknown"
 
 
@@ -190,6 +177,47 @@ register_pipeline(
 # ── Auto-detection ──
 
 
+def _declared_info(family) -> PipelineInfo:
+    features = (
+        ["upscale"]
+        if family.operation == "upscale"
+        else (["text2img"] if not family.minimum_references else [])
+    )
+    if family.references and family.operation != "upscale":
+        features += [
+            "img2img" if family.driver == "zimage" else "instruction_edit",
+            "references",
+        ]
+    features += [
+        name
+        for name, enabled in {
+            "inpaint": family.mask,
+            "controlnet": family.control,
+            "lora": family.lora,
+            "transparency": family.transparency,
+            "preview": family.streaming,
+            "enhance_prompt": family.enhance_prompt,
+        }.items()
+        if enabled
+    ]
+    return PipelineInfo(
+        PipelineType(family.pipeline_kind),
+        family.title,
+        family.source,
+        features,
+        family.steps,
+        family.default_size,
+        family.latent_channels,
+        family.vae_scale,
+    )
+
+
+from .arch.formats.picture_families import FAMILIES  # noqa: E402
+
+for _key, _family in FAMILIES.items():
+    register_pipeline(_key, _declared_info(_family))
+
+
 def detect_pipeline_type(model_path: str) -> PipelineType:
     """Auto-detect pipeline type from model directory structure.
 
@@ -200,6 +228,11 @@ def detect_pipeline_type(model_path: str) -> PipelineType:
     """
     path_lower = model_path.lower()
     path = Path(model_path)
+    from .arch.formats.picture_families import family_for_path
+
+    family = family_for_path(model_path)
+    if family is not None:
+        return PipelineType(family.pipeline_kind)
 
     # Name-based detection
     path_lower = path_lower.replace("mflux", "")  # the packing, not a FLUX model
@@ -239,6 +272,14 @@ def detect_pipeline_type(model_path: str) -> PipelineType:
 
 def get_pipeline_info_for_path(model_path: str) -> PipelineInfo:
     """Get pipeline info for a model path, creating a default if not registered."""
+    info = get_pipeline_info(Path(model_path).name)
+    if info is not None:
+        return info
+    from .arch.formats.picture_families import family_for_path
+
+    family = family_for_path(model_path)
+    if family is not None:
+        return _declared_info(family)
     pipeline_type = detect_pipeline_type(model_path)
 
     # Try to find a registered pipeline matching the path
@@ -265,41 +306,10 @@ def get_pipeline_info_for_path(model_path: str) -> PipelineInfo:
 
 
 def create_pipeline_for_path(model_path: str, config=None):
-    """Create the appropriate pipeline instance for a model path.
-
-    Currently returns ImageGenEngine for all types (Z-Image only fully supported).
-    Other types will be supported as their implementations are completed.
-    """
-    pipeline_type = detect_pipeline_type(model_path)
-
-    if pipeline_type == PipelineType.Z_IMAGE:
-        from .image_engine import ImageGenEngine
-
-        return ImageGenEngine(
-            model_path, config, quantize=image_quantize_bits(model_path)
-        )
-
-    if pipeline_type in (PipelineType.FLUX, PipelineType.FLUX2):
-        logger.warning(
-            f"Pipeline type {pipeline_type.value} not yet natively supported, "
-            f"falling back to Z-Image engine. Check model compatibility."
-        )
-        from .image_engine import ImageGenEngine
-
-        return ImageGenEngine(
-            model_path, config, quantize=image_quantize_bits(model_path)
-        )
-
-    if pipeline_type == PipelineType.QWEN_IMAGE:
-        return image_engine_class(model_path)(
-            model_path, config, quantize=image_quantize_bits(model_path)
-        )
-
-    # Unknown type — try Z-Image engine as best effort
-    logger.warning(f"Unknown pipeline type for {model_path}, attempting Z-Image engine")
-    from .image_engine import ImageGenEngine
-
-    return ImageGenEngine(model_path, config, quantize=image_quantize_bits(model_path))
+    """Build the declared family, with the same quantization choice as the image engines."""
+    return image_engine_class(model_path)(
+        model_path, config, quantize=image_quantize_bits(model_path)
+    )
 
 
 def image_quantize_bits(model_path: str) -> int | None:
@@ -314,12 +324,28 @@ def image_quantize_bits(model_path: str) -> int | None:
 
 
 def image_engine_class(model_path: str):
-    """The engine class for an image checkpoint: Qwen-Image-2.1 (mflux backend) by its ``model_index.json``, else the
-    Z-Image engine (the only other layout that loads)."""
-    from .qwen21_image_engine import Qwen21ImageEngine, is_qwen21_checkpoint
+    """Choose a declared driver; never feed another architecture's weights to Z-Image."""
+    from .arch.formats.picture_families import family_for_path, known_picture_name
 
-    if is_qwen21_checkpoint(model_path):
+    family = family_for_path(model_path)
+    if family is not None and family.driver == "native":
+        from .mflux_image_engine import MfluxImageEngine
+
+        return MfluxImageEngine
+    if family is not None and family.driver == "qwen21":
+        from .qwen21_image_engine import Qwen21ImageEngine
+
         return Qwen21ImageEngine
+    if family is None and (
+        known_picture_name(model_path)
+        or detect_pipeline_type(model_path)
+        in (
+            PipelineType.FLUX,
+            PipelineType.FLUX2,
+            PipelineType.QWEN_IMAGE,
+        )
+    ):
+        raise ValueError(f"model: no declared mflux family for {model_path}")
     from .image_engine import ImageGenEngine
 
     return ImageGenEngine

@@ -16,6 +16,17 @@ through an ssh tunnel; the server is killed with kill -9 on every exit path.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import atexit
 import base64
@@ -172,7 +183,7 @@ def main() -> int:
         print("M3_MODELS is not set: run this through scripts/dev/m3run")
         return 2
     env = {
-        **os.environ,
+        **_hermetic.scrub()[0],
         "PYTHONPATH": str(Path(__file__).resolve().parents[2] / "python"),
     }
     log = open("studio-server.log", "w")  # noqa: SIM115 - held for the server lifetime
@@ -189,7 +200,7 @@ def main() -> int:
         ],
         stdout=log,
         stderr=subprocess.STDOUT,
-        env=env,
+        env=_hermetic.server_env(declared=env),
     )
 
     def stop(*_a: object) -> None:

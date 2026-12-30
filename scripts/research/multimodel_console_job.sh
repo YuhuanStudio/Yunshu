@@ -1,4 +1,5 @@
 #!/bin/bash
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 # gpuq job: a multi-model engine (LLM + VLM + embedding + ASR + TTS + image loaded at once) under mixed load on every
 # modality while every console page is captured. One phase per tree, so the same load and screenshots can be taken on
 # the parent (before) and on the change (after) in one queue slot.
@@ -17,7 +18,7 @@ for spec in "$@"; do
   H=$OUT/home-$PHASE; mkdir -p "$H"
   export HOME=$H YUNSHU_HOME=$H/.yunshu YUNSHU_APC_DISK=0 YUNSHU_DEBUG_ROUTES=1 YUNSHU_AUTH_DISABLED=true \
     YUNSHU_ALLOW_AUTO_LOAD=1 YUNSHU_CONSOLE=0 PYTHONPATH=$TREE/python
-  "$PY" -m yunshu_cli serve --models-dir "$MODELS" --port $PORT > "$D/server.log" 2>&1 &
+  "$PY" -m yunshu_verify.hermetic --keep YUNSHU_ALLOW_AUTO_LOAD --keep YUNSHU_APC_DISK --keep YUNSHU_AUTH_DISABLED --keep YUNSHU_CONSOLE --keep YUNSHU_DEBUG_ROUTES --keep YUNSHU_HOME --keep HOME -- "$PY" -m yunshu_cli serve --models-dir "$MODELS" --port $PORT > "$D/server.log" 2>&1 &
   SRV=$!
   "$PY" "$DRIVER/scripts/research/multimodel_load.py" --engine http://127.0.0.1:$PORT --seconds 1500 --summary "$D/load-progress.json" \
     --llm Qwen3.5-0.8B-MLX-bf16 --vlm gemma-4-e2b-it-4bit --embed Qwen3-Embedding-0.6B \

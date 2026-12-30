@@ -16,8 +16,10 @@ mflux owns the model code and the denoise loop. Nothing here copies either: a pi
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
+import tempfile
 import time
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
@@ -32,6 +34,18 @@ from PIL import Image
 from yunshu_engine import engagement, mflux_decode
 
 # -- the greenlet driver -------------------------------------------------------------------------------------
+
+
+def shared_model(base: Any, cls: type) -> Any:
+    """An upstream model view over the same parameters, callbacks and caches (never a reload)."""
+    model: Any = cls.__new__(cls)  # type: ignore[call-overload]  # an mflux nn.Module class, constructed without loading
+    nn.Module.__init__(model)
+    for key, value in base.items():
+        model[key] = value
+    model.__dict__.update(
+        {k: v for k, v in base.__dict__.items() if k not in model.__dict__}
+    )
+    return model
 
 
 def _switch_out(value: Any) -> None:
@@ -86,11 +100,16 @@ def _stop_exception() -> type[BaseException]:
 @contextlib.contextmanager
 def _method(obj: Any, name: str, replacement: Any) -> Iterator[None]:
     """``obj.name`` is ``replacement`` for the block, on this instance only."""
+    absent = object()
+    before = obj.__dict__.get(name, absent)
     obj.__dict__[name] = replacement
     try:
         yield
     finally:
-        obj.__dict__.pop(name, None)
+        if before is absent:
+            obj.__dict__.pop(name, None)
+        else:
+            obj.__dict__[name] = before
 
 
 @contextlib.contextmanager
@@ -105,6 +124,40 @@ def _callbacks(registry: Any, *callbacks: Any) -> Iterator[None]:
     finally:
         for name, value in before.items():
             getattr(registry, name)[:] = value
+
+
+@contextlib.contextmanager
+def prompt_reply_slices(model: Any) -> Iterator[None]:
+    """The loaded prompt encoder's rewrite yields at each token's projection, without copying its decode loop.
+
+    A rewrite may emit hundreds of tokens. Keeping that entire call in the first denoise
+    task would hold chat and cancellation until it ended. The projection is evaluated
+    exactly as upstream asks for it; its argmax and cache updates remain upstream's.
+    """
+    encoder = getattr(model, "text_encoder", None)
+    head = getattr(encoder, "lm_head", None)
+    if head is None:
+        yield
+        return
+
+    class Head:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(head, name)
+
+        def __call__(self, *a: Any, **kw: Any) -> Any:
+            assert head is not None
+            out = head(*a, **kw)
+            mx.eval(out)
+            try:
+                _switch_out("rewrite")
+            except BaseException as exc:
+                # mflux's best-effort rewrite catches Exception and falls back. A cancelled
+                # greenlet must unwind, rather than falling back and drawing for nobody.
+                raise asyncio.CancelledError("image prompt rewrite cancelled") from exc
+            return out
+
+    with _method(encoder, "lm_head", Head()):
+        yield
 
 
 # -- strength ------------------------------------------------------------------------------------------------
@@ -479,15 +532,15 @@ class _Sliced:
 
 
 def _in_model_precision(
-    predict: Callable[[Any], Any], sliced: bool = False
-) -> Callable[[Any], Any]:
+    predict: Callable[..., Any], sliced: bool = False
+) -> Callable[..., Any]:
     """mflux's ``_predict`` with the latents in the precision of the weights. Picture to picture starts from a float32
     interpolation and mflux keeps it, which runs every step in float32 (1.64 s against 0.90 s at 1024 px). With
     ``sliced`` the compiled call runs uncompiled and a few blocks at a time."""
     from mflux.models.common.config.model_config import ModelConfig
 
-    def build(transformer: Any) -> Any:
-        run = predict(transformer)
+    def build(transformer: Any, **options: Any) -> Any:
+        run = predict(transformer, **options)
 
         def cast(*, latents: mx.array, **kw: Any) -> Any:
             latents = latents.astype(ModelConfig.precision)
@@ -882,3 +935,52 @@ def large_decode(model: Any, width: int, height: int) -> Iterator[None]:
         return
     with _method(model, "vae", _Vae(model.vae, large=True)):
         yield
+
+
+def native_steps(
+    model: Any,
+    arguments: dict[str, Any],
+    references: list[bytes],
+    reference_argument: str = "image_paths",
+    on_step: Callable[[int, Any], None] | None = None,
+    encoding_method: str | None = None,
+) -> Generator[Any, None, Any]:
+    """An upstream call, unchanged, with the same callback driver for every declared family.
+
+    Some encoders require filenames. Only uploaded bytes enter these request-local files;
+    no caller can name a server path. Closing the generator removes them and callbacks.
+    """
+    with tempfile.TemporaryDirectory(prefix="yunshu-picture-") as directory:
+        args = dict(arguments)
+        if references:
+            paths = []
+            for i, blob in enumerate(references):
+                path = Path(directory) / f"reference-{i}.png"
+                path.write_bytes(blob)
+                paths.append(str(path))
+            args[reference_argument] = (
+                paths[0] if reference_argument == "image_path" else paths
+            )
+
+        def encoded(*a: Any, **kw: Any) -> Any:
+            assert encode is not None
+            out = encode(*a, **kw)
+            mx.eval(
+                [
+                    item[1]
+                    for item in tree_flatten([out])
+                    if isinstance(item[1], mx.array)
+                ]
+            )
+            _switch_out("encoded")
+            return out
+
+        encode = getattr(model, encoding_method) if encoding_method else None
+        encoding = (
+            _method(model, encoding_method, encoded)
+            if encoding_method
+            else contextlib.nullcontext()
+        )
+        with encoding, _callbacks(model.callbacks, _StepPause(on_step)):
+            generated = yield from drive(lambda: model.generate_image(**args))
+        return generated

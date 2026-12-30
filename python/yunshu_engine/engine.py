@@ -468,7 +468,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     @staticmethod
     def _remembered(found: tuple) -> tuple[Any, tuple[int, int]]:
-        from .round_driver.generic import CacheCost
+        from .memory_admission import CacheCost
 
         cost, workspace, fixed = found
         measured = CacheCost(cost)
@@ -1605,10 +1605,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             gate.prefill_span = (
                 expert_stream.STEP_TOKENS
             )  # a layer-major step expands the slots of 16384 tokens at once
-        if gate is not None:
-            gate.cache_fixed = int(
-                getattr(measured, "fixed", 0) or 0
-            )  # recurrent / conv state a cache holds at any length
         if gate is not None and getattr(self, "_apc_backend", None) is not None:
             # what the checkpoint flush copies, as a multiple of the KV bytes (memory_admission.APC_FLUSH_KV_FACTOR)
             gate.flush_per_token = int(gate.kv_per_token * APC_FLUSH_KV_FACTOR)

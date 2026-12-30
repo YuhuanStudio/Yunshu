@@ -1,4 +1,5 @@
 #!/bin/zsh
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 # Start `yunshu serve -m MODEL -p PORT`, wait for /health, run `python SCRIPT PORT [args]`, then
 # kill -9 the server whatever happens.
 #   usage: serve_and_run.sh MODEL PORT SCRIPT [script args...]
@@ -11,7 +12,7 @@ cd "$ROOT" || exit 2
 export PYTHONPATH=$ROOT/python${OLLAMA_PYLIBS:+:$OLLAMA_PYLIBS}
 PY=${YUNSHU_PY:-$ROOT/.venv/bin/python}
 LOG=${TMPDIR:-/tmp}/serve_and_run_$P.log
-$PY -m yunshu_cli serve -m "$M" -p "$P" > "$LOG" 2>&1 &
+$PY -m yunshu_verify.hermetic  -- $PY -m yunshu_cli serve -m "$M" -p "$P" > "$LOG" 2>&1 &
 SP=$!
 trap 'kill -9 $SP 2>/dev/null; wait $SP 2>/dev/null' EXIT INT TERM
 for i in $(seq 1 240); do

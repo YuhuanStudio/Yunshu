@@ -1,0 +1,55 @@
+{
+  "yunshu_engine/apc/disk_budget.py:DiskBudget.prune_stale": [
+    "tests/unit/test_cache_disk_budget.py::test_stale_namespace_is_pruned_fresh_and_own_are_kept",
+    "tests/unit/test_apc_disk_storage_r3.py::test_a_dead_namespace_with_span_plans_is_removed"
+  ],
+  "yunshu_engine/apc/fingerprint.py:checkpoint_fingerprint": [
+    "tests/unit/test_cache_fingerprint.py::test_each_identity_part_changes_the_fingerprint",
+    "tests/unit/test_cache_fingerprint.py::test_adapter_extra_and_format_version"
+  ],
+  "yunshu_engine/arch/qwen4/mtp.py:adapt_head": [
+    "tests/unit/test_qwen4_mtp.py::test_adapt_head_swaps_only_a_head_the_exact_kernel_cannot_read"
+  ],
+  "yunshu_engine/kernels/moe_rows.py:sort_threshold": [
+    "tests/unit/test_moe_rows_pure.py::test_the_sort_threshold_is_read_from_source_once_per_class"
+  ],
+  "yunshu_engine/apc_chunks.py:block_rates": [
+    "tests/unit/test_apc_chunks.py::test_a_rate_array_is_cut_on_its_own_rows",
+    "tests/unit/test_apc_chunks.py::test_a_fixed_state_array_of_the_same_length_is_not_cut"
+  ],
+  "yunshu_engine/apc_chunks.py:chunk_rows": [
+    "tests/unit/test_apc_chunks.py::test_a_rate_array_is_cut_on_its_own_rows",
+    "tests/unit/test_apc_chunks.py::test_a_length_the_rate_does_not_divide_keeps_its_rest_in_the_tail"
+  ],
+  "yunshu_engine/apc_chunks.py:read_info": [
+    "tests/unit/test_apc_chunks.py::test_a_reader_that_does_not_know_rates_refuses_the_file"
+  ],
+  "yunshu_engine/apc_manager.py:_index_block_rates": [
+    "tests/unit/test_apc_chunks.py::test_a_rate_array_is_cut_on_its_own_rows"
+  ],
+  "yunshu_engine/apc_manager.py:SpillDiskStore._write_chunked": [
+    "tests/unit/test_apc_chunks.py::test_a_rate_array_is_cut_on_its_own_rows",
+    "tests/unit/test_apc_chunks.py::test_a_length_the_rate_does_not_divide_keeps_its_rest_in_the_tail"
+  ],
+  "yunshu_engine/apc_manager.py:SpillDiskStore._chunked_arrays_steps": [
+    "tests/unit/test_apc_chunks.py::test_a_rate_array_is_cut_on_its_own_rows"
+  ],
+  "yunshu_engine/apc_manager.py:YunshuAPCManager._oversized_write_due": [
+    "tests/unit/test_quality_coverage.py::test_oversized_store_accounts_for_only_the_append_bytes"
+  ],
+  "yunshu_engine/apc_manager.py:SpillDiskStore._chunked_arrays": [
+    "tests/unit/test_apc_chunked_batch.py::test_chunked_arrays_identical"
+  ],
+  "yunshu_engine/arch/qwen4/mtp.py:configure_lane": [
+    "tests/unit/test_qwen4_lane.py::test_default_keeps_upstream_arithmetic"
+  ],
+  "yunshu_engine/apc/fingerprint.py:FORMAT_VERSION": [
+    "tests/unit/test_cache_fingerprint.py::test_adapter_extra_and_format_version"
+  ],
+  "yunshu_gateway/diagnostics/system.py:check_versions": [
+    "tests/unit/test_doctor_version_pep440.py::test_check_versions_accepts_the_final_release_of_a_dev_floor"
+  ],
+  "yunshu_gateway/diagnostics/system.py:min_versions": [
+    "tests/unit/test_doctor_checks.py::test_minimums_come_from_the_dependency_metadata"
+  ]
+}

@@ -123,5 +123,5 @@ def in_parts(
             pause()
             since[0] = time.perf_counter()
 
-    walk = _by_strips if hasattr(vae, "decode_mode") else _in_halo_rows
+    walk = _in_halo_rows if hasattr(vae, "_to_nhwc") else _by_strips
     return walk(vae, latents, tick)

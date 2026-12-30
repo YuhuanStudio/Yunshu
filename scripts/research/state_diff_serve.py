@@ -1,6 +1,19 @@
 """``yunshu serve`` plus a state snapshotter: touch $SNAP_DIR/<name>.req and the process-global scalars / small containers of
 every yunshu / mlx_lm / mlx_vlm module are written to $SNAP_DIR/<name>.json (N-7 leak hunting; run under gpuq)."""
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+if __name__ == "__main__":
+    _hermetic.scrub(in_place=True)
+
 import json
 import os
 import sys

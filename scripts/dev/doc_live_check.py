@@ -14,6 +14,17 @@ machine that is timing something: it loads a model.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import json
 import os
 import re
@@ -87,7 +98,7 @@ def main() -> int:
     model = sys.argv[1]
     home = tempfile.mkdtemp(prefix="doc-live-home-")
     env = {
-        **os.environ,
+        **_hermetic.scrub()[0],
         "HOME": home,
         "YUNSHU_GATEWAY_URL": URL,
         "NO_COLOR": "1",
@@ -105,7 +116,7 @@ def main() -> int:
             str(PORT),
             "--no-console",
         ],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=(Path(home) / "server.log").open("w"),
         stderr=subprocess.STDOUT,
     )

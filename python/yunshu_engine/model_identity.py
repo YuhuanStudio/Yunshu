@@ -19,7 +19,7 @@ from pathlib import Path
 
 # Packaging words, never part of a model's name.
 _PACKAGING = re.compile(
-    r"^(mlx|gguf|awq|gptq|bf16|fp16|fp32|f16|f32|\d+bit|\d+b?-?bit|oq\d\S*|q\d\S*|mtp|ple|ssd|dflash\d*|"
+    r"^(mlx|mflux|affine\d*|gguf|awq|gptq|bf16|fp16|fp32|f16|f32|\d+bit|\d+b?-?bit|oq\d\S*|q\d\S*|mtp|ple|ssd|dflash\d*|"
     r"int\d+|mxfp\d|nvfp\d|w\d+a\d+|g\d+|multishard|candidate|consistent)$",
     re.IGNORECASE,
 )
@@ -39,6 +39,11 @@ _ACRONYMS = {
     "rl",
     "dpo",
     "sft",
+    "xl",
+    "tdt",
+    "csm",
+    "snac",
+    "hd",
 }
 # Names whose own spelling the token rules would break.
 _SIZE = re.compile(r"^[a-z]?\d+(\.\d+)?[bkmt]$", re.IGNORECASE)  # 0.8B, 27B, e2b, 82M
@@ -59,7 +64,7 @@ _PORTERS = {
     "unsloth",
     "lmstudio-community",
 }
-_HUB_LINK = re.compile(r"huggingface\.co/([\w.-]+)/[\w.-]+")
+_HUB_LINK = re.compile(r"huggingface\.co/([\w.-]+)/([\w.-]+)")
 _BASE_MODEL = re.compile(
     r"^base_model:[ \t]*(.*(?:\n(?:[ \t]+-.*|[ \t]+\S.*))*)", re.MULTILINE
 )
@@ -127,14 +132,31 @@ def derive_display_name(model_id: str) -> str:
     # A leading family spelled with a hyphen ("Z-Image") stays one word.
     lead = ""
     for key, spelled in _SPELLING.items():
-        if "-" in key and low.startswith(key):
+        if "-" in key and re.match(re.escape(key) + r"(?![a-z0-9])", low):
             lead, base = spelled, base[len(key) :]
             break
+    # "MiniCPM-o-5_5" is version 5.5: a repository name may not hold every dot
+    base = re.sub(r"(?<=[-_ ]\d)_(?=\d+(?:[-_ ]|$))", ".", base)
     tokens = [t for t in re.split(r"[-_ ]+", base) if t]
     kept = [t for t in tokens if not _PACKAGING.match(t)]
     words = [_SPELLING.get(t.lower(), _token(t)) for t in kept]
     name = " ".join(([lead] if lead else []) + words).strip()
     return name or model_id.rsplit("/", 1)[-1]
+
+
+def _without_width(name: str, path: Path) -> str:
+    """ "Drama 3 4" is Drama 3 packed to 4 bits: a last bare number that is the width of the weights is no part of the name.
+    A name of one word before it keeps it ("Phi 4")."""
+    words = name.split(" ")
+    if len(words) < 3 or not words[-1].isdigit():
+        return name
+    try:
+        config = json.loads((path / "config.json").read_text())
+        block = config.get("quantization") or config.get("quantization_config")
+        bits = block["bits"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return name
+    return " ".join(words[:-1]) if str(bits) == words[-1] else name
 
 
 def _family_of(
@@ -161,18 +183,46 @@ def _family_of(
     return None, None
 
 
+def same_name(name: str) -> str:
+    """A repository name without its packaging words, case and separators."""
+    tokens = re.split(r"[-_. ]+", name.lower())
+    return "".join(t for t in tokens if t and not _PACKAGING.match(t))
+
+
+def plain_name(name: str) -> str:
+    """A repository name without its packaging words, else as written: what to search the Hub for."""
+    tokens = [t for t in re.split(r"[-_ ]+", name) if t and not _PACKAGING.match(t)]
+    return "-".join(tokens) or name
+
+
+def developer_name(owner: str) -> str:
+    """How a Hub owner is written: "zai-org" is Z.ai; an unknown one as it is."""
+    return _HUB_ORGS.get(owner.lower(), owner)
+
+
+def converts(owner: str) -> bool:
+    """Whether a Hub owner is known to repack other people's models."""
+    return owner.lower() in _PORTERS
+
+
+def makes_models(owner: str) -> bool:
+    """Whether a Hub owner is an organisation this table knows as a maker of models, not of conversions."""
+    return owner.lower() in _HUB_ORGS
+
+
 def _card_candidates(model_path: str | Path) -> list[tuple[str, str]]:
     """The developer a checkpoint's own README names, with where that fact came from.
 
     Reads the model card's ``base_model`` owner(s), then the Hugging Face links in the text (a conversion says
     "converted from hexgrad/Kokoro-82M"), skipping re-hosters like mlx-community. The first owner in the table of
-    known organisations wins; an owner not in the table is returned as written only when nothing else knows it.
-    Returns (developer, "base_model" | "hf_link") or (None, None).
+    known organisations wins; an owner not in the table is returned as written only when nothing else knows it. A link
+    to a repository of the checkpoint's own name comes before every other link, wherever in the card it stands.
+    Returns (developer, "base_model" | "own_link" | "hf_link") or (None, None).
     """
     try:
         text = (Path(model_path) / "README.md").read_text(
             encoding="utf-8", errors="ignore"
-        )[:6000]
+        )[:200_000]
     except OSError:
         return []
     front = re.match(r"^---\n(.*?)\n---", text, re.DOTALL)
@@ -182,10 +232,33 @@ def _card_candidates(model_path: str | Path) -> list[tuple[str, str]]:
         if m:
             for org in re.findall(r"([\w.-]+)/[\w.-]+", m.group(1)):
                 candidates.append((org, "base_model"))
-    for org in _HUB_LINK.findall(text):
-        candidates.append((org, "hf_link"))
+    own = same_name(Path(model_path).name)
+    links = _HUB_LINK.findall(text)
+    # "RadixArk-Qwen4-35B-A3B-Dflash2": some folders carry the owner's name before the repository's
+    candidates += [
+        (org, "own_link")
+        for org, repo in links
+        if own in (same_name(repo), same_name(f"{org}-{repo}"))
+    ]
+    candidates += [(org, "hf_link") for org, _repo in _HUB_LINK.findall(text[:6000])]
     candidates = [(o, src) for o, src in candidates if o.lower() not in _PORTERS]
     return candidates
+
+
+def linked_repositories(model_path: str | Path) -> list[str]:
+    """Repositories of the checkpoint's own name that its README links to, e.g. ``openbmb/MiniCPM-o-5_5``."""
+    try:
+        text = (Path(model_path) / "README.md").read_text(
+            encoding="utf-8", errors="ignore"
+        )[:200_000]
+    except OSError:
+        return []
+    own = same_name(Path(model_path).name)
+    return [
+        f"{org}/{repo}"
+        for org, repo in dict.fromkeys(_HUB_LINK.findall(text))
+        if own in (same_name(repo), same_name(f"{org}-{repo}"))
+    ]
 
 
 def developer_from_card(model_path: str | Path) -> tuple[str | None, str | None]:
@@ -204,7 +277,7 @@ def developer_hf_owner(
     candidates = _card_candidates(model_path) if model_path else []
     # Base model is authoritative; other card links may be unrelated references.
     for owner, source in candidates:
-        if source == "base_model":
+        if source in ("base_model", "own_link"):
             return owner
     parts = model_id.split("/")
     if len(parts) == 2 and parts[0].lower() not in _PORTERS:
@@ -241,6 +314,13 @@ def identity(
     # of a Qwen architecture by another org is that org's model, whatever its model_type says.
     if card_dev:
         developer = card_dev
+    # A folder that begins with an organisation's own name is that organisation's, whatever model it was made from: a
+    # drafter's base_model is the model it drafts for.
+    if model_path:
+        name = _without_width(name, Path(model_path))
+    head = model_id.rsplit("/", 1)[-1].lower().split("-")[0]
+    if head in _HUB_ORGS and f"{head}-" in model_id.lower():
+        developer = _HUB_ORGS[head]
     override = _catalog().get(model_id.lower()) or (
         _catalog().get(Path(model_path).name.lower()) if model_path else None
     )

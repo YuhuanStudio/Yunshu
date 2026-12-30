@@ -132,6 +132,7 @@ Yunshu-only routes under `/v1/yunshu/*` (see also [Auth and keys](/docs/guides/a
 | `POST /v1/yunshu/cache/clear, /cache/tiers/clear` | drop resident APC entries or one tier (admin; refuses with 409 unless engines are idle for the global clear) |
 | `POST /v1/yunshu/downloads`, `GET /v1/yunshu/downloads`, `DELETE /v1/yunshu/downloads/{id}`, `POST /v1/yunshu/downloads/{id}/pause`, `/resume`, `/first` | queue, list and cancel Hugging Face downloads into the models dir, pause and resume one, or move it to the front; refuses with 507 when the disk cannot hold the repo |
 | `GET /v1/yunshu/models/local` | every model on disk, registered or not |
+| `GET /v1/yunshu/models/{id}/hub` | what the Hugging Face Hub knows of a local model: its repository, who quantized it and how, and the original model |
 | `POST /v1/yunshu/models/register`, `DELETE /v1/yunshu/models/register/{model_id}` | register or unregister a local checkpoint without loading it (multi-model mode) |
 | `POST /v1/yunshu/models/{id}/reload`, `GET /v1/yunshu/models/{id}/fit`, `GET /v1/yunshu/models/impact`, `POST /v1/yunshu/models/cancel` | reload to apply settings, dry-run memory fit, eviction impact, cancel a load or pull |
 | `GET /v1/yunshu/logs, /logs/stream` | redacted in-memory server log ring (admin), plain or as server-sent events |

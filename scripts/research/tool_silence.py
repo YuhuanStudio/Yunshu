@@ -4,6 +4,17 @@ Usage: tool_silence.py MODEL_DIR [PORT]. Starts uvicorn, sends a required ``Writ
 Messages and Responses, and prints per route the longest gap between any bytes and between
 argument pieces. Exit 1 when a route sent no argument piece."""
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import json
 import os
 import subprocess
@@ -124,11 +135,11 @@ def main():
         PORT = int(sys.argv[2])
         BASE = f"http://127.0.0.1:{PORT}"
     model = sys.argv[1]
-    env = {**os.environ, "YUNSHU_MODEL": model, "PYTHONPATH": "python"}
+    env = {**_hermetic.scrub()[0], "YUNSHU_MODEL": model, "PYTHONPATH": "python"}
     server = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "--app-dir", "python",
          "yunshu_gateway.main:app", "--host", "127.0.0.1", "--port", str(PORT)],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=open(LOG, "w"),  # noqa: SIM115
         stderr=subprocess.STDOUT,
     )  # fmt: skip

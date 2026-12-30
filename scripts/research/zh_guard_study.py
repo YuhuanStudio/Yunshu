@@ -11,6 +11,17 @@ best Chinese token the English word was taken, which is what a penalty has to co
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -173,7 +184,7 @@ def main() -> int:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = dict(
-        {k: v for k, v in os.environ.items() if not k.startswith("YUNSHU_")},
+        {k: v for k, v in _hermetic.scrub()[0].items() if not k.startswith("YUNSHU_")},
         HOME=tempfile.mkdtemp(prefix="zh-home-"),
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="true",
@@ -185,7 +196,7 @@ def main() -> int:
             [sys.executable, "-m", "yunshu_cli", "serve", "--model", a.model]
             + ["--host", "127.0.0.1", "--port", str(port), "--no-console"],
             cwd=tree,
-            env=env,
+            env=_hermetic.server_env(declared=env),
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,

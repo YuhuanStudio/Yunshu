@@ -58,6 +58,17 @@ export interface EngineModelStatus {
   /** What the checkpoint takes in and gives out: text, image, audio, video / text, audio, image, embedding, score. */
   input_modalities?: string[];
   output_modalities?: string[];
+  /** The card's kind: what the model is. `kind` says which engine loads it. */
+  card_kind?: string | null;
+  /** What the checkpoint itself can do, and what of it the engine does not serve yet. */
+  checkpoint_modalities?: {
+    input: string[];
+    output: string[];
+    full_duplex: boolean;
+    not_served: string[];
+  } | null;
+  /** `tier: "not_supported"`: this version has no class for the architecture. */
+  support?: { tier?: string; label?: string };
   context_length?: number | null;
   /** Memory this model holds (weights, prefix cache, live KV); read with parseMemory (model-activity.ts). */
   memory?: Record<string, unknown>;

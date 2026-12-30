@@ -26,6 +26,17 @@ on exit.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import atexit
 import contextlib
@@ -63,7 +74,7 @@ class Server:
         home.mkdir(parents=True, exist_ok=True)
         e = {
             k: v
-            for k, v in os.environ.items()
+            for k, v in _hermetic.scrub()[0].items()
             if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_"))
         }
         e.update(HOME=str(home), HF_HUB_OFFLINE="1", NO_PROXY="127.0.0.1", **env)
@@ -74,7 +85,7 @@ class Server:
             [binary, "serve", "-m", checkpoint, "--port", str(self.port)],
             stdout=log.open("ab"),
             stderr=subprocess.STDOUT,
-            env=e,
+            env=_hermetic.server_env(declared=e),
         )
         # A stopped / timed-out job must not leave the server holding the GPU.
         atexit.register(self.kill)

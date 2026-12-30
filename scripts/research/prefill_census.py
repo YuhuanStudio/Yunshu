@@ -14,6 +14,17 @@ buffers, so the request that carries it produces garbage: a profiling run, never
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import ctypes
@@ -138,7 +149,7 @@ def driver(args) -> int:
     flag.unlink(missing_ok=True)
     log_path = out.with_suffix(".server.log")
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=str(here.parents[2] / "python"),
         DYLD_INSERT_LIBRARIES=str(host.METALRT / "libmetalrt_trace2.dylib"),
         PREFILL_CENSUS_FLAG=str(flag),
@@ -224,6 +235,7 @@ def driver(args) -> int:
 
 
 def main() -> int:
+    _hermetic.scrub(in_place=True)
     argv = sys.argv[1:]
     if argv[:1] == ["--serve"]:
         install()

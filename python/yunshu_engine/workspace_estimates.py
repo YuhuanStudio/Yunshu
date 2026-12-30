@@ -5,8 +5,9 @@ scripts/research/modality_working_set.py through gpuq on the M5 (results: result
 the job named beside each table). The estimate of a request is the measured value of the smallest measured size that
 is at least as large (never an interpolation: between two points it is the larger one). Above the largest measured
 size it is the largest measured value, which is only honest where the measurement had levelled off; a table whose
-last points still grew says so. A request whose model family has no measurement gets no estimate (0): it is counted
-as GPU-busy but reserves nothing (reported, never invented).
+last points still grew says so. Here a request whose model family has no measurement gets no estimate (0): it is
+counted as GPU-busy but reserves nothing (reported, never invented). Native mflux picture families instead keep
+bounded measurements in ``arch.formats.picture_families`` and refuse unmeasured sizes before execution.
 
 Measured on one checkpoint per family (the figure is the model's activations, so another size of the same family is
 off by its width): Z-Image-Turbo-MLX-4bit, Kokoro-82M-bf16, Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16, Qwen3-ASR-1.7B-bf16,

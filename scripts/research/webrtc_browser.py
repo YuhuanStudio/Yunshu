@@ -9,6 +9,17 @@ otherwise. Nothing listens beyond ``address``.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import asyncio
 import sys
 import threading
@@ -58,6 +69,7 @@ async function call() {
 
 
 def main(argv: list[str]) -> int:
+    _hermetic.scrub(in_place=True)
     if len(argv) != 2 or not 18990 <= int(argv[1]) <= 18999:
         print(__doc__)
         return 2

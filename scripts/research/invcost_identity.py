@@ -8,6 +8,17 @@ text compared), kills the server. Exit 1 when any arm's text differs from the fi
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -35,7 +46,7 @@ def differing(texts: dict[str, list[str]]) -> list[tuple[str, int]]:
 
 def run_arm(model: str, tree: str, draft: str, port: int, log: Path) -> list[str]:
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         YUNSHU_HOST="127.0.0.1",
         YUNSHU_CONSOLE="0",
         PYTHONPATH=str(Path(tree) / "python"),
@@ -55,7 +66,7 @@ def run_arm(model: str, tree: str, draft: str, port: int, log: Path) -> list[str
             "--no-console",
         ],
         cwd=tree,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=open(log, "w"),  # noqa: SIM115
         stderr=subprocess.STDOUT,
         start_new_session=True,

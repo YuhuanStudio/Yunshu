@@ -17,6 +17,17 @@ converted with the tokenizer and logged; with neither flag the legacy 40000-char
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import asyncio
 import contextlib
@@ -255,7 +266,7 @@ def main() -> int:
     os.makedirs(a.out, exist_ok=True)
     tree = a.tree or str(HERE.parent.parent)
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         HOME=a.home,
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="true",
@@ -278,7 +289,7 @@ def main() -> int:
             str(a.port),
         ],
         cwd=tree,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=log,
         stderr=subprocess.STDOUT,
         start_new_session=True,

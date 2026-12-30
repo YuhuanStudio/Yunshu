@@ -20,6 +20,17 @@ The server runs with an isolated HOME (empty APC disk tier), is always kill -9'd
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -376,7 +387,11 @@ def load_failure(log_tail: str) -> str | None:
     for ln in log_tail.splitlines():
         if not ln.strip():
             continue
-        if "FATAL" in ln or "load failed" in ln or (ln.startswith("Traceback") and not _logged(prev)):
+        if (
+            "FATAL" in ln
+            or "load failed" in ln
+            or (ln.startswith("Traceback") and not _logged(prev))
+        ):
             return ln[:300]
         prev = ln
     return None
@@ -403,7 +418,7 @@ class Srv:
         self.model_path = model
         env = {
             k: v
-            for k, v in os.environ.items()
+            for k, v in _hermetic.scrub()[0].items()
             if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX"))
         }
         home.mkdir(parents=True, exist_ok=True)
@@ -439,7 +454,7 @@ class Srv:
                 cmd,
                 stdout=lf,
                 stderr=subprocess.STDOUT,
-                env=self._env,
+                env=_hermetic.server_env(declared=self._env),
                 start_new_session=True,
             )
 

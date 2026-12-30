@@ -16,6 +16,7 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.blocks.span import Segment
+from yunshu_engine.memory_admission import CacheCost
 
 from .generic import _probe_vocab, cache_arrays
 
@@ -54,7 +55,7 @@ def measure_cache_cost(
 ) -> tuple[int, int, int]:
     """Bytes one more prompt token adds to a row's cache (``persistent``), measured on the layer's own cache
     after two short spans of ``n1`` / ``n2`` tokens; ``(persistent, 0, 0)``: the packed layers keep no
-    prefill-only slots."""
+    prefill-only slots. Fixed recurrent / convolution state is retained in ``CacheCost.fixed``."""
     span = _probe_vocab(layer.lm)
     sizes: list[int] = []
     for n in (n1, n2):
@@ -67,7 +68,7 @@ def measure_cache_cost(
         sizes.append(_bytes(cache))
         del cache
         mx.clear_cache()
-    return max(0, (sizes[1] - sizes[0]) // (n2 - n1)), 0, 0
+    return CacheCost.from_samples(n1, n2, (sizes[0], 0, 0), (sizes[1], 0, 0))
 
 
 def _extend(cache: list, n: int) -> bool:

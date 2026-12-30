@@ -7,6 +7,17 @@ the remembered verdict without measuring.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import importlib.util
@@ -32,7 +43,7 @@ def start(
         Path(__file__).resolve().parents[2]
     )  # this checkout, not whichever tree the venv's editable install names
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         HOME=home,
         PYTHONPATH=str(tree / "python"),
         YUNSHU_HOST="127.0.0.1",
@@ -52,7 +63,7 @@ def start(
             str(port),
             "--no-console",
         ],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=open(log, "w"),  # noqa: SIM115
         stderr=subprocess.STDOUT,
         cwd=tree,

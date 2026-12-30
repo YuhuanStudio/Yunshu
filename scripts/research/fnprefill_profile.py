@@ -17,6 +17,17 @@ mlx-vlm's ``PromptProcessingBatch``; patching the latter emitted zero rows on th
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import collections
 import functools
 import json
@@ -402,7 +413,10 @@ def driver(args) -> dict:
             lines = parse_log(text)
             # debug (SPEC-46 L067/L068 v4): make the next failure self-explaining — what the
             # request returned and what the log slice held
-            print(f"DBG ctx={ctx} row={row} lines={len(lines)} logbytes={len(text)}", flush=True)
+            print(
+                f"DBG ctx={ctx} row={row} lines={len(lines)} logbytes={len(text)}",
+                flush=True,
+            )
             out["runs"][str(ctx)] = dict(
                 ttft_s=row["ttft_s"],
                 prompt_tokens=row["pt"],
@@ -441,6 +455,7 @@ def driver(args) -> dict:
 
 
 def main(argv=None):
+    _hermetic.scrub(in_place=True)
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] in (["--serve"], ["--serve-plain"]):
         mode = argv.pop(0)

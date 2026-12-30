@@ -11,6 +11,17 @@ over the reference's top-20 tokens plus a tail bucket, and top-1 / top-5 agreeme
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import json
 import math
 import sys
@@ -296,6 +307,7 @@ def run(args) -> None:
 
 
 def main(argv=None) -> int:
+    _hermetic.scrub(in_place=True)
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["serve"]:
         argv.pop(0)

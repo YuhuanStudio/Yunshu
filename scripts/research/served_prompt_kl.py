@@ -11,6 +11,17 @@ compare:  served_prompt_kl.py compare BASE.json CAND.json
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import math
@@ -144,7 +155,7 @@ def capture(a: argparse.Namespace) -> int:
     home = f"{host.BUILD_ROOT}/agentload-home-spkl-{a.port}"
     os.makedirs(home, exist_ok=True)
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         HOME=home,
         YUNSHU_HOME=home + "/.yunshu",
         YUNSHU_APC_DISK="0",
@@ -155,7 +166,7 @@ def capture(a: argparse.Namespace) -> int:
     log = Path(a.out).with_suffix(".server.log").open("w")  # noqa: SIM115 (closed with the process)
     srv = subprocess.Popen(
         [PY, "-m", "yunshu_cli", "serve", "-m", a.model, "--port", str(a.port)],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=log,
         stderr=subprocess.STDOUT,
     )

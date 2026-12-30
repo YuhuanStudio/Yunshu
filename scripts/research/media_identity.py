@@ -11,6 +11,17 @@ the two trees and within a tree (solo == concurrent == repeat). The server is ki
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import json
@@ -314,7 +325,9 @@ def main() -> None:
     )
     ap.add_argument("--env", action="append", default=[])
     a = ap.parse_args()
-    env = dict(os.environ, PYTHONPATH=a.src, YUNSHU_OBSERVE="0", YUNSHU_CONSOLE="0")
+    env = dict(
+        _hermetic.scrub()[0], PYTHONPATH=a.src, YUNSHU_OBSERVE="0", YUNSHU_CONSOLE="0"
+    )
     for kv in a.env:
         k, _, v = kv.partition("=")
         env[k] = v
@@ -332,7 +345,11 @@ def main() -> None:
     ]
     with open(log, "wb") as lf:
         proc = subprocess.Popen(
-            cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True
+            cmd,
+            stdout=lf,
+            stderr=subprocess.STDOUT,
+            env=_hermetic.server_env(declared=env),
+            start_new_session=True,
         )
     url = f"http://127.0.0.1:{a.port}"
     try:

@@ -13,6 +13,17 @@ engine (tests/unit/test_decisions_verify.py, structural checks only).
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import base64
 import contextlib
 import io
@@ -390,7 +401,9 @@ def serve(model_path):
             "--port",
             str(PORT),
         ],
-        env=dict(os.environ, PYTHONPATH="python"),
+        env=_hermetic.server_env(
+            declared=dict(_hermetic.scrub()[0], PYTHONPATH="python")
+        ),
         start_new_session=True,
     )
 

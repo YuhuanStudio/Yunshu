@@ -1,8 +1,18 @@
 """Fail-fast Flash-Next HTTP serving sanity gate, one model/drafter per process."""
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
-import os
 import subprocess
 import sys
 import time
@@ -47,7 +57,7 @@ def main(argv=None):
     home.mkdir(exist_ok=True)
     root = Path(__file__).resolve().parents[2]
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=str(root / "python"),
         HOME=str(home),
         YUNSHU_APC_DISK="0",
@@ -75,7 +85,7 @@ def main(argv=None):
                 str(args.port),
             ],
             cwd=root,
-            env=env,
+            env=_hermetic.server_env(declared=env),
             stdout=log,
             stderr=log,
         )

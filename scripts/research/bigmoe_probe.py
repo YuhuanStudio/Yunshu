@@ -4,6 +4,17 @@ This is an absolute admission/correctness probe, not a cross-model speed verdict
 It imports no MLX; the child server runs only inside its enclosing gpuq job.
 """
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -110,7 +121,7 @@ def run(args):
     raw = args.out.with_suffix(".raw.jsonl")
     work = args.out.parent / (args.out.stem + ".tfbench")
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         TFB_YUNSHU_SRC=str(args.src),
         TFB_OUT=str(work),
         TFB_PORT_LAST="18996",

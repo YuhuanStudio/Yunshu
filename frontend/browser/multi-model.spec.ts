@@ -397,3 +397,47 @@ test("quick facts end with the capability chips from the model card's yunshu blo
   await expect(facts.getByText("Capabilities", { exact: true })).toBeVisible();
   for (const name of ["Vision", "Tools", "Reasoning"]) await expect(facts.getByText(name, { exact: true })).toBeVisible();
 });
+
+test("an omni model whose voice is not served yet shows its voice and says so", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await install(page);
+  const id = "MiniCPM-o-5_5-4bit";
+  await page.route(`**/v1/models/${id}*`, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        yunshu: {
+          kind: "omni", parameters: 35.94e9, dtype: "bf16", context: { length: 262144 },
+          quantization: { bits: 4, group_size: 64, weights_by_bits: { "4": 33.62e9, "8": 1.02e9 } },
+          origin: { license: "apache-2.0", base_model: ["openbmb/MiniCPM-o-5_5"], languages: ["en", "zh"] },
+        },
+      },
+    }),
+  );
+  // the registry's row: the kind it loads as, no speech, not loaded
+  await page.route("**/v1/yunshu/status*", (route) => {
+    const own = { ...model(id, "vlm", "text", {}, 21), display_name: "MiniCPM-o 5.5", developer: "OpenBMB", loaded: false, card_kind: "omni", input_modalities: ["text", "image", "audio", "video"], output_modalities: ["text"],
+      checkpoint_modalities: { input: ["text", "image", "audio", "video"], output: ["text", "audio"], full_duplex: true, not_served: ["audio output", "full duplex"] },
+      support: { tier: "not_supported", label: "x" } };
+    const all = status();
+    return route.fulfill({ json: { ...all, models: [...MODELS, own] } });
+  });
+  await page.goto(`/console/#/models/${id}`);
+  await expect(page.getByRole("heading", { level: 1, name: "MiniCPM-o 5.5" })).toBeVisible();
+  await expect(page.getByTestId("model-header")).toContainText("OpenBMB");
+  const facts = page.getByTestId("model-facts");
+  await expect(facts).toContainText("Omni");
+  const out = facts.getByRole("group", { name: "Out" });
+  await expect(out).toContainText("Text");
+  await expect(out).toContainText("Audio");
+  await expect(out).toContainText("Full duplex");
+  await expect(facts).toContainText("the engine does not serve it yet");
+  await expect(facts).toContainText("cannot load this model's architecture yet");
+  await expect(facts).toContainText("36B");
+  await expect(facts).toContainText("4 / 8");
+  await expect(facts).toContainText("apache-2.0");
+  await expect(facts).toContainText("openbmb/MiniCPM-o-5_5");
+  await expect(facts).toContainText("en, zh");
+  if (process.env.SHOT) await page.waitForTimeout(900);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});

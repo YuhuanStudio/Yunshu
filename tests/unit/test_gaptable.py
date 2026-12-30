@@ -261,15 +261,20 @@ def test_failed_cell_is_not_summarized_even_if_tfbench_completed(tmp_path):
 
 
 def test_competitor_research_knobs_are_not_inherited():
-    assert tb.bench_engines.scrubbed_env(
-        {
+    env = tb.bench_engines.hermetic.scrub(
+        {"KAPITSA_HOME": "/private"},
+        base={
             "TF_Q27_COPY_ROWS": "48",
             "NI_KFLASH_BUDGET": "1",
             "KAPITSA_HOME": "/live",
             "PATH": "/bin",
         },
-        {"KAPITSA_HOME": "/private"},
-    ) == {"PATH": "/bin", "KAPITSA_HOME": "/private"}
+        pythonpath=False,
+        drop_prefixes=tb.bench_engines.SCRUB_PREFIXES,
+    )[0]
+    assert env["PATH"] == "/bin" and env["KAPITSA_HOME"] == "/private"
+    assert not {"TF_Q27_COPY_ROWS", "NI_KFLASH_BUDGET"} & env.keys()
+    assert env["HF_HUB_OFFLINE"] == "1"
 
 
 def test_cell_has_no_idle_hold_and_cleans_its_private_tmp(monkeypatch, tmp_path):

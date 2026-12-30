@@ -14,6 +14,17 @@ Flash-Next (qwen4_exp); other architectures have no reference mode and fail clos
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import json
 import os
 import sys
@@ -24,7 +35,13 @@ K = 32
 BLOCK = 128
 HEAD_ROWS = 8  # rows per Flash-Next head call (flashnext_head)
 GROUP = 2048  # vocabulary slice of the two-stage top-K (top_k)
-HEADS, KV, D, TOPK, QBLOCK = (16, 24), 2, 256, 512, 4  # query heads of the official Qwen4 release (16) and the Flash-Next preview (24)
+HEADS, KV, D, TOPK, QBLOCK = (
+    (16, 24),
+    2,
+    256,
+    512,
+    4,
+)  # query heads of the official Qwen4 release (16) and the Flash-Next preview (24)
 
 
 def top_k(logits, k: int = K, group: int = GROUP):
@@ -151,7 +168,9 @@ def detect_arch(model_dir: str, decode: bool = False) -> str:
         return "qwen4"
     if kind in ("qwen3_5", "qwen3_5_moe", "qwen3_5_text", "qwen3_5_moe_text"):
         return "qwen3_5"
-    if kind or decode:  # decode capture is architecture-free; prefill capture needs a model_type to name the family
+    if (
+        kind or decode
+    ):  # decode capture is architecture-free; prefill capture needs a model_type to name the family
         return "generic"
     raise RuntimeError(f"kld capture has no hooks for model_type {kind!r}")
 
@@ -208,12 +227,16 @@ def exact_gdn(arch: str) -> None:
         importlib.import_module("mlx_vlm.models.qwen3_5.gated_delta")
     except ImportError:
         pass
-    n = exactgdn.install(mx, exactgdn.find_modules(), mx.fast, lambda s: mx.eval(s), GDN_CALLS)
+    n = exactgdn.install(
+        mx, exactgdn.find_modules(), mx.fast, lambda s: mx.eval(s), GDN_CALLS
+    )
     if not n:
         raise RuntimeError(f"kld reference: no gated_delta module to patch for {arch}")
 
 
-def make_recorder(arm: str, arch: str, outdir: Path, expect_file: Path, ref_calls: list):
+def make_recorder(
+    arm: str, arch: str, outdir: Path, expect_file: Path, ref_calls: list
+):
     """``(state, record, write_window, reset)`` of one capture arm: ``record(inputs, hidden, head)`` accumulates the top-k log-probs of a
     prompt segment (``head`` maps the hidden states to logits), ``write_window`` saves the finished window as ``<wid>.npz``."""
     import mlx.core as mx
@@ -228,7 +251,6 @@ def make_recorder(arm: str, arch: str, outdir: Path, expect_file: Path, ref_call
         "active": False,
         "bad": False,
     }
-
 
     def record(inputs, hidden, head=None):
         if head is None:
@@ -278,7 +300,11 @@ def make_recorder(arm: str, arch: str, outdir: Path, expect_file: Path, ref_call
             next_lp=np.array(state["next"], dtype=np.float32),
             tokens=np.array(state["tokens"], dtype=np.int32),
             ref_calls=np.int64(ref_calls[0]),
-            **({"gdn_exact_calls": np.int64(GDN_CALLS[0])} if arm == "ref" and arch in HYBRID_ARCHS else {}),
+            **(
+                {"gdn_exact_calls": np.int64(GDN_CALLS[0])}
+                if arm == "ref" and arch in HYBRID_ARCHS
+                else {}
+            ),
         )
         ref_calls[0] = 0
         GDN_CALLS[0] = 0
@@ -390,7 +416,9 @@ def install(arm: str, arch: str = "qwen4") -> None:
     install_driver(state, record, write_window, reset, expect_file)
 
 
-def install_generic_prefill(arm: str, expect_file: Path, outdir: Path, ref_calls: list) -> None:
+def install_generic_prefill(
+    arm: str, expect_file: Path, outdir: Path, ref_calls: list
+) -> None:
     """Prefill capture for every model the round driver's generic layer serves (dense qwen2 / llama / gemma text, ...): each span the
     layer pushes through the model (``generic._call``: the prompt chunk, then the last prompt token) hands its full logits ``[1, T, V]``
     to the shared recorder, in prompt order; the window is written when ``_prefill_step`` emits the row's first token. A span that does
@@ -399,10 +427,14 @@ def install_generic_prefill(arm: str, expect_file: Path, outdir: Path, ref_calls
     from yunshu_engine.round_driver import driver as rd
     from yunshu_engine.round_driver import generic as gen
 
-    state, record, write_window, reset = make_recorder(arm, "generic", outdir, expect_file, ref_calls)
+    state, record, write_window, reset = make_recorder(
+        arm, "generic", outdir, expect_file, ref_calls
+    )
     original = gen._call
 
-    started = [0]  # prompt tokens whose span has begun (spans of one layer-major prefill run interleaved)
+    started = [
+        0
+    ]  # prompt tokens whose span has begun (spans of one layer-major prefill run interleaved)
 
     def hooked_call(lm, row, *args, **kwargs):
         live = expect_file.exists()
@@ -417,17 +449,27 @@ def install_generic_prefill(arm: str, expect_file: Path, outdir: Path, ref_calls
             from yunshu_engine import expert_stream
 
             if expert_stream._RUN is not None:
-                bad = before != len(state["tokens"]) or (before == 0 and offset)  # a restored prefix; None: the cache exposes no offset (GLM CacheList)
+                bad = (
+                    before != len(state["tokens"]) or (before == 0 and offset)
+                )  # a restored prefix; None: the cache exposes no offset (GLM CacheList)
             else:
                 bad = span_out_of_order(offset, before, len(state["tokens"]))
             if bad:
                 state["bad"] = True
-                print(f"kld capture: span of {int(args[0].shape[1])} tokens at cache offset {offset!r}, {len(state['tokens'])} recorded, {before} begun: window marked bad", file=sys.stderr, flush=True)
+                print(
+                    f"kld capture: span of {int(args[0].shape[1])} tokens at cache offset {offset!r}, {len(state['tokens'])} recorded, {before} begun: window marked bad",
+                    file=sys.stderr,
+                    flush=True,
+                )
             elif not state["bad"]:
                 state["active"] = True
                 record(args[0], gen._logits_of(out), head=lambda h: h)
         elif expect_file.exists():
-            print(f"kld capture: a model call with {len(args)} positional arguments is not a prompt span (kwargs {sorted(kwargs)})", file=sys.stderr, flush=True)
+            print(
+                f"kld capture: a model call with {len(args)} positional arguments is not a prompt span (kwargs {sorted(kwargs)})",
+                file=sys.stderr,
+                flush=True,
+            )
         return out
 
     gen._call = hooked_call
@@ -722,7 +764,18 @@ def ask(url: str, model: str, text: str, max_tokens: int = 1) -> tuple[int, floa
 def serve_argv(arm: str, arch: str, model: str, sets: dict) -> list[str]:
     """The hooked server in place of ``yunshu serve``: ``<python> capture.py serve ARM ARCH serve -m MODEL --host H --set K=V ... --port``
     (the verification Server appends the port). ``python`` is the arm's interpreter."""
-    argv = [PYTHON, str(Path(__file__).resolve()), "serve", arm, arch, "serve", "-m", model, "--host", "127.0.0.1"]
+    argv = [
+        PYTHON,
+        str(Path(__file__).resolve()),
+        "serve",
+        arm,
+        arch,
+        "serve",
+        "-m",
+        model,
+        "--host",
+        "127.0.0.1",
+    ]
     for k, v in sorted(sets.items()):
         argv += ["--set", f"{k}={v}"]
     return [*argv, "--port"]
@@ -743,7 +796,11 @@ def capture_env(args, steps: int) -> dict:
         # the reference must not use Yunshu's tile attention kernel: stock attention is what gets upcast
         # the engine's tensor-unit sparse prefill wraps dispatch_qsa_attention at model load, outside
         # the reference hook, and would answer every eligible call itself (ref == base, KLD 0)
-        **({"YUNSHU_PREFILL_ATTENTION": "stock", "YUNSHU_QSA_SPARSE_PREFILL": "0"} if args.arm == "ref" else {}),
+        **(
+            {"YUNSHU_PREFILL_ATTENTION": "stock", "YUNSHU_QSA_SPARSE_PREFILL": "0"}
+            if args.arm == "ref"
+            else {}
+        ),
         **dict(kv.split("=", 1) for kv in args.env),
     }
     if steps:
@@ -788,7 +845,13 @@ def run(args) -> None:
         tree = Path(getattr(args, "tree", None) or Path(__file__).resolve().parents[2])
         proc["PYTHONPATH"] = f"{tree / 'python'}:{tree}"
         log = cache / f"_server.{args.arm}.{k}of{n}.log"
-        srv = Server(Path(args.model), {}, log, argv=serve_argv(args.arm, arch, args.model, sets), proc_env=proc)
+        srv = Server(
+            Path(args.model),
+            {},
+            log,
+            argv=serve_argv(args.arm, arch, args.model, sets),
+            proc_env=proc,
+        )
         try:
             srv.wait_ready()
             ask(srv.url, srv.model_id, "Say hi.", 8)
@@ -796,11 +859,19 @@ def run(args) -> None:
                 text, forced = w["text"], []
                 if steps:
                     text, forced = decode_split(tokenizer, w["text"], steps)
-                (cache / "_current.json").write_text(json.dumps(dict(wid=w["id"], forced=forced)))
-                tokens, wall = ask(srv.url, srv.model_id, text, len(forced) if steps else 1)
+                (cache / "_current.json").write_text(
+                    json.dumps(dict(wid=w["id"], forced=forced))
+                )
+                tokens, wall = ask(
+                    srv.url, srv.model_id, text, len(forced) if steps else 1
+                )
                 if not (cache / f"{w['id']}.npz").exists():
-                    raise RuntimeError(f"{w['id']}: the capture hook wrote no window (prompt_tokens={tokens})")
-                rows.append(dict(id=w["id"], prompt_tokens=tokens, wall_s=round(wall, 2)))
+                    raise RuntimeError(
+                        f"{w['id']}: the capture hook wrote no window (prompt_tokens={tokens})"
+                    )
+                rows.append(
+                    dict(id=w["id"], prompt_tokens=tokens, wall_s=round(wall, 2))
+                )
                 print(json.dumps(rows[-1]), flush=True)
         finally:
             srv.stop()
@@ -808,10 +879,14 @@ def run(args) -> None:
     with out.open("w") as fh:
         for row in rows:
             fh.write(json.dumps(row) + "\n")
-        fh.write(json.dumps(dict(complete=True, windows=len(windows), captured=len(rows))) + "\n")
+        fh.write(
+            json.dumps(dict(complete=True, windows=len(windows), captured=len(rows)))
+            + "\n"
+        )
 
 
 def main(argv=None) -> int:
+    _hermetic.scrub(in_place=True)
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["serve"]:
         argv.pop(0)
@@ -822,9 +897,7 @@ def main(argv=None) -> int:
         ):  # noise measurement: the same arithmetic with another chunking
             from yunshu_engine import memory_admission
 
-            memory_admission.PREFILL_STEP = int(
-                os.environ["KLD_PREFILL_STEP"]
-            )
+            memory_admission.PREFILL_STEP = int(os.environ["KLD_PREFILL_STEP"])
         install(arm, arch)
         from yunshu_cli import main as cli
 
@@ -847,8 +920,15 @@ def main(argv=None) -> int:
         default=0,
         help="teacher-forced decode capture of this many T=1 steps after the window's prefix",
     )
-    r.add_argument("--tree", required=True, help="the source tree of the arm's server (its python/ is its PYTHONPATH)")
-    r.add_argument("--python", help="the arm's own interpreter (a dependency-upgrade arm); default: this one")
+    r.add_argument(
+        "--tree",
+        required=True,
+        help="the source tree of the arm's server (its python/ is its PYTHONPATH)",
+    )
+    r.add_argument(
+        "--python",
+        help="the arm's own interpreter (a dependency-upgrade arm); default: this one",
+    )
     r.add_argument("--out", required=True)
     a = p.parse_args(argv)
     run(a)

@@ -139,6 +139,7 @@ def _add(
 # fmt: off
 # ── model ──────────────────────────────────────────────────────────────
 _add("YUNSHU_ICON_LOOKUP", "bool", True, "Fetch missing model and provider icons from public sites and cache them locally.", "console", default_source="design: enabled by default")
+_add("YUNSHU_HUB_LOOKUP", "bool", True, "Look a local model up on the Hugging Face Hub: its repository (proved by the sizes of its weight files), who quantized it and how, and the original model's introduction, licence, languages and date. Only public repository names are sent; answers are kept locally for 30 days. Off, or with HF_HUB_OFFLINE set: only what the model's own files say.", "console", default_source="design: enabled by default, like the icons")
 _add("YUNSHU_MODEL", "path", None, "Model path or Hugging Face id served in single-model mode; every requested model name maps to it.", "model", default_source="off: unset = no single-model serving")
 _add("YUNSHU_YARN_FACTOR", "float", 1.0, "Qwen3.5-family context extension by YaRN (quality option, read at model load). 1 serves the checkpoint's native rope; 4 declares rope_parameters type yarn with factor 4 over the checkpoint's native window (262144 -> 1048576 on Qwen3.8-27B), the same declaration the model card recommends, so every rotary module (target attention, MTP head) scales and the context limit grows to native x factor. Every request, long or short, then runs the YaRN arithmetic (Qwen documents a small loss on short text) and the fused MRoPE attention kernel is off (upstream's cos/sin path runs). A checkpoint that already declares rope scaling is refused; other families refuse by name. Recall at long lengths is measured per model, not guaranteed.", "model", minimum=1.0, default_source="off: 1.0 = checkpoint native rope, no YaRN")
 _add("YUNSHU_BF16_ACTIVATIONS", "bool", False, "For a checkpoint that stores its norms in fp32 (the converted Fish Thinker): run the activations in bf16 instead of carrying them on in fp32, so the bf16 kernels serve it (read at model load; the norm before the vocabulary head stays fp32). Faster decoding, slightly further from the original: not lossless. No effect on a checkpoint with bf16 norms.", "model", default_source="off: the exact form is the default; a lossy speed option")
@@ -660,6 +661,7 @@ _RESTART = frozenset(
         "YUNSHU_HISTORY_INTERVAL_S",
         "YUNSHU_HISTORY_HOURS",
         "YUNSHU_ICON_LOOKUP",
+        "YUNSHU_HUB_LOOKUP",
         "YUNSHU_CONSOLE",
         "YUNSHU_CONSOLE_PORT",
         "YUNSHU_HOST",

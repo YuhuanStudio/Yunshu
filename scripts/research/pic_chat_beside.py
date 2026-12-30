@@ -9,6 +9,17 @@ chat alone, and the ``image.block_pause`` engagement counter. Needs the GPU: run
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import json
@@ -50,7 +61,7 @@ def main(argv=None) -> int:
     out = Path(args.out)
     (out / "home").mkdir(parents=True, exist_ok=True)
     env = dict(
-        {k: v for k, v in os.environ.items() if k != "YUNSHU_MODEL"},
+        {k: v for k, v in _hermetic.scrub()[0].items() if k != "YUNSHU_MODEL"},
         HOME=str(out / "home"),
         PYTHONPATH=f"{args.repo}/python:" + os.environ.get("YUNSHU_MFLUX_PATH", ""),
         YUNSHU_MODELS_DIR=args.models_dir,
@@ -64,7 +75,7 @@ def main(argv=None) -> int:
     server = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "yunshu_gateway.main:app", "--app-dir",
          f"{args.repo}/python", "--host", "127.0.0.1", "--port", str(args.port)],
-        cwd=args.repo, env=env, stdout=log, stderr=subprocess.STDOUT,
+        cwd=args.repo, env=_hermetic.server_env(declared=env), stdout=log, stderr=subprocess.STDOUT,
     )  # fmt: skip
     base = f"http://127.0.0.1:{args.port}"
     try:

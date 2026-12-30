@@ -62,7 +62,7 @@ DIFFUSION_LM_TYPES: tuple[str, ...] = (
 )
 
 # Directory-name substrings that mark an image-generation model when the config says nothing more.
-IMAGE_NAME_HINTS: tuple[str, ...] = ("image", "flux", "z-image")
+IMAGE_NAME_HINTS: tuple[str, ...] = ("image", "flux", "z-image", "seedvr2")
 
 # Gemma-4 assistant drafters: a model_type starting with the prefix and containing the marker loads as a VLM.
 ASSISTANT_VLM_PREFIX = "gemma4"
@@ -343,6 +343,10 @@ def audio_kind_from_config(
     vocabulary that only its name tells apart."""
     if {"audio_num_codebooks", "audio_vocab_size", "backbone_flavor"} <= set(config):
         return "TTS"
+    if {"audio_vae_config", "dit_config", "lm_config"} <= set(config):
+        return "TTS"  # VoxCPM 1.5 names no model_type
+    if model_type == "fish_omni" and config.get("audio_decoder_config"):
+        return "TTS"  # Drama 3 as published; the listen-and-reply model of that type has no audio decoder
     if not model_type and str(config.get("target", "")).startswith(
         "nemo.collections.asr"
     ):
@@ -378,12 +382,25 @@ def retrieval_kind_from_path(path: str) -> str | None:
 
 
 def is_omni_config(config: dict) -> bool:
-    """A thinker with an audio tower, or an "omni" model_type: speech in / out beside text and vision."""
+    """A chat model that hears and speaks, or a thinker with an audio tower / an "omni" model_type (some ship no voice)."""
+    from . import senses
+
+    has = senses.of(config)
     thinker = config.get("thinker_config")
     return bool(
-        (isinstance(thinker, dict) and thinker.get("audio_config"))
+        ("audio" in has.inputs and has.speaks)
+        or (isinstance(thinker, dict) and thinker.get("audio_config"))
         or "omni" in str(config.get("model_type", "")).lower()
     )
+
+
+def reserved_positions(config: dict) -> int:
+    """Rows of the position table that hold no token. RoBERTa counts positions from ``pad_token_id + 1``: bge-m3's 8194
+    rows hold 8192 tokens."""
+    kind = str(config.get("model_type") or "").replace("-", "_")
+    if kind not in ("roberta", "xlm_roberta", "camembert"):
+        return 0
+    return int(config.get("pad_token_id") or 0) + 1
 
 
 def diffusion_lm_blocker(model_type: str, model_name: str) -> str | None:
@@ -402,6 +419,11 @@ def image_layout_blocker(model_path: Any) -> str | None:
     from pathlib import Path
 
     p = Path(model_path)
+    from yunshu_engine.arch.formats.picture_families import family_for_path
+
+    declared = family_for_path(p)
+    if declared is not None and declared.operation == "upscale":
+        return None  # SeedVR2's original checkpoint has flat transformer and VAE files.
     if (p / "transformer").is_dir():
         return None
     return (

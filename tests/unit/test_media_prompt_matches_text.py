@@ -26,6 +26,7 @@ FIXTURES = Path(__file__).parents[1] / "fixtures" / "chat_templates"
 PLACEHOLDER = re.compile(
     r"<\|message_(?:user|tool)\|>(?:read_file)?<\|content_image\|><\|unused_\d+\|><\|end_message\|>"
     r"| *<image \d+>[ \n]*"
+    r"|\(<image>\./</image>\)"  # MiniCPM-o writes its picture this way
     r"|<image>(?:\n(?!</tool_response>))?|<\|?[^<>\s]*(?:image|img|audio|video|vision)[^<>\s]*\|?>",
     re.IGNORECASE,
 )
@@ -69,6 +70,11 @@ def _templates() -> dict[str, Any]:
     }
     for root in ("/Volumes/P5Plus/models", "/Volumes/Micron/models"):
         for depth in ("*", "*/*"):
+            # some keep the template in a JSON file of their own (SmolVLM, Idefics)
+            for f in sorted(glob.glob(f"{root}/{depth}/chat_template.json")):
+                out[str(Path(f).parent)] = json.loads(Path(f).read_text())[
+                    "chat_template"
+                ]
             for f in sorted(glob.glob(f"{root}/{depth}/chat_template.jinja")):
                 out[str(Path(f).parent)] = Path(f).read_text()
     out["qwen4_encoder"] = None
@@ -76,6 +82,16 @@ def _templates() -> dict[str, Any]:
 
 
 TEMPLATES = _templates()
+
+
+def _same_but_pictures(media: str, text: str) -> bool:
+    """Whether ``media`` is ``text`` with placeholders put in. Spacing is the template's own where a picture stands
+    (MiniCPM writes each part on its own line, SmolVLM drops the space after "User:" before a picture) and exact
+    everywhere else."""
+    pieces = re.split(rf"\s*(?:{PLACEHOLDER.pattern})\s*", media, flags=re.IGNORECASE)
+    return bool(re.fullmatch(r"\s*".join(map(re.escape, pieces)), text))
+
+
 # text models among the fixtures: nothing to compare. Named, so a template that stops rendering fails the test below
 TEXT_ONLY = {"qwen2_5"}
 
@@ -253,11 +269,59 @@ def test_media_render_is_the_text_render_plus_placeholders(name):
             messages, enable_thinking=thinking, template_extra=extra
         )
         assert PLACEHOLDER.search(media), seed
-        assert PLACEHOLDER.sub("", media) == PLACEHOLDER.sub("", text).replace(
-            _PICTURE, ""
-        ), seed
+        expected = PLACEHOLDER.sub("", text).replace(_PICTURE, "")
+        assert _same_but_pictures(media, expected), (seed, media, expected)
         checked += 1
     assert checked >= 10, checked
+
+
+@pytest.mark.parametrize(
+    "name",
+    sorted(
+        n
+        for n in set(TEMPLATES) - TEXT_ONLY
+        if not n.startswith("/") or _places_images(_tok_of(n))
+    ),
+)
+def test_text_picture_text_is_the_template_over_the_parts_as_sent(name):
+    tok = _tok_of(name)
+    render = tok.apply_chat_template
+    asked: list[dict] = []
+
+    def record(messages, **kw):
+        asked.append(kw)
+        return render(messages, **kw)
+
+    tok.apply_chat_template = record
+    media = _engine(tok)._apply_vlm_template_with_cache(
+        [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "look "},
+                    {"type": "image_url", "image_url": {"url": "file:///x.png"}},
+                    {"type": "text", "text": "closely"},
+                    {"type": "text", "text": "now"},
+                ],
+            }
+        ]
+    )
+    kw = asked[-1]
+    parts = [
+        {"type": "text", "text": "look "},
+        {"type": "image"},
+        {"type": "text", "text": "closely"},
+        {"type": "text", "text": "now"},
+    ]
+    assert media == render([{"role": "user", "content": parts}], **kw)
+
+
+def test_only_the_spacing_where_a_picture_stands_is_the_templates_own():
+    assert _same_but_pictures("Q\n<image><end>", "Q<end>")
+    assert _same_but_pictures("<image>\n<image>\nQ<end>", "Q<end>")
+    assert _same_but_pictures("User:<image>Q", "User: Q")
+    assert not _same_but_pictures("Q\n<image><end>\n", "Q<end>")
+    assert not _same_but_pictures("<image>Q<end>", "Q<tool_call><end>")
 
 
 def test_tool_history_reasoning_and_ids_reach_the_media_messages():
@@ -291,7 +355,7 @@ def test_tool_history_reasoning_and_ids_reach_the_media_messages():
     assert user["content"] == [
         {"type": "text", "text": "look"},
         {"type": "image"},
-        {"type": "text", "text": " closely"},
+        {"type": "text", "text": "closely"},
     ]
     assert assistant["content"] == ""
     assert assistant["reasoning_content"] == "thinking"

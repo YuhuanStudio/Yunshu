@@ -13,6 +13,7 @@ const settingdesc = {
   YUNSHU_MODELS_DIR:
     "多模型模式的模型文件夹目录（文件夹名称即模型 id）；未设置时为 `~/.yunshu/models`，也是 `yunshu pull` 的下载位置。",
   YUNSHU_ICON_LOOKUP: "从公开网站获取缺少的模型和供应商图标，并缓存在本地。",
+  YUNSHU_HUB_LOOKUP: "到 Hugging Face Hub 查询本机模型：谁用什么方式做的，以及原模型的介绍、许可和语言。只发送公开的仓库名称。",
   YUNSHU_HF_CACHE_MODELS:
     "多模型模式：同时提供 Hugging Face 缓存中已有的模型（名称冲突时以模型目录为准）；`yunshu serve -m org/name` 无论如何都会使用缓存副本。",
   YUNSHU_MODEL_TTL_SECONDS:

@@ -196,3 +196,20 @@ def test_version_two_main_arm_identity_stays_the_same(frozen_sources, monkeypatc
             arm.key(ctx)
             == hashlib.sha256(blob.encode()).hexdigest()[:20] + ".main-38588f1538ce69c1"
         )
+
+
+def test_neutral_arithmetic_source_changes_only_the_new_mode_key(tmp_path, monkeypatch):
+    source = tmp_path / "scripts/kldcap/qneutral.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("first arithmetic implementation")
+    monkeypatch.setattr(quality, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(quality.refcache, "runtime_id", lambda _: "runtime")
+    monkeypatch.setattr(quality.hermetic, "server_env", lambda _: {})
+    ctx = quality.Ctx(Path("/model"), "ident", "corpus", None, 1.0)
+    arm = SimpleNamespace(key="source", python=None)
+    base = quality.ArmSpec("base", arm)
+    neutral = quality.ArmSpec("neutral", arm, mode="n-rms=2")
+    old_base, old_neutral = base.key(ctx), neutral.key(ctx)
+    source.write_text("second arithmetic implementation")
+    assert base.key(ctx) == old_base
+    assert neutral.key(ctx) != old_neutral

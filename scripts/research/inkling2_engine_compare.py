@@ -10,6 +10,17 @@ produce different reasoning text (their own sampling and template), so only the 
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -48,7 +59,7 @@ TEXTS = (
 def launch(engine: str, tree: str, home: Path):
     base = {
         k: v
-        for k, v in os.environ.items()
+        for k, v in _hermetic.scrub()[0].items()
         if not k.startswith(("YUNSHU_", "MLX_SERVE_"))
         and k not in ("PYTHONPATH", "PYTHONHOME")
     }
@@ -231,7 +242,11 @@ def main() -> int:
             continue
         log = open(home / "server.log", "w")
         proc = subprocess.Popen(
-            cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+            cmd,
+            env=_hermetic.server_env(declared=env),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
         print(f"ENGINE {engine}: pid {proc.pid} {' '.join(cmd[:6])}", flush=True)
         try:

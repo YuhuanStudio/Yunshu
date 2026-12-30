@@ -208,13 +208,11 @@ class TestCreatePipeline:
         pipeline = create_pipeline_for_path("/models/Z-Image-Turbo-mflux-4bit")
         assert isinstance(pipeline, ImageGenEngine)
 
-    def test_create_flux_fallback(self):
-        """Flux should fall back to Z-Image engine (not yet supported)."""
-        from yunshu_engine.image_engine import ImageGenEngine
+    def test_undeclared_flux_refuses_instead_of_loading_zimage(self):
         from yunshu_engine.image_pipeline import create_pipeline_for_path
 
-        pipeline = create_pipeline_for_path("/models/flux-dev")
-        assert isinstance(pipeline, ImageGenEngine)
+        with pytest.raises(ValueError, match="model: no declared mflux family"):
+            create_pipeline_for_path("/models/flux-dev")
 
 
 #: a fake model that reports no bit width at all (an older mflux, or a family that does not store it)

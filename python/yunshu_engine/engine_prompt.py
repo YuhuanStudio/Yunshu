@@ -300,8 +300,8 @@ class PromptMixin:
         frame_groups: list[FrameGroup] | None = None,
     ) -> list[dict]:
         """The messages of a request with media: what ``_template_messages_clean`` hands the text path, except that
-        a message with media keeps a part list with a placeholder where each medium stands (text runs joined as
-        ``_extract_text`` joins them, so the render differs from the text render by the placeholders only).
+        a message with media keeps its part list, each text part as the caller sent it and a placeholder where each
+        medium stands: the model's template decides what goes between them, as with the maker's own processor.
 
         Args:
             max_images: If set, limits the number of image placeholders to this
@@ -366,9 +366,7 @@ class PromptMixin:
             if not isinstance(content, list):
                 continue
             parts: list[dict] = []
-            sep = _text_separator(content)
             run: list[str] = []
-            text_seen = False
             keep_parts = False
             _emit_video_frames_here = False
 
@@ -428,12 +426,16 @@ class PromptMixin:
                 elif kind in ("input_audio", "audio_url"):
                     place("audio")
                 elif kind == "text":
-                    text = part.get("text", "")
-                    run.append(sep + text if text_seen else text)
-                    text_seen = True
-                if part.get("_yunshu_cache_marker"):
-                    run.append(part["_yunshu_cache_marker"])
+                    run.append(part.get("text", ""))
+                if marker := part.get("_yunshu_cache_marker"):
+                    # part of the text before it: a part of its own would be given the template's separator
+                    if not run and parts and parts[-1]["type"] == "text":
+                        parts[-1] = {**parts[-1], "text": parts[-1]["text"] + marker}
+                    else:
+                        run.append(marker)
                     keep_parts = True
+                if kind == "text":
+                    flush()
             if _emit_video_frames_here:
                 _video_emitted = True
                 place("image", _video_ph_total)

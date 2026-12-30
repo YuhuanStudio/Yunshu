@@ -24,6 +24,17 @@ a case is missing or a case did not answer its prompt.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -55,22 +66,10 @@ PERF_ONLY = [
 ]
 
 
-def scrub() -> dict:
-    """No key, no model config and no PYTHONPATH of the caller: both engines start clean."""
-    return {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith(
-            ("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_", "MLX_")
-        )
-        and k not in ("PYTHONPATH", "PYTHONHOME")
-    }
-
-
 def launch(
     engine: str, model: str, port: int, home: Path, out: Path
 ) -> tuple[list, dict]:
-    env = scrub()
+    env = _hermetic.scrub(pythonpath=False)[0]
     env.update(HF_HUB_OFFLINE="1", NO_PROXY="127.0.0.1", HOME=str(home))
     if engine == "yunshu":
         binp = os.environ.get(
@@ -170,7 +169,11 @@ def main(argv=None) -> int:
     model = "?"
     with open(a.out / f"server-{a.engine}.log", "wb") as lf:
         proc = subprocess.Popen(
-            cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True
+            cmd,
+            stdout=lf,
+            stderr=subprocess.STDOUT,
+            env=_hermetic.server_env(declared=env),
+            start_new_session=True,
         )
     try:
         model = ready(url, proc, a.ready_s)
@@ -204,7 +207,9 @@ def main(argv=None) -> int:
                 f"s179 step3 {size} ({lines} lines)",
             ]
             with contextlib.suppress(subprocess.CalledProcessError):
-                subprocess.run(bench, check=True, env=scrub())
+                subprocess.run(
+                    bench, check=True, env=_hermetic.scrub(pythonpath=False)[0]
+                )
         if a.engine == "yunshu":
             try:
                 (a.out / "status-yunshu.json").write_text(

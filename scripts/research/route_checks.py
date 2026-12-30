@@ -701,6 +701,21 @@ def _console_fit(c: Ctx):
 
 
 @check(
+    "console_model_hub",
+    "GET /v1/yunshu/models/{model_id:path}/hub",
+    needs="multi",
+    served=True,
+)
+def _console_model_hub(c: Ctx):
+    expect(c.mm_models, "multi-model server lists no model")
+    r = c.req("GET", f"/v1/yunshu/models/{c.mm_models[0]}/hub")
+    expect(r.status_code == 200, f"hub {r.status_code} {r.text[:100]}")
+    j = r.json()
+    # without the network the honest answer is that nothing is known
+    expect(j["known"] is False or j["upstream"]["repo"], f"hub {j}")
+
+
+@check(
     "console_reload",
     "POST /v1/yunshu/models/{model_id:path}/reload",
     needs="multi",

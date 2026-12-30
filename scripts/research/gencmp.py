@@ -14,6 +14,16 @@ at once (the server is killed with SIGKILL on every exit path).
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify.hermetic import server_env  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import hashlib
 import concurrent.futures as cf
@@ -565,7 +575,11 @@ def run(args) -> int:
     argv, env, flags = launch(args.engine, args.model, port, home)
     log = open(out.with_suffix(".server.log"), "w")
     proc = subprocess.Popen(
-        argv, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+        argv,
+        env=server_env(declared=env),
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
     )
     rc = 0
     try:

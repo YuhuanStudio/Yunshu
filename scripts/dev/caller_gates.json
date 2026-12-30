@@ -145,6 +145,7 @@
  "engine GET /v1/yunshu/models/impact": "admin",
  "engine GET /v1/yunshu/models/local": "admin",
  "engine GET /v1/yunshu/models/{model_id:path}/fit": "admin",
+ "engine GET /v1/yunshu/models/{model_id:path}/hub": "admin+infer",
  "engine GET /v1/yunshu/models/{model_id:path}/prepare": "admin",
  "engine GET /v1/yunshu/models/{model_id:path}/tune/spec": "admin",
  "engine GET /v1/yunshu/qa/ab/{run_id}": "admin",

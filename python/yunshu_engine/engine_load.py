@@ -25,6 +25,7 @@ from . import (
     template_limit,
 )
 from .arch import registry
+from .arch.formats import senses
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 
 # same logger name as before the split (yunshu_engine.engine)
@@ -689,9 +690,8 @@ class LoadMixin:
         )
         self._has_audio = _config_has_audio(self._config)
         self._text_only = self._classified_text_only(model_path)
-        self._has_speech_out = (
-            "talker_config" in self._config
-        )  # a Talker: the model answers in speech (Qwen3-Omni)
+        # the model answers in speech through a path of ours (Qwen3-Omni's Talker)
+        self._has_speech_out = "audio" in senses.of(self._config).served_outputs
         self._kv_format = self._text_kv_format(model_path, text=self._text_only)
         try:
             with self._load_stage("model_build"), _quantize_shape_safety_patch():

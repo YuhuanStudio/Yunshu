@@ -2,6 +2,17 @@
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[3] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import concurrent.futures
 import hashlib
@@ -91,7 +102,7 @@ def arm_directory(output, engine, rep, size):
 def run_arm(args, engine, rep, size, write):
     arm = arm_directory(args.output, engine, rep, size)
     arm.mkdir(parents=True, exist_ok=True)
-    env = os.environ.copy()
+    env = _hermetic.scrub()[0]
     for key in list(env):
         if key.startswith("YUNSHU_") or key.startswith("RAPID_MLX_"):
             del env[key]
@@ -139,7 +150,7 @@ def run_arm(args, engine, rep, size, write):
         process = subprocess.Popen(
             cmd,
             cwd=ROOT,
-            env=env,
+            env=_hermetic.server_env(declared=env),
             stdout=out,
             stderr=subprocess.STDOUT,
             start_new_session=True,

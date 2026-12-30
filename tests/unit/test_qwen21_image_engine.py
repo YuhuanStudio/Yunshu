@@ -112,5 +112,5 @@ def test_features_it_does_not_have_refuse_by_name():
     engine = Qwen21ImageEngine.__new__(Qwen21ImageEngine)
     with pytest.raises(NotImplementedError):
         asyncio.run(engine.inpaint())
-    with pytest.raises(NotImplementedError):
-        asyncio.run(anext(engine.generate_image_stream()))
+    assert engine.supports_streaming
+    assert engine.supports_prompt_enhancement

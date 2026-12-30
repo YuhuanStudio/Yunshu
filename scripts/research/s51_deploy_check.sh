@@ -1,4 +1,5 @@
 #!/bin/bash
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 # SPEC-51 deploy check (lead 12-18 ruling, tightened by ruling 2): serve the shipped tree with
 # DEFAULT flags and run the production deploy-check prompt — 查詢今日台北天氣 with
 # chat_template_kwargs enable_thinking=false and web_search_options, temperature 0 — which MUST
@@ -12,6 +13,7 @@
 # One gpuq job; the evidence lands in $OUTDIR/deploy-check.json (+ deploy-check.ok on pass);
 # earlier evidence is moved aside as .stale-* so every run is a fresh pass.
 set -u
+export PYTHONPATH="$(cd "$(dirname "$0")/../.." && pwd)/python${PYTHONPATH:+:$PYTHONPATH}"
 PORT="${1:-18994}"
 ROOT="$(pwd)"
 # MS-152: research scripts name no machine paths — resolve them from paths.py.
@@ -38,7 +40,7 @@ EXTRA=(
 
 touch "$SRV_LOG"
 env -u YUNSHU_AUTH_TOKEN ${EXTRA[@]+"${EXTRA[@]}"} \
-  "$PY" -m yunshu_cli serve --host 127.0.0.1 --port "$PORT" --no-console \
+  "$PY" -m yunshu_verify.hermetic --keep YUNSHU_APC_DISK_DIR --keep YUNSHU_AUTH_DISABLED --keep YUNSHU_WEB_SEARCH_DISABLED --keep YUNSHU_WEB_SEARCH_HEALTH_FILE --keep YUNSHU_WEB_SEARCH_PROVIDER -- "$PY" -m yunshu_cli serve --host 127.0.0.1 --port "$PORT" --no-console \
     --startup-timeout 900 --model "$MODEL" >"$SRV_LOG" 2>&1 &
 SRV=$!
 echo "server pid $SRV (deploy check, port $PORT), log $SRV_LOG"
