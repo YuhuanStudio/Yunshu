@@ -783,71 +783,18 @@ class ImageGenEngine(ModalityEngine):
             seed=seed,
         )
         args = self._sign(args, kwargs)
-        total = args["steps"]
-        events: queue.Queue = queue.Queue(maxsize=64)
+        from .image_stream import picture_stream
 
-        def on_step(t: int, latents: Any) -> None:
-            step = t + 1
-            image = (
-                self._preview(latents, width, height)
-                if preview_due(step, total, preview_interval)
-                else None
-            )
-            try:
-                events.put_nowait(
-                    {
-                        "step": step,
-                        "total_steps": total,
-                        "progress": step / total,
-                        "image": image,
-                        "is_final": False,
-                    }
-                )
-            except queue.Full:
-                logger.warning("Image stream queue full; dropping a progress event")
-
-        async def produce() -> None:
-            try:
-                png = await self._run(
-                    self._make(args, cancel_event, on_step=on_step), cancel_event
-                )
-            except asyncio.CancelledError:
-                put_terminal(events, None)
-                return
-            except Exception as exc:  # noqa: BLE001 - raised to the caller: an empty stream is not success
-                logger.error("Image stream error: %s", exc, exc_info=True)
-                put_terminal(events, exc)
-                return
-            put_terminal(
-                events,
-                {
-                    "step": total,
-                    "total_steps": total,
-                    "progress": 1.0,
-                    "image": png,
-                    "is_final": True,
-                },
+        async def produce(on_step) -> bytes:
+            return await self._run(
+                self._make(args, cancel_event, on_step=on_step), cancel_event
             )
 
-        task = asyncio.ensure_future(produce())
-        try:
-            while True:
-                try:
-                    event = events.get_nowait()
-                except queue.Empty:
-                    if task.done() and events.empty():
-                        break
-                    await asyncio.sleep(0.01)
-                    continue
-                if event is None:
-                    break
-                if isinstance(event, BaseException):
-                    raise event
-                yield event
-                if event.get("is_final"):
-                    break
-        finally:
-            if not task.done():
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
+        async for event in picture_stream(
+            produce,
+            lambda latents: self._preview(latents, width, height),
+            args["steps"],
+            preview_interval,
+            cancel_event,
+        ):
+            yield event

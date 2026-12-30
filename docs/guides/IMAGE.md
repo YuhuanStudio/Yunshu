@@ -109,8 +109,7 @@ on `/v1/images/generations/stream`. Preview decoding runs in the engine task und
 requested, and leaves the final picture identical to a non-streaming run at the same seed. An interval of 0 emits
 progress without preview decodes. Decode failures reach the stream reader; cancelling detaches the upstream callback.
 
-These are the two cheapest of READY-S143's wishes 3–7 after declarations: both reuse Qwen's loaded encoder/VAE and its
-step callbacks. Automatic masks still need a separate request contract and grounding tests; outpainting still needs
+Both reuse Qwen's loaded encoder and VAE and its step callbacks. Automatic masks still need a separate request contract and grounding tests; outpainting still needs
 canvas/mask preparation and seam tests; depth maps need another checkpoint and its agreement. They remain unoffered.
 
 `num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1, 8 for its Turbo.
