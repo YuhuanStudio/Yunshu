@@ -62,7 +62,9 @@ class Tokens:
             "<tool_call>",
             "</tool_call>",
         ]
-        words = list(dict.fromkeys([*marks, *map(chr, range(32, 127)), "臺", "灣"]))
+        words = list(
+            dict.fromkeys([*marks, *map(chr, range(32, 127)), "臺", "灣", "台"])
+        )
         self.vocab = {word: i for i, word in enumerate(words)}
         self.reverse = dict(enumerate(words))
         self.marks = {m: self.vocab[m] for m in marks}
@@ -608,3 +610,55 @@ def test_runner_owns_and_accounts_a_live_row_without_any_chat_job(live):
     held = nbytes()
     assert held == row.nbytes and reclaim(held) == held
     assert nbytes() == 0 and "memory pressure" in row.closed
+
+
+def test_the_voice_is_given_simplified_words_and_the_states_of_the_written_ones(live):
+    given = {}
+
+    class EnoughError(Exception):
+        pass
+
+    def stop(*args, **kwargs):
+        raise EnoughError  # the words and states are in; no speech forward is needed
+
+    class Head:
+        config = SimpleNamespace(
+            num_text_tokens=256,
+            text_eos_token_id=1,
+            num_audio_tokens=8,
+            max_position_embeddings=512,
+        )
+        audio_bos_token_id = 2
+        model = type("M", (), {"layers": [None], "__call__": stop})()
+
+        def emb_text(self, ids):
+            given.setdefault("ids", []).append(ids.tolist()[0])
+            return mx.zeros((*ids.shape, 4))
+
+        def projector_semantic(self, states):
+            given["states"] = states[0, :, 0].tolist()
+            return states
+
+    live.tts = Head()
+    tok = live.tokenizer
+    written = [tok.vocab["臺"], tok.vocab["a"]]
+    states = [mx.full((1, 1, 4), 3.0), mx.full((1, 1, 4), 5.0)]
+    with pytest.raises(EnoughError):
+        drain(live._speak(written, states, False))
+    assert given["ids"][-1] == [tok.vocab["台"], tok.vocab["a"]]
+    assert given["states"] == [3.0, 5.0]
+
+
+def test_a_character_cut_by_the_end_of_a_second_waits_for_its_end(live):
+    class Split:
+        def decode(self, ids, skip_special_tokens=False):
+            return bytes(int(i) for i in ids).decode(errors="replace")
+
+    live.tokenizer = Split()
+    raw = list("好了".encode())
+    states = [mx.array(i) for i in range(len(raw))]
+    first, kept = live._whole_characters(raw[:4], states[:4], False)
+    assert first == raw[:3] and len(live.held) == 1
+    second, kept = live._whole_characters(raw[4:], states[4:], False)
+    assert second == raw[3:] and [s.item() for s in kept] == [3, 4, 5]
+    assert not live.held

@@ -27,6 +27,8 @@ from mlx_vlm.sample_utils import apply_top_k, apply_top_p
 from mlx_vlm.tools.parsers.minicpm5 import parse_tool_call
 from transformers.audio_utils import spectrogram, window_function
 
+from .spoken import respell
+
 SAMPLE_RATE = 16000
 FIRST_SAMPLES = 16480
 FIRST_PADDING = 560
@@ -312,6 +314,7 @@ class DuplexSession:
         self.said = []
         self.in_turn = self.cut = self.hushed = False
         self.speech_cache = None
+        self.held: list[tuple[int, mx.array]] = []  # part of a character, until whole
         self.mel.reset()
         self.hearing_cache = None
         self.calls, self.events = (0, [])
@@ -547,6 +550,7 @@ class DuplexSession:
             self.in_turn = self.cut = False
             self.hushed = True
             self.speech_cache = None
+            self.held = []
             return (
                 yield from self._finish(
                     ended, DuplexStep(False, probability, turn_end=True)
@@ -577,8 +581,9 @@ class DuplexSession:
             result.turn_end = token == ids["turn_eos"]
             if token in (ids["tts_pad"], ids["turn_eos"]):
                 break
-        result.text = self.tokenizer.decode(tokens, skip_special_tokens=True)
         self.generated_tokens += len(tokens)
+        tokens, states = self._whole_characters(tokens, states, result.turn_end)
+        result.text = self.tokenizer.decode(tokens, skip_special_tokens=True)
         self.in_turn = not result.turn_end
         if self.tts is not None:
             result.speech_tokens = yield from self._speak(
@@ -589,9 +594,29 @@ class DuplexSession:
             yield  # the codec call yields before the next language-model forward
         return (yield from self._finish([last], result))
 
+    def _whole_characters(self, tokens, states, turn_end):
+        """A second may stop between the bytes of one character: those tokens wait for the next."""
+        tokens = [token for token, _ in self.held] + tokens
+        states = [state for _, state in self.held] + states
+        end = len(tokens)
+        while (
+            not turn_end
+            and end
+            and self.tokenizer.decode(tokens[:end]).endswith("\ufffd")
+        ):
+            end -= 1
+        self.held = list(zip(tokens[end:], states[end:], strict=True))
+        return tokens[:end], states[:end]
+
     def _speak(self, tokens, states, turn_end):
-        """At most 26 speech-head forwards, yielding after each; the last code is cached, not played."""
+        """At most 26 speech-head forwards, yielding after each; the last code is cached, not played.
+
+        The voice reads Simplified characters: it is given the words respelled, each with the hidden state of the
+        written word in its place. The transcript stays as written."""
         tts = self.tts
+        if tokens:
+            tokens, places = respell(self.tokenizer, tokens)
+            states = [states[place] for place in places]
         if tokens and max(tokens) >= tts.config.num_text_tokens:
             raise ValueError("A control token reached the speech model.")
         marks = [tts.config.text_eos_token_id] if turn_end else []
@@ -664,6 +689,7 @@ class DuplexSession:
         self.mel.reset()
         self.mel.buffer = self.mel.pending = np.empty(0, np.float32)
         self.said.clear()
+        self.held = []
         self.events.clear()
         self.running.clear()
         self.answered.clear()
