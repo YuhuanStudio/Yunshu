@@ -174,6 +174,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Unloading a Qwen3.5 or Qwen3.8 model gives all of its memory back. In 0.1.9 about 14 GB of Qwen3.8-27B and 4 GB of Qwen3.5-9B stayed in memory with MTP drafting until the server was restarted.
 - Fish Audio's Realtime1 turn detector (published or converted) is a part of the realtime session that hears the call, not a chat model.
 - A message with a picture, video or sound reaches the chat template with its text parts as they were sent, as the model maker's own processor does: the engine no longer joins neighbouring parts or adds a space after the medium.
 - A console updated while it runs no longer tells the new page that a newer version exists.
