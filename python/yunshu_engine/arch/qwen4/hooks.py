@@ -191,6 +191,9 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.arch.qwen4.mtp import configure_lane
 
         kernels, block = configure_lane(lm, drafter, block)
+        if drafter is not None:
+            # the MTP head is built of the target's classes: what the target got per instance it gets too
+            self._install_blocks(drafter)
         # the omlx_q4 fused GDN decode / prefill / batch-decode plans (verify helpers are used by qwen4_gdn already)
         from yunshu_engine.kernels.omlx_q4 import gdn_prework as _q4
 
@@ -255,12 +258,9 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         normalize(model, weights, direct=self._direct_norms)
         return weights
 
-    def after_load(self, model) -> None:
-        from yunshu_engine.arch.qwen4 import ple_parallel
-
-        ple_parallel.install_model(
-            model.language_model, getattr(self, "_ple_read_threads", 0)
-        )
+    @staticmethod
+    def _install_blocks(model) -> None:
+        """The norm, selection and prologue kernels on ``model``'s own modules (a target or its MTP head)."""
         from yunshu_engine.arch.qwen4.kernels import (
             fused_rms_norm,
             qsa_fused_select,
@@ -270,6 +270,14 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         qsa_fused_select.install(model)
         qwen4_attn_prologue.install(model)
         fused_rms_norm.install(model)
+
+    def after_load(self, model) -> None:
+        from yunshu_engine.arch.qwen4 import ple_parallel
+
+        ple_parallel.install_model(
+            model.language_model, getattr(self, "_ple_read_threads", 0)
+        )
+        self._install_blocks(model)
         if not self._ple_scales:
             return
         from yunshu_engine.arch.qwen4.ple_scale import apply_table_scales

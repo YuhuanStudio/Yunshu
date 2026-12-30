@@ -92,3 +92,36 @@ def test_an_engine_whose_load_fails_leaves_no_switches_and_is_not_kept():
     gc.collect()
     assert scope._STATE == {}, list(scope._STATE)
     assert [r() for r in refs] == [None, None]
+
+
+def test_the_drafters_qwen4_norms_keep_the_fused_kernel_the_targets_have(monkeypatch):
+    """Upstream's Qwen4 MTP head is built of the target's classes, so a class patch served it too."""
+    from yunshu_engine.arch.qwen4 import mtp
+    from yunshu_engine.kernels.omlx_q4 import gdn_prework
+
+    # the lane and the fused recurrence need Metal; who gets the norm kernel does not
+    monkeypatch.setattr(mtp, "configure_lane", lambda lm, drafter, block: ({}, block))
+    monkeypatch.setattr(gdn_prework, "apply_qwen35_gdn_prework_patch", lambda *a: True)
+    from mlx_vlm.models.qwen4_exp.language import Qwen4ExpRMSNorm
+    from scripts.research.phaseb_verify import native_tiny
+
+    from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
+
+    lm = native_tiny()
+    drafter = nn.Module()
+    drafter.pre_fc_norm_hidden = Qwen4ExpRMSNorm(8)
+    hooks = Qwen4Hooks()
+    owner = scope.ModelScope("qwen4")
+    with scope.model_scope(owner):
+        hooks.install_kernels()
+        model = nn.Module()
+        model.language_model = lm
+        hooks.after_load(model)
+        hooks.configure_serving(lm, drafter, None)
+
+    def fused(norm):
+        return getattr(type(norm).__call__, "_yunshu_fused_norm", False)
+
+    target = next(m for _, m in lm.named_modules() if isinstance(m, Qwen4ExpRMSNorm))
+    assert fused(target), "the target itself lost the kernel"
+    assert fused(drafter.pre_fc_norm_hidden)
