@@ -180,6 +180,7 @@ class GenerateMixin:
         def model_name(self) -> str: ...
 
     _cleanup_temp_files: Callable[..., None]
+    _newest_image_only: Callable[..., Any]
     _extract_images: Callable[..., Any]
     _extract_audio: Callable[..., Any]
     _resolve_videos: Callable[..., Any]
@@ -446,6 +447,7 @@ class GenerateMixin:
         _req_temp_files: list[str] = []
         _temp_token = _request_temp_files.set(_req_temp_files)
         try:
+            messages = self._newest_image_only(messages)
             image_paths = await self._extract_images(messages)
             audio_paths = await self._extract_audio(messages)
             videos = await self._resolve_videos(messages, image_paths)

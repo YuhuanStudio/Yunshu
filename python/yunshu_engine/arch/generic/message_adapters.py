@@ -49,6 +49,12 @@ class HarmonyMessageAdapter(MessageAdapter):
                 new_msg = {"role": "assistant", "content": content}
                 if msg.get("tool_calls"):
                     new_msg["tool_calls"] = msg["tool_calls"]
+                # the gpt-oss template reads the reasoning as ``thinking`` and refuses a tool-call turn that has both
+                # it and content (there the content already is the analysis)
+                if msg.get("reasoning_content") and not (
+                    content and msg.get("tool_calls")
+                ):
+                    new_msg["thinking"] = msg["reasoning_content"]
                 adapted.append(new_msg)
             else:
                 adapted.append(dict(msg))

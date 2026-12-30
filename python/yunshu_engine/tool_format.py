@@ -953,6 +953,10 @@ def _template_text(tokenizer: Any) -> str | None:
         return template if isinstance(template, str) else None
 
 
+# markers that contain ``<tool_call>`` but open a different (XML) body: mlx-vlm's registry knows these
+_CONTAINS_HERMES_MARKER = ("]<]minimax[>[",)
+
+
 def native_format(tokenizer: Any) -> ToolFormat | None:
     """The tool-call format a tokenizer's chat template teaches the model, or
     None when the template has no tool-call format."""
@@ -978,6 +982,7 @@ def native_format(tokenizer: Any) -> ToolFormat | None:
             return fmt
     if (
         "<tool_call>" in text
+        and not any(marker in text for marker in _CONTAINS_HERMES_MARKER)
         and "<function=" not in text
         and ("arguments" in text or "arg_value" in text or "parameters" in text)
     ):
