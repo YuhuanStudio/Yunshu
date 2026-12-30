@@ -358,7 +358,10 @@ def _patch_kernel(
         update = _STATE["update"]
         for _, module in model.named_modules():
             bind_globals(module, {"gated_delta_update": update})
-            _PATCHES.bind(module, "_yunshu_gated_delta_update", staticmethod(update))
+            if type(module).__name__.endswith("GatedDeltaNet"):
+                _PATCHES.bind(
+                    module, "_yunshu_gated_delta_update", staticmethod(update)
+                )
         helpers = getattr(model, "_yunshu_verify_helpers", None)
         if helpers is not None:
             _PATCHES.setattr(helpers, "gated_delta_update", update)

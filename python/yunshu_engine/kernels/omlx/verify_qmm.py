@@ -78,6 +78,7 @@ import mlx.nn as _nn
 
 from yunshu_engine.kernels import install_registry, select
 from yunshu_engine.kernels.patching import PatchSet
+from ...blocks.owned import unbound_class
 
 logger = logging.getLogger(__name__)
 
@@ -1442,7 +1443,7 @@ def add_rms_norm(a, b, norm):
 
 
 def _add_rms_rule(shape, dtype, quant, device, *, b, norm, **extra):
-    if type(norm) is not _nn.RMSNorm:
+    if unbound_class(type(norm)) is not _nn.RMSNorm:
         return "norm"
     if dtype not in _HALF:
         return "dtype"

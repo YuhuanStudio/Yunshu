@@ -841,7 +841,7 @@ def apply(verifier_cls) -> bool:
     def _linears(self, linears, x):
         # the Qwen4 verifier inherits this class: it keeps its own route (a batched matmul in place of its
         # row-by-row one answers differently beside another row)
-        if type(self) is not verifier_cls:
+        if unbound_class(type(self)) is not unbound_class(verifier_cls):
             return original_linears(self, linears, x)
         linears = tuple(linears)
         out = project(linears, x)

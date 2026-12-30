@@ -16,6 +16,8 @@ import mlx.nn as nn
 
 from yunshu_engine.blocks.span import Segment
 
+from ...blocks.owned import unbound_class
+
 
 def supports(language_model: Any) -> bool:
     """Qwen3.5-family text decoder (hybrid GDN + full attention), dense or sparse MoE (qwen3_5_moe)."""
@@ -128,7 +130,7 @@ def _float_head(module: Any) -> bool:
     """A plain floating-point Linear / Embedding head (an unquantized checkpoint): the only kind whose
     R-row GEMM is not row-invariant and therefore needs the per-row loop."""
 
-    return type(module) in (nn.Linear, nn.Embedding)
+    return unbound_class(type(module)) in (nn.Linear, nn.Embedding)
 
 
 __all__ = ["lane_forward", "logits", "supports"]

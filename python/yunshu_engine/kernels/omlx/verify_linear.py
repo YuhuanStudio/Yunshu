@@ -12,6 +12,7 @@ from yunshu_engine.kernels.omlx import (
     verify_qmm,
 )
 from yunshu_engine.kernels.patching import PatchSet
+from ...blocks.owned import unbound_class
 
 _PATCHES = PatchSet()
 
@@ -42,14 +43,14 @@ def apply(verifier):
 
     @wraps(original_linear)
     def _linear(self, linear, x):
-        if type(self) is cls and route(linear, x):
+        if (type(self) is cls or unbound_class(type(self)) is unbound_class(cls)) and route(linear, x):
             return linear(x)
         return original_linear(self, linear, x)
 
     @wraps(original_quantized)
     def quantized_linear(self, linear, x):
         if (
-            type(self) is cls
+            (type(self) is cls or unbound_class(type(self)) is unbound_class(cls))
             and _routes_quantized_linear()
             and x.ndim == 3
             and x.shape[1] > 1
@@ -59,7 +60,7 @@ def apply(verifier):
 
     @wraps(original_linears)
     def _linears(self, linears, x):
-        if type(self) is not cls:
+        if type(self) is not cls and unbound_class(type(self)) is not unbound_class(cls):
             return original_linears(self, linears, x)
         if (
             verify_qmm.is_row_exact_armed()

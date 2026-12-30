@@ -167,7 +167,7 @@ def _fuse_context_kv(drafter: Any):
     if any(getattr(p, "bias", None) is not None for p in projections):
         return None
     widths = [sum(int(p.weight.shape[0]) for p in group) for group in per_layer]
-    if all(type(p) is nn.Linear for p in projections):
+    if all(unbound_class(type(p)) is nn.Linear for p in projections):
         weight = mx.concatenate([p.weight for p in projections], axis=0)
         mx.eval(weight)
         return (lambda x: x @ weight.T), widths
