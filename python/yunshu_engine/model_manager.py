@@ -189,6 +189,12 @@ def _detect_model_type(model_path: str) -> ModelType:
     if is_h3_bundle(p):
         return ModelType.VIDEO
 
+    from .arch.formats.picture_families import family_for_path
+
+    declared_picture = family_for_path(p)
+    if declared_picture is not None and declared_picture.driver == "native":
+        return ModelType.IMAGE_GEN
+
     # Image gen: diffusion pipeline models have model_index.json
     if (p / "model_index.json").exists():
         return ModelType.IMAGE_GEN
@@ -629,11 +635,9 @@ async def instantiate_engine(
         await decision_engine.start()
         return decision_engine
     if model_type == ModelType.IMAGE_GEN:
-        from .image_pipeline import image_engine_class, image_quantize_bits
+        from .image_pipeline import create_pipeline_for_path
 
-        engine = image_engine_class(model_path)(
-            model_path, config, quantize=image_quantize_bits(model_path)
-        )
+        engine = create_pipeline_for_path(model_path, config)
         await engine.start()
         return engine
     if model_type in (ModelType.EMBEDDING, ModelType.RERANKER, ModelType.CLASSIFIER):

@@ -878,6 +878,11 @@ legacy = "verify.verify_image_http"
 cells = ["image_http_png"]
 note = "200 with data[0].b64_json; a PNG of the requested 512x512 size with variance above 100; a bogus response_format is a 4xx"
 
+[[unit]]
+legacy = "verify.verify_mflux_family"
+tests = ["tests/unit/test_verify_mflux_family.py::test_real_probe_records_exact_png_parity_for_every_declaration", "tests/unit/test_verify_mflux_family.py::test_main_loads_once_isolates_home_and_always_releases", "tests/unit/test_verify_mflux_family.py::test_precheck_never_loads_or_downloads_and_missing_is_not_success"]
+note = "SPEC-180: the same verifier runs four real tiny upstream transformers/loops on CPU, asserting direct/served PNG equality, repeatability, references and alpha; entry-point tests assert one load, isolated offline HOME and release on failure. Real-weight GPU receipts remain conditional on the lead's downloads and are not claimed by this unit mapping."
+
 [[phase]]
 legacy = "verify.verify_prompt_weighting"
 reason = "image generation, second wave"

@@ -228,6 +228,7 @@ class ImageGenerateRequest(BaseModel):
     # Write the recipe (prompt, seed, steps, size, model, LoRA names) into the picture itself. Off unless the
     # setting YUNSHU_IMAGE_METADATA is on: the recipe travels inside a file that gets shared.
     embed_metadata: bool | None = None
+    enhance_prompt: bool = False
 
     @model_validator(mode="after")
     def validate_request(self):
@@ -265,6 +266,7 @@ def _generation_args(engine, req, width: int, height: int, steps, seed: int) -> 
         seed=seed,
         background=req.background,
         embed_metadata=req.embed_metadata,
+        **({"enhance_prompt": True} if getattr(req, "enhance_prompt", False) else {}),
         **_guidance_kwargs(engine, req),
     )
 
@@ -278,7 +280,10 @@ def _edit_args(engine, req, image: bytes, width, height, steps, seed: int) -> di
     asked = "denoise_strength" in req.model_fields_set
     if req.mask and not asked:
         strength["denoise_strength"] = 1.0
-    elif asked or getattr(engine, "edit_mode", "image_to_image") != "instruction":
+    elif asked or getattr(engine, "edit_mode", "image_to_image") not in (
+        "instruction",
+        "upscale",
+    ):
         strength["denoise_strength"] = req.denoise_strength
     return dict(
         **strength,
@@ -289,20 +294,45 @@ def _edit_args(engine, req, image: bytes, width, height, steps, seed: int) -> di
         num_inference_steps=steps,
         seed=seed,
         embed_metadata=req.embed_metadata,
+        **({"enhance_prompt": True} if getattr(req, "enhance_prompt", False) else {}),
+        **(
+            {"softness": req.softness}
+            if getattr(req, "softness", None) is not None
+            else {}
+        ),
         **_guidance_kwargs(engine, req),
     )
 
 
 def _refuse_unused(engine, model: str, req) -> None:
     """A parameter the model would ignore is a 400 that says so, never a picture that looks as if it applied."""
-    if getattr(engine, "supports_guidance", False):
-        return
-    if req.negative_prompt:
+    if getattr(req, "enhance_prompt", False) and getattr(req, "control_image", None):
+        raise HTTPException(400, "enhance_prompt: not supported with control_image")
+    if getattr(req, "enhance_prompt", False) and not getattr(
+        engine, "supports_prompt_enhancement", False
+    ):
+        raise HTTPException(400, f"enhance_prompt: {model} cannot enhance the prompt")
+    if (
+        getattr(req, "softness", None) is not None
+        and getattr(engine, "edit_mode", "") != "upscale"
+    ):
+        raise HTTPException(400, f"softness: {model} is not an upscaler")
+    if getattr(engine, "edit_mode", "") == "upscale" and req.guidance_scale is not None:
+        raise HTTPException(
+            400, f"guidance_scale: {model} upscales without text guidance"
+        )
+    if req.negative_prompt and not getattr(
+        engine, "supports_negative_prompt", getattr(engine, "supports_guidance", False)
+    ):
         raise HTTPException(
             status_code=400,
-            detail=f"negative_prompt: {model} runs without guidance and cannot use a negative prompt",
+            detail=f"negative_prompt: {model} cannot use a negative prompt",
         )
-    if req.guidance_scale is not None and req.guidance_scale > 1:
+    if (
+        not getattr(engine, "supports_guidance", False)
+        and req.guidance_scale is not None
+        and req.guidance_scale > 1
+    ):
         raise HTTPException(
             status_code=400,
             detail=f"guidance_scale: {model} runs without guidance; omit it",
@@ -533,6 +563,8 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
             detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation engine available",
         )
+    if not getattr(img_engine, "supports_streaming", False):
+        raise HTTPException(400, f"stream: {req.model} has no halfway-picture decoder")
     _refuse_unused(img_engine, req.model, req)
 
     # Parse and validate size — reject malformed values rather than silently
@@ -582,12 +614,14 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
 
     async def _progress_stream():
         async for chunk in img_engine.generate_image_stream(
-            prompt=req.prompt,
-            width=width,
-            height=height,
-            num_inference_steps=req.num_inference_steps
-            or getattr(img_engine, "default_steps", 4),
-            seed=_stream_seed,
+            **_generation_args(
+                img_engine,
+                req,
+                width,
+                height,
+                req.num_inference_steps or getattr(img_engine, "default_steps", 4),
+                _stream_seed,
+            ),
             preview_interval=req.preview_interval,
             cancel_event=_cancel_event,
         ):
@@ -890,7 +924,7 @@ class ImageEditsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     image: str  # base64 encoded source image
-    prompt: str  # edit instruction
+    prompt: str = ""  # required for edits; omitted for prompt-free upscaling
     model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
@@ -902,6 +936,8 @@ class ImageEditsRequest(BaseModel):
     negative_prompt: str | None = None
     guidance_scale: float | None = None
     embed_metadata: bool | None = None  # see ImageGenerateRequest.embed_metadata
+    enhance_prompt: bool = False
+    softness: float | None = Field(default=None, ge=0.0, le=1.0)
     denoise_strength: float = Field(
         validation_alias=_STRENGTH,
         default=0.6,  # diffusers' ZImageImg2ImgPipeline, the recipe of Z-Image-Turbo
@@ -935,7 +971,6 @@ class ImageEditsRequest(BaseModel):
     @model_validator(mode="after")
     def validate_request(self):
         require_text("image", self.image)
-        require_text("prompt", self.prompt)
         if self.background not in ("auto", "transparent", "opaque"):
             raise ValueError(
                 f"background: must be 'auto', 'transparent' or 'opaque', got '{self.background}'"
@@ -1019,6 +1054,8 @@ async def create_image_edit(request: Request) -> Response:
             detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation model available",
         )
+    if not req.prompt.strip() and getattr(img_engine, "edit_mode", "") != "upscale":
+        raise HTTPException(400, "prompt: must not be empty")
     _refuse_unused(img_engine, req.model, req)
     opts = image_openai.options(req, img_engine, req.model)
     if req.images and 1 + len(req.images) > getattr(img_engine, "max_references", 1):

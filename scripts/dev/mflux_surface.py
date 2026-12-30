@@ -34,7 +34,10 @@ _GROUPS: dict[str, tuple[str, str]] = {
     "prompt": ("the text", "prompt"),
     "prompt_file": ("the prompt read from a file", "prompt_file"),
     "negative_prompt": ("what to keep out", "negative_prompt"),
-    "guidance": ("classifier-free guidance", "guidance cfg_end uncond_skip_layers"),
+    "guidance": (
+        "classifier-free guidance",
+        "guidance cfg_end uncond_skip_layers image_guidance",
+    ),
     "steps": ("denoising steps", "steps num_inference_steps"),
     "seed": ("the random seed", "seed"),
     "count": ("several pictures from several seeds", "auto_seeds"),
@@ -55,6 +58,7 @@ _GROUPS: dict[str, tuple[str, str]] = {
     "mask": ("inpainting with a mask", "mask_image mask_path masked_image_path"),
     "auto_mask": ("a mask from words", "auto_mask"),
     "outpaint": ("extending the canvas", "padding softness"),
+    "upscale_softness": ("source pre-downsampling for upscaling", ""),
     "control": (
         "a control image and its strength",
         "controlnet_image_path controlnet_strength control controls",
@@ -98,6 +102,10 @@ _GROUPS: dict[str, tuple[str, str]] = {
     ),
     "quantize": ("quantization at load", "quantize"),
     "memory": ("memory limits", "low_ram mlx_cache_limit_gb"),
+    "model_stream": (
+        "read model layers and adapters from SSD",
+        "ssd_stream stream_lora",
+    ),
     "battery": ("stopping on battery power", "battery_percentage_stop_limit"),
     "output": ("where the file goes", "output dir format save_full_image"),
     "metadata": (
@@ -107,12 +115,13 @@ _GROUPS: dict[str, tuple[str, str]] = {
     "preview": ("pictures of the steps", "stepwise_image_output_dir"),
     "tooling": (
         "mflux's own command line",
-        "command fix print update check hf_symlink config resume dry_run paths i s r make_conf",
+        "command fix print update check hf_symlink config resume dry_run paths i s r make_conf json",
     ),
 }
 CAPABILITY = {
     name: cap for cap, (_, names) in _GROUPS.items() for name in names.split()
 }
+_FAMILY_CAPABILITY = {("seedvr2", "softness"): "upscale_softness"}
 
 #: the short options that have no long spelling in mflux
 _SHORT = {"q": "quantize", "m": "model", "B": "base_model", "C": "config_from_metadata"}
@@ -188,6 +197,14 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
         ),
     },
     "qwen21": {
+        "prompt_enhance": (
+            "HTTP:enhance_prompt (opt-in; not with control_image)",
+            "tests/unit/test_qwen21_picture_features.py, tests/unit/test_mflux_family_routes.py",
+        ),
+        "preview": (
+            "HTTP:stream, HTTP:partial_images, HTTP:preview_interval",
+            "tests/unit/test_qwen21_picture_features.py",
+        ),
         "strength": (
             "HTTP:denoise_strength (images.py:898)",
             "tests/unit/test_mflux_layer_qwen.py",
@@ -230,13 +247,72 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
         ),
     },
 }
+for _family, _fields in {
+    "flux2": {
+        "prompt": "prompt",
+        "seed": "seed",
+        "size": "size",
+        "steps": "num_inference_steps",
+        "references": "image,images",
+        "model": "model",
+        "count": "n",
+        "metadata": "embed_metadata",
+    },
+    "seedvr2": {
+        "seed": "seed",
+        "size": "size",
+        "strength": "image",
+        "model": "model",
+        "count": "n",
+        "metadata": "embed_metadata",
+        "upscale_softness": "softness",
+    },
+    "qwen": {
+        "prompt": "prompt",
+        "seed": "seed",
+        "size": "size",
+        "steps": "num_inference_steps",
+        "references": "image,images",
+        "guidance": "guidance_scale",
+        "negative_prompt": "negative_prompt",
+        "model": "model",
+        "count": "n",
+        "metadata": "embed_metadata",
+    },
+    "ming_image": {
+        "prompt": "prompt",
+        "seed": "seed",
+        "size": "size",
+        "steps": "num_inference_steps",
+        "guidance": "guidance_scale",
+        "alpha": "background",
+        "model": "model",
+        "count": "n",
+        "metadata": "embed_metadata",
+    },
+}.items():
+    OFFERED[_family] = {
+        cap: (
+            ", ".join(f"HTTP:{name}" for name in fields.split(","))
+            + " (declared variant only; real-weight validation pending)",
+            "tests/unit/test_mflux_native_tiny.py, tests/unit/test_mflux_family_routes.py",
+        )
+        for cap, fields in _fields.items()
+    }
 #: family -> capabilities that are wired but whose picture has not been accepted
 PENDING: dict[str, tuple[str, ...]] = {}
 
 #: the families a person can serve today; the guide's table is about these (the others are model support, not interface)
-SERVED = ("z_image", "qwen21")
+SERVED = ("z_image", "qwen21", "flux2", "seedvr2", "qwen", "ming_image")
 #: which of them a capability belongs to, in the guide's words
-_FAMILY_WORD = {"z_image": "Z-Image-Turbo", "qwen21": "Qwen-Image-2.1"}
+_FAMILY_WORD = {
+    "z_image": "Z-Image-Turbo",
+    "qwen21": "Qwen-Image-2.1",
+    "flux2": "Klein 4B",
+    "seedvr2": "SeedVR2-3B",
+    "qwen": "Qwen-Image-Edit-2511",
+    "ming_image": "Ming",
+}
 
 #: capability -> what it is, in the words of somebody at home (``docs/guides/IMAGE.md``)
 USER_WORDS: dict[str, str] = {
@@ -255,6 +331,7 @@ USER_WORDS: dict[str, str] = {
     "mask": "change only part of the picture",
     "auto_mask": "pick the area from words instead of drawing a mask",
     "outpaint": "carry the picture past its edges",
+    "upscale_softness": "smooth the source before upscaling it",
     "control": "a sketch, edge or depth map that shapes the composition",
     "control_weights": "which control file to use",
     "control_output": "save the computed edge or depth map",
@@ -277,6 +354,7 @@ USER_WORDS: dict[str, str] = {
     "model": "which model file",
     "quantize": "shrink the model's weights as it loads",
     "memory": "a limit on memory",
+    "model_stream": "read the model's layers from the SSD as it runs",
     "battery": "stop making pictures when the battery runs low",
     "output": "write the picture to a file you name",
     "metadata": "the settings saved inside the picture",
@@ -288,7 +366,7 @@ USER_WORDS: dict[str, str] = {
 #: the guide says what a person can do, not which request field carries it.
 WITH_US: dict[str, str] = {
     "prompt": "yes — `prompt`",
-    "steps": "yes — `num_inference_steps` (4 for Z-Image-Turbo, 40 for Qwen-Image-2.1, 8 for its Turbo)",
+    "steps": "yes — `num_inference_steps`: Z-Image Turbo 4, Qwen-Image-2.1 40/Turbo 8, Klein 4, Edit-2511 20, Ming 12; SeedVR2 is fixed at 1",
     "seed": "yes — `seed`",
     "count": "yes — `n`, up to 10",
     "size": "yes — `size`; a side is at most 2048 px",
@@ -303,11 +381,12 @@ WITH_US: dict[str, str] = {
     "alpha": "yes for Qwen-Image-2.1 — `background: transparent`",
     "model": "yes — `model`",
     "vae_tiling": "yes, by itself above a megapixel, so a chat beside a big picture keeps answering",
-    "preview": "yes for Z-Image-Turbo — a stream of halfway pictures; Qwen-Image-2.1 answers `501`",
+    "preview": "yes for Z-Image and Qwen-Image-2.1 (plain/Turbo): `preview_interval` on the progress stream, or `stream` with `partial_images` on generations; other declared models refuse halfway pictures by name",
     "scheduler": "not yet — the model's own schedule",
     "references_redux": "not yet",
     "auto_mask": "not yet — you draw the mask yourself",
     "outpaint": "not yet",
+    "upscale_softness": "yes — `softness` on SeedVR2 edits, 0 to 1 (default 0); this is pre-downsampling, not outpainting",
     "control_output": "not yet — Yunshu runs no preprocessor, so make the map yourself",
     "depth": "not yet — send your own depth map as `control_image`",
     "lora_bake": "not yet",
@@ -315,7 +394,7 @@ WITH_US: dict[str, str] = {
     "kv_cache": "not yet",
     "precision": "not yet — the checkpoint's own",
     "small_parts": "not yet — it loses detail",
-    "prompt_enhance": "not yet",
+    "prompt_enhance": "yes — `enhance_prompt: true` on Qwen-Image-2.1 (plain/Turbo), using its loaded encoder; opt-in, not with `control_image`; other models refuse it by name",
     "verify": "not yet",
     "captions": "not yet",
     "pixel_decode": "not yet",
@@ -427,7 +506,7 @@ def python_interfaces(pkg: Path) -> list[tuple[str, str, str]]:
 
 def classify(family: str, interface: str, name: str) -> tuple[str, str, str, str]:
     """``(capability, status, where or reason, proof)``; capability "" for a name this file does not know."""
-    capability = CAPABILITY.get(name, "")
+    capability = _FAMILY_CAPABILITY.get((family, name), CAPABILITY.get(name, ""))
     if name in ("(no options)", "(no parameters)"):
         capability = "tooling"
     method = interface.rpartition(".")[2]
@@ -454,7 +533,9 @@ def rows(pkg: Path) -> list[tuple[str, ...]]:
 
 
 def render(pkg: Path) -> str:
-    return "".join("\t".join(row) + "\n" for row in [HEADER, *rows(pkg)])
+    return "".join(
+        "\t".join((*row[:-1], row[-1] or "-")) + "\n" for row in [HEADER, *rows(pkg)]
+    )
 
 
 DOC_BEGIN = (
@@ -472,8 +553,10 @@ def doc_names(pkg: Path) -> dict[str, list[str]]:
     """capability -> the command-line spellings of mflux that mean it. Only real flags: a name that exists as a Python
     parameter alone is left out rather than dressed up as an option."""
     out: dict[str, list[str]] = {}
-    for _family, _command, name in cli_interfaces(pkg):
-        if (cap := CAPABILITY.get(name)) and _flag(name) not in out.setdefault(cap, []):
+    for family, _command, name in cli_interfaces(pkg):
+        if (
+            cap := _FAMILY_CAPABILITY.get((family, name), CAPABILITY.get(name))
+        ) and _flag(name) not in out.setdefault(cap, []):
             out[cap].append(_flag(name))
     return out
 

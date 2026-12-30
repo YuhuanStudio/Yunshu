@@ -65,8 +65,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         "the name of the one former packing and the folder that replaces it, for saved settings",
     ),
     "yunshu_engine/image_engine.py": (
-        6,
-        "the Z-Image engine: one diffusion model family over mflux's classes",
+        3,
+        "Z-Image driver adapters/latents; loader and defaults moved to arch/formats/picture_families.py (SPEC-180)",
     ),
     "yunshu_engine/mflux_layer.py": (
         11,
@@ -117,8 +117,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         "SPEC-47 L125: the Anthropic web_search_tool_result_error wire enum 'rate_limited' — a protocol string that happens to contain the mlx_vlm 'limite' model-directory stem; not a family reference",
     ),
     "yunshu_engine/qwen21_image_engine.py": (
-        7,
-        "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and mflux's backend modules (base, Turbo, ControlNet, LoRA); an image-engine choice, not an LLM arch branch",
+        5,
+        "Qwen-Image driver ControlNet/adapters/previews; loader/defaults moved to arch/formats/picture_families.py (SPEC-180)",
     ),
     "yunshu_engine/diffusion_adapters.py": (
         2,

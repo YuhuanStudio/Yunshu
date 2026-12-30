@@ -62,7 +62,7 @@ DIFFUSION_LM_TYPES: tuple[str, ...] = (
 )
 
 # Directory-name substrings that mark an image-generation model when the config says nothing more.
-IMAGE_NAME_HINTS: tuple[str, ...] = ("image", "flux", "z-image")
+IMAGE_NAME_HINTS: tuple[str, ...] = ("image", "flux", "z-image", "seedvr2")
 
 # Gemma-4 assistant drafters: a model_type starting with the prefix and containing the marker loads as a VLM.
 ASSISTANT_VLM_PREFIX = "gemma4"
@@ -419,6 +419,11 @@ def image_layout_blocker(model_path: Any) -> str | None:
     from pathlib import Path
 
     p = Path(model_path)
+    from yunshu_engine.arch.formats.picture_families import family_for_path
+
+    declared = family_for_path(p)
+    if declared is not None and declared.operation == "upscale":
+        return None  # SeedVR2's original checkpoint has flat transformer and VAE files.
     if (p / "transformer").is_dir():
         return None
     return (

@@ -40,14 +40,15 @@ def _pipeline(tmp_path: Path, cls: str) -> Path:
 def test_pictures_announce_what_their_engine_does(tmp_path, cls, engine):
     params = request_parameters("image", _pipeline(tmp_path, cls), {})
     _well_formed(params)
-    assert params["num_inference_steps"]["default"] == engine.default_steps
+    configured = engine(str(tmp_path / cls))
+    assert params["num_inference_steps"]["default"] == configured.default_steps
     assert ("mask" in params) == engine.supports_mask
     assert ("transparent" in params["background"]["values"]) == (
         engine.supports_transparency
     )
     assert params["input_references"]["max"] == engine.max_references
     assert ("lora" in params) == engine.supports_lora
-    assert "negative_prompt" not in params  # the route refuses it for both
+    assert ("negative_prompt" in params) == configured.supports_negative_prompt
     assert "control_image" not in params  # no ControlNet weights here
     size = params["size"]
     for side in (size["min"], size["max"]):

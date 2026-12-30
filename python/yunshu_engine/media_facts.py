@@ -36,10 +36,22 @@ def translates(path: str) -> bool:
 
 
 def _picture(path: Path) -> dict:
+    from types import SimpleNamespace
+
+    from .arch.formats.picture_families import family_for_path
     from .diffusion_adapters import model_file_dirs, resolve_controlnet_file
     from .image_pipeline import image_engine_class
 
-    engine: Any = image_engine_class(str(path))
+    try:
+        family = family_for_path(path)
+        engine: Any = image_engine_class(str(path))
+    except ValueError:
+        # An undeclared family is a known limitation, not an unreadable checkpoint.
+        # Hidden entries still have cards (e.g. the admin's inventory of left-out models).
+        return {}
+    if family is not None:
+        engine = SimpleNamespace()
+        family.configure(engine)
     out = {
         "size": _range(
             IMAGE_SIDE_MIN,
@@ -63,13 +75,22 @@ def _picture(path: Path) -> dict:
         "input_references": _range(1, engine.max_references),
         "edit_mode": _enum([engine.edit_mode]),
     }
-    if engine.edit_mode == "image_to_image":
+    if engine.max_references == 0:
+        out.pop("input_references")
+        out.pop("edit_mode")
+    if family is not None and family.operation == "upscale":
+        out["softness"] = _range(0, 1, default=0)
+        out["num_inference_steps"] = _range(1, 1, default=1)
+    if getattr(engine, "supports_prompt_enhancement", False):
+        out["enhance_prompt"] = _BOOL
+    if engine.max_references and engine.edit_mode == "image_to_image":
         out["denoise_strength"] = _range(0, 1, default=0.6)
     if engine.supports_mask:
         out["mask"] = _BOOL
     if engine.supports_guidance:
-        out["negative_prompt"] = _BOOL
         out["guidance_scale"] = _BOOL
+    if getattr(engine, "supports_negative_prompt", engine.supports_guidance):
+        out["negative_prompt"] = _BOOL
     if engine.supports_control:
         try:
             resolve_controlnet_file(

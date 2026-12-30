@@ -277,6 +277,8 @@ class ImageGenEngine(ModalityEngine):
     supports_streaming = True
     #: classifier-free guidance and a negative prompt change the picture
     supports_guidance = False
+    supports_negative_prompt = False
+    supports_prompt_enhancement = False
     #: denoise steps a request without ``num_inference_steps`` gets (Z-Image Turbo: 4; Qwen-Image-2.1: 40, Turbo 8)
     default_steps = 4
     #: the largest side with a good picture: the model card's 512 x 512 to 2048 x 2048 (far beyond, mostly noise)
@@ -293,13 +295,18 @@ class ImageGenEngine(ModalityEngine):
         quantize: int | None = None,
     ) -> None:
         super().__init__(model_path)
-        self.turbo = "turbo" in Path(model_path).name.lower()
+        from .arch.formats.picture_families import Z_BASE, Z_TURBO, family_for_path
+
+        family = family_for_path(model_path)
+        self._family = family or (
+            Z_TURBO if "turbo" in Path(model_path).name.lower() else Z_BASE
+        )
+        self.turbo = self._family is Z_TURBO
         #: bits the weights are quantized to as they load (None/0: the checkpoint's own). LOSSY, off by default
         self._quantize = int(quantize) if quantize else None
         #: classifier-free guidance and a negative prompt change the picture
         self.supports_guidance = not self.turbo
-        if not self.turbo:
-            self.default_steps = 28
+        self._family.configure(self)
         self._model: Any = None
         self._controlled: Any = (
             None  # the same weights with the ControlNet branch, built on first use
@@ -325,21 +332,13 @@ class ImageGenEngine(ModalityEngine):
                 f"'{name}' is {REASONS['former_packing']}.", model_name=name
             )
         try:
-            from mflux.models.common.config.model_config import ModelConfig
-            from mflux.models.z_image.variants.z_image import ZImage
+            model = self._family.load(self._model_path, self._quantize)
         except ImportError as exc:
             raise ModelLoadError(
-                "Z-Image needs the mflux package. Install the extra: "
+                f"{self._family.title} needs the mflux package. Install the extra: "
                 + install_hint("imagegen"),
                 model_name=name,
             ) from exc
-        model = ZImage(
-            model_path=self._model_path,
-            model_config=ModelConfig.z_image_turbo()
-            if self.turbo
-            else ModelConfig.z_image(),
-            quantize=self._quantize,
-        )
         # mflux maps the weights lazily: read them now, not in the first request's engine task
         mx.eval(model.parameters())
         self._model = model
