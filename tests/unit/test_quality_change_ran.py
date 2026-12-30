@@ -689,3 +689,16 @@ def test_every_function_of_the_engine_that_counts_is_known():
     assert named - {"value"} <= set(diffrun.COUNTING), named
     src = 'engagement.bump("qsa.window_sparse")\nengagement.value("other")\n'
     assert diffrun.counters(src) == {"qsa.window_sparse"}
+
+
+def test_a_gateway_change_also_needs_executed_evidence(tmp_path):
+    base = _tree(tmp_path / "b", BASE)
+    cand = _tree(tmp_path / "c", BASE)
+    for tree, body in ((base, "return 1"), (cand, "return 2")):
+        pkg = tree / "python/yunshu_gateway"
+        pkg.mkdir()
+        (pkg / "status.py").write_text(f"def health():\n    {body}\n")
+    got = diffrun.judge(base, cand, _capture(tmp_path, cand), records_differ=False)
+    assert not got.ok
+    assert [u.where for u in got.missing] == ["health"]
+    assert got.change.other_files == ["yunshu_gateway/status.py"]

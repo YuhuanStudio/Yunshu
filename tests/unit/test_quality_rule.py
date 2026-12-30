@@ -278,7 +278,9 @@ def test_the_noise_check_needs_an_arm_that_perturbs_and_none_that_fails():
     bad = {**_cmp(kld=(0.2, 0.02)), "moved": 0.99}
     assert not qrule.noise_check({"n-a": {"prefill": quiet}})["ok"]
     got = qrule.noise_check({"n-a": {"prefill": quiet}, "n-b": {"prefill": loud}})
-    assert got["ok"] and got["perturbing"] == ["n-b"]
+    assert not got["ok"] and got["perturbing"] == ["n-b"]
+    got = qrule.noise_check({f"n{i}": {"prefill": loud} for i in range(3)})
+    assert got["ok"] and len(got["perturbing"]) == 3
     got = qrule.noise_check({"n-b": {"prefill": loud}, "n-c": {"prefill": bad}})
     assert not got["ok"] and got["failed"][0].startswith("n-c/prefill")
 
@@ -291,3 +293,46 @@ def test_the_threshold_does_not_move_with_the_largest_neutral_arm():
     outlier = {"rows": {**_cmp(kld=(0.0481 * 1.0, 0.01)), "moved": 0.9}}
     qrule.noise_check({**arms, "n-qsa-dense": outlier})
     assert qrule.C == 3.5
+
+
+@pytest.mark.parametrize("base", [0.0, 1e-12, 1e-7, 1e-5])
+def test_near_zero_bases_use_the_existing_absolute_floor_and_keep_real_losses(base):
+    def compare(delta):
+        return dict(
+            identical=False,
+            tmax=10.0,
+            base=dict(kld=base),
+            cells={
+                "kld": dict(diff=delta, se=delta / 10, t=10.0),
+                "nll": dict(diff=delta, se=delta / 10, t=10.0),
+                "top1": dict(diff=0.0, se=0.0, t=0.0),
+            },
+        )
+
+    small = qrule.judge(compare(qrule.NATS / 10), "long_decode")
+    assert small.verdict == "PASS"
+    assert small.absolute["kld_change"] == pytest.approx(2e-5)
+    assert small.absolute["kld_upper"] == pytest.approx(2e-5 * (1 + qrule.Z_UPPER / 10))
+    hurt = qrule.judge(compare(qrule.NATS * 2), "long_decode")
+    assert hurt.verdict == "FAIL"
+    assert (
+        "change +0.0004 nats" in hurt.reason and "absolute floor 0.0002" in hurt.reason
+    )
+    assert (qrule.C, qrule.FLOOR, qrule.NATS) == (3.5, 0.003, 0.0002)
+
+
+def test_calibration_requires_movement_on_the_actual_path_and_three_arms():
+    loud = {**_cmp(kld=(0.001, 0.01)), "moved": 0.9}
+    quiet = {**_cmp(kld=(0.0, 0.01)), "moved": 0.0}
+    # Median movement on other paths cannot certify decode.
+    checked = qrule.noise_check(
+        {f"n{i}": {"prefill": loud, "rows": loud, "decode": quiet} for i in range(3)}
+    )
+    assert checked["ok"]
+    assert qrule.unreliable(checked, {"prefill"}) == []
+    assert "0 neutrals move this path" in qrule.unreliable(checked, {"decode"})[0]
+    checked = qrule.noise_check({f"n{i}": {"decode": loud} for i in range(2)})
+    assert not checked["ok"]
+    assert "2 neutrals move this path" in qrule.unreliable(checked, {"decode"})[0]
+    checked = qrule.noise_check({f"n{i}": {"decode": loud} for i in range(3)})
+    assert qrule.unreliable(checked, {"decode"}) == []

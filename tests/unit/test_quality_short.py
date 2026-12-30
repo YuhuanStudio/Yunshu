@@ -615,3 +615,28 @@ def test_the_committed_anchor_names_the_corpus_the_gate_uses():
     _, sha = qplan.corpus()
     assert {e["corpus"] for e in doc.values()} == {sha}
     assert qjudge.TEXT_STRIDE > 65536 // 256
+
+
+def test_short_calibration_never_uses_changed_weights_as_sound_arms(monkeypatch):
+    from types import SimpleNamespace
+
+    from yunshu_verify import quality, quality_short
+
+    seen = []
+
+    class PlannedError(Exception):
+        pass
+
+    def capture(ctx, arms):
+        seen.extend(arms)
+        raise PlannedError
+
+    monkeypatch.setattr(quality_short, "modules", lambda: (None, None))
+    monkeypatch.setattr(quality_short, "ensure", capture)
+    base = quality.ArmSpec("base", SimpleNamespace(key="base"), env={"shared": "value"})
+    with pytest.raises(PlannedError):
+        quality_short.calibrate(SimpleNamespace(), object(), base)
+    assert len(seen) == 5
+    assert seen[0] is base and seen[1].suffix == ".again"
+    assert all(s.mode.startswith("n-rms=") for s in seen[2:])
+    assert all(s.env == base.env for s in seen)
