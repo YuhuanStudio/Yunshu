@@ -2,6 +2,11 @@
 
 Generation: --model CHECKPOINT --out RUN [--qualify-tts-config]
 Readback (a separate one-model job): --model ASR_CHECKPOINT --out READBACK --readback-from RUN
+The rest of what a model that hears and sees is asked over the API, one job a part:
+--model CHECKPOINT --out RUN --part hearing --data CLIPS   (CLIPS/{zh,libri}.jsonl of {file, ref, sec})
+--model CHECKPOINT --out RUN --part seeing | cache
+--model CHECKPOINT --out RUN --part beside --other CHAT_CHECKPOINT
+Every part writes PART.json as it goes and exits 1 if a check in it failed.
 
 The qualification switch changes only the child test server's in-memory capability
 advertisement. The shipped served_outputs table is never changed by this check.
@@ -14,7 +19,6 @@ import argparse
 import base64
 import concurrent.futures
 import json
-import socket
 import subprocess
 import sys
 import time
@@ -25,10 +29,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
+sys.path.append(
+    str(ROOT / "scripts" / "research")
+)  # s36_asr: the normaliser of every ASR number here
 
 import httpx  # noqa: E402
 
 from yunshu_verify.hermetic import scrub, server_env  # noqa: E402
+from yunshu_verify.serverlaunch import free_port  # noqa: E402
 
 ZH = [
     "今天的天空很藍，適合出去散步。",
@@ -422,6 +430,447 @@ def readback(client, model, source, out):
         )
 
 
+# ---- what is heard, seen and reused (--part) -------------------------------------------------------------------------
+
+SAY = {
+    "en": "Please listen to the audio snippet carefully and transcribe the content.",
+    "zh": "请仔细听这段音频片段，并将其内容逐字记录。",
+}
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def clip(data: bytes) -> dict:
+    return {"type": "input_audio", "input_audio": {"data": b64(data), "format": "wav"}}
+
+
+def picture(data: bytes) -> dict:
+    return {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64," + b64(data)},
+    }
+
+
+def film(data: bytes) -> dict:
+    return {
+        "type": "video_url",
+        "video_url": {"url": "data:video/mp4;base64," + b64(data)},
+    }
+
+
+def words(text: str) -> dict:
+    return {"type": "text", "text": text}
+
+
+def user(*parts: dict) -> dict:
+    return {"role": "user", "content": list(parts)}
+
+
+def drawn(text: str, color: tuple[int, int, int], side: int) -> bytes:
+    """A square of one colour with ``text`` written large on it, as PNG."""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (side, side), color)
+    font = ImageFont.load_default(size=side // 4)
+    ImageDraw.Draw(image).text(
+        (side // 8, side // 3), text, fill=(255, 255, 255), font=font
+    )
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
+def moving(
+    path: Path, colors: list[tuple[int, int, int]], seconds: int = 3, fps: int = 10
+) -> bytes:
+    """A film that shows each colour (RGB) for ``seconds``, one after the other."""
+    import cv2
+    import numpy as np
+
+    writer = cv2.VideoWriter(
+        str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (448, 448)
+    )
+    for r, g, b in colors:
+        for _ in range(seconds * fps):
+            writer.write(np.full((448, 448, 3), (b, g, r), np.uint8))
+    writer.release()
+    return path.read_bytes()
+
+
+def spoken_question(out: Path, name: str, text: str) -> bytes:
+    """``text`` recorded by the system voice, 16 kHz mono WAV."""
+    aiff, wav = out / f"{name}.aiff", out / f"{name}.wav"
+    subprocess.run(
+        ["/usr/bin/say", "-v", "Samantha", "-o", str(aiff), text], check=True
+    )
+    subprocess.run(
+        [
+            "/usr/bin/afconvert",
+            "-f",
+            "WAVE",
+            "-d",
+            "LEI16@16000",
+            "-c",
+            "1",
+            str(aiff),
+            str(wav),
+        ],
+        check=True,
+    )
+    return wav.read_bytes()
+
+
+def ask(client, model, messages, **more) -> dict:
+    body = dict(
+        model=model, messages=messages, temperature=0, max_tokens=200,
+        chat_template_kwargs={"enable_thinking": False}, **more,
+    )  # fmt: skip
+    start = time.perf_counter()
+    response = client.post("/v1/chat/completions", json=body)
+    if response.status_code != 200:
+        return dict(
+            status=response.status_code, error=response.text[:600], text="", cached=0
+        )
+    got = response.json()
+    message = got["choices"][0]["message"]
+    usage = got.get("usage") or {}
+    return dict(
+        status=200,
+        text=message.get("content")
+        or (message.get("audio") or {}).get("transcript")
+        or "",
+        sound=(message.get("audio") or {}).get("data"),
+        prompt=usage.get("prompt_tokens"),
+        cached=(usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0,
+        seconds=round(time.perf_counter() - start, 3),
+    )
+
+
+class Report:
+    """The checks of one part, written after each so that a killed job keeps what it learned."""
+
+    def __init__(self, path: Path):
+        self.path, self.rows, self.failed = path, [], []
+
+    def note(self, name: str, ok: bool | None = None, **facts) -> None:
+        facts.pop("sound", None)
+        row = dict(name=name, ok=ok, **facts)
+        self.rows.append(row)
+        if ok is False:
+            self.failed.append(name)
+        print(json.dumps(row, ensure_ascii=False)[:600], flush=True)
+        self.path.write_text(
+            json.dumps(
+                dict(failed=self.failed, checks=self.rows), ensure_ascii=False, indent=1
+            )
+            + "\n"
+        )
+
+
+def says(answer: dict, *expected: str) -> bool:
+    text = answer["text"].lower()
+    return answer["status"] == 200 and all(e.lower() in text for e in expected)
+
+
+def clips_of(data: Path, name: str) -> list[dict]:
+    return [
+        json.loads(x) for x in (data / f"{name}.jsonl").read_text().splitlines() if x
+    ]
+
+
+def hearing(client, model, out, args, report):
+    from s36_asr import score_set
+
+    sets = {"en": clips_of(args.data, "libri"), "zh": clips_of(args.data, "zh")}
+    transcribes = True
+    for lang, clips in sets.items():
+        chat, route = [], []
+        for n, item in enumerate(clips):
+            data = Path(item["file"]).read_bytes()
+            got = ask(client, model, [user(clip(data), words(SAY[lang]))])
+            if got["status"] != 200:
+                report.note(f"hear-{lang}", False, clip=n, **got)
+                return
+            chat.append(dict(ref=item["ref"], hyp=got["text"]))
+            if transcribes:
+                response = client.post(
+                    "/v1/audio/transcriptions",
+                    data=dict(model=model, language=lang),
+                    files={"file": ("clip.wav", data, "audio/wav")},
+                )
+                if response.status_code != 200:
+                    transcribes = False
+                    report.note(
+                        "transcriptions-route",
+                        None,
+                        status=response.status_code,
+                        said=response.text[:400],
+                    )
+                else:
+                    route.append(dict(ref=item["ref"], hyp=response.json()["text"]))
+            if n % 25 == 24 or n + 1 == len(clips):
+                report.note(
+                    f"hear-{lang}-{n + 1}",
+                    None,
+                    chat=score_set(chat, lang),
+                    transcriptions=score_set(route, lang) if route else None,
+                )
+        report.note(
+            f"hear-{lang}",
+            score_set(chat, lang)["rate"] < (0.05 if lang == "en" else 0.12),
+            **score_set(chat, lang),
+        )
+
+    first = spoken_question(
+        out, "q1", "My favourite colour is teal. Please remember it, and just say okay."
+    )
+    second = spoken_question(
+        out, "q2", "What is my favourite colour? Answer with the colour."
+    )
+    voice = dict(modalities=["text", "audio"], audio=dict(voice="en", format="wav"))
+    one = ask(client, model, [user(clip(first))], **voice)
+    report.note("voice-question", bool(one.get("sound")), **one)
+    two = ask(
+        client,
+        model,
+        [
+            user(clip(first)),
+            {"role": "assistant", "content": one["text"]},
+            user(clip(second)),
+        ],
+        **voice,
+    )
+    report.note(
+        "voice-second-turn", says(two, "teal") and bool(two.get("sound")), **two
+    )
+
+    a, b = sets["en"][0], sets["en"][2]
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                clip(Path(a["file"]).read_bytes()),
+                clip(Path(b["file"]).read_bytes()),
+                words("Transcribe both clips, the first and then the second."),
+            )
+        ],
+    )
+    from s36_asr import normalize_en
+
+    both = normalize_en(got["text"]).split()
+    ref = normalize_en(a["ref"] + " " + b["ref"]).split()
+    report.note(
+        "two-clips",
+        got["status"] == 200 and len(set(ref) - set(both)) <= len(set(ref)) // 5,
+        **got,
+    )
+    asked = spoken_question(out, "q3", "What colour is the square in the picture?")
+    got = ask(
+        client, model, [user(picture(drawn("7", (200, 30, 30), 448)), clip(asked))]
+    )
+    report.note("clip-with-picture", says(got, "red"), **got)
+
+
+def seeing(client, model, out, args, report):
+    for side, number, color, name in (
+        (224, "31", (30, 30, 200), "blue"),
+        (672, "52", (30, 140, 30), "green"),
+        (1344, "87", (200, 30, 30), "red"),
+    ):
+        got = ask(
+            client,
+            model,
+            [
+                user(
+                    picture(drawn(number, color, side)),
+                    words("Which number is written, and on which colour?"),
+                )
+            ],
+        )
+        report.note(f"picture-{side}", says(got, number, name), **got)
+    one, two = drawn("14", (30, 30, 200), 448), drawn("68", (30, 140, 30), 448)
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                picture(one),
+                picture(two),
+                words("Which number is in the first picture and which in the second?"),
+            )
+        ],
+    )
+    report.note(
+        "two-pictures",
+        says(got, "14", "68") and got["text"].find("14") < got["text"].find("68"),
+        **got,
+    )
+    first = ask(client, model, [user(picture(one), words("Which number is this?"))])
+    report.note("picture-earlier-turn-1", says(first, "14"), **first)
+    got = ask(
+        client,
+        model,
+        [
+            user(picture(one), words("Which number is this?")),
+            {"role": "assistant", "content": first["text"]},
+            user(words("Which colour was behind it?")),
+        ],
+    )
+    report.note("picture-earlier-turn-2", says(got, "blue"), **got)
+
+    film_bytes = moving(
+        out / "three.mp4", [(200, 30, 30), (30, 140, 30), (30, 30, 200)], seconds=4
+    )
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                film(film_bytes),
+                words(
+                    "This video shows one plain colour after another. Name the colours in order."
+                ),
+            )
+        ],
+    )
+    text = got["text"].lower()
+    report.note(
+        "video-order",
+        got["status"] == 200
+        and 0 <= text.find("red") < text.find("green") < text.find("blue"),
+        **got,
+    )
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                film(film_bytes),
+                words(
+                    "The frames are marked with their time. At about which second does the screen first turn blue? Answer with a number."
+                ),
+            )
+        ],
+    )
+    report.note("video-times", any(x in got["text"] for x in ("8", "9")), **got)
+    log = (out / "server.log").read_text(errors="replace")
+    report.note(
+        "video-as-frames",
+        "video_frames_as_images" in log or "frames" in log,
+        frames_in_log="video_frames_as_images" in log,
+    )
+
+
+def same_length_other(data: bytes) -> bytes:
+    """A recording of exactly the same length that says something else: the samples backwards."""
+    import io
+
+    with wave.open(io.BytesIO(data)) as wav:
+        params, frames = wav.getparams(), array("h", wav.readframes(wav.getnframes()))
+    frames.reverse()
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setparams(params)
+        wav.writeframes(frames.tobytes())
+    return out.getvalue()
+
+
+def cache(client, model, out, args, report):
+    speech = spoken_question(
+        out,
+        "c1",
+        "The meeting is on Thursday at half past three, in room two hundred and seven, with the design team.",
+    )
+    cases = {
+        "audio": (clip(speech), clip(same_length_other(speech)), "What day is the meeting?"),
+        "picture": (picture(drawn("42", (30, 30, 200), 896)), picture(drawn("93", (30, 30, 200), 896)), "Which number is written?"),
+        "video": (film(moving(out / "a.mp4", [(200, 30, 30), (30, 140, 30)])), film(moving(out / "b.mp4", [(30, 30, 200), (30, 140, 30)])), "Which colour comes first?"),
+    }  # fmt: skip
+    for name, (media, other, question) in cases.items():
+        opening = user(media, words(question))
+        first = ask(client, model, [opening])
+        history = [
+            opening,
+            {"role": "assistant", "content": first["text"]},
+            user(words("Say that again in a full sentence.")),
+        ]
+        # cold: a salt of its own takes nothing from the turns before it
+        cold = ask(client, model, history, cache_salt=f"cold-{name}-{time.time_ns()}")
+        warm = ask(client, model, history)
+        report.note(
+            f"{name}-turn2",
+            warm["status"] == 200
+            and warm["cached"] > 0
+            and warm["text"] == cold["text"],
+            warm=warm,
+            cold=cold,
+        )
+        changed = [user(other, words(question)), *history[1:]]
+        miss = ask(client, model, changed)
+        report.note(
+            f"{name}-other-of-the-same-length",
+            miss["status"] == 200 and miss["cached"] < warm["cached"],
+            cached=miss["cached"],
+            hit=warm["cached"],
+            text=miss["text"],
+        )
+
+
+def beside(client, model, out, args, report):
+    other = args.other.name
+
+    def chat():
+        return stream_reply(client, "/v1/chat/completions", dict(
+            model=other, stream=True, stream_options=dict(include_usage=True), max_tokens=400, temperature=0, ignore_eos=True,
+            chat_template_kwargs={"enable_thinking": False},
+            messages=[dict(role="user", content="Explain how rain forms, at length.")],
+        ), chat=True)[0]  # fmt: skip
+
+    def speak(sentence):
+        return stream_reply(client, "/v1/chat/completions", dict(
+            model=model, stream=True, max_tokens=200, temperature=0, modalities=["text", "audio"], audio=dict(voice="en", format="pcm16"),
+            messages=[dict(role="user", content=f"Repeat only this: {sentence}")],
+        ), chat=True)[0]  # fmt: skip
+
+    long = " ".join(EN[:6])
+    keep = (
+        "first_sound_s",
+        "audio_s",
+        "total_s",
+        "rtf",
+        "max_playback_underflow_s",
+        "decode_tokens_s",
+    )
+
+    def facts(row):
+        return {k: row.get(k) for k in keep}
+
+    speak("Hello.")
+    chat()
+    alone_chat, alone_speech = chat(), speak(long)
+    report.note("chat-alone", None, **facts(alone_chat))
+    report.note("speech-alone", alone_speech["audio_s"] > 1, **facts(alone_speech))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.submit(chat), pool.submit(speak, long)
+        report.note("chat-beside-speech", None, **facts(a.result()))
+        report.note(
+            "speech-beside-chat", b.result()["audio_s"] > 1, **facts(b.result())
+        )
+        both = [pool.submit(speak, long), pool.submit(speak, " ".join(EN[6:12]))]
+        for n, f in enumerate(both):
+            report.note(
+                f"two-spoken-{n + 1}", f.result()["audio_s"] > 1, **facts(f.result())
+            )
+
+
+PARTS = {"hearing": hearing, "seeing": seeing, "cache": cache, "beside": beside}
+
+
 def serve(args):
     scrub(in_place=True)
     if args.qualify_tts_config:
@@ -441,6 +890,13 @@ def main(argv=None):
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--readback-from", type=Path)
     parser.add_argument("--qualify-tts-config", action="store_true")
+    parser.add_argument("--part", choices=sorted(PARTS))
+    parser.add_argument(
+        "--data", type=Path, help="hearing: the clips and their transcripts"
+    )
+    parser.add_argument(
+        "--other", type=Path, help="beside: the chat model that runs next to the voice"
+    )
     parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, default=18767)
     args = parser.parse_args(argv)
@@ -451,10 +907,12 @@ def main(argv=None):
         return 0
     if not Path(args.model).is_dir():
         parser.error("model must be an existing local checkpoint (no downloads)")
+    if args.part == "hearing" and not args.data:
+        parser.error("--part hearing needs --data")
+    if args.part == "beside" and not (args.other and args.other.is_dir()):
+        parser.error("--part beside needs --other, a local chat checkpoint")
     args.out.mkdir(parents=True, exist_ok=True)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = free_port()
     command = [
         sys.executable,
         str(Path(__file__).resolve()),
@@ -468,6 +926,15 @@ def main(argv=None):
     ]
     if args.qualify_tts_config:
         command.append("--qualify-tts-config")
+    served = {"YUNSHU_MODEL": str(Path(args.model).resolve())}
+    if args.part == "beside":
+        models = args.out / "models"
+        models.mkdir(exist_ok=True)
+        for path in (Path(args.model), args.other):
+            link = models / path.name
+            if not link.is_symlink():
+                link.symlink_to(path.resolve())
+        served = {"YUNSHU_MODELS_DIR": str(models)}
     with (args.out / "server.log").open("wb") as log:
         proc = subprocess.Popen(
             command,
@@ -475,7 +942,7 @@ def main(argv=None):
             env=server_env(
                 declared={
                     "PYTHONPATH": str(ROOT / "python"),
-                    "YUNSHU_MODEL": str(Path(args.model).resolve()),
+                    **served,
                     "YUNSHU_AUTH_DISABLED": "true",
                 }
             ),
@@ -495,11 +962,20 @@ def main(argv=None):
                     try:
                         response = client.get("/v1/models")
                         response.raise_for_status()
-                        model = response.json()["data"][0]["id"]
+                        listed = [m["id"] for m in response.json()["data"]]
+                        model = next(
+                            i for i in (Path(args.model).name, *listed) if i in listed
+                        )
                         break
                     except (httpx.HTTPError, IndexError):
                         time.sleep(1)
-                if args.readback_from:
+                if args.part:
+                    report = Report(args.out / f"{args.part}.json")
+                    PARTS[args.part](client, model, args.out, args, report)
+                    if report.failed:
+                        print("FAILED:", ", ".join(report.failed), flush=True)
+                        return 1
+                elif args.readback_from:
                     readback(client, model, args.readback_from, args.out)
                 else:
                     generation(client, model, args.out)
