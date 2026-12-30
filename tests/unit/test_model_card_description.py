@@ -3,7 +3,7 @@ skipping MLX conversion boilerplate and falling back to the base model's README 
 
 from __future__ import annotations
 
-from yunshu_engine.model_card import readme_summary
+from yunshu_engine.model_card import readme_introduction, readme_summary
 
 
 def _readme(d, text: str):
@@ -55,6 +55,7 @@ def test_falls_back_to_the_base_models_cached_readme(tmp_path):
         readme_summary(p, hub_cache=hub)
         == "Gemma is a family of open models built from Gemini research."
     )
+    assert readme_introduction(p, hub_cache=hub)[1] == "google/gemma-4-E2B-it"
 
 
 def test_none_without_readme_and_capped_with_wrapping(tmp_path):

@@ -34,9 +34,14 @@ def _with_hub(card: ModelCard, path: str) -> ModelCard:
     if not ends_at_copy and not converts(up["author"]):
         card.developer = developer_name(up["author"])
         card.developer_hf_owner = up["author"]
-    card.description = card.description or up.get("description")
+    borrowed: dict = {}
+    if not card.description and up.get("description"):
+        card.description = up["description"]
+        if up["repo"] != (record.get("repository") or {}).get("repo"):
+            borrowed = {"description_from": up["repo"]}
     card.origin = {
         **card.origin,
+        **borrowed,
         "license": card.origin.get("license") or up.get("license"),
         "languages": card.origin.get("languages") or up.get("languages") or [],
     }

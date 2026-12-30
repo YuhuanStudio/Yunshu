@@ -346,10 +346,24 @@ def _card(**kw):
 def test_the_card_takes_the_originals_maker_and_fills_what_it_lacks(tmp_path):
     path = folder(tmp_path / "Qwen", "Qwen3-8B", SIZES)
     model_hub.lookup(ORIGINAL, path, family())
-    card = model_cards._with_hub(_card(origin={"license": "mit"}), str(path))
+    card = model_cards._with_hub(
+        _card(origin={"license": "mit"}, description="Its own."), str(path)
+    )
     assert card.developer_hf_owner == "Qwen"
-    assert card.description.startswith("Qwen3-8B is")
+    assert card.description == "Its own."
     assert card.origin == {"license": "mit", "languages": ["en", "zh"]}
+
+
+def test_a_borrowed_introduction_says_whose_it_is(tmp_path):
+    path = folder(tmp_path / "mlx-community", "Qwen3-8B-4bit", SIZES)
+    repo = "mlx-community/Qwen3-8B-4bit"
+    model_hub.lookup(
+        repo,
+        path,
+        family(**{repo: info(repo, SIZES, tags=[f"base_model:quantized:{ORIGINAL}"])}),
+    )
+    card = model_cards._with_hub(_card(), str(path))
+    assert card.origin["description_from"] == ORIGINAL
 
 
 def test_a_conversion_that_names_nobody_does_not_become_the_maker(tmp_path):
@@ -415,6 +429,23 @@ def test_the_route_answers_known_unknown_and_not_here(tmp_path, monkeypatch):
     hub.fail = OSError("offline")
     model_hub._answers.clear()
     assert client.get(f"/v1/yunshu/models/{ORIGINAL}/hub").json() == {"known": False}
+
+
+def test_a_folder_nobody_registered_needs_the_right_to_manage_models(
+    tmp_path, monkeypatch
+):
+    from fastapi import HTTPException
+
+    def only_inference(request, what):
+        if what != "can_infer":
+            raise HTTPException(403, what)
+
+    monkeypatch.setattr(admin_models, "_check_permission", only_inference)
+    monkeypatch.setattr(admin_models, "scan_disk", lambda refresh: [])
+    monkeypatch.setattr("yunshu_gateway.public_fetch.get", family())
+    client = _client(folder(tmp_path / "Qwen", "Qwen3-8B", SIZES))
+    assert client.get(f"/v1/yunshu/models/{ORIGINAL}/hub").status_code == 200
+    assert client.get("/v1/yunshu/models/other/hub").status_code == 403
 
 
 def test_the_route_asks_for_permission(tmp_path, monkeypatch):

@@ -92,6 +92,7 @@ export function capabilityTags(card: unknown): string[] {
 export function ModelFacts({
   model,
   card,
+  originShown,
   local,
   connection,
   online,
@@ -100,6 +101,8 @@ export function ModelFacts({
 }: {
   model: Model;
   card: unknown;
+  /** The page shows where the model comes from: licence, base model and languages are said there. */
+  originShown: boolean;
   local?: LocalModel | null;
   connection: Connection;
   online: boolean;
@@ -193,17 +196,17 @@ export function ModelFacts({
               </span>
             </Fact>
           )}
-          {profile?.license && (
+          {!originShown && profile?.license && (
             <Fact label={t("models.detail.facts.license")}>
               <span className="break-words">{profile.license}</span>
             </Fact>
           )}
-          {profile && profile.baseModel.length > 0 && (
+          {!originShown && profile && profile.baseModel.length > 0 && (
             <Fact label={t("models.detail.facts.base")}>
               <span className="break-all">{profile.baseModel[0]}</span>
             </Fact>
           )}
-          {profile && profile.languages.length > 0 && (
+          {!originShown && profile && profile.languages.length > 0 && (
             <Fact label={t("models.detail.facts.languages")}>
               <span title={profile.languages.join(", ")}>
                 {profile.languages.length > 4

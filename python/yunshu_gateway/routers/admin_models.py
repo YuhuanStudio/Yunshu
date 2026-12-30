@@ -426,6 +426,8 @@ async def model_hub_facts(model_id: str, request: Request) -> dict[str, Any]:
         entry = manager.get_entry(resolved) if manager else None
         path = Path(entry.model_path) if entry else None
         if path is None:
+            # a folder nobody registered has a name that is not public to every key
+            _check_permission(request, "can_manage_models")
             path = next(
                 (Path(r["path"]) for r in scan_disk(False) if r["name"] == model_id),
                 None,

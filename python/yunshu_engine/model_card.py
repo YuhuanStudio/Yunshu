@@ -1220,7 +1220,17 @@ def _hub_snapshot(repo: str, hub_cache: Path | None) -> Path | None:
 
 
 def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | None:
-    """The first real prose paragraph of the checkpoint's README, as plain text, or None.
+    """``readme_introduction`` without its source."""
+    return readme_introduction(model_path, hub_cache)[0]
+
+
+def readme_introduction(
+    model_path: Path, hub_cache: Path | None = None
+) -> tuple[str | None, str | None]:
+    """``(text, repository)``; ``repository`` is None for the checkpoint's own README, else the ``base_model`` the text
+    is from.
+
+    The first real prose paragraph of the checkpoint's README, as plain text, or None.
 
     MLX conversion notes ("converted to MLX format from ...", usage and variant boilerplate) are skipped. When the
     checkpoint's own README has nothing else, the README of its `base_model` (read from the local Hugging Face cache
@@ -1229,6 +1239,7 @@ def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | Non
     text = _read_readme(model_path)
     bases: list[str] = []
     candidates: list[str] = []
+    source: str | None = None
     if text:
         bases, paras = _readme_paragraphs(text)
         candidates = [p for p in paras if not _is_conversion_note(p)]
@@ -1243,8 +1254,9 @@ def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | Non
                     if not _is_conversion_note(p)
                 ]
                 if candidates:
+                    source = repo
                     break
-    return _capped(candidates[0]) if candidates else None
+    return (_capped(candidates[0]), source) if candidates else (None, None)
 
 
 def _capped(text: str) -> str:
@@ -1337,6 +1349,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
             else API_MAX_OUTPUT_TOKENS
         )
 
+    description, description_from = readme_introduction(p)
     card = ModelCard(
         id=mid,
         display_name=_identity(mid, family, p)["display_name"],
@@ -1346,7 +1359,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         parameters=params,
         quantization=quant,
         dtype=weights["dtype"],
-        origin=model_origin.origin(p),
+        origin={**model_origin.origin(p), "description_from": description_from},
         input_modalities=ins,
         output_modalities=outs,
         checkpoint_modalities={
@@ -1393,7 +1406,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         supported_parameters=list(TEXT_PARAMETERS) if text_like else [],
         generation_defaults=_generation_defaults(p),
         sampling_defaults=_effective_sampling(p) if text_like else {},
-        description=readme_summary(p),
+        description=description,
         path=str(p),
     )
     if not tools_ok:

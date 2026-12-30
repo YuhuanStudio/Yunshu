@@ -64,6 +64,11 @@ async function install(
           kind: "chat",
           quantization: { bits: 4, group_size: 64 },
           context: { length: 131072 },
+          origin: {
+            license: "apache-2.0",
+            base_model: ["Qwen/Qwen3-8B"],
+            languages: ["en"],
+          },
         },
       },
     }),
@@ -116,6 +121,21 @@ test("the build and the original are listed with links, and the introduction nam
   const about = page.getByTestId("model-description");
   await expect(about).toContainText("Qwen3-8B is the latest");
   await expect(about).toContainText("Qwen/Qwen3-8B 的 README");
+  // right after Performance, ahead of Memory
+  const order = await page
+    .locator(
+      '[data-testid="model-performance"], [data-testid="model-origin"], [data-testid="model-memory-section"]',
+    )
+    .evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+  expect(order).toEqual([
+    "model-performance",
+    "model-origin",
+    "model-memory-section",
+  ]);
+  // what the origin section says is not said twice
+  const facts = page.getByTestId("model-facts");
+  await expect(facts).not.toContainText("授權");
+  await expect(facts).not.toContainText("原始模型");
   await shot(page, "origin");
 });
 
@@ -125,6 +145,8 @@ test("an older engine shows nothing", async ({ page }) => {
   await expect(page.getByTestId("model-facts")).toContainText("4");
   await expect(page.getByTestId("model-origin")).toHaveCount(0);
   await expect(page.getByTestId("model-description")).toHaveCount(0);
+  // without the Hub's facts the quick facts keep what the card says
+  await expect(page.getByTestId("model-facts")).toContainText("授權");
 });
 
 test("a model the engine cannot load has its Load button off", async ({

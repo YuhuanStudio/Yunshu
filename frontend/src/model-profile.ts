@@ -51,6 +51,8 @@ export interface Profile {
   license: string | null;
   baseModel: string[];
   languages: string[];
+  /** The repository the description was taken from; null for the checkpoint's own README. */
+  descriptionFrom: string | null;
   /** null: the card has no speculative block (not a text model, or an older server). */
   drafter: DrafterPlan | null;
   prefixCache: {
@@ -106,6 +108,7 @@ export function parseProfile(card: unknown): Profile | null {
     license: str(from.license_name) ?? str(from.license) ?? str(from.license_file),
     baseModel: strs(from.base_model),
     languages: strs(from.languages),
+    descriptionFrom: str(from.description_from),
     quantBits: num(q?.bits),
     groupSize: num(q?.group_size),
     contextLength: num(rec(y.context).length),

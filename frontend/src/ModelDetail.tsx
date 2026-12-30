@@ -302,7 +302,12 @@ export function ModelDetail({
         {description && (
           <Description
             text={description}
-            original={originalsIntroduction(hub, description)}
+            original={
+              description === own
+                ? (profile?.descriptionFrom ??
+                  originalsIntroduction(hub, description))
+                : originalsIntroduction(hub, description)
+            }
           />
         )}
         <ModelActions
@@ -352,6 +357,18 @@ export function ModelDetail({
                 />
               </Card>
             </Section>
+          )}
+          {hub && (
+            <ModelOrigin
+              facts={hub}
+              widths={
+                profile?.widths.length
+                  ? profile.widths
+                  : profile?.quantBits
+                    ? [profile.quantBits]
+                    : []
+              }
+            />
           )}
           <ModelMemory model={model} totalGb={engine.status?.memory.total_gb}>
             <a
@@ -418,23 +435,12 @@ export function ModelDetail({
               </Disclosure>
             </div>
           </Section>
-          {hub && (
-            <ModelOrigin
-              facts={hub}
-              widths={
-                profile?.widths.length
-                  ? profile.widths
-                  : profile?.quantBits
-                    ? [profile.quantBits]
-                    : []
-              }
-            />
-          )}
           <ModelCardRaw card={card} error={cardError} online={online} />
         </div>
         <ModelFacts
           model={model}
           card={card}
+          originShown={!!hub}
           local={local}
           connection={connection}
           online={online}
