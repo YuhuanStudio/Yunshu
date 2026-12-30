@@ -295,6 +295,32 @@ def read_host() -> HostMemory | None:
 
 
 # ---------------------------------------------------------------- sizing
+class CacheCost(tuple):
+    """Measured cache layout: (persistent bytes/token, prefill-only bytes/token, slot layers).
+
+    ``fixed`` holds recurrent / convolution state and other bytes independent of length.
+    Both served layer probes use this descriptor; config geometry remains a conservative
+    floor when constructing the admission gate.
+    """
+
+    fixed: int = 0
+
+    @classmethod
+    def from_samples(
+        cls, n1: int, n2: int, first: tuple[int, int, int], second: tuple[int, int, int]
+    ) -> CacheCost:
+        """Fit the retained and prefill-only bytes at two lengths; no allocator deltas or aliases."""
+        if n1 < 0 or n2 <= n1:
+            raise ValueError("cache cost samples need increasing nonnegative lengths")
+        p1, s1, _ = first
+        p2, s2, layers = second
+        span = n2 - n1
+        slope = max(0, (p2 - p1) // span)
+        out = cls((slope, max(0, (s2 - s1) // span), layers))
+        out.fixed = max(0, p1 - slope * n1)
+        return out
+
+
 def kv_bytes_per_token(config: dict, kv_bytes: int = 2) -> int:
     """KV bytes one token adds across the attention layers that store their own KV.
 
@@ -958,7 +984,7 @@ class MemoryGate(HostAdmission):
         # (all layers; GLM-5.3: 11 DSA layers x 64 KiB): kept slots are real memory, not the one-layer transient of expand_per_token
         self.retained_per_token = 0
         self.prefill_span = PREFILL_STEP
-        # bytes of recurrent / conv state a cache holds at any length (set by the engine from the measured cache)
+        # bytes of recurrent / conv state a cache holds at any length (from the measured cache)
         self.cache_fixed = 0
         # a float (unquantized) vocabulary head costs a transient copy of its matrix in the logits step (measured on the
         # 2B bf16: ~1 GiB over the estimate at 8K/16K); 0 for a quantized head (27B / Flash-Next stayed covered)
@@ -997,6 +1023,7 @@ class MemoryGate(HostAdmission):
         kept = self.retained_bytes(prompt_tokens)
         return (
             kv
+            + self.cache_fixed
             # kept slots hold the expansion of every layer; dropped ones re-expand one layer at a time
             + (kept if kept else max(0, prompt_tokens) * self.expand_per_token)
             + self.chunk_workspace(chunk, prompt_tokens)
@@ -1057,6 +1084,7 @@ class MemoryGate(HostAdmission):
                 0,
                 self.estimate(context_tokens, 0)
                 - context_tokens * self.kv_per_token
+                - self.cache_fixed
                 - self.flush_bytes(context_tokens)
                 - self.head_bytes
                 - context_tokens * self.draft_kv_per_token,
@@ -1421,6 +1449,7 @@ def build_gate(
         reclaimable=mlx_reclaimable_bytes,
         ceiling_free=ceiling_free,
     )
+    gate.cache_fixed = max(0, int(getattr(measured, "fixed", 0) or 0))
     gate.retained_per_token = retained
     gate.head_bytes = float_head_bytes(config)
     gate.draft_kv_per_token = draft_kv_bytes_per_token(config, kv_bytes)
