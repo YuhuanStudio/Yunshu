@@ -6,7 +6,7 @@ sizes of its weight files are those on the disk, or when the folder stands where
 revision). From there the way leads up to the model somebody trained: the ``base_model`` links, the "converted from" line of
 the card, and for a conversion that names nobody the repository of the same name by an organisation that makes models. Asked once, kept in ``cache/hub`` of the state folder; ``YUNSHU_HUB_LOOKUP`` turns it off, and an offline
 Hub (``HF_HUB_OFFLINE``) is not asked. Only public repository names leave this Mac: a folder whose name is that of no known
-model family is not searched for.
+model family is not searched for, and the folder above is named as an owner only for a download or a known organisation.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from yunshu_engine import paths, settings
+from yunshu_engine import settings
 
 logger = logging.getLogger(__name__)
 
@@ -172,9 +172,17 @@ def _known_family(path: Path) -> bool:
     return bool(identity(folder_name(path))["family_name"])
 
 
-def _sayable(path: Path) -> bool:
-    """Whether the folder's own names may be sent to the Hub: a download, or a model of a known family."""
-    return (path / ".cache" / "huggingface").is_dir() or _known_family(path)
+def _public_owner(path: Path) -> bool:
+    """Whether the folder above may be named to the Hub as an owner: a download's, or an organisation known to make or
+    repack models. Anyone else's folder name is private (a user name, a project)."""
+    from yunshu_engine.model_identity import converts, makes_models
+
+    owner = path.parent.name
+    return (
+        (path / ".cache" / "huggingface").is_dir()
+        or makes_models(owner)
+        or converts(owner)
+    )
 
 
 def candidates(model_id: str, path: Path) -> list[str]:
@@ -185,11 +193,10 @@ def candidates(model_id: str, path: Path) -> list[str]:
     out: list[str] = []
     if cache := _cache_repo(path):
         out.append(cache)
-    elif _sayable(path):
-        if model_id.count("/") == 1:
-            out.append(model_id)
-        # the folder above is an owner only when it is not where this account or the models are kept
-        if path.parent not in (Path.home(), paths.models_dir()):
+    else:
+        if _public_owner(path):
+            if model_id.count("/") == 1:
+                out.append(model_id)
             out.append(f"{path.parent.name}/{path.name}")
         head, _, rest = path.name.partition("-")
         # "RadixArk-Qwen4-35B-A3B-Dflash2" is RadixArk/Qwen4-35B-A3B-Dflash2

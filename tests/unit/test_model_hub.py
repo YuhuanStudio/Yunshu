@@ -183,8 +183,8 @@ def test_a_conversion_reaches_an_original_of_another_name(tmp_path):
 
 
 def test_the_cards_converted_from_line_leads_up(tmp_path):
-    path = folder(tmp_path / "x", "Qwen3-8B-4bit", SIZES)
-    repo = "someone/Qwen3-8B-4bit"
+    path = folder(tmp_path / "mlx-community", "Qwen3-8B-4bit", SIZES)
+    repo = "mlx-community/Qwen3-8B-4bit"
     hub = family(**{repo: info(repo, SIZES)})
     hub.readmes[repo] = f"This model was converted from {ORIGINAL} with a tool."
     assert model_hub.ask(repo, path, hub, search=False)["upstream"]["repo"] == ORIGINAL
@@ -296,6 +296,14 @@ def test_a_private_folder_of_no_known_family_is_never_named_to_the_hub(tmp_path)
     got = model_hub.lookup("secret-lab/our-own-thing", path, hub)
     assert got["upstream"] is None
     assert hub.asked == []
+
+
+def test_somebody_elses_folder_name_is_not_sent_as_an_owner(tmp_path):
+    path = folder(tmp_path / "secret-lab", "Qwen3-8B-mine", SIZES)
+    hub = Hub()
+    model_hub.lookup("secret-lab/Qwen3-8B-mine", path, hub)
+    assert hub.asked
+    assert not [u for u in hub.asked if "secret-lab" in u]
 
 
 def test_a_download_of_no_known_family_is_asked_for_by_its_own_name(tmp_path):
