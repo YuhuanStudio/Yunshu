@@ -219,14 +219,26 @@ def _release_quiet_hold(job: dict, now: float) -> None:
 MEM_HOLD_MAX_S = float(os.environ.get("GPUQ_MEM_HOLD_MAX_S", 60))
 
 
-def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
+def _hold_for_memory(
+    jobs: list[dict], blockers: dict, winner, now: float, capacity_gb=None
+):
     """Head-of-line memory hold on a free lane: a higher-priority job blocked only by memory gets
     up to MEM_HOLD_MAX_S for the previous job's memory to be reclaimed before lower-priority work
     takes the slot (2026-11-11: a p3 60 GB probe waited 90 min while 14 GB p2 jobs started at every
     release, each admitted the instant memory looked short)."""
     head = _pick(
         jobs,
-        lambda j: j["id"] in blockers and blockers[j["id"]] in (None, "mem"),
+        lambda j: (
+            j["id"] in blockers
+            and blockers[j["id"]] in (None, "mem")
+            # A window must unload production for a job beyond this capacity;
+            # buffers returned by the previous job cannot make it fit.
+            and (
+                blockers[j["id"]] is None
+                or capacity_gb is None
+                or _need_gb(j) <= capacity_gb
+            )
+        ),
         interleave=False,
     )
     if head is None or blockers.get(head["id"]) != "mem":
@@ -235,23 +247,49 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
         head.get("priority", 0)
     ):
         return winner
-    return _memory_hold(head, winner, now)
+    release = max(
+        (
+            float(j["ended"])
+            for j in jobs
+            if j.get("started")
+            and j.get("ended") is not None
+            and _lane(j) == _lane(head)
+        ),
+        default=0.0,
+    )
+    return _memory_hold(head, winner, now, release=release)
 
 
-def _memory_hold(head: dict, winner, now: float):
+def _memory_hold(head: dict, winner, now: float, *, release: float | None = None):
     """None while ``head`` still waits for the last job's memory to come back (MEM_HOLD_MAX_S), then ``winner``."""
+    if release is not None:
+        previous = head.get("mem_hold_release")
+        if previous is not None and release <= previous:
+            if head.get("mem_hold_started") is None:
+                return winner  # exhausted, even if no winner fitted at timeout
+        else:
+            head.update(mem_hold_release=release, mem_hold_started=None)
     started = head.get("mem_hold_started")
     if started is None:
         started = now
         head["mem_hold_started"] = now
-        _patch_job(paths.jobs / f"{head['id']}.json", mem_hold_started=now)
+        stamp = {"mem_hold_started": now}
+        if release is not None:
+            stamp["mem_hold_release"] = release
+        _patch_job(paths.jobs / f"{head['id']}.json", **stamp)
         _dlog("memory hold start", job=head["id"], label=head.get("label"))
     if now - float(started) < MEM_HOLD_MAX_S:
         return None
-    # memory stayed short for the whole hold: let one smaller job run, hold again at its release
+    # Memory stayed short for the whole hold. Keep the release stamp: a timeout
+    # with no winner must not buy another hold on the next daemon tick.
     head["mem_hold_started"] = None
     _patch_job(paths.jobs / f"{head['id']}.json", mem_hold_started=None)
-    _dlog("memory hold timeout", job=head["id"], label=head.get("label"))
+    _dlog(
+        "memory hold timeout",
+        job=head["id"],
+        label=head.get("label"),
+        winner=winner["id"] if winner is not None else None,
+    )
     return winner
 
 
@@ -560,10 +598,17 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
             interleave=not preempt,
         )
     if not preempt and not in_window:
-        winner = _hold_for_memory(jobs, blockers, winner, now)
+        production_off = not gate.enabled or gate.production_off(now)
+        winner = _hold_for_memory(
+            jobs,
+            blockers,
+            winner,
+            now,
+            capacity_gb=None if production_off else gate.memory_capacity_gb,
+        )
         # not beside a serving production: what is too big there waits for a window, and an empty lane frees nothing for it
         # (12-24: a 79 GB job kept 100 small ones waiting while production was up)
-        if not gate.enabled or gate.production_off(now):
+        if production_off:
             winner, drained = _drain_reservation(jobs, blockers, winner, now)
     for job in pending:
         if job is not winner:
