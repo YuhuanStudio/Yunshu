@@ -185,6 +185,11 @@ def developer_name(owner: str) -> str:
     return _HUB_ORGS.get(owner.lower(), owner)
 
 
+def converts(owner: str) -> bool:
+    """Whether a Hub owner is known to repack other people's models."""
+    return owner.lower() in _PORTERS
+
+
 def makes_models(owner: str) -> bool:
     """Whether a Hub owner is an organisation this table knows as a maker of models, not of conversions."""
     return owner.lower() in _HUB_ORGS

@@ -19,15 +19,21 @@ logger = logging.getLogger(__name__)
 def _with_hub(card: ModelCard, path: str) -> ModelCard:
     """The card with what an earlier Hub lookup found (nothing is asked here): the maker of the original model, and its
     introduction, licence and languages where the checkpoint's own files have none."""
-    from yunshu_engine.model_identity import developer_name
+    from yunshu_engine.model_identity import converts, developer_name
 
     from . import model_hub
 
-    up = (model_hub.cached(Path(path)) or {}).get("upstream")
+    record = (model_hub.cached(Path(path)) if model_hub.enabled() else None) or {}
+    up = record.get("upstream")
     if not up:
         return card
-    card.developer = developer_name(up["author"])
-    card.developer_hf_owner = up["author"]
+    # the way up can end at the build itself (a conversion that names nobody): its owner made the copy, not the model
+    ends_at_copy = bool(record.get("build")) and up["repo"] == (
+        record.get("repository") or {}
+    ).get("repo")
+    if not ends_at_copy and not converts(up["author"]):
+        card.developer = developer_name(up["author"])
+        card.developer_hf_owner = up["author"]
     card.description = card.description or up.get("description")
     card.origin = {
         **card.origin,
@@ -66,7 +72,12 @@ def entry_card(entry, base: ModelCard | None = None) -> ModelCard:
         "engine": entry.engine,
     }
     if base is not None:
-        return with_state(base, **state)
+        card = with_state(base, **state)
+        try:
+            return _with_hub(card, entry.model_path)
+        except Exception:  # noqa: BLE001 - a damaged record never empties the list
+            logger.debug("no hub facts for %s", entry.model_path, exc_info=True)
+            return card
     return _safe_card(
         entry.model_path,
         model_id=entry.model_id,

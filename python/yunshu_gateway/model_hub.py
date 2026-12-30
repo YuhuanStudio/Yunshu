@@ -16,6 +16,7 @@ import http.client
 import json
 import logging
 import os
+import random
 import re
 import threading
 import time
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +48,8 @@ class UnreachableError(Exception):
 
 
 def _ask(url: str, limit: int, fetch: Fetch) -> bytes | None:
-    """The body, or None when the Hub says there is no such thing or it is not for everybody."""
-    from .public_fetch import RefusedError
+    """The body, or None when the Hub says there is no such thing, it is not for everybody or it is longer than we read."""
+    from .public_fetch import RefusedError, TooLargeError
 
     try:
         return fetch(url, limit)[0]
@@ -56,7 +57,10 @@ def _ask(url: str, limit: int, fetch: Fetch) -> bytes | None:
         if exc.status in (400, 401, 403, 404, 410, 451):
             return None
         raise UnreachableError(str(exc)) from exc
-    except (OSError, http.client.HTTPException) as exc:
+    except TooLargeError:
+        return None
+    # any other refusal (a captive portal's redirect, a DNS answer on this network) is the network's, not the Hub's
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         raise UnreachableError(str(exc)) from exc
 
 
@@ -132,9 +136,14 @@ def _repo_facts(info: dict[str, Any]) -> dict[str, Any]:
 def local_weights(path: Path) -> dict[str, int]:
     """``{file: bytes}`` of the weight files, links followed (the Hub's own cache is made of links)."""
     out = {}
-    for f in sorted(path.rglob("*")):
-        if f.suffix in _WEIGHTS and f.is_file():
-            out[f.relative_to(path).as_posix()] = f.stat().st_size
+    for folder, _, names in os.walk(path):
+        for name in names:
+            if name.endswith(_WEIGHTS):
+                f = os.path.join(folder, name)
+                try:
+                    out[Path(f).relative_to(path).as_posix()] = os.stat(f).st_size
+                except OSError:  # a link into a cache that was cleared
+                    continue
     return out
 
 
@@ -145,24 +154,48 @@ def same_files(info: dict[str, Any], mine: dict[str, int]) -> bool:
     return bool(mine) and all(theirs.get(name) == size for name, size in mine.items())
 
 
+def _cache_repo(path: Path) -> str | None:
+    """The repository of a folder inside the Hub's own download cache."""
+    m = re.search(r"models--([\w.-]+?)--([\w.-]+)", str(path))
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def folder_name(path: Path) -> str:
+    """The model's name as the folder says it: in the download cache the folder itself is only a revision."""
+    repo = _cache_repo(path)
+    return repo.split("/")[1] if repo else path.name
+
+
+def _known_family(path: Path) -> bool:
+    from yunshu_engine.model_identity import identity
+
+    return bool(identity(folder_name(path))["family_name"])
+
+
+def _sayable(path: Path) -> bool:
+    """Whether the folder's own names may be sent to the Hub: a download, or a model of a known family."""
+    return (path / ".cache" / "huggingface").is_dir() or _known_family(path)
+
+
 def candidates(model_id: str, path: Path) -> list[str]:
     """Repositories the folder's own place and card point at, likeliest first."""
     from yunshu_engine import model_origin
     from yunshu_engine.model_identity import linked_repositories, makes_models
 
     out: list[str] = []
-    cache = re.search(r"models--([\w.-]+?)--([\w.-]+)", str(path))
-    if cache:
-        out.append(f"{cache.group(1)}/{cache.group(2)}")
-    if model_id.count("/") == 1:
-        out.append(model_id)
-    out.append(f"{path.parent.name}/{path.name}")
+    if cache := _cache_repo(path):
+        out.append(cache)
+    elif _sayable(path):
+        if model_id.count("/") == 1:
+            out.append(model_id)
+        # the folder above is an owner only when it is not where this account or the models are kept
+        if path.parent not in (Path.home(), paths.models_dir()):
+            out.append(f"{path.parent.name}/{path.name}")
+        head, _, rest = path.name.partition("-")
+        # "RadixArk-Qwen4-35B-A3B-Dflash2" is RadixArk/Qwen4-35B-A3B-Dflash2
+        if makes_models(head):
+            out.append(f"{head}/{rest}")
     out += linked_repositories(path)
-    head, _, rest = path.name.partition("-")
-    if makes_models(
-        head
-    ):  # "RadixArk-Qwen4-35B-A3B-Dflash2" is RadixArk/Qwen4-35B-A3B-Dflash2
-        out.append(f"{head}/{rest}")
     if not _is_drafter(path):  # a drafter's base_model is the model it drafts for
         out += model_origin.origin(path)["base_model"]
     return [r for r in dict.fromkeys(out) if REPO.match(r)]
@@ -314,11 +347,12 @@ def ask(
 
     mine = local_weights(path)
     known = candidates(model_id, path)
-    place = f"{path.parent.name}/{path.name}"
+    name = folder_name(path)
+    places = {f"{path.parent.name}/{path.name}", _cache_repo(path)}
     here: dict[str, Any] | None = None
     match = None
     seen: dict[str, dict[str, Any]] = {}
-    names = known + (_search(path.name, fetch) if search else [])
+    names = known + (_search(name, fetch) if search else [])
     for repo in dict.fromkeys(names):
         info = _api(repo, fetch)
         if info is None:
@@ -327,7 +361,7 @@ def ask(
         if same_files(info, mine):
             here, match = info, "files"
             break
-        if repo == place:
+        if repo in places:
             here, match = info, "folder"  # its own download folder: an older revision
             break
 
@@ -345,7 +379,7 @@ def ask(
     else:
         linked = [r for r in known if r in seen]
         if not linked:
-            found = _original(path.name, None, fetch) if search else None
+            found = _original(name, None, fetch) if search else None
             if found is None:
                 return record
             top = found
@@ -395,13 +429,30 @@ def _file(path: Path) -> Path:
     return settings.state_dir() / "cache" / "hub" / f"{key}.json"
 
 
+_HELD_S = 120.0, 360.0  # spread out, so that one poll never walks every folder again
+_held: dict[str, tuple[float, int, str, dict[str, Any] | None]] = {}
+
+
 def cached(path: Path) -> dict[str, Any] | None:
-    """The record on disk, fresh or not; None when the Hub was never asked for these files."""
+    """The record on disk, fresh or not; None when the Hub was never asked for these files. Every card asks this on every
+    status poll and finding the file walks the folder, so the answer is held until the folder changes, a lookup writes, or
+    a few minutes pass."""
     try:
-        data = json.loads(_file(path).read_text())
-    except (OSError, ValueError):
+        changed = os.stat(path).st_mtime_ns
+    except OSError:
         return None
-    return data if isinstance(data, dict) and data.get("version") == VERSION else None
+    key, state = str(path), str(settings.state_dir())
+    held = _held.get(key)
+    if held and held[1:3] == (changed, state) and time.monotonic() < held[0]:
+        return held[3]
+    try:
+        data: dict[str, Any] | None = json.loads(_file(path).read_text())
+    except (OSError, ValueError):
+        data = None
+    if not (isinstance(data, dict) and data.get("version") == VERSION):
+        data = None
+    _held[key] = (time.monotonic() + random.uniform(*_HELD_S), changed, state, data)
+    return data
 
 
 def _stale(record: dict[str, Any] | None) -> bool:
@@ -437,17 +488,16 @@ def _once(fetch: Fetch) -> Fetch:
 def lookup(
     model_id: str, path: Path, fetch: Fetch | None = None
 ) -> dict[str, Any] | None:
-    """The record, asked for when there is none yet or it is old. ``UnreachableError`` when the Hub did not answer: nothing
-    is written then, so the next look asks again."""
+    """The record, asked for when there is none yet or it is old; None when lookups are off. ``UnreachableError`` when the
+    Hub did not answer: nothing is written then, so the next look asks again."""
+    if not enabled():
+        return None
     record = cached(path)
-    if not _stale(record) or not enabled():
+    if not _stale(record):
         return record
-    from yunshu_engine.model_identity import identity
-
     from .public_fetch import get
 
-    known_family = bool(identity(path.name)["family_name"])
-    new = ask(model_id, path, _once(fetch or get), search=known_family)
+    new = ask(model_id, path, _once(fetch or get), search=_known_family(path))
     if new["upstream"] is None and record is not None:
         new = {**record, "asked": time.time()}
     target = _file(path)
@@ -455,6 +505,7 @@ def lookup(
     tmp = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(new, ensure_ascii=False))
     tmp.replace(target)
+    _held.pop(str(path), None)
     return new
 
 
@@ -462,8 +513,9 @@ def warm(models: list[tuple[str, Path]]) -> None:
     """Ask for the models nobody asked for yet, one after another, in the background."""
     if not enabled():
         return
+    old = [(i, p) for i, p in models if _stale(cached(p))]
     with _lock:
-        todo = [(i, p) for i, p in models if str(p) not in _busy and _stale(cached(p))]
+        todo = [(i, p) for i, p in old if str(p) not in _busy]
         _busy.update(str(p) for _, p in todo)
     if not todo:
         return

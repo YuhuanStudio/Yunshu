@@ -18,6 +18,10 @@ class RefusedError(ValueError):
         self.status = status
 
 
+class TooLargeError(ValueError):
+    """The body is over the caller's limit."""
+
+
 def get(url: str, limit: int) -> tuple[bytes, str]:
     """``(body, content type)``; ValueError for an address, status or size that is refused, OSError when unreachable."""
     for _ in range(5):
@@ -65,7 +69,7 @@ def get(url: str, limit: int) -> tuple[bytes, str]:
                 raise RefusedError(response.status)
             data = response.read(limit + 1)
             if len(data) > limit:
-                raise ValueError("response too large")
+                raise TooLargeError("response too large")
             return data, (response.getheader("Content-Type") or "").split(";")[
                 0
             ].lower()
