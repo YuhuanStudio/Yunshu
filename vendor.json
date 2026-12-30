@@ -2162,7 +2162,7 @@
       "kind": "derived",
       "path": "python/yunshu_engine/arch/minicpm_o/causal_hift.py",
       "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
-      "clone": "reference/minicpm-o55-live",
+      "clone": "reference/minicpm-o55-mlx",
       "upstream_paths": [
         "live/causal_hift.py"
       ],
@@ -2182,7 +2182,7 @@
       "kind": "derived",
       "path": "python/yunshu_engine/arch/minicpm_o/voice_stream.py",
       "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
-      "clone": "reference/minicpm-o55-live",
+      "clone": "reference/minicpm-o55-mlx",
       "upstream_paths": [
         "live/voice_stream.py"
       ],
@@ -5356,6 +5356,16 @@
       "why": "generate_with_fallback: the try with the highest average log probability is returned when the whole temperature ladder fails (ported into whisper_steps, SPEC-114)",
       "commit": "6cb639e",
       "reviewed_date": "2026-12-26"
+    },
+    {
+      "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
+      "clone": "reference/minicpm-o55-mlx",
+      "globs": [
+        "live/causal_hift.py",
+        "live/voice_stream.py"
+      ],
+      "why": "the streaming voice of MiniCPM-o 5.5 (causal vocoder, cached flow) is taken from here",
+      "commit": "02b4d0c8ede8543d2cb2b6208e8fd64c1b4ee872"
     }
   ],
   "packages": [
