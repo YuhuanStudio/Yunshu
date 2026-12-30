@@ -9,8 +9,18 @@ every exit path; exits nonzero when either side gives nothing.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import json
-import os
 import signal
 import statistics
 import subprocess
@@ -50,11 +60,13 @@ def main(argv: list[str]) -> int:
             proc = subprocess.Popen(
                 [sys.executable, "-m", "yunshu_cli", "serve", "--models-dir"]
                 + [str(models), "--host", "127.0.0.1", "-p", str(port)],
-                env=dict(
-                    os.environ,
-                    PYTHONPATH=str(tree / "python"),
-                    YUNSHU_AUTH_DISABLED="1",
-                    HOME=tmp,
+                env=_hermetic.server_env(
+                    declared=dict(
+                        _hermetic.scrub()[0],
+                        PYTHONPATH=str(tree / "python"),
+                        YUNSHU_AUTH_DISABLED="1",
+                        HOME=tmp,
+                    )
                 ),
                 cwd=tmp,
                 stdout=out,

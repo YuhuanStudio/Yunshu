@@ -8,6 +8,17 @@ receipt, emits every arm's rc, and continues after arm failures. Use gpuq only.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import concurrent.futures
 import contextlib
@@ -159,6 +170,7 @@ def prompt_digest(ids):
 
 
 def launcher(port):
+    _hermetic.scrub(in_place=True)
     # Instrument only this research server, never production engine files.
     import uvicorn
 
@@ -222,7 +234,7 @@ def launcher(port):
 @contextlib.contextmanager
 def server(checkpoint, settings, path):
     port = free_port()
-    env = {k: v for k, v in os.environ.items() if not k.startswith("YUNSHU_")}
+    env = {k: v for k, v in _hermetic.scrub()[0].items() if not k.startswith("YUNSHU_")}
     config_file = path.with_suffix(".config.toml")
     config_file.write_text("# isolated audit settings; environment selects each arm\n")
     env.update(settings)
@@ -240,7 +252,7 @@ def server(checkpoint, settings, path):
     with path.open("w") as log:
         proc = subprocess.Popen(
             [sys.executable, __file__, "--serve", str(port)],
-            env=env,
+            env=_hermetic.server_env(declared=env),
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,

@@ -6,10 +6,20 @@ admitting the scoring row. No driver prefill/readout/scoring helper is reused.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
-import os
 import subprocess
 import sys
 import time
@@ -45,6 +55,7 @@ def reference_prefill_mode(layer, tokens):
 
 
 def serve(args):
+    _hermetic.scrub(in_place=True)
     import mlx.core as mx
 
     from yunshu_engine.blocks.head import top_logprobs_device
@@ -148,7 +159,7 @@ def main():
     home.mkdir(exist_ok=True)
     reference = out.with_suffix(".reference.json")
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         HOME=str(home),
         XDG_CACHE_HOME=str(home / "cache"),
         TMPDIR=str(home),
@@ -170,7 +181,7 @@ def main():
                 "--port",
                 str(args.port),
             ],
-            env=env,
+            env=_hermetic.server_env(declared=env),
             stdout=stream,
             stderr=subprocess.STDOUT,
         )

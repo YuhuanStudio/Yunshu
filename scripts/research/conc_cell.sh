@@ -1,4 +1,5 @@
 #!/bin/bash
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 # One concurrency cell: serve the 27B (draft arm), run conc_probe scenarios, kill the server.
 # usage: conc_cell.sh TAG ARM(off|default) CTX_CHARS TOKENS SCENARIOS [LOGLEVEL]
 set -euo pipefail
@@ -14,7 +15,7 @@ EXTRA=()
 [ "$ARM" = off ] && EXTRA=(YUNSHU_DRAFT=off)
 env ${ENVX:-} HOME=$H YUNSHU_HOME=$H/.yunshu YUNSHU_APC_DISK=0 YUNSHU_CONSOLE=0 YUNSHU_OBSERVE=1 YUNSHU_LOG_LEVEL=$LVL \
   ${EXTRA[@]+"${EXTRA[@]}"} PYTHONPATH=$WT/python \
-  "$PY" -m yunshu_cli serve -m ${MODEL_DIR:-$YVP_MODELS_PRIMARY/Jundot/Qwen3.8-27B-oQ4e-mtp} --port $PORT > "$OUT/server-$TAG.log" 2>&1 &
+  "$PY" -m yunshu_verify.hermetic --keep YUNSHU_APC_DISK --keep YUNSHU_CONSOLE --keep YUNSHU_DRAFT --keep YUNSHU_HOME --keep YUNSHU_LOG_LEVEL --keep YUNSHU_OBSERVE --keep HOME -- "$PY" -m yunshu_cli serve -m ${MODEL_DIR:-$YVP_MODELS_PRIMARY/Jundot/Qwen3.8-27B-oQ4e-mtp} --port $PORT > "$OUT/server-$TAG.log" 2>&1 &
 SRV=$!
 ( while kill -0 $SRV 2>/dev/null; do echo "$(date +%s) rss_kb=$(ps -o rss= -p $SRV | tr -d ' ') $(sysctl -n vm.swapusage | tr -s ' ' | tr '\n' ' ') pressure_free=$(memory_pressure 2>/dev/null | grep -o 'free percentage: [0-9]*%' | tr -d '\n')"; sleep 5; done > "$OUT/mem-$TAG.log" 2>&1 ) &
 SAMP=$!

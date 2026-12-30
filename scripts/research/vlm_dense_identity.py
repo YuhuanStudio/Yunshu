@@ -14,6 +14,17 @@ Fails closed: an incomplete reply, an empty reply, an error status or a missing 
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import json
@@ -141,7 +152,7 @@ def _chat(base: str, content, timeout: float = 600) -> dict:
 
 def run(model: str, tree: str, port: int, out: Path) -> int:
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="1",
         YUNSHU_APC_DISK="0",
@@ -151,7 +162,7 @@ def run(model: str, tree: str, port: int, out: Path) -> int:
     log = open(log_path, "w")  # noqa: SIM115
     proc = subprocess.Popen(
         [sys.executable, "-m", "yunshu_cli", "serve", "--model", model, "--port", str(port), "--no-console"],
-        cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+        cwd=tree, env=_hermetic.server_env(declared=env), stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
     )  # fmt: skip
     base = f"http://127.0.0.1:{port}"
     result: dict = {"model": model, "tree": tree, "replies": {}}

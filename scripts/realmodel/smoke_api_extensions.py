@@ -14,6 +14,17 @@ The server is always killed with SIGKILL on exit.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import json
 import os
 import signal
@@ -52,7 +63,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def start_server() -> subprocess.Popen:
-    env = dict(os.environ)
+    env = dict(_hermetic.scrub()[0])
     env.update(
         PYTHONPATH=str(ROOT / "python"),
         YUNSHU_MODEL=MODEL,
@@ -71,7 +82,7 @@ def start_server() -> subprocess.Popen:
             "warning",
         ],
         cwd=ROOT,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=sys.stdout,
         stderr=sys.stderr,
     )

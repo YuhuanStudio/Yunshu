@@ -9,6 +9,17 @@ returned. The interposer perturbs timing slightly: these are attribution numbers
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -43,6 +54,7 @@ def free_port(preferred: int) -> int:
 def serve_with_capture() -> None:
     """Server entry: gpu_window.tick(capture_kernels=False) in the decode step becomes True, so the one round at the window start is
     captured and its kernels named (the replay mutates live buffers: this server's output after that point is meaningless)."""
+    _hermetic.scrub(in_place=True)
     from yunshu_engine import gpu_window
 
     pin = int(os.environ.get("CAPTURE_PIN_NODES") or 0)
@@ -123,7 +135,7 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     log_path = out.with_suffix(".server.log")
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=os.path.join(tree, "python"),
         DYLD_INSERT_LIBRARIES=str(host.METALRT / "libmetalrt_trace2.dylib"),
         YUNSHU_AUTH_DISABLED="1",
@@ -150,7 +162,7 @@ def main() -> int:
             "--no-console",
         ],
         cwd=tree,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=log,
         stderr=subprocess.STDOUT,
         start_new_session=True,

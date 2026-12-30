@@ -6,6 +6,19 @@ emitted, 0 leaves the driver as it is. It is a research toggle (not a setting): 
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+if __name__ == "__main__":
+    _hermetic.scrub(in_place=True)
+
 import os
 import sys
 

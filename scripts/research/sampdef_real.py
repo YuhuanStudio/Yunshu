@@ -10,6 +10,17 @@ card. Exits nonzero on the first failure.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -125,7 +136,7 @@ def main():
         json.dump(GC, fh)
     tree = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         HOME=a.home,
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_TOKEN=TOKEN,
@@ -144,7 +155,7 @@ def main():
             str(a.port),
         ],
         cwd=tree,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=open(os.path.join(a.home, "server.log"), "w"),  # noqa: SIM115
         stderr=subprocess.STDOUT,
         start_new_session=True,

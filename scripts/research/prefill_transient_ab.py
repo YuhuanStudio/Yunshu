@@ -7,6 +7,16 @@ when the server dies, a request fails, or a cell has no footprint sample (no evi
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify.hermetic import server_env  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import binascii
 import ctypes
 import json
@@ -87,6 +97,7 @@ def main(argv: list[str]) -> int:
         ],
         stdout=log,
         stderr=subprocess.STDOUT,
+        env=server_env(),
     )
     samples: list[tuple[float, float]] = []
     stop = threading.Event()

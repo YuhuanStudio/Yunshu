@@ -4,6 +4,17 @@
 Every record is one HTTP request; a part that does not finish writes no 'part_done' record (fail closed).
 """
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import concurrent.futures as cf
@@ -471,7 +482,7 @@ class Srv:
         self.home.mkdir(parents=True, exist_ok=True)
         self.log = OUT / "out" / f"server-{tag}.log"
         self.log.parent.mkdir(parents=True, exist_ok=True)
-        env = bench_engines.scrubbed_env(os.environ)
+        env = _hermetic.scrub(base=os.environ, pythonpath=False)[0]
         env.update(
             HOME=str(self.home), HF_HUB_OFFLINE="1", NO_PROXY="127.0.0.1", **extra_env
         )
@@ -591,7 +602,7 @@ class Srv:
                 cmd,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                env=env,
+                env=_hermetic.server_env(declared=env),
                 start_new_session=True,
             )
         else:
@@ -600,7 +611,7 @@ class Srv:
                     cmd,
                     stdout=server_log,
                     stderr=subprocess.STDOUT,
-                    env=env,
+                    env=_hermetic.server_env(declared=env),
                     start_new_session=True,
                 )
         self.url = f"http://127.0.0.1:{self.port}"

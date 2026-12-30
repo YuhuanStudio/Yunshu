@@ -7,6 +7,17 @@ always killed with SIGKILL on exit. Exit 1 when no peak line was seen."""
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -85,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     if not 18990 <= a.port <= 18999:
         raise SystemExit("port must be in 18990-18999")
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=":".join(
             x for x in (a.pypath_first, f"{a.tree / 'python'}", f"{a.tree}") if x
         ),
@@ -108,7 +119,11 @@ def main(argv: list[str] | None = None) -> int:
     a.log.parent.mkdir(parents=True, exist_ok=True)
     with a.log.open("wb") as lf:
         proc = subprocess.Popen(
-            cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True
+            cmd,
+            stdout=lf,
+            stderr=subprocess.STDOUT,
+            env=_hermetic.server_env(declared=env),
+            start_new_session=True,
         )
     base = f"http://127.0.0.1:{a.port}"
     seen = False

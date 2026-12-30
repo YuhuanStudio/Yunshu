@@ -10,6 +10,17 @@ Every failed condition is printed with its reason and makes the exit status nonz
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import io
@@ -250,7 +261,7 @@ def main() -> int:
     args = ap.parse_args()
     home = tempfile.mkdtemp(prefix="s87-home-", dir=os.path.dirname(args.out))
     env = {
-        **os.environ,
+        **_hermetic.scrub()[0],
         "HOME": home,
         "YUNSHU_MODEL": args.model,
         "YUNSHU_AUTH_DISABLED": "true",
@@ -265,7 +276,7 @@ def main() -> int:
             "--port",
             str(args.port),
         ],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         start_new_session=True,
     )
     try:

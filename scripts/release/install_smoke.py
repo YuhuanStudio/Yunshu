@@ -7,6 +7,17 @@ an empty or non-200 reply)."""
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -51,10 +62,10 @@ def main() -> int:
     if not 18990 <= a.port <= 18999:
         print("port must be in 18990-18999")
         return 2
-    env = dict(os.environ, HOME=a.home)
+    env = dict(_hermetic.scrub()[0], HOME=a.home)
     proc = subprocess.Popen(
         [a.yunshu, "serve", "-m", a.model, "--port", str(a.port)],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=sys.stdout,
         stderr=sys.stderr,
         start_new_session=True,

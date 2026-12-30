@@ -13,6 +13,17 @@ only when the server was healthy until a client asked it to stop (a crash or the
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[3] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -104,12 +115,14 @@ def main(argv=None) -> int:
     # the compat lanes judge Yunshu, not the network: the served model's web_search runs against the local stub
     stub, stub_settings = fake_searxng.stub_env()
     env = {
-        **os.environ,
+        **_hermetic.scrub()[0],
         "HF_HUB_OFFLINE": "1",
         "NO_PROXY": "127.0.0.1",
         **stub_settings,
     }
-    proc = subprocess.Popen(cmd, env=env, start_new_session=True)
+    proc = subprocess.Popen(
+        cmd, env=_hermetic.server_env(declared=env), start_new_session=True
+    )
     reason, ready_s, model_id = "start-failed", None, None
     try:
         while time.monotonic() - t_start < a.ready_timeout:
