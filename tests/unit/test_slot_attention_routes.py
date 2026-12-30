@@ -69,7 +69,7 @@ def test_the_one_token_kernel_serves_plain_steps_of_small_head_groups(monkeypatc
 
     monkeypatch.setattr(ra, "tile_ready", lambda: True)
     assert not ra.tile_serves(256, 4, 1)  # Qwen3.5-9B, a plain step
-    assert not ra.tile_serves(256, 6, 1)  # Qwen3.8-27B
+    assert ra.tile_serves(256, 6, 1)  # Qwen3.8-27B
     assert ra.tile_serves(256, 4, 2)  # its verify window
     assert ra.tile_serves(256, 8, 1)  # MiniCPM-o 5.5
     assert ra.tile_serves(256, 4, 1, q8=True)
