@@ -4,6 +4,8 @@ import { CHORDS } from "./route";
 
 const GENERAL = [
   { keys: ["⌘", "K"], id: "palette" },
+  { keys: ["⌥", "N"], id: "newChat" },
+  { keys: ["⌘", ","], id: "settings" },
   { keys: ["?"], id: "help" },
   { keys: ["Esc"], id: "esc" },
   { keys: ["Esc"], id: "stop" },

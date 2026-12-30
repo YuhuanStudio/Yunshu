@@ -1,6 +1,6 @@
 import { SettingRow } from "@yuhuanowo/yunui/patterns";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Badge } from "@yuhuanowo/yunui";
+import { Alert, Button, Badge } from "@yuhuanowo/yunui";
 import { SectionCard } from "./ui";
 import { Download } from "lucide-react";
 import {
@@ -111,9 +111,9 @@ export default function StarterModels({
         })}
       </ul>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-error">
-          {error}
-        </p>
+        <div role="alert" className="mt-2">
+          <Alert variant="error">{error}</Alert>
+        </div>
       )}
     </SectionCard>
   );

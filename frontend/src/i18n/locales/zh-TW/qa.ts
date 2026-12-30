@@ -77,8 +77,7 @@ const qa = {
   "chart.value": "值",
   "chart.noise": "雜訊",
   "receipts.title": "所有項目",
-  "receipts.description":
-    "這次執行的每個項目與判定。",
+  "receipts.description": "這次執行的每個項目與判定。",
   "receipts.probes": "詳細資料",
   "receipts.none": "這次執行沒有項目。",
   "covTrend.title": "覆蓋率隨執行變化",

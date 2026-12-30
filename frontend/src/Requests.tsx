@@ -35,15 +35,10 @@ import { useCoalescedRows } from "./motion/useCoalescedRows";
 import {
   Button,
   Card,
-  CustomSelect,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
+  confirm,
   EmptyState,
   EmptyValue,
   HugWidth,
-  Input,
   SegmentedTray,
   Sheet,
   StatusIndicator,
@@ -59,12 +54,11 @@ import {
   Tr,
   CopyButton,
   ListItem,
+  SearchInput,
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
   GroupLabel,
-  StatCard,
-  StatGrid,
   TableState,
   WorkspaceLayout,
   Banner,
@@ -90,7 +84,6 @@ import {
   Download,
   MessageSquare,
   ScrollText,
-  Search,
 } from "lucide-react";
 import {
   ApiError,
@@ -120,9 +113,12 @@ import {
   phaseDot,
   Readout,
   relative,
-  useMinWidth,
+  useRoom,
   type Engine,
   StatValue,
+  Tile,
+  TileGrid,
+  SmallSelect,
 } from "./ui";
 import type { Perform } from "./Models";
 import {
@@ -347,8 +343,6 @@ export function Requests({
     [query, setQuery] = useState(""),
     [modelsOn, setModelsOn] = useState<string[]>([]),
     [detail, setDetail] = useState<Row | null>(null),
-    [cancel, setCancel] = useState<Row | null>(null),
-    opener = useRef<HTMLButtonElement | null>(null),
     detailOpener = useRef<HTMLButtonElement | null>(null);
   // Requests whose end the detail poll found: the last sample of their phase is no longer true.
   const [over, setOver] = useState<ReadonlyMap<string, "ended" | "unknown">>(
@@ -546,12 +540,17 @@ export function Requests({
   const listRef = useRef<HTMLDivElement>(null);
   useFlip(listRef);
   const fresh = useFreshIds(paced.map((r) => r.id));
-  const restore = (e: Event) => {
-    if (opener.current?.isConnected) {
-      e.preventDefault();
-      opener.current.focus();
-    }
-  };
+  async function askCancel(row: Row) {
+    const sure = await confirm({
+      variant: "warning",
+      title: t("requests.cancel.title"),
+      message: t("requests.cancel.description", { id: row.id }),
+      confirmText: t("requests.cancel.confirm"),
+      cancelText: t("requests.cancel.keep"),
+    });
+    if (sure)
+      void perform(`cancel:${row.id}`, () => cancelRequest(connection, row.id));
+  }
   const status = engine.status,
     counts = status ? activity(status).counts : null;
   const activeSeries = engine.history.map(
@@ -646,14 +645,14 @@ export function Requests({
       trend: null,
     },
   ];
-  const xl = useMinWidth(1280);
+  const xl = useRoom(920);
   // The inspector stands beside the list from 1440 px; on a narrower window it slides in as a Sheet. Never under the
   // list: there it is out of sight when a row is opened.
-  const inline = useMinWidth(1440);
+  const inline = useRoom(1096);
   // Beside the detail there is room for the model's name or the id, not both, below 1600 px; the detail has the full id.
-  const wide = useMinWidth(1600);
+  const wide = useRoom(1240);
   // The date of an earlier day takes the same room on a tablet.
-  const tablet = useMinWidth(768);
+  const tablet = useRoom(720);
   const showId = inline ? wide : !(dated && tablet && !xl);
   // The inspector column is not a dialog, so it handles Escape itself and gives
   // focus back to the button that opened it.
@@ -734,10 +733,7 @@ export function Requests({
         </p>
         <div className="flex items-center gap-2">
           {/* one line: both ends stay when it is too long, the button copies all of it */}
-          <p
-            className="flex min-w-0 flex-1 font-mono text-[11px]"
-            title={view.id}
-          >
+          <p className="flex min-w-0 flex-1 font-mono text-xs" title={view.id}>
             <span className="truncate">{view.id.slice(0, -6)}</span>
             <span className="shrink-0">{view.id.slice(-6)}</span>
           </p>
@@ -888,7 +884,6 @@ export function Requests({
       </Suspense>
     </div>
   ) : null;
-  // The trend slot is reserved only once some tile has a trend to draw; before that the cards stay compact.
   const partial = useSyncExternalStore(
     historyLimited.subscribe,
     historyLimited.get,
@@ -916,12 +911,12 @@ export function Requests({
           },
         ]}
       />
-      <StatGrid data-stat-grid="" data-testid="request-stats">
+      <TileGrid data-stat-grid="" data-testid="request-stats">
         {tiles.map((tile) => {
           // A trend line needs a few samples that actually vary; a flat run of zeros is not data.
           const spark = hasTrend(tile.data);
           return (
-            <StatCard
+            <Tile
               wrapSubtext
               key={tile.label}
               compact
@@ -946,7 +941,7 @@ export function Requests({
                   </HugWidth>
                 ) : (tile.value === "—" || "liveValue" in tile) && calmWord ? (
                   <EmptyValue
-                    className="text-base font-semibold"
+                    className="text-ui font-medium"
                     label={<>{calmWord}</>}
                   />
                 ) : (
@@ -956,11 +951,11 @@ export function Requests({
               trend={tile.trend ?? undefined}
               subtext={
                 <span className="block min-w-0 space-y-1 sm:space-y-2">
-                  <span className="block min-h-9 whitespace-normal">
+                  <span className="block min-h-[2lh] whitespace-normal">
                     {tile.hint}
                   </span>
                   {/* The trend slot keeps its height before and after samples arrive; only the line waits for data. */}
-                  <span className="hidden h-7 sm:block">
+                  <span className="hidden h-7 sm:block" data-trend-slot="">
                     {spark && (
                       <SparkTip
                         data={tile.data.slice(-60)}
@@ -980,19 +975,18 @@ export function Requests({
             />
           );
         })}
-      </StatGrid>
+      </TileGrid>
       {/* One line where it fits; else the search field has a line of its own, and takes all of it. */}
       <div className="flex flex-wrap justify-between gap-3">
-        <div className="w-full sm:w-auto sm:min-w-44 sm:flex-1">
-          <Input
+        <div className="w-full sm:w-auto sm:min-w-36 sm:flex-1">
+          <SearchInput
+            size="sm"
             className="w-full"
             aria-label={t("requests.list.search")}
-            icon={<Search size={14} />}
             placeholder={t("requests.list.searchPlaceholder")}
             value={query}
-            clearable
             clearLabel={t("requests.list.searchClear")}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={setQuery}
           />
         </div>
         {/* The same controls in the same places in all three views, whatever the rows: one that does not apply is
@@ -1024,8 +1018,8 @@ export function Requests({
               { value: "all", label: t("requests.list.scopeAll") },
             ]}
           />
-          <CustomSelect
-            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-full sm:w-28"
             aria-label={t("requests.list.sortBy")}
             value={sort.key}
             onChange={(v) => setSort({ key: v as SortKey, dir: "desc" })}
@@ -1036,8 +1030,8 @@ export function Requests({
               { value: "tps", label: t("requests.list.sortTps") },
             ]}
           />
-          <CustomSelect
-            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-full sm:w-28"
             aria-label={t("requests.list.classAria")}
             value={who}
             onChange={setWho}
@@ -1050,8 +1044,8 @@ export function Requests({
               },
             ]}
           />
-          <CustomSelect
-            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-full sm:w-28"
             disabled={filter === "active"}
             value={outcomeOn}
             onChange={setOutcome}
@@ -1071,8 +1065,8 @@ export function Requests({
               },
             ]}
           />
-          <CustomSelect
-            className="w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-full sm:w-28"
             disabled={filter === "active"}
             aria-label={t("requests.list.speedAria")}
             value={speedOn}
@@ -1099,8 +1093,10 @@ export function Requests({
         )}
       </div>
       <WorkspaceLayout
-        // YunUI reserves the detail column from 1280 px
-        className={inline ? undefined : "xl:[&>[data-slot=detail]]:hidden!"}
+        // YunUI reserves the detail column from a 1280 px window; where the detail is a Sheet the column is not there
+        className={inline ? undefined : "[&>[data-slot=detail]]:hidden!"}
+        // the console's panel leaves 1104 px at a 1440 px window: the request column needs these 20
+        detailWidth={340}
         detailLabel={t("requests.detail.title")}
         list={
           <div className="space-y-5">
@@ -1108,7 +1104,7 @@ export function Requests({
               <div
                 // below xl the list is the page's last block: it keeps the busy height idle too, or the footer and
                 // whatever follows jump out of the window at the first request (CLS 0.07 at 390 and 820)
-                className={`relative ${reserved ? "min-h-[42rem]" : "min-h-[11.5rem] max-xl:min-h-[42rem]"}`}
+                className={`relative ${reserved ? "min-h-[35rem] max-xl:min-h-[42rem]" : "min-h-[11.5rem] max-xl:min-h-[42rem]"}`}
                 data-live-list=""
                 ref={listRef}
               >
@@ -1132,7 +1128,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           // a request of an earlier day has its date before the time
-                          className={`${dated ? "w-25" : "w-18"} whitespace-nowrap max-sm:hidden`}
+                          className={`${dated ? "w-[6.25rem]" : "w-[4.5rem]"} whitespace-nowrap max-sm:hidden`}
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
@@ -1141,7 +1137,7 @@ export function Requests({
                         </Th>
                         <Th
                           align="right"
-                          className="hidden w-44 min-[1040px]:table-cell"
+                          className="hidden w-[11rem] min-[1040px]:table-cell"
                         >
                           {t("requests.list.colUsage")}
                         </Th>
@@ -1150,7 +1146,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-[4.5rem] whitespace-nowrap md:table-cell"
+                          className="hidden w-[4.5rem] whitespace-nowrap @min-[42rem]/page:table-cell"
                         >
                           {t("requests.list.colTtft")}
                         </SortTh>
@@ -1159,7 +1155,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-18 whitespace-nowrap md:table-cell"
+                          className="hidden w-[4.5rem] whitespace-nowrap @min-[42rem]/page:table-cell"
                         >
                           {t("requests.list.colTotal")}
                         </SortTh>
@@ -1168,14 +1164,14 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-16 whitespace-nowrap md:table-cell"
+                          className="hidden w-[4rem] whitespace-nowrap @min-[42rem]/page:table-cell"
                         >
                           tok/s
                         </SortTh>
-                        <Th className="hidden w-28 whitespace-nowrap text-right min-[1800px]:table-cell">
+                        <Th className="hidden w-[7rem] whitespace-nowrap text-right min-[1800px]:table-cell">
                           {t("requests.list.colSpec")}
                         </Th>
-                        <Th className="w-10 md:w-16">
+                        <Th className="w-10 @min-[42rem]/page:w-16">
                           <span className="sr-only">
                             {t("requests.list.colActions")}
                           </span>
@@ -1195,9 +1191,9 @@ export function Requests({
                               <Td className="max-sm:hidden" />
                               <Td />
                               <Td className="hidden min-[1040px]:table-cell" />
-                              <Td className="hidden md:table-cell" />
-                              <Td className="hidden md:table-cell" />
-                              <Td className="hidden md:table-cell" />
+                              <Td className="hidden @min-[42rem]/page:table-cell" />
+                              <Td className="hidden @min-[42rem]/page:table-cell" />
+                              <Td className="hidden @min-[42rem]/page:table-cell" />
                               <Td className="hidden min-[1800px]:table-cell" />
                               <Td />
                             </Tr>
@@ -1258,9 +1254,9 @@ export function Requests({
                                   )}
                                 </Td>
                                 <Td className="hidden py-1 min-[1040px]:table-cell" />
-                                <Td className="hidden py-1 md:table-cell" />
-                                <Td className="hidden py-1 md:table-cell" />
-                                <Td className="hidden py-1 md:table-cell" />
+                                <Td className="hidden py-1 @min-[42rem]/page:table-cell" />
+                                <Td className="hidden py-1 @min-[42rem]/page:table-cell" />
+                                <Td className="hidden py-1 @min-[42rem]/page:table-cell" />
                                 <Td className="hidden py-1 min-[1800px]:table-cell" />
                                 <Td className="py-1" />
                               </Tr>
@@ -1351,10 +1347,10 @@ export function Requests({
                                         row.model ? (
                                           <LocalModelIcon
                                             id={row.model}
-                                            size={24}
+                                            size={20}
                                           />
                                         ) : (
-                                          <UnknownModelIcon size={24} />
+                                          <UnknownModelIcon size={20} />
                                         )
                                       }
                                       name={
@@ -1380,7 +1376,7 @@ export function Requests({
                                   </div>
                                   {/* A phone's second line: whole readings only, what does not fit is left out. */}
                                   <Readings
-                                    className="md:hidden"
+                                    className="@min-[42rem]/page:hidden"
                                     items={[
                                       // the time column is gone on phones
                                       when != null && (
@@ -1407,7 +1403,7 @@ export function Requests({
                                   />
                                   {/* From 768 to 1040 px the usage column is gone and its numbers are the second line. */}
                                   <Readings
-                                    className="max-md:hidden min-[1040px]:hidden"
+                                    className="@max-[42rem]/page:hidden min-[1040px]:hidden"
                                     items={[
                                       t("requests.list.mobileUsage", {
                                         prompt: number(row.prompt_tokens, 0),
@@ -1463,7 +1459,7 @@ export function Requests({
                                 )}
                               </Td>
                               <Td
-                                className={`hidden md:table-cell ${NUM_CELL} ${slowAt.ttft ? "text-warning" : ""}`}
+                                className={`hidden @min-[42rem]/page:table-cell ${NUM_CELL} ${slowAt.ttft ? "text-warning" : ""}`}
                                 title={
                                   slowAt.ttft
                                     ? t("requests.list.slowMark")
@@ -1484,7 +1480,7 @@ export function Requests({
                                 </span>
                               </Td>
                               <Td
-                                className={`hidden md:table-cell ${NUM_CELL} ${slowAt.total ? "text-warning" : ""}`}
+                                className={`hidden @min-[42rem]/page:table-cell ${NUM_CELL} ${slowAt.total ? "text-warning" : ""}`}
                                 title={
                                   slowAt.total
                                     ? t("requests.list.slowMark")
@@ -1498,7 +1494,7 @@ export function Requests({
                                 </span>
                               </Td>
                               <Td
-                                className={`hidden md:table-cell ${NUM_CELL}`}
+                                className={`hidden @min-[42rem]/page:table-cell ${NUM_CELL}`}
                               >
                                 <span className="inline-block text-right min-w-[5ch]">
                                   {row.modality ? (
@@ -1533,12 +1529,12 @@ export function Requests({
                                 )}
                               </Td>
                               <Td className="whitespace-nowrap pl-1 text-right">
-                                <div className="flex items-center justify-end gap-0.5 max-md:flex-col max-md:gap-0">
+                                <div className="flex items-center justify-end gap-0.5 @max-[42rem]/page:flex-col @max-[42rem]/page:gap-0">
                                   {/* The menu slot is always 28 px wide (a placeholder once a row completes), so the column never changes width as live rows come and go. */}
                                   {row.phase === "complete" ? (
                                     <span
                                       aria-hidden="true"
-                                      className="inline-block h-7 w-7 max-md:hidden"
+                                      className="inline-block h-7 w-7 @max-[42rem]/page:hidden"
                                     />
                                   ) : (
                                     <Suspense
@@ -1567,7 +1563,7 @@ export function Requests({
                                             ),
                                           )
                                         }
-                                        onCancel={() => setCancel(row)}
+                                        onCancel={() => void askCancel(row)}
                                       />
                                     </Suspense>
                                   )}
@@ -1809,39 +1805,6 @@ export function Requests({
           {detailBody}
         </Sheet>
       )}
-      <Dialog
-        open={!!cancel}
-        onOpenChange={(open) => {
-          if (!open) setCancel(null);
-        }}
-      >
-        <DialogContent
-          closeLabel={t("requests.cancel.closeLabel")}
-          onCloseAutoFocus={restore}
-        >
-          <DialogTitle>{t("requests.cancel.title")}</DialogTitle>
-          <DialogDescription>
-            {t("requests.cancel.description", { id: cancel?.id ?? "" })}
-          </DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setCancel(null)}>
-              {t("requests.cancel.keep")}
-            </Button>
-            <Button
-              onClick={() => {
-                const r = cancel;
-                setCancel(null);
-                if (r)
-                  void perform(`cancel:${r.id}`, () =>
-                    cancelRequest(connection, r.id),
-                  );
-              }}
-            >
-              {t("requests.cancel.confirm")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </DashboardPage>
   );
 }

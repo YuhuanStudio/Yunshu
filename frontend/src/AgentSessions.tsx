@@ -1,33 +1,21 @@
-import { Sheet } from "@yuhuanowo/yunui";
-import { ConversationList } from "@yuhuanowo/yunui/conversations";
-import { t, useLocale } from "./i18n/index.ts";
-import { conversationLabels } from "./conversation-labels.ts";
+import {
+  ContextMenu,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  IconButton,
+  NavItem,
+  StatusIndicator,
+} from "@yuhuanowo/yunui";
+import { Copy, Ellipsis, MessageSquare, X } from "lucide-react";
+import { t, tr, useLocale } from "./i18n/index.ts";
 import type { SessionSummary } from "./agent/api.ts";
+import { datedChats } from "./chat-notes.ts";
+import { copyText } from "./secure-context.ts";
+import { Empty, Head } from "./SidebarRows";
 
-/** The Agent page's left column: its sessions, as the workspace lists conversations. */
-/** The same list in a sheet, on a window too narrow for the column. */
-export function AgentSessionsSheet({
-  open,
-  onDismiss,
-  ...list
-}: Parameters<typeof AgentSessions>[0] & {
-  open: boolean;
-  onDismiss: () => void;
-}) {
-  return (
-    <Sheet
-      open={open}
-      onClose={onDismiss}
-      title={t("agent.sessions")}
-      closeLabel={t("playground.params.close")}
-    >
-      <div className="h-[70dvh]">
-        <AgentSessions {...list} />
-      </div>
-    </Sheet>
-  );
-}
-
+/** The agent's sessions, in the sidebar where the conversations stand on the other pages: the same rows. */
 export default function AgentSessions({
   sessions,
   activeId,
@@ -43,35 +31,86 @@ export default function AgentSessions({
   onOpen: (session: SessionSummary) => void;
   onClose: (id: string) => void;
 }) {
-  const locale = useLocale();
+  useLocale();
+  const row = (s: SessionSummary) => {
+    const menu = (
+      <>
+        <DropdownMenuItem onSelect={() => onOpen(s)}>
+          <MessageSquare size={14} />
+          {t("work.side.open")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void copyText(s.project)}>
+          <Copy size={14} />
+          {t("agent.copyPath")}
+        </DropdownMenuItem>
+        <DropdownMenuItem className="text-error" onSelect={() => onClose(s.id)}>
+          <X size={14} />
+          {t("agent.close")}
+        </DropdownMenuItem>
+      </>
+    );
+    return (
+      <ContextMenu key={s.id} menu={menu}>
+        <div data-id={s.id} data-row="" title={s.project}>
+          <NavItem
+            label={`${s.project.split("/").pop() || s.project} · ${labelOf(s.harness)}`}
+            active={s.id === activeId}
+            running={
+              s.id === activeId
+                ? running
+                : s.state === "running" || s.state === "waiting_approval"
+            }
+            runningLabel={t("work.side.running")}
+            chevron={
+              s.state === "waiting_approval" ? (
+                <StatusIndicator
+                  status="away"
+                  label={t("agent.status.waiting")}
+                />
+              ) : s.state === "error" ? (
+                <StatusIndicator status="busy" label={s.error ?? undefined} />
+              ) : undefined
+            }
+            onClick={() => onOpen(s)}
+            action={
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton
+                    size="sm"
+                    label={t("work.side.more")}
+                    icon={<Ellipsis />}
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">{menu}</DropdownMenuContent>
+              </DropdownMenu>
+            }
+          />
+        </div>
+      </ContextMenu>
+    );
+  };
   return (
     <div className="h-full" data-testid="agent-sessions">
-      <ConversationList
-        items={sessions.map((s) => ({
-          id: s.id,
-          title: `${s.project.split("/").pop() || s.project} · ${labelOf(s.harness)}`,
-          updatedAt: (s.created ?? 0) * 1000 || Date.now(),
-          running:
-            s.id === activeId
-              ? running
-              : s.state === "running" || s.state === "waiting_approval",
-        }))}
-        activeId={activeId}
-        searchable={sessions.length > 1}
-        locale={locale}
-        onSelect={(id) => {
-          const s = sessions.find((x) => x.id === id);
-          if (s) onOpen(s);
-        }}
-        actions={(row) => [
-          {
-            id: "close",
-            label: t("agent.close"),
-            onSelect: () => onClose(row.id),
-          },
-        ]}
-        labels={conversationLabels()}
-      />
+      {sessions.length ? (
+        datedChats(
+          sessions.map((s) => ({
+            at: (s.created ?? 0) * 1000 || Date.now(),
+            session: s,
+          })),
+        ).map((g) => (
+          <div key={g.span}>
+            <Head
+              // i18n-keys: work.side.
+              title={tr(`work.side.${g.span}`)}
+            />
+            <div className="flex flex-col gap-0.5">
+              {g.rows.map((x) => row(x.session))}
+            </div>
+          </div>
+        ))
+      ) : (
+        <Empty>{t("agent.noSessions")}</Empty>
+      )}
     </div>
   );
 }

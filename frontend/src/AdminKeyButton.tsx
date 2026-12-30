@@ -7,7 +7,7 @@ export function AdminKeyButton({ baseUrl }: { baseUrl: string }) {
     <Button
       size="sm"
       variant="secondary"
-      className="mt-2 flex w-fit"
+      className="flex w-fit"
       data-testid="enter-admin-key"
       onClick={() =>
         void import("./request-admin-key.ts").then((m) =>

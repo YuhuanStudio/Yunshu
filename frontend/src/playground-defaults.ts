@@ -1,4 +1,4 @@
-import { parseSettings } from "./playground-library.ts";
+import { parseSettings, type Thinking } from "./playground-library.ts";
 import type { Sampling } from "./playground-sampling.ts";
 
 /** What a model starts with in the Playground, kept in this browser per service address. */
@@ -6,7 +6,7 @@ export type ModelDefault = {
   temperature: number;
   maxTokens: number | null;
   sampling?: Sampling;
-  thinking: "auto" | "on" | "off";
+  thinking: Thinking;
 };
 
 const key = (baseUrl: string) =>

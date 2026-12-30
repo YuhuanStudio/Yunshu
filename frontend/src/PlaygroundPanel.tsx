@@ -1,9 +1,4 @@
-import {
-  Suspense,
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-} from "react";
+import type { Dispatch, SetStateAction } from "react";
 import {
   CustomSelect,
   Field,
@@ -17,11 +12,9 @@ import { t } from "./i18n/index.ts";
 import { fixed } from "./i18n/format.ts";
 import PlaygroundSampling from "./PlaygroundSampling";
 import PlaygroundModelDefault from "./PlaygroundModelDefault";
-import { lazyPart } from "./lazy-page";
 import { DIALECT_LABEL } from "./playground-ui-state";
 import type { Dialect } from "./stream";
 import type { Sampling } from "./playground-sampling.ts";
-import type { ColumnProps } from "./PlaygroundCompare";
 
 const dialectOptions = (["chat", "responses", "messages"] as Dialect[]).map(
   (value) => ({ value, label: DIALECT_LABEL[value] }),
@@ -41,7 +34,7 @@ type Props = {
   setMaxTokens: Setter<number | null>;
   sampling: Sampling;
   setSampling: Setter<Sampling>;
-  thinking: string;
+  thinking: Thinking;
   jsonMode: string;
   setJsonMode: Setter<string>;
   logprobs: boolean;
@@ -51,6 +44,8 @@ type Props = {
 };
 
 /** The Playground's parameters, in a sheet: one field each, no card inside the sheet. */
+import type { Thinking } from "./playground-library.ts";
+
 export default function PlaygroundPanel(props: Props) {
   const {
     compare,
@@ -178,8 +173,7 @@ export default function PlaygroundPanel(props: Props) {
             temperature,
             maxTokens,
             ...(Object.keys(sampling).length ? { sampling } : {}),
-            thinking:
-              thinking === "on" || thinking === "off" ? thinking : "auto",
+            thinking,
           }}
         />
       )}

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   Suspense,
   useCallback,
@@ -6,13 +7,37 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, CustomSelect, IconButton } from "@yuhuanowo/yunui";
+import {
+  Alert,
+  CopyField,
+  IconButton,
+  Picker,
+  SegmentedTray,
+} from "@yuhuanowo/yunui";
 import { AgentChat, type AgentChatMessage } from "@yuhuanowo/yunui/ai";
-import { ChatEmptyState, ChatHeader } from "@yuhuanowo/yunui/chat";
-import { Hand, History, ShieldCheck, SquarePen, X } from "lucide-react";
+import { ChatEmptyState, GenerationStats } from "@yuhuanowo/yunui/chat";
+import {
+  Hand,
+  ShieldCheck,
+  SquarePen,
+  X,
+  Compass,
+  Hammer,
+  Infinity as InfinityIcon,
+} from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import { lazyPart } from "./lazy-page";
+import { ModelPicker } from "./LazyModelPicker";
+import { copyLabels } from "./copy-labels.ts";
+import { number } from "./i18n/format.ts";
+import { runsAlone, supportsChat, type Model } from "./ui";
 import { Details } from "./Details";
+import {
+  chatListLabels,
+  composerLabels,
+  foldLabels,
+} from "./composer-labels.ts";
+import { FolderLine } from "./chat/FolderLine";
 import { t, useLocale } from "./i18n/index.ts";
 import {
   answerApproval,
@@ -28,6 +53,7 @@ import {
   type Project,
   type SessionSummary,
 } from "./agent/api.ts";
+import { notYet } from "./not-yet.ts";
 import { useComposerExtras } from "./use-composer-extras.ts";
 import { timelineEntries } from "./agent/timeline.ts";
 import { initialView, reduce, type SessionView } from "./agent/view.ts";
@@ -35,14 +61,25 @@ import type { Connection } from "./api";
 
 const Markdown = lazyPart(() => import("./chat/AnswerMarkdown"));
 const AgentSessions = lazyPart(() => import("./AgentSessions"));
-const AgentSessionsSheet = lazyPart(() =>
-  import("./AgentSessions").then((m) => ({ default: m.AgentSessionsSheet })),
-);
 
 const RUNNING = new Set(["running", "waiting_approval"]);
 
 /** The embedded coding agent: an open harness (opencode, pi, Codex, dsh) working in one project, in YunUI's AgentChat. */
-export function Agent({ connection }: { connection: Connection }) {
+export function Agent({
+  connection,
+  chatSlot,
+  barTitle,
+  barActions,
+  models = [],
+}: {
+  connection: Connection;
+  /** The engine's models: the agent works with the one chosen here. */
+  models?: readonly Model[];
+  /** Its sessions stand in the sidebar, its name and buttons in the title bar. */
+  chatSlot: HTMLElement | null;
+  barTitle: HTMLElement | null;
+  barActions: HTMLElement | null;
+}) {
   useLocale();
   const [harnesses, setHarnesses] = useState<Harness[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -50,13 +87,17 @@ export function Agent({ connection }: { connection: Connection }) {
   const [harness, setHarness] = useState("");
   const [project, setProject] = useState("");
   const [autoEdits, setAutoEdits] = useState(false);
+  const [picked, setModel] = useState("");
+  const chatModels = models.filter((m) => supportsChat(m) && runsAlone(m));
+  // what is shown is what is sent; the first loaded one unless another was chosen
+  const model =
+    picked || (chatModels.find((m) => m.loaded) ?? chatModels[0])?.id || "";
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [view, setView] = useState<SessionView>(initialView);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [sessionsOpen, setSessionsOpen] = useState(false);
   const lastSeq = useRef(0);
   const extras = useComposerExtras<null>();
 
@@ -129,18 +170,22 @@ export function Agent({ connection }: { connection: Connection }) {
     [],
   );
 
-  async function start() {
+  /** The first message starts the session: there is nothing to press before typing. */
+  async function start(text: string) {
     setStarting(true);
     setProblem(null);
     try {
       const made = await createSession(connection, {
         harness,
         project,
+        model: model || undefined,
         auto_approve_edits: autoEdits,
       });
       setSession(made);
       setSessions((all) => [made, ...all.filter((x) => x.id !== made.id)]);
+      await sendMessage(connection, made.id, text);
     } catch (e) {
+      setDraft(text);
       fail(e);
     } finally {
       setStarting(false);
@@ -171,6 +216,8 @@ export function Agent({ connection }: { connection: Connection }) {
   );
   const label = session ? labelOf(session.harness) : "";
   const current = harnesses.find((h) => h.harness === harness);
+  /** No session yet, and one can be started here. */
+  const ready = !session && !!current?.installed && !!project && !starting;
 
   function deliver(text: string) {
     if (!session) return;
@@ -263,9 +310,28 @@ export function Agent({ connection }: { connection: Connection }) {
                 <Markdown content={text} streaming={streaming} />
               </Suspense>
             ),
-            footer: turn.error ? (
-              <p className="text-xs text-error">{turn.error}</p>
+            badges: turn.usage ? (
+              <GenerationStats
+                variant="inline"
+                inputTokens={turn.usage.input}
+                outputTokens={turn.usage.output}
+                formatNumber={number}
+                labels={{ in: t("agent.usage.in"), out: t("agent.usage.out") }}
+              />
             ) : undefined,
+            notice: turn.error
+              ? {
+                  reason: "failed" as const,
+                  title: t("agent.failed"),
+                  detail: turn.error,
+                  // the same request again, while the session still takes one
+                  onRetry:
+                    last && live && !running && turn.user
+                      ? () => deliver(turn.user)
+                      : undefined,
+                  labels: { retry: t("common.retry") },
+                }
+              : undefined,
           },
         ];
       }),
@@ -274,111 +340,43 @@ export function Agent({ connection }: { connection: Connection }) {
     [view, running, label, session?.id, session?.project],
   );
 
-  const header = (
-    <ChatHeader
-      left={
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="shrink-0">
-            <BrandMark size={16} />
-          </span>
-          <div className="min-w-0">
-            <span className="block truncate text-sm font-medium">
-              {session
-                ? session.project.split("/").pop() || session.project
-                : t("agent.new")}
-            </span>
-            {session && (
-              <span
-                className="block truncate text-xs text-muted-foreground max-sm:hidden"
-                title={session.project}
-              >
-                {label} · {session.project}
-              </span>
-            )}
-          </div>
-        </div>
-      }
-      actions={
-        <div className="flex items-center gap-1">
-          <IconButton
-            size="sm"
-            className="lg:hidden"
-            label={t("agent.sessions")}
-            icon={<History size={16} />}
-            onClick={() => setSessionsOpen(true)}
-          />
-          {live && (
-            <IconButton
-              size="sm"
-              label={t("agent.close")}
-              icon={<X size={16} />}
-              onClick={() => void end(session.id)}
-            />
-          )}
-          <IconButton
-            size="sm"
-            label={t("agent.new")}
-            icon={<SquarePen size={16} />}
-            onClick={() => {
-              setSession(null);
-              setView(initialView());
-            }}
-          />
-        </div>
-      }
-    />
+  const title = session
+    ? session.project.split("/").pop() || session.project
+    : t("agent.new");
+  const barMenu = (
+    <div className="flex items-center gap-2">
+      {live && (
+        <IconButton
+          className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
+          label={t("agent.close")}
+          icon={<X size={16} />}
+          onClick={() => void end(session.id)}
+        />
+      )}
+      <IconButton
+        className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
+        label={t("agent.new")}
+        icon={<SquarePen size={16} />}
+        onClick={() => {
+          setSession(null);
+          setView(initialView());
+        }}
+      />
+    </div>
   );
 
   // before a session: what to start and where, under the greeting
   const empty = (
     <div className="flex w-full flex-col items-center gap-4">
       <ChatEmptyState
-        title={t("agent.empty.title")}
+        avatar={<BrandMark size={44} />}
+        title={
+          <span className="text-2xl tracking-tight">
+            {t("agent.empty.title")}
+          </span>
+        }
         subtitle={t("agent.empty.body")}
       />
-      {!session && (
-        <div
-          className="flex w-full max-w-xl flex-wrap items-center justify-center gap-2 max-sm:flex-col max-sm:items-stretch"
-          data-testid="agent-toolbar"
-        >
-          <div className="w-40 max-sm:w-full">
-            <div role="group" aria-label={t("agent.harness")}>
-              <CustomSelect
-                className="w-full"
-                value={harness}
-                onChange={setHarness}
-                options={harnesses.map((h) => ({
-                  value: h.harness,
-                  label: h.installed
-                    ? `${h.label}${h.version ? ` ${h.version}` : ""}`
-                    : `${h.label} · ${t("agent.notInstalled")}`,
-                }))}
-              />
-            </div>
-          </div>
-          <div
-            role="group"
-            aria-label={t("agent.project")}
-            className="w-56 max-w-full max-sm:w-full"
-          >
-            <CustomSelect
-              className="w-full"
-              value={project}
-              onChange={setProject}
-              options={projects.map((p) => ({
-                value: p.path,
-                label: p.name,
-              }))}
-            />
-          </div>
-          <Button
-            disabled={starting || !current?.installed || !project}
-            onClick={() => void start()}
-          >
-            {t("agent.start")}
-          </Button>
-        </div>
-      )}
     </div>
   );
 
@@ -388,7 +386,6 @@ export function Agent({ connection }: { connection: Connection }) {
     running,
     labelOf,
     onOpen: (s: SessionSummary) => {
-      setSessionsOpen(false);
       setSession(s);
     },
     onClose: (id: string) => void end(id),
@@ -397,21 +394,29 @@ export function Agent({ connection }: { connection: Connection }) {
   const notices = (
     <>
       {problem && (
-        <p role="alert" className="mb-2 text-xs text-error">
+        <Alert
+          variant="error"
+          className="mb-2"
+          onDismiss={() => setProblem(null)}
+          dismissLabel={t("shell.busy.dismiss")}
+        >
           {problem}
-        </p>
+        </Alert>
       )}
       {!live && current && !current.installed && (
-        <div
-          className="mb-2 space-y-1 text-xs text-muted-foreground"
+        <Alert
+          variant="neutral"
+          className="mb-2"
           data-testid="agent-install"
+          title={t("agent.installHint", { name: current.label })}
         >
-          <p>
-            {t("agent.installHint", {
-              name: current.label,
-              command: current.install ?? "",
-            })}
-          </p>
+          {current.install && (
+            <CopyField
+              label={t("agent.installCommand")}
+              value={current.install}
+              labels={copyLabels()}
+            />
+          )}
           {current.searched_path && (
             <Details label={t("agent.searchedPath")}>
               <p className="mt-1 break-all font-mono">
@@ -419,12 +424,14 @@ export function Agent({ connection }: { connection: Connection }) {
               </p>
             </Details>
           )}
-        </div>
+        </Alert>
       )}
-      {!live && projects.length === 0 && (
-        <p className="mb-2 text-xs text-muted-foreground">
-          {t("agent.noRoots", { roots: configured.join(", ") })}
-        </p>
+      {!live && !problem && projects.length === 0 && (
+        <Alert
+          variant="neutral"
+          className="mb-2"
+          title={t("agent.noRoots", { roots: configured.join(", ") })}
+        />
       )}
     </>
   );
@@ -434,42 +441,79 @@ export function Agent({ connection }: { connection: Connection }) {
       className="flex min-h-0 flex-1 bg-background pt-(--bar-clear) text-left"
       data-testid="agent"
     >
-      <div className="w-60 shrink-0 bg-muted-soft p-2 pb-[var(--island-clear,0px)] max-lg:hidden">
-        <Suspense fallback={null}>
-          <AgentSessions {...sessionList} />
-        </Suspense>
-      </div>
-      {sessionsOpen && (
-        <Suspense fallback={null}>
-          <AgentSessionsSheet
-            open
-            onDismiss={() => setSessionsOpen(false)}
-            {...sessionList}
-          />
-        </Suspense>
-      )}
+      {chatSlot &&
+        createPortal(
+          <Suspense fallback={null}>
+            <AgentSessions {...sessionList} />
+          </Suspense>,
+          chatSlot,
+        )}
+      {barTitle &&
+        createPortal(
+          <span
+            className="truncate text-ui font-medium"
+            title={session ? `${label} · ${session.project}` : undefined}
+            data-testid="chat-title"
+          >
+            {title}
+            {session && (
+              <span className="ml-2 font-normal text-muted-foreground">
+                {label}
+              </span>
+            )}
+          </span>,
+          barTitle,
+        )}
+      {barActions && createPortal(barMenu, barActions)}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AgentChat
           data-testid="agent-chat"
           dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))]"
-          header={header}
           assistantAvatar={<BrandMark size={20} />}
           jumpToLatestLabel={t("playground.jumpLatest")}
           empty={empty}
           list={{
             onQuote: live ? extras.onQuote : undefined,
-            labels: { quote: t("playground.message.quote") },
+            turnNavigation: true,
+            labels: {
+              ...chatListLabels(),
+              quote: t("playground.message.quote"),
+            },
           }}
+          foldLabels={foldLabels()}
           messages={messages}
           notices={notices}
+          footnote={
+            <FolderLine
+              choices={
+                session
+                  ? [
+                      {
+                        id: session.project,
+                        name: title,
+                        path: session.project,
+                      },
+                    ]
+                  : projects.map((p) => ({
+                      id: p.path,
+                      name: p.name,
+                      path: p.path,
+                    }))
+              }
+              value={session?.project ?? project}
+              locked={!!session}
+              onChange={(id) => id && setProject(id)}
+            />
+          }
           composer={{
             value: draft,
             onChange: setDraft,
             onSend: () => {
               const text = extras.compose(draft);
-              if (!text || !live) return;
+              if (!text || !(live || ready)) return;
               setDraft("");
               extras.taken();
+              if (!live) return void start(text);
               if (running) extras.wait(text, null);
               else deliver(text);
             },
@@ -480,8 +524,78 @@ export function Agent({ connection }: { connection: Connection }) {
               if (session)
                 void cancelSession(connection, session.id).catch(fail);
             },
-            loading: running,
+            loading: running || starting,
             minRows: 1,
+            toolbar: (
+              <>
+                {!session && (
+                  <div
+                    role="group"
+                    aria-label={t("agent.harness")}
+                    data-testid="agent-toolbar"
+                    className="w-36"
+                  >
+                    <Picker
+                      className="w-full"
+                      size="sm"
+                      aria-label={t("agent.harness")}
+                      searchable={false}
+                      value={harness}
+                      onChange={setHarness}
+                      options={harnesses.map((h) => ({
+                        value: h.harness,
+                        label: h.label,
+                        meta: h.installed
+                          ? (h.version ?? undefined)
+                          : t("agent.notInstalled"),
+                      }))}
+                      labels={{ placeholder: t("agent.harness") }}
+                    />
+                  </div>
+                )}
+                <SegmentedTray
+                  aria-label={t("work.mode.label")}
+                  value="build"
+                  onChange={(v) => v === "plan" && notYet()}
+                  options={[
+                    {
+                      value: "build",
+                      icon: Hammer,
+                      label: t("work.mode.build"),
+                    },
+                    {
+                      value: "plan",
+                      icon: Compass,
+                      label: t("work.mode.plan"),
+                    },
+                  ]}
+                />
+              </>
+            ),
+            // chosen before the session starts, at the end of the row as in the chat
+            meter:
+              !session && chatModels.length > 0 ? (
+                <ModelPicker
+                  variant="ghost"
+                  size="sm"
+                  align="end"
+                  className="min-w-0"
+                  label={t("agent.model")}
+                  models={chatModels}
+                  value={model}
+                  onChange={setModel}
+                />
+              ) : undefined,
+            tools: [
+              {
+                id: "keep",
+                label: t("agent.keep"),
+                description: t("agent.keepHelp"),
+                icon: <InfinityIcon aria-hidden />,
+                active: false,
+                onToggle: notYet,
+              },
+            ],
             // the permission is chosen before the session starts; a running one keeps what it started with
             modes: session
               ? undefined
@@ -503,19 +617,25 @@ export function Agent({ connection }: { connection: Connection }) {
                     },
                   ],
                 },
-            // nothing is typed before the session; the permission is chosen first, so it stays usable
-            disabled: !live,
+            // it cannot be typed in only where nothing can be started
+            disabled: !live && !ready && !starting,
             keepPickers: true,
-            sendDisabled: !draft.trim() && !extras.hasPastes,
+            sendDisabled: starting || (!draft.trim() && !extras.hasPastes),
             sendWhileLoading: true,
             allowSendEmpty: extras.hasPastes,
             queue: extras.queueProps,
             longPaste: extras.longPaste,
             quote: extras.quoteProps,
             placeholder: t(
-              live ? "agent.placeholder" : "agent.placeholderIdle",
+              live || ready || starting
+                ? "agent.placeholder"
+                : "agent.placeholderIdle",
             ),
-            labels: { send: t("agent.send"), stop: t("agent.cancel") },
+            labels: {
+              ...composerLabels(),
+              send: t("agent.send"),
+              stop: t("agent.cancel"),
+            },
           }}
         />
       </div>

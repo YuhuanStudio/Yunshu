@@ -39,8 +39,8 @@ const downloads: Shape<typeof zh> = {
   "col.speed": "Speed",
   "col.files": "Files",
   "col.actions": "Actions",
-  "pause": "Pause",
-  "first": "Download next",
+  pause: "Pause",
+  first: "Download next",
   "state.paused": "Paused",
   "state.queuedAt": "Queued, number {n}",
   "state.queued": "Queued",
@@ -64,20 +64,24 @@ const downloads: Shape<typeof zh> = {
   dir: "Models directory",
   pollError: "Download status is unavailable right now; showing the last data.",
   "fit.size": "{size} to download · {free} free on disk",
-  "fit.noDisk": "{size} to download needs {needed} of disk; only {free} is free",
+  "fit.noDisk":
+    "{size} to download needs {needed} of disk; only {free} is free",
   "fit.fits": "Fits this Mac",
   "fit.tight": "Tight on this Mac: little memory left for long prompts",
   "fit.wont_fit": "Too large for this Mac",
   "fit.weights": "weights {weights}, memory {memory}",
   "fit.close": "Close",
   "fit.confirmTitle": "This model does not fit this Mac",
-  "fit.confirmBody": "{repo} can be downloaded, but it is not expected to load here.",
+  "fit.confirmBody":
+    "{repo} can be downloaded, but it is not expected to load here.",
   "fit.keep": "Don't download",
   "fit.anyway": "Download anyway",
-  "failure.access": "A Hugging Face token with access is needed for this download.",
+  "failure.access":
+    "A Hugging Face token with access is needed for this download.",
   "failure.missing": "The repository or file was not found.",
   "failure.disk": "Not enough disk space.",
-  "failure.network": "The connection was lost. The download can go on from where it stopped.",
+  "failure.network":
+    "The connection was lost. The download can go on from where it stopped.",
   "failure.unknown": "The download failed.",
 };
 

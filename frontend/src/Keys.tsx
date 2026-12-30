@@ -1,10 +1,11 @@
+import { DocLink } from "./docs/DocLink";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { copyLabels } from "./copy-labels.ts";
 import { useRouteAction } from "./useRouteAction";
-import { PageHead } from "./PageHead";
-import { DocLink } from "./docs/DocLink";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageTitle } from "./settings/shared";
+import { useCallback, useEffect, useMemo, useState, useContext } from "react";
 import {
+  Alert,
   SegmentedSelect,
   Badge,
   Button,
@@ -17,7 +18,11 @@ import {
   confirm,
   EmptyState,
   Input,
-  Modal,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   NumberInput,
   Progress,
   Select,
@@ -28,26 +33,26 @@ import {
   StatusIndicator,
   Switch,
   Tag,
+  IconButton,
   IconTile,
   Field,
   CopyField,
   DatePicker,
 } from "@yuhuanowo/yunui";
 import {
-  Banner,
   DashboardPage,
   DataTable,
   type DataTableColumn,
+  GroupLabel,
+  SettingsGroup,
 } from "@yuhuanowo/yunui/patterns";
 import {
-  BarChart3,
   KeyRound,
   MoreHorizontal,
   Pencil,
   Plus,
   RotateCw,
   Trash2,
-  TriangleAlert,
 } from "lucide-react";
 import { ModelEntity } from "@yuhuanowo/yunui/model";
 import { Columns } from "./AnalyticsPanels";
@@ -77,16 +82,16 @@ import {
   type UsageDay,
 } from "./admin-keys-api";
 import { keepMadeKey } from "./admin-key.ts";
+import { Unread } from "./settings/unread";
 import { ErrorNote } from "./error-note";
 import { t, useLocale } from "./i18n/index.ts";
 import {
-  SectionCard,
-  UnavailableNotice,
   dateOnly,
   dateTime,
   number,
   relative,
   useMinWidth,
+  InSettings,
 } from "./ui";
 
 type Phase = "loading" | "ok" | "unsupported" | "denied" | "error";
@@ -205,35 +210,35 @@ export default function Keys({
 
   return (
     <DashboardPage data-testid="keys">
-      <PageHead
+      <PageTitle
         title={t("keys.title")}
         description={t("keys.description")}
-        actions={
-          phase === "ok"
-            ? [
-                {
-                  key: "create",
-                  primary: true,
-                  emphasis: true,
-                  icon: <Plus size={14} />,
-                  label: t("keys.create"),
-                  onSelect: () => setEditing("new"),
-                },
-              ]
-            : []
+        action={
+          phase === "ok" ? (
+            <Button size="sm" onClick={() => setEditing("new")}>
+              <Plus size={14} />
+              {t("keys.create")}
+            </Button>
+          ) : undefined
         }
       />
       <DocLink slug="api/overview" label={t("docs.link.keys")} />
-      {phase === "loading" && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t("keys.loading")}
-        </p>
-      )}
-      {(phase === "unsupported" || phase === "denied" || phase === "error") && (
-        <UnavailableNotice
-          title={t(`keys.unavailable.${phase}.title`)}
-          description={t(`keys.unavailable.${phase}.description`)}
-          adminKey={phase === "denied" ? connection.baseUrl : undefined}
+      {phase !== "ok" && (
+        <Unread
+          kind={phase}
+          loading={t("keys.loading")}
+          title={
+            phase === "loading"
+              ? undefined
+              : t(`keys.unavailable.${phase}.title`)
+          }
+          description={
+            phase === "loading"
+              ? undefined
+              : t(`keys.unavailable.${phase}.description`)
+          }
+          baseUrl={connection.baseUrl}
+          onRetry={refresh}
         />
       )}
       {created && (
@@ -250,68 +255,64 @@ export default function Keys({
           onDone={() => setCreated(null)}
         />
       )}
-      {notice && (
-        <p role="alert" className="text-sm text-error">
-          {notice}
-        </p>
-      )}
+      {notice && <Alert variant="error">{notice}</Alert>}
       {phase === "ok" && problem && (
         <div data-testid="keys-problem">
-          <Banner
-            tone="warning"
-            icon={<TriangleAlert size={16} />}
-            title={t(`keys.problem.${problem.reason}`)}
-            description={t("keys.problem.recover", { path: problem.path })}
-          />
+          <Alert variant="warning" title={t(`keys.problem.${problem.reason}`)}>
+            {t("keys.problem.recover", { path: problem.path })}
+          </Alert>
         </div>
       )}
       {phase === "ok" && (
         <>
-          <SectionCard
-            icon={KeyRound}
-            title={t("keys.list.title")}
-            description={t("keys.list.description", { count: keys.length })}
-            className="min-w-0 overflow-hidden"
-            bodyClassName="p-0"
-            data-testid="keys-list"
-          >
+          <div className="min-w-0" data-testid="keys-list">
+            <GroupLabel
+              title={t("keys.list.title")}
+              description={t("keys.list.description", { count: keys.length })}
+            />
             {keys.length === 0 ? (
-              <EmptyState
-                size="inline"
-                title={t("keys.empty.title")}
-                description={t("keys.empty.description")}
-              />
+              <SettingsGroup>
+                <EmptyState
+                  icon={<KeyRound />}
+                  title={t("keys.empty.title")}
+                  description={t("keys.empty.description")}
+                />
+              </SettingsGroup>
             ) : !wide ? (
               // a phone keeps its own cards: the name and switch, the two quotas side by side, the actions in words
-              <ul
-                className="divide-y divide-border/60"
-                data-testid="keys-cards"
-              >
-                {keys.map((k) => (
-                  <KeyCard
-                    key={k.id}
-                    k={k}
-                    onToggle={(on) =>
-                      void act(
-                        async () =>
-                          void (await patchKey(connection, k.id, {
-                            enabled: on,
-                          })),
-                      )
-                    }
-                    onEdit={() => setEditing(k)}
-                    onRotate={() => void askRotate(k)}
-                    onDelete={() => void askDelete(k)}
-                  />
-                ))}
-              </ul>
+              <SettingsGroup>
+                <ul
+                  className="-mx-4 divide-y divide-border/60"
+                  data-testid="keys-cards"
+                >
+                  {keys.map((k) => (
+                    <KeyCard
+                      key={k.id}
+                      k={k}
+                      onToggle={(on) =>
+                        void act(
+                          async () =>
+                            void (await patchKey(connection, k.id, {
+                              enabled: on,
+                            })),
+                        )
+                      }
+                      onEdit={() => setEditing(k)}
+                      onRotate={() => void askRotate(k)}
+                      onDelete={() => void askDelete(k)}
+                    />
+                  ))}
+                </ul>
+              </SettingsGroup>
             ) : (
               <KeyTable
                 keys={keys}
                 onToggle={(k, on) =>
                   void act(
                     async () =>
-                      void (await patchKey(connection, k.id, { enabled: on })),
+                      void (await patchKey(connection, k.id, {
+                        enabled: on,
+                      })),
                   )
                 }
                 onEdit={(k) => setEditing(k)}
@@ -319,7 +320,7 @@ export default function Keys({
                 onDelete={(k) => void askDelete(k)}
               />
             )}
-          </SectionCard>
+          </div>
           <UsageChart keys={keys} usage={usage} error={usageError} />
         </>
       )}
@@ -356,15 +357,11 @@ function SecretCard({
 }) {
   return (
     <div className="space-y-3" data-testid="key-secret">
-      <Banner
-        tone="warning"
-        icon={<TriangleAlert size={16} />}
-        title={
-          what === "create"
-            ? t("keys.secret.titleCreate", { name: made.key.name })
-            : t("keys.secret.titleRotate", { name: made.key.name })
-        }
-      />
+      <Alert variant="warning">
+        {what === "create"
+          ? t("keys.secret.titleCreate", { name: made.key.name })
+          : t("keys.secret.titleRotate", { name: made.key.name })}
+      </Alert>
       <Field label={t("keys.secret.label")}>
         {/* YunUI's one-time secret: dots until shown; where copying fails it shows the whole key to select by hand */}
         <CopyField
@@ -396,7 +393,6 @@ function SecretCard({
   );
 }
 
-
 function QuotaCell({
   used,
   quota,
@@ -417,7 +413,7 @@ function QuotaCell({
       </div>
       {fill != null && (
         <Progress
-          className="mt-1 h-1"
+          className="mt-1 h-1.5"
           value={Math.min(100, fill * 100)}
           label={label}
         />
@@ -462,6 +458,11 @@ function KeyCard({
         ))}
         {k.requestClass === "background" && (
           <Tag className="whitespace-nowrap">{t("keys.class.background")}</Tag>
+        )}
+        {k.quotas.max_concurrent != null && (
+          <Tag className="whitespace-nowrap">
+            {t("keys.table.concurrent", { n: k.quotas.max_concurrent })}
+          </Tag>
         )}
       </span>
       <div className="grid grid-cols-2 gap-4">
@@ -515,7 +516,7 @@ function QuotaFigure({
 }) {
   const fill = quotaFill(used, quota);
   return (
-    <div className="relative ml-auto w-fit min-w-24">
+    <div className="relative ml-auto w-fit min-w-20">
       <div>
         {number(used, 0)}{" "}
         <span className="text-xs text-muted-foreground">
@@ -524,7 +525,7 @@ function QuotaFigure({
       </div>
       {fill != null && (
         <Progress
-          className="absolute left-0 right-0 top-full mt-1 h-1"
+          className="absolute left-0 right-0 top-full mt-1 h-1.5"
           value={Math.min(100, fill * 100)}
           label={label}
         />
@@ -548,37 +549,45 @@ function KeyTable({
   onDelete: (k: ApiKey) => void;
 }) {
   // one line only where the name column has room for name, badges and id; else the name over them
-  const roomy = useMinWidth(1440);
+  // (in the settings window the table never has a page's width)
+  const inside = useContext(InSettings);
+  const roomy = useMinWidth(1440) && !inside;
   const columns: DataTableColumn<ApiKey>[] = [
     {
       id: "name",
       header: t("keys.table.name"),
       resizable: false,
       cell: (k) => (
-        <ModelEntity
-          layout={roomy ? "inline" : "stacked"}
-          name={k.name}
-          icon={
-            <IconTile size={28} shape="circle">
-              <KeyRound size={14} />
-            </IconTile>
-          }
-          badges={
-            <>
-              {k.scopes.map((s) => (
-                <Badge key={s} className="whitespace-nowrap">
-                  {t(`keys.scope.${s}`)}
-                </Badge>
-              ))}
-              {k.requestClass === "background" && (
-                <Badge className="whitespace-nowrap">
-                  {t("keys.class.background")}
-                </Badge>
-              )}
-            </>
-          }
-          id={`${k.prefix}…`}
-        />
+        <div className="min-w-0">
+          <ModelEntity
+            layout={roomy ? "inline" : "stacked"}
+            name={k.name}
+            icon={
+              <IconTile size={28} shape="circle">
+                <KeyRound size={14} />
+              </IconTile>
+            }
+            id={`${k.prefix}…`}
+          />
+          {/* on their own line: beside the name they left it two letters in the settings window */}
+          <span className="mt-1 flex flex-wrap gap-1 pl-9">
+            {k.scopes.map((s) => (
+              <Badge key={s} className="whitespace-nowrap">
+                {t(`keys.scope.${s}`)}
+              </Badge>
+            ))}
+            {k.requestClass === "background" && (
+              <Badge className="whitespace-nowrap">
+                {t("keys.class.background")}
+              </Badge>
+            )}
+            {k.quotas.max_concurrent != null && (
+              <Badge className="whitespace-nowrap">
+                {t("keys.table.concurrent", { n: k.quotas.max_concurrent })}
+              </Badge>
+            )}
+          </span>
+        </div>
       ),
     },
     {
@@ -638,10 +647,16 @@ function KeyTable({
             {t("keys.expired")}
           </StatusIndicator>
         ) : (
-          // the date alone below 1280 px (the time is in the tooltip)
+          // the date alone in the settings window and below 1280 px (the time is in the tooltip)
           <span title={dateTime(k.expires * 1000)}>
-            <span className="xl:hidden">{dateOnly(k.expires * 1000)}</span>
-            <span className="max-xl:hidden">{dateTime(k.expires * 1000)}</span>
+            <span className={inside ? "" : "xl:hidden"}>
+              {dateOnly(k.expires * 1000)}
+            </span>
+            {!inside && (
+              <span className="max-xl:hidden">
+                {dateTime(k.expires * 1000)}
+              </span>
+            )}
           </span>
         ),
     },
@@ -666,26 +681,20 @@ function KeyTable({
       width: "content",
       cell: (k) => (
         <div className="flex items-center justify-end gap-0.5">
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-8 w-8"
-            aria-label={`${t("keys.edit")} ${k.name}`}
+          <IconButton
+            size="sm"
+            label={`${t("keys.edit")} ${k.name}`}
             title={t("keys.edit")}
+            icon={<Pencil />}
             onClick={() => onEdit(k)}
-          >
-            <Pencil size={14} />
-          </Button>
+          />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="h-8 w-8"
-                aria-label={t("keys.moreActions", { name: k.name })}
-              >
-                <MoreHorizontal size={16} />
-              </Button>
+              <IconButton
+                size="sm"
+                label={t("keys.moreActions", { name: k.name })}
+                icon={<MoreHorizontal />}
+              />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => onRotate(k)}>
@@ -763,113 +772,115 @@ function KeyForm({
       setBusy(false);
     }
   }
+  // YunUI's Dialog, not its Modal: the settings are a Dialog, and a Modal over one never gets the cursor
   return (
-    <Modal
-      isOpen={target !== null}
-      onClose={onClose}
-      title={key ? t("keys.form.editTitle") : t("keys.form.createTitle")}
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            {t("settings.admin.cancel")}
-          </Button>
-          <Button disabled={busy} onClick={() => void submit()}>
-            {key ? t("keys.form.save") : t("keys.form.create")}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-4" data-testid="key-form">
-        <Field label={t("keys.form.name")}>
-          <Input
-            value={name}
-            maxLength={80}
-            placeholder={t("keys.form.namePlaceholder")}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
-        <Field label={t("keys.form.scopes")}>
-          <div
-            role="group"
-            aria-label={t("keys.form.scopes")}
-            className="space-y-2"
-          >
-            {SCOPES.map((s) => (
-              <Field
-                key={s}
-                layout="check"
-                label={t(`keys.scope.${s}`)}
-                hint={t(`keys.scope.${s}Help`)}
-              >
-                <Checkbox
-                  checked={scopes.includes(s)}
-                  onCheckedChange={(on) => toggle(s, on)}
+    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        aria-describedby={undefined}
+        closeLabel={t("settings.admin.dismiss")}
+        className="max-h-[calc(100dvh-4rem)] overflow-y-auto"
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {key ? t("keys.form.editTitle") : t("keys.form.createTitle")}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4" data-testid="key-form">
+          <Field label={t("keys.form.name")}>
+            <Input
+              value={name}
+              maxLength={80}
+              placeholder={t("keys.form.namePlaceholder")}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <Field label={t("keys.form.scopes")}>
+            <div
+              role="group"
+              aria-label={t("keys.form.scopes")}
+              className="space-y-2"
+            >
+              {SCOPES.map((s) => (
+                <Field
+                  key={s}
+                  layout="check"
+                  label={t(`keys.scope.${s}`)}
+                  hint={t(`keys.scope.${s}Help`)}
+                >
+                  <Checkbox
+                    checked={scopes.includes(s)}
+                    onCheckedChange={(on) => toggle(s, on)}
+                  />
+                </Field>
+              ))}
+              {scopes.includes("admin") && (
+                <p className="text-xs text-error">
+                  {t("keys.form.adminWarning")}
+                </p>
+              )}
+            </div>
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {QUOTA_FIELDS.map((f) => (
+              <Field key={f} label={t(`keys.quota.${f}`)}>
+                <NumberInput
+                  min={0}
+                  step={f === "max_concurrent" ? 1 : 100}
+                  value={quotas[f] ?? 0}
+                  labels={{
+                    increment: t("settings.config.increment"),
+                    decrement: t("settings.config.decrement"),
+                  }}
+                  onChange={(v) => setQuotas({ ...quotas, [f]: v || null })}
                 />
               </Field>
             ))}
-            {scopes.includes("admin") && (
-              <p className="text-xs text-error">
-                {t("keys.form.adminWarning")}
-              </p>
-            )}
           </div>
-        </Field>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {QUOTA_FIELDS.map((f) => (
-            <Field key={f} label={t(`keys.quota.${f}`)}>
-              <NumberInput
-                min={0}
-                step={f === "max_concurrent" ? 1 : 100}
-                value={quotas[f] ?? 0}
-                labels={{
-                  increment: t("settings.config.increment"),
-                  decrement: t("settings.config.decrement"),
-                }}
-                onChange={(v) => setQuotas({ ...quotas, [f]: v || null })}
-              />
-            </Field>
-          ))}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {t("keys.form.quotaHelp")}
-        </p>
-        <Field label={t("keys.form.class")} hint={t("keys.class.help")}>
-          <div>
-            <SegmentedSelect
-              options={KEY_CLASSES.map((c) => ({
-                value: c,
-                label: t(`keys.class.${c}`),
-              }))}
-              value={requestClass}
-              onChange={setRequestClass}
-            />
-          </div>
-        </Field>
-        <Field label={t("keys.form.expires")}>
-          <DatePicker
-            withTime
-            clearable
-            className="sm:w-64"
-            locale={locale}
-            value={expires}
-            onChange={setExpires}
-            labels={{
-              clear: t("keys.form.date.clear"),
-              done: t("keys.form.date.done"),
-              time: t("keys.form.date.time"),
-              previous: t("keys.form.date.previous"),
-              next: t("keys.form.date.next"),
-              today: t("keys.form.date.today"),
-            }}
-          />
-        </Field>
-        {error && (
-          <p role="alert" className="text-sm text-error">
-            {error}
+          <p className="text-xs text-muted-foreground">
+            {t("keys.form.quotaHelp")}
           </p>
-        )}
-      </div>
-    </Modal>
+          <Field label={t("keys.form.class")} hint={t("keys.class.help")}>
+            <div>
+              <SegmentedSelect
+                options={KEY_CLASSES.map((c) => ({
+                  value: c,
+                  label: t(`keys.class.${c}`),
+                }))}
+                value={requestClass}
+                onChange={setRequestClass}
+              />
+            </div>
+          </Field>
+          <Field label={t("keys.form.expires")}>
+            <DatePicker
+              withTime
+              clearable
+              className="sm:w-64"
+              locale={locale}
+              value={expires}
+              onChange={setExpires}
+              labels={{
+                clear: t("keys.form.date.clear"),
+                done: t("keys.form.date.done"),
+                time: t("keys.form.date.time"),
+                previous: t("keys.form.date.previous"),
+                next: t("keys.form.date.next"),
+                today: t("keys.form.date.today"),
+              }}
+            />
+          </Field>
+          {error && <Alert variant="error">{error}</Alert>}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            {t("settings.admin.cancel")}
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => void submit()}>
+            {key ? t("keys.form.save") : t("keys.form.create")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -898,13 +909,12 @@ function UsageChart({
       value: pick(p),
     }));
   return (
-    <SectionCard
-      icon={BarChart3}
-      title={t("keys.usage.title")}
-      description={t("keys.usage.description")}
-      data-testid="keys-usage"
-      action={
-        <div className="flex flex-wrap items-center gap-3">
+    <div data-testid="keys-usage">
+      <SettingsGroup
+        title={t("keys.usage.title")}
+        footer={t("keys.usage.description")}
+      >
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-3">
           <Select value={keyId} onValueChange={setKeyId}>
             <SelectTrigger
               aria-label={t("keys.usage.keyAria")}
@@ -931,50 +941,49 @@ function UsageChart({
             onChange={setDays}
           />
         </div>
-      }
-    >
-      {error != null ? (
-        <ErrorNote
-          className="pt-4"
-          message={
-            error instanceof AdminError
-              ? error.message
-              : t("settings.admin.error.network")
-          }
-          error={error}
-        />
-      ) : total === 0 ? (
-        <p className="pt-4 text-sm text-muted-foreground">
-          {t("keys.usage.empty")}
-        </p>
-      ) : (
-        <div className="grid gap-6 pt-4">
-          <div className="min-w-0">
-            <p className="mb-2 text-xs text-muted-foreground">
-              {t("keys.usage.requests")}
-            </p>
-            <Columns
-              data={datum((p) => p.requests)}
-              ariaLabel={t("keys.usage.requests")}
-              formatValue={(v) => number(v, 0)}
-              unit={t("keys.usage.requests")}
-              height={160}
-            />
+        {error != null ? (
+          <ErrorNote
+            className="pt-4"
+            message={
+              error instanceof AdminError
+                ? error.message
+                : t("settings.admin.error.network")
+            }
+            error={error}
+          />
+        ) : total === 0 ? (
+          <p className="py-4 text-sm text-muted-foreground">
+            {t("keys.usage.empty")}
+          </p>
+        ) : (
+          <div className="grid gap-6 py-4">
+            <div className="min-w-0">
+              <p className="mb-2 text-xs text-muted-foreground">
+                {t("keys.usage.requests")}
+              </p>
+              <Columns
+                data={datum((p) => p.requests)}
+                ariaLabel={t("keys.usage.requests")}
+                formatValue={(v) => number(v, 0)}
+                unit={t("keys.usage.requests")}
+                height={160}
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="mb-2 text-xs text-muted-foreground">
+                {t("keys.usage.tokens")}
+              </p>
+              <Columns
+                data={datum((p) => p.tokens)}
+                ariaLabel={t("keys.usage.tokens")}
+                formatValue={(v) => number(v, 0)}
+                unit={t("keys.usage.tokens")}
+                height={160}
+              />
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="mb-2 text-xs text-muted-foreground">
-              {t("keys.usage.tokens")}
-            </p>
-            <Columns
-              data={datum((p) => p.tokens)}
-              ariaLabel={t("keys.usage.tokens")}
-              formatValue={(v) => number(v, 0)}
-              unit={t("keys.usage.tokens")}
-              height={160}
-            />
-          </div>
-        </div>
-      )}
-    </SectionCard>
+        )}
+      </SettingsGroup>
+    </div>
   );
 }

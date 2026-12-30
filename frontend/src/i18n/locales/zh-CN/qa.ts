@@ -77,8 +77,7 @@ const qa = {
   "chart.value": "值",
   "chart.noise": "噪声",
   "receipts.title": "所有项目",
-  "receipts.description":
-    "这次运行的每个项目与判定。",
+  "receipts.description": "这次运行的每个项目与判定。",
   "receipts.probes": "详细数据",
   "receipts.none": "这次运行没有项目。",
   "covTrend.title": "覆盖率随运行变化",

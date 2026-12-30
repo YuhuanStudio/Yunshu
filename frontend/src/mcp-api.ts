@@ -63,8 +63,7 @@ const strings = (v: unknown): string[] =>
 
 export function parseServer(raw: unknown): McpServer | null {
   if (!isRecord(raw) || typeof raw.name !== "string") return null;
-  const transport =
-    typeof raw.transport === "string" ? raw.transport : "stdio";
+  const transport = typeof raw.transport === "string" ? raw.transport : "stdio";
   return {
     name: raw.name,
     transport,
@@ -84,7 +83,9 @@ export function parseServer(raw: unknown): McpServer | null {
             : [],
         )
       : [],
-    editable: raw.editable !== false && (raw.editable === true || transport !== "stdio"),
+    editable:
+      raw.editable !== false &&
+      (raw.editable === true || transport !== "stdio"),
   };
 }
 

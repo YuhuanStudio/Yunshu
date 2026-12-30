@@ -53,7 +53,11 @@ export interface Profile {
   serving: {
     layer: string | null;
     drafter: { inUse: boolean; kind: string | null } | null;
-    expertStreaming: { active: boolean; residentShare: number | null; residentExperts: number | null } | null;
+    expertStreaming: {
+      active: boolean;
+      residentShare: number | null;
+      residentExperts: number | null;
+    } | null;
   } | null;
 }
 
@@ -65,15 +69,25 @@ export function parseProfile(card: unknown): Profile | null {
   const pc = y.prefix_cache ? rec(y.prefix_cache) : null;
   const method = str(sp?.method);
   const sup = y.support ? rec(y.support) : null;
-  const srv = y.serving && Object.keys(rec(y.serving)).length > 0 ? rec(y.serving) : null;
+  const srv =
+    y.serving && Object.keys(rec(y.serving)).length > 0 ? rec(y.serving) : null;
   const srvDraft = srv?.drafter ? rec(srv.drafter) : null;
   const srvEs = srv?.expert_streaming ? rec(srv.expert_streaming) : null;
   return {
-    support: sup && str(sup.tier) ? { tier: str(sup.tier) as string, label: str(sup.label) ?? "", family: str(sup.family) ?? null } : null,
+    support:
+      sup && str(sup.tier)
+        ? {
+            tier: str(sup.tier) as string,
+            label: str(sup.label) ?? "",
+            family: str(sup.family) ?? null,
+          }
+        : null,
     serving: srv
       ? {
           layer: str(srv.layer),
-          drafter: srvDraft ? { inUse: srvDraft.in_use === true, kind: str(srvDraft.kind) } : null,
+          drafter: srvDraft
+            ? { inUse: srvDraft.in_use === true, kind: str(srvDraft.kind) }
+            : null,
           expertStreaming: srvEs
             ? {
                 active: srvEs.active === true,

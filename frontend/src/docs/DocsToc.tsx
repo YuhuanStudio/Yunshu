@@ -90,10 +90,10 @@ export function TocAside(props: TocProps) {
       data-testid="docs-toc"
       className="hidden lg:sticky lg:top-20 lg:block"
     >
-      <Card className="max-h-[calc(100dvh-8rem)] space-y-3 overflow-y-auto p-5">
+      <div className="max-h-[calc(100dvh-8rem)] space-y-2 overflow-y-auto border-l border-hairline pl-4">
         <h2 className={label}>{t("docs.toc.title")}</h2>
         <Links headings={shown} slug={props.slug} active={active} />
-      </Card>
+      </div>
     </aside>
   );
 }

@@ -50,6 +50,11 @@ export const usageLabels = () => ({
   output: t("playground.usage.output"),
   cacheRead: t("playground.stat.cached"),
   total: t("playground.usage.total"),
+  models: t("playground.usage.models"),
+  fromCache: (percent: string) => t("playground.usage.fromCache", { percent }),
+  calls: (n: number) => t("playground.usage.calls", { n }),
+  modelTokens: (n: number) =>
+    t("playground.usage.modelTokens", { n: number(n, 0) }),
   of: (used: string, limit: string) =>
     t("playground.usage.of", { used, limit }),
   left: (tokens: string) => t("playground.usage.left", { tokens }),

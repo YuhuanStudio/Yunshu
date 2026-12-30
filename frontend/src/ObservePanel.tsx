@@ -3,15 +3,11 @@ import {
   Card,
   Presence,
   Switch,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
+  StateMessage,
   Field,
   Badge,
 } from "@yuhuanowo/yunui";
+import { DataTable } from "@yuhuanowo/yunui/patterns";
 import { Bug } from "lucide-react";
 import { t, useLocale } from "./i18n/index.ts";
 import { ApiError, type Connection } from "./api";
@@ -24,7 +20,7 @@ import {
   type DebugInFlight,
 } from "./observe-compare";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import { ENTITY_CELL, Hanging, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { tableLabels } from "./data-table-labels";
 
 const KEY = "yunshu.requests.debugData";
 
@@ -125,9 +121,7 @@ export function ObservePanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Bug size={16} aria-hidden />
-          <h2 className="text-base font-semibold">
-            {t("requests.debug.title")}
-          </h2>
+          <h2 className="text-ui font-medium">{t("requests.debug.title")}</h2>
           {observe && (
             <Badge variant="outline" data-testid="observe-badge">
               {t("requests.debug.observe")}
@@ -156,76 +150,74 @@ export function ObservePanel({
           {t("requests.debug.help")}
         </p>
         {error ? (
-          <p role="status" className="text-sm text-warning">
-            {error}
-          </p>
+          <StateMessage
+            size="line"
+            status="error"
+            role="status"
+            title={error}
+          />
         ) : (
-          <Table
-            scrollLabel={t("requests.debug.title")}
-            className={TABLE_CLASS}
-          >
-            <Thead>
-              <Tr>
-                <Th className="w-full">{t("requests.debug.col.id")}</Th>
-                {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
-                  <Th
-                    key={k}
-                    align="right"
-                    className={`w-[1%] whitespace-nowrap ${
-                      k === "phase" || k === "tokens"
-                        ? ""
-                        : "hidden md:table-cell"
-                    }`}
-                  >
-                    {labels[k]}
-                  </Th>
-                ))}
-              </Tr>
-            </Thead>
-            <Tbody>
-              {live.map((row) => {
-                const cells = compareRequest(row, byId.get(row.id), skewS);
-                const bad = anyDiffers(cells);
-                return (
-                  <Tr
-                    key={row.id}
-                    data-testid="observe-row"
-                    data-differs={bad ? "true" : "false"}
-                  >
-                    <Td className={ENTITY_CELL} title={row.id}>
-                      <div className="max-w-[16rem]">
-                        <IDBadge text={row.id} />
-                      </div>
-                    </Td>
-                    {cells.map((c) => (
-                      <Td
-                        key={c.key}
+          <DataTable
+            responsive
+            label={t("requests.debug.title")}
+            labels={tableLabels()}
+            columnMenu={false}
+            rows={live.map((row) => ({
+              id: row.id,
+              cells: compareRequest(row, byId.get(row.id), skewS),
+            }))}
+            rowId={(r) => r.id}
+            rowProps={(r) => ({
+              "data-testid": "observe-row",
+              "data-differs": anyDiffers(r.cells) ? "true" : "false",
+            })}
+            columns={[
+              {
+                id: "id",
+                header: t("requests.debug.col.id"),
+                minWidth: 96,
+                cell: (r) => (
+                  <div className="w-0 min-w-full" title={r.id}>
+                    <IDBadge text={r.id} truncate />
+                  </div>
+                ),
+              },
+              ...(Object.keys(labels) as (keyof typeof labels)[]).map(
+                (key) => ({
+                  id: key,
+                  header: labels[key],
+                  align: "right" as const,
+                  width: "content" as const,
+                  hideBelow:
+                    key === "phase" ? undefined : key === "tokens" ? 420 : 760,
+                  cell: (r: { cells: ReturnType<typeof compareRequest> }) => {
+                    const c = r.cells.find((x) => x.key === key);
+                    if (!c) return null;
+                    return (
+                      <span
                         data-state={c.state}
-                        className={`${c.key === "phase" || c.key === "tokens" ? "" : "hidden md:table-cell"} ${NUM_CELL} text-xs ${c.state === "differs" ? "text-destructive" : c.state === "missing" ? "text-muted-foreground" : ""}`}
+                        className={`text-xs ${c.state === "differs" ? "text-destructive" : c.state === "missing" ? "text-muted-foreground" : ""}`}
+                        title={`${t("requests.debug.ui")} / ${t("requests.debug.engine")}`}
                       >
-                        <span
-                          title={`${t("requests.debug.ui")} / ${t("requests.debug.engine")}`}
-                        >
-                          {emptyValue(c.ui) && emptyValue(c.debug) ? (
-                            // nothing on either side: one dash, the console's empty-cell convention
-                            <span className="text-muted-foreground">—</span>
-                          ) : (
-                            <>
-                              {emptyValue(c.ui) ? "—" : c.ui}
-                              <span className="text-muted-foreground">
-                                {" / "}
-                                {emptyValue(c.debug) ? "—" : c.debug}
-                              </span>
-                            </>
-                          )}
-                        </span>
-                      </Td>
-                    ))}
-                  </Tr>
-                );
-              })}
-            </Tbody>
-          </Table>
+                        {emptyValue(c.ui) && emptyValue(c.debug) ? (
+                          // nothing on either side: one dash, the console's empty-cell convention
+                          <span className="text-muted-foreground">—</span>
+                        ) : (
+                          <>
+                            {emptyValue(c.ui) ? "—" : c.ui}
+                            <span className="text-muted-foreground">
+                              {" / "}
+                              {emptyValue(c.debug) ? "—" : c.debug}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    );
+                  },
+                }),
+              ),
+            ]}
+          />
         )}
       </Presence>
     </Card>

@@ -3,7 +3,6 @@ import type { Shape } from "../../types.ts";
 
 const settings: Shape<typeof zh> = {
   title: "Settings",
-  description: "Connect to the local server and adjust console preferences.",
   "nav.connection": "Engine connection",
   "nav.appearance": "Appearance",
   "nav.models": "Model retention",
@@ -11,6 +10,14 @@ const settings: Shape<typeof zh> = {
   "nav.service": "Service",
   "nav.mcp": "MCP",
   "nav.network": "Network",
+  "nav.cloud": "Cloud models",
+  "nav.general": "General",
+  "nav.features": "Features",
+  "nav.about": "About",
+  "nav.connectors": "Connectors",
+  "nav.skills": "Skills",
+  "nav.hosts": "SSH hosts",
+  "search.disabledByEnv": "Turned off by YUNSHU_WEB_SEARCH_DISABLED",
   "search.title": "Search providers",
   "search.description":
     "What the server searches with when a request asks for web search. Sources without a key work out of the box; a key adds a provider. Keys are never shown again after saving.",
@@ -61,10 +68,6 @@ const settings: Shape<typeof zh> = {
   "connection.invalid":
     "Use an HTTP(S) server address without credentials, query or fragment.",
   "connection.invalidShort": "Invalid server address",
-  "appearance.title": "Appearance",
-  "appearance.dark": "Theme",
-  "appearance.darkHelp":
-    "Light, dark, true black, or follow the system. Saved in this browser.",
   "appearance.language": "Language",
   "appearance.languageHelp": "Saved in this browser; applies immediately.",
   "permissions.title": "Model action permissions",
@@ -121,7 +124,8 @@ const settings: Shape<typeof zh> = {
     "Experimental settings are temporary: once measured they may be removed or made the default, and their behaviour may not be stable. Change these settings anyway?",
   "config.experimentalConfirm": "Change them",
   "config.sensitiveTitle": "Change a security-relevant setting",
-  "config.sensitiveBody": "This setting decides what the console and its clients can reach (for example the directories the embedded coding agent may work in). Change it?",
+  "config.sensitiveBody":
+    "This setting decides what the console and its clients can reach (for example the directories the embedded coding agent may work in). Change it?",
   "config.sensitiveConfirm": "Change it",
   "config.sum.title": "Saved",
   "config.sum.previewTitle": "Preview (not saved)",
@@ -136,8 +140,9 @@ const settings: Shape<typeof zh> = {
   "config.reloaded": "Model reloaded",
   "config.reloadFailed": "Reload failed. Unload and load it again from Models.",
   "config.manualRestart": "Command to restart by hand",
-  "backup.title": "Playground backup",
-  "backup.help": "Conversations, presets and model defaults of all services in this browser. Without keys and tokens.",
+  "backup.title": "Chat backup",
+  "backup.help":
+    "Conversations, presets and model defaults of all services in this browser. Without keys and tokens.",
   "backup.export": "Download a backup",
   "backup.choose": "Choose file",
   "backup.added": "Added",
@@ -151,11 +156,13 @@ const settings: Shape<typeof zh> = {
   "backup.exportHelp": "Saved as one JSON file.",
   "backup.exportAction": "Download",
   "backup.restoreTitle": "Restore from a backup",
-  "backup.restoreHelp": "Shows what will change first; nothing is written before you confirm.",
+  "backup.restoreHelp":
+    "Shows what will change first; nothing is written before you confirm.",
   "backup.confirmTitle": "Restore this backup?",
   "backup.untitled": "(untitled)",
   "config.unknownName": "{name} is not a Yunshu setting and is ignored.",
-  "config.unknownNameHint": "{name} is not a Yunshu setting and is ignored. Did you mean {names}?",
+  "config.unknownNameHint":
+    "{name} is not a Yunshu setting and is ignored. Did you mean {names}?",
   "config.invalidFile": "A setting has an invalid value.",
 };
 export default settings;

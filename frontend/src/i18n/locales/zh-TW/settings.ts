@@ -1,6 +1,5 @@
 const settings = {
   title: "設定",
-  description: "連線到本機服務，並調整控制台偏好。",
   "nav.connection": "引擎連線",
   "nav.appearance": "外觀",
   "nav.models": "模型保留",
@@ -8,6 +7,14 @@ const settings = {
   "nav.service": "服務",
   "nav.mcp": "MCP",
   "nav.network": "網路",
+  "nav.cloud": "雲端模型",
+  "nav.general": "一般",
+  "nav.features": "功能",
+  "nav.about": "關於",
+  "nav.connectors": "連接器",
+  "nav.skills": "Skills",
+  "nav.hosts": "SSH 主機",
+  "search.disabledByEnv": "已由環境變數 YUNSHU_WEB_SEARCH_DISABLED 停用",
   "search.title": "搜尋來源",
   "search.description":
     "請求要求網路搜尋時，伺服器用哪些來源。免金鑰的來源開箱即用；填入金鑰可加入更多來源。金鑰儲存後不會再顯示。",
@@ -56,9 +63,6 @@ const settings = {
   "connection.save": "儲存並連線",
   "connection.invalid": "請使用不含帳密、查詢參數或錨點的 HTTP(S) 服務位址。",
   "connection.invalidShort": "服務位址無效",
-  "appearance.title": "外觀",
-  "appearance.dark": "主題",
-  "appearance.darkHelp": "淺色、深色、純黑或跟隨系統。儲存於此瀏覽器。",
   "appearance.language": "語言",
   "appearance.languageHelp": "儲存於此瀏覽器；切換後立即生效。",
   "permissions.title": "模型操作權限",
@@ -66,7 +70,7 @@ const settings = {
     "載入與卸載需要服務允許的權限；若出現 401，請使用服務設定的 YUNSHU_AUTH_TOKEN。此頁不會修改引擎啟動參數或關閉驗證。",
   "shortcuts.title": "鍵盤快速鍵",
   "shortcuts.palette": "開啟命令面板，快速切換頁面與模型",
-  "shortcuts.send": "在測試台送出訊息",
+  "shortcuts.send": "送出訊息",
   "shortcuts.close": "關閉對話框與選單",
   "admin.cancel": "取消",
   "admin.dismiss": "關閉",
@@ -109,7 +113,8 @@ const settings = {
     "實驗性設定是暫時的，量測後可能被移除或改成預設，行為也未必穩定。確定要修改這些設定？",
   "config.experimentalConfirm": "確定修改",
   "config.sensitiveTitle": "變更涉及安全的設定",
-  "config.sensitiveBody": "這項設定決定主控台與用戶端能碰到什麼（例如內嵌程式代理可以工作的目錄）。確定要變更嗎？",
+  "config.sensitiveBody":
+    "這項設定決定主控台與用戶端能碰到什麼（例如內嵌程式代理可以工作的目錄）。確定要變更嗎？",
   "config.sensitiveConfirm": "確定變更",
   "config.sum.title": "已儲存",
   "config.sum.previewTitle": "預覽（尚未儲存）",
@@ -123,8 +128,9 @@ const settings = {
   "config.reloaded": "模型已重新載入",
   "config.reloadFailed": "重新載入失敗，請到「模型庫」手動卸載再載入。",
   "config.manualRestart": "手動重新啟動的指令",
-  "backup.title": "Playground 備份",
-  "backup.help": "這個瀏覽器裡所有服務的對話、預設與模型預設值。不含金鑰與權杖。",
+  "backup.title": "對話備份",
+  "backup.help":
+    "這個瀏覽器裡所有服務的對話、預設與模型預設值。不含金鑰與權杖。",
   "backup.export": "下載備份",
   "backup.choose": "選擇檔案",
   "backup.added": "新增",
@@ -142,7 +148,8 @@ const settings = {
   "backup.confirmTitle": "還原這份備份？",
   "backup.untitled": "（無標題）",
   "config.unknownName": "{name} 不是 Yunshu 的設定，已忽略。",
-  "config.unknownNameHint": "{name} 不是 Yunshu 的設定，已忽略。你是不是要找 {names}？",
+  "config.unknownNameHint":
+    "{name} 不是 Yunshu 的設定，已忽略。你是不是要找 {names}？",
   "config.invalidFile": "有設定的值無效。",
 };
 export default settings;

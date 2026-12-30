@@ -10,7 +10,7 @@ import {
   StatusIndicator,
   Badge,
 } from "@yuhuanowo/yunui";
-import { StatCard } from "@yuhuanowo/yunui/patterns";
+import {} from "@yuhuanowo/yunui/patterns";
 import { ArrowRight, BookOpenText, ChevronDown, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { EngineStatus } from "./api";
@@ -27,7 +27,7 @@ import { LiveNumber } from "./LiveNumber";
 import { livePrefillTps } from "./series";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { loadFailure } from "./load-failure.ts";
-import { clock, elapsed, fixed, number, Slot, useMinWidth } from "./ui";
+import { clock, elapsed, fixed, number, Slot, useMinWidth, Tile } from "./ui";
 import { HEALTH_TARGET, type Verdict } from "./health";
 
 // Idle is the absence of a lit phase, never a pill of its own: the top pill and the status band already say it.
@@ -122,57 +122,58 @@ export function StateStrip({
     }
   }
   return (
-    <Card
-      className="relative flex flex-col gap-2 overflow-hidden p-4"
-      data-testid="state-strip"
-    >
-      {header}
-      {/* A pause is told by the line above: nothing is left to say here. */}
-      <div
-        className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${status?.serving_paused && a?.phase === "idle" ? "hidden" : ""}`}
-      >
-        <p
-          className="min-h-6 min-w-0 flex-1 truncate text-sm tabular-nums max-sm:h-auto max-sm:min-h-10 max-sm:basis-full max-sm:whitespace-normal max-sm:[display:-webkit-box] max-sm:[-webkit-box-orient:vertical] max-sm:[-webkit-line-clamp:2]"
-          data-testid="state-strip-detail"
+    <Card className="relative overflow-hidden p-0" data-testid="state-strip">
+      <div className="flex flex-col gap-0.5 px-4 py-3">
+        {header}
+        {/* A pause is told by the line above: nothing is left to say here. */}
+        <div
+          className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${status?.serving_paused && a?.phase === "idle" ? "hidden" : ""}`}
         >
-          {left}
-        </p>
-        <Slot
-          ch={22}
-          align="right"
-          className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden"
-        >
-          <HeldText text={right} />
-        </Slot>
-        <ul
-          // the place is kept: a request that starts moves nothing. On a phone the sentence alone says the phase.
-          className={`-mr-2 flex shrink-0 items-center gap-0.5 max-sm:hidden ${a && a.phase !== "idle" ? "" : "invisible"}`}
-          aria-label={t("overview.strip.aria")}
-        >
-          {order.map((id) => {
-            const lit = !!a && a.lit.includes(id);
-            return (
-              <li
-                key={id}
-                data-phase={id}
-                data-lit={lit ? "true" : "false"}
-                aria-current={a?.phase === id ? "true" : undefined}
-              >
-                <Badge
-                  size="md"
-                  className={lit ? undefined : "border-transparent opacity-50"}
-                  variant={lit ? "secondary" : "outline"}
-                  icon={<StatusIndicator status={dot(id, lit)} />}
+          <p
+            className="min-h-6 min-w-0 flex-1 truncate text-ui text-muted-foreground tabular-nums max-sm:h-auto max-sm:min-h-10 max-sm:basis-full max-sm:whitespace-normal max-sm:[display:-webkit-box] max-sm:[-webkit-box-orient:vertical] max-sm:[-webkit-line-clamp:2]"
+            data-testid="state-strip-detail"
+          >
+            {left}
+          </p>
+          <Slot
+            ch={22}
+            align="right"
+            className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden"
+          >
+            <HeldText text={right} />
+          </Slot>
+          <ul
+            // the place is kept: a request that starts moves nothing. On a phone the sentence alone says the phase.
+            className={`-mr-2 flex shrink-0 items-center gap-0.5 max-sm:hidden ${a && a.phase !== "idle" ? "" : "invisible"}`}
+            aria-label={t("overview.strip.aria")}
+          >
+            {order.map((id) => {
+              const lit = !!a && a.lit.includes(id);
+              return (
+                <li
+                  key={id}
+                  data-phase={id}
+                  data-lit={lit ? "true" : "false"}
+                  aria-current={a?.phase === id ? "true" : undefined}
                 >
-                  {tr(`overview.phase.${id}`)}
-                  <Slot ch={2} align="right" className="tabular-nums">
-                    {lit ? countOf(id) : ""}
-                  </Slot>
-                </Badge>
-              </li>
-            );
-          })}
-        </ul>
+                  <Badge
+                    size="md"
+                    className={
+                      lit ? undefined : "border-transparent opacity-50"
+                    }
+                    variant={lit ? "secondary" : "outline"}
+                    icon={<StatusIndicator status={dot(id, lit)} />}
+                  >
+                    {tr(`overview.phase.${id}`)}
+                    <Slot ch={2} align="right" className="tabular-nums">
+                      {lit ? countOf(id) : ""}
+                    </Slot>
+                  </Badge>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
     </Card>
   );
@@ -206,7 +207,7 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
     tip: string,
   ) => (
     <div className="contents" data-testid={testId} title={tip}>
-      <StatCard
+      <Tile
         wrapSubtext
         compact
         icon={icon}
@@ -235,9 +236,9 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
             {/* one text node and two lines held for it: nothing is cut, and the card keeps its
                 height and its boxes while the words change. keep-all breaks CJK only between terms */}
             <div
-              className="min-h-9 break-keep [overflow-wrap:anywhere]"
+              className="min-h-[2lh] break-keep [overflow-wrap:anywhere]"
               data-testid={testId + "-label"}
-              title={headline.note || undefined}
+              title={headline.note || headline.label || undefined}
             >
               {headline.value == null
                 ? headline.short || headline.note
@@ -419,7 +420,7 @@ export function HealthLine({
         }
       />
       <span
-        className={`text-base font-semibold ${level === "bad" && !checking && !away ? "text-error" : ""}`}
+        className={`text-ui font-medium ${level === "bad" && !checking && !away ? "text-error" : ""}`}
       >
         {/* i18n-keys: overview.health. */}
         {away

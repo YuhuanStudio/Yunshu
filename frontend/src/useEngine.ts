@@ -1,3 +1,4 @@
+import { hasRestarted } from "./notifications.ts";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import {
   identityFromStatus,
@@ -365,7 +366,11 @@ export function useEngine(connection: Connection): UseEngineResult {
                 : initialState(connectionKey);
             const restarted =
               previous.status !== null &&
-              status.uptime_s + 2 < previous.status.uptime_s;
+              hasRestarted(
+                previous.status.uptime_s,
+                status.uptime_s,
+                at - (previous.updatedAt ?? 0),
+              );
             if (restarted) historyAskedRef.current = null;
             const samples = restarted ? [] : previous.history;
             // A restart keeps the chart history but marks the break, so the line

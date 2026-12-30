@@ -1,4 +1,10 @@
-import { Figure } from "@yuhuanowo/yunui/patterns";
+import type { ComponentProps } from "react";
+import {
+  Figure,
+  GroupLabel,
+  StatCard,
+  SettingsGroup,
+} from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { cleanKey } from "./key-text.ts";
 import { lazyPart } from "./lazy-page";
@@ -7,12 +13,17 @@ import {
   Alert,
   Button,
   Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
   HugWidth,
   IconTile,
   Input,
   PasswordInput,
   Switch,
   Field,
+  Picker,
+  UnitValue,
 } from "@yuhuanowo/yunui";
 import { Check, Copy, type LucideIcon } from "lucide-react";
 import {
@@ -21,12 +32,17 @@ import {
   useState,
   type HTMLAttributes,
   type ReactNode,
+  createContext,
+  useContext,
 } from "react";
 import type { EngineStatus } from "./api";
 import { t } from "./i18n/index.ts";
 import type { useEngine } from "./useEngine";
 export type Engine = ReturnType<typeof useEngine>;
-export type Model = EngineStatus["models"][number];
+export type Model = EngineStatus["models"][number] & {
+  /** On the disk, not in the engine's list yet (local-models.ts): where it is, and what is wrong with its files. */
+  disk?: { path: string; problem: string | null };
+};
 export {
   number,
   fixed,
@@ -125,8 +141,9 @@ export function TokenPrompt({
 }
 
 /** The status band's capsule box (YunUI StatusPill + this padding and shadow): every capsule on the island row uses it. */
+// the outline is YunUI 0.2.21's, in the colour it had there (--island-line): a pill of 0.3.0 has none, and is lost over a page
 export const ISLAND_CAPSULE =
-  "relative px-3 py-1.5 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.35)]";
+  "relative border border-(--island-line) px-3 py-1.5 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.35)]";
 
 /** 「資料停在 HH:MM」: shown over panels whose numbers are no longer being refreshed. */
 export function StaleStamp({ engine }: { engine: Engine }) {
@@ -167,6 +184,8 @@ export function staleText(engine: Engine): string | null {
   );
 }
 /** A card with a Yunxin-style header: icon chip, title, description and a trailing action. */
+/** Inside the settings window a section is a quiet label over its card, as YunUI's SettingsGroup draws it. */
+export const InSettings = createContext<boolean | "window">(false);
 export function SectionCard({
   icon: Icon,
   title,
@@ -175,34 +194,75 @@ export function SectionCard({
   children,
   className,
   bodyClassName = "px-4 pb-4",
+  bare = false,
   ...props
 }: {
   icon: LucideIcon;
   bodyClassName?: string;
+  /** The content brings its own frames (a table): no card around it where the label stands outside. */
+  bare?: boolean;
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   children?: ReactNode;
   className?: string;
 } & Omit<HTMLAttributes<HTMLDivElement>, "title">) {
+  const grouped = useContext(InSettings);
+  // in the settings window a section is YunUI's own group, as the others there are
+  if (grouped === "window")
+    return (
+      <SettingsGroup
+        className={className}
+        title={title}
+        action={
+          action ??
+          (description && (
+            <span className="min-w-0 text-right text-xs text-muted-foreground">
+              {description}
+            </span>
+          ))
+        }
+        footer={action ? description : undefined}
+      >
+        <div
+          // the group has its own sides
+          className={`${bodyClassName.replace(/\bp[xb]-\S+/g, "")} py-3 [&:empty]:hidden`}
+          {...props}
+        >
+          {children}
+        </div>
+      </SettingsGroup>
+    );
+  if (grouped)
+    return (
+      <section className={className} {...props}>
+        <GroupLabel
+          as="h2"
+          title={title}
+          description={description}
+          action={action}
+        />
+        {bare ? (
+          children
+        ) : (
+          <Card className="py-3 has-[>div:empty]:hidden">
+            <div className={bodyClassName}>{children}</div>
+          </Card>
+        )}
+      </section>
+    );
   return (
     <Card className={className} {...props}>
-      <div className="flex flex-wrap items-center gap-3 px-4 pb-3 pt-4">
+      <CardHeader className="flex-row flex-wrap items-center gap-3 space-y-0 pb-3">
         <IconTile>
           <Icon size={17} strokeWidth={1.75} />
         </IconTile>
         <div className="min-w-40 flex-1">
-          <h2 className="yunui-section-title truncate text-base font-semibold">
-            {title}
-          </h2>
-          {description && (
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {description}
-            </p>
-          )}
+          <CardTitle className="truncate">{title}</CardTitle>
+          {description && <CardDescription>{description}</CardDescription>}
         </div>
         {action}
-      </div>
+      </CardHeader>
       <div className={bodyClassName}>{children}</div>
     </Card>
   );
@@ -268,6 +328,51 @@ export function Readout({
   );
 }
 
+/** One figure of a page: YunUI's stat card in its dense size, as tall as its neighbours. */
+export const Tile = ({
+  className = "",
+  ...props
+}: ComponentProps<typeof StatCard>) => (
+  <StatCard compact wrapSubtext className={`h-full ${className}`} {...props} />
+);
+/** The figures of a page side by side, laid out by the page's own width. */
+export const TileGrid = ({
+  className = "@min-[42rem]/page:grid-cols-4",
+  ...props
+}: HTMLAttributes<HTMLDivElement>) => (
+  <div className={`grid grid-cols-2 gap-2 ${className}`} {...props} />
+);
+/** A choice in a page's row of filters: YunUI's small picker. */
+export function SmallSelect({
+  value,
+  options,
+  onChange,
+  className,
+  placeholder,
+  ...props
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  className?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  "aria-label"?: string;
+}) {
+  return (
+    <Picker
+      {...props}
+      size="sm"
+      searchable={false}
+      className={className}
+      value={value}
+      options={options}
+      labels={placeholder ? { placeholder } : undefined}
+      onChange={onChange}
+    />
+  );
+}
+
 /** Tracks a min-width media query (Tailwind `xl` is 1280px). */
 export function useMinWidth(px: number) {
   const query = `(min-width: ${px}px)`;
@@ -282,6 +387,21 @@ export function useMinWidth(px: number) {
     return () => list.removeEventListener("change", update);
   }, [query]);
   return matches;
+}
+
+/** True once the page's own column is that wide: the sidebar and a side panel take room that the window's width does not show. */
+export function useRoom(px: number) {
+  const [fits, setFits] = useState(() => innerWidth - 300 >= px);
+  useEffect(() => {
+    const page = document.querySelector("[data-page-wrap]");
+    if (!page || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(([e]) =>
+      setFits(e.contentRect.width >= px),
+    );
+    watch.observe(page);
+    return () => watch.disconnect();
+  }, [px]);
+  return fits;
 }
 
 /** Model size in GB; the engine may not report it (null or 0), which is shown as unknown, never "0 GB". */
@@ -336,18 +456,26 @@ export function UnavailableNotice({
   adminKey?: string;
 }) {
   return (
-    <Alert variant="neutral" title={title} data-testid={testId}>
+    <Alert
+      variant="neutral"
+      title={title}
+      data-testid={testId}
+      actions={
+        adminKey !== undefined || toSettings ? (
+          <>
+            {adminKey !== undefined && <AdminKeyButton baseUrl={adminKey} />}
+            {toSettings && (
+              <Button size="sm" variant="secondary" asChild>
+                <a href="#/settings" data-testid="unavailable-to-settings">
+                  {t("common.configure")}
+                </a>
+              </Button>
+            )}
+          </>
+        ) : undefined
+      }
+    >
       {description}
-      {adminKey !== undefined && <AdminKeyButton baseUrl={adminKey} />}
-      {toSettings && (
-        <a
-          href="#/settings"
-          className="mt-2 block w-fit text-sm font-medium underline underline-offset-4"
-          data-testid="unavailable-to-settings"
-        >
-          {t("common.configure")}
-        </a>
-      )}
     </Alert>
   );
 }
@@ -370,10 +498,7 @@ export function StatValue({ text, unit }: { text: string; unit?: string }) {
   if (u === "%") return <HugWidth>{figure}%</HugWidth>;
   return (
     <HugWidth>
-      {figure}
-      <span className="ml-1 text-xs font-normal text-muted-foreground">
-        {u}
-      </span>
+      <UnitValue value={figure} unit={u} />
     </HugWidth>
   );
 }

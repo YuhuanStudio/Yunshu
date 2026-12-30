@@ -300,9 +300,12 @@ const settingdesc = {
     "Realtime: conversation items kept per session.",
   YUNSHU_DIFFUSION_SCHEDULER:
     "Image generation sampler override (empty uses the pipeline’s own).",
-  YUNSHU_IMAGE_QUANTIZE: "Bits a picture model is quantized to as it loads (0 = as the files are). Lossy, so off by default: 8 keeps composition and colour, 4 composes differently. A part already quantized in its files keeps that.",
-  YUNSHU_IMAGE_METADATA: "Write the prompt, seed, steps, size and model names of a generated picture into the picture. Off by default: whoever opens a shared picture can read the prompt.",
-  YUNSHU_MCP_CONFIG: "MCP client config file (JSON) listing tool servers. Unset: `~/.yunshu/mcp.json` when it exists.",
+  YUNSHU_IMAGE_QUANTIZE:
+    "Bits a picture model is quantized to as it loads (0 = as the files are). Lossy, so off by default: 8 keeps composition and colour, 4 composes differently. A part already quantized in its files keeps that.",
+  YUNSHU_IMAGE_METADATA:
+    "Write the prompt, seed, steps, size and model names of a generated picture into the picture. Off by default: whoever opens a shared picture can read the prompt.",
+  YUNSHU_MCP_CONFIG:
+    "MCP client config file (JSON) listing tool servers. Unset: `~/.yunshu/mcp.json` when it exists.",
   YUNSHU_MCP_SERVERS:
     "MCP tool servers as a JSON array (alternative to `YUNSHU_MCP_CONFIG`).",
   YUNSHU_WEB_SEARCH_PROVIDER:

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Hourglass } from "lucide-react";
+import { SettingRow } from "@yuhuanowo/yunui/patterns";
 import { SectionCard, elapsed, number, type Engine } from "./ui";
 import { t, tr } from "./i18n/index.ts";
 
@@ -106,7 +107,7 @@ function reasonText(reason: string): string {
   return t("diagnostics.waits.reason.other", { reason });
 }
 
-/** A name, what is known about it, and a figure: three columns, on a phone the note goes under the name. */
+/** A name, what is known about it, and a figure: YunUI's setting row. */
 export function NoteRow({
   name,
   note,
@@ -119,17 +120,18 @@ export function NoteRow({
   figure: ReactNode;
 }) {
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 py-2 text-sm sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(7rem,auto)]">
-      <span className="truncate font-medium" title={name}>
-        {name}
-      </span>
-      <span className="text-right tabular-nums sm:order-last">{figure}</span>
-      <span
-        className="text-xs text-muted-foreground max-sm:col-span-2"
-        title={title}
-      >
-        {note}
-      </span>
+    <li className="border-b border-hairline last:border-0">
+      <SettingRow
+        divider={false}
+        stack={false}
+        title={
+          <span className="block truncate" title={name}>
+            {name}
+          </span>
+        }
+        description={<span title={title}>{note}</span>}
+        control={<span className="text-sm tabular-nums">{figure}</span>}
+      />
     </li>
   );
 }

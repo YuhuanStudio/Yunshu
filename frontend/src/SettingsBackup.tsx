@@ -5,14 +5,14 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   FileDropzone,
   ScrollFade,
 } from "@yuhuanowo/yunui";
-import { SettingRow } from "@yuhuanowo/yunui/patterns";
-import { Archive, Download, Upload } from "lucide-react";
+import { SettingRow, SettingsGroup } from "@yuhuanowo/yunui/patterns";
+import { Download, Upload } from "lucide-react";
 import { t } from "./i18n/index.ts";
-import { SectionCard } from "./ui";
 import {
   readStoredLibrary,
   storedLibraryScopes,
@@ -248,14 +248,11 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
   const replaced = items.filter((x) => x.replaced).length,
     services = new Set(items.map((x) => x.scope)).size;
   return (
-    <SectionCard
-      icon={Archive}
+    <SettingsGroup
       title={t("settings.backup.title")}
-      description={t("settings.backup.help")}
-      bodyClassName="px-4 pb-1"
+      footer={t("settings.backup.help")}
     >
       <SettingRow
-        divider={false}
         title={t("settings.backup.export")}
         description={t("settings.backup.exportHelp")}
         control={
@@ -266,7 +263,6 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
         }
       />
       <SettingRow
-        divider={false}
         title={t("settings.backup.restoreTitle")}
         description={t("settings.backup.restoreHelp")}
         control={
@@ -290,7 +286,11 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
         </Alert>
       )}
       <Dialog open={!!candidate} onOpenChange={(o) => !o && setCandidate(null)}>
-        <DialogContent className="max-w-lg" data-testid="backup-preview">
+        <DialogContent
+          className="max-w-lg"
+          data-testid="backup-preview"
+          closeLabel={t("settings.admin.dismiss")}
+        >
           <DialogTitle>{t("settings.backup.confirmTitle")}</DialogTitle>
           <DialogDescription>
             {t("settings.backup.preview", {
@@ -324,7 +324,7 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
               ))}
             </ul>
           </ScrollFade>
-          <div className="mt-4 flex justify-end gap-2">
+          <DialogFooter>
             <Button
               size="sm"
               variant="ghost"
@@ -335,9 +335,9 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
             <Button size="sm" onClick={() => void restore()}>
               {t("settings.backup.restore")}
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SectionCard>
+    </SettingsGroup>
   );
 }

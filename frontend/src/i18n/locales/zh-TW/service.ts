@@ -7,17 +7,22 @@ const service = {
   "unavailable.unsupported.description":
     "升級 Yunshu 後即可在此檢視與重新啟動。",
   "unavailable.denied.title": "需要管理員金鑰",
-  "unavailable.denied.description": "這裡需要管理員權限。請用下方按鈕輸入管理員金鑰。",
+  "unavailable.denied.description":
+    "這裡需要管理員權限。請用下方按鈕輸入管理員金鑰。",
   "unavailable.error.title": "無法讀取",
   "unavailable.error.description": "請確認服務仍在運行，稍後再試。",
   "state.managed": "由 launchd 管理",
-  "state.other": "launchd 已載入，但目前這個進程不是它啟動的",
+  "state.other": "背景服務已載入，但目前這個行程不是它啟動的",
   "state.stopped": "已安裝，未運行",
   "state.notInstalled": "尚未安裝為服務",
+  "row.exit": "上次結束代碼",
+  "cors.credentials": "允許帶登入憑證",
+  "cors.yes": "是",
+  "cors.no": "否",
   "row.status": "狀態",
-  "row.pid": "進程 ID",
+  "row.pid": "行程 ID",
   "row.uptime": "已運行",
-  "row.uptimeHelp": "自此進程啟動起算。",
+  "row.uptimeHelp": "自此行程啟動起算。",
   "row.version": "版本",
   "row.plist": "plist 檔案",
   "row.log": "日誌檔案",
@@ -94,6 +99,7 @@ const service = {
   "search.reason.no_results": "沒有結果",
   "search.lastTest": "最近一次測試：{what}",
   "search.lastAnswer": "最近一次回應：{what}",
-  "search.ddgNote": "DuckDuckGo 經常拒絕自動搜尋。不花錢而較穩的做法是自架 SearXNG；也可以用有金鑰的來源。",
+  "search.ddgNote":
+    "DuckDuckGo 經常拒絕自動搜尋。不花錢而較穩的做法是自架 SearXNG；也可以用有金鑰的來源。",
 };
 export default service;

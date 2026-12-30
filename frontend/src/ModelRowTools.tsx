@@ -1,3 +1,4 @@
+import { modelLabel } from "./ui";
 import { Checkbox, IconButton } from "@yuhuanowo/yunui";
 import { Pin } from "lucide-react";
 import { t } from "./i18n/index.ts";
@@ -6,15 +7,15 @@ import { t } from "./i18n/index.ts";
 export function ModelRowTools({
   id,
   pinned,
-  compared,
+  selected,
   onPin,
-  onCompare,
+  onSelect,
 }: {
   id: string;
   pinned: boolean;
-  compared: boolean;
+  selected: boolean;
   onPin: (id: string) => void;
-  onCompare: (id: string) => void;
+  onSelect: (id: string) => void;
 }) {
   return (
     <div
@@ -32,14 +33,10 @@ export function ModelRowTools({
         onClick={() => onPin(id)}
       />
       <Checkbox
-        aria-label={
-          compared
-            ? t("models.list.compare.unpick")
-            : t("models.list.compare.pick")
-        }
-        data-testid="model-compare-tick"
-        checked={compared}
-        onCheckedChange={() => onCompare(id)}
+        aria-label={t("models.table.selectRow", { name: modelLabel(id) })}
+        data-testid="model-tick"
+        checked={selected}
+        onCheckedChange={() => onSelect(id)}
       />
     </div>
   );

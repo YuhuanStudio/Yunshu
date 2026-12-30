@@ -13,21 +13,13 @@ import {
 import {
   Button,
   Card,
-  CustomSelect,
-  EmptyState,
-  Input,
   SegmentedTray,
+  StateMessage,
   CopyButton,
+  SearchInput,
 } from "@yuhuanowo/yunui";
 import { DashboardPage } from "@yuhuanowo/yunui/patterns";
-import {
-  ArrowDownToLine,
-  Copy,
-  Download,
-  Pause,
-  Play,
-  Search,
-} from "lucide-react";
+import { ArrowDownToLine, Copy, Download, Pause, Play } from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import {
   cursorStale,
@@ -39,7 +31,7 @@ import {
 } from "./admin-logs-api";
 import { saveBlob } from "./save-blob";
 import { has, t, tr } from "./i18n/index.ts";
-import { UnavailableNotice, clock, dateTime, number } from "./ui";
+import { UnavailableNotice, clock, dateTime, number, SmallSelect } from "./ui";
 import { copyText } from "./secure-context.ts";
 
 const CLIENT_CAP = 4000;
@@ -109,7 +101,7 @@ const LogRow = memo(function LogRow({
       </span>
       <span
         title={r.logger}
-        className="hidden max-w-40 shrink-0 truncate text-muted-foreground md:inline"
+        className="hidden max-w-40 shrink-0 truncate text-muted-foreground @min-[42rem]/page:inline"
       >
         {r.logger}
       </span>
@@ -117,9 +109,9 @@ const LogRow = memo(function LogRow({
         iconOnly
         value={formatLine(r)}
         labels={copyLabels(t("logs.action.copyLine"))}
-        className="order-2 ml-auto h-5 w-5 min-h-0 min-w-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 max-sm:w-8 md:order-last [@media(hover:none)]:opacity-60"
+        className="order-2 ml-auto h-5 w-5 min-h-0 min-w-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 max-sm:w-8 @min-[42rem]/page:order-last [@media(hover:none)]:opacity-60"
       />
-      <span className="order-3 min-w-0 basis-full break-words font-mono md:order-none md:basis-0 md:flex-1">
+      <span className="order-3 min-w-0 basis-full break-words font-mono @min-[42rem]/page:order-none @min-[42rem]/page:basis-0 @min-[42rem]/page:flex-1">
         {r.msg}
       </span>
     </div>
@@ -145,7 +137,8 @@ export default function Logs({ connection }: { connection: Connection }) {
     [shown, setShown] = useState(WINDOW_ROWS),
     [previous, setPrevious] = useState<PreviousBlock[]>([]),
     [showPrevious, setShowPrevious] = useState(false),
-    [note, setNote] = useState<string | null>(null);
+    [note, setNote] = useState<string | null>(null),
+    [attempt, setAttempt] = useState(0);
   const cursor = useRef(0),
     scroller = useRef<HTMLDivElement | null>(null),
     followRef = useRef(true);
@@ -252,6 +245,7 @@ export default function Logs({ connection }: { connection: Connection }) {
     sinceFor,
     range,
     keyEpoch,
+    attempt,
   ]);
 
   // Live tail: SSE with the bearer header; polls the same cursor when streaming is not offered.
@@ -434,8 +428,28 @@ export default function Logs({ connection }: { connection: Connection }) {
                 ? t("logs.live.paused")
                 : "";
 
-  if (load === "missing" || load === "denied" || load === "error") {
-    const kind = load === "missing" ? "missing" : load;
+  if (load === "error")
+    return (
+      <DashboardPage width="7xl" data-testid="logs">
+        <PageHead
+          title={t("logs.page.title")}
+          description={t("logs.page.description")}
+        />
+        <Card className="p-2">
+          <StateMessage
+            size="panel"
+            status="error"
+            data-testid="logs-unavailable"
+            title={t("logs.state.errorTitle")}
+            description={t("logs.state.errorBody")}
+            onRetry={() => setAttempt((n) => n + 1)}
+            retryLabel={t("models.table.retry")}
+          />
+        </Card>
+      </DashboardPage>
+    );
+  if (load === "missing" || load === "denied") {
+    const kind = load;
     return (
       <DashboardPage width="7xl" data-testid="logs">
         <PageHead
@@ -479,13 +493,13 @@ export default function Logs({ connection }: { connection: Connection }) {
       />
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Input
+          <SearchInput
+            size="sm"
             className="w-64 max-w-full"
             aria-label={t("logs.search.aria")}
-            icon={<Search size={14} />}
             placeholder={t("logs.search.placeholder")}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={setText}
           />
           <SegmentedTray<LevelChoice>
             aria-label={t("logs.level.aria")}
@@ -496,8 +510,8 @@ export default function Logs({ connection }: { connection: Connection }) {
               label: v === "all" ? t("logs.level.all") : levelName(v),
             }))}
           />
-          <CustomSelect
-            className="w-40 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-40"
             value={windowed ? "window" : span}
             onChange={(v) => {
               if (v === "window") return;
@@ -624,12 +638,14 @@ export default function Logs({ connection }: { connection: Connection }) {
         ) : (
           <div className="min-h-80 py-8">
             {load === "loading" ? (
-              <p className="px-4 text-center text-sm text-muted-foreground">
-                {t("logs.state.loading")}
-              </p>
+              <StateMessage
+                size="panel"
+                status="loading"
+                title={t("logs.state.loading")}
+              />
             ) : (
-              <EmptyState
-                size="inline"
+              <StateMessage
+                size="panel"
                 title={t("logs.state.emptyTitle")}
                 description={
                   query || level !== "all" || span !== "all" || windowed

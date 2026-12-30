@@ -1,3 +1,4 @@
+import { DetailList, DetailRow, GroupLabel } from "@yuhuanowo/yunui/patterns";
 import { useEffect, useState } from "react";
 import { Card } from "@yuhuanowo/yunui";
 import type { Connection } from "./api";
@@ -71,13 +72,15 @@ export function CacheLifecyclePanel({
       </p>
     );
   return (
-    <div className="space-y-3" data-testid="cache-lifecycle">
-      <div>
-        <h2 className="heading-md">{t("cache.life.title")}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {t("cache.life.desc")}
-        </p>
-      </div>
+    <div
+      className="space-y-2 [&>:first-child]:mb-0"
+      data-testid="cache-lifecycle"
+    >
+      <GroupLabel
+        as="h2"
+        title={t("cache.life.title")}
+        description={t("cache.life.desc")}
+      />
       {data.map((m) => {
         const rate = requestHitRate(m);
         const bytes = [
@@ -126,7 +129,7 @@ export function CacheLifecyclePanel({
                 {t("cache.life.empty")}
               </p>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 @min-[60rem]/page:grid-cols-4">
                 {STAGES.map((stage) => {
                   const rows = m.counters.filter((c) => c.stage === stage);
                   if (rows.length === 0) return null;
@@ -136,21 +139,21 @@ export function CacheLifecyclePanel({
                         {/* i18n-keys: cache.life.stage. */}
                         {tr(`cache.life.stage.${stage}`)}
                       </h4>
-                      <dl className="mt-1 space-y-1 text-sm">
+                      <DetailList
+                        className="mt-1"
+                        ariaLabel={tr(`cache.life.stage.${stage}`)}
+                      >
                         {rows.map((c) => (
-                          <div
+                          <DetailRow
                             key={c.id}
-                            className="flex items-baseline justify-between gap-3"
-                            data-counter={c.id}
-                          >
-                            <dt className="min-w-0 text-muted-foreground">
-                              {/* i18n-keys: cache.life.counter. */}
-                              {tr(`cache.life.counter.${c.id}`)}
-                            </dt>
-                            <dd className="shrink-0 tabular-nums">
-                              {number(c.value, 0)}
-                            </dd>
-                          </div>
+                            // i18n-keys: cache.life.counter.
+                            label={tr(`cache.life.counter.${c.id}`)}
+                            value={
+                              <span data-counter={c.id}>
+                                {number(c.value, 0)}
+                              </span>
+                            }
+                          />
                         ))}
                         {stage === "hits" && rate != null && (
                           <div className="text-xs text-muted-foreground">
@@ -159,7 +162,7 @@ export function CacheLifecyclePanel({
                             })}
                           </div>
                         )}
-                      </dl>
+                      </DetailList>
                     </section>
                   );
                 })}

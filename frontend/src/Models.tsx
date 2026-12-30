@@ -4,6 +4,7 @@ import { isCalm } from "./outage-view";
 import { PageHead } from "./PageHead";
 import { FishAudioNotice } from "./FishAudioNotice";
 import { ModelName } from "./ModelName";
+import { useLoadCapabilities } from "./model-capabilities";
 import { ModelModalities } from "./ModelModalities";
 import { identityOf, useModelDirectory } from "./model-directory";
 import { ModelActivityCell } from "./ModelsActivity";
@@ -19,7 +20,6 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
-  CustomSelect,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -37,20 +37,29 @@ import {
   Thead,
   Tr,
   Alert,
+  confirm,
 } from "@yuhuanowo/yunui";
 import {
   Banner,
   DashboardPage,
-  SectionRow,
+  DetailList,
+  DetailRow,
+  GroupLabel,
   MetricBar,
 } from "@yuhuanowo/yunui/patterns";
 import {
   Box,
   Download,
+  Columns2,
   LayoutGrid,
+  Pin,
+  PinOff,
+  Power,
   RefreshCw,
   SlidersHorizontal,
+  Square,
   Table2,
+  Trash2,
 } from "lucide-react";
 import { loadModel, unloadModel, type Connection } from "./api";
 import { useRouteAction } from "./useRouteAction";
@@ -66,22 +75,28 @@ import {
   type Engine,
   type Model,
   StaleStamp,
+  SmallSelect,
 } from "./ui";
 import { ModelSize } from "./ModelSize";
 import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { useSignals } from "./signals";
 import { useDownloads, useLocalInventory } from "./admin-hooks";
 import { isActive } from "./admin-models-api";
-import { LocalInventory } from "./LocalInventory";
-import { LoadingElapsed } from "./loading-clock";
+import { loadListed, rowOf } from "./local-models";
+import { ByteValue } from "./ByteValue";
+import { markLoading } from "./loading-clock";
 import { ModelManagement } from "./ModelManagement";
 import { ModelActions, type Perform } from "./ModelActions";
 import { modelState, retention } from "./model-state";
 import { ModelRowTools } from "./ModelRowTools";
+import { ModelTable, type BulkAction } from "./ModelTable";
+import { ModelBulkBar } from "./ModelBulkBar";
+import { bulkPlan, eachOf } from "./model-bulk";
+import { deleteModel } from "./management-api";
 import {
+  COMPARE_MAX,
   SORTS,
   sortModels,
-  toggleCompare,
   usePinnedModels,
   type Sort,
 } from "./model-library";
@@ -112,6 +127,9 @@ const ModelDetail = lazyPart(() =>
 
 // The comparison opens on the first tick, never on first paint: its code loads then.
 const StarterModels = lazyPart(() => import("./StarterModels"));
+const ModelBulkDialog = lazyPart(() =>
+  import("./ModelBulkDialog").then((m) => ({ default: m.ModelBulkDialog })),
+);
 const ModelCompare = lazyPart(() =>
   import("./ModelCompare").then((m) => ({ default: m.ModelCompare })),
 );
@@ -150,13 +168,24 @@ export function Models({
       SORTS,
       "default" as Sort,
     ),
+    [ticked, setTicked] = useState<string[]>([]),
+    /** The ones side by side in the compare window; empty while it is shut. */
     [compared, setCompared] = useState<string[]>([]),
+    [asking, setAsking] = useState<{
+      kind: "unload" | "delete";
+      models: Model[];
+    } | null>(null),
     [unloading, setUnloading] = useState<Model | null>(null);
   const { pinned, toggle: togglePin } = usePinnedModels();
   const opener = useRef<HTMLButtonElement | null>(null);
   const online = isOnline(engine);
   const impact = unloadImpact(engine.status, unloading?.id ?? "");
   const interrupts = impact.rows.length + impact.unattributed > 0;
+  useLoadCapabilities(
+    connection,
+    (engine.status?.models ?? []).map((m) => m.id).join("\n"),
+    online,
+  );
   const ledger = useSignals().ledgerState;
   const downloads = useDownloads(connection, online);
   const local = useLocalInventory(connection, online);
@@ -172,12 +201,19 @@ export function Models({
     }
     lastFinished.current = finishedCount;
   }, [finishedCount]); // eslint-disable-line react-hooks/exhaustive-deps
-  const unregistered = (local.data?.models ?? []).filter(
-    (m) => m.registeredAs == null && matchesQuery(m.id, query),
-  );
+  // One library: what the engine lists, and what is on the disk but not on its list yet.
+  const known = engine.status?.models ?? [];
+  const all: Model[] = [
+    ...known,
+    ...(local.data?.models ?? [])
+      .filter(
+        (m) => m.registeredAs == null && !known.some((k) => k.id === m.id),
+      )
+      .map(rowOf),
+  ];
   const freeGb = ledger.data ? (ledger.data.free_gb ?? null) : undefined;
   const rows = sortModels(
-    (engine.status?.models ?? []).filter(
+    all.filter(
       (m) =>
         (filter === "all" || m.loaded || m.loading) &&
         (kind === "all" || m.kind === kind) &&
@@ -189,15 +225,17 @@ export function Models({
   );
   // a model that left the engine's list drops out of the comparison
   const comparedModels = compared
-    .map((id) => engine.status?.models.find((m) => m.id === id))
+    .map((id) => all.find((m) => m.id === id))
     .filter((m): m is Model => !!m);
   const tools = (id: string) => (
     <ModelRowTools
       id={id}
       pinned={pinned.has(id)}
-      compared={compared.includes(id)}
+      selected={ticked.includes(id)}
       onPin={togglePin}
-      onCompare={(x) => setCompared((c) => toggleCompare(c, x))}
+      onSelect={(x) =>
+        setTicked((c) => (c.includes(x) ? c.filter((y) => y !== x) : [...c, x]))
+      }
     />
   );
   const restore = (e: Event) => {
@@ -213,8 +251,8 @@ export function Models({
       totalGb: memTotal,
       activeGb: memActive,
     });
-  const loadedRows = rows.filter((m) => m.loaded || m.loading),
-    availableRows = rows.filter((m) => !m.loaded && !m.loading);
+  const loadedRows = rows.filter((m) => m.loaded || m.loading);
+  const restRows = rows.filter((m) => !m.loaded && !m.loading);
   const requestUnload = (model: Model, button: HTMLButtonElement) => {
     opener.current = button;
     setUnloading(model);
@@ -229,7 +267,7 @@ export function Models({
     if (action === "load" || action === "unload")
       setIntent({ action, model: q.get("model") ?? "" });
   });
-  const statusModels = engine.status?.models;
+  const statusModels = engine.status ? all : undefined;
   useEffect(() => {
     if (!intent || !online || !statusModels) return;
     setIntent(null);
@@ -243,7 +281,7 @@ export function Models({
       !target.loaded &&
       !target.loading
     ) {
-      void perform(`load:${target.id}`, () => loadModel(connection, target.id));
+      void perform(`load:${target.id}`, () => loadListed(connection, target));
     } else if (target && intent.action === "unload" && target.loaded) {
       setUnloading(target);
     } else {
@@ -253,240 +291,174 @@ export function Models({
         document.getElementById("models-search")?.focus(),
       );
     }
-  }, [intent, online, statusModels]); // eslint-disable-line react-hooks/exhaustive-deps
-  const kinds = [...new Set((engine.status?.models ?? []).map((m) => m.kind))];
-  const group = (title: string, items: Model[]) =>
-    view === "cards" ? (
-      <div className="space-y-3">
-        <SectionRow
+  }, [intent, online, !!statusModels]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kinds = [...new Set(all.map((m) => m.kind))];
+  // Ticked models are for doing something with them; comparing is one of those things.
+  const chosen = rows.filter((m) => ticked.includes(m.id));
+  // The engine refuses what lies in the Hugging Face cache and what it has not listed; anything else may be deleted.
+  const deletable = (id: string) =>
+    known.some((m) => m.id === id) &&
+    !local.data?.models.some(
+      (m) => m.registeredAs === id && m.source === "hf-cache",
+    );
+  const plan = bulkPlan(chosen, freeGb, deletable);
+  const allPinned = chosen.length > 0 && chosen.every((m) => pinned.has(m.id));
+  const names = (list: readonly Model[]) => (
+    <ul className="m-0 mt-2 max-h-48 list-none space-y-1 overflow-y-auto p-0">
+      {list.map((m) => (
+        <li key={m.id} className="flex justify-between gap-3">
+          <span className="min-w-0 truncate">{modelLabel(m.id)}</span>
+          <span className="shrink-0 tabular-nums text-muted-foreground">
+            <ModelSize gb={m.size_gb} />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+  /** Runs one after another; what failed is said at the end and stays ticked. */
+  const runBulk = (
+    kind: "load" | "unload" | "delete",
+    list: readonly Model[],
+    act: (m: Model) => Promise<unknown>,
+  ) => {
+    if (kind === "load") markLoading(list[0].id, true);
+    void perform(`${kind}:${list.map((m) => m.id).join(",")}`, async () => {
+      const failed = await eachOf(list, act);
+      setTicked(failed.map((f) => f.id));
+      local.refresh();
+      if (failed.length)
+        throw new Error(
+          t("models.bulk.failed", {
+            done: list.length - failed.length,
+            failed: failed.length,
+            why: failed.map((f) => `${modelLabel(f.id)}: ${f.why}`).join("; "),
+          }),
+        );
+    });
+  };
+  const count = (label: string, n: number) =>
+    n > 0 && n < chosen.length ? `${label} (${n})` : label;
+  const idle = online && !busy;
+  const bulk: BulkAction[] = [
+    {
+      id: "load",
+      label: count(t("models.actions.load"), plan.load.length),
+      icon: <Power size={14} />,
+      disabled: !idle || !plan.load.length,
+      onSelect: async () => {
+        const go =
+          plan.shortGb === 0 ||
+          (await confirm({
+            title: t("models.bulk.tightTitle"),
+            message: (
+              <>
+                {t("models.bulk.tight", { gb: fixed(plan.shortGb) })}
+                {names(plan.load)}
+              </>
+            ),
+            confirmText: t("models.fit.loadAnyway"),
+            cancelText: t("models.manage.cancel"),
+          }));
+        if (go) runBulk("load", plan.load, (m) => loadListed(connection, m));
+      },
+    },
+    {
+      id: "unload",
+      label: count(t("models.actions.unload"), plan.unload.length),
+      icon: <Square size={14} />,
+      disabled: !idle || !plan.unload.length,
+      onSelect: () => setAsking({ kind: "unload", models: plan.unload }),
+    },
+    {
+      id: "compare",
+      label:
+        chosen.length > COMPARE_MAX
+          ? t("models.bulk.compareMax", { max: COMPARE_MAX })
+          : t("models.bulk.compare"),
+      icon: <Columns2 size={14} />,
+      disabled: !plan.compare,
+      onSelect: () => setCompared(chosen.map((m) => m.id)),
+    },
+    {
+      id: "pin",
+      label: allPinned ? t("models.list.unpin") : t("models.list.pin"),
+      icon: allPinned ? <PinOff size={14} /> : <Pin size={14} />,
+      onSelect: () =>
+        chosen
+          .filter((m) => pinned.has(m.id) === allPinned)
+          .forEach((m) => togglePin(m.id)),
+    },
+    {
+      id: "delete",
+      label: count(t("models.manage.deleteModel"), plan.remove.length),
+      icon: <Trash2 size={14} />,
+      destructive: true,
+      disabled: !idle || !plan.remove.length,
+      onSelect: () => setAsking({ kind: "delete", models: plan.remove }),
+    },
+  ];
+  const actions = (model: Model) => (
+    <ModelActions
+      compact
+      model={model}
+      connection={connection}
+      online={online}
+      busy={busy}
+      perform={perform}
+      test={test}
+      requestUnload={requestUnload}
+      freeGb={freeGb}
+      deletable={deletable(model.id)}
+      pin={{ on: pinned.has(model.id), toggle: () => togglePin(model.id) }}
+    />
+  );
+  /** What is in memory, and what is not. Ticks reach over both, so what can be done with them stands once, above. */
+  const group = (id: string, title: string, items: Model[]) => {
+    const here = new Set(items.map((m) => m.id));
+    return (
+      <div
+        className="space-y-2 [&>:first-child]:mb-0"
+        data-testid={`models-${id}`}
+      >
+        <GroupLabel
+          as="h2"
           title={
             <span className="flex items-center gap-2">
               {title}
-              <span className="text-muted-foreground tabular-nums">
+              <span className="tabular-nums text-muted-foreground">
                 {items.length}
               </span>
             </span>
           }
         />
-        <Suspense
-          fallback={
-            <div
-              aria-hidden="true"
-              className="h-28"
-              data-testid="model-cards-loading"
-            />
-          }
-        >
-          <ModelCards items={items} open={open} tools={tools} />
-        </Suspense>
-      </div>
-    ) : (
-      <div className="space-y-3">
-        <SectionRow
-          title={
-            <span className="flex items-center gap-2">
-              {title}
-              <span className="text-muted-foreground tabular-nums">
-                {items.length}
-              </span>
-            </span>
-          }
-        />
-        <div className="space-y-2 md:hidden" data-testid="model-rows-mobile">
-          {items.map((model) => {
-            const state = modelState(model);
-            return (
-              <Card key={model.id} className="space-y-3 p-4">
-                <div className="flex min-w-0 items-start gap-3">
-                  <div className="min-w-0 flex-1">
-                    <ModelName id={model.id} link modalities />
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
-                      <StatusIndicator status={state.status}>
-                        <span className="text-foreground">{state.text}</span>
-                      </StatusIndicator>
-                      {model.loading && <LoadingElapsed id={model.id} />}
-                      <span>{kindLabel(shownKind(model))}</span>
-                      <span>
-                        <ModelSize gb={model.size_gb} />
-                      </span>
-                      {model.loaded && <span>{retention(model)}</span>}
-                      {model.loaded && <ModelActivityCell model={model} />}
-                    </div>
-                    <FishAudioNotice model={model} />
-                    <MemoryTakenNotice model={model} />
-                    {model.error && (
-                      <div className="mt-1">
-                        <LoadFailure raw={model.error} />
-                      </div>
-                    )}
-                  </div>
-                  {tools(model.id)}
-                </div>
-                <ModelActions
-                  model={model}
-                  connection={connection}
-                  online={online}
-                  busy={busy}
-                  perform={perform}
-                  test={test}
-                  requestUnload={requestUnload}
-                  freeGb={freeGb}
-                />
-              </Card>
-            );
-          })}
-        </div>
-        <Card className="hidden overflow-hidden md:block">
-          <Table
-            scrollLabel={title}
-            // fixed widths: the two tables (loaded, available) line their columns up
-            className={`table-fixed min-w-[640px] ${TABLE_CLASS}`}
+        {view === "cards" ? (
+          <Suspense
+            fallback={
+              <div
+                aria-hidden="true"
+                className="h-28"
+                data-testid="model-cards-loading"
+              />
+            }
           >
-            <Thead>
-              <Tr>
-                <Th>{t("models.list.col.model")}</Th>
-                <Th className="w-24 text-center whitespace-nowrap">
-                  {t("models.list.col.state")}
-                </Th>
-                <Th
-                  align="right"
-                  className="hidden w-28 whitespace-nowrap xl:table-cell"
-                >
-                  {t("models.list.col.size")}
-                </Th>
-                <Th className="w-44 whitespace-nowrap">
-                  {t("models.list.col.activity")}
-                </Th>
-                <Th
-                  align="right"
-                  className="hidden w-44 whitespace-nowrap min-[1400px]:table-cell"
-                >
-                  {t("models.list.col.keep")}
-                </Th>
-                <Th className="w-32 whitespace-nowrap">
-                  <span className="sr-only">
-                    {t("models.list.col.actions")}
-                  </span>
-                </Th>
-              </Tr>
-            </Thead>
-            <Tbody>
-              {items.map((model) => {
-                const fit =
-                  !model.loaded && !model.loading && freeGb !== undefined
-                    ? fitVerdict(model.size_gb, freeGb)
-                    : null;
-                return (
-                  <Tr key={model.id} data-model-row={model.id}>
-                    <Td
-                      label={t("models.list.col.model")}
-                      className={ENTITY_CELL}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        {tools(model.id)}
-                        <div className="min-w-0 flex-1">
-                          <ModelName
-                            id={model.id}
-                            link
-                            modalities
-                            className="wrap-name"
-                          />
-                          {/* what there is to say stands under the name, not under the icon */}
-                          <div className="pl-10 empty:hidden [&>*]:mt-1">
-                            <FitHint fit={fit} />
-                            <FishAudioNotice model={model} />
-                            <MemoryTakenNotice model={model} />
-                            {model.error && <LoadFailure raw={model.error} />}
-                          </div>
-                        </div>
-                      </div>
-                    </Td>
-                    <Td
-                      label={t("models.list.col.state")}
-                      className="whitespace-nowrap text-center"
-                      data-state-cell=""
-                    >
-                      {/* The cell is the state dot only (the word rides on its aria-label and tooltip); while loading, the
-                        elapsed time sits on the same line and the bar hangs under it without adding height. */}
-                      <div className="relative flex w-full items-center justify-center gap-1.5">
-                        <StatusDot
-                          tone={
-                            model.error
-                              ? "failed"
-                              : model.loading
-                                ? "prefill"
-                                : model.loaded
-                                  ? "done"
-                                  : "queued"
-                          }
-                          label={
-                            model.loading
-                              ? t("models.state.loading")
-                              : model.error
-                                ? t("models.state.failed")
-                                : model.loaded
-                                  ? t("models.state.loaded")
-                                  : t("models.state.notLoaded")
-                          }
-                        />
-                        {model.loading && (
-                          <span
-                            data-state-keep=""
-                            className="tabular-nums text-xs text-muted-foreground"
-                          >
-                            <LoadingElapsed id={model.id} bare />
-                          </span>
-                        )}
-                        {model.loading && (
-                          <Progress
-                            indeterminate
-                            className="absolute inset-x-0 top-full mt-1 h-1"
-                            label={t("models.list.loadingAria", {
-                              name: modelLabel(model.id),
-                            })}
-                          />
-                        )}
-                      </div>
-                    </Td>
-                    <Td
-                      label={t("models.list.col.size")}
-                      className={`hidden xl:table-cell ${NUM_CELL}`}
-                    >
-                      {/* a table cell ignores min-width: the box inside keeps the column as wide as "11.2 GB" at its widest, so a size that appears or goes away does not move its neighbours */}
-                      <span className="inline-block min-w-[3.75rem] text-right">
-                        <ModelSize gb={model.size_gb} />
-                      </span>
-                    </Td>
-                    <Td label={t("models.list.col.activity")}>
-                      <ModelActivityCell model={model} />
-                    </Td>
-                    <Td
-                      label={t("models.list.col.keep")}
-                      className={`hidden min-[1400px]:table-cell ${NUM_CELL} text-muted-foreground`}
-                    >
-                      {retention(model)}
-                    </Td>
-                    <Td className="whitespace-nowrap pl-1 text-right">
-                      <ModelActions
-                        compact
-                        model={model}
-                        connection={connection}
-                        online={online}
-                        busy={busy}
-                        perform={perform}
-                        test={test}
-                        requestUnload={requestUnload}
-                        freeGb={freeGb}
-                      />
-                    </Td>
-                  </Tr>
-                );
-              })}
-            </Tbody>
-          </Table>
-        </Card>
+            <ModelCards items={items} open={open} tools={tools} />
+          </Suspense>
+        ) : (
+          <ModelTable
+            label={title}
+            items={items}
+            pinned={pinned}
+            selected={ticked.filter((x) => here.has(x))}
+            onSelected={(ids) =>
+              setTicked((c) => [...c.filter((x) => !here.has(x)), ...ids])
+            }
+            actions={actions}
+            freeGb={freeGb}
+          />
+        )}
       </div>
     );
+  };
   const full = phone ? "w-full" : null;
   const activeFilters =
     (filter !== "all" ? 1 : 0) +
@@ -494,7 +466,7 @@ export function Models({
     (sort !== "default" ? 1 : 0);
   const filterControls = (
     <>
-      <CustomSelect
+      <SmallSelect
         className={full ?? "w-full sm:w-40 sm:shrink-0"}
         aria-label={t("models.list.statusAria")}
         value={filter}
@@ -504,7 +476,7 @@ export function Models({
           { value: "loaded", label: t("models.list.filterLoaded") },
         ]}
       />
-      <CustomSelect
+      <SmallSelect
         className={full ?? "w-full sm:w-44 sm:shrink-0"}
         aria-label={t("models.list.sort.aria")}
         value={sort}
@@ -516,7 +488,7 @@ export function Models({
         }))}
       />
       {kinds.length > 1 && (
-        <CustomSelect
+        <SmallSelect
           className={full ?? "w-full sm:w-40 sm:shrink-0"}
           aria-label={t("models.list.kindAria")}
           value={kind}
@@ -573,12 +545,13 @@ export function Models({
             perform={perform}
             test={test}
             requestUnload={requestUnload}
-            back={() => open(null)}
             freeGb={freeGb}
             local={
-              local.data?.models.find((m) => m.registeredAs === selected) ??
-              null
+              local.data?.models.find(
+                (m) => m.registeredAs === selected || m.id === selected,
+              ) ?? null
             }
+            listed={all.find((m) => m.id === selected)}
           />
         </Suspense>
       ) : (
@@ -626,9 +599,10 @@ export function Models({
               },
             ]}
           />
-          <Card className="flex flex-wrap items-center gap-3 p-3 xl:flex-nowrap">
+          <div className="flex flex-wrap items-center gap-2 @min-[60rem]/page:flex-nowrap">
             <div className="min-w-0 flex-1 basis-48 [&>*]:w-full">
               <SearchInput
+                size="sm"
                 id="models-search"
                 className="w-full"
                 aria-label={t("models.list.searchAria")}
@@ -671,28 +645,16 @@ export function Models({
                 {viewTray}
               </>
             )}
-          </Card>
-          {comparedModels.length > 0 && (
-            <Suspense fallback={null}>
-              <ModelCompare
-                models={comparedModels}
-                onRemove={(id) => setCompared((c) => c.filter((x) => x !== id))}
-                onClear={() => setCompared([])}
-              />
-            </Suspense>
-          )}
+          </div>
           {running > 0 && (
             <div data-testid="downloads-running">
               <Banner
                 icon={<Download size={14} />}
                 title={t("models.list.downloading", { count: running })}
                 actions={
-                  <a
-                    className="text-sm underline underline-offset-2"
-                    href="#/downloads"
-                  >
-                    {t("models.list.viewDownloads")}
-                  </a>
+                  <Button asChild size="sm" variant="ghost">
+                    <a href="#/downloads">{t("models.list.viewDownloads")}</a>
+                  </Button>
                 }
               />
             </div>
@@ -700,7 +662,7 @@ export function Models({
           {engine.status && <StaleStamp engine={engine} />}
           {memTotal != null && memTotal > 0 && (
             <Card
-              className="flex flex-col items-stretch gap-3 px-5 py-4 sm:flex-row sm:items-center sm:gap-x-6"
+              className="flex flex-col items-stretch gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-x-6"
               data-testid="memory-summary"
             >
               <MetricBar
@@ -737,7 +699,7 @@ export function Models({
           {engine.status && !engine.status.models.some(runsAlone) && (
             <StarterModels connection={connection} />
           )}
-          {!rows.length && !unregistered.length ? (
+          {!rows.length ? (
             <Card className="p-2">
               <EmptyState
                 size="inline"
@@ -759,21 +721,45 @@ export function Models({
           ) : (
             <>
               {loadedRows.length > 0 &&
-                group(t("models.list.groupLoaded"), loadedRows)}
-              {filter === "all" &&
-                availableRows.length > 0 &&
-                group(t("models.list.groupAvailable"), availableRows)}
+                group("loaded", t("models.list.groupLoaded"), loadedRows)}
+              {restRows.length > 0 &&
+                group("rest", t("models.list.groupAvailable"), restRows)}
             </>
           )}
-          {filter === "all" && unregistered.length > 0 && (
-            <LocalInventory
-              items={unregistered}
-              connection={connection}
-              online={online}
-              busy={busy}
-              perform={perform}
-              freeBytes={local.data?.freeBytes ?? null}
-            />
+          {asking && (
+            <Suspense fallback={null}>
+              <ModelBulkDialog
+                kind={asking.kind}
+                models={asking.models}
+                connection={connection}
+                status={engine.status}
+                onClose={() => setAsking(null)}
+                onGo={() =>
+                  asking.kind === "unload"
+                    ? runBulk("unload", asking.models, (m) =>
+                        unloadModel(connection, m.id),
+                      )
+                    : runBulk("delete", asking.models, (m) =>
+                        deleteModel(connection, m.id),
+                      )
+                }
+              />
+            </Suspense>
+          )}
+          {comparedModels.length > 1 && (
+            <Suspense fallback={null}>
+              <ModelCompare
+                models={comparedModels}
+                onRemove={(id) => setCompared((c) => c.filter((x) => x !== id))}
+                onClose={() => setCompared([])}
+              />
+            </Suspense>
+          )}
+          {filter === "all" && local.data?.freeBytes != null && (
+            <p className="text-xs text-muted-foreground">
+              {t("models.local.free")}{" "}
+              <ByteValue bytes={local.data.freeBytes} />
+            </p>
           )}
           {filter === "all" && (
             <Suspense fallback={null}>
@@ -783,6 +769,19 @@ export function Models({
           <p className="text-xs text-muted-foreground">
             {t("models.list.note")}
           </p>
+          {chosen.length > 0 && (
+            <ModelBulkBar
+              ids={chosen.map((m) => m.id)}
+              actions={bulk}
+              clear={() => setTicked([])}
+              all={
+                chosen.length < rows.length
+                  ? () => setTicked(rows.map((m) => m.id))
+                  : undefined
+              }
+              phone={phone}
+            />
+          )}
         </>
       )}
       <Dialog
@@ -819,26 +818,20 @@ export function Models({
                         n: impact.rows.length,
                       })}
                     </p>
-                    <ul className="mt-1 text-xs">
+                    <DetailList className="mt-2">
                       {impact.rows.slice(0, 5).map((row) => (
-                        <li
+                        <DetailRow
                           key={row.request_id}
-                          className="flex justify-between gap-4"
-                        >
-                          <span className="min-w-0 truncate font-mono">
-                            {row.request_id}
-                          </span>
-                          <span className="shrink-0 tabular-nums">
-                            {t("models.unload.impact.row", {
-                              phase: has(`overview.phase.${row.phase}`)
-                                ? tr(`overview.phase.${row.phase}`)
-                                : String(row.phase),
-                              elapsed: elapsed(row.elapsed_s),
-                            })}
-                          </span>
-                        </li>
+                          label={row.request_id}
+                          value={t("models.unload.impact.row", {
+                            phase: has(`overview.phase.${row.phase}`)
+                              ? tr(`overview.phase.${row.phase}`)
+                              : String(row.phase),
+                            elapsed: elapsed(row.elapsed_s),
+                          })}
+                        />
                       ))}
-                    </ul>
+                    </DetailList>
                   </>
                 )}
                 {impact.unattributed > 0 && (

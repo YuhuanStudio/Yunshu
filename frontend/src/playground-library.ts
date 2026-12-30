@@ -4,6 +4,22 @@
  * wrapped, and nothing depends on it: when storage is unavailable the lists are simply empty.
  */
 import { parseSampling, type Sampling } from "./playground-sampling.ts";
+import type { GeneratedImage } from "./chat/generated-image.ts";
+
+/** How much a model thinks first: its own choice, not at all, or an effort. "on" is what was kept before there were levels. */
+export const THINKING = ["off", "auto", "low", "medium", "high"] as const;
+export type Thinking = (typeof THINKING)[number] | "on";
+export const thinkingOf = (v: unknown): Thinking =>
+  v === "on" || (THINKING as readonly unknown[]).includes(v)
+    ? (v as Thinking)
+    : "auto";
+/** The request's fields for it. */
+export const thinkingFields = (v: Thinking) =>
+  v === "auto"
+    ? {}
+    : v === "on" || v === "off"
+      ? { enable_thinking: v === "on" }
+      : { reasoning_effort: v };
 
 export interface Preset {
   id: string;
@@ -14,7 +30,7 @@ export interface Preset {
   maxTokens: number | null;
   /** Sampling parameters that were set; absent = none. */
   sampling?: Sampling;
-  thinking: "auto" | "on" | "off";
+  thinking: Thinking;
   format: "text" | "json";
   /** The model it was saved with; applying it only switches when that model exists. */
   model: string;
@@ -28,6 +44,8 @@ export interface HistoryMessage {
   incomplete?: boolean;
   /** Images and documents sent with a prompt (data URLs). */
   files?: HistoryFile[];
+  /** Pictures a reply drew, kept with the conversation. */
+  images?: GeneratedImage[];
   /** A prompt: when it was sent (epoch ms), for the day line. */
   at?: number;
   /** A reply: the model that wrote it, for the "model changed" line. */
@@ -126,7 +144,7 @@ function parsePreset(v: unknown): Preset | null {
       ? Math.max(1, Math.min(32768, Math.round(maxTokens)))
       : null,
     ...(Object.keys(sampling).length ? { sampling } : {}),
-    thinking: v.thinking === "on" || v.thinking === "off" ? v.thinking : "auto",
+    thinking: thinkingOf(v.thinking),
     format: v.format === "json" ? "json" : "text",
     model: str(v.model, 200),
   };
@@ -156,6 +174,35 @@ export function parseSettings(v: unknown): HistorySettings | undefined {
       }
     : undefined;
 }
+function parseImages(v: unknown): { images?: GeneratedImage[] } {
+  const images = (Array.isArray(v) ? v : []).flatMap((i): GeneratedImage[] =>
+    isRecord(i) &&
+    typeof i.id === "string" &&
+    typeof i.url === "string" &&
+    i.url.startsWith("data:image/")
+      ? [
+          {
+            id: str(i.id, 80),
+            status: "done",
+            url: i.url,
+            ...(typeof i.prompt === "string" ? { prompt: i.prompt } : {}),
+            ...(typeof i.size === "string" ? { size: str(i.size, 20) } : {}),
+            ...(isRecord(i.offset) &&
+            typeof i.offset.content === "number" &&
+            typeof i.offset.reasoning === "number"
+              ? {
+                  offset: {
+                    content: i.offset.content,
+                    reasoning: i.offset.reasoning,
+                  },
+                }
+              : {}),
+          },
+        ]
+      : [],
+  );
+  return images.length ? { images } : {};
+}
 function parseMessages(list: unknown): HistoryMessage[] {
   return (Array.isArray(list) ? list : []).flatMap((m): HistoryMessage[] =>
     isRecord(m) &&
@@ -168,6 +215,7 @@ function parseMessages(list: unknown): HistoryMessage[] {
             content: m.content,
             ...(m.incomplete === true ? { incomplete: true } : {}),
             ...parseFiles(m.files),
+            ...parseImages(m.images),
             ...(typeof m.at === "number" ? { at: m.at } : {}),
             ...(typeof m.model === "string"
               ? { model: str(m.model, 200) }
@@ -241,11 +289,16 @@ export function parseLibraryData(data: unknown): Library {
  * next one, so nothing is lost and no template sees two user turns in a row.
  */
 export function sentHistory<
-  M extends { role: string; content: string; files?: readonly unknown[] },
+  M extends {
+    role: string;
+    content: string;
+    files?: readonly unknown[];
+    images?: readonly unknown[];
+  },
 >(messages: readonly M[]): M[] {
   const out: M[] = [];
   for (const m of messages) {
-    if (!m.content.trim()) continue;
+    if (!m.content.trim() && !m.images?.length) continue;
     const last = out.at(-1);
     if (m.role === "user" && last?.role === "user") {
       const files = [...(last.files ?? []), ...(m.files ?? [])];
@@ -292,6 +345,7 @@ const sizeOf = (e: HistoryEntry) => {
     for (const m of list) {
       n += m.content.length;
       for (const f of m.files ?? []) n += f.url.length;
+      for (const i of m.images ?? []) n += i.url?.length ?? 0;
     }
   return n;
 };

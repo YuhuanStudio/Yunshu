@@ -4,7 +4,6 @@ import { lazyPart } from "./lazy-page";
 const LocalProviderIcon = lazyPart(() => import("./LocalProviderIcon"));
 import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Input, PasswordInput, Switch } from "@yuhuanowo/yunui";
-import { Globe } from "lucide-react";
 import {
   AdminError,
   summarizePatch,
@@ -20,8 +19,9 @@ import {
   type SearchProviderRow,
   type SearchTestResult,
 } from "./search-providers-api";
-import { SettingRow } from "@yuhuanowo/yunui/patterns";
-import { SectionCard, UnavailableNotice } from "./ui";
+import { SettingsGroup } from "@yuhuanowo/yunui/patterns";
+import { EntityRow } from "./settings/shared";
+import { UnreadGroup } from "./settings/unread";
 import { number } from "./i18n/format.ts";
 
 type Load =
@@ -139,62 +139,68 @@ function ProviderRow({
     onChanged();
   }
   return (
-    <div data-testid={`search-provider-${row.id}`}>
-      <SettingRow
-        divider={false}
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            <Suspense fallback={null}>
-              <LocalProviderIcon id={row.id} />
-            </Suspense>
-            {row.label}
-            <Badge variant="secondary">
-              {row.keyless
-                ? t("settings.search.keyless")
-                : t("settings.search.keyed")}
-            </Badge>
-            <Badge variant={row.active ? "success" : "outline"}>
-              {row.active
-                ? t("settings.search.active")
-                : t("settings.search.inactive")}
-            </Badge>
+    <EntityRow
+      data-testid={`search-provider-${row.id}`}
+      icon={
+        <Suspense fallback={null}>
+          <LocalProviderIcon id={row.id} />
+        </Suspense>
+      }
+      name={
+        <span className="flex flex-wrap items-center gap-2">
+          {row.label}
+          <Badge>
+            {row.keyless
+              ? t("settings.search.keyless")
+              : t("settings.search.keyed")}
+          </Badge>
+          <Badge variant={row.active ? "success" : "outline"}>
+            {row.active
+              ? t("settings.search.active")
+              : t("settings.search.inactive")}
+          </Badge>
+        </span>
+      }
+      line={
+        <>
+          <span className="block">{row.licence}</span>
+          <span className="block" data-testid="search-health">
+            {healthLine(row)}
           </span>
-        }
-        description={
-          <>
-            <span className="block">{row.licence}</span>
-            <span className="block" data-testid="search-health">
-              {healthLine(row)}
+          {row.id === "ddg_html" && (
+            <span className="block">{t("service.search.ddgNote")}</span>
+          )}
+          {row.id === "mwmbl" && (
+            <span className="block">{t("settings.search.mwmblNote")}</span>
+          )}
+          {row.disabled && (
+            <span className="block text-warning">
+              {t("settings.search.disabledByEnv")}
             </span>
-            {row.id === "ddg_html" && (
-              <span className="block">{t("service.search.ddgNote")}</span>
-            )}
-            {row.id === "mwmbl" && (
-              <span className="block">{t("settings.search.mwmblNote")}</span>
-            )}
-          </>
-        }
-        control={
-          <div className="flex items-center gap-3">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy || test === "running" || !row.configured}
-              onClick={() => void runTest()}
-            >
-              {test === "running"
-                ? t("settings.search.testing")
-                : t("settings.search.test")}
-            </Button>
-            <Switch
-              label={t("settings.search.enabled")}
-              checked={row.enabled && row.configured}
-              disabled={busy || !row.configured}
-              onCheckedChange={(on) => void write(() => toggle(row.id, on))}
-            />
-          </div>
-        }
-      />
+          )}
+        </>
+      }
+      control={
+        <div className="flex items-center gap-3">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy || test === "running" || !row.configured}
+            onClick={() => void runTest()}
+          >
+            {test === "running"
+              ? t("settings.search.testing")
+              : t("settings.search.test")}
+          </Button>
+          <Switch
+            label={t("settings.search.enabled")}
+            checked={row.enabled && row.configured}
+            disabled={busy || !row.configured}
+            onCheckedChange={(on) => void write(() => toggle(row.id, on))}
+          />
+        </div>
+      }
+    >
       {row.keySetting && !row.configured && (
         <p className="pb-1 text-xs text-muted-foreground">
           {row.keySetting.endsWith("_URL")
@@ -281,7 +287,7 @@ function ProviderRow({
           </p>
         )}
       </div>
-    </div>
+    </EntityRow>
   );
 }
 
@@ -316,31 +322,16 @@ export function SearchProviders({ connection }: { connection: Connection }) {
     [connection, rows],
   );
   return (
-    <SectionCard
+    <div
       id="settings-search"
-      icon={Globe}
-      title={t("settings.search.title")}
-      description={t("settings.search.description")}
       className="scroll-mt-4"
-      bodyClassName="px-4 pb-2"
       data-testid="search-providers"
     >
-      {load.state === "loading" && (
-        <p role="status" className="pt-2 text-sm text-muted-foreground">
-          {t("settings.search.loading")}
-        </p>
-      )}
-      {(load.state === "unsupported" ||
-        load.state === "denied" ||
-        load.state === "error") && (
-        <UnavailableNotice
-          title={t(`service.unavailable.${load.state}.title`)}
-          description={t(`service.unavailable.${load.state}.description`)}
-          adminKey={load.state === "denied" ? connection.baseUrl : undefined}
-        />
-      )}
-      {load.state === "ok" && (
-        <div className="divide-y divide-border">
+      {load.state === "ok" ? (
+        <SettingsGroup
+          title={t("settings.search.title")}
+          footer={t("settings.search.description")}
+        >
           {load.rows.map((row) => (
             <ProviderRow
               key={row.id}
@@ -350,8 +341,26 @@ export function SearchProviders({ connection }: { connection: Connection }) {
               onChanged={() => setTick((n) => n + 1)}
             />
           ))}
-        </div>
+        </SettingsGroup>
+      ) : (
+        <UnreadGroup
+          group={t("settings.search.title")}
+          kind={load.state}
+          loading={t("settings.search.loading")}
+          title={
+            load.state === "loading"
+              ? undefined
+              : t(`service.unavailable.${load.state}.title`)
+          }
+          description={
+            load.state === "loading"
+              ? undefined
+              : t(`service.unavailable.${load.state}.description`)
+          }
+          baseUrl={connection.baseUrl}
+          onRetry={() => setTick((n) => n + 1)}
+        />
       )}
-    </SectionCard>
+    </div>
   );
 }

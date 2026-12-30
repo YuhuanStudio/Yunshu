@@ -1,27 +1,42 @@
+import { DocLink } from "./docs/DocLink";
 import { cleanKey } from "./key-text.ts";
 import { useState } from "react";
-import { PageHead } from "./PageHead";
-import { DocLink } from "./docs/DocLink";
 import {
+  Alert,
   Button,
   Input,
   Kbd,
   PasswordInput,
   StableHeight,
   Switch,
-  ThemeToggle,
 } from "@yuhuanowo/yunui";
-import { Banner, SettingRow, DashboardPage } from "@yuhuanowo/yunui/patterns";
-import { Keyboard, Link2, Palette, ShieldCheck } from "lucide-react";
-import { t, useLocale } from "./i18n/index.ts";
-import { LanguageSwitch } from "./LanguageSwitch";
+import {
+  SettingRow,
+  SettingsGroup,
+  DashboardPage,
+} from "@yuhuanowo/yunui/patterns";
+import { ShieldCheck } from "lucide-react";
+import { loadWorkMessages, t, useLocale } from "./i18n/index.ts";
 import { ConfigView } from "./ConfigView";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./route";
 import { CorsSection, NetworkSection, ServiceSection } from "./Service";
 import { Suspense } from "react";
 import { lazyPart } from "./lazy-page";
 const SettingsBackup = lazyPart(() => import("./SettingsBackup"));
-const McpSettings = lazyPart(() => import("./McpSettings"));
+const withWork = async <T,>(part: Promise<T>) => {
+  const [module] = await Promise.all([part, loadWorkMessages("providers")]);
+  return module;
+};
+const McpSettings = lazyPart(() => withWork(import("./McpSettings")));
+const Appearance = lazyPart(() => withWork(import("./Appearance")));
+const SettingsGeneral = lazyPart(() => withWork(import("./SettingsGeneral")));
+const SettingsPlanned = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./SettingsPlanned"),
+    loadWorkMessages("providers", "mcp"),
+  ]);
+  return module;
+});
 const SearchProviders = lazyPart(async () => ({
   default: (await import("./SearchProviders")).SearchProviders,
 }));
@@ -30,8 +45,9 @@ import {
   isTokenRemembered,
   setRememberedToken,
 } from "./token-store";
+import { SettingsEngine } from "./settings/live";
 import { ModelLeaseSettings } from "./ModelLeaseSettings";
-import { SectionCard, useMinWidth, type Engine } from "./ui";
+import { type Engine } from "./ui";
 import type { Perform } from "./Models";
 import type { Connection } from "./api";
 export function Settings({
@@ -89,8 +105,7 @@ export function Settings({
     SETTINGS_SECTIONS as readonly string[]
   ).includes(requested ?? "")
     ? (requested as SettingsSection)
-    : "connection";
-  const tablet = useMinWidth(640);
+    : "general";
   const mac =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
@@ -101,89 +116,79 @@ export function Settings({
   ];
   return (
     <DashboardPage data-testid="settings">
-      <PageHead
-        title={t("settings.title")}
-        description={t("settings.description")}
-      />
-      <DocLink slug="guides/configuration" label={t("docs.link.settings")} />
+      <h1 className="sr-only">{t("settings.title")}</h1>
+      {section === "config" && (
+        <DocLink slug="guides/configuration" label={t("docs.link.settings")} />
+      )}
       <StableHeight watch={section} className="min-w-0">
         <div className="space-y-6">
           {section === "connection" && (
-            <SectionCard
-              id="settings-connection"
-              icon={Link2}
-              title={t("settings.connection.title")}
-              description={t("settings.connection.description")}
-              className="scroll-mt-4"
-              bodyClassName="px-4 pb-4"
-            >
-              <SettingRow
-                divider={false}
-                title={
-                  <label htmlFor="base-url">
-                    {t("settings.connection.url")}
-                  </label>
-                }
-                description={t("settings.connection.urlHelp")}
-                control={
-                  <Input
-                    id="base-url"
-                    className="w-full font-mono sm:w-72"
-                    value={url}
-                    onChange={(e) => {
-                      setUrl(e.target.value);
-                      setToken("");
-                    }}
-                    placeholder="http://127.0.0.1:8000"
-                  />
-                }
-              />
-              <SettingRow
-                divider={false}
-                title={
-                  <label htmlFor="access-token">
-                    {t("settings.connection.token")}
-                  </label>
-                }
-                description={t("settings.connection.tokenHelp")}
-                control={
-                  <PasswordInput
-                    id="access-token"
-                    className="w-full sm:w-72"
-                    autoComplete="off"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder={t("settings.connection.tokenPlaceholder")}
-                    labels={{
-                      show: t("settings.connection.showToken"),
-                      hide: t("settings.connection.hideToken"),
-                    }}
-                  />
-                }
-              />
-              <SettingRow
-                divider={false}
-                title={t("settings.connection.remember")}
-                description={t("settings.connection.rememberHelp")}
-                control={
-                  <Switch
-                    label={t("settings.connection.remember")}
-                    checked={remember}
-                    onCheckedChange={applyRemember}
-                  />
-                }
-              />
-              {error && (
-                <p role="alert" className="pt-2 text-sm text-error">
-                  {error}
-                </p>
-              )}
-              <div>
-                <Button disabled={disabled} onClick={submit}>
-                  {t("settings.connection.save")}
-                </Button>
-              </div>
-            </SectionCard>
+            <div id="settings-connection" className="scroll-mt-4">
+              <SettingsGroup
+                title={t("settings.connection.title")}
+                footer={t("settings.connection.description")}
+              >
+                <SettingRow
+                  title={
+                    <label htmlFor="base-url">
+                      {t("settings.connection.url")}
+                    </label>
+                  }
+                  description={t("settings.connection.urlHelp")}
+                  control={
+                    <Input
+                      id="base-url"
+                      className="w-full font-mono sm:w-72"
+                      value={url}
+                      onChange={(e) => {
+                        setUrl(e.target.value);
+                        setToken("");
+                      }}
+                      placeholder="http://127.0.0.1:8000"
+                    />
+                  }
+                />
+                <SettingRow
+                  title={
+                    <label htmlFor="access-token">
+                      {t("settings.connection.token")}
+                    </label>
+                  }
+                  description={t("settings.connection.tokenHelp")}
+                  control={
+                    <PasswordInput
+                      id="access-token"
+                      className="w-full sm:w-72"
+                      autoComplete="off"
+                      value={token}
+                      onChange={(e) => setToken(e.target.value)}
+                      placeholder={t("settings.connection.tokenPlaceholder")}
+                      labels={{
+                        show: t("settings.connection.showToken"),
+                        hide: t("settings.connection.hideToken"),
+                      }}
+                    />
+                  }
+                />
+                <SettingRow
+                  title={t("settings.connection.remember")}
+                  description={t("settings.connection.rememberHelp")}
+                  control={
+                    <Switch
+                      label={t("settings.connection.remember")}
+                      checked={remember}
+                      onCheckedChange={applyRemember}
+                    />
+                  }
+                />
+                {error && <Alert variant="error">{error}</Alert>}
+                <div className="py-3">
+                  <Button size="sm" disabled={disabled} onClick={submit}>
+                    {t("settings.connection.save")}
+                  </Button>
+                </div>
+              </SettingsGroup>
+            </div>
           )}
           {section === "connection" && (
             <Suspense fallback={null}>
@@ -191,31 +196,22 @@ export function Settings({
             </Suspense>
           )}
           {section === "appearance" && (
-            <SectionCard
-              id="settings-appearance"
-              icon={Palette}
-              title={t("settings.appearance.title")}
-              className="scroll-mt-4"
-              bodyClassName="px-4"
-            >
-              <SettingRow
-                divider={false}
-                title={t("settings.appearance.dark")}
-                description={t("settings.appearance.darkHelp")}
-                control={
-                  <span data-theme-toggle>
-                    <ThemeToggle variant="pill" />
-                  </span>
-                }
-              />
-              <SettingRow
-                divider={false}
-                title={t("settings.appearance.language")}
-                description={t("settings.appearance.languageHelp")}
-                control={<LanguageSwitch variant="pill" />}
-              />
-            </SectionCard>
+            <Suspense fallback={null}>
+              <Appearance />
+            </Suspense>
           )}
+          <SettingsEngine.Provider value={{ connection, engine }}>
+            {(section === "general" ||
+              section === "features" ||
+              section === "about") && (
+              <Suspense fallback={null}>
+                <SettingsGeneral
+                  section={section}
+                  version={engine.status?.version ?? null}
+                />
+              </Suspense>
+            )}
+          </SettingsEngine.Provider>
           {section === "models" && (
             <div id="settings-models" className="scroll-mt-4 space-y-6">
               <ModelLeaseSettings
@@ -224,12 +220,13 @@ export function Settings({
                 perform={perform}
                 busy={disabled}
               />
-              <Banner
-                tone="neutral"
+              <Alert
+                variant="neutral"
                 icon={<ShieldCheck size={16} />}
                 title={t("settings.permissions.title")}
-                description={t("settings.permissions.description")}
-              />
+              >
+                {t("settings.permissions.description")}
+              </Alert>
             </div>
           )}
           {section === "config" && (
@@ -259,26 +256,31 @@ export function Settings({
               </Suspense>
             </div>
           )}
-          {section === "shortcuts" && tablet ? (
-            <SectionCard
-              id="settings-shortcuts"
-              icon={Keyboard}
-              title={t("settings.shortcuts.title")}
-              className="scroll-mt-4"
-              bodyClassName="px-4 pb-3"
-            >
-              <ul data-testid="shortcut-list">
-                {shortcuts.map(([keys, text]) => (
-                  <li key={keys}>
+          <SettingsEngine.Provider value={{ connection, engine }}>
+            {(section === "cloud" ||
+              section === "connectors" ||
+              section === "skills" ||
+              section === "hosts") && (
+              <Suspense fallback={null}>
+                <SettingsPlanned section={section} />
+              </Suspense>
+            )}
+          </SettingsEngine.Provider>
+          {section === "shortcuts" ? (
+            <div id="settings-shortcuts" className="scroll-mt-4">
+              <SettingsGroup title={t("settings.shortcuts.title")}>
+                <div data-testid="shortcut-list">
+                  {shortcuts.map(([keys, text]) => (
                     <SettingRow
+                      key={keys}
                       title={text}
                       stack={false}
                       control={<Kbd>{keys}</Kbd>}
                     />
-                  </li>
-                ))}
-              </ul>
-            </SectionCard>
+                  ))}
+                </div>
+              </SettingsGroup>
+            </div>
           ) : null}
         </div>
       </StableHeight>

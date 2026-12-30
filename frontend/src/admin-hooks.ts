@@ -1,3 +1,4 @@
+import { noteDiskCapabilities } from "./model-capabilities.ts";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { connectionScope, useScopedState } from "./scoped-state.ts";
 import { createSingleFlight } from "./single-flight.ts";
@@ -149,6 +150,7 @@ export const useLocalInventory = (c: Connection, enabled: boolean) =>
       const inventory = await listLocalModels(conn, false, signal);
       if (inventory === UNSUPPORTED) return inventory;
       updateModelDirectory(inventory.models.map(identityFromLocal));
+      noteDiskCapabilities(inventory.models);
       return inventory;
     },
     () => 20_000,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Dialog, DialogContent, DialogTitle, Sheet } from "@yuhuanowo/yunui";
+import { Sheet } from "@yuhuanowo/yunui";
+import { ImageLightbox } from "@yuhuanowo/yunui/content";
 import { t } from "./i18n/index.ts";
 
 /** The settings panel off the wide layout. */
@@ -33,17 +34,14 @@ export function PlaygroundPicture({
   onClose: () => void;
 }) {
   return (
-    <Dialog open={!!picture} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent closeLabel={t("playground.params.close")}>
-        <DialogTitle className="truncate text-sm">{picture?.name}</DialogTitle>
-        {picture && (
-          <img
-            src={picture.url}
-            alt={picture.name}
-            className="max-h-[70vh] w-full object-contain"
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <ImageLightbox
+      isOpen={!!picture}
+      src={picture?.url ?? ""}
+      alt={picture?.name ?? ""}
+      caption={picture?.name}
+      label={picture?.name}
+      onClose={onClose}
+      download
+    />
   );
 }

@@ -1,7 +1,11 @@
 import { t } from "./i18n/index.ts";
 
 /** The support tier of a model card as text; a family tier names its family (the engine reports the name its architecture declares). */
-export function tierText(tier: string, label: string, family?: string | null): string {
+export function tierText(
+  tier: string,
+  label: string,
+  family?: string | null,
+): string {
   switch (tier) {
     case "first_tier":
       return family

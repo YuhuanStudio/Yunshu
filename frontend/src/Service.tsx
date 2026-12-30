@@ -2,6 +2,7 @@ import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { copyLabels } from "./copy-labels.ts";
 import { useCallback, useEffect, useState } from "react";
 import {
+  Alert,
   Button,
   confirm,
   EmptyState,
@@ -13,8 +14,8 @@ import {
   CopyField,
 } from "@yuhuanowo/yunui";
 import { CodeBlock } from "./LazyCodeBlock";
-import { Banner, SettingRow } from "@yuhuanowo/yunui/patterns";
-import { CircleAlert, Globe, Plus, Server } from "lucide-react";
+import { SettingRow, SettingsGroup } from "@yuhuanowo/yunui/patterns";
+import { Plus } from "lucide-react";
 import { ApiError, requestJson, type Connection } from "./api";
 import { exposureOf, type Binds } from "./exposure.ts";
 import {
@@ -31,7 +32,7 @@ import {
 } from "./admin-settings-api";
 import { uptimeText } from "./footer-status";
 import { t } from "./i18n/index.ts";
-import { SectionCard, UnavailableNotice } from "./ui";
+import { UnreadGroup } from "./settings/unread";
 
 /** One-click restart (launchd only): confirm, then drain and kickstart. A 409 shows the manual command. */
 export function RestartControl({
@@ -144,18 +145,33 @@ function useAdminLoad<T>(
   return [load, reload, setLoad] as const;
 }
 
+/** Why a section of the engine's service could not be read. */
 function Unavailable({
+  group,
   kind,
   baseUrl,
+  onRetry,
 }: {
-  kind: "unsupported" | "denied" | "error";
+  group: string;
+  kind: "loading" | "unsupported" | "denied" | "error";
   baseUrl: string;
+  onRetry: () => void;
 }) {
   return (
-    <UnavailableNotice
-      title={t(`service.unavailable.${kind}.title`)}
-      description={t(`service.unavailable.${kind}.description`)}
-      adminKey={kind === "denied" ? baseUrl : undefined}
+    <UnreadGroup
+      group={group}
+      kind={kind}
+      loading={t("service.loading")}
+      title={
+        kind === "loading" ? undefined : t(`service.unavailable.${kind}.title`)
+      }
+      description={
+        kind === "loading"
+          ? undefined
+          : t(`service.unavailable.${kind}.description`)
+      }
+      baseUrl={baseUrl}
+      onRetry={onRetry}
     />
   );
 }
@@ -167,36 +183,32 @@ const Mono = ({ children }: { children: string }) => (
 export function ServiceSection({ connection }: { connection: Connection }) {
   const [load, reload] = useAdminLoad<ServiceInfo>(connection, getService);
   return (
-    <SectionCard
+    <div
       id="settings-service"
-      icon={Server}
-      title={t("service.title")}
-      description={t("service.description")}
       className="scroll-mt-4"
-      bodyClassName="px-4 pb-4"
       data-testid="service-section"
-      action={
-        load.state === "ok" ? (
-          <Button size="sm" variant="ghost" onClick={reload}>
-            {t("service.refresh")}
-          </Button>
-        ) : undefined
-      }
     >
-      {load.state === "loading" && (
-        <p role="status" className="pt-2 text-sm text-muted-foreground">
-          {t("service.loading")}
-        </p>
+      {load.state === "ok" ? (
+        <SettingsGroup
+          title={t("service.title")}
+          footer={t("service.description")}
+          action={
+            <Button size="xs" variant="ghost" onClick={reload}>
+              {t("service.refresh")}
+            </Button>
+          }
+        >
+          <ServiceBody info={load.data} connection={connection} />
+        </SettingsGroup>
+      ) : (
+        <Unavailable
+          group={t("service.title")}
+          kind={load.state}
+          baseUrl={connection.baseUrl}
+          onRetry={reload}
+        />
       )}
-      {(load.state === "unsupported" ||
-        load.state === "denied" ||
-        load.state === "error") && (
-        <Unavailable kind={load.state} baseUrl={connection.baseUrl} />
-      )}
-      {load.state === "ok" && (
-        <ServiceBody info={load.data} connection={connection} />
-      )}
-    </SectionCard>
+    </div>
   );
 }
 
@@ -222,7 +234,6 @@ function ServiceBody({
   return (
     <div data-testid="service-body">
       <SettingRow
-        divider={false}
         title={t("service.row.status")}
         control={
           <StatusIndicator
@@ -267,7 +278,15 @@ function ServiceBody({
         title={t("service.row.log")}
         control={<Mono>{info.log || "—"}</Mono>}
       />
-      <div className="space-y-3">
+      {info.lastExitCode != null && info.lastExitCode !== 0 && (
+        <SettingRow
+          title={t("service.row.exit")}
+          control={
+            <span className="text-sm tabular-nums">{info.lastExitCode}</span>
+          }
+        />
+      )}
+      <div className="space-y-3 py-3">
         {info.underLaunchd ? (
           <>
             <RestartControl connection={connection} />
@@ -336,73 +355,74 @@ export function NetworkSection({ connection }: { connection: Connection }) {
   const scope = exposureOf(browserHost || "localhost", binds);
   const unsaid = t("service.network.bindUnknown");
   return (
-    <SectionCard
-      icon={Globe}
-      title={t("service.network.title")}
-      description={t("service.network.description")}
-      className="scroll-mt-4"
-      bodyClassName="px-4 pb-4"
-      data-testid="network-section"
-    >
-      <SettingRow
-        divider={false}
-        title={t("service.network.address")}
-        description={t("service.network.addressHelp")}
-        control={<Mono>{host}</Mono>}
-      />
-      <SettingRow
-        divider={false}
-        title={t("service.network.exposure")}
-        description={
-          <>
-            {t("service.network.exposureHelp")}{" "}
-            <span data-testid="network-binds">
-              {t("service.network.engineBind", {
-                host: binds.engine ?? unsaid,
-              })}
-              {binds.console !== undefined &&
-                ` · ${t("service.network.consoleBind", { host: binds.console ?? unsaid })}`}
-            </span>
-          </>
-        }
-        control={
-          <StatusIndicator
-            status={
-              scope === "lan"
-                ? "away"
+    <div className="scroll-mt-4" data-testid="network-section">
+      <SettingsGroup
+        title={t("service.network.title")}
+        footer={t("service.network.description")}
+      >
+        <SettingRow
+          divider={false}
+          title={t("service.network.address")}
+          description={t("service.network.addressHelp")}
+          control={<Mono>{host}</Mono>}
+        />
+        <SettingRow
+          divider={false}
+          title={t("service.network.exposure")}
+          description={
+            <>
+              {t("service.network.exposureHelp")}{" "}
+              {/* nothing reported is said once, at the right */}
+              {(binds.engine != null || binds.console != null) && (
+                <span data-testid="network-binds">
+                  {t("service.network.engineBind", {
+                    host: binds.engine ?? unsaid,
+                  })}
+                  {binds.console !== undefined &&
+                    ` · ${t("service.network.consoleBind", { host: binds.console ?? unsaid })}`}
+                </span>
+              )}
+            </>
+          }
+          control={
+            <StatusIndicator
+              status={
+                scope === "lan"
+                  ? "away"
+                  : scope === "loopback"
+                    ? "online"
+                    : "neutral"
+              }
+              className="gap-1.5 text-sm text-muted-foreground"
+            >
+              {scope === "lan"
+                ? t("service.network.lan")
                 : scope === "loopback"
-                  ? "online"
-                  : "neutral"
-            }
-            className="gap-1.5 text-sm text-muted-foreground"
-          >
-            {scope === "lan"
-              ? t("service.network.lan")
-              : scope === "loopback"
-                ? t("service.network.loopback")
-                : t("service.network.unknown")}
-          </StatusIndicator>
-        }
-      />
-      <div className="grid gap-4 lg:grid-cols-2">
-        {(
-          [
-            ["service.network.cmdLocal", "127.0.0.1"],
-            ["service.network.cmdLan", "0.0.0.0"],
-          ] as const
-        ).map(([label, host]) => (
-          <div key={host} className="min-w-0">
-            <p className="mb-1.5 text-xs text-muted-foreground">{t(label)}</p>
-            <CodeBlock language="bash">
-              {`yunshu service install --force --host ${host} -m <model>`}
-            </CodeBlock>
-          </div>
-        ))}
-      </div>
-      <p className="pt-3 text-xs text-muted-foreground">
-        {t("service.network.lanWarning")}
-      </p>
-    </SectionCard>
+                  ? t("service.network.loopback")
+                  : t("service.network.unknown")}
+            </StatusIndicator>
+          }
+        />
+        <div className="grid gap-4 py-3">
+          {(
+            [
+              ["service.network.cmdLocal", "127.0.0.1"],
+              ["service.network.cmdLan", "0.0.0.0"],
+            ] as const
+          ).map(([label, host]) => (
+            <div key={host} className="min-w-0">
+              <p className="mb-1.5 text-xs text-muted-foreground">{t(label)}</p>
+              <CodeBlock language="bash">
+                {`yunshu service install --force --host ${host} -m <model>`}
+              </CodeBlock>
+            </div>
+          ))}
+        </div>
+        <p className="pb-3 text-xs text-muted-foreground">
+          {t("service.network.lanWarning")}
+        </p>
+      </SettingsGroup>
+    </div>
   );
 }
 
@@ -410,38 +430,32 @@ export function CorsSection({ connection }: { connection: Connection }) {
   const [load, reload] = useAdminLoad<CorsInfo>(connection, getCors),
     [saved, setSaved] = useState(false);
   return (
-    <SectionCard
-      id="settings-cors"
-      icon={Globe}
-      title={t("service.cors.title")}
-      description={t("service.cors.description")}
-      className="scroll-mt-4"
-      bodyClassName="px-4 pb-4"
-      data-testid="cors-section"
-    >
-      {load.state === "loading" && (
-        <p role="status" className="pt-2 text-sm text-muted-foreground">
-          {t("service.loading")}
-        </p>
-      )}
-      {(load.state === "unsupported" ||
-        load.state === "denied" ||
-        load.state === "error") && (
-        <Unavailable kind={load.state} baseUrl={connection.baseUrl} />
-      )}
-      {load.state === "ok" && (
-        <CorsEditor
-          key={load.data.origins.join(",")}
-          connection={connection}
-          info={load.data}
-          saved={saved}
-          onSaved={() => {
-            setSaved(true);
-            reload();
-          }}
+    <div id="settings-cors" className="scroll-mt-4" data-testid="cors-section">
+      {load.state === "ok" ? (
+        <SettingsGroup
+          title={t("service.cors.title")}
+          footer={t("service.cors.description")}
+        >
+          <CorsEditor
+            key={load.data.origins.join(",")}
+            connection={connection}
+            info={load.data}
+            saved={saved}
+            onSaved={() => {
+              setSaved(true);
+              reload();
+            }}
+          />
+        </SettingsGroup>
+      ) : (
+        <Unavailable
+          group={t("service.cors.title")}
+          kind={load.state}
+          baseUrl={connection.baseUrl}
+          onRetry={reload}
         />
       )}
-    </SectionCard>
+    </div>
   );
 }
 
@@ -500,27 +514,28 @@ function CorsEditor({
   }
   const forced = info.source === "env" || info.source === "cli";
   return (
-    <div className="space-y-4" data-testid="cors-editor">
+    <div className="space-y-4 py-3" data-testid="cors-editor">
       {forced && (
-        <Banner
-          tone="warning"
-          icon={<CircleAlert size={16} />}
-          title={t("service.cors.forced", {
+        <Alert variant="warning">
+          {t("service.cors.forced", {
             source:
               info.source === "cli"
                 ? t("service.cors.source.cli")
                 : t("service.cors.source.env"),
           })}
-        />
+        </Alert>
       )}
       {(wildcard || info.wildcard) && (
-        <Banner
-          tone="warning"
-          icon={<CircleAlert size={16} />}
-          title={t("service.cors.wildcardTitle")}
-          description={t("service.cors.wildcardBody")}
-        />
+        <Alert variant="warning" title={t("service.cors.wildcardTitle")}>
+          {t("service.cors.wildcardBody")}
+        </Alert>
       )}
+      {info.warnings.map((warning) => (
+        // the engine sends finished sentences: said as they came
+        <Alert key={warning} variant="warning">
+          {warning}
+        </Alert>
+      ))}
       {info.requestOrigin && info.requestOriginAllowed != null && (
         <p className="text-xs text-muted-foreground">
           {info.requestOriginAllowed
@@ -552,6 +567,15 @@ function CorsEditor({
           </li>
         )}
       </ul>
+      <SettingRow
+        stack={false}
+        title={t("service.cors.credentials")}
+        control={
+          <span className="text-sm text-muted-foreground">
+            {info.credentials ? t("service.cors.yes") : t("service.cors.no")}
+          </span>
+        }
+      />
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1 sm:max-w-sm">
           <Input

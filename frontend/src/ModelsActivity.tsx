@@ -1,6 +1,7 @@
 import { FishAudioNotice } from "./FishAudioNotice";
 import { Button, Card, EmptyValue, StatusIndicator } from "@yuhuanowo/yunui";
 import { Play, Square } from "lucide-react";
+import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
 import { ModelName } from "./ModelName";
 import { useMemo, useState } from "react";
 import { ByteValue } from "./ByteValue";
@@ -98,23 +99,25 @@ export function RateList({
   modelId?: string;
 }) {
   return (
-    <dl
-      className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs"
-      data-testid={testId}
-    >
-      {view.rates.slice(0, max).map((r) => (
-        <div key={r.id} className="contents">
-          <dt className="text-muted-foreground">{rateLabel(r.id)}</dt>
-          <dd className="text-right tabular-nums" data-rate={r.id}>
-            {r.value == null ? (
-              <EmptyRate id={r.id} view={view} modelId={modelId} />
-            ) : (
-              rateText(r)
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div data-testid={testId}>
+      <DetailList className="gap-0.5">
+        {view.rates.slice(0, max).map((r) => (
+          <DetailRow
+            key={r.id}
+            label={rateLabel(r.id)}
+            value={
+              <span data-rate={r.id}>
+                {r.value == null ? (
+                  <EmptyRate id={r.id} view={view} modelId={modelId} />
+                ) : (
+                  rateText(r)
+                )}
+              </span>
+            }
+          />
+        ))}
+      </DetailList>
+    </div>
   );
 }
 
@@ -330,32 +333,35 @@ export function ModelActivityBlock({
         </p>
       )}
       {memory && (
-        <dl
-          className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-t border-border/60 pt-2 text-xs"
+        <div
+          className="border-t border-border/60 pt-2"
           data-testid="model-memory-parts"
         >
-          {(
-            [
-              ["weights", memory.weightsBytes],
-              ["apc", memory.apcBytes],
-              ["kv", memory.kvBytes],
-            ] as const
-          )
-            .filter(([part, bytes]) => part === "weights" || bytes != null)
-            .map(([part, bytes]) => (
-              <div key={part} className="contents">
-                <dt className="text-muted-foreground">
-                  {t(`models.detail.memory.part.${part}`)}
-                </dt>
-                <dd className="text-right tabular-nums">
-                  {bytes != null ? <ByteValue bytes={bytes} /> : "—"}
-                  {part === "weights" && memory.weightsEstimated
-                    ? ` ${t("overview.models.estimate")}`
-                    : ""}
-                </dd>
-              </div>
-            ))}
-        </dl>
+          <DetailList className="gap-0.5">
+            {(
+              [
+                ["weights", memory.weightsBytes],
+                ["apc", memory.apcBytes],
+                ["kv", memory.kvBytes],
+              ] as const
+            )
+              .filter(([part, bytes]) => part === "weights" || bytes != null)
+              .map(([part, bytes]) => (
+                <DetailRow
+                  key={part}
+                  label={t(`models.detail.memory.part.${part}`)}
+                  value={
+                    <>
+                      {bytes != null ? <ByteValue bytes={bytes} /> : "—"}
+                      {part === "weights" && memory.weightsEstimated
+                        ? ` ${t("overview.models.estimate")}`
+                        : ""}
+                    </>
+                  }
+                />
+              ))}
+          </DetailList>
+        </div>
       )}
     </div>
   );

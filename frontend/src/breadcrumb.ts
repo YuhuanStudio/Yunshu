@@ -36,7 +36,10 @@ export function breadcrumbTrail(
   const parent = PARENT[page];
   if (parent)
     return [
-      { label: title(parent), href: `#/${parent}` },
+      {
+        label: parent === "overview" ? t("shell.nav.engine") : title(parent),
+        href: `#/${parent}`,
+      },
       { label: title(page) },
     ];
   return [{ label: title(page) }];

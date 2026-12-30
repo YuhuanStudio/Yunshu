@@ -56,14 +56,17 @@ const diagnostics: Shape<typeof zh> = {
   "group.system": "Host resources",
   "health.cpu.name": "Host CPU",
   "health.debug.failed": "Unreadable",
-  "health.debug.hintError": "More detailed diagnostics cannot be read. This does not count toward health.",
+  "health.debug.hintError":
+    "More detailed diagnostics cannot be read. This does not count toward health.",
   "health.debug.name": "Detailed diagnostics",
   "health.waiting.hint": "Shown once the engine answers",
   "health.engine.name": "Engine state",
-  "health.engine.unreachableHint": "The engine does not answer. Check its address and the access token.",
+  "health.engine.unreachableHint":
+    "The engine does not answer. Check its address and the access token.",
   "health.engine.unreadable": "Unavailable",
   "health.engine.versionHint": "Version {version}, up {uptime}",
-  "health.memory.hintHigh": "Models use more than 90% of the memory; new requests may have to wait.",
+  "health.memory.hintHigh":
+    "Models use more than 90% of the memory; new requests may have to wait.",
   "health.memory.name": "Metal memory",
   "health.models.hintLoaded": "Loaded models are ready for inference.",
   "health.models.hintNone":
@@ -85,18 +88,25 @@ const diagnostics: Shape<typeof zh> = {
   "latency.title": "Server latency percentiles",
   loading: "Reading {items}…",
   "observe.badge": "Observe mode: every observability feature is on",
-  "observe.unreadable": "The engine is in observe mode, but detailed diagnostics cannot be read: a token is needed, or a connection from this Mac.",
+  "observe.unreadable":
+    "The engine is in observe mode, but detailed diagnostics cannot be read: a token is needed, or a connection from this Mac.",
   "off.body":
     "Start the engine with {flag} and reconnect. An access token is also required, or set {authFlag}. The console never changes engine settings itself.",
-  "off.description": "Details of the host, requests, cache, decoding and memory need them.",
+  "off.description":
+    "Details of the host, requests, cache, decoding and memory need them.",
   "off.title": "Detailed diagnostics are off",
   "page.description": "How this Mac and the engine are doing now.",
   "page.title": "Engine diagnostics",
+  "raw.expandAll": "Expand all",
+  "raw.collapseAll": "Collapse all",
+  "raw.items": "{count} items",
   "raw.hide": "Hide raw data",
   "raw.show": "Show full diagnostics",
   "row.disabled": "Disabled",
   "row.failed": "Failed",
   "row.fetchFailed": "Could not fetch data",
+  "row.showAll": "Show all",
+  "row.showLess": "Show less",
   "row.ok": "Read",
   "row.unauthorized": "Authorization required",
   "stat.cpuCores": "{n, plural, one {# logical core} other {# logical cores}}",
@@ -132,9 +142,12 @@ const diagnostics: Shape<typeof zh> = {
   "waits.reason.pressure": "Host memory pressure is critical",
   "waits.reason.job": "Waiting for {job}",
   "waits.reason.swap": "Swap grew by {size} GiB",
-  "waits.reason.backgroundMemory": "Needs {need} GiB; {free} GiB is free for background work",
-  "waits.reason.headroom": "Needs {need} GiB; headroom {free} GiB (keeping {reserve} GiB free)",
-  "waits.reason.otherPrograms": "Needs {need} GiB; {free} GiB free; waiting up to {seconds} s for other programs",
+  "waits.reason.backgroundMemory":
+    "Needs {need} GiB; {free} GiB is free for background work",
+  "waits.reason.headroom":
+    "Needs {need} GiB; headroom {free} GiB (keeping {reserve} GiB free)",
+  "waits.reason.otherPrograms":
+    "Needs {need} GiB; {free} GiB free; waiting up to {seconds} s for other programs",
   "lease.title": "Memory lent out",
   "lease.stopped": "stopped while requests are served",
   "lease.granted": "running",
@@ -155,7 +168,8 @@ const diagnostics: Shape<typeof zh> = {
   "verdict.logs": "View logs",
   "preview.toggle": "What is inside",
   "preview.title": "Share diagnostics",
-  "preview.desc": "No prompts, replies or keys in either, and nothing is uploaded.",
+  "preview.desc":
+    "No prompts, replies or keys in either, and nothing is uploaded.",
   "preview.included": "Included",
   "preview.redacted": "Redacted",
   "preview.excluded": "Excluded",
@@ -167,12 +181,15 @@ const diagnostics: Shape<typeof zh> = {
     "Secrets and tokens in settings; input fragments quoted in error lines (shown as [OMITTED]); each line cut to 300 characters.",
   "preview.engine.excluded":
     "Prompts, completions, request bodies, model weights.",
-  "preview.page.included": "The engine status and the responses of these addresses: {endpoints}.",
+  "preview.page.included":
+    "The engine status and the responses of these addresses: {endpoints}.",
   "preview.page.excluded": "Access token, API keys, prompts and completions.",
   "realtime.title": "Realtime voice connection",
   "realtime.running": "Testing…",
   "realtime.ok": "Reachable, the engine answered",
   "realtime.failed": "Failed ({reason})",
+  "realtime.idle": "Not tested yet",
+  "realtime.browser": "This browser",
   "realtime.run": "Test connection",
   "realtime.open": "Connect",
   "realtime.first": "First response",
@@ -182,11 +199,13 @@ const diagnostics: Shape<typeof zh> = {
   "calm.waiting.value": "Waiting",
   "calm.waiting.hint":
     "The engine is restarting or switching; this resumes by itself.",
-  "realtime.note": "Connects once from this browser to the engine's realtime voice interface. Sends no sound and uses no GPU.",
+  "realtime.note":
+    "Connects once from this browser to the engine's realtime voice interface. Sends no sound and uses no GPU.",
   "verdict.waiting": "Waiting for the engine",
   "health.engine.paused": "Paused",
   "health.models.hintPaused": "Models are unloaded while serving is paused.",
-  "health.debug.hintDenied": "This key has no admin scope, so more detailed diagnostics cannot be read. This does not count toward health.",
+  "health.debug.hintDenied":
+    "This key has no admin scope, so more detailed diagnostics cannot be read. This does not count toward health.",
   "stat.noAccess": "No access",
   "stat.denied": "Not allowed: needs the admin scope",
   "stat.unread": "Could not be read",
@@ -194,10 +213,14 @@ const diagnostics: Shape<typeof zh> = {
   "health.slower.none": "Always on the fastest path since the start.",
   "waits.description": "No progress for more than an hour.",
   "waits.reason.other": "The engine says: {reason}",
-  "lease.description": "Lent to other work on this Mac and taken back when requests arrive.",
-  "preview.engine.note": "Version, changed settings, health checks and recent errors, saved as one file.",
-  "preview.page.note": "The engine status and the responses this page read, copied as text.",
-  "preview.page.redacted": "Nothing: these are the responses as this page read them.",
+  "lease.description":
+    "Lent to other work on this Mac and taken back when requests arrive.",
+  "preview.engine.note":
+    "Version, changed settings, health checks and recent errors, saved as one file.",
+  "preview.page.note":
+    "The engine status and the responses this page read, copied as text.",
+  "preview.page.redacted":
+    "Nothing: these are the responses as this page read them.",
   "health.slower.unknown": "The engine does not report this number.",
   "slower.draft": "Without speculative decoding",
   "slower.cache": "Earlier text reused the slow way",
@@ -206,7 +229,8 @@ const diagnostics: Shape<typeof zh> = {
   "slower.failed": "An internal step failed",
   "slower.other": "Other",
   "slower.general": "General computation used",
-  "health.cpu.hintHigh": "The processor of this Mac is busy; replies may be slower.",
+  "health.cpu.hintHigh":
+    "The processor of this Mac is busy; replies may be slower.",
   "observe.short": "Observe mode",
 };
 export default diagnostics;

@@ -93,6 +93,7 @@ export default function AnswerMarkdown({
   const siteIcon = useSiteIcons();
   return (
     <MarkdownRenderer
+      tableActions
       streaming={streaming}
       content={linkCitations(content, sources)}
       renderLink={({ href }) => {

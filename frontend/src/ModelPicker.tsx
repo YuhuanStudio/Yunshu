@@ -10,7 +10,9 @@ import {
   type ModelSelectFilter,
   type ModelSelectOption,
 } from "@yuhuanowo/yunui/pickers";
+import { StatusIndicator } from "@yuhuanowo/yunui";
 import { t } from "./i18n/index.ts";
+import { localStore, useLocalStore } from "./local-store.ts";
 import { ModelModalities } from "./ModelModalities";
 import { identityOf, modalitiesOf, useModelDirectory } from "./model-directory";
 import { LocalModelIcon, number, type Model } from "./ui";
@@ -36,7 +38,6 @@ export function modelOptions(
       ? identity.developer.toLowerCase()
       : getModelDeveloperId(m.id);
     const reason = rules.disabledReason?.(m);
-    const sees = modalitiesOf(identity).inputs.includes("image");
     return {
       id: m.id,
       label: identity.name,
@@ -46,20 +47,25 @@ export function modelOptions(
         .filter(Boolean)
         .join(" "),
       icon: <LocalModelIcon id={m.id} size={20} />,
-      badges: (
-        <span className="inline-flex items-center gap-1">
-          <ModelModalities identity={identity} />
-          {sees && <CapabilityIcon capability="vision" size={12} />}
-        </span>
-      ),
-      detail: <span className="font-mono text-[11px]">{m.id}</span>,
+      groupIcon: <LocalModelIcon id={m.id} size={16} />,
+      badges: <ModelModalities identity={identity} />,
+      detail: <span className="font-mono text-xs">{m.id}</span>,
       meta: reason ? (
         <span className="text-xs text-muted-foreground">{reason}</span>
-      ) : m.size_gb != null ? (
-        <span className="tabular-nums">
-          {t("models.picker.sizeGb", { gb: number(m.size_gb, 1) })}
+      ) : (
+        <span className="inline-flex items-center gap-1.5 tabular-nums">
+          {m.loaded && (
+            <StatusIndicator
+              role="img"
+              status="online"
+              aria-label={t("playground.picker.loaded")}
+              title={t("playground.picker.loaded")}
+            />
+          )}
+          {m.size_gb != null &&
+            t("models.picker.sizeGb", { gb: number(m.size_gb, 1) })}
         </span>
-      ) : undefined,
+      ),
       disabled: !!reason,
     };
   });
@@ -70,7 +76,7 @@ export function modelOptions(
   );
 }
 
-function pickerFilters(models: PickableModel[]): ModelSelectFilter[] {
+export function pickerFilters(models: PickableModel[]): ModelSelectFilter[] {
   const loaded = new Set(models.filter((m) => m.loaded).map((m) => m.id));
   return [
     {
@@ -91,13 +97,37 @@ function pickerFilters(models: PickableModel[]): ModelSelectFilter[] {
   ];
 }
 
-const baseLabels = () => ({
+const pinnedModels = localStore<string[]>(
+  "yunshu.console.models.pinned",
+  [],
+  (v): v is string[] =>
+    Array.isArray(v) && v.every((x) => typeof x === "string"),
+);
+/** The models kept at the top of every list a model is chosen from. */
+export function useModelPins() {
+  return {
+    pinned: useLocalStore(pinnedModels),
+    onTogglePin: (id: string) =>
+      pinnedModels.set((all) =>
+        all.includes(id) ? all.filter((x) => x !== id) : [...all, id],
+      ),
+  };
+}
+
+export const pickerLabels = () => ({
+  pinned: t("models.picker.pinned"),
   search: t("models.picker.search"),
   clearSearch: t("models.picker.clearSearch"),
   clearFilters: t("models.picker.clearFilters"),
   all: t("models.picker.all"),
   noResults: t("models.picker.noResults"),
+  filters: t("playground.picker.filters"),
+  pin: t("playground.picker.pin"),
+  unpin: t("playground.picker.unpin"),
 });
+/** At the foot of the list: how many models it holds after the search and filters. */
+export const countFooter = (count: number) =>
+  t("playground.picker.count", { count });
 
 /** Choose one model by name (id under it, icon, modalities); never a typed id. */
 export function ModelPicker({
@@ -109,8 +139,15 @@ export function ModelPicker({
   label,
   align,
   unavailable,
+  variant,
+  size,
+  disabled,
 }: {
   models: PickableModel[];
+  /** "ghost" is bare text, for a composer or a toolbar. */
+  variant?: "field" | "ghost";
+  size?: "sm" | "md";
+  disabled?: boolean;
   value: string;
   onChange: (id: string) => void;
   /** Open the panel toward the left (a picker at the right edge of a clipped panel). */
@@ -125,6 +162,7 @@ export function ModelPicker({
   useModelDirectory();
   const options = modelOptions(models, rules);
   const filters = useMemo(() => pickerFilters(models), [models]);
+  const pins = useModelPins();
   return (
     <div
       role="group"
@@ -140,10 +178,16 @@ export function ModelPicker({
         value={value}
         onChange={onChange}
         filters={filters}
+        renderFooter={countFooter}
+        {...pins}
         align={align}
+        variant={variant}
+        size={size}
+        disabled={disabled}
+        aria-label={label}
         labels={{
           placeholder: unavailable ?? t("models.picker.placeholder"),
-          ...baseLabels(),
+          ...pickerLabels(),
         }}
       />
     </div>
@@ -187,7 +231,7 @@ export function ModelMultiPicker({
           selectedCount: (count) => t("models.picker.selectedCount", { count }),
           removeChip: (name) => t("models.picker.removeChip", { name }),
           moreCount: (count) => t("models.picker.moreCount", { count }),
-          ...baseLabels(),
+          ...pickerLabels(),
         }}
       />
     </div>

@@ -70,7 +70,12 @@ export function conversationMarkdown(
   const head = `# ${entry.title || "Conversation"}\n\n${entry.model ? `Model: ${entry.model}\n` : ""}Date: ${new Date(entry.at).toISOString()}\n`;
   const turns = entry.messages.map(
     (m) =>
-      `\n## ${m.role === "user" ? labels.you : labels.assistant}\n\n${m.content.trim()}\n`,
+      `\n## ${m.role === "user" ? labels.you : labels.assistant}\n\n${[
+        ...(m.images ?? []).map((i) => `*[image: ${i.prompt ?? i.id}]*`),
+        m.content.trim(),
+      ]
+        .filter(Boolean)
+        .join("\n\n")}\n`,
   );
   return head + turns.join("");
 }

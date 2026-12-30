@@ -3,9 +3,14 @@ import {
   Badge,
   CustomSelect,
   StatusIndicator,
-  Tag,
   Card,
+  Field,
 } from "@yuhuanowo/yunui";
+import {
+  CapabilityBadge,
+  DetailList,
+  DetailRow,
+} from "@yuhuanowo/yunui/patterns";
 import {
   AudioLines,
   Braces,
@@ -21,6 +26,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ByteValue } from "./ByteValue";
+import { yunuiCapabilities } from "./model-capabilities";
 import { warmupModel, type Connection } from "./api";
 import type { LocalModel } from "./admin-models-api";
 import { has, t, tr } from "./i18n/index.ts";
@@ -38,12 +44,7 @@ const KEEP = ["5m", "15m", "1h", "-1"] as const;
 const heading = "text-xs text-muted-foreground font-medium";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 text-sm">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-right font-medium">{children}</dd>
-    </div>
-  );
+  return <DetailRow label={label} mono={false} value={children} />;
 }
 
 const modalityLabel = (m: string) =>
@@ -116,7 +117,8 @@ export function ModelFacts({
   const bits = local?.quantBits ?? profile?.quantBits ?? null;
   const context = local?.contextLength ?? profile?.contextLength ?? null;
   const memory = model.loaded ? parseMemory(model) : null;
-  const caps = capabilityTags(card);
+  // a model the engine has not listed has no card: the disk inventory carries the same tags
+  const caps = capabilityTags(card ?? { capability_tags: local?.capabilities });
   const state = modelState(model);
   const keepValue =
     model.keep_alive_s != null ? keepKey(model.keep_alive_s) : "";
@@ -125,9 +127,10 @@ export function ModelFacts({
       className="order-1 space-y-4 lg:order-2 lg:sticky lg:top-20"
       data-testid="model-facts"
     >
-      <Card className="space-y-4 p-5">
+      {/* a gap, not space-y: DetailList clears the margin that would keep the next block off it */}
+      <Card className="flex flex-col gap-4 p-5">
         <h2 className={heading}>{t("models.detail.facts.title")}</h2>
-        <dl className="space-y-4">
+        <DetailList ariaLabel={t("models.detail.facts.title")}>
           <Fact label={t("models.detail.facts.state")}>
             <StatusIndicator status={state.status}>
               {state.text}
@@ -187,35 +190,35 @@ export function ModelFacts({
               </span>
             </Fact>
           )}
-          {model.loaded && (
+          {model.loaded && model.pinned && (
             <Fact label={t("models.detail.facts.keep")}>
-              {model.pinned ? (
-                <span>{t("models.retention.pinned")}</span>
-              ) : (
-                <CustomSelect
-                  className="w-36"
-                  aria-label={t("models.detail.facts.keepAria")}
-                  value={keepValue}
-                  placeholder={t("models.retention.serverDefault")}
-                  disabled={!online || !!busy}
-                  onChange={(v) =>
-                    void perform(`warmup:${model.id}`, () =>
-                      warmupModel(connection, {
-                        model: model.id,
-                        keep_alive: v === "-1" ? -1 : v,
-                        max_tokens: 1,
-                      }),
-                    )
-                  }
-                  options={KEEP.map((k) => ({
-                    value: k,
-                    label: t(`models.lease.${k === "-1" ? "forever" : k}`),
-                  }))}
-                />
-              )}
+              {t("models.retention.pinned")}
             </Fact>
           )}
-        </dl>
+        </DetailList>
+        {model.loaded && !model.pinned && (
+          <Field label={t("models.detail.facts.keep")}>
+            <CustomSelect
+              aria-label={t("models.detail.facts.keepAria")}
+              value={keepValue}
+              placeholder={t("models.retention.serverDefault")}
+              disabled={!online || !!busy}
+              onChange={(v) =>
+                void perform(`warmup:${model.id}`, () =>
+                  warmupModel(connection, {
+                    model: model.id,
+                    keep_alive: v === "-1" ? -1 : v,
+                    max_tokens: 1,
+                  }),
+                )
+              }
+              options={KEEP.map((k) => ({
+                value: k,
+                label: t(`models.lease.${k === "-1" ? "forever" : k}`),
+              }))}
+            />
+          </Field>
+        )}
         {model.loaded && !model.pinned && model.expires_in_s != null && (
           <p className="text-xs text-muted-foreground">
             {t("models.retention.releaseIn", {
@@ -264,12 +267,17 @@ export function ModelFacts({
             </h3>
             <div className="flex flex-wrap gap-1.5">
               {caps.map((c) => {
+                const [key] = yunuiCapabilities([c]);
                 const Icon = CAP_ICON[c];
-                return (
-                  <Tag key={c}>
-                    <Icon size={13} className="text-muted-foreground" />
+                return key ? (
+                  <CapabilityBadge key={c} capability={key} />
+                ) : (
+                  <Badge
+                    key={c}
+                    icon={<Icon className="text-muted-foreground" />}
+                  >
                     {tr(`models.detail.cap.${c}`)}
-                  </Tag>
+                  </Badge>
                 );
               })}
             </div>

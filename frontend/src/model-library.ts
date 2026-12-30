@@ -36,16 +36,6 @@ export function sortModels<T extends { id: string; size_gb?: number }>(
     .map((x) => x.m);
 }
 
-/** The compared ids after one is ticked or unticked: oldest drops out past the cap. */
-export function toggleCompare(
-  ids: readonly string[],
-  id: string,
-  max = COMPARE_MAX,
-): string[] {
-  if (ids.includes(id)) return ids.filter((x) => x !== id);
-  return [...ids, id].slice(-max);
-}
-
 const PIN_KEY = "yunshu.console.models.pinned";
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;

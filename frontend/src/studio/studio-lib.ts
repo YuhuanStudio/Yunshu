@@ -157,13 +157,26 @@ export function parseTranscript(payload: unknown): {
       ];
     },
   );
-  const words = (Array.isArray(r.words) ? r.words : []).flatMap((w): Segment[] => {
-    const x = rec(w);
-    const word = typeof x.word === "string" ? x.word : typeof x.text === "string" ? x.text : null;
-    return word === null
-      ? []
-      : [{ start: typeof x.start === "number" ? x.start : 0, end: typeof x.end === "number" ? x.end : 0, text: word.trim() }];
-  });
+  const words = (Array.isArray(r.words) ? r.words : []).flatMap(
+    (w): Segment[] => {
+      const x = rec(w);
+      const word =
+        typeof x.word === "string"
+          ? x.word
+          : typeof x.text === "string"
+            ? x.text
+            : null;
+      return word === null
+        ? []
+        : [
+            {
+              start: typeof x.start === "number" ? x.start : 0,
+              end: typeof x.end === "number" ? x.end : 0,
+              text: word.trim(),
+            },
+          ];
+    },
+  );
   return {
     text,
     language: typeof r.language === "string" ? r.language : null,
@@ -233,7 +246,10 @@ export function parseVideoJob(payload: unknown): VideoJobView {
 }
 
 /** Seconds left from the time spent and the fraction done; null until there is something to extrapolate from. */
-export function etaSeconds(elapsedS: number, progressPct: number): number | null {
+export function etaSeconds(
+  elapsedS: number,
+  progressPct: number,
+): number | null {
   if (progressPct <= 1 || progressPct >= 100 || elapsedS <= 0) return null;
   return (elapsedS * (100 - progressPct)) / progressPct;
 }
@@ -250,7 +266,11 @@ export function parseRerank(
   docs: readonly string[],
 ): { index: number; score: number; text: string }[] {
   const r = rec(payload);
-  const rows = Array.isArray(r.results) ? r.results : Array.isArray(r.data) ? r.data : [];
+  const rows = Array.isArray(r.results)
+    ? r.results
+    : Array.isArray(r.data)
+      ? r.data
+      : [];
   return rows
     .flatMap((row) => {
       const x = rec(row);
@@ -301,7 +321,9 @@ export function voiceLabel(v: { id: string; name?: string }): string {
   return v.name?.trim() || v.id;
 }
 
-export function parseVoices(payload: unknown): { id: string; name?: string; custom: boolean }[] {
+export function parseVoices(
+  payload: unknown,
+): { id: string; name?: string; custom: boolean }[] {
   const r = rec(payload);
   return (Array.isArray(r.data) ? r.data : []).flatMap((x) => {
     const v = rec(x);
@@ -321,7 +343,11 @@ export function floatToPcm16B64(samples: Float32Array): string {
   const bytes = new Uint8Array(samples.length * 2);
   const view = new DataView(bytes.buffer);
   for (let i = 0; i < samples.length; i++)
-    view.setInt16(2 * i, Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), true);
+    view.setInt16(
+      2 * i,
+      Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767),
+      true,
+    );
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000)
     bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -342,11 +368,20 @@ export function voiceEvent(raw: unknown): VoiceEvent {
   const e = rec(raw);
   const type = typeof e.type === "string" ? e.type : "";
   if (type === "session.updated") return { kind: "ready" };
-  if (type === "conversation.item.input_audio_transcription.completed" && typeof e.transcript === "string")
+  if (
+    type === "conversation.item.input_audio_transcription.completed" &&
+    typeof e.transcript === "string"
+  )
     return { kind: "user", text: e.transcript };
-  if (/^response\.(output_)?audio_transcript\.delta$/.test(type) && typeof e.delta === "string")
+  if (
+    /^response\.(output_)?audio_transcript\.delta$/.test(type) &&
+    typeof e.delta === "string"
+  )
     return { kind: "assistantDelta", text: e.delta };
-  if (/^response\.(output_)?audio\.delta$/.test(type) && typeof e.delta === "string")
+  if (
+    /^response\.(output_)?audio\.delta$/.test(type) &&
+    typeof e.delta === "string"
+  )
     return { kind: "audio", b64: e.delta };
   if (type === "response.done") return { kind: "done" };
   if (type === "error") {

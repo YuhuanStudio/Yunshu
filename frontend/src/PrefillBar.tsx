@@ -12,7 +12,7 @@ import { prefillSplit } from "./prefill-split";
  */
 export function PrefillBar({
   row,
-  height = 4,
+  height,
   className,
   caption = false,
 }: {
@@ -20,6 +20,7 @@ export function PrefillBar({
     RequestRow,
     "prompt_tokens" | "cached_tokens" | "processed_tokens" | "percent"
   > & { request_id?: string };
+  /** Left out: YunUI's own bar height. */
   height?: number;
   className?: string;
   /** A visible legend line under the bar when there is a cache hit (a tooltip does not exist on a phone). */

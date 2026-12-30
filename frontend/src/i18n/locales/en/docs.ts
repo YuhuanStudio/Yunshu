@@ -51,7 +51,7 @@ const docs: Shape<typeof zh> = {
   "nav.hidden": "{n} more",
   "nav.back": "Back to the console",
   "nav.reference": "Interactive reference (OpenAPI)",
-  "pager": "Previous and next page",
+  pager: "Previous and next page",
   prev: "Previous",
   next: "Next",
   copyLink: "Copy link to this section",
@@ -61,9 +61,6 @@ const docs: Shape<typeof zh> = {
   "notFound.title": "No such docs page",
   "notFound.body": "This address has no docs page.",
   "notFound.back": "Back to the docs home",
-  "link.api": "Full API reference",
-  "link.settings": "What every setting does",
-  "link.keys": "Authentication and keys",
   "link.lead": "Docs",
   "actions.copy": "Copy Markdown",
   "actions.copied": "Copied",
@@ -76,6 +73,11 @@ const docs: Shape<typeof zh> = {
   "fd.noHeadings": "No headings on this page",
   "fd.copyText": "Copy code",
   "fd.copiedText": "Code copied",
+  "link.keys": "Authentication and keys",
+  "link.api": "Full API reference",
+  "link.settings": "What every setting does",
+  "actions.view": "View as Markdown",
+  "reference.search": "Search operations",
 };
 
 export default docs;

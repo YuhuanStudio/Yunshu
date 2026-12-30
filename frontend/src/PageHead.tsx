@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   Button,
   DropdownMenu,
@@ -6,10 +7,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@yuhuanowo/yunui";
-import { PageHeader } from "@yuhuanowo/yunui/patterns";
+import { GroupLabel, PageHeader } from "@yuhuanowo/yunui/patterns";
 import { MoreHorizontal } from "lucide-react";
 import { t } from "./i18n/index.ts";
-import { useMinWidth } from "./ui";
+import { InSettings, useMinWidth } from "./ui";
 
 export interface PageAction {
   key: string;
@@ -24,6 +25,12 @@ export interface PageAction {
   /** Replaces the button where the action is more than a click (a dialog trigger); a phone shows it only when primary. */
   node?: ReactNode;
 }
+
+/** On the engine's pages the row of pages already names this one: the heading is for screen readers and the actions stand
+ *  at the end of that row (null until it is drawn). Undefined elsewhere. */
+export const ActionSlot = createContext<HTMLElement | null | undefined>(
+  undefined,
+);
 
 /**
  * A page's heading and actions. From 640 px up it is YunUI's PageHeader with every action as a button.
@@ -53,6 +60,44 @@ export function PageHead({
         {a.icon}
         {a.label}
       </Button>
+    );
+  const slot = useContext(ActionSlot);
+  const inSettings = useContext(InSettings);
+  if (slot !== undefined && wide)
+    return (
+      <>
+        <h1 className="sr-only">{title}</h1>
+        {slot &&
+          actions.length > 0 &&
+          createPortal(
+            actions.map((a) => (
+              <span key={a.key} className="contents">
+                {button(a)}
+              </span>
+            )),
+            slot,
+          )}
+      </>
+    );
+  // A settings section is headed as the others in that window are, not as a page of its own.
+  if (wide && inSettings)
+    return (
+      <GroupLabel
+        as="h1"
+        title={title}
+        description={description}
+        action={
+          actions.length ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {actions.map((a) => (
+                <span key={a.key} className="contents">
+                  {button(a)}
+                </span>
+              ))}
+            </div>
+          ) : undefined
+        }
+      />
     );
   if (wide)
     return (

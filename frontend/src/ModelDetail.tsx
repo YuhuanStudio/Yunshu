@@ -16,22 +16,19 @@ import { modelRows } from "./model-live";
 import { useSignals } from "./signals";
 import { familyOfKind, shownKind } from "./model-activity";
 import { t } from "./i18n/index.ts";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Card, EmptyState, Alert } from "@yuhuanowo/yunui";
-import { IDBadge } from "@yuhuanowo/yunui/model";
-import { ModelName } from "./ModelName";
-import { LocalModelIcon } from "./ui";
-import { identityOf, useModelDirectory } from "./model-directory";
-import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
+import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
-  Box,
-  ChevronDown,
-  Gauge as GaugeIcon,
-  Loader,
-  Timer,
-  TriangleAlert,
-} from "lucide-react";
+  Button,
+  Card,
+  EmptyState,
+  Alert,
+  Spinner,
+  StateMessage,
+} from "@yuhuanowo/yunui";
+import { ModelName } from "./ModelName";
+import { useModelDirectory } from "./model-directory";
+import { BackLink, DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
+import { Box, ChevronDown, Gauge as GaugeIcon, Timer } from "lucide-react";
 import { getModel, type Connection } from "./api";
 import { ModelActions, type Perform } from "./ModelActions";
 import { LoadFailure } from "./LoadFailure";
@@ -43,7 +40,7 @@ import {
   useEngineOptions,
 } from "./ModelProfile";
 import { LoadingElapsed } from "./loading-clock";
-import { localFacts } from "./LocalInventory";
+import { localFacts } from "./local-models";
 import type { LocalModel } from "./admin-models-api";
 import { SectionCard, type Engine, type Model } from "./ui";
 
@@ -113,7 +110,7 @@ function Description({ text }: { text: string }) {
   }, [text, expanded]);
   return (
     <div
-      className="max-w-2xl text-[15px] text-muted-foreground"
+      className="max-w-2xl text-sm text-muted-foreground"
       data-testid="model-description"
     >
       <p ref={ref} className={expanded ? "" : "line-clamp-3"}>
@@ -123,7 +120,7 @@ function Description({ text }: { text: string }) {
         <Button
           variant="ghost"
           size="sm"
-          className="mt-1 h-auto px-1 text-primary"
+          className="mt-1"
           onClick={() => setExpanded((e) => !e)}
         >
           {expanded ? t("models.detail.showLess") : t("models.detail.showMore")}
@@ -137,30 +134,6 @@ function Description({ text }: { text: string }) {
         {t("models.detail.descDisclaimer")}
       </p>
     </div>
-  );
-}
-
-/** Yunxin's state banner (its suspended-supply banner), for a real condition only: loading or a load error. */
-function Banner({
-  tone,
-  icon,
-  children,
-  role = "status",
-}: {
-  tone: "amber" | "red";
-  icon: ReactNode;
-  children: ReactNode;
-  role?: "status" | "alert";
-}) {
-  return (
-    <Alert
-      className="mt-8"
-      role={role}
-      variant={tone === "amber" ? "warning" : "error"}
-      icon={icon}
-    >
-      {children}
-    </Alert>
   );
 }
 
@@ -178,9 +151,9 @@ export function ModelDetail({
   perform,
   test,
   requestUnload,
-  back,
   freeGb,
   local,
+  listed,
 }: {
   id: string;
   engine: Engine;
@@ -190,26 +163,30 @@ export function ModelDetail({
   perform: Perform;
   test: (id: string) => void;
   requestUnload: (model: Model, button: HTMLButtonElement) => void;
-  back: () => void;
   /** Free GB from the memory ledger; undefined when the server has no ledger. Informs the Load hint only. */
   freeGb?: number | null;
   /** Disk facts for this model from /models/local, when the server has them. */
   local?: LocalModel | null;
+  /** The row of a model the engine has not listed yet. */
+  listed?: Model;
 }) {
   useModelDirectory();
   const { recent } = useSignals();
   const liveRows = modelRows(recent.rows, id).length > 0;
-  const model = engine.status?.models.find((m) => m.id === id);
+  const model: Model | undefined =
+    engine.status?.models.find((m) => m.id === id) ?? listed;
+  // on the disk but not on the engine's list: it has no card, fit estimate or serving profile to ask for
+  const unlisted = !!model?.disk;
   const fitState = useFit(
     connection,
     id,
-    online && !!model && !model.loaded && !model.loading,
+    online && !!model && !unlisted && !model.loaded && !model.loading,
   );
   const options = useEngineOptions(connection, online);
   const [card, setCard] = useState<unknown>(null),
     [cardError, setCardError] = useState("");
   useEffect(() => {
-    if (!online) return;
+    if (!online || unlisted) return;
     const controller = new AbortController();
     setCard(null);
     setCardError("");
@@ -222,12 +199,9 @@ export function ModelDetail({
           setCardError(e instanceof Error ? e.message : String(e));
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, id, online]);
+  }, [connection.baseUrl, connection.token, id, online, unlisted]);
   const backLink = (
-    <Button size="sm" variant="ghost" className="-ml-2 mb-4" onClick={back}>
-      <ArrowLeft size={14} />
-      {t("models.detail.back")}
-    </Button>
+    <BackLink href="#/models">{t("models.detail.back")}</BackLink>
   );
   if (!model)
     return (
@@ -255,7 +229,6 @@ export function ModelDetail({
     );
   // KV precision, expert streaming, drafters and the prefix cache describe a text decoder only.
   const textModel = familyOfKind(shownKind(model)) === "text";
-  const identity = identityOf(model.id);
   const profile = card ? parseProfile(card) : null;
   // The README paragraph is the card's `yunshu.description`; the top-level `description` is OpenRouter's synthesized
   // "vlm, arch, params" string and must not be shown as a README summary.
@@ -265,25 +238,8 @@ export function ModelDetail({
   return (
     <>
       {backLink}
-      <header className="space-y-4" data-testid="model-header">
-        <div className="flex items-center gap-4">
-          <span className="flex-none">
-            <LocalModelIcon id={model.id} size={52} />
-          </span>
-          <div className="min-w-0 flex-1">
-            {identity.developer && (
-              <div className="mb-0.5 text-sm font-medium capitalize text-muted-foreground">
-                {identity.developer}
-              </div>
-            )}
-            <h1 className="heading-lg break-words leading-tight">
-              {identity.name}
-            </h1>
-            <div className="mt-2">
-              <IDBadge text={model.id} truncate={false} />
-            </div>
-          </div>
-        </div>
+      <header className="space-y-3" data-testid="model-header">
+        <ModelName id={model.id} size="header" as="h1" modalities />
         {typeof description === "string" && description && (
           <Description text={description} />
         )}
@@ -301,20 +257,27 @@ export function ModelDetail({
       </header>
       {model && <MemoryTakenNotice model={model} />}
       {model.loading && (
-        <Banner
-          tone="amber"
-          icon={<Loader size={16} className="animate-spin" />}
+        <Alert
+          className="mt-8"
+          role="status"
+          variant="warning"
+          icon={<Spinner className="size-4" />}
         >
           {t("models.detail.banner.loading")} <LoadingElapsed id={model.id} />
-        </Banner>
+        </Alert>
+      )}
+      {model.disk?.problem && (
+        <Alert className="mt-8" variant="warning">
+          {model.disk.problem}
+        </Alert>
       )}
       {model.error && (
-        <Banner tone="red" role="alert" icon={<TriangleAlert size={16} />}>
+        <Alert className="mt-8" role="alert" variant="error">
           <LoadFailure raw={model.error} />
-        </Banner>
+        </Alert>
       )}
-      <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_300px] lg:gap-8">
-        <div className="order-2 min-w-0 space-y-8 lg:order-1">
+      <div className="mt-5 grid grid-cols-1 items-start gap-5 @min-[52rem]/page:grid-cols-[minmax(0,1fr)_16rem]">
+        <div className="@container/main order-2 min-w-0 space-y-5 @min-[52rem]/page:order-1">
           {model.loaded || liveRows ? (
             <ModelPerformance
               model={model}
@@ -345,62 +308,71 @@ export function ModelDetail({
             </a>
           </ModelMemory>
           <ModelRecent model={model} />
-          <Section
-            title={t("models.detail.caps.title")}
-            hint={t("models.detail.caps.hint")}
-            data-testid="model-capabilities"
-          >
-            <div className="space-y-3">
-              <Card className="p-5">
-                <ModelChips chips={chips} />
-              </Card>
-              {!model.loaded && !model.loading && !fitState.unsupported && (
-                <SectionCard
-                  icon={GaugeIcon}
-                  title={t("models.fit.title")}
-                  description={t("models.fit.description")}
-                  data-testid="fit-card"
-                >
-                  {fitState.fit ? (
-                    <div className="space-y-3">
-                      <FitVerdict fit={fitState.fit} />
-                      <FitPanel fit={fitState.fit} />
-                    </div>
-                  ) : (
-                    <p role="status" className="text-sm text-muted-foreground">
-                      {fitState.error
-                        ? t("models.fit.error")
-                        : t("models.fit.checking")}
-                    </p>
-                  )}
-                </SectionCard>
-              )}
-              <PreparePanel
-                connection={connection}
-                modelId={model.id}
-                online={online}
-                loaded={model.loaded}
-              />
-              <Disclosure
-                label={t("models.detail.caps.planShow")}
-                hideLabel={t("models.detail.caps.planHide")}
-                data-testid="model-plan-disclosure"
+          {!unlisted && (
+            <>
+              <Section
+                title={t("models.detail.caps.title")}
+                hint={t("models.detail.caps.hint")}
+                data-testid="model-capabilities"
               >
-                <ModelProfile
-                  card={card}
-                  cardError={cardError}
-                  loaded={model.loaded}
-                  fit={fitState.fit}
-                  sizeGb={model.size_gb ?? null}
-                  options={options}
-                  textModel={textModel}
-                />
-                {textModel && <EngineOptionsCard options={options} />}
-                <SamplingDefaults card={card} />
-              </Disclosure>
-            </div>
-          </Section>
-          <ModelCardRaw card={card} error={cardError} online={online} />
+                <div className="space-y-3">
+                  <Card className="p-4">
+                    <ModelChips chips={chips} />
+                  </Card>
+                  {!model.loaded && !model.loading && !fitState.unsupported && (
+                    <SectionCard
+                      icon={GaugeIcon}
+                      title={t("models.fit.title")}
+                      description={t("models.fit.description")}
+                      data-testid="fit-card"
+                    >
+                      {fitState.fit ? (
+                        <div className="space-y-3">
+                          <FitVerdict fit={fitState.fit} />
+                          <FitPanel fit={fitState.fit} />
+                        </div>
+                      ) : (
+                        <StateMessage
+                          role="status"
+                          size="line"
+                          status={fitState.error ? "error" : "loading"}
+                          title={
+                            fitState.error
+                              ? t("models.fit.error")
+                              : t("models.fit.checking")
+                          }
+                        />
+                      )}
+                    </SectionCard>
+                  )}
+                  <PreparePanel
+                    connection={connection}
+                    modelId={model.id}
+                    online={online}
+                    loaded={model.loaded}
+                  />
+                  <Disclosure
+                    label={t("models.detail.caps.planShow")}
+                    hideLabel={t("models.detail.caps.planHide")}
+                    data-testid="model-plan-disclosure"
+                  >
+                    <ModelProfile
+                      card={card}
+                      cardError={cardError}
+                      loaded={model.loaded}
+                      fit={fitState.fit}
+                      sizeGb={model.size_gb ?? null}
+                      options={options}
+                      textModel={textModel}
+                    />
+                    {textModel && <EngineOptionsCard options={options} />}
+                    <SamplingDefaults card={card} />
+                  </Disclosure>
+                </div>
+              </Section>
+              <ModelCardRaw card={card} error={cardError} online={online} />
+            </>
+          )}
         </div>
         <ModelFacts
           model={model}

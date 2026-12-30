@@ -36,18 +36,12 @@ const iconByKey = new Map(
   ]),
 );
 
-export default function LocalModelIcon({
-  id,
-  size = 28,
-}: {
-  id: string;
-  size?: number;
-}) {
+/** The model's icon file: the one YunUI ships, else the developer's own avatar; null while there is none. */
+function useIconFile(id: string) {
   const identity = identityOf(id);
   // The developer comes from the engine (the checkpoint's own card); the icon from YunUI's registry.
   const path = getModelIconPath(identity.developer, id);
   const file = path?.replace(/^\/icons\//, "");
-  const developer = identity.developer ?? "";
   const [bundledFailed, setBundledFailed] = useState(false);
   const [bundledUrl, setBundledUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -75,17 +69,35 @@ export default function LocalModelIcon({
     };
   }, [file, id]);
   const url = hasBundled && !bundledFailed ? bundledUrl : fallback;
+  return {
+    url: failed ? null : url,
+    developer: identity.developer ?? "",
+    onError: () => {
+      if (url !== fallback) setBundledFailed(true);
+      else setFailed(true);
+    },
+  };
+}
+
+/** The same file for a place that takes a URL (ModelCard's developer mark). */
+export const useModelIconUrl = (id: string) => useIconFile(id).url;
+
+export default function LocalModelIcon({
+  id,
+  size = 28,
+}: {
+  id: string;
+  size?: number;
+}) {
+  const { url, developer, onError } = useIconFile(id);
   // The slot has its final size from the first paint. Until the icon file loads, and for a family YunUI has no
   // icon for (Kokoro, Z-Image, an unknown fine-tune), a neutral tile with the modality glyph fills it, so no
   // row is ever left without an icon and nothing around it moves when the file arrives.
-  if (!url || failed) return <ModalityTile id={id} size={size} />;
+  if (!url) return <ModalityTile id={id} size={size} />;
   return (
     <span
       data-icon-slot=""
-      onErrorCapture={() => {
-        if (url !== fallback) setBundledFailed(true);
-        else setFailed(true);
-      }}
+      onErrorCapture={onError}
       aria-hidden="true"
       className="inline-flex shrink-0 items-center justify-center"
       style={{ width: size, height: size }}

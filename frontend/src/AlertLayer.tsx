@@ -209,7 +209,8 @@ export function AlertLayer({
     : engine.staleConsoleBuild
       ? "stale"
       : null;
-  if (build && !isDismissed(`build:${build}`))
+  // (the dev server is always newer than the build behind the proxy)
+  if (build && !import.meta.env.DEV && !isDismissed(`build:${build}`))
     items.push(
       <AlertCapsule
         key="build"
@@ -328,7 +329,7 @@ export function AlertLayer({
     <div
       ref={layer}
       data-testid="alert-layer"
-      className={`pointer-events-none absolute z-40 flex max-w-full flex-col-reverse items-end gap-2 px-4 lg:px-6 [&>*]:pointer-events-auto ${onRow ? "bottom-0 right-0 pb-3" : "inset-x-0"}`}
+      className={`pointer-events-none absolute z-40 flex max-w-full flex-col-reverse items-end gap-2 px-4 lg:px-6 [&>*]:pointer-events-auto ${onRow ? "bottom-0 right-0 pb-3 lg:bottom-2 lg:right-2" : "inset-x-0"}`}
       style={
         onRow ? undefined : { bottom: `calc(var(--island-clear) + ${EDGE})` }
       }

@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  Spinner,
-} from "@yuhuanowo/yunui";
+import { Picker, StateMessage } from "@yuhuanowo/yunui";
 import { PageHeader } from "@yuhuanowo/yunui/patterns";
 import { createOpenAPIPageBase } from "fumadocs-openapi/ui/base";
 import { createShikiFactory } from "fumadocs-core/highlight/shiki";
@@ -119,28 +112,38 @@ export default function ApiReference() {
         title={t("docs.nav.reference")}
         description={t("docs.reference.description")}
       />
-      <Select
+      <Picker
+        aria-label={t("docs.reference.operation")}
+        options={operations.map((op) => {
+          const [m, at] = op.split(" ");
+          return {
+            value: op,
+            label: `${m.toUpperCase()} ${at}`,
+            searchText: op,
+          };
+        })}
         value={operation}
-        onValueChange={(value) => {
+        onChange={(value) => {
           setSelected(value);
           location.hash =
             docHref("api/reference") +
             "?operation=" +
             encodeURIComponent(value);
         }}
-      >
-        <SelectTrigger aria-label={t("docs.reference.operation")}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className="max-w-[calc(100vw-1rem)] [&_[data-radix-select-viewport]]:h-auto [&_[data-radix-select-viewport]]:max-h-[min(22rem,var(--radix-select-content-available-height))]">
-          {operations.map((op) => (
-            <SelectItem key={op} value={op}>
-              {op.toUpperCase().split(" ")[0]} {op.split(" ")[1]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {error && <p role="alert">{t("docs.error.body")}</p>}
+        searchable
+        labels={{
+          search: t("docs.reference.search"),
+          clearSearch: t("models.picker.clearSearch"),
+          noResults: t("models.picker.noResults"),
+        }}
+      />
+      {error && (
+        <StateMessage
+          status="error"
+          size="panel"
+          title={t("docs.error.body")}
+        />
+      )}
       {schema ? (
         <OpenAPIPage
           key={operation}
@@ -148,7 +151,13 @@ export default function ApiReference() {
           operations={[{ method: method as "get", path }]}
         />
       ) : (
-        !error && <Spinner />
+        !error && (
+          <StateMessage
+            status="loading"
+            size="panel"
+            title={t("docs.loading")}
+          />
+        )
       )}
       <nav
         className="border-t border-border pt-4"

@@ -1,6 +1,6 @@
 import { isEmptyValue } from "./pair-text.ts";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Progress, StatusIndicator } from "@yuhuanowo/yunui";
+import { Alert, Button, Progress, StatusIndicator } from "@yuhuanowo/yunui";
 import { Rocket } from "lucide-react";
 import { t } from "./i18n/index.ts";
 import { Details } from "./Details";
@@ -124,7 +124,6 @@ export function PreparePanel({
         {running && (
           <div className="space-y-1.5">
             <Progress
-              className="h-1.5"
               {...(pct != null ? { value: pct } : { indeterminate: true })}
               label={t("models.prepare.progressAria")}
             />
@@ -165,11 +164,7 @@ export function PreparePanel({
             )}
           </div>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-error">
-            {error}
-          </p>
-        )}
+        {error && <Alert variant="error">{error}</Alert>}
       </div>
     </SectionCard>
   );

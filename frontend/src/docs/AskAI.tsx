@@ -210,9 +210,9 @@ export default function AskAI({
         </Alert>
       )}
       {error && (
-        <p role="alert" className="mb-2 text-sm text-destructive">
+        <Alert className="mb-2" variant="error">
           {tr(`docs.ask.error.${error}`)}
-        </p>
+        </Alert>
       )}
       {(unavailable || error) && (
         <Button
@@ -231,7 +231,7 @@ export default function AskAI({
     </>
   );
   const dockFootnote = (
-    <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+    <p className="mt-1.5 text-center text-xs text-muted-foreground">
       {t("docs.ask.disclaimer")}
     </p>
   );

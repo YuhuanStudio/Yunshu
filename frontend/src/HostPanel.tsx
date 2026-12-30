@@ -6,18 +6,13 @@ import {
   CollapsibleTrigger,
   Alert,
 } from "@yuhuanowo/yunui";
-import {
-  DetailList,
-  DetailRow,
-  SectionRow,
-  StatCard,
-} from "@yuhuanowo/yunui/patterns";
+import { DetailList, DetailRow, GroupLabel } from "@yuhuanowo/yunui/patterns";
 import { Activity, ChevronDown, Cpu, Thermometer, Zap } from "lucide-react";
 import { ChartCard, SeriesChart } from "./AnalyticsPanels";
 import type { HostTelemetry, HostSystem } from "./host-api";
 import type { HostState } from "./host-hook";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
-import { clock, fixed, number } from "./ui";
+import { clock, fixed, number, Tile } from "./ui";
 
 /** A sample older than this is stale: the values stay (dimmed) and the age says so. */
 export const HOST_STALE_S = 6;
@@ -91,12 +86,13 @@ export function HostPanel({
   }));
   return (
     <section
-      className="space-y-3"
+      className="space-y-3 [&>:first-child]:mb-0"
       data-testid="host-panel"
       data-state={tm.state}
       data-stale={stale ? "true" : undefined}
     >
-      <SectionRow
+      <GroupLabel
+        as="h2"
         title={t("overview.host.title")}
         action={
           <span
@@ -129,11 +125,11 @@ export function HostPanel({
       ) : (
         <>
           <div
-            className={`grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4 ${stale ? "opacity-60" : ""}`}
+            className={`grid grid-cols-2 gap-2 sm:gap-3 @min-[60rem]/page:grid-cols-4 ${stale ? "opacity-60" : ""}`}
             data-stat-grid=""
             data-testid="host-stats"
           >
-            <StatCard
+            <Tile
               wrapSubtext
               compact
               icon={Zap}
@@ -154,7 +150,7 @@ export function HostPanel({
                   : t("overview.host.domainsSumUnknown")
               }
             />
-            <StatCard
+            <Tile
               wrapSubtext
               compact
               icon={Activity}
@@ -174,7 +170,7 @@ export function HostPanel({
                   : t("overview.host.activeUnknown")
               }
             />
-            <StatCard
+            <Tile
               wrapSubtext
               compact
               icon={Thermometer}
@@ -194,7 +190,7 @@ export function HostPanel({
                   : t("overview.host.dieMax")
               }
             />
-            <StatCard
+            <Tile
               wrapSubtext
               compact
               icon={Cpu}
@@ -320,20 +316,23 @@ export function HostPanel({
             {t("overview.host.honesty")}
           </p>
           {Object.keys(r).length > 0 && (
-            <ul
-              className="mt-2 space-y-0.5 text-xs text-muted-foreground"
-              data-testid="host-reasons"
-            >
-              {Object.entries(r).map(([k, v]) => (
-                <li key={k}>
-                  <span className="font-mono">{k}</span>
-                  {" · "}
-                  {has(`overview.host.reason.${v}`)
-                    ? tr(`overview.host.reason.${v}`)
-                    : v}
-                </li>
-              ))}
-            </ul>
+            <div data-testid="host-reasons">
+              <DetailList className="mt-2">
+                {Object.entries(r).map(([k, v]) => (
+                  <DetailRow
+                    key={k}
+                    label={<span className="font-mono">{k}</span>}
+                    value={
+                      has(`overview.host.reason.${v}`)
+                        ? tr(`overview.host.reason.${v}`)
+                        : v
+                    }
+                    mono={false}
+                    maxLines={6}
+                  />
+                ))}
+              </DetailList>
+            </div>
           )}
         </CollapsibleContent>
       </Collapsible>

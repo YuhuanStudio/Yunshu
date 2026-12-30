@@ -1,6 +1,7 @@
 import { PrefillBar } from "./PrefillBar";
 import { prefillSplit } from "./prefill-split";
 import { SegmentedBar } from "@yuhuanowo/yunui";
+import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import { number, Readout } from "./ui";
 import {
@@ -165,18 +166,19 @@ export function TurnStages({ row }: { row: Row }) {
       <p className="text-xs text-muted-foreground">
         {t("requests.stage.title")}
       </p>
-      <ul className="grid grid-cols-[1fr_auto] gap-x-4 text-xs tabular-nums">
+      <DetailList className="gap-1">
         {s.rows.map((r) => (
-          <li key={r.name} className="contents">
-            <span
-              className={r.inside ? "pl-4 text-muted-foreground" : undefined}
-            >
-              {stageName(r.name)}
-            </span>
-            <span className="text-right">{formatMs(r.ms)}</span>
-          </li>
+          <DetailRow
+            key={r.name}
+            label={
+              <span className={r.inside ? "pl-4" : undefined}>
+                {stageName(r.name)}
+              </span>
+            }
+            value={formatMs(r.ms)}
+          />
         ))}
-      </ul>
+      </DetailList>
       {s.totalMs != null && (
         <p className="text-xs text-muted-foreground tabular-nums">
           {t("requests.stage.total", { time: formatMs(s.totalMs) })}
@@ -207,7 +209,7 @@ export function PrefillMeter({ row }: { row: Row }) {
           )}
         </span>
       </div>
-      <PrefillBar row={row} height={6} caption />
+      <PrefillBar row={row} caption />
     </div>
   );
 }

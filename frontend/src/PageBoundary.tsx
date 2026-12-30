@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { Button } from "@yuhuanowo/yunui";
+import { Button, StateMessage } from "@yuhuanowo/yunui";
+import { BoundedText } from "@yuhuanowo/yunui/patterns";
 import { t } from "./i18n/index.ts";
 import { reloadForChunk } from "./lazy-page";
 
@@ -38,39 +39,37 @@ export class PageBoundary extends Component<
   render() {
     if (this.state.error)
       return (
-        <div
+        <StateMessage
           role="alert"
           data-testid="page-error"
-          className="mx-auto w-full max-w-2xl space-y-3 p-6"
-        >
-          <h1 className="text-xl font-semibold">{t("shell.boundary.title")}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t("shell.boundary.body")}
-          </p>
-          <pre className="max-h-40 overflow-auto rounded-lg border border-border bg-(--bg-elevated) p-3 font-mono text-xs whitespace-pre-wrap break-all">
-            {this.state.error.message}
-          </pre>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              onClick={() =>
-                CHUNK_FAILED.test(this.state.error?.message ?? "")
-                  ? reloadForChunk()
-                  : this.setState((s) => ({
-                      error: null,
-                      attempt: s.attempt + 1,
-                    }))
-              }
-            >
-              {t("shell.boundary.retry")}
-            </Button>
-            {this.props.onDocs && (
+          status="error"
+          size="section"
+          as="h1"
+          title={t("shell.boundary.title")}
+          description={
+            <>
+              {t("shell.boundary.body")}
+              <BoundedText
+                className="mt-2 font-mono text-xs"
+                maxLines={4}
+                text={this.state.error.message}
+              />
+            </>
+          }
+          retryLabel={t("shell.boundary.retry")}
+          onRetry={() =>
+            CHUNK_FAILED.test(this.state.error?.message ?? "")
+              ? reloadForChunk()
+              : this.setState((s) => ({ error: null, attempt: s.attempt + 1 }))
+          }
+          action={
+            this.props.onDocs && (
               <Button size="sm" variant="ghost" onClick={this.props.onDocs}>
                 {t("shell.boundary.docs")}
               </Button>
-            )}
-          </div>
-        </div>
+            )
+          }
+        />
       );
     return (
       <div key={this.state.attempt} className="contents">

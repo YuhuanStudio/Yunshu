@@ -309,6 +309,8 @@ export type LocalModel = {
   outputModalities: string[];
   architecture: string | null;
   parameters: string | null;
+  /** The same as a number, when the engine counts them. */
+  parameterCount: number | null;
   quantBits: number | null;
   contextLength: number | null;
   capabilities: string[];
@@ -344,6 +346,7 @@ export function parseLocal(raw: unknown): LocalInventory {
         outputModalities: strs(x.output_modalities),
         architecture: str(x.architecture),
         parameters: typeof x.parameters === "string" ? x.parameters : null,
+        parameterCount: num(x.parameters),
         quantBits: num(rec(x.quantization).bits),
         contextLength: num(x.context_length),
         capabilities: strs(x.capabilities),
