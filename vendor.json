@@ -2176,7 +2176,8 @@
       "why": "MiniCPM-o 5.5 needs the release causal HiFT and cached flow, rather than substituting the non-causal StepAudio2 vocoder.",
       "tests": [
         "tests/unit/test_minicpm_voice_stream.py"
-      ]
+      ],
+      "status": "active"
     },
     {
       "kind": "derived",
@@ -2196,7 +2197,8 @@
       "why": "MiniCPM-o 5.5 needs the release causal HiFT and cached flow, rather than substituting the non-causal StepAudio2 vocoder.",
       "tests": [
         "tests/unit/test_minicpm_voice_stream.py"
-      ]
+      ],
+      "status": "active"
     }
   ],
   "inspired": [

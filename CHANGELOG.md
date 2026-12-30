@@ -110,6 +110,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- MiniCPM-o 5.5: chat with text, pictures and recordings, and spoken answers in Chinese and English. `/v1/chat/completions` with `modalities: ["text", "audio"]`, `/v1/omni/speech/stream` and the Realtime API speak while the answer is being written: the first sound comes 0.75 s after the request (median of 40 short answers on an M5 Max). Traditional Chinese is shown as written and spoken correctly. `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` prepare a checkpoint. Its live mode (listening while it talks) is not served yet.
+- `POST /v1/chat/completions` returns spoken answers of Qwen3-Omni and MiniCPM-o 5.5: WAV or PCM for a complete reply, PCM in the stream.
 - A model says where its build comes from: the engine looks a local folder up on the Hugging Face Hub (proved by the sizes of its weight files, not by its name) and the model page shows the repository, who quantized it and with what, and the original model with its introduction, licence and languages. New: `GET /v1/yunshu/models/{id}/hub`. `YUNSHU_HUB_LOOKUP` turns it off; only public repository names are sent.
 - Messages streams mark cut blocks as incomplete when resumption is enabled.
 - Messages validates `server_timeout_minutes` and `resumption`, enforces the requested deadline, and reports unavailable resumption at a max-token stop.
