@@ -1195,7 +1195,8 @@ def _is_conversion_note(paragraph: str, *, must_say: bool = True) -> bool:
         re.search(
             r"convert(ed)?\b.*\b(to|into|with|using|from)\b|\bmlx[- ](conversion|format|version|lm|vlm)\b"
             r"|\bconversion of\b|\bfor apple silicon\b|\bmlx-(lm|vlm|audio)\b|\bquantiz(ed|ation) (version|of)\b|\blicen[sc]e\b|\binherits\b",
-            paragraph,
+            # a long introduction may speak of its licence or heritage further down
+            paragraph if must_say else paragraph[:250],
             re.I,
         )
     )
@@ -1300,7 +1301,10 @@ def introduction(readme: str, name: str) -> str | None:
     """The paragraph of a model's own README that introduces it, or None. The one that names the model and says what it is
     wins over earlier ones: makers put notes on sampling, hardware and news above and below it."""
     words = [w for w in re.split(r"[-_ ]+", name) if len(w) > 2]
-    family = words[0].lower() if words else ""
+    # without its version: the README of "VoxCPM1.5" introduces "VoxCPM"
+    first = words[0].lower() if words else ""
+    stem = re.match(r"[a-z]{3,}", first)
+    family = stem.group(0) if stem else first
     best: tuple[float, str] | None = None
     for i, raw in enumerate(_readme_paragraphs(readme)[1][:40]):
         sentences = re.split(r"(?<=[.!?。])\s+", html.unescape(raw).strip())

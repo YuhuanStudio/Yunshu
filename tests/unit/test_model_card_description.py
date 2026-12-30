@@ -109,3 +109,15 @@ def test_the_introduction_is_the_paragraph_about_the_model(name, readme, starts)
 def test_a_readme_of_usage_alone_has_no_introduction():
     usage = "laya.load() builds the model without a random initialisation, so loading is faster.\n"
     assert introduction(usage, "laya") is None
+
+
+def test_a_long_introduction_may_mention_its_heritage_and_the_name_its_version():
+    text = (
+        "The Qwen3 Embedding model series is the latest model of the Qwen family, built for text embedding and ranking. "
+        + "It offers many sizes and covers many tasks for many people in many places around the world today. "
+        * 2
+        + "This series inherits the multilingual skills of its foundation.\n"
+    )
+    assert introduction(text, "Qwen3-Embedding-0.6B").startswith("The Qwen3 Embedding")
+    said = "VoxCPM is a novel tokenizer-free speech system for natural voices.\n"
+    assert introduction(said, "VoxCPM1.5") == said.strip()

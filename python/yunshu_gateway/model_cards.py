@@ -45,6 +45,7 @@ def _with_hub(card: ModelCard, path: str) -> ModelCard:
     if theirs and up["license"] != card.origin.get("license"):
         borrowed.update(license=up["license"], license_name=None, license_link=None)
     card.origin = {
+        **card.origin,
         "license": card.origin.get("license") or up.get("license"),
         "languages": card.origin.get("languages") or up.get("languages") or [],
         **borrowed,
