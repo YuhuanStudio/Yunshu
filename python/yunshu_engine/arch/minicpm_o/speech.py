@@ -25,7 +25,6 @@ from mlx_vlm.models.minicpmo.tts import (
 )
 
 SPOKEN_FROM, SPOKEN_TO = "<|tts_bos|>", "<|tts_eos|>"
-TOKENS_PER_SECOND = 25
 
 
 def head_config(raw: dict[str, Any]) -> MiniCPMTTSConfig:
