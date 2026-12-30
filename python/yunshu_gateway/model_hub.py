@@ -33,7 +33,7 @@ HUB = "https://huggingface.co"
 REPO = re.compile(r"[A-Za-z0-9][\w.-]{0,95}/[A-Za-z0-9][\w.-]{0,95}\Z")
 API_BYTES, README_BYTES = 8 * 1024 * 1024, 1024 * 1024
 KEPT_S, MISSED_S = 30 * 86400, 86400
-VERSION = 4  # of the record; a change makes old files be asked again
+VERSION = 5  # of the record; a change makes old files be asked again
 _WEIGHTS = (".safetensors", ".npz", ".gguf")
 _MAX_UP = 4
 
@@ -337,7 +337,9 @@ def _above(info: dict[str, Any], fetch: Fetch, search: bool) -> dict[str, Any] |
     if found:
         return found
     # last: a base_model of another name. "Qwen2.5-7B-Instruct-4bit" names Qwen2.5-7B, its original's own line copied
-    return _api(parents[0], fetch) if parents and relation == "quantized" else None
+    # (the Hub calls a copy that does not say what it is a "finetune"; its own "quantized" tag says otherwise)
+    copy = relation == "quantized" or "quantized" in (info.get("tags") or [])
+    return _api(parents[0], fetch) if parents and copy else None
 
 
 def _made_by(path: Path) -> str | None:

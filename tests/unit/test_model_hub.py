@@ -182,6 +182,19 @@ def test_a_conversion_reaches_an_original_of_another_name(tmp_path):
     assert model_hub.ask(repo, path, hub)["upstream"]["repo"] == base
 
 
+def test_a_copy_the_hub_calls_a_finetune_still_leads_to_its_base(tmp_path):
+    path = folder(tmp_path / "mlx-community", "Qwen3-8B-Typed-MXFP4", SIZES)
+    repo = "mlx-community/Qwen3-8B-Typed-MXFP4"
+    base = "Qwen/Qwen3-9Z"
+    hub = Hub(
+        {
+            repo: info(repo, SIZES, tags=["quantized", f"base_model:finetune:{base}"]),
+            base: info(base),
+        }
+    )
+    assert model_hub.ask(repo, path, hub)["upstream"]["repo"] == base
+
+
 def test_the_cards_converted_from_line_leads_up(tmp_path):
     path = folder(tmp_path / "mlx-community", "Qwen3-8B-4bit", SIZES)
     repo = "mlx-community/Qwen3-8B-4bit"
