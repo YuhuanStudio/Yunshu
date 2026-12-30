@@ -5356,17 +5356,6 @@
       "why": "generate_with_fallback: the try with the highest average log probability is returned when the whole temperature ladder fails (ported into whisper_steps, SPEC-114)",
       "commit": "6cb639e",
       "reviewed_date": "2026-12-26"
-    },
-    {
-      "repo": "https://huggingface.co/openbmb/MiniCPM-o-5_5",
-      "clone": "reference/minicpm-o55-live",
-      "globs": [
-        "utils.py",
-        "modeling_minicpmo.py"
-      ],
-      "why": "SPEC-207: the lead reference ports the release causal HiFT and cached flow into MLX; source file SHA256 values are recorded in derived entries. No upstream git clone is installed at this relative alias.",
-      "commit": "e2f38d975dd3",
-      "reviewed_date": "2026-12-31"
     }
   ],
   "packages": [

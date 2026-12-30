@@ -131,7 +131,9 @@ class SpeechHead(nn.Module):
     def room(self, state: ReplyState, words: int) -> bool:
         """Whether the voice can still place a piece of ``words`` tokens after what it has said."""
         need = words + 2 + sound_budget(words)
-        return state.cache[0].offset + need <= self.tts.config.max_position_embeddings
+        return bool(
+            state.cache[0].offset + need <= self.tts.config.max_position_embeddings
+        )
 
     def tokens(
         self,
