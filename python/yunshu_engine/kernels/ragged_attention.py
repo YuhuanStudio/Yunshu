@@ -588,13 +588,14 @@ def tile_for(head_dim: int, group: int) -> bool:
     return head_dim == 256 and group <= 8 and tile_ready()
 
 
-ONE_TOKEN_MAX_GROUP = 4  # query heads per KV head up to which the one-token kernel beats the tile kernel (M5 Max, below)
+ONE_TOKEN_MAX_GROUP = 6  # query heads per KV head up to which the one-token kernel beats the tile kernel (M5 Max, below)
 
 
 def tile_serves(head_dim: int, group: int, tokens: int, q8: bool = False) -> bool:
-    """Whether a step of ``tokens`` per row runs the tile kernel. A one-token step pads to 8 there: that is free on the
-    matrix units with 8 heads a group (MiniCPM-o 5.5 at 2300 entries: tile 120 tok/s, one-token kernel 104) and costs
-    with 4 (Qwen3.5-9B: 74 against 80; short prompts alike on both). int8 keys: the tile family only."""
+    """Whether a step of ``tokens`` per row runs the tile kernel. A one-token step pads to 8 there, which the matrix units
+    repay only with many heads a group. The kernels alone, 8K / 32K keys, one-token against tile: 4 heads +18 / +15 %,
+    6 heads +7 / +17 %, 8 heads -31 / -30 %. Served: Qwen3.5-9B (4) 74 -> 80 tok/s at 2300 entries, MiniCPM-o 5.5 (8)
+    120 -> 104. int8 keys: the tile family only."""
     if not tile_for(head_dim, group):
         return False
     return q8 or tokens > 1 or group > ONE_TOKEN_MAX_GROUP
