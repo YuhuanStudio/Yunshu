@@ -5,7 +5,12 @@ import { requestJson, type Connection } from "./api";
 import { dateOnly } from "./i18n/format.ts";
 import { t } from "./i18n/index.ts";
 import { Section } from "./ModelSections";
-import { hubUrl, parseHubFacts, type HubFacts } from "./model-origin.ts";
+import {
+  hubParameters,
+  hubUrl,
+  parseHubFacts,
+  type HubFacts,
+} from "./model-origin.ts";
 import { number } from "./ui";
 
 /** The engine may have to ask the Hub first; the page does not wait for it. */
@@ -61,10 +66,15 @@ const params = (n: number) =>
 export function ModelOrigin({
   facts,
   widths,
+  parameters,
+  lookupTables,
 }: {
   facts: HubFacts;
   /** Bit widths the weights are packed at, from the model card. */
   widths: number[];
+  /** The model card's own parameter count, which the quick facts show. */
+  parameters: number | null;
+  lookupTables: boolean;
 }) {
   const { repository, build, upstream, finetunedFrom } = facts;
   // the folder's repository is itself the original when no copy was made
@@ -83,6 +93,7 @@ export function ModelOrigin({
     .filter(Boolean)
     .join(" · ");
   const copy = original && (repository || build);
+  const total = hubParameters(upstream.parameters, parameters, lookupTables);
   return (
     <Section title={t("models.detail.origin.title")} data-testid="model-origin">
       <Card className="grid gap-4 p-5 sm:grid-cols-2">
@@ -139,10 +150,14 @@ export function ModelOrigin({
               t("models.detail.facts.languages"),
               upstream.languages.join(", "),
             )}
-            {upstream.parameters != null &&
+            {total &&
               row(
-                t("models.detail.facts.parameters"),
-                params(upstream.parameters),
+                t(
+                  total.withTables
+                    ? "models.detail.origin.parametersWithTables"
+                    : "models.detail.facts.parameters",
+                ),
+                params(total.count),
                 true,
               )}
             {finetunedFrom.length > 0 &&

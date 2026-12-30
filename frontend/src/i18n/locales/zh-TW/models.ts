@@ -505,6 +505,7 @@ const models = {
   "detail.origin.maker": "開發者",
   "detail.origin.published": "發布日期",
   "detail.origin.finetunedFrom": "微調自",
+  "detail.origin.parametersWithTables": "參數量（含查表）",
   "failure.remoteCode": "這個模型要執行自帶的程式碼才能載入，Yunshu 預設不允許。",
   "failure.tokenizer": "模型缺少分詞器檔案，或檔案無法讀取。請重新下載。",
   "failure.files": "模型檔案不完整。請重新下載。",

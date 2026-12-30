@@ -103,6 +103,23 @@ export function parseHubFacts(body: unknown): HubFacts | null {
   };
 }
 
+/**
+ * The Hub's parameter count beside the page's own: not said twice when they agree within 5 %, and said to hold the
+ * lookup tables when that is what makes it larger.
+ */
+export function hubParameters(
+  hub: number | null,
+  local: number | null,
+  lookupTables: boolean,
+): { count: number; withTables: boolean } | null {
+  if (hub == null) return null;
+  if (local != null && Math.abs(hub - local) <= local * 0.05) return null;
+  return {
+    count: hub,
+    withTables: lookupTables && local != null && hub > local,
+  };
+}
+
 /** Whether `text` is the introduction of a model other than the folder's own repository. */
 export function originalsIntroduction(
   facts: HubFacts | null,

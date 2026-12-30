@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { originalsIntroduction, parseHubFacts } from "../src/model-origin.ts";
+import {
+  hubParameters,
+  originalsIntroduction, parseHubFacts } from "../src/model-origin.ts";
 
 const answer = {
   known: true,
@@ -49,4 +51,14 @@ test("an introduction is the original's only when the folder is a copy", () => {
   assert.equal(originalsIntroduction(facts, "The card's own words."), null);
   const own = parseHubFacts({ ...answer, repository: answer.upstream })!;
   assert.equal(originalsIntroduction(own, "A is a model."), null);
+});
+
+test("the Hub's parameter count is shown only where it says something else", () => {
+  assert.equal(hubParameters(36.5e9, 36.3e9, true), null);
+  assert.deepEqual(hubParameters(56.8e9, 36.3e9, true), {
+    count: 56.8e9,
+    withTables: true,
+  });
+  assert.equal(hubParameters(7e9, 16e9, false)?.withTables, false);
+  assert.equal(hubParameters(8e9, null, false)?.count, 8e9);
 });

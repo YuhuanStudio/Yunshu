@@ -1341,7 +1341,8 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
     quant = quantization_info(config, p)
     block = config.get("quantization") or config.get("quantization_config")
     block = block if isinstance(block, dict) and block.get("bits") else quant
-    weights = model_origin.precision(weight_headers(p), block)
+    headers = weight_headers(p)
+    weights = model_origin.precision(headers, block)
     if quant is None and weights["bits"]:
         # packed weights whose config does not say so (mflux writes the width into a component's index)
         quant = {
@@ -1390,7 +1391,12 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         parameters=params,
         quantization=quant,
         dtype=weights["dtype"],
-        origin={**model_origin.origin(p), "description_from": description_from},
+        origin={
+            **model_origin.origin(p),
+            "description_from": description_from,
+            # the parameter count leaves lookup tables out; others' counts may hold them
+            "lookup_tables": any(model_origin.is_lookup(n) for h in headers for n in h),
+        },
         input_modalities=ins,
         output_modalities=outs,
         checkpoint_modalities={

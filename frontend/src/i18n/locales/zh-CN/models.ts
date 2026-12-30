@@ -508,6 +508,7 @@ const models: Shape<typeof zh> = {
   "detail.origin.maker": "开发者",
   "detail.origin.published": "发布日期",
   "detail.origin.finetunedFrom": "微调自",
+  "detail.origin.parametersWithTables": "参数量（含查表）",
   "failure.remoteCode": "这个模型要执行自带的代码才能加载，Yunshu 默认不允许。",
   "failure.tokenizer": "模型缺少分词器文件，或文件无法读取。请重新下载。",
   "failure.files": "模型文件不完整。请重新下载。",

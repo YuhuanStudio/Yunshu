@@ -214,3 +214,18 @@ def test_a_model_that_clones_a_voice_takes_a_recording(tmp_path, monkeypatch):
         monkeypatch.setattr(model_card, "request_parameters", lambda *a, t=takes: t)
         model_card._STATIC_CACHE.clear()
         assert build_model_card(str(path)).input_modalities == inputs
+
+
+def test_a_card_says_whether_lookup_tables_are_left_out_of_its_count(tmp_path):
+    for name, weights, tables in (
+        ("Plain", {"a.weight": ("F32", (4,))}, False),
+        (
+            "Tabled",
+            {"a.weight": ("F32", (4,)), "m.ngram_embedding.weight": ("F32", (8,))},
+            True,
+        ),
+    ):
+        path = tmp_path / name
+        _weights(path / "model.safetensors", weights)
+        (path / "config.json").write_text(json.dumps({"model_type": "llama"}))
+        assert build_model_card(str(path)).origin["lookup_tables"] is tables

@@ -361,6 +361,8 @@ export function ModelDetail({
           {hub && (
             <ModelOrigin
               facts={hub}
+              parameters={profile?.parameters ?? null}
+              lookupTables={profile?.lookupTables ?? false}
               widths={
                 profile?.widths.length
                   ? profile.widths
