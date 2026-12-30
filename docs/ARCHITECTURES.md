@@ -10,7 +10,7 @@ drift from the code. An unsupported entry always carries its reason.
 
 | architecture | model types |
 |---|---|
-| qwen35 | `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, `fish_thinker` |
+| qwen35 | `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, `fish_thinker`, `minicpmo5_5` |
 | qwen4 | `qwen4_exp`, `qwen4_moe` |
 | yunmo_next | `yunmo_next` |
 | generic (fallback) | `glm5_next` |

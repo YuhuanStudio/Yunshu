@@ -610,6 +610,9 @@ class MediaMixin:
             or getattr(proc, "video_processor", None) is None
         ):
             return False
+        kind = (getattr(self, "_config", None) or {}).get("model_type")
+        if registry.traits(kind).video_as_frames:
+            return False
         cfg = getattr(model, "config", None)
         return any(
             getattr(cfg, name, None) is not None
