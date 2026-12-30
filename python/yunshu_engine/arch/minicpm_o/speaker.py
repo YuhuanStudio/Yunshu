@@ -27,6 +27,25 @@ _MANNER = {
 }
 
 
+# a spoken turn names its media ``audio``; the prompt builder every chat request goes through reads the request's words
+_REQUEST_WORD = {"audio": "input_audio", "image": "image_url", "video": "video_url"}
+
+
+def _in_request_words(conversation: list[dict]) -> list[dict]:
+    return [
+        {
+            **m,
+            "content": [
+                {**p, "type": _REQUEST_WORD.get(p.get("type"), p.get("type"))}
+                for p in m["content"]
+            ],
+        }
+        if isinstance(m.get("content"), list)
+        else m
+        for m in conversation
+    ]
+
+
 class NativeSpeaker:
     sample_rate = 24000
     allow_draft = True
@@ -95,7 +114,7 @@ class NativeSpeaker:
 
                     videos.append(load_video_file(self.processor, part["video"]))
         ids, kwargs, salt = self.prepare_served(
-            conversation,
+            _in_request_words(conversation),
             images,
             audio,
             False,

@@ -139,10 +139,15 @@ def test_a_reply_is_thought_in_the_voice_it_is_said_in():
     ]
     speaker.prepare(talk, voice="ZH")
     head, *rest = seen["conversation"]
-    assert head["role"] == "system" and rest == talk[1:]
+    assert head["role"] == "system"
     kinds = [p["type"] for p in head["content"]]
-    assert kinds[:3] == ["text", "audio", "text"]
+    assert kinds[:3] == ["text", "input_audio", "text"]
+    # the words the prompt builder gives a place to: with ``audio`` a clip had none and the request was refused
+    assert [p["type"] for p in rest[0]["content"]] == ["input_audio"]
+    from yunshu_engine.engine_prompt import _MEDIA_PARTS
+
+    assert _MEDIA_PARTS["input_audio"] == "audio"
     assert head["content"][-1]["text"] == "Answer in rhymes."
     assert seen["audio"] == ["/m/zh.wav", "/tmp/q.wav"]  # in the order of the prompt
     speaker.prepare(talk, voice="nobody")
-    assert seen["conversation"] == talk and seen["audio"] == ["/tmp/q.wav"]
+    assert seen["conversation"][0] == talk[0] and seen["audio"] == ["/tmp/q.wav"]
