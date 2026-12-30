@@ -33,6 +33,8 @@ def test_the_owned_body_dispatches_the_fused_norm_on_the_certified_head(monkeypa
 
     from yunshu_engine.blocks import gdn_split
 
+    monkeypatch.setattr(mx, "default_device", lambda: mx.gpu)
+
     def lossless_default(self, q, k):
         return "upstream"
 

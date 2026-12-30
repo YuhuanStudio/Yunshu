@@ -30,7 +30,6 @@ def build_parser():
 
 async def run(args):
     import mlx.core as mx
-    from mlx_vlm.models.qwen4_exp import language as ql
 
     from yunshu_engine import settings
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
@@ -42,9 +41,9 @@ async def run(args):
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=512))
     await engine.start()
     lm = engine._model.language_model
-    fwd = ql._QWEN4_BATCH_INVARIANT_FORWARD
+    fwd = lm._yunshu_qwen4_verifier
     original = type(fwd)._gated_delta
-    GDNWindowRecurrence.install_cache_replay()
+    GDNWindowRecurrence.install_cache_replay(fwd)
     out = args.out.open("w")
 
     def emit(row):

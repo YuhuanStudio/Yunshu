@@ -57,7 +57,9 @@ def _drafters(
 
 
 def _decode_set(layer: Any, kv_format: str, dflash: Any = None) -> Any:
-    verifier = arch_registry.load("qwen35").LOAD_HOOKS().exact_speculative_verifier()
+    verifier = (
+        arch_registry.load("qwen35").LOAD_HOOKS().exact_speculative_verifier(layer.lm)
+    )
     return dflash if dflash is not None else DecodeBatch(layer.lm, kv_format, verifier)
 
 

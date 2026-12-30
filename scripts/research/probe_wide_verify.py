@@ -78,9 +78,11 @@ def setup(model_dir: str, lane_linear: bool = True):
     from yunshu_engine.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
 
-    omlx.apply()
     model, processor = load(model_dir)
     lm = model.language_model
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
+    omlx.apply(lm, prepare(lm))
     if lane_linear:
         from yunshu_engine.blocks import linear as ll
         from yunshu_engine.kernels import arming
@@ -88,7 +90,7 @@ def setup(model_dir: str, lane_linear: bool = True):
         ll.convert(lm)
         arming.set_stock_rows(ll.PIECE)
     install_invariant(lm, providers=qwen35_omlx.invariant_providers())
-    GDNWindowRecurrence.install()
+    GDNWindowRecurrence.install(model=lm)
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
     ragged_kv.register_attention_patcher(

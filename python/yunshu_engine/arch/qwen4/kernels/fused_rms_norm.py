@@ -68,7 +68,7 @@ from yunshu_engine.kernels.patching import PatchSet
 _PATCHES = PatchSet()
 
 
-def install() -> bool:
+def install(model: Any) -> bool:
     """Replace ``Qwen4ExpRMSNorm.__call__`` (idempotent); raises if upstream's method is not the one this
     replacement was written against. False when the installed mlx-vlm has no Qwen4 module to patch."""
     try:
@@ -85,7 +85,11 @@ def install() -> bool:
             "review kernels/fused_rms_norm.py against the new upstream source (just vendor-check)"
         )
     rms_norm_call._yunshu_fused_norm = True  # type: ignore[attr-defined]
-    _PATCHES.setattr(cls, "__call__", rms_norm_call)
+    for _, module in model.named_modules():
+        if isinstance(module, cls) and not getattr(
+            type(module).__call__, "_yunshu_fused_norm", False
+        ):
+            _PATCHES.bind(module, "__call__", rms_norm_call)
     return True
 
 

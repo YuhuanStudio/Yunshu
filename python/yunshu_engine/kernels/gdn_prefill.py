@@ -31,7 +31,7 @@ _PATCHES = PatchSet()
 logger = logging.getLogger(__name__)
 
 MIN_TOKENS = 64
-_STATE = {
+_STATE: dict[str, Any] = {
     "installed": False,
     "enabled": False,
     "chunked": True,
@@ -248,23 +248,15 @@ def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
 
         supported._yunshu_split_prefill = True  # type: ignore[attr-defined]
         _PATCHES.setattr(lm, "_supports_batch_invariant_decode", supported)
-    gdn_qk_eps.install_lossless_default()  # the stock q/k norm the owned body falls back to (before any fused normalisation)
+    gdn_qk_eps.install_lossless_default(
+        lm
+    )  # the stock q/k norm the owned body falls back to (before any fused normalisation)
     from ..blocks import gdn_split
 
     gdn_split.own_all(lm, gdn_cls)
     from ..blocks import rewind
 
     rewind.install()  # an interior checkpoint inside a one-span prompt records the causal windows (family adapter `inline_tail`)
-    original = gdn_cls._causal_conv1d_decode
-    if not getattr(original, "_yunshu_split_prefill", False):
-
-        def conv(layer, inputs):
-            if split_math():
-                return layer.conv1d(inputs)
-            return original(layer, inputs)
-
-        conv._yunshu_split_prefill = True  # type: ignore[attr-defined]
-        _PATCHES.setattr(gdn_cls, "_causal_conv1d_decode", conv)
 
 
 def chunked_padded(q, k, v, g, beta, state, mask=None):
@@ -308,13 +300,15 @@ def install_state() -> tuple[bool, bool]:
     return bool(_STATE["enabled"]), bool(_STATE["chunked"])
 
 
-def _patch_kernel(chunked: bool = True, family: str | None = None) -> bool:
+def _patch_kernel(
+    chunked: bool = True, family: str | None = None, model: Any = None
+) -> bool:
     """The kernel half of ``blocks.gdn_window.GDNWindowRecurrence.install``: patch ``mlx_vlm.models.qwen3_5.gated_delta.gated_delta_kernel`` (idempotent); True when active.
 
     ``chunked=False`` (Flash-Next): split mode is enabled but the recurrence stays on the upstream per-token step
     kernel: ``mx.fast.gated_delta_update`` is 1.8-5.7% off the fp32 recurrence on this model's gates (step: 2e-7), so a
     prompt span is cut-independent through the sequential recurrence, not the chunked one."""
-    gdn_qk_eps.install_lossless_default()
+    gdn_qk_eps.install_lossless_default(model)
     if family is None:
         _STATE["chunked"] = bool(chunked)
     else:  # that family's own recurrence choice (kernels/scope.py), not the last installer's
@@ -348,11 +342,26 @@ def _patch_kernel(chunked: bool = True, family: str | None = None) -> bool:
                 return mx.fast.gated_delta_update(q, k, v, g, beta, state, mask)
             return step(q, k, v, g, beta, state, mask)
 
-        _PATCHES.setattr(gd, "gated_delta_kernel", gated_delta_kernel)
+        from ..blocks.owned import function_globals
+
+        _STATE["kernel"] = gated_delta_kernel
+        _STATE["update"] = function_globals(
+            gd.gated_delta_update, {"gated_delta_kernel": gated_delta_kernel}
+        )
         _STATE["installed"] = True
         logger.info(
             "GDN prefill: mx.fast.gated_delta_update for chunks >= %d", MIN_TOKENS
         )
+    if model is not None:
+        from ..blocks.owned import bind_globals
+
+        update = _STATE["update"]
+        for _, module in model.named_modules():
+            bind_globals(module, {"gated_delta_update": update})
+            _PATCHES.bind(module, "_yunshu_gated_delta_update", staticmethod(update))
+        helpers = getattr(model, "_yunshu_verify_helpers", None)
+        if helpers is not None:
+            _PATCHES.setattr(helpers, "gated_delta_update", update)
     if scope.put("gdn_enabled", True):
         _STATE["enabled"] = True
     return True

@@ -59,29 +59,38 @@ class GDNWindowRecurrence:
     # ── install: the one entry point for the GDN recurrence kernels ──────────────────
 
     @staticmethod
-    def install_cache_replay() -> bool:
+    def install_cache_replay(verifier: Any) -> bool:
         """Flash-Next geometry: the ArraysCache ``deferred`` recurrent-state record, then both qwen4_exp layer loops'
         ``_gated_delta`` / ``_gated_delta_rows`` pointed at the fused verify plan (``qwen4_gdn.gated_delta*``).
         Idempotent; False when mlx-vlm has no Qwen4 module."""
         from yunshu_engine.kernels.omlx_q4 import gdn_verify_fused
 
-        if not _REPLAY_PROVIDERS or not all(point() for point in _REPLAY_PROVIDERS):
+        if not _REPLAY_PROVIDERS or not all(
+            point(verifier) for point in _REPLAY_PROVIDERS
+        ):
             return False
         cast(Any, gdn_verify_fused).apply_arrays_cache_replay_patch()
         return True
 
     @staticmethod
     def install(
-        chunked: bool = True, family: str | None = None, *, cache_replay: bool = False
+        chunked: bool = True,
+        family: str | None = None,
+        *,
+        cache_replay: bool = False,
+        model: Any = None,
+        verifier: Any = None,
     ) -> bool:
         """Patch ``gated_delta_kernel`` with the split-aware dispatch of ``kernels/gdn_prefill`` (idempotent,
         family-scoped state through ``kernels/scope``); with ``cache_replay`` also the Flash-Next cache/verify install.
         True when the kernel patch is active (and, with ``cache_replay``, the verify install took)."""
         from yunshu_engine.kernels import gdn_prefill
 
-        ok = gdn_prefill._patch_kernel(chunked, family)
+        ok = gdn_prefill._patch_kernel(chunked, family, model)
         if cache_replay:
-            ok = GDNWindowRecurrence.install_cache_replay() and ok
+            if verifier is None:
+                raise ValueError("cache replay needs the model's private verifier")
+            ok = GDNWindowRecurrence.install_cache_replay(verifier) and ok
         return ok
 
     @classmethod
@@ -161,7 +170,9 @@ class GDNWindowRecurrence:
                 )
             ]
             q, k = m._normalize_qk(q, k)
-            out, new_state = gd.gated_delta_update(
+            out, new_state = getattr(
+                m, "_yunshu_gated_delta_update", gd.gated_delta_update
+            )(
                 q,
                 k,
                 v,

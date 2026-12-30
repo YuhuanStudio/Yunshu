@@ -88,15 +88,17 @@ def tiny():
     from yunshu_engine.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import install
 
-    omlx.apply()
     mx.random.seed(23)
     lm = LanguageModel(tiny_config())
     lm.set_dtype(mx.bfloat16)
     nn.quantize(lm, group_size=64, bits=4)
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
+    omlx.apply(lm, prepare(lm))
     lane_linear.convert(lm)
     arming.set_stock_rows(lane_linear.PIECE)
     install(lm, providers=qwen35_omlx.invariant_providers())
-    GDNWindowRecurrence.install()
+    GDNWindowRecurrence.install(model=lm)
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
     ragged_kv.register_attention_patcher(

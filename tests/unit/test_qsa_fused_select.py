@@ -100,9 +100,15 @@ def test_batched_rows():
 def test_install_replaces_the_method_and_pins_the_patched_signature():
     import inspect
 
-    qfs.install()
-    qfs.install()
-    cls = qfs._language().Qwen4ExpQSAIndexer
+    from mlx_vlm.models.qwen4_exp.config import TextConfig
+
+    from tests.support.qwen4_mtp_support import tiny_config
+
+    base = qfs._language().Qwen4ExpQSAIndexer
+    module = base(TextConfig.from_dict(tiny_config()))
+    qfs.install(module)
+    qfs.install(module)
+    cls = type(module)
     try:
         assert cls.select_from_projected._yunshu_fused_select
         assert (

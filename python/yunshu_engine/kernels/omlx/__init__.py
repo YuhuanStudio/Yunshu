@@ -79,15 +79,15 @@ def is_nax_available() -> bool:
     return bool(gpu_probe.caps().nax)
 
 
-def apply() -> dict:
+def apply(model, verifier, drafter=None) -> dict:
     """Install the verify kernels once.
 
     Row-exact verify (every multi-row projection on one-row decode arithmetic,
     each row on its own one-row SDPA plan) is not a setting: serial target-row
     verify turns ``_STATE["row_exact"]`` on around a round.
     """
-    if _STATE["applied"] is not None:
-        return cast(dict, _STATE["applied"])
+    if getattr(model, "_yunshu_verify_kernels", None) is not None:
+        return cast(dict, model._yunshu_verify_kernels)
     import mlx_vlm.speculative.mtp as mtp
 
     from . import (
@@ -100,10 +100,21 @@ def apply() -> dict:
 
     applied = {}
     for name, fn in (
-        ("verify_linear", verify_linear.apply),
-        ("gdn_prework", gdn_prework.apply_qwen35_gdn_prework_patch),
-        ("sdpa_split", verify_sdpa_split.apply_qwen35_verify_sdpa_split_patch),
-        ("verify_qmm", verify_qmm.apply_verify_qmm_patch),
+        ("verify_linear", lambda: verify_linear.apply(verifier)),
+        (
+            "gdn_prework",
+            lambda: gdn_prework.apply_qwen35_gdn_prework_patch(model, verifier),
+        ),
+        (
+            "sdpa_split",
+            lambda: verify_sdpa_split.apply_qwen35_verify_sdpa_split_patch(
+                model, verifier
+            ),
+        ),
+        (
+            "verify_qmm",
+            lambda: verify_qmm.apply_verify_qmm_patch(model, verifier, drafter),
+        ),
         ("gdn_replay", gdn_verify_fused.apply_arrays_cache_replay_patch),
     ):
         try:
@@ -137,6 +148,7 @@ def apply() -> dict:
     arm(dflash, "_dflash_verify_greedy")
     arm(dflash, "_dflash_verify")
 
+    _PATCHES.setattr(model, "_yunshu_verify_kernels", applied)
     _STATE["applied"] = applied
     logger.info(
         "Qwen MTP verify kernels: %s (row_exact=%s)",

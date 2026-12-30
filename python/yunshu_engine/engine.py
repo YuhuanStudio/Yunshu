@@ -187,13 +187,13 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self._backend_caps: Any = None
         self._mx_large_model = False
 
-        from .kernels.scope import ScopedExecutor
+        from .kernels.scope import ModelScope, ScopedExecutor
         from .mlx_executor import get_mlx_executor
 
-        self._executor = ScopedExecutor(
-            get_mlx_executor(),
-            lambda: getattr(self.__dict__.get("_hooks"), "family", None),
+        self._kernel_scope = ModelScope(
+            lambda: getattr(self.__dict__.get("_hooks"), "family", None)
         )
+        self._executor = ScopedExecutor(get_mlx_executor(), self._kernel_scope)
 
     @property
     def model_name(self) -> str:
@@ -812,6 +812,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             if isinstance(target := getattr(m, "_yunshu_window_target", None), str)
         }
         window_store.drop(targets)
+        from .kernels import scope
+
+        if kernel_scope := getattr(self, "_kernel_scope", None):
+            scope.release(kernel_scope)
 
     async def _stop_step(self, what: str, fn) -> None:
         """One of ``stop``'s jobs on the MLX thread. A failure is logged and never aborts the stop (the model

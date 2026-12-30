@@ -17,15 +17,15 @@ counter are identical to upstream's; only the order in which the reads happen di
 from __future__ import annotations
 
 import os
-import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
 from yunshu_engine import engagement
+from yunshu_engine.kernels import install_registry
+from yunshu_engine.kernels.patching import PatchSet
 
-_STATE: dict = {"installed": False, "original": None, "threads": 0}
-_LOCK = threading.Lock()
+_PATCHES = PatchSet()
 
 
 def _fd(table, path: str) -> int:
@@ -200,43 +200,58 @@ def parallel_read_rows_interleaved(table, row_ids, threads: int, dtypes: dict):
     return tuple(out)
 
 
-def install(threads: int) -> bool:
-    """Patch upstream's ``_read_rows`` to read in parallel; 0 restores upstream. True if active."""
-    try:
-        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+def install(table, threads: int) -> bool:
+    """Bind parallel reads to this table only; 0 keeps its stock reader."""
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
-        ple_storage = qwen4_first_module("ple_storage")
-    except Exception:  # noqa: BLE001 - mlx_vlm without a Qwen4 module
+    ple_storage = qwen4_first_module("ple_storage")
+    if ple_storage is None or not isinstance(
+        table, ple_storage.QuantizedMMapNGramEmbedding
+    ):
         return False
-    if ple_storage is None:
+    if threads <= 0:
         return False
-    cls = ple_storage.QuantizedMMapNGramEmbedding
-    with _LOCK:
-        if _STATE["original"] is None:
-            _STATE["original"] = cls._read_rows
-        original = _STATE["original"]
-        if threads <= 0:
-            cls._read_rows = original
-            _STATE.update(installed=False, threads=0)
-            return False
-        dtypes = ple_storage._DTYPES
-
-        def _read_rows(self, row_ids):
-            if not len(row_ids):
-                return original(self, row_ids)
-            engagement.count(
-                "ple_ssd_rows"
-            )  # one parallel SSD row read (per layer step)
-            if self._interleaved is not None:
-                return parallel_read_rows_interleaved(self, row_ids, threads, dtypes)
-            if not self._shards:
-                return original(self, row_ids)
-            return parallel_read_rows(self, row_ids, threads, dtypes)
-
-        cls._read_rows = _read_rows
-        _STATE.update(installed=True, threads=threads)
+    if getattr(table, "_yunshu_read_threads", None) == threads:
         return True
+    original = getattr(type(table), "_yunshu_read_original", type(table)._read_rows)
+    dtypes = ple_storage._DTYPES
+
+    def _read_rows(self, row_ids):
+        if not len(row_ids):
+            return original(self, row_ids)
+        engagement.count("ple_ssd_rows")
+        if self._interleaved is not None:
+            return parallel_read_rows_interleaved(self, row_ids, threads, dtypes)
+        if not self._shards:
+            return original(self, row_ids)
+        return parallel_read_rows(self, row_ids, threads, dtypes)
+
+    _PATCHES.bind(table, "_yunshu_read_original", original)
+    _PATCHES.bind(table, "_read_rows", _read_rows)
+    _PATCHES.bind(table, "_yunshu_read_threads", threads)
+    return True
 
 
-def active_threads() -> int:
-    return int(_STATE["threads"]) if _STATE["installed"] else 0
+def active_threads(table) -> int:
+    return int(getattr(table, "_yunshu_read_threads", 0))
+
+
+def install_model(model, threads: int) -> int:
+    layers = getattr(getattr(model, "model", None), "layers", ())
+    count = 0
+    for layer in layers:
+        table = getattr(
+            getattr(getattr(layer, "ple", None), "ple_embedding", None),
+            "ngram_embedding",
+            None,
+        )
+        if table is not None:
+            count += install(table, threads)
+    return count
+
+
+def uninstall() -> None:
+    _PATCHES.restore()
+
+
+install_registry.register("arch.qwen4.ple_parallel", uninstall, patches=_PATCHES)

@@ -16,7 +16,10 @@ from typing import Any, cast
 
 from ..kernels import install_registry
 
-_CLASSES: dict[tuple[type, type], type] = {}
+_CLASSES: weakref.WeakValueDictionary[tuple[type, type], type] = (
+    weakref.WeakValueDictionary()
+)
+_binding_attr = "_yunshu_binding_base"
 _base_attr = "_yunshu_owned_base"  # the attribute that names the model's own class on an owned subclass
 
 
@@ -26,31 +29,32 @@ class ClassSwaps:
     ``kernels.install_registry`` so ``restore_all`` can undo class swaps like PatchSet patches."""
 
     def __init__(self) -> None:
-        self._items: list[tuple[weakref.ref, type]] = []
+        self._items: list[tuple[weakref.ref, weakref.ref[type]]] = []
 
     def swap(self, module: Any, cls: type) -> None:
-        self._items.append((weakref.ref(module), type(module)))
+        self._items.append((weakref.ref(module), weakref.ref(type(module))))
         module.__class__ = cls
 
     def active(self) -> bool:
         return any(
-            (m := ref()) is not None and type(m) is not original
+            (m := ref()) is not None and type(m) is not original()
             for ref, original in self._items
         )
 
     def restore(self, owner: str | None = None) -> int:
         """Put the classes back (all, or only the modules whose owned class names ``owner`` in ``OWNED_BY``); the number restored."""
         count = 0
-        kept: list[tuple[weakref.ref, type]] = []
+        kept: list[tuple[weakref.ref, weakref.ref[type]]] = []
         for ref, original in reversed(self._items):
             module = ref()
-            if module is None:
+            original_class = original()
+            if module is None or original_class is None:
                 continue
             if owner is not None and getattr(type(module), "OWNED_BY", None) != owner:
                 kept.append((ref, original))
                 continue
-            if type(module) is not original:
-                module.__class__ = original
+            if type(module) is not original_class:
+                module.__class__ = original_class
                 count += 1
         self._items[:] = reversed(kept)
         return count
@@ -61,18 +65,17 @@ _SWAPS = ClassSwaps()  # every module ``own`` swapped, for ``release_all``
 
 def base_class(cls: type) -> type:
     """The model's own class: ``cls`` itself unless it is an owned subclass (``owned_class``)."""
-    while _base_attr in cls.__dict__:
-        cls = cls.__dict__[_base_attr]
+    while _base_attr in cls.__dict__ or _binding_attr in cls.__dict__:
+        cls = cls.__dict__.get(_base_attr, cls.__dict__.get(_binding_attr))
     return cls
 
 
 def is_owned(module: Any) -> bool:
-    return _base_attr in type(module).__dict__
+    return any(_base_attr in cls.__dict__ for cls in type(module).__mro__)
 
 
 def owned_class(base: type, mixin: type) -> type:
     """The subclass of ``base`` (same ``__name__`` / ``__module__``) that adds ``mixin`` in front; cached per pair."""
-    base = base_class(base)
     key = (base, mixin)
     cls = _CLASSES.get(key)
     if cls is None:
@@ -108,7 +111,8 @@ def disown(module: Any) -> bool:
     """Put the model's own class back; False when the module was not owned."""
     if not is_owned(module):
         return False
-    module.__class__ = base_class(type(module))
+    cls = next(cls for cls in type(module).__mro__ if _base_attr in cls.__dict__)
+    module.__class__ = cls.__dict__[_base_attr]
     return True
 
 
@@ -126,3 +130,95 @@ def release(owner: str) -> int:
 install_registry.register(
     "blocks.owned", cast(Callable[[], None], release_all), active=_SWAPS.active
 )
+
+
+def instance_class(module: Any) -> type:
+    """A private method table for this instance, preserving its MRO and parameter identity.
+
+    Methods are installed directly, so dispatch adds no Python call. Never cache this
+    class: installed closures may refer to this model, its dtype or its loader settings.
+    PatchSet treats it as a weak target, so the table cannot keep unloaded weights alive.
+    """
+    cls = type(module)
+    if _binding_attr not in cls.__dict__:
+        cls = type(
+            cls.__name__,
+            (cls,),
+            {
+                "__module__": cls.__module__,
+                "__qualname__": cls.__qualname__,
+                _binding_attr: cls,
+            },
+        )
+        module.__class__ = cls
+    return cls
+
+
+def function_globals(
+    fn: Any, replacements: dict[str, Any], *, namespace: dict[str, Any] | None = None
+) -> Any:
+    """Copy a Python function's namespace at install time, keeping its call shape."""
+    import types
+
+    if namespace is None:
+        namespace = {**fn.__globals__, **replacements}
+    else:
+        namespace.update(replacements)
+    new = types.FunctionType(
+        fn.__code__, namespace, fn.__name__, fn.__defaults__, fn.__closure__
+    )
+    new.__kwdefaults__ = fn.__kwdefaults__
+    new.__dict__.update(fn.__dict__)
+    new.__module__, new.__qualname__, new.__doc__ = (
+        fn.__module__,
+        fn.__qualname__,
+        fn.__doc__,
+    )
+    return new
+
+
+def bind_globals(module: Any, replacements: dict[str, Any]) -> None:
+    """Bind Python methods to a private namespace without adding a forwarding call.
+
+    Bridges keep the original classes in the MRO: an upstream zero-argument
+    super() therefore reaches the private parent before the upstream parent.
+    Only methods that read a replaced name are copied. No upstream dictionary
+    or function's globals are mutated.
+    """
+    import types
+
+    def copied(fn):
+        names = replacements.keys() & set(fn.__code__.co_names) & fn.__globals__.keys()
+        if not names:
+            return fn
+        if all(fn.__globals__[name] is replacements[name] for name in names):
+            return fn
+        return function_globals(fn, {name: replacements[name] for name in names})
+
+    def bridge(cls):
+        parents = [
+            parent for base in cls.__bases__ if (parent := bridge(base)) is not base
+        ]
+        methods = {}
+        for name, value in vars(cls).items():
+            if isinstance(value, types.FunctionType):
+                replacement = copied(value)
+                if replacement is not value:
+                    methods[name] = replacement
+        if not methods and not parents:
+            return cls
+        return type(
+            cls.__name__,
+            (cls, *parents),
+            {
+                "__module__": cls.__module__,
+                "__qualname__": cls.__qualname__,
+                _binding_attr: cls,
+                **methods,
+            },
+        )
+
+    cls = bridge(type(module))
+    if cls is not type(module):
+        _SWAPS.swap(module, cls)
+        install_registry.touched("blocks.owned")

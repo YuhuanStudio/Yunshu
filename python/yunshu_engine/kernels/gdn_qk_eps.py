@@ -21,6 +21,7 @@ from yunshu_engine.kernels import install_registry
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
+_POLICY = {"lossless": False}
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,17 @@ PER_HEAD_DIM = "per_head_dim"
 REVIEWED_MLX_VLM = ("0.7.10", "0.7.11", "0.7.12", "0.8.0", "0.8.1", "0.8.4")
 
 
-def install_lossless_default() -> bool:
+def normalize(self, q, k):
+    inv = k.shape[-1] ** -0.5
+    return (inv**2) * mx.fast.rms_norm(q, None, BASE_EPS), inv * mx.fast.rms_norm(
+        k, None, BASE_EPS
+    )
+
+
+normalize._yunshu_lossless_qk = True  # type: ignore[attr-defined]
+
+
+def install_lossless_default(model=None) -> bool:
     """Retain v0.7.8 q/k arithmetic across the reviewed dependency upgrade.
 
     b8bf04c changes the normalization itself, not just its implementation.
@@ -70,18 +81,15 @@ def install_lossless_default() -> bool:
     from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
     cls = Qwen3_5GatedDeltaNet
-    if getattr(cls, "_yunshu_lossless_qk_default", False):
-        return False
-
-    def normalize(self, q, k):
-        inv = k.shape[-1] ** -0.5
-        return (inv**2) * mx.fast.rms_norm(q, None, BASE_EPS), inv * mx.fast.rms_norm(
-            k, None, BASE_EPS
-        )
-
-    normalize._yunshu_lossless_qk = True  # type: ignore[attr-defined]  # the fused norm-scale kernel is certified against exactly this function
-    _PATCHES.setattr(cls, "_normalize_qk", normalize)
-    _PATCHES.setattr(cls, "_yunshu_lossless_qk_default", True)
+    _POLICY["lossless"] = True
+    if model is not None:
+        for _, module in getattr(model, "named_modules", lambda: [("", model)])():
+            if (
+                isinstance(module, cls)
+                and type(module)._normalize_qk is cls._normalize_qk
+            ):
+                _PATCHES.bind(module, "_normalize_qk", normalize)
+                _PATCHES.bind(module, "_yunshu_lossless_qk_default", True)
     qk_norm_kind.cache_clear()
     return True
 
@@ -92,10 +100,10 @@ def candidates(head_dim: int = HEAD_DIM) -> dict[str, float]:
 
 def _matches(fn, eps: float, head_dim: int) -> bool:
     # A tiny-magnitude input: mean(x^2) is of the order of eps, so a wrong eps changes every output.
-    x = mx.full((1, 2, 2, head_dim), 1e-3, dtype=mx.float32) * mx.arange(1, 5).reshape(
-        1, 2, 2, 1
-    )
     with mx.stream(mx.cpu):
+        x = mx.full((1, 2, 2, head_dim), 1e-3, dtype=mx.float32) * mx.arange(
+            1, 5
+        ).reshape(1, 2, 2, 1)
         q, k = fn(x, x)
         inv = head_dim**-0.5
         want_q = (inv**2) * mx.fast.rms_norm(x, None, eps)
@@ -126,6 +134,8 @@ def qk_norm_kind() -> str | None:
     # read-only: the install happens in exactly one place, the round driver start (a render must not change
     # the arithmetic of every family that shares the class; ISOLATION.md)
     try:
+        if _POLICY["lossless"]:
+            return measure(lambda q, k: normalize(None, q, k))
         return measure()
     except Exception:
         logger.warning(
@@ -164,6 +174,7 @@ def render(source: str, head_dim: str | int = HEAD_DIM) -> str:
 def uninstall_lossless_default() -> None:
     """Put back the upstream q/k normalization."""
     _PATCHES.restore()
+    _POLICY["lossless"] = False
     qk_norm_kind.cache_clear()
 
 

@@ -914,7 +914,7 @@ def fused_chain_forward(
     engagement.count("qwen4_fused_hc")  # once per packed step
     ql = qwen4_first_module("language")
     assert ql is not None
-    fwd = ql._QWEN4_BATCH_INVARIANT_FORWARD
+    fwd = getattr(lm, "_yunshu_qwen4_verifier", ql._QWEN4_BATCH_INVARIANT_FORWARD)
     model = lm.model
     streams = model.args.hc_count
     widths = [int(t.shape[1]) for t in tokens]
@@ -1217,7 +1217,7 @@ def _row_verify(lm: Any, t, cache, medium, capture_ids=()):
             return hidden, list(out.hidden_states), transaction
         ql = qwen4_first_module("language")
         assert ql is not None
-        out = ql._QWEN4_BATCH_INVARIANT_FORWARD(
+        out = getattr(lm, "_yunshu_qwen4_verifier", ql._QWEN4_BATCH_INVARIANT_FORWARD)(
             lm, t, cache=cache, position_ids=positions[0], skip_logits=True
         )
         return out.hidden_states[-1], [], transaction
@@ -1284,7 +1284,13 @@ def chain_forward(
             _abort_all([transaction for _, _, transaction in rows])
             raise
         return rows
-    native = cast(Any, qwen4_first_module("language")).Qwen4ExpBatchInvariantForward
+    native = type(
+        getattr(
+            lm,
+            "_yunshu_qwen4_verifier",
+            cast(Any, qwen4_first_module("language"))._QWEN4_BATCH_INVARIANT_FORWARD,
+        )
+    )
     return [
         (hidden, [], transaction)
         for hidden, transaction in native_chain_forward(
@@ -1527,7 +1533,9 @@ class FlashNextHead:
         omlx_decode = _omlx()
         ql = qwen4_first_module("language")
         assert ql is not None
-        fwd = ql._QWEN4_BATCH_INVARIANT_FORWARD
+        fwd = getattr(
+            self.lm, "_yunshu_qwen4_verifier", ql._QWEN4_BATCH_INVARIANT_FORWARD
+        )
         d = self.drafter
         layer = d.layers[0]
         streams = int(d.args.hc_count)

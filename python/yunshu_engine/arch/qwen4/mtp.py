@@ -129,7 +129,9 @@ def lane_projections(lm: Any, *, head: bool, group: bool = True) -> dict:
     if group:
         from yunshu_engine.kernels import lane_virtual
 
-        lane_virtual.install_qwen4()
+        from .bindings import prepare
+
+        lane_virtual.install_qwen4(prepare(lm)[0])
     from yunshu_engine import arithmetic_id
     from yunshu_engine.arch.plan import EMPTY_PLAN
 

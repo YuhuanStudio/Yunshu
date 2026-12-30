@@ -5,14 +5,13 @@ from functools import wraps
 
 import mlx.nn as nn
 
-from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.omlx import (
     packed_linear,
-    verify_qmm,
     row_exact_qmv,
+    verify_qmm,
 )
-
+from yunshu_engine.kernels.patching import PatchSet
 
 _PATCHES = PatchSet()
 
@@ -22,14 +21,12 @@ def _routes_quantized_linear() -> bool:
     return verify_qmm._is_armed() or verify_qmm.is_row_exact_armed()
 
 
-def apply():
+def apply(verifier):
     """Route the Qwen3.5 verifier's projections. The route is the Qwen3.5 class's own: the Qwen4 verifier inherits
     that class (and so resolves its module's names), and the shared ``mlx_vlm.speculative.ops.linear`` is every
     model's. A route changed for either changed the arithmetic of whatever else the process served (two Flash-Next
     or Qwen4 rows side by side answered differently once a Qwen3.5 model had been loaded)."""
-    from mlx_vlm.models.qwen3_5.speculative_verifier import (
-        Qwen3_5BatchInvariantForward as cls,
-    )
+    cls = type(verifier)
 
     if getattr(cls._linear, "_omlx_mtp_batch_linear", False):
         return

@@ -82,6 +82,11 @@ class SplitPrefillGDN:
     training: bool
     OWNED_BY = "kernels.gdn_prefill"  # the patching module whose uninstall releases the modules owned with this mixin
 
+    def _causal_conv1d_decode(self, inputs):
+        if span.split_active():
+            return self.conv1d(inputs)
+        return super()._causal_conv1d_decode(inputs)  # type: ignore[misc]
+
     def __call__(self, inputs, mask=None, cache=None, **kwargs):
         if not span.split_active() or not conv_eligible(
             self, inputs, mask, cache, kwargs
@@ -93,6 +98,10 @@ class SplitPrefillGDN:
         )
 
         from ..kernels import gdn_prefill
+
+        gated_delta_update = getattr(
+            self, "_yunshu_gated_delta_update", gated_delta_update
+        )
 
         B, S, _ = inputs.shape
         mixed_qkv = self.in_proj_qkv(inputs)

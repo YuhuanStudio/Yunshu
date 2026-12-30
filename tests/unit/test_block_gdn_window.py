@@ -214,10 +214,11 @@ def test_install_is_the_one_entry_point_and_idempotent(monkeypatch):
     original = gd.gated_delta_kernel
     try:
         assert GDNWindowRecurrence.install(chunked=False, family=None)
-        patched = gd.gated_delta_kernel
+        patched = gdn_prefill._STATE["kernel"]
         assert patched is not original
         assert GDNWindowRecurrence.install(chunked=False, family=None)
-        assert gd.gated_delta_kernel is patched  # idempotent
+        assert gd.gated_delta_kernel is original
+        assert gdn_prefill._STATE["kernel"] is patched  # idempotent
     finally:
         gdn_prefill.uninstall()
 

@@ -49,7 +49,10 @@ def new_cache(lm: Any) -> list:
     """The row's prompt cache, built as the stock generator builds a single row's."""
     from mlx_vlm.models import cache as vlm_cache
 
-    return cast(list[Any], vlm_cache.make_prompt_cache(lm))
+    from ..kernels import window_rows
+
+    window_rows.install()
+    return cast(list[Any], window_rows.bind_cache(vlm_cache.make_prompt_cache(lm)))
 
 
 def _row_per_visual_token(deep: Any, visual: int, length: int) -> bool:
@@ -254,7 +257,9 @@ def _canonical_ring(c: Any) -> Any:
     token by token and one a verify window re-linearized hold the same entries in different physical order."""
     from mlx_vlm.models.cache import RotatingKVCache
 
-    if type(c) is not RotatingKVCache or c.keys is None:
+    from ..blocks.owned import base_class
+
+    if base_class(type(c)) is not RotatingKVCache or c.keys is None:
         return c
     keep, size = int(c.keep), int(c.max_size)
     parts = []
@@ -717,6 +722,10 @@ class GenericBatch(DecodeSet):
         (``DequantKVCache``); sliding-window and recurrent layers keep their own caches. ``auto`` / ``qN`` quantize
         a row's KV to N bits (``QuantRowCache``; ``auto``: 8-bit once the row's KV reaches 2 GiB), flagging the row
         ``kv_quantized`` so its reply cache is never stored."""
+        from ..kernels import window_rows
+
+        for row in rows:
+            window_rows.bind_cache(row.cache)
         if self.kv_format in ("auto", "q2", "q3", "q4"):
             from mlx_vlm.models.cache import KVCache
 
