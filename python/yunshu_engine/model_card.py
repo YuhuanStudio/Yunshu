@@ -581,6 +581,9 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
     if kind == "vlm" and not (senses.sees(config) or senses.hears(config)):
         # served by the VLM engine, but the checkpoint has no vision tower: no image input to claim
         kind = "chat"
+    # loose weights (a LoRA, a ControlNet, a half of a converted model) are a part: nothing chats with them
+    if kind in ("chat", "vlm") and not config and any(model_path.glob("*.safetensors")):
+        kind = "encoder"
     return kind
 
 
@@ -1305,8 +1308,9 @@ def introduction(readme: str, name: str) -> str | None:
             sentences.pop()  # "... brings these improvements:" leads into a list that is not here
         p = " ".join(sentences)
         # another program, a benchmark table, a request: an introduction is about the model (or "we", who made it)
-        about = family in p[:300].lower() or _ABOUT_ITSELF.search(p[:200])
-        about = about or (i == 0 and bool(_SAYS_WHAT.search(p[:220])))  # a tagline
+        # or a tagline at the head of the README
+        about = family in p[:300].lower() or bool(_ABOUT_ITSELF.search(p[:200]))
+        about = about or (i == 0 and bool(_SAYS_WHAT.search(p[:220])))
         if len(p) < 40 or not about or _is_conversion_note(p, must_say=False):
             continue
         if not _SAYS_WHAT.search(p[:220]):

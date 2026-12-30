@@ -144,6 +144,21 @@ def derive_display_name(model_id: str) -> str:
     return name or model_id.rsplit("/", 1)[-1]
 
 
+def _without_width(name: str, path: Path) -> str:
+    """ "Drama 3 4" is Drama 3 packed to 4 bits: a last bare number that is the width of the weights is no part of the name.
+    A name of one word before it keeps it ("Phi 4")."""
+    words = name.split(" ")
+    if len(words) < 3 or not words[-1].isdigit():
+        return name
+    try:
+        config = json.loads((path / "config.json").read_text())
+        block = config.get("quantization") or config.get("quantization_config")
+        bits = block["bits"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return name
+    return " ".join(words[:-1]) if str(bits) == words[-1] else name
+
+
 def _family_of(
     model_id: str, config_model_type: str | None, card_developer: str | None = None
 ) -> tuple[str | None, str | None]:
@@ -301,6 +316,8 @@ def identity(
         developer = card_dev
     # A folder that begins with an organisation's own name is that organisation's, whatever model it was made from: a
     # drafter's base_model is the model it drafts for.
+    if model_path:
+        name = _without_width(name, Path(model_path))
     head = model_id.rsplit("/", 1)[-1].lower().split("-")[0]
     if head in _HUB_ORGS and f"{head}-" in model_id.lower():
         developer = _HUB_ORGS[head]

@@ -312,7 +312,16 @@ def test_a_download_of_no_known_family_is_asked_for_by_its_own_name(tmp_path):
     hub = Hub({"org/our-own-thing": info("org/our-own-thing", SIZES)})
     got = model_hub.lookup("org/our-own-thing", path, hub)
     assert got["repository"]["repo"] == "org/our-own-thing"
-    assert not [u for u in hub.asked if "search=" in u]
+
+
+def test_a_download_kept_under_its_bare_name_is_found_by_it_and_proved_by_its_files(
+    tmp_path,
+):
+    path = folder(tmp_path / "models", "our-own-thing", SIZES)
+    (path / ".cache" / "huggingface").mkdir(parents=True)
+    hub = Hub({"org/our-own-thing": info("org/our-own-thing", SIZES)})
+    got = model_hub.lookup("our-own-thing", path, hub)
+    assert got["repository"] == {**got["repository"], "match": "files"}
 
 
 def test_a_record_of_another_version_is_asked_again(tmp_path):
@@ -364,6 +373,20 @@ def test_a_borrowed_introduction_says_whose_it_is(tmp_path):
     )
     card = model_cards._with_hub(_card(), str(path))
     assert card.origin["description_from"] == ORIGINAL
+
+
+def test_a_copy_cannot_change_the_originals_licence(tmp_path):
+    path = folder(tmp_path / "mlx-community", "Qwen3-8B-4bit", SIZES)
+    repo = "mlx-community/Qwen3-8B-4bit"
+    model_hub.lookup(
+        repo,
+        path,
+        family(**{repo: info(repo, SIZES, tags=[f"base_model:quantized:{ORIGINAL}"])}),
+    )
+    stale = {"license": "gemma", "license_name": "Old terms", "license_link": "x"}
+    card = model_cards._with_hub(_card(origin=stale), str(path))
+    assert card.origin["license"] == "apache-2.0"
+    assert card.origin["license_name"] is None
 
 
 def test_a_conversion_that_names_nobody_does_not_become_the_maker(tmp_path):

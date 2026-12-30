@@ -174,3 +174,21 @@ def test_an_underscore_between_two_digits_is_a_version_and_nothing_else_changes(
     assert derive_display_name("MiniCPM-OCR-4bit") == "MiniCPM OCR"
     assert derive_display_name("Qwen3.8-27B-oQ4e-mtp") == "Qwen3.8 27B"
     assert derive_display_name("some_model_2025_11") == "Some Model 2025 11"
+
+
+@pytest.mark.parametrize(
+    "folder,bits,name",
+    [
+        ("drama-3-4", 4, "Drama 3"),
+        ("realtime1-mini-atd-8", 8, "realtime1 Mini Atd"),
+        ("drama-3-4", 8, "Drama 3 4"),
+        ("Phi-4", 4, "Phi 4"),
+    ],
+)
+def test_a_last_number_that_is_the_weights_width_is_not_the_name(
+    tmp_path, folder, bits, name
+):
+    path = tmp_path / folder
+    path.mkdir()
+    (path / "config.json").write_text(json.dumps({"quantization": {"bits": bits}}))
+    assert identity(folder, model_path=path)["display_name"] == name

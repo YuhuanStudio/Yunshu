@@ -5,8 +5,8 @@ A quantized build rarely says these itself. The repository is never guessed from
 sizes of its weight files are those on the disk, or when the folder stands where that repository's download goes (an older
 revision). From there the way leads up to the model somebody trained: the ``base_model`` links, the "converted from" line of
 the card, and for a conversion that names nobody the repository of the same name by an organisation that makes models. Asked once, kept in ``cache/hub`` of the state folder; ``YUNSHU_HUB_LOOKUP`` turns it off, and an offline
-Hub (``HF_HUB_OFFLINE``) is not asked. Only public repository names leave this Mac: a folder whose name is that of no known
-model family is not searched for, and the folder above is named as an owner only for a download or a known organisation.
+Hub (``HF_HUB_OFFLINE``) is not asked. Only public repository names leave this Mac: a folder that is no download and whose name is that of no
+known model family is not searched for, and the folder above is named as an owner only for a download or a known organisation.
 """
 
 from __future__ import annotations
@@ -183,6 +183,12 @@ def _public_owner(path: Path) -> bool:
         or makes_models(owner)
         or converts(owner)
     )
+
+
+def _searchable(path: Path) -> bool:
+    """Whether the folder's name may be searched for: a download's is a public repository's, else it has to be that of a
+    known model family."""
+    return (path / ".cache" / "huggingface").is_dir() or _known_family(path)
 
 
 def candidates(model_id: str, path: Path) -> list[str]:
@@ -504,7 +510,7 @@ def lookup(
         return record
     from .public_fetch import get
 
-    new = ask(model_id, path, _once(fetch or get), search=_known_family(path))
+    new = ask(model_id, path, _once(fetch or get), search=_searchable(path))
     if new["upstream"] is None and record is not None:
         new = {**record, "asked": time.time()}
     target = _file(path)

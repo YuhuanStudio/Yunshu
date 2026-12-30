@@ -6,6 +6,7 @@ import struct
 import numpy as np
 
 from yunshu_engine import model_origin
+from yunshu_engine.arch.formats import engine_kind
 from yunshu_engine.context_limit import from_config
 from yunshu_engine.model_card import build_model_card, readme_summary, reasoning_levels
 from yunshu_engine.model_identity import identity
@@ -194,3 +195,12 @@ def test_a_description_says_what_the_model_is(tmp_path):
         readme_summary(tmp_path, hub_cache=tmp_path / "hub")
         == "X is a speech model with two voices and one language."
     )
+
+
+def test_loose_weights_are_a_part_and_a_voice_model_as_published_speaks(tmp_path):
+    lora = tmp_path / "loras"
+    _weights(lora / "a.safetensors", {"w": ("F32", (2,))})
+    assert build_model_card(str(lora)).kind == "encoder"
+    rule = engine_kind.audio_kind_from_config
+    assert rule("fish_omni", {"audio_decoder_config": {"x": 1}}, "drama-3") == "TTS"
+    assert rule("fish_omni", {"audio_decoder_config": None}, "thinker") is None

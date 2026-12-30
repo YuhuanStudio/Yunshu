@@ -345,6 +345,8 @@ def audio_kind_from_config(
         return "TTS"
     if {"audio_vae_config", "dit_config", "lm_config"} <= set(config):
         return "TTS"  # VoxCPM: 1.5 names no model_type, only its "architecture"
+    if model_type == "fish_omni" and config.get("audio_decoder_config"):
+        return "TTS"  # Drama 3 as published; the listen-and-reply model of that type has no audio decoder
     if not model_type and str(config.get("target", "")).startswith(
         "nemo.collections.asr"
     ):

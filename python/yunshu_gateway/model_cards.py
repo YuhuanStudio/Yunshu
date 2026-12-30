@@ -39,11 +39,15 @@ def _with_hub(card: ModelCard, path: str) -> ModelCard:
         card.description = up["description"]
         if up["repo"] != (record.get("repository") or {}).get("repo"):
             borrowed = {"description_from": up["repo"]}
+    # a copy cannot change the terms: what its converter wrote is often the licence the original had before
+    named = up.get("license") not in (None, "other")
+    theirs = named and bool(record.get("build")) and not ends_at_copy
+    if theirs and up["license"] != card.origin.get("license"):
+        borrowed.update(license=up["license"], license_name=None, license_link=None)
     card.origin = {
-        **card.origin,
-        **borrowed,
         "license": card.origin.get("license") or up.get("license"),
         "languages": card.origin.get("languages") or up.get("languages") or [],
+        **borrowed,
     }
     return card
 
