@@ -524,6 +524,7 @@ const models: Shape<typeof zh> = {
   "detail.origin.maker": "Made by",
   "detail.origin.published": "Published",
   "detail.origin.finetunedFrom": "Fine-tuned from",
+  "detail.origin.parametersWithTables": "Parameters (with lookup tables)",
   "failure.remoteCode": "This model needs to run its own code to load, which Yunshu does not allow by default.",
   "failure.tokenizer": "The tokenizer files of the model are missing or cannot be read. Download it again.",
   "failure.files": "The model files are incomplete. Download it again.",

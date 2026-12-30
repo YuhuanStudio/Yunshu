@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 import anyio
 import mlx.core as mx
 
-from .arch.formats import engine_kind
+from .arch.formats import engine_kind, senses
 from .footprint_sampler import return_freed_heap
 from .idle_memory import gpu_work
 from .memory_admission import (
@@ -203,6 +203,10 @@ def _detect_model_type(model_path: str) -> ModelType:
             ModelType.ENCODER
         )  # an RL agent (Laya): its encoder generates no text, config.json or not
     config_path = p / "config.json"
+    if senses.turn_detector({}, p):
+        return (
+            ModelType.ENCODER
+        )  # used by the realtime session, never listed as a chat model
     if not config_path.exists():
         # No config: the directory name decides (ordered rules in engine_kind)
         kind = engine_kind.kind_from_name(
@@ -217,6 +221,8 @@ def _detect_model_type(model_path: str) -> ModelType:
         return ModelType.LLM
 
     # a converted checkpoint may carry null for either (CSM)
+    if senses.turn_detector(config):
+        return ModelType.ENCODER
     model_type = str(config.get("model_type") or "").lower().replace("-", "_")
     architectures = config.get("architectures") or []
     name_lower = p.name.lower()

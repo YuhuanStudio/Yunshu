@@ -53,6 +53,8 @@ export interface Profile {
   languages: string[];
   /** The repository the description was taken from; null for the checkpoint's own README. */
   descriptionFrom: string | null;
+  /** The checkpoint has lookup tables, which `parameters` leaves out. */
+  lookupTables: boolean;
   /** null: the card has no speculative block (not a text model, or an older server). */
   drafter: DrafterPlan | null;
   prefixCache: {
@@ -109,6 +111,7 @@ export function parseProfile(card: unknown): Profile | null {
     baseModel: strs(from.base_model),
     languages: strs(from.languages),
     descriptionFrom: str(from.description_from),
+    lookupTables: from.lookup_tables === true,
     quantBits: num(q?.bits),
     groupSize: num(q?.group_size),
     contextLength: num(rec(y.context).length),

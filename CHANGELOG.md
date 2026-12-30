@@ -174,6 +174,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Fish Audio's Realtime1 turn detector (published or converted) is a part of the realtime session that hears the call, not a chat model.
 - A message with a picture, video or sound reaches the chat template with its text parts as they were sent, as the model maker's own processor does: the engine no longer joins neighbouring parts or adds a space after the medium.
 - A console updated while it runs no longer tells the new page that a newer version exists.
 - A turn that follows its own reply no longer reads a checkpoint of the conversation from the SSD first and then throws it away: the held reply reaches farther (about 250 ms of a turn a few seconds after the last at 150K tokens).
