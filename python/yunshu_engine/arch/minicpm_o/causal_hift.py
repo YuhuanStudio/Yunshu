@@ -1,3 +1,4 @@
+# Upstream (derived): ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit (Apache-2.0) live/causal_hift.py @ 02b4d0c8ede8: the causal vocoder, itself after OpenBMB's utils.py and llama.cpp-omni
 """The causal vocoder of MiniCPM-o 5.5: mel frames in, sound out, piece by piece without seams.
 
 A port of OpenBMB's CausalHiFTGenerator with the bounded streaming of its

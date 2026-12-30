@@ -28,7 +28,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from .. import engagement
-from ..kernels import arming, gdn_prefill, lane_qmv, nax_prefill
+from ..kernels import arming, gdn_prefill, nax_prefill
 from ..kernels.tensorfold import lane_qmm
 from .owned import unbound_class
 
@@ -113,7 +113,6 @@ class LinearRoute(enum.Enum):
     STOCK_QMM = (
         "stock_qmm"  # NAX device, no atom or tail takes the rows: stock QMM, counted
     )
-    LANE_VECTOR = "lane_vector"  # one row on the lane layout: the vector kernel
     LANE_PIECE = "lane_piece"  # at most one piece of rows
     LANE_PIECES = "lane_pieces"  # more rows: the lane kernel in pieces
     # decode window: the vocabulary projection (quantized embedding read as a linear) over the window rows
@@ -133,11 +132,9 @@ def linear_route(
     *,
     split: bool,
     stock_rows: int,
-    nt: int | None = None,
 ) -> LinearRoute:
     """The kernel for an ``m``-row call of a ``k`` x ``n`` projection. ``split`` is split-invariant prefill running
-    (``span.split_active()`` in a prompt body); ``stock_rows`` is the armed stock-rows threshold (0: off); ``nt`` is the
-    lane layout's columns per tile (None: not the lane layout).
+    (``span.split_active()`` in a prompt body); ``stock_rows`` is the armed stock-rows threshold (0: off).
     Each envelope is the owning kernel's own predicate (``nax_prefill``); this function only orders them."""
     R = LinearRoute
     if split:
@@ -159,8 +156,6 @@ def linear_route(
             return R.STOCK_TAIL
         if n >= NARROW:
             return R.STOCK_QMM
-    if m == 1 and nt == lane_qmv.NT and lane_qmv.supports(n, k, bits, group, tiled):
-        return R.LANE_VECTOR
     return R.LANE_PIECE if m <= PIECE else R.LANE_PIECES
 
 
@@ -212,14 +207,10 @@ class _OnePlan:
     """A one-row launch plan (``lane_qmm.one_row_plan``) behind a plain object: an nn.Module stores a tuple attribute as a parameter
     container, which costs a ``__getattr__`` per read."""
 
-    __slots__ = ("plan", "qmv_sk", "validated")
+    __slots__ = ("plan",)
 
-    def __init__(self, plan: tuple | None, qmv_sk: int | None = None) -> None:
+    def __init__(self, plan: tuple | None) -> None:
         self.plan = plan
-        # K slices of the vector kernel (``lane_qmv``) when this projection's one-row call may use it, else None
-        self.qmv_sk = qmv_sk
-        # the lane plan is used once a full call has run (the vector kernel needs no validation)
-        self.validated = False
 
 
 class LaneLinear(nn.Module):
@@ -420,84 +411,19 @@ class LaneLinear(nn.Module):
             y = y + self["bias"]
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
-    def _one_row_plan(self) -> _OnePlan:
-        """What this projection's one-row call runs, decided once by ``linear_route``: the vector kernel (its K slices),
-        else the lane plan, used after a first full call."""
-        plan = lane_qmm.one_row_plan(
-            self.output_dims,
-            self.input_dims,
-            tiled=self.tiled,
-            nt=self.nt,
-            sk=self.sk,
-            group=self.group_size,
-            bits=self.bits,
-        )
-        # no plan: a device or layout without the lane's one-row launch, which keeps its own path
-        vector = (
-            plan is not None
-            and linear_route(
-                1,
-                self.input_dims,
-                self.output_dims,
-                self.bits,
-                self.group_size,
-                self.tiled,
-                split=False,
-                stock_rows=0,
-                nt=self.nt,
-            )
-            is LinearRoute.LANE_VECTOR
-        )
-        return _OnePlan(
-            plan,
-            lane_qmv.split_k(self.output_dims, self.input_dims) if vector else None,
-        )
-
-    def _route(self, m: int, one_row: bool = False) -> LinearRoute:
-        return linear_route(
-            m,
-            self.input_dims,
-            self.output_dims,
-            self.bits,
-            self.group_size,
-            self.tiled,
-            split=gdn_prefill.split_projection(),
-            stock_rows=arming.stock_rows(),
-            nt=self.nt if one_row else None,
-        )
-
     def __call__(self, x: mx.array) -> mx.array:
+        one = self._one
         if (
-            x.size == self.input_dims
+            one is not None
+            and one.plan is not None
+            and x.size == self.input_dims
             and x.dtype == mx.bfloat16
             and not gdn_prefill.split_projection()
         ):
-            # The plan is made on the first one-row call, before anything is traced: a layer's feed-forward is an
-            # mx.compile d function whose first call records this branch for good.
-            one = self._one
-            if one is None:
-                one = self._one = self._one_row_plan()
-            y = None
-            if one.qmv_sk is not None:
-                # one live row on the lane layout: the vector kernel (stock-qmv speed; the tensor-op lane kernel
-                # would run a 16-row tile for this one row)
-                y = lane_qmv.qmv_one(
-                    x,
-                    self["weight"],
-                    self["sbt"],
-                    self.output_dims,
-                    self.input_dims,
-                    one.qmv_sk,
-                )
-            elif one.validated and one.plan is not None:
-                # the plan was validated by this module's first full call: the same lane kernel without the per-call checks
-                y = lane_qmm.lane_matmul_one(
-                    x,
-                    x.reshape(1, self.input_dims),
-                    self["weight"],
-                    self["sbt"],
-                    one.plan,
-                )
+            # one live row, the plan validated by this module's first full call: the same kernel without the per-call checks
+            y = lane_qmm.lane_matmul_one(
+                x, x.reshape(1, self.input_dims), self["weight"], self["sbt"], one.plan
+            )
             if y is not None:
                 _CALLS[0] += 1
                 ONE_ROW_HITS[0] += 1
@@ -510,9 +436,16 @@ class LaneLinear(nn.Module):
         if dtype != mx.bfloat16:
             x2 = x2.astype(mx.bfloat16)
         m = int(x2.shape[0])
-        if m == 1 and self._one is None:
-            self._one = self._one_row_plan()
-        route = self._route(m, m == 1 and self._one.plan is not None)
+        route = linear_route(
+            m,
+            self.input_dims,
+            self.output_dims,
+            self.bits,
+            self.group_size,
+            self.tiled,
+            split=gdn_prefill.split_projection(),
+            stock_rows=arming.stock_rows(),
+        )
         R = LinearRoute
         reuse = x if arming.sum_reuse() and dtype == mx.bfloat16 and m <= 128 else None
         if route is R.SPLIT_NARROW_ATOM:
@@ -543,10 +476,6 @@ class LaneLinear(nn.Module):
             if nax_prefill.enabled():
                 _note_stock_prefill(m, self.input_dims, self.output_dims, self.bits)
             y = self._stock_qmm(x2)
-        elif route is R.LANE_VECTOR:
-            y = lane_qmv.qmv_one(
-                x2, self["weight"], self["sbt"], self.output_dims, self.input_dims
-            )
         elif route is R.LANE_PIECE:
             y = self._rows(x2, cache_input=reuse)
         else:
@@ -555,8 +484,18 @@ class LaneLinear(nn.Module):
             )
         if "bias" in self:
             y = y + self["bias"]
-        if m == 1:
-            self._one.validated = True
+        if m == 1 and self._one is None:
+            self._one = _OnePlan(
+                lane_qmm.one_row_plan(
+                    self.output_dims,
+                    self.input_dims,
+                    tiled=self.tiled,
+                    nt=self.nt,
+                    sk=self.sk,
+                    group=self.group_size,
+                    bits=self.bits,
+                )
+            )
         return y.reshape(*lead, self.output_dims).astype(dtype)
 
 

@@ -26,7 +26,6 @@ PARITY = {
     "kernels/ragged_attention.py": ["test_int8_key_parallel_invariance.py"],
     "kernels/_variant.py": ["test_apc_variant_identity.py"],
     "kernels/row_lockstep.py": ["test_row_lockstep.py"],
-    "kernels/lane_qmv.py": ["test_lane_qmv.py"],
     "kernels/swiglu_xsum.py": ["test_swiglu_xsum.py"],
     "kernels/omlx/gdn_verify_fused.py": ["test_gdn_norm_gate_fused.py"],
     "kernels/omlx/verify_sdpa_split.py": ["test_omlx_row_exact.py"],

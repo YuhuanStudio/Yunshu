@@ -371,3 +371,11 @@ MLX port derived from the PyTorch model code shipped with yuhuanstudio/Yunmo-Nex
 `python/yunshu_engine/data/zh_simplified.txt` holds the one-to-one pairs of OpenCC's `TSCharacters.txt`
 (https://github.com/BYVoid/OpenCC, Copyright Carbo Kuo and contributors, Apache License 2.0), taken from
 opencc-python-reimplemented 0.1.7; the first choice of each entry, written as two characters a line.
+
+## MiniCPM-o 5.5 voice — `python/yunshu_engine/arch/minicpm_o/causal_hift.py`, `voice_stream.py`
+
+Taken from `live/causal_hift.py` and `live/voice_stream.py` of
+[ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit](https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit) (Apache License 2.0),
+an MLX port after OpenBMB's MiniCPM-o 5.5 code and
+[llama.cpp-omni](https://github.com/OpenBMB/llama.cpp-omni). The model, its voice weights and its reference recordings are
+OpenBMB's (Apache License 2.0).

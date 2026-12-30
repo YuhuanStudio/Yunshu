@@ -2829,7 +2829,6 @@
     "python/yunshu_engine/kernels/nax_prefill.py": "prefill_kernels",
     "python/yunshu_engine/kernels/gdn_prefill.py": "prefill_kernels",
     "python/yunshu_engine/kernels/lane_virtual.py": "virtual-GPU lane variants",
-    "python/yunshu_engine/kernels/lane_qmv.py": "one-row vector projection on the lane layout (LaneLinear one-row call)",
     "python/yunshu_engine/kernels/int_code_linear.py": "packed integer-code linear",
     "python/yunshu_engine/kernels/qmv_compat.py": "qmv compatibility shim",
     "python/yunshu_engine/kernels/scope.py": "family scope: per-family kernel switches (split, chunked, row_exact, dense_lane, batch-invariant active) read through one ContextVar; infrastructure, no arithmetic of its own",

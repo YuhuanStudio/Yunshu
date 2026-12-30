@@ -459,7 +459,6 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/int8_tile.py": "1 attention",
     "yunshu_engine/kernels/int_code_linear.py": "4 linear",
     "yunshu_engine/kernels/lane_virtual.py": "4 linear",
-    "yunshu_engine/kernels/lane_qmv.py": "4 linear",
     "yunshu_engine/kernels/nax_prefill.py": "6 prefill",
     "yunshu_engine/kernels/norm_dtype.py": "other",  # a dtype cast on the output of an fp32-weight norm
     "yunshu_engine/kernels/preempt.py": "other",
