@@ -13,6 +13,19 @@ from ...round_driver.contracts import CommittedSpeechTap
 from ...spoken_text import Clauses
 from .voice_assets import VoiceAssets
 
+# The release's words around the recording whose voice is to be spoken with, and how to talk.
+_MANNER = {
+    "zh": (
+        "模仿音频样本的音色并生成新的内容。",
+        "你的任务是用这种声音模式来当一个助手。请认真、高质量地回复用户的问题。请用高自然度的方式和用户聊天。",
+    ),
+    "en": (
+        "Clone the voice in the provided audio prompt.",
+        "Please assist users while maintaining this voice style. Please answer the user's questions seriously and in a"
+        " high quality. Please chat with the user in a highly human-like and oral style.",
+    ),
+}
+
 
 class NativeSpeaker:
     sample_rate = 24000
@@ -30,11 +43,41 @@ class NativeSpeaker:
     def voices(self):
         return sorted(self.assets.voices)
 
-    def prepare(self, conversation, with_tap=True):
+    def _in_voice(self, conversation, voice):
+        """The conversation with the recording it is to be answered in at its head, in the release's words. Without it
+        the model thinks as in a written chat: of eighteen sentences said from such thoughts six were misread, of the
+        same with it none (12-31). A client's own system text follows it."""
+        name = (voice or "").lower()
+        if name not in self.assets.references:
+            return conversation
+        opening, manner = _MANNER["zh" if name.startswith("zh") else "en"]
+        own = [m for m in conversation[:1] if m.get("role") == "system"]
+        after = [{"type": "text", "text": manner}]
+        for message in own:
+            content = message.get("content")
+            parts = (
+                [{"type": "text", "text": content}]
+                if isinstance(content, str)
+                else list(content or ())
+            )
+            after += [{"type": "text", "text": "\n"}, *parts]
+        head = {
+            "role": "system",
+            "content": [
+                {"type": "text", "text": opening},
+                {"type": "audio", "audio": str(self.assets.references[name])},
+                *after,
+            ],
+        }
+        return [head, *conversation[len(own) :]]
+
+    def prepare(self, conversation, with_tap=True, voice=None):
         if self.prepare_served is None:
             raise ValueError(
                 "Native speech needs the served engine's prompt preparation"
             )
+        if with_tap:
+            conversation = self._in_voice(conversation, voice)
         images, audio, videos = [], [], []
         for message in conversation:
             for part in (

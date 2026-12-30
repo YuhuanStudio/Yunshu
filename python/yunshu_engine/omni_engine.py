@@ -496,9 +496,11 @@ class OmniEngine:
             )
         return self._native_speaker
 
-    def _prepare_driver(self, conv: list[dict], with_tap: bool = True):
-        """Prepare a driver row through the model's speaker, on the MLX thread."""
-        return self._get_speaker().prepare(conv, with_tap)
+    def _prepare_driver(
+        self, conv: list[dict], with_tap: bool = True, voice: str | None = None
+    ):
+        """Prepare a driver row through the model's speaker, on the MLX thread (``voice``: who will say the reply)."""
+        return self._get_speaker().prepare(conv, with_tap, voice)
 
     async def transcribe(self, *args: Any, **kwargs: Any) -> str:
         """``_transcribe_turn``, with the shared model held loaded for it."""
@@ -587,7 +589,7 @@ class OmniEngine:
 
         def _prep():
             with mx.stream(generation_stream()):
-                return self._prepare_driver(conv)
+                return self._prepare_driver(conv, voice=spk)
 
         input_ids, ids, pkw, tap, salt = await loop.run_in_executor(ex, _prep)
         usage: dict[str, Any] = {

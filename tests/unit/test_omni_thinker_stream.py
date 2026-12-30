@@ -118,7 +118,7 @@ def _engine():
 
     eng._runner = Runner()
     eng._executor = SimpleNamespace(submit=lambda f, *a: None)
-    eng._prepare_driver = lambda conv: (mx.array([[1]]), [1], None, None, None)
+    eng._prepare_driver = lambda conv, **kw: (mx.array([[1]]), [1], None, None, None)
 
     async def aload():
         pass

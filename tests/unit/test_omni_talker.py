@@ -203,7 +203,7 @@ def test_engine_runs_the_thinker_on_the_runner(monkeypatch):
     monkeypatch.setattr(
         eng,
         "_prepare_driver",
-        lambda conv: (
+        lambda conv, **kw: (
             prompt,
             [IM_START, USER, AUDIO, IM_START, ASSIST],
             None,
@@ -260,7 +260,7 @@ def test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker(monkeypatch
     prompt = mx.array([[IM_START, USER, 9, IM_START, ASSIST]])
     tap = omni_talker.speech_tap_for(model, [IM_START, USER, 9, IM_START, ASSIST])
     monkeypatch.setattr(
-        eng, "_prepare_driver", lambda conv: (prompt, [1], None, tap, None)
+        eng, "_prepare_driver", lambda conv, **kw: (prompt, [1], None, tap, None)
     )
 
     class _Inline:
@@ -321,7 +321,7 @@ def test_a_cancel_between_talker_chunks_closes_the_generator(monkeypatch):
     tap = omni_talker.speech_tap_for(model, ids)
     tap.absorb(mx.ones((1, 5, D)), 0)
     monkeypatch.setattr(
-        eng, "_prepare_driver", lambda conv: (prompt, ids, None, tap, None)
+        eng, "_prepare_driver", lambda conv, **kw: (prompt, ids, None, tap, None)
     )
 
     class _Inline:
@@ -362,7 +362,9 @@ def _engine(model, runner, monkeypatch, proc=None):
     tap = omni_talker.speech_tap_for(model, ids)
     tap.absorb(mx.ones((1, 5, D)), 0)
     monkeypatch.setattr(
-        eng, "_prepare_driver", lambda conv: (mx.array([ids]), ids, None, tap, None)
+        eng,
+        "_prepare_driver",
+        lambda conv, **kw: (mx.array([ids]), ids, None, tap, None),
     )
     monkeypatch.setattr(eng, "_get_executor", lambda: _Inline())
     return eng

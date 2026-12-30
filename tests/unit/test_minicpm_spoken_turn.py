@@ -115,3 +115,34 @@ def test_cancel_closes_the_code_generator_and_drops_pending_hidden_rows():
     assert head.closed == 1
     assert turn.hidden == [] and not turn.ready and turn.tap.feed is None
     assert turn.tap._pending == {}
+
+
+def test_a_reply_is_thought_in_the_voice_it_is_said_in():
+    """Without the recording at its head the model wrote well and the voice misread one sentence in three."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.minicpm_o.speaker import NativeSpeaker
+
+    speaker = NativeSpeaker.__new__(NativeSpeaker)
+    speaker.assets = SimpleNamespace(references={"zh": Path("/m/zh.wav")})
+    seen = {}
+
+    def served(conversation, images, audio, *rest, **kw):
+        seen.update(conversation=conversation, audio=audio)
+        return [1, 2], None, 0
+
+    speaker.prepare_served, speaker.processor = served, None
+    talk = [
+        {"role": "system", "content": "Answer in rhymes."},
+        {"role": "user", "content": [{"type": "audio", "audio": "/tmp/q.wav"}]},
+    ]
+    speaker.prepare(talk, voice="ZH")
+    head, *rest = seen["conversation"]
+    assert head["role"] == "system" and rest == talk[1:]
+    kinds = [p["type"] for p in head["content"]]
+    assert kinds[:3] == ["text", "audio", "text"]
+    assert head["content"][-1]["text"] == "Answer in rhymes."
+    assert seen["audio"] == ["/m/zh.wav", "/tmp/q.wav"]  # in the order of the prompt
+    speaker.prepare(talk, voice="nobody")
+    assert seen["conversation"] == talk and seen["audio"] == ["/tmp/q.wav"]

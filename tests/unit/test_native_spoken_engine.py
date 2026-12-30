@@ -67,7 +67,7 @@ async def test_one_turn_interleaves_sound_and_text_then_closes_before_its_lease(
     class Native:
         allow_draft = True
 
-        def prepare(self, conv, with_tap=True):
+        def prepare(self, conv, with_tap=True, voice=None):
             return mx.array([[1, 2]]), [1, 2], None, tap, None
 
         def turn(self, prepared, voice, **kwargs):

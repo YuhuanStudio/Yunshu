@@ -40,7 +40,12 @@ class Speaker(Protocol):
     allow_draft: bool
 
     def voices(self) -> list[str]: ...
-    def prepare(self, conversation: list[dict], with_tap: bool = True) -> tuple: ...
+    def prepare(
+        self,
+        conversation: list[dict],
+        with_tap: bool = True,
+        voice: str | None = None,
+    ) -> tuple: ...
     def turn(
         self,
         prepared: tuple,

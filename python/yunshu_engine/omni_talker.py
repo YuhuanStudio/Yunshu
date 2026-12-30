@@ -149,7 +149,9 @@ class TalkerSpeaker:
     def turn(self, prepared, voice, *, limit, temperature, chunk_size):
         return TalkerTurn(self, prepared, voice, limit, temperature, chunk_size)
 
-    def prepare(self, conv: list[dict], with_tap: bool = True):
+    def prepare(
+        self, conv: list[dict], with_tap: bool = True, voice: str | None = None
+    ):
         """On the MLX thread: the Thinker row's inputs (prompt ids, prompt kwargs, speech tap) for one turn."""
         from .mrope import clear_rope_state
 
