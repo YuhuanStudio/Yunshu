@@ -287,8 +287,6 @@ class MfluxImageEngine(ImageGenEngine):
         )
         yield  # pragma: no cover
 
-    def load_lora_adapter(
-        self, adapter_path: str, rank: int = 8, scale: float = 1.0
-    ) -> bool:
+    def load_lora_adapter(self, adapter_path: str, scale: float = 1.0) -> bool:
         self._refuse("lora")
         return False  # pragma: no cover

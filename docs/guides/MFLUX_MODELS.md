@@ -4,7 +4,7 @@ Metadata snapshot: 2026-12-28T20:53:26.671358+00:00. Downloads are Hugging Face'
 
 Source-only baseline: mflux 0.24.0 at [`6fd387f1b8`](https://github.com/mflux-community/mflux/tree/6fd387f1b8a847936aabcad472698ebef708797f); main at [`17410b1d03`](https://github.com/mflux-community/mflux/tree/17410b1d036e4110747771260f3781efcbf0408c). The runtime extra is still pinned below 0.25. This compares retained source checkouts; an optional package can be absent from a runtime.
 
-There are 24 model directories in that baseline and 26 in main, including four preprocessors/caption helpers. Every directory and all 58 registered variants are below. Main adds Ideogram 4.6 and Kandinsky ImageSR (two variants). READY-S143's earlier command-family count used a different surface; directories here are exhaustive.
+There are 24 model directories in that baseline and 26 in main, including four preprocessors/caption helpers. Every directory and all 58 registered variants are below. Main adds Ideogram 4.6 and Kandinsky ImageSR (two variants).
 
 Sizes are decimal GB. **Published** sizes sum all files of that exact snapshot, including tokenizers/configs. **≈ Estimates** assume FP16 source weights, multiply by bits/16 and 1.15 for scales/unquantized leaves. They include bundled parts/duplicate variants when source files cannot be separated, and can overestimate; they are not a converted checkpoint size or a promise of quality. Ming 4-bit DiT specifically damages typography according to upstream; quantization never turns on by itself.
 

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import queue
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 async def picture_stream(
@@ -31,15 +34,18 @@ async def picture_stream(
             "image": preview(latents) if preview_due(step, total, interval) else None,
             "is_final": False,
         }
-        with contextlib.suppress(queue.Full):
+        try:
             events.put_nowait(event)
+        except queue.Full:
+            logger.warning("Image stream queue full; dropping a progress event")
 
     async def run() -> None:
         try:
             png = await produce(on_step)
         except asyncio.CancelledError:
             put_terminal(events, None)
-        except Exception as exc:  # noqa: BLE001 - forwarded to the reader
+        except Exception as exc:  # noqa: BLE001 - raised to the reader: an empty stream is not success
+            logger.error("Image stream error: %s", exc, exc_info=True)
             put_terminal(events, exc)
         else:
             put_terminal(
