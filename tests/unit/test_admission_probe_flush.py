@@ -59,3 +59,34 @@ def test_flush_factor_covers_the_ladder_peak_with_the_checkpoint_below_the_final
     ):
         est = base_gib + APC_FLUSH_KV_FACTOR * kv * tokens / gib
         assert measured - est <= max(est * 0.05, 0.5), (tokens, est)
+
+
+def test_packed_probe_keeps_fixed_state_and_the_gate_charges_it(monkeypatch):
+    from types import SimpleNamespace
+
+    from yunshu_engine.memory_admission import build_gate
+    from yunshu_engine.round_driver import probe
+
+    fixed, per_token = 1 << 20, 64
+    monkeypatch.setattr(probe, "_span", lambda *a, **k: None)
+    monkeypatch.setattr(probe, "_probe_vocab", lambda lm: 100)
+    sizes = iter([fixed + 256 * per_token, fixed + 512 * per_token])
+    monkeypatch.setattr(probe, "_bytes", lambda cache: next(sizes))
+    layer = SimpleNamespace(lm=None, new_cache=lambda: [])
+    measured = probe.measure_cache_cost(layer, 256, 16384, 2048)
+    assert measured == (per_token, 0, 0) and measured.fixed == fixed
+    gate = build_gate(
+        {},
+        total_bytes=16 << 30,
+        ceiling_gb=None,
+        reserve_gb=None,
+        measured=measured,
+        workspace=(1000, 0),
+    )
+    assert gate.cache_fixed == fixed
+    charged = gate.estimate(32, 8)
+    store = gate.apc_reserve_bytes(32)
+    gate.cache_fixed = 0
+    assert charged - gate.estimate(32, 8) == fixed
+    # The checkpoint already holds its fixed state; the next turn must not reserve it twice.
+    assert store == gate.apc_reserve_bytes(32)

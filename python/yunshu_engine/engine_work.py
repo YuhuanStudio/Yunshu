@@ -12,10 +12,19 @@ from __future__ import annotations
 from .serving.work_scheduler import current_class
 
 
-async def run_engine_work(engine, fn, *args, workspace: int = 0):
+async def run_engine_work(engine, fn, *args, workspace: int = 0, cancel_event=None):
     """Run ``fn(*args)`` on the MLX thread as a request of ``engine`` (``workspace`` bytes admitted through the
     ledger first). An object with no ``run_on_mlx`` (a test double, the engine-less fallback) has no gate to hold
-    and runs unowned."""
+    and runs unowned. Every call asks the shared request-class policy before submission,
+    including a single item and calls with slicing disabled. Cancellation is checked there too."""
+    import asyncio
+
+    gone = _gone(cancel_event)
+    work = current_class.get()
+    if work is not None:
+        await work.turn(gone)
+    if gone():
+        raise asyncio.CancelledError("engine work cancelled before submission")
     own = getattr(engine, "run_on_mlx", None)
     if callable(own):
         return await (
@@ -53,7 +62,6 @@ async def run_sliced(
     each item is computed exactly as before, so the output does not change. A cancelled caller stops between
     slices (the remaining ones are never queued); so does a set ``cancel_event`` (a client disconnect), which raises
     ``asyncio.CancelledError``."""
-    import asyncio
     import time
 
     if slice_ms is None:
@@ -62,18 +70,19 @@ async def run_sliced(
         slice_ms = float(settings.get("YUNSHU_AUX_SLICE_MS") or 0.0)
     items = list(items)
     if slice_ms <= 0 or len(items) <= 1:
-        return await run_engine_work(engine, fn, items, workspace=workspace)
-    work, gone = current_class.get(), _gone(cancel_event)
+        return await run_engine_work(
+            engine, fn, items, workspace=workspace, cancel_event=cancel_event
+        )
     out: list = []
     i, k = 0, 1
     while i < len(items):
-        if work is not None:
-            await work.turn(gone)
-        if gone():
-            raise asyncio.CancelledError("aux call cancelled between slices")
         chunk = items[i : i + k]
         t0 = time.monotonic()
-        out.extend(await run_engine_work(engine, fn, chunk, workspace=workspace))
+        out.extend(
+            await run_engine_work(
+                engine, fn, chunk, workspace=workspace, cancel_event=cancel_event
+            )
+        )
         per_item = (time.monotonic() - t0) / len(chunk)
         k = max(1, int((slice_ms / 1000.0) / per_item)) if per_item > 0 else len(items)
         i += len(chunk)
@@ -125,22 +134,30 @@ async def run_stepped(
         slice_ms = float(settings.get("YUNSHU_AUX_SLICE_MS") or 0.0)
     if slice_ms <= 0:
         return await run_engine_work(
-            engine, lambda: _drain(make_gen()), workspace=workspace
+            engine,
+            lambda: _drain(make_gen()),
+            workspace=workspace,
+            cancel_event=cancel_event,
         )
-    work, gone = current_class.get(), _gone(cancel_event)
-    gen = await run_engine_work(engine, make_gen)
+    gen = await run_engine_work(engine, make_gen, cancel_event=cancel_event)
     try:
         while True:
-            if work is not None:
-                await work.turn(gone)
-            if gone():
-                raise asyncio.CancelledError("aux call cancelled between steps")
             done, value = await run_engine_work(
-                engine, _advance, gen, workspace=workspace
+                engine,
+                _advance,
+                gen,
+                workspace=workspace,
+                cancel_event=cancel_event,
             )
             if done:
                 return value
     except BaseException:
-        with contextlib.suppress(BaseException):
-            await asyncio.shield(run_engine_work(engine, gen.close))
+        # Cleanup must run even while this request is background or disconnected: a
+        # foreground request may be waiting for the memory its generator still holds.
+        token = current_class.set(None)
+        try:
+            with contextlib.suppress(BaseException):
+                await asyncio.shield(run_engine_work(engine, gen.close))
+        finally:
+            current_class.reset(token)
         raise
