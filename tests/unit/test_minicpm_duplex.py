@@ -664,3 +664,30 @@ def test_a_character_cut_by_the_end_of_a_second_waits_for_its_end(live):
     second, kept = live._whole_characters(raw[4:], states[4:], False)
     assert second == raw[3:] and [s.item() for s in kept] == [3, 4, 5]
     assert not live.held
+
+
+def test_a_reference_recording_of_another_rate_is_resampled(tmp_path, monkeypatch):
+    import wave
+
+    from yunshu_engine.arch.minicpm_o import live as live_module
+
+    path = tmp_path / "en.wav"
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(2)
+        out.setsampwidth(2)
+        out.setframerate(48000)
+        out.writeframes(np.zeros((48000, 2), np.int16).tobytes())
+    mx.save_safetensors(str(tmp_path / "en.safetensors"), {"a": mx.zeros(1)})
+    speaker = SimpleNamespace(
+        _load=lambda: None,
+        _flow=None,
+        _vocoder=None,
+        _head=SimpleNamespace(tts=None),
+        assets=SimpleNamespace(
+            voices={"en": tmp_path / "en.safetensors"}, references={"en": path}
+        ),
+    )
+    monkeypatch.setattr(live_module, "VoiceStream", lambda *a: None)
+    monkeypatch.setattr(live_module, "DuplexSession", lambda *a: None)
+    backend = live_module.LiveBackend(None, None, speaker, "alloy", "", [], 0)
+    assert backend.voice.shape == (16000,)

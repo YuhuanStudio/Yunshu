@@ -9,7 +9,7 @@ import mlx.core as mx
 import numpy as np
 
 from ...round_driver.contracts import cache_buffers
-from .duplex import DuplexConfig, DuplexSession
+from .duplex import SAMPLE_RATE, DuplexConfig, DuplexSession
 from .voice_stream import VoiceStream
 
 
@@ -47,12 +47,10 @@ class LiveBackend:
                 context_tokens=context_tokens,
             ),
         )
-        import soundfile as sf
+        from mlx_vlm.utils import load_audio
 
-        voice_pcm, rate = sf.read(str(speaker.assets.references[name]), dtype="float32")
-        if rate != 16000 or voice_pcm.ndim != 1:
-            raise ValueError("Duplex reference voice must be mono 16000 Hz")
-        self.voice = voice_pcm
+        # mono at the model's rate, resampled as every other sound it hears
+        self.voice = load_audio(str(speaker.assets.references[name]), sr=SAMPLE_RATE)
         self.muted = False
         self.last_fed = self.last_generated = 0
 
