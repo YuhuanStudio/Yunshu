@@ -77,6 +77,8 @@ class NativeSpeaker:
         flow, vocoder = CausalMaskedDiffWithXvec(), CausalHiFT()
         flow.load_weights(str(self.assets.flow))
         vocoder.load_weights(str(self.assets.vocoder))
+        for part in (head, flow, vocoder):
+            part.eval()  # batch norm and dropout as at inference
         mx.eval(flow.parameters(), vocoder.parameters())
         self._head, self._flow, self._vocoder = head, flow, vocoder
 

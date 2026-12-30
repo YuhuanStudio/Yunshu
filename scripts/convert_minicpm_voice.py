@@ -111,6 +111,8 @@ def _convert(source: Path, out: Path) -> dict[str, str]:
     speaker.load_weights(
         list(sanitize_campplus_onnx_weights(speaker, raw / "campplus.onnx").items())
     )
+    for model in (flow, vocoder, speaker):
+        model.eval()  # batch norm and dropout as at inference
     from mlx.utils import tree_flatten
 
     for name, model in (("flow", flow), ("causal_hift", vocoder)):
