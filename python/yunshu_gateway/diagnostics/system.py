@@ -195,7 +195,8 @@ EXTRAS = {
 def check_versions(pkg=_pkg) -> list[Check]:
     """Installed packages below the minimum this release needs."""
     out = []
-    for name, minimum in min_versions().items():
+    # a source tree that is not installed has no metadata: the mirrored floors stand, never "all current"
+    for name, minimum in (min_versions() or MIN_VERSIONS).items():
         have = pkg(name)
         if have is None or _vkey(have) >= _vkey(minimum):
             continue
