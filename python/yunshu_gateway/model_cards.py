@@ -16,10 +16,47 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _with_hub(card: ModelCard, path: str) -> ModelCard:
+    """The card with what an earlier Hub lookup found (nothing is asked here): the maker of the original model, and its
+    introduction, licence and languages where the checkpoint's own files have none."""
+    from yunshu_engine.model_identity import converts, developer_name
+
+    from . import model_hub
+
+    record = (model_hub.cached(Path(path)) if model_hub.enabled() else None) or {}
+    up = record.get("upstream")
+    if not up:
+        return card
+    # the way up can end at the build itself (a conversion that names nobody): its owner made the copy, not the model
+    ends_at_copy = bool(record.get("build")) and up["repo"] == (
+        record.get("repository") or {}
+    ).get("repo")
+    if not ends_at_copy and not converts(up["author"]):
+        card.developer = developer_name(up["author"])
+        card.developer_hf_owner = up["author"]
+    borrowed: dict = {}
+    if not card.description and up.get("description"):
+        card.description = up["description"]
+        if up["repo"] != (record.get("repository") or {}).get("repo"):
+            borrowed = {"description_from": up["repo"]}
+    # a copy cannot change the terms: what its converter wrote is often the licence the original had before
+    named = up.get("license") not in (None, "other")
+    theirs = named and bool(record.get("build")) and not ends_at_copy
+    if theirs and up["license"] != card.origin.get("license"):
+        borrowed.update(license=up["license"], license_name=None, license_link=None)
+    card.origin = {
+        **card.origin,
+        "license": card.origin.get("license") or up.get("license"),
+        "languages": card.origin.get("languages") or up.get("languages") or [],
+        **borrowed,
+    }
+    return card
+
+
 def _safe_card(path: str, **kw) -> ModelCard:
     """A card even when the checkpoint directory is unreadable (never breaks /v1/models)."""
     try:
-        return build_model_card(path, **kw)
+        return _with_hub(build_model_card(path, **kw), path)
     except Exception:
         logger.debug("model card derivation failed for %s", path, exc_info=True)
         mid = kw.get("model_id") or Path(path).name
@@ -45,7 +82,12 @@ def entry_card(entry, base: ModelCard | None = None) -> ModelCard:
         "engine": entry.engine,
     }
     if base is not None:
-        return with_state(base, **state)
+        card = with_state(base, **state)
+        try:
+            return _with_hub(card, entry.model_path)
+        except Exception:  # noqa: BLE001 - a damaged record never empties the list
+            logger.debug("no hub facts for %s", entry.model_path, exc_info=True)
+            return card
     return _safe_card(
         entry.model_path,
         model_id=entry.model_id,

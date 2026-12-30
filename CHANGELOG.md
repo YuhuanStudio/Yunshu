@@ -110,6 +110,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- A model says where its build comes from: the engine looks a local folder up on the Hugging Face Hub (proved by the sizes of its weight files, not by its name) and the model page shows the repository, who quantized it and with what, and the original model with its introduction, licence and languages. New: `GET /v1/yunshu/models/{id}/hub`. `YUNSHU_HUB_LOOKUP` turns it off; only public repository names are sent.
 - Messages streams mark cut blocks as incomplete when resumption is enabled.
 - Messages validates `server_timeout_minutes` and `resumption`, enforces the requested deadline, and reports unavailable resumption at a max-token stop.
 
