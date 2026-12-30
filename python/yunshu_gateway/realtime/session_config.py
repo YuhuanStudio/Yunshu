@@ -124,6 +124,9 @@ class SessionConfig:
         self.model = "default"
         self.modalities = ["text"]
         self.voice = Voice.ALLOY
+        self.duplex = False
+        self.duplex_voices: list[str] = []
+        self.duplex_context_tokens = 32768
         # auto / direct / transcript; None takes YUNSHU_REALTIME_AUDIO_INPUT
         self.input_audio_mode: str | None = None
         self.speed = 1.0  # spoken-reply speed, GA audio.output.speed
@@ -282,6 +285,13 @@ class SessionConfig:
                 return None, "input_audio_mode must be auto, direct or transcript"
         elif key == "voice":
             value = voices.voice_id(value)
+            if self.__dict__.get("duplex"):
+                if (
+                    not isinstance(value, str)
+                    or value.lower() not in self.duplex_voices
+                ):
+                    return None, f"unsupported local duplex voice {value!r}"
+                return value.lower(), None
             # a saved voice's existence and owner are checked by the session
             if not (voices.is_saved(value) or _is_valid_realtime_voice(value)):
                 return None, f"unsupported voice {value!r}"
@@ -396,6 +406,19 @@ class SessionConfig:
 
     def to_dict(self) -> dict:
         return {
+            **(
+                {
+                    "x_yunshu_duplex": {
+                        "input_sample_rate": 16000,
+                        "output_sample_rate": 24000,
+                        "step_ms": 1000,
+                        "context_tokens": self.duplex_context_tokens,
+                        "voices": self.duplex_voices,
+                    }
+                }
+                if self.__dict__.get("duplex")
+                else {}
+            ),
             "id": self.id,
             "object": "realtime.session",
             "model": self.model,

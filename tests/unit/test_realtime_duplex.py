@@ -1,0 +1,458 @@
+"""The real session dispatcher and receive loop with a native live-row transport."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from fastapi import WebSocketDisconnect
+from PIL import Image
+
+from yunshu_engine.round_driver.duplex import DuplexRow
+from yunshu_gateway.realtime import duplex, wire_ga
+from yunshu_gateway.realtime.session import RealtimeSession
+
+
+class Socket:
+    def __init__(self):
+        self.sent = []
+        self.inbox = asyncio.Queue()
+        self.closed = False
+
+    async def send_json(self, event):
+        self.sent.append(event)
+
+    async def receive_text(self):
+        message = await self.inbox.get()
+        if isinstance(message, BaseException):
+            raise message
+        return message
+
+    async def close(self):
+        self.closed = True
+
+
+class Engine:
+    is_running = True
+
+    def __init__(self):
+        self.row = DuplexRow(lambda: None, lambda: None)
+        self.row.initialized = True
+        self.options = []
+
+    def can_duplex(self):
+        return True
+
+    def duplex_voices(self):
+        return ["alloy", "zh", "en"]
+
+    async def open_duplex(self, **kwargs):
+        self.options.append(kwargs)
+        return self.row
+
+
+@pytest.fixture
+def session(monkeypatch):
+    socket, engine = Socket(), Engine()
+    s = RealtimeSession(socket, SimpleNamespace(model_manager=None))
+    monkeypatch.setattr(s, "_resolve_engine", lambda: engine)
+
+    async def close_engine(engine, row):
+        row.close()
+
+    monkeypatch.setattr(duplex, "close_session", close_engine)
+    duplex.configure(s)
+    return s, engine, socket
+
+
+async def until(predicate):
+    async def run():
+        while not predicate():
+            await asyncio.sleep(0.001)
+
+    await asyncio.wait_for(run(), 3)
+
+
+def step(text="臺灣", end=False):
+    return SimpleNamespace(text=text, turn_start=True, turn_end=end)
+
+
+@pytest.mark.asyncio
+async def test_duplex_uses_one_second_pcm_without_vad_asr_or_tts(session, monkeypatch):
+    s, engine, socket = session
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("Duplex must not enter the cascade")
+
+    monkeypatch.setattr(s, "_run_vad", forbidden)
+    monkeypatch.setattr(s, "_start_asr_load", forbidden)
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {
+                "instructions": "請用繁體中文回答",
+                "tools": [
+                    {
+                        "type": "function",
+                        "name": "clock",
+                        "parameters": {"type": "object"},
+                    }
+                ],
+            },
+        }
+    )
+    await s._handle_event(
+        {
+            "type": "input_audio_buffer.append",
+            "audio": base64.b64encode(b"\0" * 16000).decode(),
+        }
+    )
+    assert not engine.row.inputs
+    await s._handle_event(
+        {
+            "type": "input_audio_buffer.append",
+            "audio": base64.b64encode(b"\0" * 16000).decode(),
+        }
+    )
+    assert len(engine.row.inputs) == 1
+    assert engine.row.inputs[0][0].shape == (16000,)
+    assert s._audio_buffer == b""
+    assert engine.options[0]["instructions"] == "請用繁體中文回答"
+    assert engine.options[0]["tools"][0]["function"]["name"] == "clock"
+    assert (
+        s.session.turn_detection is None and s.session.input_audio_transcription is None
+    )
+    ga = wire_ga.to_ga(socket.sent[0])[0]
+    assert ga["session"]["audio"]["input"]["format"]["rate"] == 16000
+    assert ga["session"]["audio"]["output"]["format"]["rate"] == 24000
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_audio_then_transcript_tools_while_talking_and_next_second_result(
+    session,
+):
+    s, engine, socket = session
+    await s._handle_event({"type": "response.create"})
+    engine.row.emit(("speech", step(), np.zeros(24000, np.float32)))
+    await until(
+        lambda: any(e["type"] == "response.audio_transcript.delta" for e in socket.sent)
+    )
+    engine.row.emit(
+        (
+            "tool",
+            SimpleNamespace(id="call_1", name="clock", arguments={}, error=""),
+            None,
+        )
+    )
+    await until(
+        lambda: any(
+            e["type"] == "response.function_call_arguments.done" for e in socket.sent
+        )
+    )
+    assert not any(e["type"] == "response.done" for e in socket.sent)
+    await s._handle_event(
+        {
+            "type": "conversation.item.create",
+            "item": {
+                "type": "function_call_output",
+                "call_id": "call_1",
+                "output": "現在三點",
+            },
+        }
+    )
+    assert list(engine.row.results) == [("call_1", "現在三點")]
+    engine.row.emit(("speech", step("再見", end=True), np.zeros(24000, np.float32)))
+    await until(lambda: any(e["type"] == "response.done" for e in socket.sent))
+    kinds = [e["type"] for e in socket.sent]
+    assert kinds.index("response.audio.delta") < kinds.index(
+        "response.audio_transcript.delta"
+    )
+    done = next(e for e in socket.sent if e["type"] == "response.done")
+    assert done["response"]["status"] == "completed"
+    assert done["response"]["output"][0]["content"][0]["transcript"] == "臺灣再見"
+    assert done["response"]["output"][1]["type"] == "function_call"
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_cancel_drops_queued_audio_and_truncate_claims_only_complete_chunks(
+    session,
+):
+    s, engine, socket = session
+    await s._handle_event({"type": "response.create"})
+    engine.row.emit(("speech", step("第一秒"), np.zeros(24000, np.float32)))
+    await until(
+        lambda: any(e["type"] == "response.audio_transcript.delta" for e in socket.sent)
+    )
+    item = s._duplex.item
+    engine.row.emit(("speech", step("尚未送出"), np.zeros(24000, np.float32)))
+    await s._handle_event({"type": "response.cancel"})
+    assert engine.row.interrupted.is_set()
+    assert all(e.get("delta") != "尚未送出" for e in socket.sent)
+    done = [e for e in socket.sent if e["type"] == "response.done"]
+    assert len(done) == 1 and done[0]["response"]["status"] == "cancelled"
+    await s._handle_event(
+        {
+            "type": "conversation.item.truncate",
+            "item_id": item.item_id,
+            "content_index": 0,
+            "audio_end_ms": 500,
+        }
+    )
+    assert item.content[0]["transcript"] == ""
+    assert socket.sent[-1]["x_yunshu_transcript_alignment"] == "complete_audio_chunks"
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_picture_item_and_buffer_clear_have_a_bounded_next_second(session):
+    s, engine, socket = session
+    out = io.BytesIO()
+    Image.new("RGB", (32, 32)).save(out, format="PNG")
+    image = "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+    event = {
+        "type": "conversation.item.create",
+        "item": {
+            "id": "frame_1",
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_image", "image_url": image}],
+        },
+    }
+    await s._handle_event(event)
+    await s._handle_event({**event, "item": {**event["item"], "id": "frame_2"}})
+    assert socket.sent[-1]["type"] == "error"
+    await s._handle_event(
+        {
+            "type": "input_audio_buffer.append",
+            "audio": base64.b64encode(b"\0" * 32000).decode(),
+        }
+    )
+    assert engine.row.inputs[0][1].size == (32, 32)
+    assert s._duplex.picture is None
+    await s._handle_event({"type": "input_audio_buffer.clear"})
+    assert socket.sent[-1]["type"] == "input_audio_buffer.cleared"
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_real_receive_loop_releases_vanished_client(session):
+    import json
+
+    s, engine, socket = session
+    task = asyncio.create_task(s.run())
+    await socket.inbox.put(json.dumps({"type": "response.create"}))
+    await until(lambda: bool(engine.options))
+    await socket.inbox.put(WebSocketDisconnect())
+    await asyncio.wait_for(task, 3)
+    assert engine.row.closed and engine.row.nbytes == 0
+    assert socket.closed
+
+
+@pytest.mark.asyncio
+async def test_send_failure_and_pressure_are_terminal_and_visible(session):
+    s, engine, socket = session
+    await s._handle_event({"type": "response.create"})
+    engine.row.close("memory pressure")
+    await until(lambda: any(e["type"] == "error" for e in socket.sent))
+    assert socket.sent[-1]["error"]["code"] == "duplex_ended"
+    assert "memory pressure" in socket.sent[-1]["error"]["message"]
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"turn_detection": {"type": "server_vad"}},
+        {"input_audio_format": "g711_ulaw"},
+        {"tool_choice": "required"},
+    ],
+)
+async def test_invalid_configuration_is_atomic(session, update):
+    s, engine, socket = session
+    await s._handle_event({"type": "session.update", "session": update})
+    assert socket.sent[-1]["type"] == "error"
+    assert s.session.turn_detection is None and s.session.input_audio_format == "pcm16"
+    assert not engine.options
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_ga_accepts_local_voice_and_rejects_the_wrong_sample_rate(session):
+    s, engine, socket = session
+    s.dialect = "ga"
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {
+                "audio": {"input": {"format": {"type": "audio/pcm", "rate": 24000}}}
+            },
+        }
+    )
+    assert socket.sent[-1]["type"] == "error" and not engine.options
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {
+                "audio": {
+                    "input": {"format": {"type": "audio/pcm", "rate": 16000}},
+                    "output": {"voice": "zh"},
+                }
+            },
+        }
+    )
+    assert socket.sent[-1]["type"] == "session.updated"
+    assert s.session.voice == "zh"
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_cancel_discards_a_dequeued_second_but_keeps_tool_calls(session):
+    s, engine, socket = session
+    await s._handle_event({"type": "response.create"})
+    await s._duplex.send_lock.acquire()
+    engine.row.emit(("speech", step("尚未送出"), np.zeros(24000, np.float32)))
+    await until(engine.row.output.empty)
+    call = SimpleNamespace(id="call_1", name="clock", arguments={}, error="")
+    engine.row.emit(("tool", call, None))
+    cancel = asyncio.create_task(s._duplex.cancel())
+    await until(engine.row.interrupted.is_set)
+    s._duplex.send_lock.release()
+    await cancel
+    await until(lambda: "call_1" in s._duplex.pending_calls)
+    assert not any(e["type"] == "response.audio.delta" for e in socket.sent)
+    assert any(
+        e["type"] == "response.function_call_arguments.done" for e in socket.sent
+    )
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_a_send_failure_releases_the_live_row(session, monkeypatch):
+    s, engine, socket = session
+    await s._handle_event({"type": "response.create"})
+
+    async def vanished(event):
+        raise WebSocketDisconnect()
+
+    monkeypatch.setattr(socket, "send_json", vanished)
+    engine.row.emit(("speech", step(), np.zeros(24000, np.float32)))
+    await asyncio.wait_for(s._duplex.task, 3)
+    assert engine.row.closed and s._duplex.closed
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_open_releases_its_quota_before_retry(session, monkeypatch):
+    from yunshu_gateway.security import key_store
+
+    s, engine, socket = session
+    s._key_id = "test"
+    releases = []
+    monkeypatch.setattr(
+        key_store, "get_store", lambda: SimpleNamespace(release=releases.append)
+    )
+
+    async def admitted():
+        return True
+
+    async def failed(**kwargs):
+        raise ValueError("insufficient memory")
+
+    monkeypatch.setattr(s, "_admit_key", admitted)
+    monkeypatch.setattr(engine, "open_duplex", failed)
+    for _ in range(2):
+        await s._handle_event({"type": "response.create"})
+        assert socket.sent[-1]["type"] == "error"
+    assert releases == ["test", "test"]
+    assert not s._duplex.admitted
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_truncate_rejects_a_picture_and_duplicate_item_does_not_queue_it(session):
+    s, engine, socket = session
+    from yunshu_gateway.realtime.conversation import ConversationItem
+
+    s.conversation.add_item(
+        ConversationItem(
+            "exists",
+            "message",
+            "user",
+            [{"type": "input_image", "image_url": "unused"}],
+        )
+    )
+    await s._handle_event(
+        {"type": "conversation.item.truncate", "item_id": "exists", "audio_end_ms": 0}
+    )
+    assert socket.sent[-1]["type"] == "error"
+    await s._handle_event(
+        {
+            "type": "conversation.item.create",
+            "item": {
+                "id": "exists",
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_image", "image_url": "unused"}],
+            },
+        }
+    )
+    assert socket.sent[-1]["type"] == "error" and s._duplex.picture is None
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "session.update", "session": {"modalities": ["text"]}},
+        {"type": "session.update", "session": {"speed": 1.2}},
+        {"type": "session.update", "session": {"type": "transcription"}},
+        {"type": "transcription_session.update"},
+        {"type": "conversation.item.delete", "item_id": "unknown"},
+    ],
+)
+async def test_duplex_refuses_cascade_or_unapplied_options(session, event):
+    s, engine, socket = session
+    await s._handle_event(event)
+    assert socket.sent[-1]["type"] == "error"
+    assert not engine.options and s.session.modalities == ["audio"]
+    if hasattr(s, "_duplex"):
+        await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_rejected_audio_append_is_atomic(session):
+    s, engine, socket = session
+    audio = base64.b64encode(b"\0" * 32000).decode()
+    for _ in range(2):
+        await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
+    await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
+    assert socket.sent[-1]["type"] == "error"
+    assert len(engine.row.inputs) == 2 and not s._duplex.pcm
+    engine.row.inputs.popleft()
+    await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
+    assert len(engine.row.inputs) == 2 and not s._duplex.pcm
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_blocked_socket_times_out_and_releases_row(session, monkeypatch):
+    s, engine, socket = session
+    await s._handle_event({"type": "response.create"})
+
+    async def blocked(event):
+        await asyncio.Future()
+
+    monkeypatch.setattr(socket, "send_json", blocked)
+    engine.row.emit(("speech", step(), np.zeros(24000, np.float32)))
+    # One timed-out data write followed by the attempted terminal notification.
+    await asyncio.wait_for(s._duplex.task, 5)
+    assert s._duplex.closed and engine.row.closed
+    await s._duplex.close()

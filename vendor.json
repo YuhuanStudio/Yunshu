@@ -2203,6 +2203,30 @@
       "tests": [
         "tests/unit/test_minicpm_voice_stream.py"
       ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/minicpm_o/duplex.py",
+      "repo": "https://huggingface.co/openbmb/MiniCPM-o-5_5",
+      "clone": "reference/minicpm-o55-live",
+      "upstream_paths": [
+        "cap_duplex.py",
+        "cap_fc_duplex.py",
+        "fc_protocol.py"
+      ],
+      "commit": "e2f38d975dd3",
+      "license": "Apache-2.0 AND MIT",
+      "status": "rewritten",
+      "status_reason": "Lead-authored MLX reference port adapted to bounded round-driver continuations; not an upstream whole-file sync.",
+      "source_reference": "minicpm-o55-live/fork_duplex.py",
+      "source_sha256": "738e88c3647718836c38d28889c6cbdc9ae996b153ed63bfff03eaf55b590df1",
+      "local_changes": [
+        "Each text/speech forward yields to the existing round driver; checkpoint-local streaming audio and voice assets; finite preallocated live context with explicit refusal instead of silent truncation."
+      ],
+      "tests": [
+        "tests/unit/test_minicpm_duplex.py",
+        "tests/unit/test_realtime_duplex.py"
+      ]
     }
   ],
   "inspired": [
@@ -5385,9 +5409,13 @@
       "clone": "reference/minicpm-o55-live",
       "globs": [
         "utils.py",
-        "modeling_minicpmo.py"
+        "modeling_minicpmo.py",
+        "fork_duplex.py",
+        "cap_duplex.py",
+        "cap_fc_duplex.py",
+        "fc_protocol.py"
       ],
-      "why": "SPEC-207: the lead reference ports the release causal HiFT and cached flow into MLX; source file SHA256 values are recorded in derived entries. No upstream git clone is installed at this relative alias.",
+      "why": "SPEC-207: the lead reference ports the release causal HiFT and cached flow into MLX; source file SHA256 values are recorded in derived entries. No upstream git clone is installed at this relative alias. SPEC-210 also derives its one-second slot, tool and streaming-mel protocol from fork_duplex.py; release capability code is read only.",
       "commit": "e2f38d975dd3",
       "reviewed_date": "2026-12-31"
     }

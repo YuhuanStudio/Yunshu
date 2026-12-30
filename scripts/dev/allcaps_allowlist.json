@@ -958,5 +958,14 @@
   "yunshu_engine/arch/minicpm_o/causal_hift.py:HARMONICS": "MiniCPM-o 5.5 checkpoint source layer has nine harmonic inputs; fixed weight shape, not a tuning setting.",
   "yunshu_engine/arch/minicpm_o/causal_hift.py:HOP": "MiniCPM-o 5.5 causal vocoder ABI: 480 PCM samples per 50 Hz mel frame at 24 kHz.",
   "yunshu_engine/arch/minicpm_o/voice_stream.py:HISTORY": "MiniCPM-o 5.5 lead reference streaming decoder retains 100 mel frames (two seconds) in addition to the voice prompt; real-model qualification remains lead-owned in SPEC-207.",
-  "yunshu_engine/arch/minicpm_o/voice_stream.py:SILENCE": "MiniCPM-o 5.5 speech vocabulary ABI: token 4218 denotes 40 ms of silence."
+  "yunshu_engine/arch/minicpm_o/voice_stream.py:SILENCE": "MiniCPM-o 5.5 speech vocabulary ABI: token 4218 denotes 40 ms of silence.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:SAMPLE_RATE": "MiniCPM-o 5.5 duplex audio ABI: 16000 input samples per second.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:FIRST_SAMPLES": "Reference streaming-mel convolution boundary: the first window consumes 16480 samples including its carried padding.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:FIRST_PADDING": "Reference streaming-mel ABI: 560 leading zero samples align the first encoder second.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:SPEECH_TOKENS_PER_SECOND": "MiniCPM-o 5.5 speech-token ABI: 25 codes per second.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:SAME_CALL_SECONDS": "The pinned fork_duplex reference suppresses identical tool calls for five seconds after a result, preserving its protocol behavior.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:TOOLS_PROMPT": "The checkpoint release's duplex agent system prompt, a protocol string rather than an engine tuning setting.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:VIDEO_PROMPT": "The checkpoint reference's video-slot protocol description.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:VOICE_PROMPT": "The checkpoint reference's voice-conditioning protocol description.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:TOOLS_LIST": "The checkpoint reference's tool XML protocol description."
 }

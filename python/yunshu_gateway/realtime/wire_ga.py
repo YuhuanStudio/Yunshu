@@ -123,6 +123,7 @@ def from_ga(event: dict) -> dict:
 
 
 def _session_to_ga(s: dict, session_type: str = "realtime") -> dict:
+    duplex = s.get("x_yunshu_duplex")
     td = s.get("turn_detection")
     if isinstance(td, dict):
         td = {k: v for k, v in td.items() if k != "barge_in_min_ms"}
@@ -146,6 +147,7 @@ def _session_to_ga(s: dict, session_type: str = "realtime") -> dict:
         }
     return {
         "type": "realtime",
+        **({"x_yunshu_duplex": duplex} if duplex else {}),
         "object": "realtime.session",
         "id": s.get("id") or "sess_yunshu",
         "model": s.get("model"),
@@ -158,7 +160,9 @@ def _session_to_ga(s: dict, session_type: str = "realtime") -> dict:
         "max_output_tokens": s.get("max_response_output_tokens"),
         "audio": {
             "input": {
-                "format": _fmt_to_ga(s.get("input_audio_format")),
+                "format": {"type": "audio/pcm", "rate": 16000}
+                if duplex
+                else _fmt_to_ga(s.get("input_audio_format")),
                 "transcription": s.get("input_audio_transcription"),
                 "noise_reduction": s.get("input_audio_noise_reduction"),
                 "turn_detection": td,

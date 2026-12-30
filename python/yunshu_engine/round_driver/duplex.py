@@ -1,0 +1,255 @@
+"""Persistent live rows, advanced only by RoundDriver.step on the MLX thread.
+
+The socket side submits seconds and reads bounded output. Neither side starts a
+second generation loop. Cache pressure terminates a row explicitly; it never
+silently resets a live conversation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import queue
+import threading
+from collections import deque
+from typing import Any
+
+
+class DuplexClosedError(RuntimeError):
+    pass
+
+
+class DuplexRow:
+    """One session's bounded mailbox and model continuation.
+
+    ``make`` returns a backend on the MLX thread. ``backend.start/second`` are
+    generators: each yield is one bounded forward or codec call. Ordinary chat
+    rounds and other live rows run between advances.
+    """
+
+    def __init__(self, make, wake):
+        self.make, self.wake = make, wake
+        self.backend: Any = None
+        self.work: Any = None
+        self.inputs: deque = deque()
+        self.results: deque = deque()
+        self.output: queue.Queue = queue.Queue(maxsize=16)
+        self.lock = threading.Lock()
+        self.closed: str | None = None
+        self.interrupted = threading.Event()
+        self.initialized = False
+        self.epoch = 0
+        self.admit = lambda: True
+        self.advancing = False
+        self.end_reason = None
+        self.start_bytes = 512 << 20
+
+    @property
+    def ready(self):
+        with self.lock:
+            return self.closed is None and (
+                not self.initialized
+                or self.work is not None
+                or bool(self.inputs)
+                or self.interrupted.is_set()
+            )
+
+    def append(self, sound, picture=None):
+        self.append_seconds([(sound, picture)])
+
+    def append_seconds(self, seconds):
+        """Accept a socket append atomically, including its optional next frame."""
+        with self.lock:
+            if self.closed:
+                raise DuplexClosedError(self.closed)
+            if len(self.inputs) + len(seconds) > 2:
+                raise ValueError(
+                    "Duplex input is behind by two seconds; wait before appending"
+                )
+            self.inputs.extend(seconds)
+        self.wake()
+
+    def tool_result(self, call_id, result):
+        with self.lock:
+            if self.closed:
+                raise DuplexClosedError(self.closed)
+            if len(self.results) >= 32:
+                raise ValueError("Too many pending duplex tool results")
+            self.results.append((call_id, result))
+
+    def interrupt(self):
+        # Set from the receive loop: the next advance sees it even during prefill,
+        # speech codes, tools, or backpressure. Already queued audio is discarded.
+        with self.lock:
+            if self.closed:
+                return
+            self.epoch += 1
+            self.interrupted.set()
+            self._clear_output(keep_control=True)
+        self.wake()
+
+    @staticmethod
+    def control(value):
+        return (
+            isinstance(value, tuple)
+            and bool(value)
+            and value[0] in {"tool", "usage", "ready", "step"}
+        )
+
+    def _clear_output(self, keep_control=False):
+        kept = []
+        while True:
+            try:
+                _, value = self.output.get_nowait()
+                if keep_control and self.control(value):
+                    kept.append(value)
+            except queue.Empty:
+                break
+        for value in kept:
+            self.output.put_nowait((self.epoch, value))
+
+    def emit(self, value):
+        with self.lock:
+            if self.closed or (self.interrupted.is_set() and not self.control(value)):
+                return
+            try:
+                self.output.put_nowait((self.epoch, value))
+                return
+            except queue.Full:
+                self.end_reason = "Duplex output overflow: the client is too slow"
+        if not self.advancing:
+            self.close(self.end_reason)
+
+    def advance(self):
+        """One yield, on the shared MLX thread; failures belong to this session."""
+        if self.closed:
+            return
+        try:
+            if not self.admit():
+                self.close(
+                    "Duplex step refused: insufficient memory; start a new session"
+                )
+                return
+            if self.backend is None:
+                self.backend = self.make()
+                self.make = None
+                self.work = self.backend.start()
+            if self.interrupted.is_set() and self.initialized:
+                self.interrupted.clear()
+                self.backend.interrupt()
+            if self.work is None:
+                with self.lock:
+                    if not self.inputs:
+                        return
+                    sound, picture = self.inputs.popleft()
+                    results, self.results = self.results, deque()
+                for call_id, result in results:
+                    self.backend.tool_result(call_id, result)
+                self.work = self.backend.second(sound, picture, self.emit)
+            try:
+                self.advancing = True
+                try:
+                    next(self.work)
+                finally:
+                    self.advancing = False
+            except StopIteration:
+                self.work = None
+                starting = not self.initialized
+                self.initialized = True
+                if starting:
+                    self.emit(("ready", None, None))
+            if self.end_reason:
+                self.close(self.end_reason)
+        except Exception as exc:
+            from .recovery import command_failed
+
+            self.close(str(exc))
+            if command_failed(exc):
+                raise  # a failed device command also invalidates chat work beside it
+
+    @property
+    def nbytes(self):
+        return self.backend.nbytes if self.backend is not None else 0
+
+    def close(self, reason="Duplex session closed"):
+        """On the MLX thread; all queued input, output and owned arrays leave now."""
+        reason = reason or "Duplex session ended"
+        with self.lock:
+            if self.closed:
+                return 0
+            held = self.nbytes
+            self.closed = reason
+            self.inputs.clear()
+            self.results.clear()
+        if self.work is not None:
+            self.work.close()
+            self.work = None
+        if self.backend is not None:
+            self.backend.close()
+            self.backend = None
+        self.make = None
+        self.wake = lambda: None
+        self.admit = lambda: False
+        self._clear_output()
+        # A terminal has reserved room even when the client stopped reading.
+        self.output.put_nowait((self.epoch, DuplexClosedError(reason)))
+        return held
+
+    async def receive(self):
+        """No blocking worker thread per idle microphone; a wakeable bounded queue."""
+        while True:
+            try:
+                epoch, value = self.output.get_nowait()
+            except queue.Empty:
+                if self.closed:
+                    raise DuplexClosedError(self.closed) from None
+                await asyncio.sleep(0.005)
+                continue
+            if isinstance(value, BaseException):
+                raise value
+            if epoch == self.epoch or self.control(value):
+                return value
+
+
+class DuplexRows:
+    """Round-robin continuations beside the driver's ordinary token rows."""
+
+    def __init__(self):
+        self.rows: deque[DuplexRow] = deque()
+        self.served = False
+
+    @property
+    def ready(self):
+        return any(row.ready for row in self.rows)
+
+    @property
+    def nbytes(self):
+        return sum(row.nbytes for row in self.rows)
+
+    def add(self, row):
+        self.rows.append(row)
+
+    def step(self):
+        for _ in range(len(self.rows)):
+            row = self.rows.popleft()
+            if row.closed:
+                continue
+            self.rows.append(row)
+            if row.ready:
+                row.advance()
+                return
+
+    def reclaim(self, want):
+        freed = 0
+        for row in list(self.rows):
+            if freed >= want:
+                break
+            freed += row.close(
+                "Duplex session ended under memory pressure; start a new session"
+            )
+        self.rows = deque(row for row in self.rows if not row.closed)
+        return freed
+
+    def close(self, reason):
+        for row in self.rows:
+            row.close(reason)
+        self.rows.clear()

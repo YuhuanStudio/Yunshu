@@ -1,0 +1,150 @@
+"""MiniCPM's slot protocol and local voice behind a round-driver live row."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import replace
+
+import mlx.core as mx
+import numpy as np
+
+from ...round_driver.contracts import cache_buffers
+from .duplex import DuplexConfig, DuplexSession
+from .voice_stream import VoiceStream
+
+
+class LiveBackend:
+    def __init__(
+        self,
+        model,
+        processor,
+        speaker,
+        voice,
+        instructions,
+        tools,
+        temperature,
+        *,
+        context_tokens=32768,
+    ):
+        speaker._load()
+        name = voice.lower()
+        # The generic Realtime default denotes the checkpoint's default local voice.
+        if name == "alloy":
+            name = sorted(speaker.assets.voices)[0]
+        if name not in speaker.assets.voices:
+            raise ValueError(f"Unknown reference voice: {voice}")
+        prompt = mx.load(str(speaker.assets.voices[name]))
+        self.decoder = VoiceStream(speaker._flow, speaker._vocoder, prompt)
+        self.session = DuplexSession(
+            model,
+            processor,
+            speaker._head.tts,
+            DuplexConfig(
+                system_prompt=instructions or None,
+                tools=tools,
+                temperature=temperature,
+                video=True,
+                context_tokens=context_tokens,
+            ),
+        )
+        import soundfile as sf
+
+        voice_pcm, rate = sf.read(str(speaker.assets.references[name]), dtype="float32")
+        if rate != 16000 or voice_pcm.ndim != 1:
+            raise ValueError("Duplex reference voice must be mono 16000 Hz")
+        self.voice = voice_pcm
+        self.muted = False
+        self.last_fed = self.last_generated = 0
+
+    def start(self):
+        yield from self.session.reset(self.voice)
+        self.voice = None
+
+    def second(self, sound, picture, emit):
+        started = time.monotonic()
+        self.muted = False
+
+        def spoken(step):
+            if self.muted:
+                return
+            audio = self.decoder(step.speech_tokens, final=step.turn_end)
+            emit(("speech", replace(step, tool_calls=[]), audio))
+
+        step = yield from self.session.step(sound, on_speech=spoken, picture=picture)
+        if not step.speaking:
+            emit(("listen", step, None))
+        for call in step.tool_calls:
+            emit(("tool", call, None))
+        fed, generated = self.session.fed_tokens, self.session.generated_tokens
+        output = generated - self.last_generated
+        emit(("usage", (max(0, fed - self.last_fed - output), output), None))
+        self.last_fed, self.last_generated = fed, generated
+        emit(
+            (
+                "step",
+                {
+                    "index": self.session.seconds,
+                    "input_audio_ms": 1000,
+                    "elapsed_ms": (time.monotonic() - started) * 1000,
+                    "speaking": step.speaking,
+                    "owned_tensor_bytes": self.nbytes,
+                },
+                None,
+            )
+        )
+
+    def interrupt(self):
+        self.muted = True
+        # Even before a turn_start reaches the socket, an in-flight second may be
+        # generating words or codes. Let it finish its cache writes, discard its
+        # sound, then write the reference's turn-end markers at the next second.
+        self.session.cut = True
+        self.decoder.restart()
+
+    def tool_result(self, call_id, result):
+        self.session.tool_result(call_id, result)
+
+    @property
+    def nbytes(self):
+        arrays = []
+        s = self.session
+        for cache in (
+            getattr(s, "cache", None),
+            getattr(s, "speech_cache", None),
+            getattr(s, "hearing_cache", None),
+        ):
+            if cache:
+                arrays.extend(cache_buffers(cache))
+        arrays.extend([s.mel.pending, s.mel.buffer])
+        if self.voice is not None:
+            arrays.append(self.voice)
+
+        def collect(value):
+            if isinstance(value, (mx.array, np.ndarray)):
+                arrays.append(value)
+            elif isinstance(value, dict):
+                for part in value.values():
+                    collect(part)
+            elif isinstance(value, (list, tuple)):
+                for part in value:
+                    collect(part)
+
+        # Session tensors only: flow/vocoder weights belong to the loaded model.
+        collect(self.decoder.flow.state)
+        collect(self.decoder.flow.start)
+        for name in ("noise", "speaker", "mods"):
+            collect(getattr(self.decoder.flow, name))
+        for name in ("key", "mel", "wave", "phase"):
+            collect(getattr(self.decoder.stream, name))
+        return sum(a.nbytes for a in {id(a): a for a in arrays}.values())
+
+    def close(self):
+        self.session.close()
+        # mx.compile(bound_method) owns the FlowStream it closes over. Break that
+        # cycle explicitly: cache release cannot wait for a later Python GC.
+        self.decoder.flow.solve = None
+        self.decoder.flow.state.clear()
+        self.decoder.flow.start.clear()
+        self.decoder.flow.mods.clear()
+        self.decoder = None
+        self.voice = None
