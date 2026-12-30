@@ -85,7 +85,7 @@ def key_of(unit: diffrun.Unit) -> str:
 def _reads_setting(
     tree: Path, names: tuple[str, ...], ran: dict[str, set[int]]
 ) -> bool:
-    """An executed line of some file reads one of these settings by name (``settings.get("YUNSHU_X")``)."""
+    """An executed line of some file reads one of these settings by name (``settings.get("...")``)."""
     for file, lines in ran.items():
         source = (tree / "python" / file).read_text()
         if not any(name in source for name in names):
