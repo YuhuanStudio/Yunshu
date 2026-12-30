@@ -12,6 +12,8 @@ import {
 } from "./ModelSections";
 import { engineChips } from "./model-chips.ts";
 import { parseProfile } from "./model-profile";
+import { originalsIntroduction } from "./model-origin.ts";
+import { ModelOrigin, useHubFacts } from "./ModelOrigin";
 import { modelRows } from "./model-live";
 import { useSignals } from "./signals";
 import { familyOfKind, shownKind } from "./model-activity";
@@ -102,7 +104,14 @@ function SamplingDefaults({ card }: { card: unknown }) {
 }
 
 /** Yunxin's description block: clamped to three lines, "Show more" when it overflows, and the source disclaimer. */
-function Description({ text }: { text: string }) {
+function Description({
+  text,
+  original,
+}: {
+  text: string;
+  /** The repository of the original model, when the text is its introduction. */
+  original: string | null;
+}) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
@@ -134,7 +143,9 @@ function Description({ text }: { text: string }) {
         </Button>
       )}
       <p className="mt-1.5 text-xs text-muted-foreground">
-        {t("models.detail.descDisclaimer")}
+        {original
+          ? t("models.detail.descOriginal", { repo: original })
+          : t("models.detail.descDisclaimer")}
       </p>
     </div>
   );
@@ -206,6 +217,7 @@ export function ModelDetail({
     online && !!model && !model.loaded && !model.loading,
   );
   const options = useEngineOptions(connection, online);
+  const hub = useHubFacts(connection, id, online);
   const [card, setCard] = useState<unknown>(null),
     [cardError, setCardError] = useState("");
   useEffect(() => {
@@ -259,8 +271,11 @@ export function ModelDetail({
   const profile = card ? parseProfile(card) : null;
   // The README paragraph is the card's `yunshu.description`; the top-level `description` is OpenRouter's synthesized
   // "vlm, arch, params" string and must not be shown as a README summary.
-  const description = (card as { yunshu?: { description?: unknown } } | null)
-    ?.yunshu?.description;
+  const own = (card as { yunshu?: { description?: unknown } } | null)?.yunshu
+    ?.description;
+  // the card was read before a first Hub lookup finished: its introduction comes with that answer
+  const description =
+    typeof own === "string" && own ? own : hub?.upstream.description;
   const chips = engineChips(profile, model.loaded);
   return (
     <>
@@ -284,8 +299,11 @@ export function ModelDetail({
             </div>
           </div>
         </div>
-        {typeof description === "string" && description && (
-          <Description text={description} />
+        {description && (
+          <Description
+            text={description}
+            original={originalsIntroduction(hub, description)}
+          />
         )}
         <ModelActions
           page
@@ -400,6 +418,18 @@ export function ModelDetail({
               </Disclosure>
             </div>
           </Section>
+          {hub && (
+            <ModelOrigin
+              facts={hub}
+              widths={
+                profile?.widths.length
+                  ? profile.widths
+                  : profile?.quantBits
+                    ? [profile.quantBits]
+                    : []
+              }
+            />
+          )}
           <ModelCardRaw card={card} error={cardError} online={online} />
         </div>
         <ModelFacts

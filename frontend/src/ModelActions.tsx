@@ -55,6 +55,10 @@ export function ModelActions({
   compact?: boolean;
 }) {
   const quiet = page ? "outline" : "secondary";
+  const unsupported =
+    model.support?.tier === "not_supported"
+      ? t("models.detail.facts.unsupported")
+      : null;
   const [checking, setChecking] = useState(false),
     [review, setReview] = useState<FitResult | null>(null),
     [running, setRunning] = useState(0);
@@ -114,11 +118,7 @@ export function ModelActions({
           </div>
         )}
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setReview(null)}
-          >
+          <Button size="sm" variant="ghost" onClick={() => setReview(null)}>
             {t("models.fit.cancel")}
           </Button>
           {running > 0 && review && review.verdict !== "wont_fit" ? (
@@ -164,11 +164,13 @@ export function ModelActions({
   if (compact) {
     const loadReason = !online
       ? t("models.actions.offlineReason")
-      : model.loading
-        ? t("models.actions.loadingReason")
-        : busy
-          ? t("models.actions.busyReason")
-          : null;
+      : unsupported
+        ? unsupported
+        : model.loading
+          ? t("models.actions.loadingReason")
+          : busy
+            ? t("models.actions.busyReason")
+            : null;
     const unloadReason = model.pinned
       ? t("models.actions.pinnedReason")
       : model.loading
@@ -202,9 +204,11 @@ export function ModelActions({
               size="icon"
               variant="ghost"
               className="h-8 w-8"
-              disabled={!online || !!busy || model.loading || checking}
+              disabled={
+                !online || !!busy || !!unsupported || model.loading || checking
+              }
               aria-label={t("models.actions.load")}
-              title={fit?.text ?? t("models.actions.load")}
+              title={unsupported ?? fit?.text ?? t("models.actions.load")}
               onClick={() => void startLoad()}
             >
               <Power size={14} />
@@ -325,19 +329,27 @@ export function ModelActions({
               reason={
                 !online
                   ? t("models.actions.offlineReason")
-                  : model.loading
-                    ? t("models.actions.loadingReason")
-                    : busy
-                      ? t("models.actions.busyReason")
-                      : null
+                  : unsupported
+                    ? unsupported
+                    : model.loading
+                      ? t("models.actions.loadingReason")
+                      : busy
+                        ? t("models.actions.busyReason")
+                        : null
               }
             >
               <Button
                 variant={quiet}
                 size="sm"
                 className="h-8"
-                disabled={!online || !!busy || model.loading || checking}
-                title={fit?.text}
+                disabled={
+                  !online ||
+                  !!busy ||
+                  !!unsupported ||
+                  model.loading ||
+                  checking
+                }
+                title={unsupported ?? fit?.text}
                 onClick={() => void startLoad()}
               >
                 <Play size={12} />
