@@ -15,7 +15,12 @@ _OMIT = re.compile(
     r"|(?m:^(?: {4}|\t)[^\n]*(?:\n|$))"
     r"|<think>[\s\S]*?(?:</think>|\Z)|<tool_call>[\s\S]*?(?:</tool_call>|\Z)"
 )
-_END = re.compile(r"[。！？；，.!?;,\n]")
+# A full-width mark ends a clause at once. A Latin one only before white space: 3.13, 1,000 and e.g. are read whole.
+_END = re.compile(r"[。！？；，、：\n]|[.!?;,:](?=\s)")
+_LATIN = re.compile(r"[0-9A-Za-zÀ-ɏ'’.,%$€£-]")
+FIRST = (
+    12  # characters of the first clause: sound starts here when no mark came earlier
+)
 
 
 def selected(text: str, *, final: bool = False) -> tuple[str, list[int]]:
@@ -43,24 +48,65 @@ class SpokenClause:
     places: list[int]
 
 
-class Clauses:
-    """Retain the written tokens until a punctuation boundary (first clause: twelve characters).
+def _whole(tokenizer: Any, ids: list[int]) -> str:
+    return str(tokenizer.decode(ids)).rstrip("\ufffd")
 
-    Each returned token points into the original committed-token list, including
-    after removing markup or re-tokenizing around omitted code and links.
+
+class Clauses:
+    """Retain the written tokens until a punctuation boundary (first clause: twelve characters, never inside a word).
+
+    Each returned token points into the original committed-token list, including after removing markup or re-tokenizing
+    around omitted code and links. Work is proportional to the unspoken rest: what was spoken is dropped from the window,
+    except back to the last line start, where markup that spans tokens begins.
     """
 
     def __init__(self, tokenizer: Any):
         self.tokenizer = tokenizer
-        self.ids: list[int] = []
-        self.consumed = 0
+        self.ids: list[int] = []  # the window: written tokens from ``base`` on
+        self.ends: list[
+            int
+        ] = []  # characters of the window complete after each of them
+        self.base = 0
+        self.consumed = 0  # characters of the window that are spoken
         self.first = True
 
     def feed(self, token: int) -> None:
         self.ids.append(token)
+        self.ends.append(len(_whole(self.tokenizer, self.ids)))
+
+    def _forget(self, raw: str) -> None:
+        """Drop whole tokens before the line that is being read, when nothing open reaches back over it."""
+        line = raw.rfind("\n", 0, self.consumed) + 1
+        if line <= 0 or raw[:line].count("```") % 2 or raw[:line].count("~~~") % 2:
+            return
+        if raw[:line].count("`") % 2 or raw.rfind("<", 0, line) > raw.rfind(
+            ">", 0, line
+        ):
+            return
+        cut = next((i + 1 for i, e in enumerate(self.ends) if e == line), 0)
+        if not cut or _whole(self.tokenizer, self.ids[cut:]) != raw[line:]:
+            return
+        del self.ids[:cut]
+        self.ends = [e - line for e in self.ends[cut:]]
+        self.base += cut
+        self.consumed -= line
+
+    def _end(self, tail: str, final: bool) -> int:
+        found = _END.search(tail)
+        end = found.end() if found else 0
+        if self.first and len(tail) >= FIRST and not 0 < end <= FIRST:
+            at = FIRST
+            while (
+                at < len(tail) and _LATIN.match(tail[at - 1]) and _LATIN.match(tail[at])
+            ):
+                at += 1
+            # a word that is still being written is not cut: it ends with the next character
+            if at < len(tail) or not _LATIN.match(tail[at - 1]):
+                end = min(end, at) if end else at
+        return end or (len(tail) if final else 0)
 
     def take(self, final: bool = False) -> SpokenClause | None:
-        raw = self.tokenizer.decode(self.ids).rstrip("�")
+        raw = _whole(self.tokenizer, self.ids)
         text, offsets = selected(raw, final=final)
         start = next(
             (j for j, p in enumerate(offsets) if p >= self.consumed), len(offsets)
@@ -68,31 +114,22 @@ class Clauses:
         tail = text[start:]
         if not tail.strip():
             return None
-        boundary = _END.search(tail)
-        end = boundary.end() if boundary else 0
-        if self.first and len(tail) >= 12:
-            end = min(end or 12, 12)
-        if not end and final:
-            end = len(tail)
+        end = self._end(tail, final)
         if not end:
             return None
         spoken = tail[:end]
-        raw_end = offsets[start + end - 1] + 1
-        self.consumed = raw_end
         self.first = False
         # Retokenization may join characters across an omitted span. The hidden
         # of the original character at each spoken token's end stays its place.
         ids = self.tokenizer.encode(spoken, add_special_tokens=False)
-        ends = [
-            len(self.tokenizer.decode(self.ids[: i + 1]).rstrip("�"))
-            for i in range(len(self.ids))
-        ]
         places = []
         k = 0
         for i in range(len(ids)):
-            chars = len(self.tokenizer.decode(ids[: i + 1]).rstrip("�"))
+            chars = len(_whole(self.tokenizer, ids[: i + 1]))
             at = offsets[start + max(0, chars - 1)] + 1
-            while k < len(ends) - 1 and ends[k] < at:
+            while k < len(self.ends) - 1 and self.ends[k] < at:
                 k += 1
-            places.append(k)
+            places.append(self.base + k)
+        self.consumed = offsets[start + end - 1] + 1
+        self._forget(raw)
         return SpokenClause(ids, places)
