@@ -812,6 +812,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             if isinstance(target := getattr(m, "_yunshu_window_target", None), str)
         }
         window_store.drop(targets)
+        self._release_scope()
+
+    def _release_scope(self) -> None:
+        """Forget this engine's kernel switches (on the MLX thread, between two jobs)."""
         from .kernels import scope
 
         if kernel_scope := getattr(self, "_kernel_scope", None):
@@ -845,6 +849,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         Idempotent: safe to call multiple times.
         """
         if not self._running and self._model is None:
+            # a load that failed before it had a model has written its kernel switches already
+            await self._stop_step("releasing kernel switches", self._release_scope)
             return
         if self._calibration is not None:
             self._calibration.cancel()
