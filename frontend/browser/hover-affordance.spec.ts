@@ -1322,6 +1322,12 @@ test("hover and focus affordance: interactive things respond, static things do n
       open: async (p) => {
         await p.getByTestId("footer-trigger").click();
         await p.getByRole("dialog").first().waitFor({ timeout: 10_000 });
+        // what it holds is a chunk of its own, which comes late while a dozen pages load at once
+        await p
+          .getByRole("dialog")
+          .getByRole("button")
+          .first()
+          .waitFor({ timeout: 10_000 });
       },
     },
   ];
