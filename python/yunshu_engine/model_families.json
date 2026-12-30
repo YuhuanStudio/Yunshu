@@ -8,11 +8,18 @@
   "gpt-oss": "gpt-oss",
   "kokoro": "Kokoro",
   "minicpm": "MiniCPM",
+  "minicpm-o": "MiniCPM-o",
+  "minicpm-v": "MiniCPM-V",
   "ocr": "OCR",
   "paddleocr": "PaddleOCR",
   "whisper": "Whisper"
  },
  "families": [
+  [
+   "minicpm",
+   "OpenBMB",
+   "MiniCPM"
+  ],
   [
    "qwen",
    "Qwen",

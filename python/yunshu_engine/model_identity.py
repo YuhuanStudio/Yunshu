@@ -59,7 +59,7 @@ _PORTERS = {
     "unsloth",
     "lmstudio-community",
 }
-_HUB_LINK = re.compile(r"huggingface\.co/([\w.-]+)/[\w.-]+")
+_HUB_LINK = re.compile(r"huggingface\.co/([\w.-]+)/([\w.-]+)")
 _BASE_MODEL = re.compile(
     r"^base_model:[ \t]*(.*(?:\n(?:[ \t]+-.*|[ \t]+\S.*))*)", re.MULTILINE
 )
@@ -127,9 +127,11 @@ def derive_display_name(model_id: str) -> str:
     # A leading family spelled with a hyphen ("Z-Image") stays one word.
     lead = ""
     for key, spelled in _SPELLING.items():
-        if "-" in key and low.startswith(key):
+        if "-" in key and re.match(re.escape(key) + r"(?![a-z0-9])", low):
             lead, base = spelled, base[len(key) :]
             break
+    # "MiniCPM-o-5_5" is version 5.5: a repository name may not hold every dot
+    base = re.sub(r"(?<=[-_ ]\d)_(?=\d+(?:[-_ ]|$))", ".", base)
     tokens = [t for t in re.split(r"[-_ ]+", base) if t]
     kept = [t for t in tokens if not _PACKAGING.match(t)]
     words = [_SPELLING.get(t.lower(), _token(t)) for t in kept]
@@ -161,18 +163,25 @@ def _family_of(
     return None, None
 
 
+def _same_name(name: str) -> str:
+    """A repository name without its packaging words, case and separators."""
+    tokens = re.split(r"[-_. ]+", name.lower())
+    return "".join(t for t in tokens if t and not _PACKAGING.match(t))
+
+
 def _card_candidates(model_path: str | Path) -> list[tuple[str, str]]:
     """The developer a checkpoint's own README names, with where that fact came from.
 
     Reads the model card's ``base_model`` owner(s), then the Hugging Face links in the text (a conversion says
     "converted from hexgrad/Kokoro-82M"), skipping re-hosters like mlx-community. The first owner in the table of
-    known organisations wins; an owner not in the table is returned as written only when nothing else knows it.
-    Returns (developer, "base_model" | "hf_link") or (None, None).
+    known organisations wins; an owner not in the table is returned as written only when nothing else knows it. A link
+    to a repository of the checkpoint's own name comes before every other link, wherever in the card it stands.
+    Returns (developer, "base_model" | "own_link" | "hf_link") or (None, None).
     """
     try:
         text = (Path(model_path) / "README.md").read_text(
             encoding="utf-8", errors="ignore"
-        )[:6000]
+        )[:200_000]
     except OSError:
         return []
     front = re.match(r"^---\n(.*?)\n---", text, re.DOTALL)
@@ -182,8 +191,10 @@ def _card_candidates(model_path: str | Path) -> list[tuple[str, str]]:
         if m:
             for org in re.findall(r"([\w.-]+)/[\w.-]+", m.group(1)):
                 candidates.append((org, "base_model"))
-    for org in _HUB_LINK.findall(text):
-        candidates.append((org, "hf_link"))
+    own = _same_name(Path(model_path).name)
+    links = _HUB_LINK.findall(text)
+    candidates += [(org, "own_link") for org, repo in links if _same_name(repo) == own]
+    candidates += [(org, "hf_link") for org, _repo in _HUB_LINK.findall(text[:6000])]
     candidates = [(o, src) for o, src in candidates if o.lower() not in _PORTERS]
     return candidates
 
@@ -204,7 +215,7 @@ def developer_hf_owner(
     candidates = _card_candidates(model_path) if model_path else []
     # Base model is authoritative; other card links may be unrelated references.
     for owner, source in candidates:
-        if source == "base_model":
+        if source in ("base_model", "own_link"):
             return owner
     parts = model_id.split("/")
     if len(parts) == 2 and parts[0].lower() not in _PORTERS:
