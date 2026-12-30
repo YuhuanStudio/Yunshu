@@ -88,7 +88,6 @@ def main(argv: list[str]) -> None:
         HOME=str(home),
         YUNSHU_MODELS_DIR=str(home / "models"),
         YUNSHU_AUTH_DISABLED="1",
-        YUNSHU_ALLOW_AUTO_LOAD="1",
         HF_HUB_OFFLINE="1",
     )
     import httpx
@@ -121,7 +120,7 @@ def main(argv: list[str]) -> None:
     ) as client:
         while not server.started:
             time.sleep(0.2)
-        name = client.get("/v1/models").json()["data"][0]["id"]
+        name = args.model.name  # a request loads the model it names
         for load in range(1, args.loads + 1):
             said.clear()
             steps = {}
