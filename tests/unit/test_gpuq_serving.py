@@ -760,7 +760,10 @@ def test_memory_blocked_head_holds_a_free_lane_briefly(q, prod, monkeypatch):
     assert (
         q._admit(jobs, g)["id"] == small["id"]
     )  # bounded: memory never freed, one small job runs
-    assert big.get("mem_hold_started") is None  # and the next release holds again
+    assert big.get("mem_hold_started") is None
+    assert q._admit(jobs, g)["id"] == small["id"]  # another tick is not a release
+    small.update(state="done", started=clock[0], ended=clock[0] + 1)
+    clock[0] += 2
     assert q._admit(jobs, g) is None
 
 
