@@ -372,7 +372,7 @@ def prepare_projected_qkv(
                 f"position_ids {getattr(position_ids, 'shape', None)}: upstream prologue"
             ),
         )
-        return _BASE[0](
+        return getattr(type(self), "_yunshu_prologue_base", _BASE[0])(
             self,
             q_proj_output,
             keys,
@@ -450,7 +450,7 @@ _C_QSA_PROLOGUE_ROWS_CALLS = engagement.cheap("qsa.prologue.rows_calls")
 _PATCHES = PatchSet()
 
 
-def install() -> None:
+def install(model: Any) -> None:
     """Swap the method onto the Qwen4 attention class (idempotent); raises if upstream's is not the one patched."""
     cls = _language().Qwen4ExpAttention
     current = cls._prepare_projected_qkv
@@ -464,7 +464,12 @@ def install() -> None:
         )
     _BASE[0] = current
     prepare_projected_qkv._yunshu_prologue = True  # type: ignore[attr-defined]
-    _PATCHES.setattr(cls, "_prepare_projected_qkv", prepare_projected_qkv)
+    for _, module in model.named_modules():
+        if isinstance(module, cls) and not getattr(
+            type(module)._prepare_projected_qkv, "_yunshu_prologue", False
+        ):
+            _PATCHES.bind(module, "_yunshu_prologue_base", current)
+            _PATCHES.bind(module, "_prepare_projected_qkv", prepare_projected_qkv)
 
 
 def uninstall() -> None:

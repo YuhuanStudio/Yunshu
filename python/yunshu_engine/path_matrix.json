@@ -776,7 +776,7 @@
             ],
             [
               "python/yunshu_engine/serving_kernels.py",
-              "attn_prefill.enable()"
+              "attn_prefill.enable(lm)"
             ]
           ],
           "run": [
@@ -2829,7 +2829,6 @@
     "python/yunshu_engine/kernels/nax_prefill.py": "prefill_kernels",
     "python/yunshu_engine/kernels/gdn_prefill.py": "prefill_kernels",
     "python/yunshu_engine/kernels/lane_virtual.py": "virtual-GPU lane variants",
-    "python/yunshu_engine/kernels/lane_qmv.py": "one-row vector projection on the lane layout (LaneLinear one-row call)",
     "python/yunshu_engine/kernels/int_code_linear.py": "packed integer-code linear",
     "python/yunshu_engine/kernels/qmv_compat.py": "qmv compatibility shim",
     "python/yunshu_engine/kernels/scope.py": "family scope: per-family kernel switches (split, chunked, row_exact, dense_lane, batch-invariant active) read through one ContextVar; infrastructure, no arithmetic of its own",
@@ -3004,7 +3003,7 @@
         "ev": [
           [
             "python/yunshu_engine/arch/qwen4/hooks.py",
-            "GDNWindowRecurrence.install_cache_replay()"
+            "GDNWindowRecurrence.install_cache_replay(verifier)"
           ]
         ],
         "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_kernels PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'qwen4_gdn_fused' on the real checkpoint)"
@@ -3787,7 +3786,7 @@
           ],
           [
             "python/yunshu_engine/serving_kernels.py",
-            "attn_prefill.enable()"
+            "attn_prefill.enable(lm)"
           ],
           [
             "python/yunshu_engine/batch_runner.py",
@@ -4435,7 +4434,7 @@
           ],
           [
             "python/yunshu_engine/serving_kernels.py",
-            "attn_prefill.enable()"
+            "attn_prefill.enable(lm)"
           ],
           [
             "python/yunshu_engine/batch_runner.py",

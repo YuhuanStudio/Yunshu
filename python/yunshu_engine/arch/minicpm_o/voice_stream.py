@@ -1,3 +1,4 @@
+# Upstream (derived): ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit (Apache-2.0) live/voice_stream.py @ 02b4d0c8ede8: speech tokens to sound in one-second pieces, after OpenBMB's utils.py and llama.cpp-omni
 """Speech tokens to sound in one-second pieces, for MiniCPM-o 5.5 live talk.
 
 Token to mel is Step-Audio-2's flow model from mlx-audio, run with caches: every

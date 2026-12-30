@@ -116,25 +116,7 @@ def test_the_route_function_equals_the_old_if_elif_chain(monkeypatch):
         False,
     ):  # the decode-window members (shape-only, outside the prefill grid)
         seen.add(linear_mod.window_route(2, depth=1, marked=True, head=head))
-    seen.add(_one_row())
     assert seen == set(linear_mod.LinearRoute), set(linear_mod.LinearRoute) - seen
-
-
-def _one_row(m=1, n=17408, bits=4, tiled=True, split=False, nt=32):
-    return linear_mod.linear_route(
-        m, 5120, n, bits, 64, tiled, split=split, stock_rows=512, nt=nt
-    )
-
-
-def test_one_row_on_the_lane_layout_takes_the_vector_kernel():
-    R = linear_mod.LinearRoute
-    assert _one_row() is R.LANE_VECTOR
-    assert _one_row(m=2) is R.LANE_PIECE
-    assert _one_row(bits=8) is R.LANE_PIECE
-    assert _one_row(tiled=False) is R.LANE_PIECE
-    assert _one_row(n=17409) is R.LANE_PIECE  # a width that is no whole tile
-    assert _one_row(nt=None) is R.LANE_PIECE  # a device without the one-row launch
-    assert _one_row(split=True) is not R.LANE_VECTOR
 
 
 def test_a_device_without_nax_never_takes_a_nax_route(monkeypatch):

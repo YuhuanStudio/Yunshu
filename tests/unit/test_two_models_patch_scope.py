@@ -93,7 +93,11 @@ def test_the_shared_projection_helpers_stay_upstreams_own():
         "_target_verify_linear",
     )
     stock = [getattr(linear, n) for n in names]
-    verify_linear.apply()
+    import mlx.nn as nn
+
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
+    verify_linear.apply(prepare(nn.Module()))
     try:
         assert [getattr(linear, n) for n in names] == stock
     finally:

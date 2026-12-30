@@ -746,11 +746,13 @@ def ask(url: str, model: str, text: str, max_tokens: int = 1) -> tuple[int, floa
     import urllib.error
     import urllib.request
 
+    from . import qauth
+
     body = dict(model=model, prompt=text, max_tokens=max_tokens, temperature=0)
     req = urllib.request.Request(
         url + "/v1/completions",
         json.dumps(body).encode(),
-        {"Content-Type": "application/json", "Authorization": "Bearer k"},
+        {"Content-Type": "application/json", **qauth.HEADERS},
     )
     t0 = time.perf_counter()
     try:
@@ -815,7 +817,7 @@ def run(args) -> None:
     global PYTHON
     from yunshu_verify.target import Server
 
-    from . import corpus
+    from . import corpus, qauth
 
     PYTHON = getattr(args, "python", None) or sys.executable
     arch = detect_arch(args.model, decode=bool(getattr(args, "decode_steps", 0)))
@@ -836,7 +838,9 @@ def run(args) -> None:
     rows = []
     if todo:
         env = capture_env(args, steps)
-        sets = {kk: v for kk, v in env.items() if kk.startswith("YUNSHU_")}
+        sets, private = qauth.lock(
+            {kk: v for kk, v in env.items() if kk.startswith("YUNSHU_")}
+        )
         proc = {
             "KLD_CACHE_DIR": str(cache),
             **({"KLD_DECODE": "1"} if steps else {}),
@@ -847,7 +851,7 @@ def run(args) -> None:
         log = cache / f"_server.{args.arm}.{k}of{n}.log"
         srv = Server(
             Path(args.model),
-            {},
+            private,
             log,
             argv=serve_argv(args.arm, arch, args.model, sets),
             proc_env=proc,

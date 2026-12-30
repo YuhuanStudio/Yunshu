@@ -21,6 +21,7 @@ import time
 from collections.abc import Generator
 from typing import Any
 
+from .blocks.owned import unbound_class
 from .stt_steps import Family, Pacer, TextPieces
 
 logger = logging.getLogger(__name__)
@@ -110,7 +111,7 @@ def step_kwargs(kwargs: dict) -> dict:
 def supported(model: Any, audio: Any, kwargs: dict) -> bool:
     """True when ``qwen3_asr_steps`` reproduces ``model.generate(audio, **kwargs)`` exactly."""
     model = inner(model)
-    if type(model).__name__ != "Qwen3ASRModel" or not all(
+    if unbound_class(type(model)).__name__ != "Qwen3ASRModel" or not all(
         hasattr(model, n) for n in _NEEDED
     ):
         return False
@@ -150,7 +151,10 @@ def _stream_steps(
     eos = model._eos_token_ids()
     pacer = Pacer(slice_s)
     steps = _encoder_steps_fn()
-    if steps is not None and type(model.audio_tower).__name__ == "AudioEncoder":
+    if (
+        steps is not None
+        and unbound_class(type(model.audio_tower)).__name__ == "AudioEncoder"
+    ):
         audio_features = yield from steps(
             model.audio_tower, pacer, input_features, feature_attention_mask
         )
@@ -318,7 +322,7 @@ def qwen3_asr_steps(
 
 
 def _matches(model: Any) -> bool:
-    return type(inner(model)).__name__ == "Qwen3ASRModel"
+    return unbound_class(type(inner(model))).__name__ == "Qwen3ASRModel"
 
 
 def _steps(model: Any, audio: Any, slice_s: float, kwargs: dict):

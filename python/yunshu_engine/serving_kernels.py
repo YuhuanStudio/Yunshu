@@ -206,7 +206,9 @@ def _route_verify_stack(c: _Setup) -> None:
     block = c.block
     from yunshu_engine.kernels.omlx import apply as apply_verify_kernels
 
-    kernels = c.kernels = apply_verify_kernels()
+    kernels = c.kernels = apply_verify_kernels(
+        lm, hooks.exact_speculative_verifier(lm), drafter
+    )
     # Lossless MTP decode: decode and verify share row-invariant kernels, so speculative output == this engine's
     # plain decode (DFlash verifies through the same target forward). The row-invariant projections are the lane
     # matmul converted below (blocks/linear.convert; TensorFold's lane_qmm, 27B: +0..+17% decode over the earlier
@@ -255,12 +257,12 @@ def _route_verify_stack(c: _Setup) -> None:
         from .blocks.gdn_window import GDNWindowRecurrence
 
         GDNWindowRecurrence.install(
-            chunked=gdn_chunked, family=getattr(hooks, "family", None)
+            chunked=gdn_chunked, family=getattr(hooks, "family", None), model=lm
         )
     if settings.get("YUNSHU_PREFILL_ATTENTION") == "tile":
         # Bit-identical to stock MLX attention, so no APC key change.
         kernels["attn_prefill"] = (
-            attn_prefill.arithmetic_id() if attn_prefill.enable() else None
+            attn_prefill.arithmetic_id() if attn_prefill.enable(lm) else None
         )
     from yunshu_engine.kernels import omlx as omlx_kernels
 

@@ -43,10 +43,9 @@ import struct
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import gpu_probe, install_registry, scope, select
 from yunshu_engine.kernels.omlx.verify_qmm import is_row_exact_armed
-from yunshu_engine.kernels import gpu_probe, scope, select
 from yunshu_engine.kernels.patching import PatchSet
-from yunshu_engine.kernels import install_registry
 
 logger = logging.getLogger(__name__)
 
@@ -691,7 +690,15 @@ def _eligible(queries, keys, cache) -> int:
     # One query row (every decode step) is the stock call by design, not a decline.
     if queries.shape[-2] <= 1:
         return 0
-    if not select.accepts("verify.sdpa", "split", queries.shape, queries.dtype, keys.shape, kdtype=keys.dtype, cache=cache):
+    if not select.accepts(
+        "verify.sdpa",
+        "split",
+        queries.shape,
+        queries.dtype,
+        keys.shape,
+        kdtype=keys.dtype,
+        cache=cache,
+    ):
         return 0
     return _VECTOR_ROW_BUDGET // (queries.shape[-3] // keys.shape[-3])
 
@@ -728,10 +735,8 @@ def _note_split_miss(queries, keys) -> None:
     )
 
 
-def apply_qwen35_verify_sdpa_split_patch() -> bool:
+def apply_qwen35_verify_sdpa_split_patch(model, verifier) -> bool:
     global _PATCHED
-    if _PATCHED:
-        return True
     if not mx.metal.is_available():
         return False
 
@@ -740,7 +745,8 @@ def apply_qwen35_verify_sdpa_split_patch() -> bool:
     except ImportError:
         return False
 
-    original = getattr(q35_lang, "_qwen3_5_left_padded_attention", None)
+    seam = "_qwen3_5_left_padded_attention"
+    original = getattr(q35_lang, seam, None)
     if original is None:
         logger.debug("verify-split: target-verify seam not found; patch skipped")
         return False
@@ -780,9 +786,12 @@ def apply_qwen35_verify_sdpa_split_patch() -> bool:
                 _note_split_miss(queries, keys)
         return original(queries, keys, values, cache=cache, scale=scale, mask=mask)
 
-    _PATCHES.setattr(
-        q35_lang, "_qwen3_5_left_padded_attention", patched_target_verify_attention
-    )
+    from yunshu_engine.blocks.owned import bind_globals
+
+    helpers = verifier._helpers()
+    _PATCHES.setattr(helpers, seam, patched_target_verify_attention)
+    for _, module in model.named_modules():
+        bind_globals(module, {seam: patched_target_verify_attention})
     _PATCHED = True
     logger.info("Qwen3.5/3.6 verify-width causal vector attention patch applied")
     return True
@@ -795,4 +804,8 @@ def uninstall_qwen35_verify_sdpa_split_patch() -> None:
     _PATCHED = False
 
 
-install_registry.register("kernels.omlx.verify_sdpa_split", uninstall_qwen35_verify_sdpa_split_patch, patches=_PATCHES)
+install_registry.register(
+    "kernels.omlx.verify_sdpa_split",
+    uninstall_qwen35_verify_sdpa_split_patch,
+    patches=_PATCHES,
+)

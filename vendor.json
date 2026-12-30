@@ -2161,48 +2161,44 @@
     {
       "kind": "derived",
       "path": "python/yunshu_engine/arch/minicpm_o/causal_hift.py",
-      "repo": "https://huggingface.co/openbmb/MiniCPM-o-5_5",
-      "clone": "reference/minicpm-o55-live",
+      "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
+      "clone": "reference/minicpm-o55-mlx",
       "upstream_paths": [
-        "utils.py",
-        "modeling_minicpmo.py"
+        "live/causal_hift.py"
       ],
-      "commit": "e2f38d975dd3",
+      "commit": "02b4d0c8ede8",
       "license": "Apache-2.0",
-      "status": "rewritten",
-      "status_reason": "Lead-authored MLX reference port, retained for checkpoint-local streaming; upstream-shaped whole files are not available for automatic sync.",
       "source_reference": "minicpm-o55-live/causal_hift.py",
       "source_sha256": "3fcd913a1de36f1664e652545112d50044bf4599584b599122d92dd51482fbf1",
       "local_changes": [
-        "Relative imports within arch/minicpm_o; request-local decoder state behind the shared Speaker turn."
+        "imports for the package layout; weights are read from the checkpoint's own voice folder"
       ],
       "why": "MiniCPM-o 5.5 needs the release causal HiFT and cached flow, rather than substituting the non-causal StepAudio2 vocoder.",
       "tests": [
         "tests/unit/test_minicpm_voice_stream.py"
-      ]
+      ],
+      "status": "active"
     },
     {
       "kind": "derived",
       "path": "python/yunshu_engine/arch/minicpm_o/voice_stream.py",
-      "repo": "https://huggingface.co/openbmb/MiniCPM-o-5_5",
-      "clone": "reference/minicpm-o55-live",
+      "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
+      "clone": "reference/minicpm-o55-mlx",
       "upstream_paths": [
-        "utils.py",
-        "modeling_minicpmo.py"
+        "live/voice_stream.py"
       ],
-      "commit": "e2f38d975dd3",
+      "commit": "02b4d0c8ede8",
       "license": "Apache-2.0",
-      "status": "rewritten",
-      "status_reason": "Lead-authored MLX reference port, retained for checkpoint-local streaming; upstream-shaped whole files are not available for automatic sync.",
       "source_reference": "minicpm-o55-live/voice_stream.py",
       "source_sha256": "a29d287cb0e2f571d9bb9e1aaef3dccf846ef99d82e11670b3f9b7d495807da2",
       "local_changes": [
-        "Relative imports within arch/minicpm_o; request-local decoder state behind the shared Speaker turn."
+        "imports for the package layout; weights are read from the checkpoint's own voice folder"
       ],
       "why": "MiniCPM-o 5.5 needs the release causal HiFT and cached flow, rather than substituting the non-causal StepAudio2 vocoder.",
       "tests": [
         "tests/unit/test_minicpm_voice_stream.py"
-      ]
+      ],
+      "status": "active"
     },
     {
       "kind": "derived",
@@ -3006,23 +3002,6 @@
       "license": "MIT",
       "local_changes": [
         "multi-row variant of GEMVKernel (bn=1, sn=32, tn=4): same per-row accumulation order and simd_shuffle_down tree, R rows beside one weight read, so each row's bits equal the one-row stock matmul"
-      ]
-    },
-    {
-      "kind": "inspired",
-      "path": "python/yunshu_engine/kernels/lane_qmv.py",
-      "repo": "https://github.com/ml-explore/mlx",
-      "clone": "reference/mlx",
-      "upstream_paths": [
-        "mlx/backend/metal/kernels/quantized.h"
-      ],
-      "commit": "v0.32.3",
-      "license": "MIT",
-      "local_changes": [
-        "qmv's nibble trick (activations pre-scaled by 2^-4j, the nibble read as word & (0xF << 4j)) on the lane layout: one column per lane over 32-column tiles, K split over simdgroups added in slice order"
-      ],
-      "tests": [
-        "tests/unit/test_lane_qmv.py"
       ]
     },
     {
@@ -5405,19 +5384,26 @@
       "reviewed_date": "2026-12-26"
     },
     {
+      "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
+      "clone": "reference/minicpm-o55-mlx",
+      "globs": [
+        "live/causal_hift.py",
+        "live/voice_stream.py"
+      ],
+      "why": "the streaming voice of MiniCPM-o 5.5 (causal vocoder, cached flow) is taken from here",
+      "commit": "02b4d0c8ede8543d2cb2b6208e8fd64c1b4ee872"
+    },
+    {
       "repo": "https://huggingface.co/openbmb/MiniCPM-o-5_5",
       "clone": "reference/minicpm-o55-live",
       "globs": [
-        "utils.py",
-        "modeling_minicpmo.py",
-        "fork_duplex.py",
         "cap_duplex.py",
         "cap_fc_duplex.py",
         "fc_protocol.py"
       ],
-      "why": "SPEC-207: the lead reference ports the release causal HiFT and cached flow into MLX; source file SHA256 values are recorded in derived entries. No upstream git clone is installed at this relative alias. SPEC-210 also derives its one-second slot, tool and streaming-mel protocol from fork_duplex.py; release capability code is read only.",
       "commit": "e2f38d975dd3",
-      "reviewed_date": "2026-12-31"
+      "reviewed_date": "2026-12-31",
+      "why": "SPEC-210: release slot/tool protocol underlying the local fork_duplex.py reference. The local source is a text snapshot, not a git clone; the rewritten derived entry pins its exact SHA256 and requires manual review."
     }
   ],
   "packages": [

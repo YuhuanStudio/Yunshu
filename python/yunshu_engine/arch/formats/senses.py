@@ -35,7 +35,8 @@ _FULL_DUPLEX = ("duplex_slot_protocol",)
 _CLIP_SLOT = ("audio_token_id", "audio_token_index", "sound_config")
 
 # The voices the engine has a path for (``/v1/omni/speech/stream``). A checkpoint with another one answers in text here.
-_VOICE_SERVED = ("talker_config",)
+# MiniCPM-o 5.5 speaks when its sound decoder and voices lie beside the weights (scripts/convert_minicpm_voice.py)
+_VOICE_SERVED = ("talker_config", "yunshu_speech")
 
 
 @dataclass(frozen=True)

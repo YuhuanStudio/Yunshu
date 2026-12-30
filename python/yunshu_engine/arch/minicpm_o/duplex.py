@@ -16,6 +16,7 @@ import re
 import secrets
 from collections.abc import Generator
 from dataclasses import dataclass, field
+from typing import cast
 
 import mlx.core as mx
 import numpy as np
@@ -472,7 +473,7 @@ class DuplexSession:
             self.running[call.id] = same
         return call
 
-    def _finish(self, tokens, step):
+    def _finish(self, tokens, step: DuplexStep) -> Generator[None, None, DuplexStep]:
         """Close the second. Its last token is not needed before the next one."""
         tokens = [*tokens, self.ids["reply_end"]]
         if self.config.tools:
@@ -540,7 +541,7 @@ class DuplexSession:
         start = [ids["user_end"], *self._take_events(), ids["reply"]]
         logits = self._logits((yield from self._feed(*parts, self._embed(start))))
         pair = mx.softmax(logits[mx.array([ids["listen"], ids["speak"]])])
-        probability = pair[1].item()
+        probability = cast(float, pair[1].item())
         if self.cut:
             ended = [ids["speak"], ids["turn_eos"], ids["chunk_eos"]]
             self.in_turn = self.cut = False
@@ -562,7 +563,8 @@ class DuplexSession:
         can_wait = bool(self.config.tools) and self.in_turn
         self.in_turn = True
         hidden = yield from self._feed(self._embed([ids["speak"]]))
-        tokens, states = ([], [])
+        tokens: list[int] = []
+        states: list[mx.array] = []
         last = ids["chunk_eos"]
         for _ in range(self.config.max_tokens_per_second - 2):
             token = self._draw(self._logits(hidden), can_wait and (not tokens))
@@ -584,6 +586,7 @@ class DuplexSession:
             )
         if on_speech is not None:
             on_speech(result)
+            yield  # the codec call yields before the next language-model forward
         return (yield from self._finish([last], result))
 
     def _speak(self, tokens, states, turn_end):

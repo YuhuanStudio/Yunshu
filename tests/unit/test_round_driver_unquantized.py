@@ -52,16 +52,18 @@ def tiny():
 
     if not mx.metal.is_available() or not ragged_attention.tile_ready():
         pytest.skip("needs the tile kernels")
-    omlx.apply()
     mx.random.seed(23)
     lm = LanguageModel(tiny_config())
     lm.set_dtype(
         mx.bfloat16
     )  # unquantized: no nn.quantize, nothing for the lane to convert
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
+    omlx.apply(lm, prepare(lm))
     assert not any(isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules())
     assert lane_linear.convert(lm)["converted"] == 0
     install(lm, providers=qwen35_omlx.invariant_providers())
-    GDNWindowRecurrence.install()
+    GDNWindowRecurrence.install(model=lm)
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
     ragged_kv.register_attention_patcher(

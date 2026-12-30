@@ -46,6 +46,8 @@ from yunshu_engine.arch.qwen4.kernels.omlx_counters import COUNTERS
 from yunshu_engine.kernels import router_fp32
 from yunshu_engine.kernels.omlx.module_cache import cached_per_module
 
+from ....blocks.owned import unbound_class
+
 logger = logging.getLogger(__name__)
 
 _DISABLED = (
@@ -937,7 +939,7 @@ _DENSE_U2_SOURCE = r"""
 
 def _dense_ok(linear, dtype) -> bool:
     return (
-        type(linear) is nn.Linear
+        unbound_class(type(linear)) is nn.Linear
         and isinstance(getattr(linear, "weight", None), mx.array)
         and linear.weight.dtype == dtype
         and "bias" not in linear
@@ -2002,7 +2004,11 @@ def _gate_up_topk_kernel(routed: _Format, shared: _Format | None, gate: _Format 
 
 def _is_expert_class(layer, cls) -> bool:
     """Exactly ``cls``: a subclass may compute differently from the bare quantized call, so it is not accepted."""
-    return type(layer) is cls
+    # asked of every expert every step: a module with no table of its own answers without a call
+    kind = type(layer)
+    return kind is cls or (
+        "_yunshu_binding_base" in kind.__dict__ and unbound_class(kind) is cls
+    )
 
 
 def _quantized_ok(layer, cls) -> bool:
@@ -2198,7 +2204,7 @@ def _build_plan_unrecorded(block) -> _Plan | None:
         return _no(f"block has no switch_mlp, {type(block).__name__}")
     if block.top_k not in TOP_KS:
         return _no(f"top_k={block.top_k} not in {TOP_KS}")
-    if type(switch_mlp.get("activation")) is not SwiGLU:
+    if unbound_class(type(switch_mlp.get("activation"))) is not SwiGLU:
         return _no(f"activation {type(switch_mlp.get('activation')).__name__}")
     gate_proj, up_proj = switch_mlp.get("gate_proj"), switch_mlp.get("up_proj")
     down = switch_mlp.get("down_proj")

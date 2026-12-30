@@ -34,12 +34,12 @@ def _clean():
     kv._STATE.update(saved[1])
 
 
-def test_install_patches_each_class_once_and_supports_follows():
+def test_install_binds_each_instance_and_supports_follows():
     calls = []
     kv.register_attention_patcher(lambda c: c is GatedAttn, calls.append)
     m = _model(GatedAttn, GatedAttn)
     assert kv.install(m) is True
-    assert calls == [GatedAttn]
+    assert calls == [layer.self_attn for layer in m.model.layers[:-1]]
     assert kv._STATE["patched"] == {GatedAttn}
     assert kv.supports(m) is True
 
@@ -57,14 +57,15 @@ def test_no_attention_layer_is_unsupported():
     assert kv.supports(SimpleNamespace(model=SimpleNamespace(layers=[]))) is False
 
 
-def test_verify_patch_runs_once():
+def test_verify_patch_runs_once_per_model():
     seen = []
     kv.register_attention_patcher(
-        lambda c: c is GatedAttn, lambda c: None, verify_patch_fn=lambda: seen.append(1)
+        lambda c: c is GatedAttn, lambda c: None, verify_patch_fn=seen.append
     )
-    kv.install(_model(GatedAttn))
-    kv.install(_model(GatedAttn))
-    assert seen == [1]
+    a, b = _model(GatedAttn, GatedAttn), _model(GatedAttn)
+    kv.install(a)
+    kv.install(b)
+    assert seen == [a, b]
 
 
 def test_qwen35_matcher_is_exact():

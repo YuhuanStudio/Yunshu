@@ -67,6 +67,38 @@ class MediaMixin:
 
     # ── Image Extraction ──
 
+    def _newest_image_only(self, messages: list[dict]) -> list[dict]:
+        """For a model that reads one image per request: the conversation with only its newest image, in the turn it
+        came with (keeping the first made every later question about the first picture)."""
+        if str((self._config or {}).get("model_type", "")) not in registry.collect(
+            "single_image_only_types"
+        ):
+            return messages
+        found = [
+            (i, j)
+            for i, msg in enumerate(messages)
+            if isinstance(msg.get("content"), list)
+            for j, part in enumerate(msg["content"])
+            if isinstance(part, dict) and part.get("type") == "image_url"
+        ]
+        if len(found) < 2:
+            return messages
+        logger.warning(
+            "model reads one image per request: keeping the newest of %d", len(found)
+        )
+        old = set(found[:-1])
+        return [
+            {
+                **msg,
+                "content": [
+                    p for j, p in enumerate(msg["content"]) if (i, j) not in old
+                ],
+            }
+            if isinstance(msg.get("content"), list)
+            else msg
+            for i, msg in enumerate(messages)
+        ]
+
     async def _extract_images(self, messages: list[dict]) -> list[str]:
         paths = []
         for msg in messages:
@@ -121,9 +153,9 @@ class MediaMixin:
             if model_type in registry.collect("single_image_only_types"):
                 logger.warning(
                     f"Model type '{model_type}' only supports single image, "
-                    f"got {len(paths)} — using first image only"
+                    f"got {len(paths)} — using the newest image only"
                 )
-                paths = paths[:1]
+                paths = paths[-1:]
         return paths
 
     # ── Image Hash ──

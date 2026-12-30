@@ -38,10 +38,16 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
         factor = float(settings.get("YUNSHU_YARN_FACTOR"))
         return {} if factor == 1 else {"yarn_factor": factor}
 
-    def exact_speculative_verifier(self) -> object:
-        from mlx_vlm.models.qwen3_5 import language as q35
+    def exact_speculative_verifier(self, lm=None) -> object:
+        from .bindings import prepare
 
-        return q35._EXACT_SPECULATIVE_VERIFIER
+        if lm is None:
+            from mlx_vlm.models.qwen3_5.speculative_verifier import (
+                Qwen3_5BatchInvariantForward,
+            )
+
+            return Qwen3_5BatchInvariantForward()
+        return prepare(lm)
 
     def wants_round_driver(self, lm) -> bool:
         """A dense / MoE Qwen3.5-family decoder, when the lane arithmetic is ready (an unquantized checkpoint needs

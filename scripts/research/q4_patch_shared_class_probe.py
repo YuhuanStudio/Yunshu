@@ -56,11 +56,16 @@ def q4_only(ckpt: str) -> int:
     production_start()
     model, _ = load(ckpt)
     lm = model.language_model
+    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.gdn_qk_eps import install_lossless_default
+
+    install_lossless_default(lm)
+    verifier = prepare(lm)
     mx.random.seed(3)
     prompt = mx.random.randint(0, 1000, (1, 24))
     a = logits_run(lm, prompt, 8)
     layer = next(m for m in lm.modules() if type(m).__name__ == "Qwen3_5GatedDeltaNet")
-    applied = bool(q4.apply_qwen35_gdn_prework_patch())
+    applied = bool(q4.apply_qwen35_gdn_prework_patch(lm, verifier))
     e = logits_run(lm, prompt, 8)
     steps = [
         max(abs(p - q) for p, q in zip(r, t, strict=True))
@@ -91,6 +96,11 @@ def q8_state(ckpt: str) -> int:
     production_start()
     model, _ = load(ckpt)
     lm = model.language_model
+    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.gdn_qk_eps import install_lossless_default
+
+    install_lossless_default(lm)
+    verifier = prepare(lm)
     mx.random.seed(3)
     prompt = mx.random.randint(0, 1000, (1, 24))
 
@@ -112,7 +122,7 @@ def q8_state(ckpt: str) -> int:
     del junk
     out_stock["A_afterJunk"] = diff(a, prefill())
     w0 = wsum()
-    applied = bool(q8.apply_qwen35_gdn_prework_patch())
+    applied = bool(q8.apply_qwen35_gdn_prework_patch(lm, verifier))
     out = {"applied": applied, "w_before": w0, **out_stock}
     saved = q8._qwen35_decode_eligible
     q8._qwen35_decode_eligible = lambda *a, **k: False
@@ -170,14 +180,19 @@ def main(ckpt: str) -> int:
     production_start()
     model, _ = load(ckpt)
     lm = model.language_model
+    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.gdn_qk_eps import install_lossless_default
+
+    install_lossless_default(lm)
+    verifier = prepare(lm)
     mx.random.seed(3)
     prompt = mx.random.randint(0, 1000, (1, 24))
     a = logits_run(lm, prompt, 8)
     a2 = logits_run(lm, prompt, 8)
-    applied_q8 = bool(q8.apply_qwen35_gdn_prework_patch())
+    applied_q8 = bool(q8.apply_qwen35_gdn_prework_patch(lm, verifier))
     b = logits_run(lm, prompt, 8)
     b2 = logits_run(lm, prompt, 8)
-    applied_q4 = bool(q4.apply_qwen35_gdn_prework_patch())
+    applied_q4 = bool(q4.apply_qwen35_gdn_prework_patch(lm, verifier))
     c = logits_run(lm, prompt, 8)
     c2 = logits_run(lm, prompt, 8)
 

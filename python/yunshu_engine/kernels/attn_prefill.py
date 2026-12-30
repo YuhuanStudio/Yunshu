@@ -321,7 +321,7 @@ def dispatches() -> int:
     return int(_STATE["dispatches"])
 
 
-def enable() -> bool:
+def enable(model=None) -> bool:
     """Turn the replacement on for the measured MLX/device pair and patch the mlx-vlm call (idempotent)."""
     if scope.put("attn_enabled", False):
         _STATE["enabled"] = False
@@ -337,7 +337,7 @@ def enable() -> bool:
         # counted and logged: the verify gates read fallbacks as an engagement failure
         fallbacks.record("attn_prefill_header", f"installed MLX header refused: {exc}")
         return False
-    _install()
+    _install(model)
     if scope.put("attn_enabled", True):
         _STATE["enabled"] = True
     return True
@@ -382,9 +382,7 @@ def sdpa(
     return _STATE["stock_fn"](queries, keys, values, cache, scale, mask, sinks)
 
 
-def _install() -> None:
-    if _STATE["installed"]:
-        return
+def _install(model=None) -> None:
     from mlx_vlm.models.qwen3_5 import language as lang
 
     _STATE["stock_fn"] = lang.scaled_dot_product_attention
@@ -404,7 +402,14 @@ def _install() -> None:
             split=gdn_prefill.split_math() if _STATE["enabled"] else False,
         )
 
-    _PATCHES.setattr(lang, "scaled_dot_product_attention", scaled_dot_product_attention)
+    if model is not None:
+        from ..blocks.owned import bind_globals
+
+        for _, module in model.named_modules():
+            bind_globals(
+                module, {"scaled_dot_product_attention": scaled_dot_product_attention}
+            )
+    _STATE["sdpa"] = scaled_dot_product_attention
     _STATE["installed"] = True
 
 

@@ -179,8 +179,8 @@ including speech assets, and a **human-recorded Traditional Chinese question** a
 mono PCM16 16 kHz WAV. Mark the question's actual end inside the recording:
 
 ```bash
-GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq scripts/dev/gpuq submit --priority -3 --quiet --label codex-210-duplex --mem-gb PEAK_PLUS_5 -- \
-  /Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python scripts/realmodel/check_duplex.py \
+scripts/dev/gpuq submit --priority -3 --quiet --label duplex-check --mem-gb PEAK_PLUS_5 -- \
+  uv run python scripts/realmodel/check_duplex.py \
   --model LOCAL_CHECKPOINT --input-wav RECORDED_ZH.wav --question-end-ms 4200 \
   --voice zh --measure-seconds 60 --seconds 600 --out LOCAL_RESULT_DIR
 ```
@@ -206,8 +206,8 @@ five-second memory samples, chat results and the child server log are retained.
 Read those recordings back in a separate one-model queue job:
 
 ```bash
-GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq scripts/dev/gpuq submit --priority -3 --quiet --label codex-210-readback --mem-gb ASR_PEAK_PLUS_5 -- \
-  /Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python scripts/realmodel/check_duplex.py \
+scripts/dev/gpuq submit --priority -3 --quiet --label duplex-readback --mem-gb ASR_PEAK_PLUS_5 -- \
+  uv run python scripts/realmodel/check_duplex.py \
   --model LOCAL_ASR_CHECKPOINT --readback-from LOCAL_RESULT_DIR --out LOCAL_READBACK_DIR
 ```
 

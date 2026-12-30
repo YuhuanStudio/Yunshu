@@ -158,4 +158,7 @@ async def test_probe_runs_the_wire_exchange_and_saves_the_heard_audio(
     assert any(e["type"] == "conversation.item.create" for e in socket.sent)
     with wave.open(str(tmp_path / "one.wav")) as wav:
         assert wav.getnframes() == 24000 and wav.getframerate() == 24000
-    assert "samples saved to WAV" in (tmp_path / "one.jsonl").read_text()
+    with (tmp_path / "one.jsonl").open() as trace:
+        recorded = [json.loads(line)["event"] for line in trace]
+    audio = [e for e in recorded if e["type"] == "response.output_audio.delta"]
+    assert audio[0]["delta"] == "<24000 samples saved to WAV>"

@@ -60,7 +60,9 @@ def main() -> None:
 
     model, processor = load(a.model_dir)
     lm = model.language_model
-    omlx.apply()
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
+    omlx.apply(lm, prepare(lm))
     lane_linear.convert(lm)
     install_invariant(lm, providers=qwen35_omlx.invariant_providers())
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention

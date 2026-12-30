@@ -86,8 +86,12 @@ def bits(a):
 def test_the_planned_decode_is_the_per_call_path(monkeypatch):
     """With the one-row output tile off, every bit of the per-call path. With it on, the same recurrent state bits
     and an output that differs only by the tile's rounding (a few bf16 ULP)."""
-    assert gdn_prework.apply_qwen35_gdn_prework_patch()
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
     module = tiny_layer()
+    root = nn.Module()
+    root.layer = module
+    assert gdn_prework.apply_qwen35_gdn_prework_patch(root, prepare(root))
     assert gdn_prework._qwen4_decode_plan(module) is not None, (
         "the layer is not planned"
     )

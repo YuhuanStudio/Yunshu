@@ -152,3 +152,18 @@ def test_a_class_change_needs_an_executed_method_not_just_its_definition(tmp_pat
     unit = diffrun.Unit("yunshu_engine/cache.py", "Store", "bases", traceable=False)
     assert not qc._exercised(unit, {1, 2}, t)
     assert qc._exercised(unit, {3}, t)
+
+
+def test_a_registered_setting_is_covered_where_it_is_read(tmp_path):
+    engine = tmp_path / "python" / "yunshu_engine"
+    engine.mkdir(parents=True)
+    (engine / "settings.py").write_text('_add("YUNSHU_X", "int", 1)\n')
+    (engine / "use.py").write_text(
+        'def f(settings):\n    return settings.get("YUNSHU_X")\n'
+    )
+    unit = diffrun.Unit(
+        "yunshu_engine/settings.py", "<module>", "constant", [(1, 1)], ("YUNSHU_X",)
+    )
+    assert not qc._exercised(unit, {1}, tmp_path, {"yunshu_engine/settings.py": {1}})
+    assert qc._exercised(unit, set(), tmp_path, {"yunshu_engine/use.py": {2}})
+    assert not qc._exercised(unit, set(), tmp_path, {"yunshu_engine/use.py": {1}})

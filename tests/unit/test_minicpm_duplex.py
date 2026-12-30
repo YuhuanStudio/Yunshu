@@ -500,12 +500,17 @@ def test_chat_and_two_duplex_rows_share_the_same_hybrid_weights(live):
 
     def request():
         ids = [8, 9, 10, 11, 12]
+        features = live.model.get_input_embeddings(mx.array([ids]))
         return Request(
             ids,
             8,
             handle="chat",
             draft=False,
-            prompt_kwargs={"inputs_embeds": lm.model.embed_tokens(mx.array([ids]))},
+            prompt_kwargs={
+                "inputs_embeds": features.inputs_embeds,
+                "position_ids": features.position_ids,
+                "rope_deltas": features.rope_deltas,
+            },
         )
 
     solo = driver()

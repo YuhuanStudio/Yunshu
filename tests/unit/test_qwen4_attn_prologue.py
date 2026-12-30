@@ -90,9 +90,10 @@ def test_equals_upstream(length, start, three_axes):
 def test_install_pins_the_patched_signature():
     import inspect
 
-    pro.install()
-    pro.install()
-    cls = language.Qwen4ExpAttention
+    module = attention()
+    pro.install(module)
+    pro.install(module)
+    cls = type(module)
     assert cls._prepare_projected_qkv._yunshu_prologue
     assert (
         tuple(inspect.signature(pro.prepare_projected_qkv).parameters)

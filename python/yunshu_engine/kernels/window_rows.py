@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import types
+import weakref
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -54,7 +56,9 @@ _PATCHES = (
 )
 # the modules mark() swapped to an owning subclass; uninstall() puts their own class back
 _SWAPS = ClassSwaps()
-_CLASSES: dict[tuple[type, type], type] = {}
+_CLASSES: weakref.WeakValueDictionary[tuple[type, type], type] = (
+    weakref.WeakValueDictionary()
+)
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
 
@@ -198,7 +202,7 @@ def _switch_bases() -> list[type]:
 def _owned_by_window(mixin: type, own_class: type) -> type:
     """The subclass of ``own_class`` (the module's current class) with ``mixin`` in front; same ``__name__`` / ``__module__``, and the
     model's own class behind ``blocks.owned.base_class`` so every strict class gate keeps working."""
-    from ..blocks.owned import _base_attr, base_class
+    from ..blocks.owned import _base_attr
 
     key = (own_class, mixin)
     cls = _CLASSES.get(key)
@@ -209,7 +213,7 @@ def _owned_by_window(mixin: type, own_class: type) -> type:
             {
                 "__module__": own_class.__module__,
                 "__qualname__": own_class.__qualname__,
-                _base_attr: base_class(own_class),
+                _base_attr: own_class,
             },
         )
     return cls
@@ -249,7 +253,39 @@ def mark(language_model: Any) -> int:
                 if isinstance(module, sbase):
                     _own_call(module, sbase, _SwitchRows, "__call__")
                     break
+        _bind_attention(module)
     return n
+
+
+def _bind_attention(module: Any) -> None:
+    from ..blocks.owned import bind_globals, function_globals
+
+    replacements = {"mx": _STATE["mx"]}
+    for cls in type(module).__mro__:
+        for fn in vars(cls).values():
+            if not isinstance(fn, types.FunctionType):
+                continue
+            helper = fn.__globals__.get("scaled_dot_product_attention")
+            if isinstance(helper, types.FunctionType) and "mx" in helper.__globals__:
+                replacements["scaled_dot_product_attention"] = function_globals(
+                    helper, {"mx": _STATE["mx"]}
+                )
+    bind_globals(module, replacements)
+
+
+def bind_cache(cache: Any) -> Any:
+    """Own a new or APC-restored row's ring once, before it enters decode."""
+    from mlx_vlm.models.cache import RotatingKVCache
+
+    if isinstance(cache, (list, tuple)):
+        for entry in cache:
+            bind_cache(entry)
+    elif isinstance(cache, RotatingKVCache):
+        if type(cache).update_and_fetch is not _STATE["rotating"]:
+            _PATCHES.bind(cache, "update_and_fetch", _STATE["rotating"])
+    elif hasattr(cache, "caches"):
+        bind_cache(cache.caches)
+    return cache
 
 
 def _rows(x: mx.array) -> int:
@@ -403,8 +439,13 @@ def install() -> bool:
             )
         return mx.concatenate(outs, axis=2)
 
-    _PATCHES.setattr(RotatingKVCache, "update_and_fetch", rotating_update)
-    _PATCHES.setattr(mx.fast, "scaled_dot_product_attention", sdpa)
+    _STATE["rotating"] = rotating_update
+    _STATE["sdpa"] = sdpa
+    fast = types.SimpleNamespace(**vars(mx.fast))
+    fast.scaled_dot_product_attention = sdpa
+    namespace = types.SimpleNamespace(**vars(mx))
+    namespace.fast = fast
+    _STATE["mx"] = namespace
     _STATE["installed"] = True
     _STATE["stock"] = (
         nn.QuantizedLinear.__call__,

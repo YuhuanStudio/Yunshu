@@ -30,6 +30,8 @@ from yunshu_engine.blocks.owned import ClassSwaps
 from yunshu_engine.blocks.speculative import accepted_path
 from yunshu_engine.kernels import install_registry
 
+from ...blocks.owned import unbound_class
+
 logger = logging.getLogger(__name__)
 
 CHILDREN = 4  # candidates expanded under each node
@@ -353,7 +355,7 @@ def compile_layers(view) -> int:
     cls = compiled_layer_class()
     count = 0
     for layer in getattr(view, "layers", []):
-        if type(layer) is DFlash2DecoderLayer:
+        if unbound_class(type(layer)) is DFlash2DecoderLayer:
             _SWAPS.swap(layer, cls)
             count += 1
     if count:

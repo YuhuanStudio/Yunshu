@@ -176,7 +176,9 @@ def _audit(family: str, variant: str, directory: Path) -> dict:
     fallbacks.reset()
     hooks = registry.load_hooks(cfg)
     hooks.before_load(cfg)
-    hooks.after_load(type("Wrapper", (), {"language_model": lm})())
+    wrapper = nn.Module()  # the hooks walk the loaded model's modules
+    wrapper.language_model = lm
+    hooks.after_load(wrapper)
     from types import SimpleNamespace
 
     from yunshu_engine.engine_load import LoadMixin
@@ -273,11 +275,13 @@ def _audit(family: str, variant: str, directory: Path) -> dict:
         hc_reason = fallbacks.counts().get("tf_hc_plan", {}).get("first", "")
         assert hc_ok or hc_reason, "fused HC plan refused silently"
         row("qwen4_fused_hc", hc_ok, str(hc_reason))
+    from yunshu_engine.blocks.owned import unbound_class
+
     # Ask the unchanged shape gate separately with the device prerequisite satisfied.
     # This records prospective admission, never kernel execution or a GPU certification.
     with patch.object(lane_qmm, "ready", return_value=True):
         for name, module in modules.items():
-            if type(module) is nn.QuantizedLinear:
+            if unbound_class(type(module)) is nn.QuantizedLinear:
                 reason = linear.unsupported_reason(module)
                 row(
                     "lane_layout:" + name,
@@ -305,7 +309,7 @@ def _audit(family: str, variant: str, directory: Path) -> dict:
         )
 
     for name, module in modules.items():
-        if type(module) is nn.QuantizedLinear:
+        if unbound_class(type(module)) is nn.QuantizedLinear:
             bits, group = int(module.bits), int(module.group_size)
             n = int(module.weight.shape[0])
             k = int(module.weight.shape[1]) * 32 // bits

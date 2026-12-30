@@ -17,6 +17,8 @@ from yunshu_engine import engagement
 from yunshu_engine.arch.inkling2.attn_relbias import banded_sink_mask
 from yunshu_engine.blocks import owned
 
+from ...blocks.owned import unbound_class
+
 
 class _Fused:
     """The row-concatenated projection weight of one attention module and the column bounds of each projection in its output."""
@@ -191,7 +193,9 @@ def fuse_projections(module: Any, with_kv: bool) -> bool:
         names += ["k_proj", "v_proj"]
     projections = [getattr(module, n) for n in names]
     if module.sharding_group is not None or any(
-        type(p).__name__ != "Linear" or "bias" in p or p.weight.dtype != mx.bfloat16
+        unbound_class(type(p)).__name__ != "Linear"
+        or "bias" in p
+        or p.weight.dtype != mx.bfloat16
         for p in projections
     ):
         return False

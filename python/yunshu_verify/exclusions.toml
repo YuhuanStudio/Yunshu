@@ -1803,14 +1803,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_int_code_linear.py::test_int_code_matches_quantized_matmul"]
 
 [[exclude]]
-id = "kernel:lane_qmv"
-kind = "unit-tested"
-reason = "the one-row vector projection matches mx.quantized_matmul within bf16 rounding on the lane layout (test_lane_qmv); model quality is scored by yunshu-verify quality"
-owner = "line-plain-vs-stock"
-expires = 2027-01-31
-tests = ["tests/unit/test_lane_qmv.py::test_matches_stock_quantized_matmul_on_the_lane_layout"]
-
-[[exclude]]
 id = "kernel:lane_virtual"
 kind = "unit-tested"
 reason = "speculative decode with the lane projections yields the same token ids as plain decode and verify rows match stock within 0.1; skips unless the lane self-test passes (M5-class GPU)"
@@ -5515,4 +5507,11 @@ id = "legacy:realmodel.check_spoken_answer"
 kind = "legacy-exempt"
 reason = "SPEC-207 lead qualification: isolated HTTP 20 zh-TW + 20 English answers, PCM onset/RTF, a chat beside speech, Realtime and separate one-checkpoint ASR readback. Needs converted local MiniCPM-o voice assets and local ASR weights; parser/normalizer/production-port refusal are CPU unit-tested. No served capability is promoted by this script."
 owner = "lead-spec207"
+expires = 2027-03-31
+
+[[exclude]]
+id = "legacy:realmodel.check_duplex"
+kind = "legacy-exempt"
+reason = "Lead-owned native duplex qualification: one/two sessions beside chat, question-end sound onset, step RTF, ten-minute memory plateau and separate one-checkpoint ASR readback. Needs local converted speech assets and a recorded Traditional Chinese question. CPU tests exercise the wire exchange, WAV capture, metric units and production-port refusal; the served duplex gate remains off pending real-model review."
+owner = "lead-duplex"
 expires = 2027-03-31

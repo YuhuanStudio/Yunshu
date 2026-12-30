@@ -235,9 +235,9 @@ def test_the_long_cache_paths_are_judged_by_text_too(made):
         judge("cand")
 
 
-def _both(arm, start=0.5, **factor):
+def _both(arm, start=0.5, name="cand", **factor):
     """Two arms with both paths judged by text; the candidate's second half begins at ``start``."""
-    got = arm("base"), arm("cand", **factor)
+    got = arm("base"), arm(name, **factor)
     for d, at in zip(got, (0.5, start), strict=True):
         _cached(d, qlong.records(d), "apc_long_prefill", at)
         (d / "D" / "_engage.json").write_text(json.dumps({"restored": {"x": 9000}}))
@@ -338,26 +338,43 @@ def test_a_noise_check_of_another_plan_does_not_count(made, tmp_path, monkeypatc
     assert got == "INCONCLUSIVE" and "asked other requests (plan old)" in out, out
 
 
+NEUTRALS = (
+    "n-x",
+    "n-y",
+    "n-z",
+)  # as many as have to move a path before it is calibrated
+
+
 def _checked(tmp_path, monkeypatch, ref, dirs):
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
     monkeypatch.setattr(qjudge, "PATHS", BOTH)
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="plan and level", ref_plan="p")  # fmt: skip
-    base, n = (quality.ArmSpec(x, SimpleNamespace(key=x)) for x in ("base", "n-x"))
+    base, *n = (quality.ArmSpec(x, SimpleNamespace(key=x)) for x in ("base", *NEUTRALS))
     args = SimpleNamespace(boot=60, controls=False)
-    quality.check_noise(args, ctx, ref, dirs, base, [n], [], qjudge, qrule, True)
+    quality.check_noise(args, ctx, ref, dirs, base, n, [], qjudge, qrule, True)
     return json.loads(quality.noise_file(ctx).read_text())
+
+
+def _three(arm, behind_only=False, **factor):
+    """The base and three neutral arms, each with noise of its own."""
+    dirs = {}
+    for name in NEUTRALS:
+        base, n = _both(arm, 0.4 if not factor else 0.5, name=name, **factor)
+        if behind_only:
+            _only_behind_the_restore(base, n)
+        dirs |= {"base": base, name: n}
+    return dirs
 
 
 def test_the_noise_check_judges_the_path_behind_a_restore_by_text(made, tmp_path, monkeypatch):  # fmt: skip
     """H144: the wiring for the noise check. An arm with its checkpoints at other places is compared on what both computed."""
     ref, arm = made
-    base, n = _both(arm, 0.4)
-    doc = _checked(tmp_path, monkeypatch, ref, {"base": base, "n-x": n})
-    assert doc["ok"] and doc["plan"] == "p"
-    base, n = _both(arm, every=1.1)
-    _only_behind_the_restore(base, n)
-    doc = _checked(tmp_path / "hurt", monkeypatch, ref, {"base": base, "n-x": n})
-    assert doc["arms"]["n-x"]["paths"][BOTH[1]]["verdict"] == "FAIL" and not doc["ok"]
+    doc = _checked(tmp_path, monkeypatch, ref, _three(arm))
+    assert doc["ok"] and doc["plan"] == "p", doc["failed"]
+    doc = _checked(tmp_path / "hurt", monkeypatch, ref, _three(arm, True, every=1.1))
+    for name in NEUTRALS:
+        assert doc["arms"][name]["paths"][BOTH[1]]["verdict"] == "FAIL"
+    assert not doc["ok"]
 
 
 def test_every_path_of_the_short_windows_has_seven_texts_of_a_kind():
@@ -440,8 +457,9 @@ def _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, where="long", pat
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="p")
     f = quality.noise_file(ctx)
     f.parent.mkdir(parents=True)
-    sound = dict(paths={p: dict(verdict="PASS", t=0.0, reason="") for p in paths})
-    f.write_text(json.dumps(dict(plan=plan, ok=True, failed=[], perturbing=["n"], arms=dict(n=sound))))  # fmt: skip
+    sound = dict(paths={p: dict(verdict="PASS", t=0.0, reason="", moved=1.0) for p in paths})  # fmt: skip
+    arms = {n: sound for n in NEUTRALS}
+    f.write_text(json.dumps(dict(plan=plan, ok=True, failed=[], perturbing=list(NEUTRALS), arms=arms)))  # fmt: skip
     specs = {
         n: quality.ArmSpec(n, SimpleNamespace(key=n, path=t, commit=n, dirty="", python=None))
         for n, t in tree.items()

@@ -50,6 +50,8 @@ from yunshu_engine.kernels.omlx import gdn_prework as gp
 from yunshu_engine.kernels.omlx import gdn_verify_fused as gv
 from yunshu_engine.kernels.omlx import verify_qmm as vq
 
+from ...blocks.owned import unbound_class
+
 logger = logging.getLogger(__name__)
 
 # lane projections (<= 128 rows), the fused GDN kernels (<= 32), the tile kernel's token groups
@@ -933,7 +935,7 @@ def lane_projections(lm: Any) -> bool:
         return False
     layer = lm.model.layers[0]
     proj = layer.linear_attn.in_proj_qkv if layer.is_linear else layer.self_attn.q_proj
-    return isinstance(proj, LaneLinear) or type(proj) is nn.Linear
+    return isinstance(proj, LaneLinear) or unbound_class(type(proj)) is nn.Linear
 
 
 def lane_ready(lm: Any, cache: list) -> bool:

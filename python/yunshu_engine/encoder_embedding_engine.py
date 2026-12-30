@@ -9,36 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from . import remote_code
-from .exceptions import ModelLoadError
 from .modality_engine import ModalityEngine
-from .text_embedder import _pooling_from_spec
+from .text_embedder import _pooling_from_spec, _refuse_unknown_modules
 
 logger = logging.getLogger(__name__)
 
 _POOL = {"CLS": "cls", "MEAN": "mean", "LAST": "lasttoken"}
-
-
-# the parts of a sentence-transformers pipeline this engine runs; anything else changes the vector space
-_MODULES = ("Transformer", "Pooling", "Normalize")
-
-
-def _refuse_unknown_modules(path: Path) -> None:
-    listed = path / "modules.json"
-    if not listed.is_file():
-        return
-    extra = sorted(
-        {
-            str(m.get("type", "?")).rsplit(".", 1)[-1]
-            for m in json.loads(listed.read_text())
-        }
-        - set(_MODULES)
-    )
-    if extra:
-        raise ModelLoadError(
-            f"this sentence model has {', '.join(extra)} after its encoder (modules.json), which is not implemented: "
-            "its vectors would be in the wrong space",
-            model_name=path.name,
-        )
 
 
 class EncoderEmbeddingEngine(ModalityEngine):

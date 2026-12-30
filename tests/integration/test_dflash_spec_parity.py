@@ -127,7 +127,6 @@ def engine():
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels import batch_invariant, omlx
 
-    omlx.apply()
     model, processor = load(str(MODEL))
     lm = model.language_model
     dflash_context.install(lm)
@@ -139,8 +138,10 @@ def engine():
             isinstance(mod, nn.Linear) and mod.weight.shape[-1] % 64 == 0
         ),
     )
+    from yunshu_engine.arch.qwen35.bindings import prepare
     from yunshu_engine.kernels import omlx
 
+    omlx.apply(lm, prepare(lm))
     batch_invariant.install(lm, providers=omlx.invariant_providers())
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 

@@ -58,7 +58,11 @@ def test_uninstall_leaves_what_someone_else_put_back(monkeypatch):
     real = cls._model
     with monkeypatch.context() as patch:
         patch.setattr(cls, "_model", lambda *a, **k: "stand-in")
-        assert tf_hc_forward.install()
+        from yunshu_engine.blocks.owned import instance_class
+
+        verifier = cls()
+        instance_class(verifier)
+        assert tf_hc_forward.install(verifier)
     assert cls._model is real
     tf_hc_forward.uninstall()
     assert cls._model is real

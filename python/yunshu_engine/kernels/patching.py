@@ -41,8 +41,9 @@ class PatchSet:
 
     @staticmethod
     def _is_instance(obj: Any) -> bool:
-        return not (
-            inspect.isclass(obj) or isinstance(obj, types.ModuleType)
+        return (
+            (hasattr(obj, "__dict__") and "_yunshu_binding_base" in vars(obj))
+            or not (inspect.isclass(obj) or isinstance(obj, types.ModuleType))
         ) and hasattr(obj, "__dict__")
 
     def _prune(self) -> None:
@@ -68,7 +69,13 @@ class PatchSet:
             except TypeError:
                 target = obj
             else:
-                stash = obj.__dict__.setdefault(_STASH, {})
+                stash = obj.__dict__.get(_STASH)
+                if stash is None:
+                    stash = {}
+                    if inspect.isclass(obj):
+                        setattr(obj, _STASH, stash)
+                    else:
+                        obj.__dict__[_STASH] = stash
                 token = object()
                 stash[token] = old
                 old = token
@@ -77,6 +84,12 @@ class PatchSet:
         self.last_seq = _next_seq()
         self._seqs[id(rec)] = self.last_seq
         setattr(obj, name, value)  # noqa: B010
+
+    def bind(self, module: Any, name: str, value: Any) -> None:
+        """Bind a method (including special methods) to one instance, with weak undo bookkeeping."""
+        from ..blocks.owned import instance_class
+
+        self.setattr(instance_class(module), name, value)
 
     def newest_seq(self) -> int:
         """Install sequence of the newest record still held (0 when none)."""
