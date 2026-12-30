@@ -365,3 +365,9 @@ upstream license in `vendor.json`. OpenJev is non-commercial and is not redistri
 ## Yunmo-Next — `python/yunshu_engine/arch/yunmo_next/model.py`
 
 MLX port derived from the PyTorch model code shipped with yuhuanstudio/Yunmo-Next-1B-Instruct (`code/yunmo_next/model.py`, `attention.py`, `attn_res.py`, `reference_recurrent.py`, `config.py`), licensed under the Apache License 2.0 (https://huggingface.co/yuhuanstudio/Yunmo-Next-1B-Instruct).
+
+## OpenCC (character table)
+
+`python/yunshu_engine/data/zh_simplified.txt` holds the one-to-one pairs of OpenCC's `TSCharacters.txt`
+(https://github.com/BYVoid/OpenCC, Copyright Carbo Kuo and contributors, Apache License 2.0), taken from
+opencc-python-reimplemented 0.1.7; the first choice of each entry, written as two characters a line.
