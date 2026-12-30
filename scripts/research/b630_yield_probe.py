@@ -7,6 +7,17 @@ second process that keeps the GPU busy (a job that is not paused)."""
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import hashlib
 import json
@@ -165,7 +176,7 @@ def serve(
 ):
     home = tempfile.mkdtemp(prefix="b630-", dir=out)
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_HOME=home,
         YUNSHU_SERVE_LOG="1",
@@ -187,7 +198,9 @@ def serve(
             + ["sys.argv = ['yunshu', *sys.argv[1:]]; main()"]
         )
         argv = [sys.executable, "-c", code, *args]
-    proc = subprocess.Popen(argv, cwd=tree, env=env, stdout=log, stderr=log)
+    proc = subprocess.Popen(
+        argv, cwd=tree, env=_hermetic.server_env(declared=env), stdout=log, stderr=log
+    )
     url = f"http://127.0.0.1:{port}"
     for _ in range(600):
         if proc.poll() is not None:

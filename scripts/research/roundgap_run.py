@@ -10,6 +10,17 @@ Fails closed: nonzero exit if a stream is incomplete, a request is short, or the
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -147,7 +158,7 @@ def send(url: str, body: dict, timeout: float = 900) -> dict:
 def launch(a, home: Path, log: Path):
     env = {
         k: v
-        for k, v in os.environ.items()
+        for k, v in _hermetic.scrub()[0].items()
         if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_"))
     }
     env.update(HOME=str(home), HF_HUB_OFFLINE="1", NO_PROXY="127.0.0.1")
@@ -174,7 +185,11 @@ def launch(a, home: Path, log: Path):
         env[k] = v
     with open(log, "ab") as lf:
         proc = subprocess.Popen(
-            cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True
+            cmd,
+            stdout=lf,
+            stderr=subprocess.STDOUT,
+            env=_hermetic.server_env(declared=env),
+            start_new_session=True,
         )
     return proc, f"http://127.0.0.1:{port}"
 

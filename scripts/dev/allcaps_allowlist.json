@@ -952,5 +952,7 @@
   "yunshu_engine/arch/minicpm_o/processor.py:AUDIO_MARK": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: the clip's place in its prompt text",
   "yunshu_engine/arch/minicpm_o/processor.py:AUDIO_TOKEN": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: its audio placeholder token",
   "yunshu_engine/arch/qwen35/dflash_plain.py:TOP_K": "DFlash2's own default number of candidates a position",
-  "yunshu_engine/arch/qwen35/routed_rows.py:MAX_WINDOW": "the widest window the row-pair MoE kernel is built for (a kernel bound, not a tuning value)"
+  "yunshu_engine/arch/qwen35/routed_rows.py:MAX_WINDOW": "the widest window the row-pair MoE kernel is built for (a kernel bound, not a tuning value)",
+  "yunshu_gateway/model_hub.py:HUB": "the public address of the Hugging Face Hub, not a tuning value",
+  "yunshu_gateway/model_hub.py:VERSION": "the shape of a kept record, raised when it changes; not a tuning value"
 }

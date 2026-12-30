@@ -7,6 +7,17 @@ decode. ``recompute`` = prompt - cached is what the prefix cache did not reuse.
     python scripts/research/apc_followup_ttft.py --arm base=/tree --arm cand=/tree --model /path/model --out out.jsonl
 """
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -35,7 +46,7 @@ def max_context(model: str) -> int:
 
 def launch(name, tree, model, port, rep, out):
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="1",
         YUNSHU_APC_DISK="0",
@@ -54,7 +65,7 @@ def launch(name, tree, model, port, rep, out):
             str(port),
         ],
         cwd=tree,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=log,
         stderr=subprocess.STDOUT,
         start_new_session=True,

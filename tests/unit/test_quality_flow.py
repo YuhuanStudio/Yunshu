@@ -1307,7 +1307,7 @@ def test_the_short_teacher_keeps_the_name_its_stored_captures_have(monkeypatch):
     from yunshu_verify import quality_teacher as qt
     from yunshu_verify import refcache
 
-    h = hashlib.sha256(json.dumps(["ident", refcache.runtime_id(None), qask.sha()]).encode())  # fmt: skip
+    h = hashlib.sha256(json.dumps(["ident", refcache.runtime_id(None), qask.sha(teacher=True)]).encode())  # fmt: skip
     for name in ("teacher.py", "capture.py", "exactgdn.py"):
         h.update((Path(teacher.__file__).parent / name).read_bytes())
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
@@ -1402,3 +1402,23 @@ def test_the_long_cache_path_alone_has_the_reference_of_its_texts(monkeypatch):
     assert quality_texts.reference(ctx, ("apc",), None) is None
     assert quality_texts.reference(old, ("apclong",), None) is None
     assert quality_texts.reference(ctx, (), "had") == "had"
+
+
+def test_a_capture_whose_record_the_queue_has_archived_is_still_proved(tmp_path):
+    """The queue files a record away after a week: on 12-30 every verdict on a reference of 12-23 was refused for it."""
+    from types import SimpleNamespace
+
+    from yunshu_verify import quality
+
+    marker = tmp_path / "t0" / "_done.teacher.0of5.json"
+    marker.parent.mkdir()
+    marker.write_text(json.dumps({"job": "1223-000000-00-teacher"}))
+    archive = tmp_path / "jobs" / "archive"
+    archive.mkdir(parents=True)
+    gq = SimpleNamespace(jobs_dir=tmp_path / "jobs")
+    assert quality._job_of(gq, marker) is None
+    record = archive / "1223-000000-00-teacher.json"
+    record.write_text(json.dumps({"state": "done", "rc": 0}))
+    assert quality._job_of(gq, marker) == {"state": "done", "rc": 0}
+    record.write_text(json.dumps({"state": "done", "rc": 1}))
+    assert quality._job_of(gq, marker) is None

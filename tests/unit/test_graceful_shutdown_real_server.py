@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 
 from tests.support.harness_path import harness_path
+from yunshu_verify import hermetic
 
 ROOT = Path(__file__).resolve().parents[2]
 from tests.support.bound_listener import reserve_listener
@@ -39,7 +40,7 @@ def _warm(port: int) -> None:
 
 def _start(drain: str, delay="0.2", n="15", cold="0"):
     env = {
-        **os.environ,
+        **hermetic.scrub()[0],
         "YUNSHU_SCRIPTED_COLD_S": cold,
         "YUNSHU_DRAIN_TIMEOUT": drain,
         "PYTHONPATH": os.pathsep.join(
@@ -58,7 +59,7 @@ def _start(drain: str, delay="0.2", n="15", cold="0"):
             n,
             str(listener.fileno()),
         ],
-        env=env,
+        env=hermetic.server_env(declared=env),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         pass_fds=(listener.fileno(),),
@@ -103,6 +104,8 @@ def test_scripted_child_preserves_isolated_dependency_path(monkeypatch):
     captured = {}
     process = SimpleNamespace(poll=lambda: None)
     monkeypatch.setenv("PYTHONPATH", "/fixture/isolated-dependencies")
+    monkeypatch.setenv("YUNSHU_MCP_SERVERS", "private")
+    monkeypatch.setenv("OPENAI_API_KEY", "private")
 
     def popen(cmd, **kwargs):
         captured.update(kwargs)
@@ -114,6 +117,9 @@ def test_scripted_child_preserves_isolated_dependency_path(monkeypatch):
     )
     monkeypatch.setattr(httpx, "post", lambda *a, **k: SimpleNamespace(status_code=200))
     assert _start("0") is process
+    assert captured["env"]["YUNSHU_DRAIN_TIMEOUT"] == "0"
+    assert "private" not in captured["env"].values()
+    assert captured["env"]["HOME"] != os.environ["HOME"]
     assert captured["env"]["PYTHONPATH"].split(os.pathsep) == [
         str(ROOT / "python"),
         "/fixture/isolated-dependencies",

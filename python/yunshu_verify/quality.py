@@ -580,10 +580,12 @@ def _job_index(gq: Gpuq) -> dict[str, dict]:
 
 
 def _job_of(gq: Gpuq, marker: Path) -> dict | None:
-    """The finished job a capture's own marker names: records moved to another directory keep it."""
+    """The finished job a capture's own marker names: records moved to another directory keep it. The queue moves a record
+    into ``archive`` after a week; a reference capture is older than that when most verdicts are computed."""
     job = json.loads(marker.read_text()).get("job")
-    f = gq.jobs_dir / f"{job}.json"
-    if not job or not f.is_file():
+    places = (gq.jobs_dir / f"{job}.json", gq.jobs_dir / "archive" / f"{job}.json")
+    f = next((p for p in places if p.is_file()), None)
+    if not job or f is None:
         return None
     d: dict = json.loads(f.read_text())
     return d if d.get("state") == "done" and d.get("rc") == 0 else None

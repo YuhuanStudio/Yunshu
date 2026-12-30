@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify import paths as host  # noqa: E402
+from yunshu_verify import hermetic  # noqa: E402
+from yunshu_verify import paths as host
 
 
 def install(be, manifest: dict) -> None:
@@ -59,8 +60,7 @@ def install(be, manifest: dict) -> None:
             files[data["log"]] = ""
         return be.Launch(
             [arg.format(**values) for arg in cfg["argv"]],
-            be.scrubbed_env(
-                environ,
+            hermetic.scrub(
                 {
                     "HOME": str(home),
                     "TMPDIR": str(home),
@@ -69,7 +69,10 @@ def install(be, manifest: dict) -> None:
                     "HF_HUB_OFFLINE": "1",
                     **{k: v.format(**values) for k, v in cfg.get("env", {}).items()},
                 },
-            ),
+                base=environ,
+                pythonpath=False,
+                drop_prefixes=be.SCRUB_PREFIXES,
+            )[0],
             cfg.get("flags", {}),
             files,
             {},

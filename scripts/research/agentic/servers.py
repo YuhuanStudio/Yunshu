@@ -6,6 +6,17 @@ can be killed with SIGKILL, and is always killed on exit. Ports come from 18990-
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[3] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import contextlib
 import json
 import os
@@ -138,7 +149,7 @@ class Server:
         SERVER_HOME.mkdir(parents=True, exist_ok=True)
         env = {
             k: v
-            for k, v in os.environ.items()
+            for k, v in _hermetic.scrub()[0].items()
             if not k.startswith(("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX"))
         }
         env.update(HOME=str(SERVER_HOME), HF_HUB_OFFLINE="1", NO_PROXY="127.0.0.1")
@@ -161,7 +172,7 @@ class Server:
                     self.command(),
                     stdout=log_file,
                     stderr=subprocess.STDOUT,
-                    env=env,
+                    env=_hermetic.server_env(declared=env),
                     start_new_session=True,
                 )
             t0 = time.monotonic()

@@ -41,7 +41,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+from yunshu_verify import hermetic, paths as host  # noqa: E402  (machine paths: one source)
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -153,7 +153,7 @@ def run_one(letter: str, idx: int, tag: str, out_path: Path) -> dict:
         )
 
     environ = dict(
-        os.environ,
+        hermetic.scrub()[0],
         TFB_YUNSHU_BIN=PIN_YUNSHU_BIN,
         TFB_YUNSHU_SRC=PIN_YUNSHU_SRC,
     )
@@ -184,7 +184,7 @@ def run_one(letter: str, idx: int, tag: str, out_path: Path) -> dict:
                 launch.cmd,
                 stdout=fh,
                 stderr=subprocess.STDOUT,
-                env=launch.env,
+                env=hermetic.server_env(declared=launch.env),
                 cwd=TREE,
             )
         model = wait_ready(proc, url, log)

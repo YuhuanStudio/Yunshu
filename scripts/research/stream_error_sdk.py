@@ -8,6 +8,17 @@ The engine is the fault harness's scripted engine (no weights): the subject is t
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import sys
@@ -51,6 +62,7 @@ def classify_anthropic_failure(exc: BaseException) -> tuple[bool, str]:
 
 
 def serve(app, port: int):
+    _hermetic.scrub(in_place=True)
     import uvicorn
 
     server = uvicorn.Server(
@@ -66,6 +78,7 @@ def serve(app, port: int):
 
 
 def main() -> int:
+    _hermetic.scrub(in_place=True)
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=18990)
     args = ap.parse_args()

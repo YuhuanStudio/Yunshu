@@ -10,6 +10,17 @@ is byte-equal and every stream completed.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -619,7 +630,7 @@ for _body in (
 
 
 def serve(pydir, model, port):
-    env = dict(os.environ, PYTHONPATH=pydir, YUNSHU_MODEL=model)
+    env = dict(_hermetic.scrub()[0], PYTHONPATH=pydir, YUNSHU_MODEL=model)
     p = subprocess.Popen(
         [
             sys.executable,
@@ -633,7 +644,7 @@ def serve(pydir, model, port):
             "--port",
             str(port),
         ],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -706,7 +717,10 @@ def main():
     ap.add_argument("--base", required=True)
     ap.add_argument("--cand", required=True)
     ap.add_argument("--port", type=int, default=18995)
-    ap.add_argument("--dump", help="directory for the raw (normalised) base/cand bytes of every cell")
+    ap.add_argument(
+        "--dump",
+        help="directory for the raw (normalised) base/cand bytes of every cell",
+    )
     ap.add_argument("--apis", help="comma list: only the cells of these protocols")
     a = ap.parse_args()
     if a.apis:
@@ -747,7 +761,8 @@ def main():
         )
         if not ok:
             i = next(
-                (k for k, (a, b) in enumerate(zip(x, y, strict=False)) if a != b), min(len(x), len(y))
+                (k for k, (a, b) in enumerate(zip(x, y, strict=False)) if a != b),
+                min(len(x), len(y)),
             )
             print("  first diff at", i)
             print("  base:", x[max(0, i - 80) : i + 160].replace("\n", "|"))

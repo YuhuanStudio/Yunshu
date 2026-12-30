@@ -65,10 +65,10 @@ def test_what_an_arm_asks_for_does_reach_it(tmp_path, monkeypatch):
     assert got["MLX_ENABLE_TF32"] == "0"
 
 
-def test_the_measured_server_starts_like_the_installed_one(monkeypatch):
+def test_the_measured_server_starts_like_the_installed_one(monkeypatch, tmp_path):
     monkeypatch.setenv("HF_ENDPOINT", "http://mirror")
     plist = service.build_plist(["yunshu"])["EnvironmentVariables"]
-    env = hermetic.server_env("/h")
+    env = hermetic.server_env(str(tmp_path / "home"))
     assert {k: env[k] for k in plist if k != "HF_HUB_OFFLINE"} == {
         k: v for k, v in plist.items() if k != "HF_HUB_OFFLINE"
     }

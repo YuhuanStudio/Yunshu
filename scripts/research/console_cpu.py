@@ -10,6 +10,17 @@ sees a live decode. The engine's own CPU is sampled the same way, for context. W
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -91,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         tempfile.mkdtemp(prefix="console-cpu-", dir=os.environ.get("CONSOLE_REAL_TMP"))
     )
     env = {
-        **os.environ,
+        **_hermetic.scrub()[0],
         "PYTHONPATH": str(ROOT / "python"),
         "YUNSHU_CONSOLE_DB": str(home / "history.sqlite"),
         "YUNSHU_CONSOLE_PORT": str(args.console_port),
@@ -110,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             "--port",
             str(args.engine_port),
         ],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=log,
         stderr=subprocess.STDOUT,
         start_new_session=True,

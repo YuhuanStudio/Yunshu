@@ -52,7 +52,7 @@ def test_model_card_states_real_scoring_limits(tmp_path):
     )
     card = build_model_card(tmp_path)
     assert card.context["effective"] == 512
-    assert card.context["native"] == 514
+    assert card.context["native"] == 512  # two rows of its table are not positions
     assert {"rerank", "score", "classify"} <= set(card.capabilities())
     assert "/v1/classify" in card.api["endpoints"]
     q = tmp_path / "Qwen3-Reranker"

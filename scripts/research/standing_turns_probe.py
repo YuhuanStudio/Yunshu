@@ -6,6 +6,17 @@ own ``turn stages`` line."""
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -75,7 +86,7 @@ def main() -> None:
     os.makedirs(a.out, exist_ok=True)
     name = os.path.basename(a.model.rstrip("/"))
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=os.path.join(a.tree, "python"),
         YUNSHU_HOME=tempfile.mkdtemp(prefix="st-", dir=a.out),
     )
@@ -84,7 +95,11 @@ def main() -> None:
     with open(log_path, "w") as log:
         argv = [sys.executable, "-m", "yunshu_cli", "serve", "-m", a.model]
         proc = subprocess.Popen(
-            [*argv, "-p", str(a.port)], cwd=a.tree, env=env, stdout=log, stderr=log
+            [*argv, "-p", str(a.port)],
+            cwd=a.tree,
+            env=_hermetic.server_env(declared=env),
+            stdout=log,
+            stderr=log,
         )
         try:
             for _ in range(600):

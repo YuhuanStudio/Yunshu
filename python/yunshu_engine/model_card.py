@@ -14,8 +14,10 @@ This module has no MLX import and is cheap to call.
 
 from __future__ import annotations
 
+import html
 import json
 import logging
+import math
 import re
 import struct
 import threading
@@ -25,7 +27,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .arch.formats import engine_kind
+from . import model_origin
+from .arch.formats import engine_kind, senses
 from .media_facts import request_parameters
 
 logger = logging.getLogger(__name__)
@@ -113,7 +116,8 @@ _ENDPOINTS: dict[str, list[str]] = {
     "sts": [],
 }
 _ENDPOINTS["vlm"] = _ENDPOINTS["chat"]
-_ENDPOINTS["omni"] = _ENDPOINTS["chat"] + ["/v1/omni/speech/stream"]
+# the speech route follows from what the model answers with, not from its kind (_derive)
+_ENDPOINTS["omni"] = _ENDPOINTS["chat"]
 
 _API_FORMATS = {
     "/v1/chat/completions": "chat_completions",
@@ -193,6 +197,8 @@ from .arch.registry import chat_encoder as registry_chat_encoder  # noqa: E402
 # ── template introspection ───────────────────────────────────────────────────
 
 _EFFORT_TUPLE = re.compile(r"reasoning_effort\s+not\s+in\s+\(([^)]*)\)")
+_EFFORT_MAP = re.compile(r"effort_map\s*=\s*\{([^}]*)\}")
+_EFFORT_SET = re.compile(r"set\s+reasoning_effort\s*=\s*['\"]([\w-]+)['\"]")
 _EFFORT_DEFAULT = re.compile(r"reasoning_effort\s*\|\s*default\(\s*['\"]([\w-]+)['\"]")
 
 
@@ -204,7 +210,17 @@ def reasoning_levels(template: str) -> tuple[list[str], str | None]:
     """
     m = _EFFORT_TUPLE.search(template)
     levels = re.findall(r"['\"]([\w-]+)['\"]", m.group(1)) if m else []
-    d = _EFFORT_DEFAULT.search(template)
+    if not levels and (m := _EFFORT_MAP.search(template)):
+        # Inkling: a table of names; "none" and "minimal" are thinking switched off (output_limits.fold_effort)
+        names = re.findall(r"['\"]([\w-]+)['\"]\s*:", m.group(1))
+        levels = [x for x in names if x not in ("none", "minimal")]
+    if not levels and "<|channel|>analysis" in template:
+        levels = [
+            "low",
+            "medium",
+            "high",
+        ]  # gpt-oss takes the word as it is; its card names these
+    d = _EFFORT_DEFAULT.search(template) or _EFFORT_SET.search(template)
     return levels, (d.group(1) if d else None)
 
 
@@ -345,7 +361,7 @@ def _safetensors_header(path: Path) -> dict:
 
 
 def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, int]:
-    """(parameter count, weight bytes) from the safetensors headers.
+    """(parameter count without lookup tables, weight bytes) from the safetensors headers. ``quant``: the config's block.
 
     Quantized linears store ``uint32`` words that hold ``32/bits`` weights each and a
     ``.scales`` / ``.biases`` pair; the count uses the layer's own bit width and skips the
@@ -359,18 +375,19 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
     if not files:
         files = sorted(model_path.rglob("*.safetensors"))
     if not files:
-        # npz / gguf / bin weights (whisper): size only, no tensor headers to read.
+        # whisper's npz names its arrays; gguf / bin weights: size only, no tensor headers to read
         others = [
             f for ext in ("*.npz", "*.gguf", "*.bin") for f in model_path.glob(ext)
         ]
-        return None, sum(f.stat().st_size for f in others)
+        size = sum(f.stat().st_size for f in others)
+        arrays = [
+            math.prod(a["shape"])
+            for f in others
+            if f.suffix == ".npz"
+            for a in model_origin.npz_header(f).values()
+        ]
+        return sum(arrays) or None, size
     total_bytes = sum(f.stat().st_size for f in files)
-    default_bits = int((quant or {}).get("bits") or 0)
-    per_layer = {
-        k: v.get("bits")
-        for k, v in (quant or {}).items()
-        if isinstance(v, dict) and v.get("bits")
-    }
     params = 0
     for f in files:
         try:
@@ -383,12 +400,12 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
                     name.rsplit(".", 1)[0] + ".weight" in header
                 ):
                     continue
+                if model_origin.is_lookup(name):
+                    continue
                 n = 1
                 for d in meta.get("shape", []):
                     n *= int(d)
-                if meta.get("dtype") == "U32" and name.endswith(".weight") and quant:
-                    base = name[: -len(".weight")]
-                    bits = per_layer.get(base) or default_bits or 4
+                if bits := model_origin.width_of(name, header, quant):
                     n = n * 32 // bits
                 file_params += n
             params += file_params
@@ -397,6 +414,17 @@ def count_parameters(model_path: Path, quant: dict | None) -> tuple[int | None, 
             # with the rest (omlx 52252850: one bad file no longer kills the model list)
             continue
     return params, total_bytes
+
+
+def weight_headers(model_path: Path) -> list[dict]:
+    """Every readable weight header below the checkpoint."""
+    out = []
+    for f in sorted(model_path.rglob("*.safetensors")):
+        try:
+            out.append(_safetensors_header(f))
+        except (OSError, ValueError, struct.error):
+            continue
+    return out or [model_origin.npz_header(f) for f in model_path.glob("*.npz")]
 
 
 def quantization_info(config: dict, model_path: Path | None = None) -> dict | None:
@@ -447,8 +475,15 @@ class ModelCard:
     architecture: str | None = None
     parameters: int | None = None
     quantization: dict | None = None
+    # The float type of the weights that are not packed ("bf16"); for an unquantized checkpoint, its precision.
+    dtype: str | None = None
+    # {"license", "license_name", "license_link", "license_file", "base_model": [...], "languages": [...]} (model_origin)
+    origin: dict = field(default_factory=dict)
     input_modalities: list[str] = field(default_factory=list)
     output_modalities: list[str] = field(default_factory=list)
+    # What the checkpoint itself can do, served here or not: {"input": [...], "output": [...], "full_duplex": bool,
+    # "not_served": ["audio output", "full duplex"]}. None for a model that is not a multimodal chat model.
+    checkpoint_modalities: dict | None = None
     context: dict = field(default_factory=dict)
     max_output_tokens: int | None = None
     reasoning: dict = field(default_factory=lambda: {"supported": False})
@@ -543,67 +578,43 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
         kind = engine_kind.retrieval_kind_from_path(str(model_path)) or kind
     if kind in ("chat", "vlm") and engine_kind.is_omni_config(config):
         kind = "omni"
-    if kind == "vlm" and not _has_vision(config):
+    if kind == "vlm" and not (senses.sees(config) or senses.hears(config)):
         # served by the VLM engine, but the checkpoint has no vision tower: no image input to claim
         kind = "chat"
+    # loose weights (a LoRA, a ControlNet, a half of a converted model) are a part: nothing chats with them
+    if kind in ("chat", "vlm") and not config and any(model_path.glob("*.safetensors")):
+        kind = "encoder"
     return kind
 
 
-_VISION_KEYS = (
-    "vision_config",
-    "image_token_id",
-    "image_token_index",
-    "vision_tower",
-    "visual",
-)
-
-
-def _has_vision(config: dict) -> bool:
-    """Whether the checkpoint config declares an image tower (at the top or inside a text/thinker wrapper)."""
-    if any(config.get(k) for k in _VISION_KEYS) or config.get("audio_config"):
-        return True
-    return any(
-        isinstance(v, dict) and any(v.get(k) for k in _VISION_KEYS)
-        for v in config.values()
+def _senses(kind: str, model_path: Path, config: dict) -> senses.Senses | None:
+    """What a chat checkpoint holds and what of it is served; None for the other kinds, whose shape is their kind's."""
+    if kind not in ("vlm", "omni"):
+        return None
+    return senses.of(
+        config,
+        clip_processor=(model_path / "video_preprocessor_config.json").exists(),
     )
 
 
 def _modalities(
     kind: str, model_path: Path, config: dict
 ) -> tuple[list[str], list[str]]:
-    thinker = (
-        config.get("thinker_config")
-        if isinstance(config.get("thinker_config"), dict)
-        else {}
-    )
-    has_video = bool(
-        config.get("video_token_id") is not None
-        or (model_path / "video_preprocessor_config.json").exists()
-        or thinker.get("video_token_id") is not None
-    )
+    """What a request may send to this model here, and what it can get back."""
+    has = _senses(kind, model_path, config)
+    if has is not None:
+        return list(has.served_inputs), list(has.served_outputs)
     if kind == "chat":
         return ["text"], ["text"]
-    if kind == "vlm":
-        # Gemma 4 E2B / E4B: a VLM with an audio tower (audio_config + audio_token_id)
-        has_audio = (
-            isinstance(config.get("audio_config"), dict)
-            and config.get("audio_token_id") is not None
-        )
-        # a config whose only tower is the audio one takes no images
-        sighted = _has_vision({k: v for k, v in config.items() if k != "audio_config"})
-        return (
-            ["text"]
-            + (["image"] if sighted or not has_audio else [])
-            + (["audio"] if has_audio else [])
-            + (["video"] if has_video else []),
-            ["text"],
-        )
-    if kind == "omni":
-        outs = ["text"] + (["audio"] if "talker_config" in config else [])
-        ins = ["text", "image", "audio"] + (["video"] if has_video else [])
-        return ins, outs
+    if kind == "encoder" and senses.turn_detector(config, model_path):
+        return ["audio"], []  # the call's sound, inside a realtime session
+    if kind in ("drafter", "encoder"):
+        return [], []  # a part of another model: nobody sends it anything
     if kind in ("embedding", "reranker"):
         ins = ["text"] + (["image"] if "vision_config" in config else [])
+        if engine_kind.is_embedding(str(config.get("model_type") or "")):
+            # EmbeddingGemma 2 puts sound and clips into the same space (gemma_embedding_engine)
+            ins = list(senses.of(config).inputs)
         return ins, ["embedding"] if kind == "embedding" else ["score"]
     if kind == "classifier":
         return ["text"], ["classification"]
@@ -716,12 +727,37 @@ def _speculative(kind: str, model_path: Path, config: dict) -> dict:
     }
 
 
+def _known_architecture(config: dict) -> bool:
+    """Whether this installation has a model class for a chat checkpoint: an arch of ours, or a module of mlx-vlm / mlx-lm.
+    Looks at files only: a card is built without importing MLX."""
+    from importlib.util import find_spec
+
+    from .arch import registry
+
+    name = str(config.get("model_type") or "").lower().replace("-", "_")
+    if not name or registry.resolve(name) is not None:
+        return True
+    module = engine_kind.remap(name)
+    for package in ("mlx_vlm", "mlx_lm"):
+        spec = find_spec(package)
+        for root in (spec.submodule_search_locations or ()) if spec else ():
+            models = Path(root) / "models"
+            if (models / f"{module}.py").exists() or (models / module).is_dir():
+                return True
+    return False
+
+
 def _support(kind: str, model_path: Path, config: dict) -> dict:
     """The support tier of a checkpoint: from the family its architecture declares (arch ``FAMILY``), never from its file name."""
     if kind == "decision":
         return {"tier": "decisions", "label": "Decisions (joint schema head)"}
     if kind not in ("chat", "vlm", "omni"):
         return {"tier": "other_modality", "label": "Other modality"}
+    if not _known_architecture(config):
+        return {
+            "tier": "not_supported",
+            "label": f"This version of Yunshu cannot load the architecture {config.get('model_type')}",
+        }
     try:
         from .arch import registry
 
@@ -1114,7 +1150,9 @@ def _readme_paragraphs(text: str) -> tuple[list[str], list[str]]:
         prose = (
             line
             and not fenced
-            and not line.startswith(("#", "-", "*", ">", "|", "<", "!", "[!", "+", "="))
+            and not line.startswith(
+                ("#", "-", "* ", ">", "|", "<", "!", "[!", "+", "=")
+            )
             and not re.match(r"\d+[.)] ", line)
         )
         if prose:
@@ -1135,17 +1173,32 @@ def _readme_paragraphs(text: str) -> tuple[list[str], list[str]]:
     return bases, out
 
 
-def _is_conversion_note(paragraph: str) -> bool:
+def _is_conversion_note(paragraph: str, *, must_say: bool = True) -> bool:
+    """``must_say``: also drop a paragraph without "is a ..." (``introduction`` scores that itself)."""
     import re
 
     # a lead-in to code ("Or from the command line:") or a fragment is not a description
     if paragraph.endswith(":") or len(paragraph) < 25:
         return True
+    if re.search(
+        r"\b(this|the) (model|checkpoint|repository|repo|bundle) (was|is|provides|contains|has been)\b.{0,60}\b(quantiz|checkpoint|weights|bundle)"
+        r"|\bquantized (using|with|from)\b|\bweight quantization\b|\boriginal model card\b|\bweights are stored\b|\bomlx\b|\bmlx port\b"
+        r"|\bone bundle\b|\btask prefix|\bFor more details\b|\bn-gram table\b|\bMLX 変換|\b量子化|^not applicable\b|^(table|figure) \d",
+        paragraph,
+        re.I,
+    ):
+        return True
+    # a description says what the model is: "X is a ...", "A draft for ...". Usage notes, sizes and test results do not.
+    if must_say and not re.search(
+        r"\b(is|are) (a|an|the|our|one)\b|^(A|An|We) ", paragraph
+    ):
+        return True
     return bool(
         re.search(
             r"convert(ed)?\b.*\b(to|into|with|using|from)\b|\bmlx[- ](conversion|format|version|lm|vlm)\b"
             r"|\bconversion of\b|\bfor apple silicon\b|\bmlx-(lm|vlm|audio)\b|\bquantiz(ed|ation) (version|of)\b|\blicen[sc]e\b|\binherits\b",
-            paragraph,
+            # a long introduction may speak of its licence or heritage further down
+            paragraph if must_say else paragraph[:250],
             re.I,
         )
     )
@@ -1178,7 +1231,17 @@ def _hub_snapshot(repo: str, hub_cache: Path | None) -> Path | None:
 
 
 def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | None:
-    """The first real prose paragraph of the checkpoint's README, as plain text, or None.
+    """``readme_introduction`` without its source."""
+    return readme_introduction(model_path, hub_cache)[0]
+
+
+def readme_introduction(
+    model_path: Path, hub_cache: Path | None = None
+) -> tuple[str | None, str | None]:
+    """``(text, repository)``; ``repository`` is None for the checkpoint's own README, else the ``base_model`` the text
+    is from.
+
+    The first real prose paragraph of the checkpoint's README, as plain text, or None.
 
     MLX conversion notes ("converted to MLX format from ...", usage and variant boilerplate) are skipped. When the
     checkpoint's own README has nothing else, the README of its `base_model` (read from the local Hugging Face cache
@@ -1187,6 +1250,7 @@ def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | Non
     text = _read_readme(model_path)
     bases: list[str] = []
     candidates: list[str] = []
+    source: str | None = None
     if text:
         bases, paras = _readme_paragraphs(text)
         candidates = [p for p in paras if not _is_conversion_note(p)]
@@ -1201,13 +1265,70 @@ def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | Non
                     if not _is_conversion_note(p)
                 ]
                 if candidates:
+                    source, text = repo, upstream
                     break
     if not candidates:
-        return None
-    out = candidates[0]
-    if len(out) > 600:
-        out = out[:600].rsplit(" ", 1)[0].rstrip(".,;: ") + "…"
-    return out
+        return None, None
+    # the paragraph that says what the model is, wherever the README puts it; else its first prose
+    name = (source or model_path.name).rsplit("/", 1)[-1]
+    said = introduction(text or "", name)
+    return said or _capped(candidates[0]), source
+
+
+def _capped(text: str) -> str:
+    if len(text) <= 600:
+        return text
+    return text[:600].rsplit(" ", 1)[0].rstrip(".,;: ") + "…"
+
+
+_SAYS_WHAT = re.compile(
+    r"\b(is|are) (a|an|the|our|one)\b|\b(is|are) [\w -]{0,30}[\w]['’]s\b|\b(represents?|consists? of|introduc\w+|releas(e|ing)|"
+    r"open-sourc\w+|unif(y|ies)|(family|series) (includes|comprises))\b|^(a|an|meet|welcome to) .{0,80}?\b(models?|series|mllm|llm|vlm)\b",
+    re.I,
+)
+_NOT_AN_INTRODUCTION = re.compile(
+    r"\b(install|pip|refer to|see the|click|download|visit|join|recommend\w*|guide|via APIs?|hard switch|soft switch|sampling|benchmark\w*|"
+    r"compare[ds]?|feedback|github|discord|technical report|licen[sc]e|cite|citation|for more (details|information)|hardware|bfloat16|"
+    r"converted|quantiz\w+|command|snippet|below|temperature|schedule|transformers|advise|latest version|weight repository|deploy\w*|"
+    r"leaderboard|elo-based|evaluat\w+|datasets?|for example|here is|set|wins|losses|positive texts|negative texts|"
+    r"can be deployed|adapted to|supports controlling|speculative decoding|llama-cli|llama cli|llama-server)\b",
+    re.I,
+)
+
+
+_ABOUT_ITSELF = re.compile(r"\b(this (model|repository|generation)|we)\b", re.I)
+
+
+def introduction(readme: str, name: str) -> str | None:
+    """The paragraph of a model's own README that introduces it, or None. The one that names the model and says what it is
+    wins over earlier ones: makers put notes on sampling, hardware and news above and below it."""
+    words = [w for w in re.split(r"[-_ ]+", name) if len(w) > 2]
+    # without its version: the README of "VoxCPM1.5" introduces "VoxCPM"
+    first = words[0].lower() if words else ""
+    stem = re.match(r"[a-z]{3,}", first)
+    family = stem.group(0) if stem else first
+    best: tuple[float, str] | None = None
+    for i, raw in enumerate(_readme_paragraphs(readme)[1][:40]):
+        sentences = re.split(r"(?<=[.!?。])\s+", html.unescape(raw).strip())
+        while sentences and sentences[-1].rstrip().endswith(":"):
+            sentences.pop()  # "... brings these improvements:" leads into a list that is not here
+        p = " ".join(sentences)
+        # another program, a benchmark table, a request: an introduction is about the model (or "we", who made it)
+        # or a tagline at the head of the README
+        about = family in p[:300].lower() or bool(_ABOUT_ITSELF.search(p[:200]))
+        about = about or (i == 0 and bool(_SAYS_WHAT.search(p[:220])))
+        if len(p) < 40 or not about or _is_conversion_note(p, must_say=False):
+            continue
+        if not _SAYS_WHAT.search(p[:220]):
+            continue
+        score = 3.0 - 0.1 * i
+        score += 1.0 * (family in p[:160].lower()) + 1.0 * (len(p) >= 90)
+        # "MiniCPM-V 4.6 is our ...", not a note that mentions it on the way
+        score += 1.5 * p[:60].lower().replace("the ", "", 1).startswith(family)
+        score -= 1.5 * len(_NOT_AN_INTRODUCTION.findall(p[:300]))
+        if score >= 2.5 and (best is None or score > best[0]):
+            best = (score, p)
+    return _capped(best[1]) if best else None
 
 
 def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
@@ -1220,8 +1341,25 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
     kind = _kind_for(p, config, model_type_name)
     template = chat_template_text(p) if kind in ("chat", "vlm", "omni") else ""
     quant = quantization_info(config, p)
-    params, weight_bytes = count_parameters(p, quant)
+    block = config.get("quantization") or config.get("quantization_config")
+    block = block if isinstance(block, dict) and block.get("bits") else quant
+    headers = weight_headers(p)
+    weights = model_origin.precision(headers, block)
+    if quant is None and weights["bits"]:
+        # packed weights whose config does not say so (mflux writes the width into a component's index)
+        quant = {
+            "bits": next(iter(weights["bits"])),
+            "group_size": 64,
+            "mode": "affine",
+            "layer_groups": {},
+        }
+    if quant is not None and len(weights["bits"]) > 1:
+        quant["weights_by_bits"] = {str(k): v for k, v in weights["bits"].items()}
+    params, weight_bytes = count_parameters(p, block or quant)
     ins, outs = _modalities(kind, p, config)
+    takes = request_parameters(kind, p, config)
+    if kind == "tts" and "ref_audio" in takes:
+        ins = [*ins, "audio"]  # the recording whose voice it speaks in
     text_like = kind in ("chat", "vlm", "omni")
     tools_ok = text_like and ("tools" in template or "tool_call" in template)
     archs = config.get("architectures") or (
@@ -1245,6 +1383,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
             else API_MAX_OUTPUT_TOKENS
         )
 
+    description, description_from = readme_introduction(p)
     card = ModelCard(
         id=mid,
         display_name=_identity(mid, family, p)["display_name"],
@@ -1253,8 +1392,23 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         architecture=archs[0] if archs else None,
         parameters=params,
         quantization=quant,
+        dtype=weights["dtype"],
+        origin={
+            **model_origin.origin(p),
+            "description_from": description_from,
+            # the parameter count leaves lookup tables out; others' counts may hold them
+            "lookup_tables": any(model_origin.is_lookup(n) for h in headers for n in h),
+        },
         input_modalities=ins,
         output_modalities=outs,
+        checkpoint_modalities={
+            "input": list(has.inputs),
+            "output": list(has.outputs),
+            "full_duplex": has.full_duplex,
+            "not_served": has.missing(),
+        }
+        if (has := _senses(kind, p, config))
+        else None,
         context=ctx,
         max_output_tokens=max_out,
         reasoning=_reasoning(template, text_cfg, config)
@@ -1284,14 +1438,14 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         ),
         audio=_audio(kind, p, config),
         image=_image(kind, p),
-        request_parameters=request_parameters(kind, p, config),
+        request_parameters=takes,
         speculative=_speculative(kind, p, config),
         prefix_cache=_prefix_cache(kind, config, text_cfg),
         support=_support(kind, p, config),
         supported_parameters=list(TEXT_PARAMETERS) if text_like else [],
         generation_defaults=_generation_defaults(p),
         sampling_defaults=_effective_sampling(p) if text_like else {},
-        description=readme_summary(p),
+        description=description,
         path=str(p),
     )
     if not tools_ok:
@@ -1319,6 +1473,8 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
     if kind != "embedding" and not text_like:
         card.embeddings = None
     endpoints = list(_ENDPOINTS.get(kind, []))
+    if text_like and "audio" in outs:
+        endpoints.append("/v1/omni/speech/stream")
     if kind == "reranker" and any(
         a.endswith("ForSequenceClassification") for a in archs
     ):

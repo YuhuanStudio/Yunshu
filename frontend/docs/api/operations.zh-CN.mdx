@@ -132,6 +132,7 @@ description: 健康检查探针、Prometheus 指标、即时请求查看与取�
 | `POST /v1/yunshu/cache/clear, /cache/tiers/clear` | 清除常驻 APC 或单一层（admin；全局清除时引擎未空闲会回 409） |
 | `POST /v1/yunshu/downloads`, `GET /v1/yunshu/downloads`, `DELETE /v1/yunshu/downloads/{id}`, `POST /v1/yunshu/downloads/{id}/pause`、`/resume`、`/first` | 队列、列出与取消 Hugging Face 下载到模型目录，暂停、继续单个下载或把它排到最前；磁盘放不下时返回 507 |
 | `GET /v1/yunshu/models/local` | 磁盘上所有模型（无论是否已注册） |
+| `GET /v1/yunshu/models/{id}/hub` | Hugging Face Hub 对本机模型的信息：仓库、谁用什么方式量化、原模型 |
 | `POST /v1/yunshu/models/register`, `DELETE /v1/yunshu/models/register/{model_id}` | 注册或取消注册本机 checkpoint，不加载（多模型模式） |
 | `POST /v1/yunshu/models/{id}/reload`, `GET /v1/yunshu/models/{id}/fit`, `GET /v1/yunshu/models/impact`, `POST /v1/yunshu/models/cancel` | 重新加载以应用设置、内存 fit 试算、驱逐影响、取消加载或下载 |
 | `GET /v1/yunshu/logs, /logs/stream` | 已遮蔽的内存内服务器日志环（admin），普通或 SSE |

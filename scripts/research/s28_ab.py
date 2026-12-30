@@ -7,6 +7,17 @@ step-1 ones (s28_coexist), pointed at this private server (no API key). The serv
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import os
@@ -93,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     log = work / f"server-{a.arm}.log"
     env = {
         k: v
-        for k, v in os.environ.items()
+        for k, v in _hermetic.scrub()[0].items()
         if not k.startswith(("ANTHROPIC_", "OPENAI_", "YUNSHU_"))
     }
     env.update(
@@ -106,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             serve_cmd(a.port, a.set),
             stdout=lf,
             stderr=subprocess.STDOUT,
-            env=env,
+            env=_hermetic.server_env(declared=env),
             start_new_session=True,
             cwd=a.tree,
         )

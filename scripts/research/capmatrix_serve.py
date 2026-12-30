@@ -9,6 +9,17 @@ Exits nonzero if the server never comes up or the verdict is not all_pass (fail 
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -72,7 +83,7 @@ def main(argv=None) -> int:
     log = a.out / f"server-{a.engine}.log"
     env = {
         k: v
-        for k, v in os.environ.items()
+        for k, v in _hermetic.scrub()[0].items()
         if not k.startswith(("ANTHROPIC_", "OPENAI_", "YUNSHU_"))
     }
     if a.engine == "yunshu":
@@ -125,7 +136,11 @@ def main(argv=None) -> int:
     url = f"http://127.0.0.1:{a.port}"
     with open(log, "wb") as lf:
         proc = subprocess.Popen(
-            cmd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True
+            cmd,
+            stdout=lf,
+            stderr=subprocess.STDOUT,
+            env=_hermetic.server_env(declared=env),
+            start_new_session=True,
         )
     try:
         model = ready(url, proc, a.ready_s)

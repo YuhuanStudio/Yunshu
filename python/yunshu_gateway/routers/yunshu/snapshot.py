@@ -180,6 +180,8 @@ def _identity_of(
         else None,
         "input_modalities": card.input_modalities,
         "output_modalities": card.output_modalities,
+        "checkpoint_modalities": card.checkpoint_modalities,
+        "support": card.support,
         "context_length": (card.context or {}).get("length"),
     }
 
@@ -205,7 +207,7 @@ def _models(
                 model_offer.kept_card(manager, e.model_id),
             )
             kind = model_kind(e.model_type, e.engine if e.is_loaded else None)
-            card_kind = who.pop("card_kind", None)
+            card_kind = who.get("card_kind")  # stays in the row: what the model is
             if kind in ("llm", "vlm") and card_kind in ("embedding", "reranker"):
                 # Qwen3-Embedding / -Reranker load through the LLM engine; the checkpoint says what they are.
                 kind = card_kind

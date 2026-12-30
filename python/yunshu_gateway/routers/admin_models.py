@@ -32,6 +32,7 @@ from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_gateway.audit import log_operation, resolve_actor
 
 from .. import downloads as dl
+from .. import model_hub
 from ..auth_guard import check_permission as _check_permission
 from . import models as models_router
 
@@ -331,6 +332,8 @@ def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
         "family_name": card.family_name,
         "input_modalities": card.input_modalities,
         "output_modalities": card.output_modalities,
+        "checkpoint_modalities": card.checkpoint_modalities,
+        "support": card.support,
         "architecture": card.architecture,
         "family": card.family,
         "parameters": card.parameters,
@@ -383,6 +386,7 @@ async def local_models(
                     }
                 )
         models = [_describe(r, loaded) for r in rows]
+        model_hub.warm([(r["name"], Path(r["path"])) for r in rows])
         return {
             "models": models,
             "total_bytes": sum(m["size_bytes"] for m in models),
@@ -407,6 +411,39 @@ async def model_fit(model_id: str, request: Request) -> dict[str, Any]:
         return cast(dict[str, Any], manager.fit_check(resolved))
     except KeyError:
         raise HTTPException(404, f"model '{model_id}' not registered") from None
+
+
+@router.get("/yunshu/models/{model_id:path}/hub")
+async def model_hub_facts(model_id: str, request: Request) -> dict[str, Any]:
+    """What the Hugging Face Hub knows of a model on this Mac: its repository, who quantized it and how, and the model it
+    was made from (``model_hub.py``). ``{"known": false}`` when it knows nothing or was not asked."""
+    registry = request.app.state.registry
+    _check_permission(request, "can_infer")
+
+    def look() -> dict[str, Any]:
+        manager = registry.model_manager
+        resolved = (manager.resolve_model_id(model_id) or model_id) if manager else ""
+        entry = manager.get_entry(resolved) if manager else None
+        path = Path(entry.model_path) if entry else None
+        if path is None:
+            # a folder nobody registered has a name that is not public to every key
+            _check_permission(request, "can_manage_models")
+            path = next(
+                (Path(r["path"]) for r in scan_disk(False) if r["name"] == model_id),
+                None,
+            )
+        if path is None or not path.is_dir():
+            raise HTTPException(404, f"model '{model_id}' is not on this Mac")
+        try:
+            found = model_hub.lookup(model_id, path)
+        except model_hub.UnreachableError:
+            found = model_hub.cached(path)
+        if not found or not found.get("upstream"):
+            return {"known": False}
+        shown = ("repository", "build", "finetuned_from", "upstream")
+        return {"known": True, **{k: found[k] for k in shown}}
+
+    return await asyncio.to_thread(look)
 
 
 class ReloadRequest(BaseModel):

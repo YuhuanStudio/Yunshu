@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .arch.formats.engine_kind import reserved_positions
+
 # window keys in the order a family is most likely to mean "the prompt window" (the last two are the older fallbacks)
 KEYS = (
     "max_position_embeddings",
@@ -80,6 +82,8 @@ def from_config(config: Any) -> tuple[int, str] | None:
     for key in KEYS:
         for label, part in parts:
             v = _positive(part.get(key))
+            if v and key == "max_position_embeddings":
+                v -= reserved_positions(part)
             if v:
                 return v, f"{label + '.' if label else ''}{key}"
     return None

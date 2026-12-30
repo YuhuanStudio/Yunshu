@@ -8,6 +8,17 @@ samples.jsonl + summary.json (final record has complete=true). No parsing of the
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -275,7 +286,7 @@ def main() -> int:
         return 0
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ)
+    env = dict(_hermetic.scrub()[0])
     for kv in a.env:
         k, v = kv.split("=", 1)
         env[k] = v
@@ -285,7 +296,7 @@ def main() -> int:
         [a.yunshu_bin, "serve", "-m", a.model, "--port", str(a.port)],
         stdout=log,
         stderr=subprocess.STDOUT,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         start_new_session=True,
     )
     samples: list[dict] = []

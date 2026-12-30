@@ -16,6 +16,17 @@ Metal limit the server planned with. A request that fails is recorded as an erro
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import glob
 import hashlib
@@ -143,7 +154,7 @@ def start_server(model, work, env_extra):
         if socket.socket().connect_ex(("127.0.0.1", p)) != 0
     )
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=f"{REPO}/python",
         YUNSHU_MODEL=model,
         YUNSHU_AUTH_DISABLED="true",
@@ -169,7 +180,7 @@ def start_server(model, work, env_extra):
             str(port),
         ],
         cwd=REPO,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=log,
         stderr=subprocess.STDOUT,
     )
