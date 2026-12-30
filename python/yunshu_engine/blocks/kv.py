@@ -393,7 +393,7 @@ def patch_qwen35_attention(module) -> None:
 def patch_qwen35_verify(language_model) -> None:
     """The same for mlx-vlm's batch-invariant speculative forward."""
     try:
-        from yunshu_engine.arch.qwen35.bindings import prepare
+        from yunshu_engine.kernels.model_bindings import prepare
     except ImportError:  # pragma: no cover - mlx-vlm not installed
         return
     vcls = type(prepare(language_model))

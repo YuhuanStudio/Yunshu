@@ -1812,7 +1812,7 @@ def apply_qwen35_gdn_prework_patch(model, verifier) -> bool:
     if not mx.metal.is_available():
         return False
 
-    from yunshu_engine.arch.qwen35.bindings import gdn_prework_originals
+    from yunshu_engine.kernels.model_bindings import gdn_prework_originals
     from mlx_vlm.speculative.ops.linear import _target_verify_linears
 
     q35, original, original_verify = gdn_prework_originals(verifier)
@@ -2152,7 +2152,7 @@ def apply_qwen35_gdn_prework_patch(model, verifier) -> bool:
             )
         return result
 
-    from yunshu_engine.arch.qwen35.bindings import bind_gdn_prework
+    from yunshu_engine.kernels.model_bindings import bind_gdn_prework
 
     bind_gdn_prework(model, verifier, decode, verify, _PATCHES)
     gdn_verify_fused.apply_arrays_cache_replay_patch()

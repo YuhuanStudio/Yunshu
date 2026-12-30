@@ -56,7 +56,7 @@ def main():
 
     from yunshu_engine.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import install
-    from yunshu_engine.kernels.omlx import apply, is_nax_available
+    from yunshu_engine.kernels.omlx import apply
 
     apply()
     info = install(

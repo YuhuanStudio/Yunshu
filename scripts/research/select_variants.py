@@ -47,9 +47,9 @@ def main() -> int:
     sys.path.insert(0, args.src + "/python")
     import mlx.core as mx
     import numpy as np
+    import qsa_select_variants as sv
 
     from yunshu_engine.arch.qwen4.kernels import qsa_fused_select as fs
-    import qsa_select_variants as sv
 
     data = np.load(args.npz)
     raws = [mx.array(r)[None, :, None, :] for r in data["raw"]]  # [1, heads, 1, blocks]

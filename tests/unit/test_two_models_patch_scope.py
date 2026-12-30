@@ -95,7 +95,7 @@ def test_the_shared_projection_helpers_stay_upstreams_own():
     stock = [getattr(linear, n) for n in names]
     import mlx.nn as nn
 
-    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.model_bindings import prepare
 
     verify_linear.apply(prepare(nn.Module()))
     try:
