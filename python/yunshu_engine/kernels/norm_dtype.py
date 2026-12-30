@@ -12,6 +12,8 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from ..blocks.owned import unbound_class
+
 
 class _KeepsDtype(nn.RMSNorm):
     def __call__(self, x):
@@ -27,7 +29,10 @@ def keep_input_dtype(model: Any, *, keep_final: bool = False) -> int:
     for name, module in model.named_modules():
         if keep_final and name.split(".")[-1] == "norm" and "layers" not in name:
             continue
-        if type(module) is nn.RMSNorm and module.weight.dtype == mx.float32:
+        if (
+            unbound_class(type(module)) is nn.RMSNorm
+            and module.weight.dtype == mx.float32
+        ):
             module.__class__ = _KeepsDtype
             found += 1
     return found

@@ -658,7 +658,13 @@ class LoadMixin:
             Exception
         ):  # not a local checkpoint yet (downloaded in _load_impl): unscoped load
             family = None
-        with scope.family_scope(family):
+        # The executor also establishes this scope. Direct load callers (probes)
+        # need the same engine-owned switches before hooks have been resolved.
+        kernel_scope = getattr(self, "_kernel_scope", None)
+        if kernel_scope is None:
+            kernel_scope = self._kernel_scope = scope.ModelScope(family)
+        kernel_scope.configure(family)
+        with scope.model_scope(kernel_scope), scope.family_scope(family):
             self._load_impl()
 
     def _load_impl(self) -> None:
@@ -873,6 +879,11 @@ class LoadMixin:
         config = mlx_vlm_load_config(model_path)
         hooks = registry.load_hooks(config)
         self._hooks = hooks
+        if kernel_scope := getattr(self, "_kernel_scope", None):
+            kernel_scope.configure(hooks.family)
+            from .kernels import scope
+
+            scope.activate(kernel_scope)
         self._note_generic_family(config, hooks)
         from . import mlx_env, upstream_fixes
 

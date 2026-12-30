@@ -93,7 +93,7 @@ def test_attn_prefill_shape_skip_is_counted(monkeypatch, request):
     # head width 128 is not the 256 the kernel takes: a 1024-row prefill skip
     q = mx.zeros((1, 24, 1024, 128), dtype=mx.bfloat16)
     k = mx.zeros((1, 4, 1024, 128), dtype=mx.bfloat16)
-    out = lang.scaled_dot_product_attention(
+    out = attn_prefill._STATE["sdpa"](
         q, k, k, KVCache(), attn_prefill._SCALE, "causal", None
     )
     assert out == "stock"
@@ -159,8 +159,12 @@ def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
     monkeypatch.setattr(mod, "_is_armed", lambda: True)
     monkeypatch.setattr(mod, "is_row_exact_armed", lambda: False)
     decline(monkeypatch, "verify.qmm", "sg8", "mma", "vk")
-    mod.apply_verify_qmm_patch()
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
     ql = nn.QuantizedLinear(64, 64, bias=False, group_size=64, bits=4)
+    model = nn.Module()
+    model.proj = ql
+    mod.apply_verify_qmm_patch(model, prepare(model))
     out = ql(
         mx.zeros((1, 4, 64), dtype=mx.bfloat16)
     )  # 4 verify rows, no kernel takes them
@@ -204,7 +208,11 @@ def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
 
     monkeypatch.setattr(q35_lang, "_qwen3_5_left_padded_attention", stock)
     monkeypatch.setattr(split, "_PATCHED", False)
-    if not split.apply_qwen35_verify_sdpa_split_patch():
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
+    model = nn.Module()
+    verifier = prepare(model)
+    if not split.apply_qwen35_verify_sdpa_split_patch(model, verifier):
         pytest.skip("verify-split seam needs the Metal device")
 
     class DenseCache:
@@ -215,7 +223,7 @@ def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
     )  # head width 128: the split kernel is 256-only
     k = mx.zeros((1, 2, 16, 128), dtype=mx.bfloat16)
     try:
-        got = q35_lang._qwen3_5_left_padded_attention(
+        got = verifier._helpers()._qwen3_5_left_padded_attention(
             q, k, k, cache=DenseCache(), scale=1.0, mask="causal"
         )
         assert got == "stock"
@@ -246,11 +254,11 @@ def test_tf_hc_forward_model_fallback_is_counted(monkeypatch):
     from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
     monkeypatch.setitem(tf_hc_forward._STATE, "installed", True)
-    monkeypatch.setitem(tf_hc_forward._STATE, "original", lambda *a, **k: "stock")
+    verifier = SimpleNamespace(_yunshu_tf_original=lambda *a, **k: "stock")
     monkeypatch.setattr(tf_hc_forward, "eligible", lambda model: False)
     model = SimpleNamespace(layers=[object(), object()])
     embeds = mx.zeros((1, 2, 64), dtype=mx.bfloat16)
-    got = tf_hc_forward._tf_model(None, model, None, None, embeds, None)
+    got = tf_hc_forward._tf_model(verifier, model, None, None, embeds, None)
     assert got == "stock"
     assert _count("tf_hc_forward_model") == 1
 

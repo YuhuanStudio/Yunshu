@@ -740,7 +740,7 @@ class RoundDriver:
         self.plan = plan if plan is not None else EMPTY_PLAN
         self.plan_split = self.plan.split_invariant
 
-        install_lossless_default()
+        install_lossless_default(model)
         # Fixed prefill span per prompt (ROUND_PREFILL_CHUNK in engine.py). While rows
         # decode a prefill step is one span, so this is also the longest a
         # decoding row waits behind a prompt.

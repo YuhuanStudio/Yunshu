@@ -506,11 +506,11 @@ def _verify_stack(monkeypatch) -> dict:
 
     seen: dict = {"attention": 0, "minimum_rows": None}
 
-    def attention():
+    def attention(lm):
         seen["attention"] += 1
         return True
 
-    monkeypatch.setattr(omlx, "apply", dict)
+    monkeypatch.setattr(omlx, "apply", lambda model, verifier, drafter: {})
     monkeypatch.setattr(omlx, "invariant_providers", lambda: ())
     monkeypatch.setattr(batch_invariant, "install", lambda *a, **kw: {})
     monkeypatch.setattr(lane_qmm, "ready", lambda: False)
@@ -526,6 +526,7 @@ def _verify_stack(monkeypatch) -> dict:
     )
     hooks = types.SimpleNamespace(
         family=None,
+        exact_speculative_verifier=lambda lm: object(),
         install_split_prefill=lambda lm: "split",
         ane_ffn_targets=lambda: (),
     )

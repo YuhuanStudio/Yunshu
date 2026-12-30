@@ -78,6 +78,7 @@ import mlx.nn as _nn
 
 from yunshu_engine.kernels import install_registry, select
 from yunshu_engine.kernels.patching import PatchSet
+from ...blocks.owned import unbound_class
 
 logger = logging.getLogger(__name__)
 
@@ -599,7 +600,8 @@ def _sg8_source(mats: int, half: bool = False) -> str:
         f"simdgroup_matrix<float, 8, 8>(0.0f);"
         for m in range(mats)
     )
-    mma = "\n".join(f"""                {{
+    mma = "\n".join(
+        f"""                {{
                     const device uchar* wg =
                         (const device uchar*){w} + long(n) * ROW_BYTES + long(g) * WB;
                     uint wds[2];
@@ -613,13 +615,18 @@ def _sg8_source(mats: int, half: bool = False) -> str:
                         b.thread_elements()[1] = xb[j];
                         simdgroup_multiply_accumulate(acc{m}[c], a, b, acc{m}[c]);
                     }}
-                }}""" for m, (w, _, _) in enumerate(names))
-    fold = "\n".join(f"""            {{
+                }}"""
+        for m, (w, _, _) in enumerate(names)
+    )
+    fold = "\n".join(
+        f"""            {{
                 float s = float({s}[n * GROUPS + g]);
                 float bias = float({b}[n * GROUPS + g]);
                 float2 a2 = float2(acc{m}[c].thread_elements()[0], acc{m}[c].thread_elements()[1]);
                 out{m}[c] += s * a2 + (bias - 128.0f * s) * xsum;
-            }}""" for m, (_, s, b) in enumerate(names))
+            }}"""
+        for m, (_, s, b) in enumerate(names)
+    )
     parts = "\n".join(
         f"    for (int c = 0; c < CT; ++c) part[(({m} * CT + c) * NSG + sg) * 32 + lane] = out{m}[c];"
         for m in range(mats)
@@ -917,11 +924,16 @@ def clear_group_sums() -> None:
 
 
 def _swiglu_rule(shape, dtype, quant, device, *, gate, up, **extra):
-    if not isinstance(gate, _nn.QuantizedLinear) or not isinstance(up, _nn.QuantizedLinear):
+    if not isinstance(gate, _nn.QuantizedLinear) or not isinstance(
+        up, _nn.QuantizedLinear
+    ):
         return "not-quantized"
     if len(shape) != 3:
         return "x-rank"
-    if getattr(gate, "mode", "affine") != "affine" or getattr(up, "mode", "affine") != "affine":
+    if (
+        getattr(gate, "mode", "affine") != "affine"
+        or getattr(up, "mode", "affine") != "affine"
+    ):
         return "mode"
     if "bias" in gate or "bias" in up:
         return "bias"
@@ -929,7 +941,12 @@ def _swiglu_rule(shape, dtype, quant, device, *, gate, up, **extra):
         return "pair-shape"
     if gate.bits != up.bits or gate.group_size != up.group_size:
         return "pair-quant"
-    why = _sg8_rule((shape[0] * shape[1], shape[2], gate.scales.shape[0]), dtype, (gate.bits, gate.group_size), device)
+    why = _sg8_rule(
+        (shape[0] * shape[1], shape[2], gate.scales.shape[0]),
+        dtype,
+        (gate.bits, gate.group_size),
+        device,
+    )
     return None if why is None else "sg8-" + why
 
 
@@ -979,7 +996,7 @@ def vk_qmm_mma(x2, w_q, scales, biases, *, group_size: int, bits: int = 4):
         output_shapes=[(bm, N)],
         output_dtypes=[x2.dtype],
     )
-    return y[:M0, :] if M0 < bm else y
+    return y[:M0, :] if bm > M0 else y
 
 
 # ---------------------------------------------------------------------------
@@ -991,7 +1008,7 @@ def _pad_rows(mx, x2, m: int):
     # metal_kernel copies non-contiguous inputs itself, so aligned rows pass
     # through without an extra dispatch.
     M = int(x2.shape[0])
-    if M < m:
+    if m > M:
         pad = mx.zeros((m - M, x2.shape[1]), dtype=x2.dtype)
         return mx.concatenate([x2, pad], axis=0), M
     return x2, M
@@ -1022,7 +1039,7 @@ def vk_qmm(x2, w_q, scales, biases, *, bits: int, group_size: int):
             output_shapes=[(m, N)],
             output_dtypes=[x2.dtype],
         )
-        return y[:M0, :] if M0 < m else y
+        return y[:M0, :] if m > M0 else y
 
     # Small M gets a dedicated template (fewer wasted accumulators).
     m = max(2, min(6, M))
@@ -1037,7 +1054,7 @@ def vk_qmm(x2, w_q, scales, biases, *, bits: int, group_size: int):
         output_shapes=[(m, N)],
         output_dtypes=[x2.dtype],
     )
-    return y[:M0, :] if M0 < m else y
+    return y[:M0, :] if m > M0 else y
 
 
 def _vk_rule(shape, dtype, quant, device, **extra):
@@ -1280,21 +1297,18 @@ def vk_group_sg8(x2, linears, sums=None):
     )
 
 
-def _patch_verify_grouped_linears() -> None:
+def _patch_verify_grouped_linears(verifier) -> None:
     """Serve the verifier's same-input projection tuples in one sg8 launch."""
-    try:
-        from mlx_vlm.models.qwen3_5.speculative_verifier import (
-            Qwen3_5BatchInvariantForward,
-        )
-    except ImportError:
-        return
+    Qwen3_5BatchInvariantForward = type(verifier)
     original = Qwen3_5BatchInvariantForward._linears
     if getattr(original, "_omlx_sg8_group", False):
         return
 
     def _linears(self, linears, x):
         linears = tuple(linears)
-        if _is_armed() and select.accepts("verify.qmm", "sg8-group", x.shape, x.dtype, None, linears=linears):
+        if _is_armed() and select.accepts(
+            "verify.qmm", "sg8-group", x.shape, x.dtype, None, linears=linears
+        ):
             batch, length, K = x.shape
             outs = vk_group_sg8(
                 x.reshape(batch * length, K), linears, group_sums_for(x)
@@ -1306,14 +1320,9 @@ def _patch_verify_grouped_linears() -> None:
     _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_linears", _linears)
 
 
-def _patch_verify_swiglu() -> None:
+def _patch_verify_swiglu(verifier) -> None:
     """Fuse the dense verify MLP's gate/up projections and swiglu into sg8."""
-    try:
-        from mlx_vlm.models.qwen3_5.speculative_verifier import (
-            Qwen3_5BatchInvariantForward,
-        )
-    except ImportError:
-        return
+    Qwen3_5BatchInvariantForward = type(verifier)
     original = Qwen3_5BatchInvariantForward._feed_forward
     if getattr(original, "_omlx_sg8_swiglu", False):
         return
@@ -1326,7 +1335,9 @@ def _patch_verify_swiglu() -> None:
             down is not None
             and not hasattr(feed_forward, "switch_mlp")
             and _is_armed()
-            and select.accepts("verify.qmm", "sg8-swiglu", x.shape, x.dtype, None, gate=gate, up=up)
+            and select.accepts(
+                "verify.qmm", "sg8-swiglu", x.shape, x.dtype, None, gate=gate, up=up
+            )
         ):
             batch, length, K = x.shape
             hidden = vk_swiglu_sg8(
@@ -1432,7 +1443,7 @@ def add_rms_norm(a, b, norm):
 
 
 def _add_rms_rule(shape, dtype, quant, device, *, b, norm, **extra):
-    if type(norm) is not _nn.RMSNorm:
+    if unbound_class(type(norm)) is not _nn.RMSNorm:
         return "norm"
     if dtype not in _HALF:
         return "dtype"
@@ -1454,7 +1465,7 @@ def _add_rms_rule(shape, dtype, quant, device, *, b, norm, **extra):
 select.register("verify.add_rms", "fused", _add_rms_rule)
 
 
-def _patch_verify_layer_flush() -> None:
+def _patch_verify_layer_flush(verifier) -> None:
     """Fuse residual adds with the following RMSNorm and flush while building.
 
     An armed verify layer adds its mixer output and applies the MLP norm in
@@ -1462,12 +1473,7 @@ def _patch_verify_layer_flush() -> None:
     norm. Every few layers the partial graph is submitted so the GPU starts
     while the host is still building the 27B verify.
     """
-    try:
-        from mlx_vlm.models.qwen3_5.speculative_verifier import (
-            Qwen3_5BatchInvariantForward,
-        )
-    except ImportError:
-        return
+    Qwen3_5BatchInvariantForward = type(verifier)
     original = Qwen3_5BatchInvariantForward._layer
     original_model = Qwen3_5BatchInvariantForward._model
     if getattr(original, "_omlx_flush", False):
@@ -1506,14 +1512,24 @@ def _patch_verify_layer_flush() -> None:
                 position_embeddings,
             )
         post = layer.post_attention_layernorm
-        if not select.accepts("verify.add_rms", "fused", hidden.shape, hidden.dtype, None, b=residual, norm=post):
+        if not select.accepts(
+            "verify.add_rms",
+            "fused",
+            hidden.shape,
+            hidden.dtype,
+            None,
+            b=residual,
+            norm=post,
+        ):
             hidden = hidden + residual
             return hidden + self._feed_forward(layer.mlp, post(hidden))
         hidden, normed, sums = add_rms_norm(hidden, residual, post)
         register_group_sums(normed, sums)
         out = self._feed_forward(layer.mlp, normed)
         nxt = (getattr(_ROUTE_ARMED, "next_norm", None) or {}).get(id(layer))
-        if nxt is None or not select.accepts("verify.add_rms", "fused", hidden.shape, hidden.dtype, None, b=out, norm=nxt):
+        if nxt is None or not select.accepts(
+            "verify.add_rms", "fused", hidden.shape, hidden.dtype, None, b=out, norm=nxt
+        ):
             return hidden + out
         hidden, normed, sums = add_rms_norm(hidden, out, nxt)
         register_group_sums(normed, sums)
@@ -1569,11 +1585,13 @@ def _note_verify_miss(rows: int, K: int, N: int, bits: int, group_size: int) -> 
 
     fallbacks.record(
         "verify_qmm_no_route",
-        lambda: f"rows={rows} K={K} N={N} bits={bits} group={group_size}: stock qmm in an armed verify",
+        lambda: (
+            f"rows={rows} K={K} N={N} bits={bits} group={group_size}: stock qmm in an armed verify"
+        ),
     )
 
 
-def apply_verify_qmm_patch() -> bool:
+def apply_verify_qmm_patch(model, verifier, drafter=None) -> bool:
     """Route verify-shaped ``nn.QuantizedLinear`` calls to the vk kernels.
 
     Strictly gated: only while the MTP verify flag is armed
@@ -1582,16 +1600,10 @@ def apply_verify_qmm_patch() -> bool:
     support. Everything else takes the stock path.
     """
     global _QL_PATCHED
-    if _QL_PATCHED:
-        return True
 
     import mlx.nn as nn
 
     cls = nn.QuantizedLinear
-    if getattr(cls, "_omlx_verify_qmm_patched", False):
-        _QL_PATCHED = True
-        return True
-
     orig_call = cls.__call__
 
     from .row_exact_qmv import (
@@ -1655,11 +1667,18 @@ def apply_verify_qmm_patch() -> bool:
             logger.debug("verify qmm route failed; stock fallback", exc_info=True)
             return orig_call(self, x)
 
-    _PATCHES.setattr(cls, "__call__", patched_call)
-    _PATCHES.setattr(cls, "_omlx_verify_qmm_patched", True)
-    _patch_verify_swiglu()
-    _patch_verify_grouped_linears()
-    _patch_verify_layer_flush()
+    for root in (model, drafter):
+        if root is None:
+            continue
+        for _, module in root.named_modules():
+            if isinstance(module, cls) and not getattr(
+                type(module).__call__, "_omlx_verify_qmm_patched", False
+            ):
+                _PATCHES.bind(module, "__call__", patched_call)
+    patched_call._omlx_verify_qmm_patched = True  # type: ignore[attr-defined]
+    _patch_verify_swiglu(verifier)
+    _patch_verify_grouped_linears(verifier)
+    _patch_verify_layer_flush(verifier)
     _QL_PATCHED = True
     logger.info("MTP verify qmm patch applied (rows 2..6 split-K, 7..8 sg8, 9..24 mma)")
     return True
@@ -1672,4 +1691,6 @@ def uninstall_verify_qmm_patch() -> None:
     _QL_PATCHED = False
 
 
-install_registry.register("kernels.omlx.verify_qmm", uninstall_verify_qmm_patch, patches=_PATCHES)
+install_registry.register(
+    "kernels.omlx.verify_qmm", uninstall_verify_qmm_patch, patches=_PATCHES
+)

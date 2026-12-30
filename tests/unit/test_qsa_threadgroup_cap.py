@@ -109,7 +109,7 @@ class TestCappedGpu:
         assert not getattr(before, "_yunshu_strided", False)
         language = qsa_fused_select._language()
         select_before = language.Qwen4ExpQSAIndexer.select_from_projected
-        qsa_fused_select.install()
+        qsa_fused_select.install(None)
         assert language.Qwen4ExpQSAIndexer.select_from_projected is select_before
 
     def test_the_skipped_install_logs(self, with_caps, caplog):

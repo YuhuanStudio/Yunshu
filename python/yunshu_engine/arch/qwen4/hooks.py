@@ -144,7 +144,7 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         from ... import fallbacks
 
         register_fused_moe(tf_hc_forward._moe)
-        installed = {"fused_hc": tf_hc_forward.install()}
+        installed = {}
         from yunshu_engine.arch.qwen4.kernels import hc_prefill
 
         installed["hc_prefill"] = hc_prefill.install()
@@ -157,53 +157,47 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
             from yunshu_engine.arch.qwen4.kernels import qsa_sparse_prefill
 
             installed["qsa_sparse_prefill"] = qsa_sparse_prefill.install()
-        from yunshu_engine.arch.qwen4.kernels import (
-            qsa_decode_strided,
-            qsa_fused_select,
-        )
+        from yunshu_engine.arch.qwen4.kernels import qsa_decode_strided
 
         # explicit replacements of two upstream QSA functions: raise if upstream changed (vendor.json pins them)
         qsa_decode_strided.install()
-        qsa_fused_select.install()
+
         from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity
 
         qsa_index_capacity.install()
-        from yunshu_engine.arch.qwen4.kernels import qwen4_attn_prologue
 
-        qwen4_attn_prologue.install()
-        from yunshu_engine.arch.qwen4.kernels import qwen4_attn_epilogue
-
-        qwen4_attn_epilogue.install()
-        from yunshu_engine.arch.qwen4.kernels import fused_rms_norm
-
-        # the plain centered-weight norm as one fused kernel (oMLX's port): upstream's decomposed
-        # @mx.compile graph materialises a square and a row reduction per call
-        installed["fused_rms_norm"] = fused_rms_norm.install()
-        from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
-        from yunshu_engine.blocks.gdn_window import (
-            GDNWindowRecurrence,
-            register_cache_replay,
-        )
-
-        register_cache_replay(tf_hc_forward._point_gated_delta)
-        installed["qwen4_gdn"] = GDNWindowRecurrence.install_cache_replay()
         # kernels/lane_virtual.py (REF-GUARD-ARCH): the Qwen4 language-module provider for install_qwen4
         from yunshu_engine.arch.qwen4.family import qwen4_first_module
+        from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
+        from yunshu_engine.blocks.gdn_window import register_cache_replay
         from yunshu_engine.kernels import lane_virtual
 
+        register_cache_replay(tf_hc_forward._point_gated_delta)
         lane_virtual.register_qwen4_first_module(qwen4_first_module)
         for kind, ok in installed.items():
             if not ok:  # mlx-vlm has no Qwen4 module this kernel can patch
                 fallbacks.record(f"qwen4_install_{kind}", "install() returned False")
 
     def configure_serving(self, lm, drafter, block):
+        from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
+
+        from .bindings import prepare
+        from .kernels import qwen4_attn_epilogue, tf_hc_forward
+
+        verifier, parent = prepare(lm)
+        tf_hc_forward.install(verifier)
+        qwen4_attn_epilogue.install(verifier)
+        GDNWindowRecurrence.install_cache_replay(verifier)
         from yunshu_engine.arch.qwen4.mtp import configure_lane
 
         kernels, block = configure_lane(lm, drafter, block)
+        if drafter is not None:
+            # the MTP head is built of the target's classes: what the target got per instance it gets too
+            self._install_blocks(drafter)
         # the omlx_q4 fused GDN decode / prefill / batch-decode plans (verify helpers are used by qwen4_gdn already)
         from yunshu_engine.kernels.omlx_q4 import gdn_prework as _q4
 
-        kernels["gdn_q4_prework"] = bool(_q4.apply_qwen35_gdn_prework_patch())
+        kernels["gdn_q4_prework"] = bool(_q4.apply_qwen35_gdn_prework_patch(lm, parent))
         return kernels, block
 
     def install_split_prefill(self, lm) -> str | None:
@@ -242,7 +236,7 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
             )
             engagement.count("qwen4_split_prefill_refused")
             return None
-        GDNWindowRecurrence.install(chunked=chunked, family=self.family)
+        GDNWindowRecurrence.install(chunked=chunked, family=self.family, model=lm)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
         logger.info(
             "Flash-Next split prefill: stock quantized matmul, step GDN, alignment=64"
@@ -264,7 +258,26 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         normalize(model, weights, direct=self._direct_norms)
         return weights
 
+    @staticmethod
+    def _install_blocks(model) -> None:
+        """The norm, selection and prologue kernels on ``model``'s own modules (a target or its MTP head)."""
+        from yunshu_engine.arch.qwen4.kernels import (
+            fused_rms_norm,
+            qsa_fused_select,
+            qwen4_attn_prologue,
+        )
+
+        qsa_fused_select.install(model)
+        qwen4_attn_prologue.install(model)
+        fused_rms_norm.install(model)
+
     def after_load(self, model) -> None:
+        from yunshu_engine.arch.qwen4 import ple_parallel
+
+        ple_parallel.install_model(
+            model.language_model, getattr(self, "_ple_read_threads", 0)
+        )
+        self._install_blocks(model)
         if not self._ple_scales:
             return
         from yunshu_engine.arch.qwen4.ple_scale import apply_table_scales
@@ -351,9 +364,7 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         return is_ple_tensor(key)
 
     def install_parallel_reads(self, threads: int) -> None:
-        from yunshu_engine.arch.qwen4 import ple_parallel
-
-        ple_parallel.install(threads)
+        self._ple_read_threads = threads
 
     def external_bytes_read(self, model_path) -> int:
         from yunshu_engine.arch.qwen4.ple_ssd import bytes_read_from_files

@@ -366,14 +366,16 @@ def build(layer, model):
             shared_expert_intermediate_size=256,
             moe_intermediate_size=256,
         )
-        omlx.apply()
         mx.random.seed(23)
         lm = LanguageModel(TextConfig.from_dict(cfg))
         lm.set_dtype(mx.bfloat16)
         nn.quantize(lm, group_size=64, bits=4)
+        from yunshu_engine.arch.qwen35.bindings import prepare
+
+        omlx.apply(lm, prepare(lm))
         lane_linear.convert(lm)
         batch_invariant.install(lm, providers=qwen35_omlx.invariant_providers())
-        GDNWindowRecurrence.install()
+        GDNWindowRecurrence.install(model=lm)
         from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
         ragged_kv.register_attention_patcher(

@@ -24,13 +24,16 @@ def _lossless_default_installed():
     real_kind.cache_clear()
     yield
     gdn_qk_eps._PATCHES.restore()
+    gdn_qk_eps._POLICY["lossless"] = False
     real_kind.cache_clear()
 
 
 def _stock(q, k):
     from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
-    return Qwen3_5GatedDeltaNet._normalize_qk(None, q, k)
+    module = Qwen3_5GatedDeltaNet.__new__(Qwen3_5GatedDeltaNet)
+    gdn_qk_eps.install_lossless_default(module)
+    return module._normalize_qk(q, k)
 
 
 def test_eps_matches_installed_upstream_function_exactly():

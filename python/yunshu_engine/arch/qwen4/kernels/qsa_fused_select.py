@@ -727,7 +727,7 @@ _CELLS: dict[int, list[int]] = {}  # per-head-count cells, created on first use
 _PATCHES = PatchSet()
 
 
-def install() -> None:
+def install(model: Any) -> None:
     """Replace ``Qwen4ExpQSAIndexer.select_from_projected`` (idempotent); raises if upstream's class is not the one
     this method was written against."""
     if gpu_probe.caps().threadgroup_capped:
@@ -749,7 +749,11 @@ def install() -> None:
             "review kernels/qsa_fused_select.py against the new upstream source (just vendor-check)"
         )
     select_from_projected._yunshu_fused_select = True  # type: ignore[attr-defined]
-    _PATCHES.setattr(cls, "select_from_projected", select_from_projected)
+    for _, module in model.named_modules():
+        if isinstance(module, cls) and not getattr(
+            type(module).select_from_projected, "_yunshu_fused_select", False
+        ):
+            _PATCHES.bind(module, "select_from_projected", select_from_projected)
 
 
 def uninstall() -> None:

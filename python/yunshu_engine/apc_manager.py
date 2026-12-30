@@ -4202,6 +4202,8 @@ class _Coordinator(APCCoordinator):
         # Multi-row extraction and custom contracts stay on the upstream path.
         # Native single-row caches (including the spec lane's BatchKVCache) only
         # build lazy, detached arrays and copy Python metadata in these adapters.
+        from .blocks.owned import base_class
+
         can_defer = (
             self.defer_checkpoint_stores
             and self.enabled
@@ -4209,7 +4211,7 @@ class _Coordinator(APCCoordinator):
             and batch_idx in (None, 0)
             and bool(prompt_cache)
             and all(
-                type(c)
+                base_class(type(c))
                 in (ArraysCache, KVCache, RotatingKVCache, *_extra_defer_types())
                 or (
                     type(c) in (BatchKVCache, BatchRotatingKVCache)

@@ -147,7 +147,7 @@ async def run(args):
         if mode == "off":
             tf_hc_forward.uninstall()
         else:
-            tf_hc_forward.install()
+            tf_hc_forward.install(lm._yunshu_qwen4_verifier)
             tf_hc_forward.set_moe(mode.startswith("hc+moe"))
         orig = ps.QuantizedMMapNGramEmbedding.__call__
         if tag == "noPLE":

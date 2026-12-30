@@ -217,7 +217,7 @@ def test_window_attention_equals_per_position_decode_calls(t, kind):
         mask = mx.where(mx.arange(s)[None, :] <= rows, 0.0, -1e9).astype(mx.bfloat16)
     want = _decode_rows(q, k, v, scale, t)
     with window_rows.window():
-        got = mx.fast.scaled_dot_product_attention(q, k, v, scale=scale, mask=mask)
+        got = window_rows._STATE["sdpa"](q, k, v, scale=scale, mask=mask)
     assert mx.array_equal(got, want)
 
 
@@ -296,13 +296,12 @@ def test_a_window_on_a_wrapped_sliding_cache_equals_t_one_token_decodes(t):
     a, b = _wrapped_rotating(), _wrapped_rotating()
     want = _sequential_decode(a, q, k, v)
     with window_rows.window():
+        window_rows.bind_cache(b)
         keys, values = b.update_and_fetch(k, v)
         mask = mx.ones(
             (t, keys.shape[2]), dtype=mx.bool_
         )  # the T-row mask a model builds for the concatenated layout
-        got = mx.fast.scaled_dot_product_attention(
-            q, keys, values, scale=0.125, mask=mask
-        )
+        got = window_rows._STATE["sdpa"](q, keys, values, scale=0.125, mask=mask)
     assert mx.array_equal(got, want)
     ka, va, oa, ia = _state(a)
     kb, vb, ob, ib = _state(b)

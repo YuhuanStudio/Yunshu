@@ -271,7 +271,9 @@ def main():
         model, processor = load(a.model_dir)
     lm = model.language_model
     if not a.stock and not qwen4:
-        omlx.apply()
+        from yunshu_engine.arch.qwen35.bindings import prepare
+
+        omlx.apply(lm, prepare(lm))
         if a.lane_linear:
             from yunshu_engine.blocks import linear as lane_linear
 

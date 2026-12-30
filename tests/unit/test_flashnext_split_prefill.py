@@ -37,7 +37,9 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
     )
     from yunshu_engine.kernels.omlx_q4 import gdn_prework as q4gdn
 
-    monkeypatch.setattr(q4gdn, "apply_qwen35_gdn_prework_patch", lambda: True)
+    monkeypatch.setattr(
+        q4gdn, "apply_qwen35_gdn_prework_patch", lambda model, verifier: True
+    )
     monkeypatch.setattr(nax_prefill, "enable", lambda: calls.append("nax") or nax)
     from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
 
@@ -60,10 +62,11 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
     hooks = q4hooks.Qwen4Hooks()
     kernels, block = hooks.configure_serving(_lm(), None, None)
     assert calls == [] and "split_prefill" not in kernels and block == 2
-    assert hooks.install_split_prefill(_lm()) == "split64-fn-stockmm"
+    lm = _lm()
+    assert hooks.install_split_prefill(lm) == "split64-fn-stockmm"
     assert calls == [
         "nax",
-        ("gdn_install", {"chunked": False, "family": "qwen4"}),
+        ("gdn_install", {"chunked": False, "family": "qwen4", "model": lm}),
         "hooks",
     ]
 
@@ -74,8 +77,12 @@ def test_prefill_gdn_setting_picks_the_flash_next_recurrence(
 ) -> None:
     monkeypatch.setenv("YUNSHU_PREFILL_GDN", mode)
     calls = _wire(monkeypatch, lane=True, nax=True)
-    assert q4hooks.Qwen4Hooks().install_split_prefill(_lm()) == "split64-fn-stockmm"
-    assert ("gdn_install", {"chunked": chunked, "family": "qwen4"}) in calls
+    lm = _lm()
+    assert q4hooks.Qwen4Hooks().install_split_prefill(lm) == "split64-fn-stockmm"
+    assert (
+        "gdn_install",
+        {"chunked": chunked, "family": "qwen4", "model": lm},
+    ) in calls
 
 
 def test_prefill_gdn_off_keeps_flash_next_prefill_plain(monkeypatch) -> None:

@@ -99,11 +99,14 @@ def test_packed_rows_equal_each_row_alone(widths, keeps, bits):
     from yunshu_engine.blocks.gdn_window import register_cache_replay
 
     register_cache_replay(_tf._point_gated_delta)
-    assert GDNWindowRecurrence.install_cache_replay()
+    from yunshu_engine.blocks.owned import instance_class
+
+    verifier = ql.Qwen4ExpBatchInvariantForward()
+    instance_class(verifier)
+    assert GDNWindowRecurrence.install_cache_replay(verifier)
     layer = _layer(*bits)
     if qwen4_gdn.plan_for(layer) is None:
         pytest.skip("no fused verify plan on this device")
-    verifier = ql._QWEN4_BATCH_INVARIANT_FORWARD
     total = sum(widths)
     x = (mx.random.normal((1, total, 2560), key=mx.random.key(7)) * 0.5).astype(
         mx.bfloat16
@@ -164,11 +167,14 @@ def test_batched_decode_equals_each_row_alone_and_engages(rows):
     from yunshu_engine.blocks.gdn_window import register_cache_replay
 
     register_cache_replay(_tf._point_gated_delta)
-    assert GDNWindowRecurrence.install_cache_replay()
+    from yunshu_engine.blocks.owned import instance_class
+
+    verifier = ql.Qwen4ExpBatchInvariantForward()
+    instance_class(verifier)
+    assert GDNWindowRecurrence.install_cache_replay(verifier)
     layer = _layer(8, 5, 128)
     if qwen4_gdn.plan_for(layer) is None:
         pytest.skip("no fused verify plan on this device")
-    verifier = ql._QWEN4_BATCH_INVARIANT_FORWARD
     x = (mx.random.normal((1, rows, 2560), key=mx.random.key(7)) * 0.5).astype(
         mx.bfloat16
     )
@@ -209,10 +215,10 @@ def test_batched_decode_equals_each_row_alone_and_engages(rows):
 def test_a_decode_batch_past_the_cap_keeps_the_per_row_call(monkeypatch):
     """Past MAX_DECODE_BATCH_ROWS the width-1 batch does not take the fused decode launch —
     the cap still guards, and the rows fall to the bit-identical per-row loop."""
+    verifier = ql.Qwen4ExpBatchInvariantForward()
     layer = _layer(8, 5, 128)
     if qwen4_gdn.plan_for(layer) is None:
         pytest.skip("no fused verify plan on this device")
-    verifier = ql._QWEN4_BATCH_INVARIANT_FORWARD
     rows = qwen4_gdn.MAX_DECODE_BATCH_ROWS + 1
     x = (mx.random.normal((1, rows, 2560), key=mx.random.key(7)) * 0.5).astype(
         mx.bfloat16

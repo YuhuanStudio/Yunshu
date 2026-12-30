@@ -39,7 +39,11 @@ def test_uninstall_restores_the_upstream_attribute(mod_name, target_path, attr):
         target.__dict__[attr] if hasattr(target, "__dict__") else getattr(target, attr)
     )
     assert kernel.install() in (True, None)
-    assert getattr(target, attr) is not stock
+    assert (
+        (getattr(target, attr) is stock)
+        if mod_name == "window_rows"
+        else (getattr(target, attr) is not stock)
+    )
     kernel.uninstall()
     assert getattr(target, attr) is stock
 
@@ -144,6 +148,10 @@ def test_kernel_uninstall_restores_the_attribute(
     )
     install = getattr(kernel, install_name)
     install()
+    if mod_name in ("attn_prefill", "gdn_prefill", "gdn_qk_eps"):
+        assert getattr(target, attr) is stock
+        getattr(kernel, uninstall_name)()
+        return
     if getattr(target, attr) is stock:
         getattr(kernel, uninstall_name)()
         _declined(mod_name)
@@ -171,7 +179,8 @@ def test_blocks_kv_uninstall_restores_attention_call():
     kv.uninstall()
     stock = lang.Qwen3_5Attention.__dict__["__call__"]
     kv.install(lm)
-    assert lang.Qwen3_5Attention.__dict__["__call__"] is not stock
+    assert type(lm.layers[0].self_attn).__dict__["__call__"] is not stock
+    assert lang.Qwen3_5Attention.__dict__["__call__"] is stock
     kv.uninstall()
     assert lang.Qwen3_5Attention.__dict__["__call__"] is stock
 
@@ -221,7 +230,7 @@ _VERIFIER = "mlx_vlm.models.qwen3_5.speculative_verifier:Qwen3_5BatchInvariantFo
     ],
 )
 def test_omlx_patches_uninstall_restores_every_attribute(
-    module, install, uninstall, target_path, attrs
+    module, install, uninstall, target_path, attrs, monkeypatch
 ):
     mod_path, _, cls = target_path.partition(":")
     try:
@@ -233,13 +242,33 @@ def test_omlx_patches_uninstall_restores_every_attribute(
         target = getattr(target, cls)
     getattr(kernel, uninstall)()
     stock = {a: getattr(target, a) for a in attrs}
-    getattr(kernel, install)()
-    changed = [a for a in attrs if getattr(target, a) is not stock[a]]
+    if module.endswith("gdn_verify_fused"):
+        getattr(kernel, install)()
+        private = target
+    else:
+        import mlx.core as mx
+        import mlx.nn as nn
+
+        from yunshu_engine.arch.qwen35.bindings import prepare
+
+        model = nn.Module()
+        verifier = prepare(model)
+        private = (
+            verifier._helpers()
+            if module.endswith("verify_sdpa_split")
+            else type(verifier)
+        )
+        monkeypatch.setattr(mx.metal, "is_available", lambda: True)
+        args = (verifier,) if module.endswith("verify_linear") else (model, verifier)
+        getattr(kernel, install)(*args)
+        assert {a: getattr(target, a) for a in attrs} == stock
+    changed = [a for a in attrs if getattr(private, a) is not stock[a]]
     if not changed:
         getattr(kernel, uninstall)()
         _declined(module)
     getattr(kernel, uninstall)()
     assert {a: getattr(target, a) for a in attrs} == stock
+    assert {a: getattr(private, a) for a in attrs} == stock
 
 
 @pytest.mark.parametrize(
@@ -262,7 +291,9 @@ def test_omlx_patches_uninstall_restores_every_attribute(
         ),
     ],
 )
-def test_qwen4_kernel_uninstall_restores_the_class(module, cls_name, attrs):
+def test_qwen4_kernel_uninstall_restores_the_class(
+    module, cls_name, attrs, monkeypatch
+):
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
     language = qwen4_first_module("language")
@@ -272,10 +303,26 @@ def test_qwen4_kernel_uninstall_restores_the_class(module, cls_name, attrs):
     cls = getattr(language, cls_name)
     kernel.uninstall()
     stock = {a: getattr(cls, a) for a in attrs}
-    kernel.install()
-    assert any(getattr(cls, a) is not stock[a] for a in attrs)
-    kernel.uninstall()
+    from types import SimpleNamespace
+
+    from yunshu_engine.blocks.owned import instance_class
+
+    instance = cls.__new__(cls)
+    if cls_name.endswith("Forward"):
+        instance_class(instance)
+        kernel.install(instance)
+    else:
+        if cls_name.endswith("Indexer"):
+            monkeypatch.setattr(
+                kernel.gpu_probe,
+                "caps",
+                lambda: SimpleNamespace(threadgroup_capped=False),
+            )
+        kernel.install(SimpleNamespace(named_modules=lambda: [("", instance)]))
     assert {a: getattr(cls, a) for a in attrs} == stock
+    assert any(getattr(type(instance), a) is not stock[a] for a in attrs)
+    kernel.uninstall()
+    assert {a: getattr(type(instance), a) for a in attrs} == stock
 
 
 def test_dflash_context_uninstall_restores_the_drafter():

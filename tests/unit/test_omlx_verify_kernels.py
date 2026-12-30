@@ -6,16 +6,23 @@ pytest.importorskip("mlx_vlm.speculative.mtp")
 
 
 def test_apply_installs_and_is_idempotent(monkeypatch):
+    import mlx.core as mx
+    import mlx.nn as nn
     import mlx_vlm.speculative.mtp as mtp
 
+    from yunshu_engine.arch.qwen35.bindings import prepare
     from yunshu_engine.kernels import omlx
     from yunshu_engine.kernels.omlx import verify_qmm
 
-    applied = omlx.apply()
-    assert applied["gdn_prework"] and applied["sdpa_split"] and applied["verify_qmm"]
+    model = nn.Module()
+    verifier = prepare(model)
+    applied = omlx.apply(model, verifier)
+    assert applied["gdn_prework"] == mx.metal.is_available()
+    assert applied["sdpa_split"] == mx.metal.is_available()
+    assert applied["verify_qmm"]
     wrapped = mtp._mtp_verify_target
     assert getattr(wrapped, "_yunshu_armed", False)
-    assert omlx.apply() is applied
+    assert omlx.apply(model, verifier) is applied
     assert mtp._mtp_verify_target is wrapped
 
     seen = []
