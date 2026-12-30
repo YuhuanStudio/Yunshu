@@ -1,12 +1,14 @@
 """Modalities come from a checkpoint's parts; the kind follows from them (the model page called MiniCPM-o 5.5 a vision model)."""
 
 import json
+import struct
 
 import pytest
 
 from yunshu_engine.arch.formats import engine_kind, senses
 from yunshu_engine.capability_contract import unsupported
 from yunshu_engine.model_card import build_model_card
+from yunshu_engine.model_manager import ModelType, _detect_model_type
 
 EYES = {"vision_config": {"d": 1}}
 CPM_O = {
@@ -117,3 +119,33 @@ def test_an_architecture_nobody_here_knows_is_said_before_a_load(tmp_path):
     card = _card(tmp_path, {**CPM_O, "model_type": "nobody_knows_this"})
     assert card.support["tier"] == "not_supported"
     assert "nobody_knows_this" in card.support["label"]
+
+
+def _checkpoint(path, config=None, **files):
+    path.mkdir()
+    header = json.dumps(
+        {"w": {"dtype": "F32", "shape": [1], "data_offsets": [0, 4]}}
+    ).encode()
+    (path / "model.safetensors").write_bytes(
+        struct.pack("<Q", len(header)) + header + b"\0" * 4
+    )
+    if config is not None:
+        (path / "config.json").write_text(json.dumps(config))
+    for name, text in files.items():
+        (path / name.replace("_json", ".json").replace("_jinja", ".jinja")).write_text(
+            text
+        )
+    return str(path)
+
+
+@pytest.mark.parametrize("converted", [False, True])
+def test_a_turn_detector_hears_and_is_a_part_not_a_chat_model(tmp_path, converted):
+    if converted:
+        path = _checkpoint(tmp_path / "atd-4", yunshu_atd_json="{}")
+    else:
+        config = {"model_type": "fish_atd", "turn_detection": {"max_chunks": 1}}
+        path = _checkpoint(tmp_path / "atd", config)
+    assert _detect_model_type(path) == ModelType.ENCODER
+    card = build_model_card(path)
+    assert card.kind == "encoder"
+    assert (card.input_modalities, card.output_modalities) == (["audio"], [])

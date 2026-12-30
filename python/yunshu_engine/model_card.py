@@ -606,6 +606,8 @@ def _modalities(
         return list(has.served_inputs), list(has.served_outputs)
     if kind == "chat":
         return ["text"], ["text"]
+    if kind == "encoder" and senses.turn_detector(config, model_path):
+        return ["audio"], []  # the call's sound, inside a realtime session
     if kind in ("drafter", "encoder"):
         return [], []  # a part of another model: nobody sends it anything
     if kind in ("embedding", "reranker"):

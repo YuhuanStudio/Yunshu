@@ -21,7 +21,8 @@ def test_converted_drama_checkpoint_is_tts_not_thinker():
     from yunshu_engine.arch.formats.engine_kind import kind_from_model_type
 
     assert kind_from_model_type("fish_drama3") == "TTS"
-    assert kind_from_model_type("fish_omni") is None
+    # as published the type covers two models: mlx-audio listens with it, and one with an audio decoder speaks
+    assert kind_from_model_type("fish_omni") == "ASR"
 
 
 def test_the_converted_thinker_shows_the_notice(tmp_path):

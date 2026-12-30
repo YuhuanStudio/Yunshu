@@ -11,6 +11,7 @@ person choosing a model wants the first, and why the rest is missing.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 # The part of a config that means "it has this". A name on the left of ``=`` in a checkpoint's own config, at its top level or
 # inside a wrapper (``thinker_config``).
@@ -80,6 +81,14 @@ def sees(config: dict) -> bool:
 
 def hears(config: dict) -> bool:
     return _has(config, _EARS)
+
+
+def turn_detector(config: dict, path: Path | None = None) -> bool:
+    """A part of a voice session, not a model anyone chats with: it hears the call and says whose turn it is. As
+    published its config says so; our conversion has no config.json and writes ``yunshu_atd.json``."""
+    if isinstance(config.get("turn_detection"), dict):
+        return True
+    return path is not None and (path / "yunshu_atd.json").is_file()
 
 
 def of(config: dict, *, clip_processor: bool = False) -> Senses:
