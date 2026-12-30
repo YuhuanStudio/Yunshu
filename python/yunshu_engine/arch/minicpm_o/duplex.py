@@ -314,6 +314,7 @@ class DuplexSession:
         self.said = []
         self.in_turn = self.cut = self.hushed = False
         self.speech_cache = None
+        self.speech_said: list[int] = []  # the voice's memory of this spoken turn
         self.held: list[tuple[int, mx.array]] = []  # part of a character, until whole
         self.mel.reset()
         self.hearing_cache = None
@@ -639,7 +640,10 @@ class DuplexSession:
             raise ValueError(
                 "Duplex spoken turn reached the speech context limit; start a new turn"
             )
-        said = []
+        if first:
+            self.speech_said = []
+        said = self.speech_said
+        before = len(said)
         minimum = 0 if first or turn_end else SPEECH_TOKENS_PER_SECOND + 1
         stop = tts.config.num_audio_tokens - 1
         for _ in range(SPEECH_TOKENS_PER_SECOND + 1):
@@ -660,7 +664,7 @@ class DuplexSession:
                 self.config.speech.repetition_penalty,
                 self.config.speech.repetition_context_size,
             )
-            if len(said) < minimum:
+            if len(said) - before < minimum:
                 logits[:, stop] = -mx.inf
             how = self.config.speech
             if how.temperature == 0:
@@ -680,7 +684,7 @@ class DuplexSession:
             embeds = tts.emb_code[0](mx.array([[token]]))
         if turn_end:
             self.speech_cache = None
-        return said[:SPEECH_TOKENS_PER_SECOND]
+        return said[before : before + SPEECH_TOKENS_PER_SECOND]
 
     def close(self):
         """On the MLX thread: return every per-session cache and break model pins."""
@@ -689,6 +693,7 @@ class DuplexSession:
         self.mel.reset()
         self.mel.buffer = self.mel.pending = np.empty(0, np.float32)
         self.said.clear()
+        self.speech_said = []
         self.held = []
         self.events.clear()
         self.running.clear()

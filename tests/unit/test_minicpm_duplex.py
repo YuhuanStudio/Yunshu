@@ -362,6 +362,8 @@ def test_speech_head_is_incremental_across_seconds_and_returns_its_cache(live):
     offset = cache[0].offset
     second = drain(live._speak([word], hidden, False))
     assert len(second) == 25 and live.speech_cache is cache
+    # the voice remembers what it said in this turn: the repetition penalty spans the seconds
+    assert len(live.speech_said) >= 50 and live.speech_said[:25] == first
     assert cache[0].offset > offset
     final = drain(live._speak([word], hidden, True))
     assert len(final) == 25 and live.speech_cache is None
