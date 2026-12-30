@@ -181,6 +181,7 @@ def _identity_of(
         "input_modalities": card.input_modalities,
         "output_modalities": card.output_modalities,
         "checkpoint_modalities": card.checkpoint_modalities,
+        "support": card.support,
         "context_length": (card.context or {}).get("length"),
     }
 

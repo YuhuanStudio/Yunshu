@@ -397,3 +397,29 @@ test("quick facts end with the capability chips from the model card's yunshu blo
   await expect(facts.getByText("Capabilities", { exact: true })).toBeVisible();
   for (const name of ["Vision", "Tools", "Reasoning"]) await expect(facts.getByText(name, { exact: true })).toBeVisible();
 });
+
+test("an omni model whose voice is not served yet shows its voice and says so", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await install(page);
+  const id = "MiniCPM-o-5_5-4bit";
+  // the registry's row: the kind it loads as, no speech, not loaded
+  await page.route("**/v1/yunshu/status*", (route) => {
+    const own = { ...model(id, "vlm", "text", {}, 21), display_name: "MiniCPM-o 5.5", developer: "OpenBMB", loaded: false, card_kind: "omni", input_modalities: ["text", "image", "audio", "video"], output_modalities: ["text"],
+      checkpoint_modalities: { input: ["text", "image", "audio", "video"], output: ["text", "audio"], full_duplex: true, not_served: ["audio output", "full duplex"] },
+      support: { tier: "not_supported", label: "x" } };
+    const all = status();
+    return route.fulfill({ json: { ...all, models: [...MODELS, own] } });
+  });
+  await page.goto(`/console/#/models/${id}`);
+  await expect(page.getByRole("heading", { level: 1, name: "MiniCPM-o 5.5" })).toBeVisible();
+  await expect(page.getByTestId("model-header")).toContainText("OpenBMB");
+  const facts = page.getByTestId("model-facts");
+  await expect(facts).toContainText("Omni");
+  const out = facts.getByRole("group", { name: "Out" });
+  await expect(out).toContainText("Text");
+  await expect(out).toContainText("Audio");
+  await expect(out).toContainText("Full duplex");
+  await expect(facts).toContainText("the engine does not serve it yet");
+  await expect(facts).toContainText("cannot load this model's architecture yet");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});
