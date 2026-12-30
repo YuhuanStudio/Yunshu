@@ -52,6 +52,11 @@ def clear() -> None:
         _STATS[k] = 0
 
 
+def invalidate(key) -> None:
+    """Discard the exact replay block used by a quarantined row."""
+    _STORE.pop(key, None)
+
+
 def drop(models: set[str]) -> None:
     """Forget the blocks of the language models with these ``module_cache.token`` names (the first item of every key). Call it on the MLX
     thread: the store is shared by every loaded engine."""

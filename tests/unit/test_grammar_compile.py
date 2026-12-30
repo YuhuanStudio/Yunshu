@@ -3,6 +3,7 @@
 import asyncio
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 
@@ -197,7 +198,7 @@ def test_regex_build_reused_but_lazy_caches_are_private(monkeypatch):
     assert two._dfa_state == two._dfa._dfa_start
 
 
-def test_single_flight_and_retry_after_error():
+def test_single_flight_and_retry_after_transient_error():
     cache = gc.ArtifactCache(max_entries=2)
     entered, release = threading.Event(), threading.Event()
     count = []
@@ -214,8 +215,8 @@ def test_single_flight_and_retry_after_error():
         release.set()
         results = [f.result() for f in futures]
     assert len(count) == 1 and all(x is results[0] for x in results)
-    with pytest.raises(ValueError):
-        cache.get(("bad",), lambda: (_ for _ in ()).throw(ValueError("bad")))
+    with pytest.raises(RuntimeError):
+        cache.get(("bad",), lambda: (_ for _ in ()).throw(RuntimeError("bad")))
     assert cache.get(("bad",), lambda: "retry") == "retry"
     cache.get(("third",), lambda: "third")
     assert len(cache._entries) == 2
@@ -230,6 +231,83 @@ def test_key_byte_bound_and_oversized_bypass():
     build = Mock(side_effect=lambda: object())
     assert cache.get(("x" * 100,), build) is not cache.get(("x" * 100,), build)
     assert build.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "error", [ValueError("invalid schema"), TimeoutError("compile budget")]
+)
+def test_repeated_invalid_or_timed_out_compile_is_bounded_and_can_retry(
+    monkeypatch, error
+):
+    clock = [10.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    cache = gc.ArtifactCache(max_entries=2)
+    build = Mock(side_effect=error)
+    errors = []
+    for _ in range(64):
+        with pytest.raises(type(error), match=str(error)) as raised:
+            cache.get(("bad",), build)
+        errors.append(raised.value)
+    assert build.call_count == 1
+    assert errors[0] is not errors[1]  # no request shares a mutable traceback
+    clock[0] += 60.0
+    assert cache.get(("bad",), lambda: "fixed") == "fixed"
+
+
+@pytest.mark.asyncio
+async def test_cancellation_keeps_admission_until_the_worker_finishes(monkeypatch):
+    """Cancelling 64 callers must not enqueue 64 abandoned compiles behind two workers."""
+    entered, release = threading.Event(), threading.Event()
+    tasks = []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        submit = Mock(wraps=pool.submit)
+        monkeypatch.setattr(pool, "submit", submit)
+        monkeypatch.setattr(gc, "_WORKERS", pool)
+
+        def slow(spec):
+            entered.set()
+            assert release.wait(5)
+
+        monkeypatch.setattr(gc, "_prepare_spec", slow)
+        try:
+            for i in range(64):
+                task = asyncio.create_task(gc.prepare_constraint({"const": i}))
+                tasks.append(task)
+                for _ in range(3):
+                    await asyncio.sleep(0)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            assert entered.is_set()
+            assert submit.call_count == 32
+        finally:
+            release.set()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_hot_rejection_avoids_the_worker_and_remains_a_fresh_error(monkeypatch):
+    prepare = Mock(side_effect=ValueError("bad schema"))
+    monkeypatch.setattr(gc, "_prepare_spec", prepare)
+    errors = []
+    for _ in range(64):
+        with pytest.raises(ValueError, match="bad schema") as raised:
+            await gc.prepare_constraint({"const": "rejected"})
+        errors.append(raised.value)
+    assert prepare.call_count == 1
+    assert len({id(error) for error in errors}) == len(errors)
+
+
+def test_rejection_records_share_the_artifact_entry_and_key_byte_bounds():
+    cache = gc.ArtifactCache(max_entries=2, max_key_bytes=100)
+    for i in range(64):
+        with pytest.raises(ValueError):
+            cache.get((str(i) * 3,), lambda: (_ for _ in ()).throw(ValueError("bad")))
+        assert len(cache._entries) <= 2
+        assert cache._bytes <= 100
+        for entry, _ in cache._entries.values():
+            assert entry.error.__traceback__ is None
+            assert entry.error.__cause__ is entry.error.__context__ is None
 
 
 @pytest.mark.asyncio

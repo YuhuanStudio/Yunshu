@@ -99,6 +99,29 @@ def _write(path: Path, data: dict) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def machine_lock_path() -> Path:
+    """One lock for all queue directories of a user on this machine: two daemons would share one GPU without knowing it
+    (a "dry run" in a throwaway $GPUQ_DIR ran four captures beside a speed measurement, 2026-12-30). Not under $HOME, which
+    probes replace. A test points $GPUQ_MACHINE_LOCK at its own directory."""
+    return Path(
+        os.environ.get("GPUQ_MACHINE_LOCK") or f"/tmp/yunshu-gpuq-{os.getuid()}.lock"
+    )
+
+
+def other_queue() -> str:
+    """The queue directory whose daemon has the GPU of this machine, "" when none or when it is this one."""
+    try:
+        with open(machine_lock_path(), "r+") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return ""
+            except BlockingIOError:
+                owner = f.read().strip()
+    except FileNotFoundError:
+        return ""
+    return "" if owner == str(Path(paths.root).resolve()) else owner or "another queue"
+
+
 def _daemon_running() -> bool:
     paths.root.mkdir(parents=True, exist_ok=True)
     try:

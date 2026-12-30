@@ -11,7 +11,8 @@ import contextlib
 import logging
 import os
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -456,14 +457,103 @@ class LoadMixin:
     is_spec_model_type: Callable[[object], bool]
     # Set by the load path below.
     _tokenizer: Any
+    _processor: Any
     _is_vlm: bool
     _model_default_thinking: Any
     _batch_runner: Any
 
     #: (checkpoint, its arrays, whether the external table was left unread)
     _prefetched: tuple[str, dict, bool] | None = None
+    #: CPU tokenizer / processor assets, published only after the reader finished them.
+    _prefetched_assets: tuple[str, Any, Any, str | None] | None = None
+    _processor_prepared = False
     #: set when the load that reads is given up: the reading stops at the next file and keeps nothing
     _reading_stop: threading.Event | None = None
+
+    @contextlib.contextmanager
+    def _load_stage(self, name: str) -> Iterator[None]:
+        """Load wall time by phase, including the thread that occupied it (no GPU synchronization)."""
+        started = time.perf_counter()
+        try:
+            yield
+        finally:
+            elapsed = time.perf_counter() - started
+            stages = self.__dict__.setdefault("_load_stage_seconds", {})
+            stages[name] = stages.get(name, 0.0) + elapsed
+            logger.info(
+                "Load stage %s: %.1f ms on %s",
+                name,
+                elapsed * 1000,
+                threading.current_thread().name,
+            )
+
+    def _prefetch_load_files(self, handed: Callable[[int], None] | None = None) -> None:
+        """File and CPU-only setup beside serving; model graphs and patches stay on the MLX thread."""
+        self._prefetched_assets = None
+        with self._load_stage("weight_read"):
+            self.prefetch_weights(handed)
+        model_path = Path(getattr(self, "_model_path", None) or "")
+        if not (model_path.parts and model_path.is_dir()):
+            return  # a remote checkpoint is resolved by load(), as before
+        from mlx_lm.utils import load_config
+
+        self._check_reading_stop()
+        config = load_config(model_path)
+        hooks = registry.load_hooks(config)
+        with self._load_stage("cpu_assets"):
+            tok, proc, refusal = self._read_load_assets(model_path, config, hooks)
+        self._check_reading_stop()
+        self._prefetched_assets = (str(model_path), tok, proc, refusal)
+
+    def _check_reading_stop(self) -> None:
+        stop = self._reading_stop
+        if stop is not None and stop.is_set():
+            raise RuntimeError("Model load cancelled")
+
+    def _read_load_assets(
+        self, model_path: Path, config: dict, hooks: Any
+    ) -> tuple[Any, Any, str | None]:
+        """Tokenizer / processor constructors and vocabulary caching do not need the serving stream."""
+        from mlx_lm.utils import load_tokenizer
+
+        template_limit.install()
+        source = Path(hooks.tokenizer_dir(model_path, config=config))
+        with remote_code.explained(source):
+            tokenizer = load_tokenizer(
+                source, {"trust_remote_code": remote_code.trusted()}
+            )
+        self._check_reading_stop()
+        from .text_utils import cache_tokenizer_vocab
+
+        cache_tokenizer_vocab(tokenizer)
+        processor, refusal = self._read_processor(
+            model_path, config, hooks, self._classified_text_only(model_path)
+        )
+        return tokenizer, processor, refusal
+
+    @staticmethod
+    def _read_processor(
+        model_path: Path, config: dict, hooks: Any, text_only: bool
+    ) -> tuple[Any, str | None]:
+        if text_only:
+            return None, None
+        try:
+            from mlx_vlm.utils import load_processor
+
+            _import_family_processing(config.get("model_type"))
+            source = Path(
+                hooks.tokenizer_dir(model_path, config=config) if hooks else model_path
+            )
+            with remote_code.explained(source):
+                return load_processor(
+                    source, trust_remote_code=remote_code.trusted()
+                ), None
+        except remote_code.RemoteCodeRefusedError as exc:
+            logger.warning("Image, audio and video input is off: %s", exc)
+            return None, str(exc)
+        except Exception as exc:
+            logger.warning("Could not load VLM processor: %s", exc)
+            return None, None
 
     def prefetch_weights(self, handed: Callable[[int], None] | None = None) -> None:
         """Read the weight files before ``load``, off the MLX thread, so the rows of a running model keep their decode
@@ -577,7 +667,7 @@ class LoadMixin:
         GPU stream. A model mlx_vlm cannot load is an error; text-only checkpoints load here too
         (``_setup_text_only`` adds what only they carry).
         """
-        from mlx_lm.utils import load_config, load_tokenizer
+        from mlx_lm.utils import load_config
 
         model_path = Path(self._model_path)
 
@@ -604,7 +694,7 @@ class LoadMixin:
         )  # a Talker: the model answers in speech (Qwen3-Omni)
         self._kv_format = self._text_kv_format(model_path, text=self._text_only)
         try:
-            with _quantize_shape_safety_patch():
+            with self._load_stage("model_build"), _quantize_shape_safety_patch():
                 self._model = self._load_vision_model(model_path)
         except Exception as e:
             err_str = str(e)
@@ -618,17 +708,17 @@ class LoadMixin:
                     "produced with group_size matching the weight shapes."
                 ) from e
             raise RuntimeError(f"mlx_vlm could not load {model_path.name}: {e}") from e
-        template_limit.install()
-        tokenizer_dir = self._hooks.tokenizer_dir(model_path)
-        with remote_code.explained(tokenizer_dir):
-            self._tokenizer = load_tokenizer(
-                tokenizer_dir, {"trust_remote_code": remote_code.trusted()}
-            )
+        assets, self._prefetched_assets = self._prefetched_assets, None
+        if assets is None or assets[0] != str(model_path):
+            with self._load_stage("cpu_assets"):
+                assets = (
+                    str(model_path),
+                    *self._read_load_assets(model_path, self._config, self._hooks),
+                )
+        self._tokenizer, self._processor, self._media_refusal = assets[1:]
+        self._processor_prepared = True
         if self._text_only:
             self._setup_text_only(model_path)
-        from .text_utils import cache_tokenizer_vocab
-
-        cache_tokenizer_vocab(self._tokenizer)  # avoid ~98ms/req get_vocab rebuild
         from .tool_call_grammar import prewarm_for_engine
 
         prewarm_for_engine(self)  # background llguidance token tables
@@ -639,7 +729,8 @@ class LoadMixin:
             "text model" if self._text_only else "model",
             self._has_vision,
         )
-        self._finish_engine_load(model_path)
+        with self._load_stage("runner_setup"):
+            self._finish_engine_load(model_path)
 
     def _note_generic_family(self, config: dict, hooks: Any) -> None:
         """A model_type no arch entry claims runs on mlx-vlm's own forward: say so once per load (what it gets and what it does not)."""
@@ -1060,27 +1151,23 @@ class LoadMixin:
 
         # The processor prepares image/audio/video inputs and renders media
         # chat templates; every mlx_vlm model needs it for media requests.
-        self._media_refusal = None
         if not self._text_only:
-            try:
-                from mlx_vlm.utils import load_processor
+            from .image_processor_fixes import install as install_image_fixes
 
-                from .image_processor_fixes import install as install_image_fixes
+            # The helpers are resolved when the processor encodes an image. Keep
+            # process-wide patches on the serving thread, after CPU construction.
+            install_image_fixes()
+        if not self._processor_prepared:
+            self._processor, self._media_refusal = self._read_processor(
+                Path(model_path),
+                self._config,
+                getattr(self, "_hooks", None),
+                self._text_only,
+            )
+        if self._processor is not None:
+            from .media_ids import carry_placeholder_ids
 
-                install_image_fixes()  # PIL images read channels-last (mlx-vlm 8dd7746)
-                _import_family_processing(self._config.get("model_type"))
-                hooks = getattr(self, "_hooks", None)
-                source = Path(hooks.tokenizer_dir(model_path) if hooks else model_path)
-                with remote_code.explained(source):
-                    self._processor = load_processor(
-                        source, trust_remote_code=remote_code.trusted()
-                    )
-            except remote_code.RemoteCodeRefusedError as e:
-                # text does not need the processor: serve it, and refuse media with this reason
-                self._media_refusal = str(e)
-                logger.warning("Image, audio and video input is off: %s", e)
-            except Exception as e:
-                logger.warning(f"Could not load VLM processor: {e}")
+            carry_placeholder_ids(self._model, self._processor)
 
         _enc = registry.chat_encoder(self._config.get("model_type"))
         if _enc is not None:

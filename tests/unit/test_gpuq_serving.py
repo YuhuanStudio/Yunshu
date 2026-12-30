@@ -67,7 +67,7 @@ def q(tmp_path, monkeypatch):
     (tmp_path / "jobs").mkdir()
     (tmp_path / "logs").mkdir()
     for k in list(os.environ):
-        if k.startswith("GPUQ_") and k != "GPUQ_DIR":
+        if k.startswith("GPUQ_") and k not in ("GPUQ_DIR", "GPUQ_MACHINE_LOCK"):
             monkeypatch.delenv(k)
     # Jobs get SIGINT on timeout / cancel. A suite started from a background shell
     # job runs with SIGINT ignored, which the jobs would inherit (each such test
@@ -760,7 +760,10 @@ def test_memory_blocked_head_holds_a_free_lane_briefly(q, prod, monkeypatch):
     assert (
         q._admit(jobs, g)["id"] == small["id"]
     )  # bounded: memory never freed, one small job runs
-    assert big.get("mem_hold_started") is None  # and the next release holds again
+    assert big.get("mem_hold_started") is None
+    assert q._admit(jobs, g)["id"] == small["id"]  # another tick is not a release
+    small.update(state="done", started=clock[0], ended=clock[0] + 1)
+    clock[0] += 2
     assert q._admit(jobs, g) is None
 
 

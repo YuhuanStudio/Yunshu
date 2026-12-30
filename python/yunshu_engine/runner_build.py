@@ -205,7 +205,12 @@ def build_batch_runner(eng: Any, model_path: str):
         )
         eng._prefix_invariant_dispatch = False
         eng._apc_prefill_stride = 0
-        runner = BatchRunner(eng._model, eng._processor, executor=eng._executor)
+        runner = BatchRunner(
+            eng._model,
+            eng._processor,
+            executor=eng._executor,
+            tokenizer=getattr(eng, "_tokenizer", None),
+        )
         runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
         runner.stop_tokens = set(eng._get_eos_ids())
         runner.inflight = lambda: eng._active_count
@@ -503,6 +508,7 @@ def build_batch_runner(eng: Any, model_path: str):
         draft_kind=draft_kind,
         executor=eng._executor,
         head_drafter=head,
+        tokenizer=getattr(eng, "_tokenizer", None),
     )
     runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
     runner.stop_tokens = set(eng._get_eos_ids())

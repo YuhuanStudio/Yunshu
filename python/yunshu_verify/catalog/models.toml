@@ -154,6 +154,49 @@ cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "audio, image, video in; 3.3 GB; generic layer"
 
 [[model]]
+id = "minicpm5-2b-mlx-4bit"
+name = "mlx-community/MiniCPM5-2B-mlx-4Bit"
+engine = "LLM"
+family = "llama"
+devices = ["m5"]
+dir = "MiniCPM5-2B-mlx-4Bit"
+traits = ["chat", "text_engine", "generic_layer", "no_draft", "kv_int8", "constrained"]  # no_draft: 0 mtp.* tensors and no drafter on disk; kv_int8: the generic layer's own capability (FamilyAdapter("generic").caps.kv_int8); the family column is the model_type the converter exported, the card names openbmb/MiniCPM5-2B
+# no mem_gb: no verify job has run this checkpoint yet, so there is no verify-job peak to declare. What was measured
+# on the M5 on 2026-12-30: the 51-row capability run's process-tree footprint peaked at 22.3 GiB — inside it the
+# 32K cell (38006 prompt tokens) drove the engine's own round-driver peak to 10.2 GiB, and the engine had raised the
+# Metal wired limit to 46.5 GiB for generation — while the 1K/8K/32K speed run peaked at 5.8 GiB. The footprint and
+# the engine's tensor peak are different numbers; both are quoted here so neither is read as the smaller one.
+note = "OpenBMB's small text model on the generic layer; 1.3 GB; capability receipt 42 of 51 rows (SPEC-179)"
+
+[[model]]
+id = "minicpmv-4.6-4bit"
+name = "mlx-community/MiniCPM-V-4.6-4bit"
+engine = "VLM"
+family = "minicpmv4_6"
+devices = ["m5"]
+dir = "MiniCPM-V-4.6-4bit"
+traits = ["chat", "vision", "video", "generic_layer", "no_draft", "kv_int8", "constrained"]
+# no mem_gb: no verify job has run this checkpoint yet. Measured on the M5 on 2026-12-30: the 51-row capability
+# run's process-tree footprint peaked at 7.9 GiB (the engine's own round-driver peak 6.2 GiB), the speed run 6.2 GiB.
+note = "image, three pictures, a document page, a video and a picture in a later turn; 2.0 GB; generic layer; SPEC-179 receipt 49 of 51 rows"
+
+[[model]]
+id = "minicpmv-4.7-1b-4bit"
+name = "mlx-community/MiniCPM-V-4.7-1B-4bit"
+engine = "VLM"
+family = "minicpmv4_7"
+devices = ["m5"]
+dir = "MiniCPM-V-4.7-1B-4bit"
+traits = ["chat", "vision", "video", "generic_layer", "no_draft", "kv_int8", "constrained"]
+# no mem_gb: no verify job has run this checkpoint yet. Measured on the M5 on 2026-12-30: the 51-row capability
+# run's process-tree footprint peaked at 7.8 GiB (the engine's own round-driver peak 6.6 GiB), the speed run 7.3 GiB.
+# reasoning_cannot_disable is NOT declared: the engine answers it. The checkpoint's template opens a think block
+# unless enable_thinking is sent explicitly false, and that is the documented rule — the engine stays neutral and a
+# template's own default decides (sampling_defaults.request_mode), as vLLM does; upstream mlx-vlm fills False in
+# itself, so a harness comparing the two sends the flag to both servers explicitly.
+note = "same vision set as 4.6 on a qwen3_5_text stack; 2.5 GB; generic layer; SPEC-179 receipt 49 of 51 rows"
+
+[[model]]
 id = "qwen3-omni-30b-a3b-instruct-4bit"
 nightly = true
 nightly_days = ["fri"]

@@ -35,6 +35,9 @@ _CONSTRAINT_FIELDS = (
     "guided_choice",
     "guided_grammar",
     "grammar",
+    "json_schema",
+    "output_config",
+    "output_format",
 )
 
 
@@ -98,7 +101,18 @@ def build_contract(card: Any) -> dict:
                 "engine": "llguidance" if llg else None,
             },
         },
-        "logprobs": dict(card.logprobs),
+        "logprobs": {
+            **dict(card.logprobs),
+            "prompt": {
+                "supported": bool((card.logprobs or {}).get("supported")),
+                "routes": {
+                    "/v1/chat/completions": "non-streaming",
+                    "/v1/completions": "streaming and non-streaming",
+                }
+                if (card.logprobs or {}).get("supported")
+                else {},
+            },
+        },
         "embeddings": _embeddings(card),
         "media": {
             "input": [m for m in card.input_modalities if m != "text"],
@@ -107,6 +121,7 @@ def build_contract(card: Any) -> dict:
         "reasoning": {
             "supported": bool(card.reasoning.get("supported")),
             "effort_levels": card.reasoning.get("effort_levels") or [],
+            "unsupported_policy": "accepted without effect",
         },
         "speculative": {
             "mode": spec.get("method") or "none",
@@ -147,15 +162,35 @@ def _asked_outputs(body: dict):
     kind = form.get("type") if isinstance(form, dict) else None
     if kind in ("json_object", "json_schema", "regex", "choice", "grammar"):
         yield f"response_format.type={kind}", kind
+    if kind == "structural_tag":
+        yield "response_format.type=structural_tag", "grammar"
+    if body.get("json_schema") is not None:
+        yield "json_schema", "json_schema"
+    config = body.get("output_config")
+    for field, form in (
+        (
+            "output_config.format",
+            config.get("format") if isinstance(config, dict) else None,
+        ),
+        ("output_format", body.get("output_format")),
+    ):
+        if isinstance(form, dict) and form.get("type") == "json_schema":
+            yield field, "json_schema"
     for field, flag in (
         ("guided_json", "json_schema"),
         ("guided_regex", "regex"),
         ("guided_choice", "choice"),
         ("guided_grammar", "grammar"),
-        ("grammar", "grammar"),
     ):
         if body.get(field):
             yield field, flag
+    grammar = body.get("grammar")
+    if grammar:
+        kind = grammar.get("type") if isinstance(grammar, dict) else "cfg"
+        flag = {"json": "json_schema", "regex": "regex", "choice": "choice"}.get(
+            kind if isinstance(kind, str) else "", "grammar"
+        )
+        yield "grammar", flag
 
 
 def has_evidence(card: Any) -> bool:
@@ -174,6 +209,8 @@ def unsupported(card: Any, body: dict) -> list[str]:
         for f in _CONSTRAINT_FIELDS + ("logprobs",):
             if body.get(f):
                 out.append(f"{f}: a {card.kind} model does not generate text")
+        if body.get("prompt_logprobs") is not None:
+            out.append(f"prompt_logprobs: a {card.kind} model does not generate text")
     else:
         # the flags the card advertises are the ones the request is held to
         flags = build_contract(card)["structured_output"]
@@ -186,9 +223,16 @@ def unsupported(card: Any, body: dict) -> list[str]:
                 out.append(f"{field}: {flag} output is not available{why}")
         if body.get("logprobs") and not (card.logprobs or {}).get("supported"):
             out.append("logprobs: this model reports none")
+        if body.get("prompt_logprobs") is not None and not (card.logprobs or {}).get(
+            "supported"
+        ):
+            out.append("prompt_logprobs: this model reports none")
     wants_audio = "audio" in (body.get("modalities") or []) or bool(body.get("audio"))
     if wants_audio and "audio" not in set(card.output_modalities):
         out.append("modalities: this model does not produce audio output")
+    for modality in body.get("modalities") or []:
+        if modality != "audio" and modality not in card.output_modalities:
+            out.append(f"modalities: this model does not produce {modality} output")
     # reasoning_effort / thinking_budget on a model without a reasoning mode are
     # accepted and have no effect (the card says so): coding agents send an effort on
     # every request whatever model they point at, and a 400 would break them.

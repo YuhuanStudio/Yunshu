@@ -218,7 +218,14 @@ def make_forced_close_criteria(tokenizer, processor, budget: int, **kwargs):
             super().reset_thinking_state()
             self._trail_at = None
 
-    crit = _TemplateClose(getattr(processor, "tokenizer", processor), budget, **kwargs)
+    # A text-only load has no processor at all, so the engine's tokenizer is the one that owns the template.
+    tok = getattr(processor, "tokenizer", None) or tokenizer
+    if tok is None:
+        raise ValueError(
+            "a thinking budget needs a tokenizer: it reads the close the template writes from the "
+            "tokenizer's chat template, and this load has neither a processor nor one of its own"
+        )
+    crit = _TemplateClose(tok, budget, **kwargs)
     try:
         leading, trailing = resolve_think_close_pattern(
             _TemplateSource(

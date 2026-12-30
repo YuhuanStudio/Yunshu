@@ -12,7 +12,8 @@
   "vision",
   "audio",
   "embeddings",
-  "thinking"
+  "thinking",
+  "video"
  ],
  "rows": [
   {
@@ -374,6 +375,20 @@
     "splash"
    ],
    "script": "cancel"
+  },
+  {
+   "id": "concurrent_four",
+   "group": "core",
+   "api": "POST /v1/chat/completions",
+   "desc": "four requests in flight at once each get their own answer",
+   "applies": [
+    "yunshu",
+    "llamacpp",
+    "mlxlm",
+    "omlx",
+    "splash"
+   ],
+   "script": "conc"
   },
   {
    "id": "tool_auto",
@@ -1263,6 +1278,225 @@
    "img": true
   },
   {
+   "id": "vision_three_images",
+   "group": "media",
+   "api": "POST /v1/chat/completions",
+   "desc": "three images in one message: the second one reaches the model",
+   "applies": [
+    "yunshu",
+    "llamacpp",
+    "mlxlm",
+    "omlx",
+    "splash"
+   ],
+   "path": "/v1/chat/completions",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "IMG"
+        }
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "IMG_GREEN"
+        }
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "IMG_BLUE"
+        }
+       },
+       {
+        "type": "text",
+        "text": "What is the dominant color of the second image? One word."
+       }
+      ]
+     }
+    ],
+    "max_tokens": 16,
+    "temperature": 0
+   },
+   "asserts": [
+    {
+     "path": "choices.0.message.content",
+     "op": "contains",
+     "value": "green"
+    }
+   ],
+   "think": false,
+   "requires": [
+    "vision"
+   ],
+   "img": true
+  },
+  {
+   "id": "vision_later_turn_image",
+   "group": "media",
+   "api": "POST /v1/chat/completions",
+   "desc": "an image in a later turn is seen with the earlier turn kept",
+   "applies": [
+    "yunshu",
+    "llamacpp",
+    "mlxlm",
+    "omlx",
+    "splash"
+   ],
+   "path": "/v1/chat/completions",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "IMG"
+        }
+       },
+       {
+        "type": "text",
+        "text": "What is the dominant color of this image? One word."
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "red"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "IMG_BLUE"
+        }
+       },
+       {
+        "type": "text",
+        "text": "What is the dominant color of the image in this message? One word."
+       }
+      ]
+     }
+    ],
+    "max_tokens": 16,
+    "temperature": 0
+   },
+   "asserts": [
+    {
+     "path": "choices.0.message.content",
+     "op": "contains",
+     "value": "blue"
+    }
+   ],
+   "think": false,
+   "requires": [
+    "vision"
+   ],
+   "img": true
+  },
+  {
+   "id": "vision_document_page",
+   "group": "media",
+   "api": "POST /v1/chat/completions",
+   "desc": "a printed document page is read",
+   "applies": [
+    "yunshu",
+    "llamacpp",
+    "mlxlm",
+    "omlx",
+    "splash"
+   ],
+   "path": "/v1/chat/completions",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "DOCIMG"
+        }
+       },
+       {
+        "type": "text",
+        "text": "What word is printed on this page? Reply with the word only."
+       }
+      ]
+     }
+    ],
+    "max_tokens": 16,
+    "temperature": 0
+   },
+   "asserts": [
+    {
+     "path": "choices.0.message.content",
+     "op": "contains",
+     "value": "bamboo"
+    }
+   ],
+   "think": false,
+   "requires": [
+    "vision"
+   ],
+   "img": true
+  },
+  {
+   "id": "vision_video",
+   "group": "media",
+   "api": "POST /v1/chat/completions",
+   "desc": "a video part is decoded and understood",
+   "applies": [
+    "yunshu",
+    "llamacpp",
+    "mlxlm",
+    "omlx",
+    "splash"
+   ],
+   "path": "/v1/chat/completions",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "video_url",
+        "video_url": {
+         "url": "VIDEO"
+        }
+       },
+       {
+        "type": "text",
+        "text": "What is the dominant color of this video? One word."
+       }
+      ]
+     }
+    ],
+    "max_tokens": 16,
+    "temperature": 0
+   },
+   "asserts": [
+    {
+     "path": "choices.0.message.content",
+     "op": "contains",
+     "value": "red"
+    }
+   ],
+   "think": false,
+   "requires": [
+    "video"
+   ],
+   "video": true
+  },
+  {
    "id": "vision_tools",
    "group": "media",
    "api": "POST /v1/chat/completions",
@@ -1377,7 +1611,7 @@
    "id": "prompt_cache_cached_tokens",
    "group": "cache",
    "api": "POST /v1/chat/completions",
-   "desc": "repeat of a long prompt reports cached_tokens>0 (first call 0/absent)",
+   "desc": "ten turns of one long prompt: the first cold, every later turn reports cached_tokens>0",
    "applies": [
     "yunshu",
     "llamacpp",
@@ -1386,7 +1620,8 @@
     "splash"
    ],
    "script": "cache",
-   "lines": 400
+   "lines": 400,
+   "turns": 10
   },
   {
    "id": "long_context_32k",

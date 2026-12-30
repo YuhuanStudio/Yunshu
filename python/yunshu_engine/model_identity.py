@@ -138,13 +138,23 @@ def derive_display_name(model_id: str) -> str:
 
 
 def _family_of(
-    model_id: str, config_model_type: str | None
+    model_id: str, config_model_type: str | None, card_developer: str | None = None
 ) -> tuple[str | None, str | None]:
+    """The developer and family of a checkpoint.
+
+    ``config.json``'s ``model_type`` names the family, but a converter may export any architecture it likes:
+    MiniCPM5-2B ships ``model_type: llama`` and is OpenBMB's model. When the checkpoint's own card names a
+    developer that is not the one the architecture's family belongs to, the id's name decides instead.
+    """
     mt = (config_model_type or "").lower()
+    low = model_id.lower()
     for prefix, developer, family in _FAMILIES:
         if mt.startswith(prefix):
+            if card_developer:
+                for key, name_dev, name_family in _NAME_FAMILIES:
+                    if key in low and name_dev == card_developer:
+                        return name_dev, name_family
             return developer, family
-    low = model_id.lower()
     for key, developer, family in _NAME_FAMILIES:
         if key in low:
             return developer, family
@@ -225,13 +235,12 @@ def identity(
     """``{"display_name", "developer", "family_name"}`` for a model id, catalog override first."""
     model_id = str(model_id)
     name = derive_display_name(model_id)
-    developer, family = _family_of(model_id, config_model_type)
-    if model_path:
-        card_dev, _src = developer_from_card(model_path)
-        # The organisation the card names (base_model owner, else a conversion link) is the developer: a fine-tune
-        # of a Qwen architecture by another org is that org's model, whatever its model_type says.
-        if card_dev:
-            developer = card_dev
+    card_dev, _src = developer_from_card(model_path) if model_path else (None, None)
+    developer, family = _family_of(model_id, config_model_type, card_dev)
+    # The organisation the card names (base_model owner, else a conversion link) is the developer: a fine-tune
+    # of a Qwen architecture by another org is that org's model, whatever its model_type says.
+    if card_dev:
+        developer = card_dev
     override = _catalog().get(model_id.lower()) or (
         _catalog().get(Path(model_path).name.lower()) if model_path else None
     )

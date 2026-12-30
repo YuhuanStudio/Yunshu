@@ -1818,7 +1818,7 @@
           "ev": [
             [
               "python/yunshu_engine/round_driver/driver.py",
-              "if not row.req.cache_store"
+              "or not row.req.cache_store"
             ]
           ],
           "run": [
@@ -2813,6 +2813,7 @@
     "python/yunshu_engine/arch/qwen35/tree_glue.py": "tree verify data movement",
     "python/yunshu_engine/spec_select.py": "drafter selection (draft_family_coverage)",
     "python/yunshu_engine/spec_metrics.py": "spec counters",
+    "python/yunshu_engine/spec_eligibility.py": "host-only request eligibility explanations shared by admission and stats; no new sampler or optimization",
     "python/yunshu_engine/spec_schedule.py": "cost_aware_depth",
     "python/yunshu_engine/apc_manager.py": "apc_prefix_cache",
     "python/yunshu_engine/apc_chunks.py": "apc_prefix_cache storage: shared content-addressed chunks of long checkpoints on the SSD tier (YUNSHU_APC_DISK_CHUNKS)",
@@ -4038,7 +4039,7 @@
         "ev": [
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "if not row.req.cache_store"
+            "or not row.req.cache_store"
           ],
           [
             "python/yunshu_engine/batch_runner.py",
@@ -4686,7 +4687,7 @@
         "ev": [
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "if not row.req.cache_store"
+            "or not row.req.cache_store"
           ],
           [
             "python/yunshu_engine/batch_runner.py",

@@ -117,7 +117,9 @@ def _enforce_capability_contract(
     """400 for a request field the served model's capability contract does not cover."""
     from ..capability_gate import enforce
 
-    enforce(registry, req.model, req.model_dump(exclude_unset=True, mode="json"))
+    probe = req.model_dump(exclude_unset=True, mode="json")
+    probe["_generate_text"] = True
+    enforce(registry, req.model, probe)
 
 
 @router.post("/chat/completions", response_model=None)

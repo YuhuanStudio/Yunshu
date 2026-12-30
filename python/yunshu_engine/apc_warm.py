@@ -607,6 +607,19 @@ class WarmTier:
         return self._decode(ent)
 
     # ── maintenance ────────────────────────────────────────────────────
+    def invalidate_exact(self, keys):
+        """Cancel compression and drop every warm copy of a quarantined entry."""
+        with self._lock:
+            for key in keys:
+                inf = self._inflight.pop(key, None)
+                if inf is not None:
+                    inf.cancelled = True
+                self._failed.pop(key, None)
+                ent = self.entries.pop(key, None)
+                if ent is not None:
+                    self.bytes -= ent.nbytes
+            self._overflow = [(k, e) for k, e in self._overflow if k not in keys]
+
     def supersede(self, tokens: tuple, extra_hash: int, gen: int, keep: set) -> int:
         """Drop earlier-request entries (older ``born``) that are strict prefixes of ``tokens``."""
         dropped = 0
