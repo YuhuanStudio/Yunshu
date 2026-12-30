@@ -7,6 +7,17 @@ dev port, research process group and isolated fake queue records only.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import importlib.util
 import json
@@ -149,7 +160,7 @@ def run(a):
         "--state-dir",
         str(directory),
     ]
-    env = dict(os.environ, PYTHONPATH=str(ROOT / "python"))
+    env = dict(_hermetic.scrub()[0], PYTHONPATH=str(ROOT / "python"))
     # A local gate exercises the candidate scheduler without touching the live daemon.
     spec = importlib.util.spec_from_file_location(
         "servedev_gpuq", ROOT / "scripts/dev/gpuq.py"
@@ -253,7 +264,7 @@ def run(a):
                     "--model",
                     a.model,
                 ],
-                env=senv,
+                env=_hermetic.server_env(declared=senv),
                 stdout=resident_log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,

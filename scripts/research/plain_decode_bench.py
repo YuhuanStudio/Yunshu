@@ -8,6 +8,17 @@ requests. Exits nonzero when a request fails or yields fewer than tokens/2 token
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -64,7 +75,7 @@ def main() -> int:
     (work / "home").mkdir(parents=True, exist_ok=True)
     port = free_port()
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=f"{repo}/python",
         YUNSHU_MODEL=a.model,
         YUNSHU_AUTH_DISABLED="true",
@@ -102,7 +113,7 @@ def main() -> int:
                 str(port),
             ],
             cwd=str(repo),
-            env=env,
+            env=_hermetic.server_env(declared=env),
             stdout=log,
             stderr=subprocess.STDOUT,
         )

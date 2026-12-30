@@ -19,6 +19,17 @@ Arm modes patch the engine itself (neutral arithmetic variants and engine-level 
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import json
 import os
 import sys
@@ -174,7 +185,9 @@ class Recorder:
         f = self.outdir / ("_env.json" if part == "0" else f"_env.{part}.json")
         from kldcap import qswitches
 
-        salt = os.environ.get("QG_SWITCH_SALT") or qswitches.salt(self.outdir.parent.parent)
+        salt = os.environ.get("QG_SWITCH_SALT") or qswitches.salt(
+            self.outdir.parent.parent
+        )
         got = qswitches.snapshot(os.environ, salt)
         if got == self.switches:
             return
@@ -896,6 +909,7 @@ def apply_mode(mode: str, rec: Recorder) -> None:
 
 def serve_main(argv: list[str]) -> int:
     """``qhooks serve ARM ARCH MODE VARIANTS <yunshu serve args>``: the hooked server."""
+    _hermetic.scrub(in_place=True)
     arm, arch, mode, variants = argv[:4]
     outdir = Path(os.environ["QG_DIR"])
     import ran  # this file's directory is sys.path[0] of the server process

@@ -1307,7 +1307,7 @@ def test_the_short_teacher_keeps_the_name_its_stored_captures_have(monkeypatch):
     from yunshu_verify import quality_teacher as qt
     from yunshu_verify import refcache
 
-    h = hashlib.sha256(json.dumps(["ident", refcache.runtime_id(None), qask.sha()]).encode())  # fmt: skip
+    h = hashlib.sha256(json.dumps(["ident", refcache.runtime_id(None), qask.sha(teacher=True)]).encode())  # fmt: skip
     for name in ("teacher.py", "capture.py", "exactgdn.py"):
         h.update((Path(teacher.__file__).parent / name).read_bytes())
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)

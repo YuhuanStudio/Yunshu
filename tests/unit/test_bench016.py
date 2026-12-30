@@ -38,7 +38,7 @@ def test_extra_recipe_has_bounded_port_and_requires_mode_evidence():
         detect_mode=lambda *args: None,
         required_paths=lambda *args: [],
         Launch=b.be.Launch,
-        scrubbed_env=b.be.scrubbed_env,
+        SCRUB_PREFIXES=b.be.SCRUB_PREFIXES,
     )
     cfg = {
         "product": "fixture",

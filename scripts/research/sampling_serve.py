@@ -2,6 +2,19 @@
 (leaf-most 6 frames, yunshu/mlx_lm/mlx_vlm frames only) and the counts are rewritten to $SAMPLE_OUT every 3 s.
 Used by warm_repeat_probe.py --sample; run under gpuq."""
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+if __name__ == "__main__":
+    _hermetic.scrub(in_place=True)
+
 import collections
 import json
 import os

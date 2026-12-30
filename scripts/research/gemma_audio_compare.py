@@ -8,6 +8,17 @@ answer. The same prompt, clips and greedy decoding in both modes.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import importlib.util
@@ -82,7 +93,7 @@ def served_hearer(args):
     (work / "home").mkdir(parents=True, exist_ok=True)
     port = served.free_port()
     env = {
-        **os.environ,
+        **_hermetic.scrub()[0],
         "HOME": str(work / "home"),
         "PYTHONPATH": str(Path(args.repo) / "python"),
     }
@@ -90,7 +101,7 @@ def served_hearer(args):
     proc = subprocess.Popen(
         [sys.executable, "-m", "yunshu_cli", "serve", "-m", args.model]
         + ["--port", str(port)],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         cwd=args.repo,
         stdout=log,
         stderr=subprocess.STDOUT,

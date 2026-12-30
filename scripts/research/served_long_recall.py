@@ -8,6 +8,17 @@ answer is wrong, 2 if the server never comes up; the server is killed with kill 
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import hashlib
@@ -69,14 +80,14 @@ def main(argv: list[str]) -> int:
 
     env = {
         k: v
-        for k, v in os.environ.items()
+        for k, v in _hermetic.scrub()[0].items()
         if not k.startswith(("ANTHROPIC_", "OPENAI_", "YUNSHU_"))
     }
     env.update(HF_HUB_OFFLINE="1", NO_PROXY="127.0.0.1")
     env.update(e.split("=", 1) for e in a.env)
     proc = subprocess.Popen(
         [BIN, "serve", "-m", a.model, "--port", str(a.port)],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         start_new_session=True,
     )
     url = f"http://127.0.0.1:{a.port}"

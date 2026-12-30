@@ -12,6 +12,17 @@ check and `RESULT PASS` only when every check passed. Run it through gpuq (it lo
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -30,7 +41,7 @@ def record(name: str, ok: bool, note: str = "") -> None:
 
 
 def serve(pydir: str, model: str, port: int):
-    env = dict(os.environ, PYTHONPATH=pydir, YUNSHU_MODEL=model)
+    env = dict(_hermetic.scrub()[0], PYTHONPATH=pydir, YUNSHU_MODEL=model)
     p = subprocess.Popen(
         [
             sys.executable,
@@ -44,7 +55,7 @@ def serve(pydir: str, model: str, port: int):
             "--port",
             str(port),
         ],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -217,7 +228,7 @@ def cli_check(base: str, model: str, cli: str) -> None:
     with open(os.path.join(home, ".gemini", "settings.json"), "w") as f:
         json.dump({"security": {"auth": {"selectedType": "gemini-api-key"}}}, f)
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         HOME=home,
         GEMINI_API_KEY="local",
         GOOGLE_GEMINI_BASE_URL=base,

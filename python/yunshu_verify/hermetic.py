@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import tempfile
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 
 # The APC disk tier is on by default; a measurement about the engine turns it off. The setting was renamed (old prefix YUNSHU_ + VLM_, now
 # YUNSHU_APC_DISK) and refequiv drives trees from both sides of the rename: declare both spellings (an unregistered YUNSHU_* name is ignored with
@@ -21,51 +22,170 @@ OLD_PREFIX = "YUNSHU_" + "VLM_"
 APC_DISK_OFF = {OLD_PREFIX + "APC_DISK": "0", "YUNSHU_APC_DISK": "0"}
 # what changes a server's arithmetic or batching from outside: MLX and the Metal driver read these once, at the first GPU op
 SWITCH_PREFIXES = ("YUNSHU_", "MLX_", "METAL_", "MTL_", "AGX_")
-DROP_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", *SWITCH_PREFIXES)
+CREDENTIAL_PREFIXES = (
+    "ANTHROPIC_",
+    "OPENAI_",
+    "CLAUDE",
+    "CODEX",
+    "AWS_",
+    "AZURE_",
+    "GOOGLE_",
+    "GITHUB_",
+    "GH_",
+    "TAVILY_",
+    "BRAVE_",
+    "SERPAPI_",
+)
+DROP_PREFIXES = (*CREDENTIAL_PREFIXES, *SWITCH_PREFIXES)
+# Redirects can reach a real credential/config file even with a disposable HOME.
+DROP_NAMES = {
+    "SSH_AUTH_SOCK",
+    "SSH_AGENT_PID",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "NETRC",
+    "KUBECONFIG",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "HF_HUB_TOKEN",
+    "HF_TOKEN",
+    "HUGGING_FACE_HUB_TOKEN",
+}
+_home_marker = "VERIFY_HERMETIC_HOME"
 
 
 def scrub(
     declared: Mapping[str, str] | None = None,
     base: Mapping[str, str] | None = None,
     home: str | None = None,
+    *,
+    in_place: bool = False,
+    pythonpath: bool = True,
+    drop_prefixes: tuple[str, ...] = (),
 ) -> tuple[dict[str, str], str]:
     """``(environment, home)``: ``declared`` is the only YUNSHU_* (and other) content added to the cleaned copy of ``base``."""
     base = dict(os.environ if base is None else base)
-    env = {k: v for k, v in base.items() if not k.startswith(DROP_PREFIXES)}
+    # Hooked entry points can also be run directly. A child already cleaned by this
+    # helper keeps the parent's explicit experiment declarations, but never credentials.
+    if in_place and base.get(_home_marker) == base.get("HOME"):
+        declared = {
+            **{k: v for k, v in base.items() if k.startswith(SWITCH_PREFIXES)},
+            **(declared or {}),
+        }
+        home = home or base["HOME"]
+    env = {
+        k: v
+        for k, v in base.items()
+        if not k.startswith((*DROP_PREFIXES, *drop_prefixes))
+        and k not in DROP_NAMES
+        and not (
+            k.endswith(("_TOKEN", "_KEY", "_SECRET", "_CREDENTIALS"))
+            and k != "YUNSHU_AUTH_TOKEN"
+        )
+        and not any(
+            word in k.upper()
+            for word in (
+                "API_KEY",
+                "ACCESS_TOKEN",
+                "CLIENT_SECRET",
+                "PASSWORD",
+                "SECRET_KEY",
+            )
+        )
+    }
     real_hf = base.get("HF_HOME") or os.path.join(
         base.get("HOME", os.path.expanduser("~")), ".cache", "huggingface"
     )
+    home = home or (declared or {}).get("HOME")
+    if home is not None:
+        home = str(Path(home).resolve())
+        caller = Path(base.get("HOME", os.path.expanduser("~"))).resolve()
+        if base.get(_home_marker) != home and (
+            Path(home).is_relative_to(caller) or Path(home) in caller.parents
+        ):
+            raise ValueError("a verification HOME must be a folder of its own")
     home = home or tempfile.mkdtemp(prefix="verify-hermetic-")
     env.update(
         {
             "HOME": home,
+            _home_marker: home,
             "HF_HOME": real_hf,
             "HF_HUB_OFFLINE": "1",
             "NO_PROXY": "127.0.0.1",
         }
     )
     env.update({k: str(v) for k, v in (declared or {}).items()})
+    # A declaration may select an experiment, never the caller's credentials or MCP.
+    env = {
+        k: v
+        for k, v in env.items()
+        if not k.startswith((SWITCH_PREFIXES[0] + "MCP_", *CREDENTIAL_PREFIXES))
+        and k not in DROP_NAMES
+        and not (
+            k.endswith(("_TOKEN", "_KEY", "_SECRET", "_CREDENTIALS"))
+            and k != "YUNSHU_AUTH_TOKEN"
+        )
+        and not any(
+            word in k.upper()
+            for word in (
+                "API_KEY",
+                "ACCESS_TOKEN",
+                "CLIENT_SECRET",
+                "PASSWORD",
+                "SECRET_KEY",
+            )
+        )
+    }
+    env["HOME"] = home
+    env[_home_marker] = home
+    if not pythonpath:
+        env.pop("PYTHONPATH", None)
+        env.pop("PYTHONHOME", None)
+    state = env.get("YUNSHU_HOME")
+    if state and not Path(state).resolve().is_relative_to(Path(home)):
+        env.pop("YUNSHU_HOME")
+    if in_place:
+        os.environ.clear()
+        os.environ.update(env)
     return env, home
 
 
-def server_env(home: str, declared: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The environment of a measured server: what launchd gives the installed one (``service.launch_env``), and nothing of the shell or the tool that starts
-    it. ``home``: a directory of the measurement; the state folder lies in it, never where ``YUNSHU_HOME`` of the shell points (the user's settings would be read and the
-    user's folder written). From 12-23 to 12-25 every capture server had ``MLX_ENABLE_TF32=0``, set by an import of this tool, and computed otherwise than production."""
+def server_env(
+    home: str | None = None,
+    declared: Mapping[str, str] | None = None,
+    *,
+    base: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """A measured server gets launchd's runtime defaults and explicit declarations.
+
+    Legacy scripts build their declarations on ``scrub()[0]`` rather than a copy
+    of the shell. HOME may be supplied by that environment or by the run folder;
+    YUNSHU_HOME is accepted only inside it. The real model cache stays readable.
+    ``base`` accepts an external launcher's environment: switches equal to the
+    shell's are inherited, while ``declared`` explicitly selects an experiment.
+    """
     from yunshu_cli import service
 
     own = ("USER", "LOGNAME", "SHELL", "TMPDIR", "LANG")
-    keep = {
+    keep = {k: v for k, v in os.environ.items() if k in own or k.startswith("GPUQ_")}
+    # An external harness may return an already assembled environment. Inherited
+    # engine switches are not declarations; explicit caller declarations win.
+    external = {
         k: v
-        for k, v in os.environ.items()
-        # gpuq finds what a job left behind by its own variables
-        if k in own or k.startswith("GPUQ_")
+        for k, v in (base or {}).items()
+        if not k.startswith(SWITCH_PREFIXES) or os.environ.get(k) != v
     }
-    env = {**keep, **service.launch_env(), "HF_HUB_OFFLINE": "1", "NO_PROXY": "127.0.0.1"}  # fmt: skip
-    env["HOME"] = home
-    env.pop("YUNSHU_HOME", None)
-    env.update({k: str(v) for k, v in (declared or {}).items()})
-    return env
+    declared = {**external, **(declared or {})}
+    home = home or declared.pop("HOME", None)
+    # An inherited HOME is never a declaration of an isolated run directory.
+    if home == os.environ.get("HOME") and os.environ.get(_home_marker) != home:
+        home = None
+    base = {**keep, "HOME": os.environ.get("HOME", os.path.expanduser("~"))}
+    if os.environ.get("HF_HOME"):
+        base["HF_HOME"] = os.environ["HF_HOME"]
+    runtime = dict(service.launch_env())
+    runtime.pop("YUNSHU_HOME", None)
+    return scrub({**runtime, **declared}, base=base, home=home)[0]
 
 
 def undeclared(rows: list[dict], declared: Iterable[str] | None = None) -> list[str]:
@@ -84,3 +204,25 @@ def non_default(rows: list[dict]) -> dict[str, list]:
     return {
         r["name"]: [r["value"], r["source"]] for r in rows if r["source"] != "default"
     }
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Shell entry: explicitly named declarations, then exec under the same environment helper."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keep", action="append", default=[])
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    command = args.command
+    if command[:1] == ["--"]:
+        command = command[1:]
+    if not command:
+        parser.error("a command after -- is required")
+    declared = {k: os.environ[k] for k in args.keep if k in os.environ}
+    env = server_env(declared=declared)
+    os.execvpe(command[0], command, env)
+
+
+if __name__ == "__main__":
+    main()

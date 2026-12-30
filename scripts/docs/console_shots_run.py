@@ -8,6 +8,17 @@ run produced. Ports 18990 (engine) and 18991 (console).
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import concurrent.futures as cf
 import contextlib
 import json
@@ -85,7 +96,7 @@ def main(model: str) -> int:
     home = Path("/Volumes/P5Plus/yunshu-scratch/docs-shots-home")
     home.mkdir(parents=True, exist_ok=True)
     env = {
-        **os.environ,
+        **_hermetic.scrub()[0],
         "PLAYWRIGHT_BROWSERS_PATH": str(Path.home() / "Library/Caches/ms-playwright"),
         "HOME": str(home),
         "YUNSHU_DEBUG_ROUTES": "1",
@@ -118,7 +129,7 @@ def main(model: str) -> int:
                 str(ENGINE),
                 "--no-console",
             ],
-            env=env_a,
+            env=_hermetic.server_env(declared=env_a),
             cwd=ROOT,
             start_new_session=True,
         )
@@ -155,7 +166,7 @@ def main(model: str) -> int:
                 str(ENGINE),
                 "--no-console",
             ],
-            env=env,
+            env=_hermetic.server_env(declared=env),
             cwd=ROOT,
             start_new_session=True,
         )

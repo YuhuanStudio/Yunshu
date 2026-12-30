@@ -10,6 +10,17 @@ seconds (pool released on the idle arm) and immediately again.
         --model /path/model --size 32768 --reps 3 --out out.jsonl
 """
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -36,7 +47,7 @@ def summarize(rows):
 
 def run(name, tree, model, port, rep, size, idle, emit):
     env = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         PYTHONPATH=os.path.join(tree, "python"),
         YUNSHU_AUTH_DISABLED="1",
         YUNSHU_APC_DISK="0",
@@ -46,7 +57,7 @@ def run(name, tree, model, port, rep, size, idle, emit):
         [sys.executable, "-m", "yunshu_cli", "serve", "--model", model]
         + ["--port", str(port)],
         cwd=tree,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=log,
         stderr=subprocess.STDOUT,
         start_new_session=True,

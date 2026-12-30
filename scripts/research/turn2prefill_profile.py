@@ -6,6 +6,17 @@ The server wrapper adds synchronization, so use plain tfbench for speed verdicts
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import json
 import sys
 import time
@@ -138,6 +149,7 @@ def install_profile():
 
 
 def main():
+    _hermetic.scrub(in_place=True)
     if sys.argv[1:2] in (["--serve"], ["--serve-tail"]):
         mode = sys.argv.pop(1)
         if mode == "--serve":

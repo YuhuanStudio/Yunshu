@@ -14,6 +14,17 @@ Run only through gpuq: scripts/dev/gpuq run --priority 1 --short --serving-ok --
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import os
@@ -109,7 +120,7 @@ def ioreg_util(text: str) -> int | None:
 
 
 def _run(cmd: list[str], timeout: float) -> subprocess.CompletedProcess:
-    env = dict(os.environ, TMPDIR=str(TMP_DIR))
+    env = dict(_hermetic.scrub()[0], TMPDIR=str(TMP_DIR))
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
 
 
@@ -413,7 +424,7 @@ def _capture(a, engine, template, variant, trace, ab):
     home.mkdir(parents=True, exist_ok=True)
     bin_, src, tree = yunshu_launch_paths(engine, ab)
     environ = dict(
-        os.environ,
+        _hermetic.scrub()[0],
         TFB_YUNSHU_BIN=bin_,
         TFB_YUNSHU_SRC=src,
         TMPDIR=str(TMP_DIR),
@@ -455,7 +466,7 @@ def _capture(a, engine, template, variant, trace, ab):
                 record_cmd(proc.pid, trace, 120, template),
                 stdout=xfh,
                 stderr=subprocess.STDOUT,
-                env=dict(os.environ, TMPDIR=str(TMP_DIR)),
+                env=dict(_hermetic.scrub()[0], TMPDIR=str(TMP_DIR)),
             )
         time.sleep(
             ATTACH_SETTLE_S
