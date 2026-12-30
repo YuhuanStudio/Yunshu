@@ -344,7 +344,7 @@ def audio_kind_from_config(
     if {"audio_num_codebooks", "audio_vocab_size", "backbone_flavor"} <= set(config):
         return "TTS"
     if {"audio_vae_config", "dit_config", "lm_config"} <= set(config):
-        return "TTS"  # VoxCPM: 1.5 names no model_type, only its "architecture"
+        return "TTS"  # VoxCPM 1.5 names no model_type
     if model_type == "fish_omni" and config.get("audio_decoder_config"):
         return "TTS"  # Drama 3 as published; the listen-and-reply model of that type has no audio decoder
     if not model_type and str(config.get("target", "")).startswith(
@@ -392,6 +392,15 @@ def is_omni_config(config: dict) -> bool:
         or (isinstance(thinker, dict) and thinker.get("audio_config"))
         or "omni" in str(config.get("model_type", "")).lower()
     )
+
+
+def reserved_positions(config: dict) -> int:
+    """Rows of the position table that hold no token. RoBERTa counts positions from ``pad_token_id + 1``: bge-m3's 8194
+    rows hold 8192 tokens."""
+    kind = str(config.get("model_type") or "").replace("-", "_")
+    if kind not in ("roberta", "xlm_roberta", "camembert"):
+        return 0
+    return int(config.get("pad_token_id") or 0) + 1
 
 
 def diffusion_lm_blocker(model_type: str, model_name: str) -> str | None:
