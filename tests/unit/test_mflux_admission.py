@@ -1,6 +1,7 @@
 """Native image work always owns a measured workspace lease, or is refused."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +21,7 @@ def measured_engine():
     engine = MfluxImageEngine(KLEIN.key)
     engine._family = replace(
         KLEIN,
+        max_side=2048,
         workspace=(
             PictureWorkspace(512, 0, GIB, "synthetic unit fixture"),
             PictureWorkspace(512, 4, 3 * GIB, "synthetic unit fixture"),
@@ -171,6 +173,44 @@ def test_upscaler_requires_its_source_before_admission():
     engine = MfluxImageEngine(SEEDVR2.key)
     with pytest.raises(ValueError, match="images:"):
         engine.workspace_bytes("generate_image", {})
+
+
+@pytest.mark.parametrize("family,references", [(KLEIN, 0), (KLEIN, 4), (SEEDVR2, 1)])
+def test_real_checkpoint_limits_admit_only_measured_envelopes(family, references):
+    from yunshu_engine.media_facts import request_parameters
+
+    engine = MfluxImageEngine(family.key)
+    params = {"images": [b"uploaded"] * references}
+    for side in (64, 512, 1024, family.max_side):
+        estimate = engine.workspace_bytes(
+            "generate_image", params | {"width": side, "height": side}
+        )
+        applicable = [
+            p for p in family.workspace if p.side >= side and p.references >= references
+        ]
+        assert estimate > 0
+        assert estimate >= applicable[0].nbytes * 1.1
+    with pytest.raises(ValueError, match="size:"):
+        engine.workspace_bytes(
+            "generate_image", params | {"width": family.max_side + 64, "height": 64}
+        )
+    descriptor = request_parameters("image", Path(family.key), {})
+    assert descriptor["size"]["max"] == family.max_side
+
+
+def test_real_seed_measurements_bound_a_rectangle_and_default_size():
+    engine = MfluxImageEngine(SEEDVR2.key)
+    params = {"kwargs": {"images": [b"source"]}}
+    assert (
+        engine.workspace_bytes("generate_image", params)
+        == SEEDVR2.workspace[0].reservation
+    )
+    assert (
+        engine.workspace_bytes(
+            "generate_image", params | {"width": 512, "height": 2048}
+        )
+        == SEEDVR2.workspace[1].reservation
+    )
 
 
 @pytest.mark.parametrize("unmeasured", [False, True])

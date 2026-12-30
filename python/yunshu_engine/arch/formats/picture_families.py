@@ -298,6 +298,22 @@ KLEIN = PictureFamily(
     reference_model_class="mflux.models.flux2.variants.edit.flux2_klein_edit.Flux2KleinEdit",
     pipeline_kind="flux2",
     latent_channels=32,
+    max_side=1024,
+    # q4 checkpoint, mflux 0.24 native graph: max(peak-active_before, peak-weights).
+    # Reference points use 4 x 1024px (upstream caps EACH reference at 1024**2).
+    # No area extrapolation: reserve the next measured output/count envelope +10%.
+    workspace=(
+        PictureWorkspace(
+            512, 0, 1177193964, "gpuq 1229-084311-00-codex180-ws-klein512"
+        ),
+        PictureWorkspace(
+            512, 4, 10838506316, "gpuq 1229-084311-00-codex180-ws-klein512"
+        ),
+        PictureWorkspace(1024, 0, 1457074264, "gpuq 1229-164848-00-lead180-klein1024b"),
+        PictureWorkspace(
+            1024, 4, 10838506316, "gpuq 1229-164848-00-lead180-klein1024b"
+        ),
+    ),
 )
 SEEDVR2 = PictureFamily(
     "seedvr2-3b",
@@ -316,6 +332,16 @@ SEEDVR2 = PictureFamily(
     components=("transformer", "vae"),
     tokenizer=None,
     flat_weights=("seedvr2_ema_3b_fp16.safetensors", "ema_vae_fp16.safetensors"),
+    # Original 3B/FP16 VAE; inputs resize to the output before VAE encoding.
+    # Max of peak above active baseline / counted parameters (which overcounts aliases).
+    # Native decode fits at this measured max_side; no Z/Qwen VAE walker is applied.
+    max_side=2048,
+    workspace=(
+        PictureWorkspace(
+            1024, 1, 2742308954, "gpuq 1229-084313-00-codex180-ws-seed1024"
+        ),
+        PictureWorkspace(2048, 1, 3698292000, "gpuq 1229-164855-00-lead180-seed2048b"),
+    ),
 )
 QWEN_EDIT = PictureFamily(
     "qwen-image-edit-2511",
