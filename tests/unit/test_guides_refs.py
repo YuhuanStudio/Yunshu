@@ -28,6 +28,7 @@ PATH_ALLOW = (
     "test_x.py",
     "research/",
     "GPUQ_DIR/",
+    "YUNSHU_HOME/",
     "docs/reports/raw/",
     "~/",
     "/Volumes/",
@@ -74,7 +75,9 @@ def _resolve(p: str) -> bool:
 def test_guide_repo_paths_exist(path):
     """Backticked paths under a repo root (python/, scripts/, tests/, docs/ ...) and bare *.py/*.metal names must exist."""
     missing = []
-    for tok in re.findall(r"`([^`\n]+)`", path.read_text()):
+    # An external source citation can name files in that source's repository.
+    text = re.sub(r"\[[^\]\n]*\]\(https?://[^)]+\)", "", path.read_text())
+    for tok in re.findall(r"`([^`\n]+)`", text):
         for p in re.findall(rf"[\w./-]+\.{SUFFIX}\b", tok):
             if (
                 p.startswith(("http", "~", "/"))

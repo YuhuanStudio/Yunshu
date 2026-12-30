@@ -139,11 +139,13 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
            "host_us_per_round": {"base_median": 1, "cand_median": 1, "reps": 8, "threshold_us": 20, "verdict": "same",
                                  "diff": {"median": 0, "lo": -1, "hi": 1}}, "speed_pairs": False, "speed_pairs_reason": "ok"}  # fmt: skip
 
+    records = [res, {**res, "mode": "dflash"}]
+
     class FakeQ:
         def submit(self, label, argv, **kw):
             sub.update(label=label, argv=argv, **kw)
             out = Path(argv[argv.index("--out") + 1])
-            out.write_text(json.dumps([res]))
+            out.write_text(json.dumps(records))
             return "j1"
 
         def wait(self, jid, **kw):
@@ -179,6 +181,13 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
     assert "PASS" in capsys.readouterr().out
     res["status"] = "FAIL"
     assert cli.cmd_refequiv(ns) == 1
+    res["status"] = "INCONCLUSIVE"
+    assert cli.cmd_refequiv(ns) == 2
+    records.pop()
+    res["status"] = "PASS"
+    assert cli.cmd_refequiv(ns) == 2  # missing requested dflash
+    records.clear()
+    assert cli.cmd_refequiv(ns) == 2
 
 
 def test_worker_prompt_is_the_same_text_in_every_process_and_new_each_request():
@@ -358,3 +367,39 @@ def test_a_small_ci_excluding_zero_is_slower_when_a_second_base_process_shows_th
         and r["status"] == "FAIL"
         and r["speed_pairs"]
     )
+
+
+def test_completion_requires_every_requested_mode_and_documented_acceptance():
+    cases = [
+        ([], 2),
+        ([{"mode": "mtp", "status": "PASS"}], 2),
+        (
+            [
+                {"mode": "mtp", "status": "PASS"},
+                {"mode": "default", "status": "INCONCLUSIVE"},
+            ],
+            2,
+        ),
+        ([{"mode": "mtp", "status": "PASS"}, {"mode": "default", "status": "PASS"}], 0),
+        ([{"mode": "mtp", "status": "FAIL"}], 1),
+        (
+            [
+                {"mode": "mtp", "status": "ACCEPTED"},
+                {"mode": "default", "status": "PASS"},
+            ],
+            2,
+        ),
+        (
+            [
+                {
+                    "mode": "mtp",
+                    "status": "ACCEPTED",
+                    "accepted_reason": "documented exception",
+                },
+                {"mode": "default", "status": "PASS"},
+            ],
+            0,
+        ),
+    ]
+    for results, code in cases:
+        assert runner.completion_code(results, ["mtp", "default"]) == code

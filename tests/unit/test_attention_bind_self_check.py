@@ -76,6 +76,33 @@ def test_a_module_the_block_reproduces_binds():
     assert registry.bind("attention", "plain_gqa", _Attn(), {}, 0).kind == "plain_gqa"
 
 
+def test_a_block_exception_is_refused_when_the_stock_projection_norm_runs():
+    pytest.importorskip("mlx_vlm")
+    from mlx_vlm.models.olmo2.config import ModelConfig
+    from mlx_vlm.models.olmo2.language import Attention
+
+    cfg = ModelConfig(
+        model_type="olmo2",
+        hidden_size=64,
+        num_hidden_layers=1,
+        intermediate_size=128,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=16,
+        rms_norm_eps=1e-6,
+        vocab_size=64,
+    )
+    attn = Attention(cfg)
+    x = mx.zeros((1, 5, 64))
+    assert attn(x).shape == x.shape
+    # OLMo norms the whole projection. The staged per-head norm throws, and
+    # must not be installed as if the stock module needed unavailable state.
+    with pytest.raises(
+        registry.BindRefusedError, match="native failed where the module runs"
+    ):
+        registry.bind("attention", "qk_norm_gqa", attn, {}, 0)
+
+
 def test_a_module_with_a_gate_the_block_skips_is_refused_and_counted():
     from yunshu_engine import fallbacks
 

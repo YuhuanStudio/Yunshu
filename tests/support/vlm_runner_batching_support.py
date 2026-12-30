@@ -43,6 +43,9 @@ class FakeDriver:
         self.requests.append(req)
         self.rows.append([req, 0, n])
         self.max_rows = max(self.max_rows, len(self.rows))
+        stats = getattr(req.handle, "stats", None)
+        if stats is not None:  # as the driver: it says what the admitted row does
+            stats.used_draft = bool(req.draft and self.can_draft)
 
     def remove(self, handle, *, failed=False):
         self.removed.append(handle)

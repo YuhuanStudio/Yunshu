@@ -92,6 +92,7 @@ export function capabilityTags(card: unknown): string[] {
 export function ModelFacts({
   model,
   card,
+  originShown,
   local,
   connection,
   online,
@@ -100,6 +101,8 @@ export function ModelFacts({
 }: {
   model: Model;
   card: unknown;
+  /** The page shows where the model comes from: licence, base model and languages are said there. */
+  originShown: boolean;
   local?: LocalModel | null;
   connection: Connection;
   online: boolean;
@@ -108,8 +111,12 @@ export function ModelFacts({
 }) {
   const identity = identityOf(model.id);
   const profile = card ? parseProfile(card) : null;
-  const kind = shownKind(model);
+  const kind = model.card_kind === "omni" ? "omni" : shownKind(model);
   const { inputs, outputs } = modalitiesOf(identity);
+  // The checkpoint's own answers that the engine cannot give yet: shown, and said to be missing.
+  const own = model.checkpoint_modalities;
+  const later = (own?.output ?? []).filter((m) => !outputs.includes(m));
+  const duplexLater = own?.not_served.includes("full duplex") ?? false;
   const params =
     local?.parameters ??
     (profile?.parameters ? paramsText(profile.parameters) : null);
@@ -142,8 +149,17 @@ export function ModelFacts({
           {bits != null && (
             <Fact label={t("models.detail.facts.quant")}>
               <span className="font-mono">
-                {t("models.detail.facts.bits", { bits })}
+                {t("models.detail.facts.bits", {
+                  bits: profile?.widths.length
+                    ? [...profile.widths].sort((a, b) => a - b).join(" / ")
+                    : bits,
+                })}
               </span>
+            </Fact>
+          )}
+          {bits == null && profile?.dtype && (
+            <Fact label={t("models.detail.facts.precision")}>
+              <span className="font-mono">{profile.dtype.toUpperCase()}</span>
             </Fact>
           )}
           {context != null && (
@@ -177,6 +193,27 @@ export function ModelFacts({
                 {local.complete
                   ? t("models.detail.facts.complete")
                   : t("models.detail.facts.incomplete")}
+              </span>
+            </Fact>
+          )}
+          {!originShown && profile?.license && (
+            <Fact label={t("models.detail.facts.license")}>
+              <span className="break-words">{profile.license}</span>
+            </Fact>
+          )}
+          {!originShown && profile && profile.baseModel.length > 0 && (
+            <Fact label={t("models.detail.facts.base")}>
+              <span className="break-all">{profile.baseModel[0]}</span>
+            </Fact>
+          )}
+          {!originShown && profile && profile.languages.length > 0 && (
+            <Fact label={t("models.detail.facts.languages")}>
+              <span title={profile.languages.join(", ")}>
+                {profile.languages.length > 4
+                  ? t("models.detail.facts.languageCount", {
+                      count: profile.languages.length,
+                    })
+                  : profile.languages.join(", ")}
               </span>
             </Fact>
           )}
@@ -216,6 +253,11 @@ export function ModelFacts({
             </Fact>
           )}
         </dl>
+        {model.support?.tier === "not_supported" && (
+          <p className="text-xs text-warning">
+            {t("models.detail.facts.unsupported")}
+          </p>
+        )}
         {model.loaded && !model.pinned && model.expires_in_s != null && (
           <p className="text-xs text-muted-foreground">
             {t("models.retention.releaseIn", {
@@ -253,8 +295,28 @@ export function ModelFacts({
                     {modalityLabel(m)}
                   </Badge>
                 ))}
+                {later.map((m) => (
+                  <Badge key={`later-${m}`} variant="outline">
+                    {modalityLabel(m)}
+                  </Badge>
+                ))}
+                {own?.full_duplex && (
+                  <Badge variant={duplexLater ? "outline" : "secondary"}>
+                    {t("models.modality.fullDuplex")}
+                  </Badge>
+                )}
               </span>
             </div>
+            {(later.length > 0 || duplexLater) && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t("models.modality.notServed", {
+                  list: [
+                    ...later.map(modalityLabel),
+                    ...(duplexLater ? [t("models.modality.fullDuplex")] : []),
+                  ].join(t("models.modality.join")),
+                })}
+              </p>
+            )}
           </div>
         )}
         {caps.length > 0 && (

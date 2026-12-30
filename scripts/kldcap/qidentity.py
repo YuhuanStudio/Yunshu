@@ -104,6 +104,8 @@ def fingerprint(suite: str, *, teacher: bool = False, level: str = "change") -> 
         data("quality_short.jsonl")
         if suite == "busy":
             code("qbusy")
+            # qbusy installs this in place of qrun.give_up, so the text of qrun no longer says when the busy client leaves: hash the client itself.
+            code("qleave")
             data("quality_corpus.jsonl")
     elif suite == "hand":
         code("qplan", (*common, "stable_cut", "corpus"))

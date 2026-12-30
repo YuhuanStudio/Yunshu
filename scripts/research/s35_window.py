@@ -20,6 +20,17 @@ A cell the arm cannot serve is recorded as {"supported": false, "why": "<source 
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import contextlib
@@ -192,7 +203,7 @@ def make_qwen4_shim(dst: Path, src: Path) -> None:
 def start_server(spec: dict, work: Path, ready_s: float) -> subprocess.Popen:
     env = {
         k: v
-        for k, v in os.environ.items()
+        for k, v in _hermetic.scrub()[0].items()
         if not k.startswith(("ANTHROPIC_", "OPENAI_", "YUNSHU_", "OMLX_"))
     }
     env.update(HF_HUB_OFFLINE="1", NO_PROXY="127.0.0.1")
@@ -239,7 +250,7 @@ def start_server(spec: dict, work: Path, ready_s: float) -> subprocess.Popen:
         cmd,
         stdout=log,
         stderr=subprocess.STDOUT,
-        env=env,
+        env=_hermetic.server_env(declared=env),
         cwd=cwd,
         start_new_session=True,
     )

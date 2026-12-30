@@ -145,8 +145,8 @@ finished with rc 0; r23 is running, r24–r35 and replacement rounds r0–r5
 (`-re`) remain queued. There are 198 questions without a successful reference
 result, including one attempted but unresolved item. Repeated jobs share the
 resumable arm file; rc 0 denotes a completed time-budget round, not a complete
-benchmark. The raw report is retained in
-`/Volumes/P5Plus/yunshu-build/audit/harvest-1003/mmlu-report-resume.txt`.
+benchmark. The raw report is retained outside the repository
+(`mmlu-report-resume.txt`).
 CPU contention flags do not invalidate accuracy scores; no timing comparison
 is derived from these accuracy jobs. The existing IFEval/BFCL/needle rows retain
 their earlier status; this harvest updates MMLU-Pro only. When they finish, re-run the report command per

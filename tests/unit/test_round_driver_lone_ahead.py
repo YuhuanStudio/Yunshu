@@ -166,6 +166,7 @@ def test_queue_ahead_commits_whole_and_leaves_the_next_forward_open(monkeypatch)
     d._open = True
     seen: list = []
     _stub_mx(monkeypatch, seen)
+    monkeypatch.setattr(dm, "safe_tokens", lambda t: t)
     toks = [Tok(7), Tok(8)]
     nxt = [Tok(17), Tok(18)]
     d._draw = lambda items, hidden, **_: [

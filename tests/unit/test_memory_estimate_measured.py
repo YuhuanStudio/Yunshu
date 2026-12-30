@@ -87,3 +87,28 @@ def test_a_quantized_head_adds_no_transient():
         measured=(12288, 0, 0),
     )
     assert gate.head_bytes == 0
+
+
+def test_cache_descriptor_keeps_fixed_and_prefill_only_bytes():
+    cost = ma.CacheCost.from_samples(
+        256, 512, (2048 + 256 * 64, 256 * 32, 2), (2048 + 512 * 64, 512 * 32, 2)
+    )
+    assert cost == (64, 32, 2) and cost.fixed == 2048
+    gate = ma.build_gate(
+        {},
+        total_bytes=16 * GIB,
+        ceiling_gb=None,
+        reserve_gb=None,
+        measured=cost,
+        workspace=(1000, 0),
+    )
+    assert gate.cache_fixed == 2048 and gate.kv_per_token == 64
+    assert gate.expand_per_token == 16 and gate.retained_per_token == 32
+
+
+def test_cache_descriptor_rejects_invalid_sample_lengths():
+    import pytest
+
+    for n1, n2 in ((256, 256), (512, 256), (-1, 256)):
+        with pytest.raises(ValueError, match="increasing nonnegative"):
+            ma.CacheCost.from_samples(n1, n2, (1, 0, 0), (2, 0, 0))

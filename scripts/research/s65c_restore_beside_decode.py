@@ -40,10 +40,20 @@ Run through gpuq; the server is killed on every exit. No paid keys (web search d
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -769,7 +779,7 @@ def main() -> int:
     )
     tok = _tokenizer_cache()
 
-    env = dict(os.environ)
+    env = dict(_hermetic.scrub()[0])
     env.pop("YUNSHU_AUTH_TOKEN", None)
     env.update(
         {
@@ -805,7 +815,7 @@ def main() -> int:
                 "--model",
                 MODEL_DIR,
             ],
-            env=env,
+            env=_hermetic.server_env(declared=env),
             stdout=lf,
             stderr=subprocess.STDOUT,
             cwd=root,

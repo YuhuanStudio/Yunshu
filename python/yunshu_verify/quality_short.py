@@ -221,7 +221,7 @@ def _kl(x: dict) -> str:
 
 
 def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
-    """``--paths short --calibrate``: the base captured twice and one neutral arm, each against the base. It shows whether a sound
+    """``--paths short --calibrate``: the base twice and the three fp32 reduction arms, each against the base. It shows whether a sound
     candidate passes and how far two runs of one commit lie apart (``qshort.SE_SCALE``)."""
     from . import quality
 
@@ -229,7 +229,10 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
     arms = [
         base,
         quality.ArmSpec("again", base.arm, env=base.env, suffix=".again"),
-        quality.ArmSpec("n-ulp1", base.arm, "n-ulp=1", base.env),
+        *(
+            quality.ArmSpec(n, base.arm, mode, base.env | env)
+            for n, mode, env, _ in quality.chosen_neutral("")
+        ),
     ]
     ensure(ctx, arms)
     if ctx.jobs and a.no_wait:
@@ -248,7 +251,7 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
 
     refused = compared = 0
     long_ref = qjudge.load_ref(quality_teacher.ensure(ctx, "main"))
-    for name in ("again", "n-ulp1"):
+    for name in (s.name for s in arms[1:]):
         doc = judge(
             teacher_root(ctx), {"base": dirs["base"], "cand": dirs[name]}, a.boot
         )

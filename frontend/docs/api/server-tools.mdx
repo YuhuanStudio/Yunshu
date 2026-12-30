@@ -24,11 +24,11 @@ Server tools are configured on the server through settings (see [Configuration](
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | Search backend: `auto`, `none`, `searxng`, `brave`, `tavily`, `exa`, `serper`, `perplexity`, `ddg_html`, `wikipedia`, `mwmbl`, `mojeek`, `marginalia`. `auto` queries several lightweight and configured providers in parallel and merges the results; `none` disables search. |
-| `YUNSHU_WEB_KEYLESS` | on | Allow keyless DuckDuckGo (best effort, may be blocked) and Wikipedia in `auto` mode. |
+| `YUNSHU_WEB_KEYLESS` | on | Allow the keyless sources in `auto` mode: Wikipedia, plus weather and news feeds. DuckDuckGo HTML needs `YUNSHU_WEB_DDG=1` too. |
 | `YUNSHU_SEARXNG_URL` | unset | Base URL of a self-hosted SearXNG instance (JSON output enabled). Optional. |
 | `YUNSHU_BRAVE_API_KEY`, `YUNSHU_TAVILY_API_KEY`, `YUNSHU_EXA_API_KEY`, `YUNSHU_SERPER_API_KEY`, `YUNSHU_PERPLEXITY_API_KEY`, `YUNSHU_MOJEEK_API_KEY`, `YUNSHU_MARGINALIA_API_KEY` | unset | Keys for the keyed providers. A configured key joins `auto`. |
 | `YUNSHU_WEB_SEARCH_RESULTS` | 5 | Results returned per search call. |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 1.0 s | Per-provider deadline in `auto` mode. |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 4.0 s | Per-provider deadline in `auto` mode. |
 | `YUNSHU_WEB_RESEARCH` | off | Enrich snippets with excerpts from the origin pages (the fetched URLs leave the machine). |
 | `YUNSHU_WEB_FETCH` | on | Serve `web_fetch`. Off: web fetch requests get an `unavailable` error. |
 | `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | off | Let `web_fetch` reach private, loopback and link-local addresses. |
@@ -58,6 +58,7 @@ Declare the tool in `tools`:
 | `max_uses` | supported | After this many calls in one request, further calls return a `max_uses_exceeded` error result. |
 | `allowed_domains`, `blocked_domains` | supported | Filter results by domain (a domain also matches its subdomains). |
 | `user_location` | supported | Passed to the search provider as a location hint. |
+| `response_inclusion` | accepted and ignored | `web_search_20260318` only. Upstream it decides whether the nested `server_tool_use` / `web_search_tool_result` pairs a code-execution call produced while consuming a result come back; a search the model made directly always comes back in full, and every search here is one, so the default is what this server emits. |
 | `cache_control`, `allowed_callers`, `defer_loading` | accepted and ignored | |
 
 The response content interleaves these blocks:
@@ -82,7 +83,7 @@ The response content interleaves these blocks:
 ]
 ```
 
-A failed search returns `content: {"type": "web_search_tool_result_error", "error_code": "..."}` with codes `unavailable`, `max_uses_exceeded`, `too_many_requests`, `invalid_input`, `query_too_long` (queries over 400 characters). `usage.server_tool_use.web_search_requests` counts the calls.
+A failed search returns `content: {"type": "web_search_tool_result_error", "error_code": "..."}` with codes `invalid_tool_input`, `query_too_long` (queries over 400 characters), `too_many_requests`, `max_uses_exceeded` and `unavailable`. `usage.server_tool_use.web_search_requests` counts the calls.
 
 ### Web fetch
 

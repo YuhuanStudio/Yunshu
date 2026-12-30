@@ -47,6 +47,7 @@ import numpy as np
 from . import qjudge, qlong, qstats
 
 VERSION = "6"
+MIN_NEUTRALS = 3  # the existing standalone-calibration requirement (lead, 12-24)
 C = 3.5
 FLOOR = 0.003  # of the path's mean KLD (nats); see ``size`` for the other cells
 NATS = 2 * 0.01**2  # a loss of KLD or regret below it does not count (see above)
@@ -130,6 +131,8 @@ class Judged:
         None  # smallest loss this comparison FAILs 4 times in 5
     )
 
+    absolute: dict | None = None  # nats beside percentages, especially near a zero base
+
     def doc(self) -> dict:
         return dict(self.__dict__)
 
@@ -174,6 +177,16 @@ def judge(
     if by_text:
         upper, detects = ((share_of(x[0]), x[1]) for x in (upper, detects))
     out = Judged("PASS", "", worst, cell, upper, detects)
+    out.absolute = dict(
+        base_kld=cmp["base"]["kld"],
+        kld_change=(share_of(k["diff"]) * cmp["base"]["kld"] if by_text else k["diff"]),
+        kld_upper=(
+            upper[0] * cmp["base"]["kld"]
+            if by_text
+            else k["diff"] + z * k["se"] * scale
+        ),
+        floor=NATS,
+    )
     margin = margin or (RELEASE_MARGIN if level == "release" else MARGIN)[kind(path)]
     margin = (max(margin[0], least), margin[1])
     if worst > C:
@@ -183,6 +196,11 @@ def judge(
         if by_text and cell == "kld":
             loss = share_of(loss)
         out.reason = f"{cell} worse by {100 * loss:.1f} %"
+        if cell.split("[")[0] in ("kld", "nll"):
+            delta = (
+                loss * cmp["base"]["kld"] if by_text and cell == "kld" else x["diff"]
+            )
+            out.reason += f" (change {delta:+.6g} nats; base KLD {cmp['base']['kld']:.6g}; absolute floor {NATS:.6g})"
     elif upper[0] > margin[0] or upper[1] > margin[1]:
         out.verdict = "INCONCLUSIVE"
         out.reason = (
@@ -483,7 +501,7 @@ def since(
 
 def noise_check(comparisons: dict[str, dict[str, dict]]) -> dict:
     """Whether arithmetic-only variants of the base behave as the rule assumes on this model. ``comparisons``: neutral arm -> path -> comparison with
-    the base. No arm may FAIL, and at least one must really perturb the model (move half the tokens of most paths): variants that move a handful of
+    the base. No arm may FAIL, and three must really perturb the model (move half the tokens of most paths): variants that move a handful of
     tokens by 1e-8 nats prove nothing about noise."""
     arms, failed, moving = {}, [], []
     for arm, per in comparisons.items():
@@ -499,11 +517,17 @@ def noise_check(comparisons: dict[str, dict[str, dict]]) -> dict:
         arms[arm] = dict(
             moved=float(np.median(moved)) if moved else 0.0,
             undecided=[p for p, j in verdicts.items() if j.verdict == "INCONCLUSIVE"],
-            paths={p: j.doc() for p, j in verdicts.items()},
+            paths={
+                p: j.doc() | {"moved": per[p]["moved"]} for p, j in verdicts.items()
+            },
+        )
+    if len(moving) < MIN_NEUTRALS:
+        failed.append(
+            f"{len(moving)} neutrals move this model; {MIN_NEUTRALS} are needed"
         )
     return dict(
         rule=VERSION,
-        ok=not failed and bool(moving),
+        ok=not failed,
         failed=failed,
         perturbing=moving,
         arms=arms,
@@ -517,7 +541,7 @@ def unreliable(checked: dict, moved: set[str]) -> list[str]:
         return []
     arms = {n: a for n, a in checked.get("arms", {}).items() if n in checked.get("perturbing", [])}  # fmt: skip
     if not arms:
-        return checked["failed"] or ["no neutral arm perturbs it"]
+        return checked.get("failed") or ["no neutral arm perturbs it"]
     out = []
     for path in sorted(moved):
         seen = {n: a["paths"][path] for n, a in checked["arms"].items() if path in a["paths"]}  # fmt: skip
@@ -526,6 +550,14 @@ def unreliable(checked: dict, moved: set[str]) -> list[str]:
             out.append(f"{path}: a neutral arm FAILs it ({'; '.join(bad)})")
         elif not set(seen) & set(arms):
             out.append(f"{path}: no neutral arm was judged on it")
+        else:
+            witnesses = [
+                n for n, j in seen.items() if n in arms and j.get("moved", 0.0) >= 0.5
+            ]
+            if len(witnesses) < MIN_NEUTRALS:
+                out.append(
+                    f"{path}: {len(witnesses)} neutrals move this path; {MIN_NEUTRALS} are needed (legacy files without per-path movement cannot certify it)"
+                )
     return out
 
 

@@ -73,9 +73,9 @@ logger = logging.getLogger(__name__)
 async def engine_round(req, request) -> RoundStream:
     """Start one streaming generation round for ``req`` (a function-tools Responses request)."""
     from ..error_envelope import EngineStreamError
-    from ..memory_refusal import openai_prompt_too_long
     from ..routers.responses import responses_round
     from ..streaming import with_sse_keepalive
+    from ..wire.responses_dialect import memory_abort_args
 
     rnd = await responses_round(req, request)
     if rnd.response is not None:
@@ -98,11 +98,9 @@ async def engine_round(req, request) -> RoundStream:
                 yield d
             rnd.complete()
         except MemoryError as exc:
-            body = openai_prompt_too_long(exc)
             for d in enc.abort(
-                "context_length_exceeded" if body else "server_error",
-                body["error"]["message"] if body else "Insufficient GPU memory",
-            ):
+                *memory_abort_args(exc)
+            ):  # as the Responses stream says it
                 yield d
         except Exception as exc:
             logger.error("Responses server-tool round failed", exc_info=True)

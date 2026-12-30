@@ -24,11 +24,11 @@ Anthropic 與 OpenAI 的 API 中，有些工具是由伺服器執行，而不是
 | 設定 | 預設 | 意義 |
 | --- | --- | --- |
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | 搜尋後端：`auto`、`none`、`searxng`、`brave`、`tavily`、`exa`、`serper`、`perplexity`、`ddg_html`、`wikipedia`、`mwmbl`、`mojeek`、`marginalia`。`auto` 會並行查詢多個輕量與已設定的提供者並合併結果；`none` 停用搜尋。 |
-| `YUNSHU_WEB_KEYLESS` | 開啟 | 在 `auto` 模式下允許免金鑰的 DuckDuckGo（盡力而為，可能被封鎖）與 Wikipedia。 |
+| `YUNSHU_WEB_KEYLESS` | 開啟 | 在 `auto` 模式下允許免金鑰來源：Wikipedia，以及天氣與新聞源。DuckDuckGo HTML 還需 `YUNSHU_WEB_DDG=1`。 |
 | `YUNSHU_SEARXNG_URL` | 未設定 | 自行架設的 SearXNG 基底 URL（需啟用 JSON 輸出）。選用。 |
 | `YUNSHU_BRAVE_API_KEY`、`YUNSHU_TAVILY_API_KEY`、`YUNSHU_EXA_API_KEY`、`YUNSHU_SERPER_API_KEY`、`YUNSHU_PERPLEXITY_API_KEY`、`YUNSHU_MOJEEK_API_KEY`、`YUNSHU_MARGINALIA_API_KEY` | 未設定 | 需要金鑰的提供者所用的金鑰。設定後會加入 `auto`。 |
 | `YUNSHU_WEB_SEARCH_RESULTS` | 5 | 每次搜尋呼叫回傳的結果數。 |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 1.0 秒 | `auto` 模式下每個提供者的期限。 |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 4.0 秒 | `auto` 模式下每個提供者的期限。 |
 | `YUNSHU_WEB_RESEARCH` | 關閉 | 用來源頁面的摘錄豐富化搜尋摘要（被擷取的 URL 會離開本機）。 |
 | `YUNSHU_WEB_FETCH` | 開啟 | 提供 `web_fetch`。關閉時，網頁擷取請求會得到 `unavailable` 錯誤。 |
 | `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | 關閉 | 讓 `web_fetch` 可以連到私有、loopback 與 link-local 位址。 |
@@ -58,6 +58,7 @@ Anthropic 與 OpenAI 的 API 中，有些工具是由伺服器執行，而不是
 | `max_uses` | 支援 | 單一請求中達到此呼叫次數後，後續呼叫會得到 `max_uses_exceeded` 錯誤結果。 |
 | `allowed_domains`、`blocked_domains` | 支援 | 依網域過濾結果（網域也會比對其子網域）。 |
 | `user_location` | 支援 | 作為位置提示傳給搜尋提供者。 |
+| `response_inclusion` | 接受但忽略 | 僅 `web_search_20260318`。上游用它決定程式執行（code execution）在取用結果時所產生的巢狀 `server_tool_use` / `web_search_tool_result` 是否回覆；模型直接進行的搜尋一律完整回覆，而這裡的搜尋都是直接的，因此預設值就是本伺服器送出的內容。 |
 | `cache_control`、`allowed_callers`、`defer_loading` | 接受但忽略 | |
 
 回應內容會交錯出現下列區塊：
@@ -82,7 +83,7 @@ Anthropic 與 OpenAI 的 API 中，有些工具是由伺服器執行，而不是
 ]
 ```
 
-搜尋失敗時回傳 `content: {"type": "web_search_tool_result_error", "error_code": "..."}`，錯誤碼有 `unavailable`、`max_uses_exceeded`、`too_many_requests`、`invalid_input`、`query_too_long`（查詢超過 400 個字元）。`usage.server_tool_use.web_search_requests` 記錄呼叫次數。
+搜尋失敗時回傳 `content: {"type": "web_search_tool_result_error", "error_code": "..."}`，錯誤碼有 `invalid_tool_input`、`query_too_long`（查詢超過 400 個字元）、`too_many_requests`、`max_uses_exceeded`、`unavailable`。`usage.server_tool_use.web_search_requests` 記錄呼叫次數。
 
 ### 網頁擷取
 

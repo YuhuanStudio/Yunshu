@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify import paths as host  # noqa: E402
+from yunshu_verify import hermetic  # noqa: E402
+from yunshu_verify import paths as host
 
 CHECKPOINT = str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
 DRAFTER = str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2")
@@ -840,16 +841,6 @@ def verify_pinned_binary(path: str, sha256: str) -> None:
         raise PinMismatch(f"{path} sha256 {h.hexdigest()} is not the pin {sha256}")
 
 
-def scrubbed_env(environ: dict, extra: dict | None = None) -> dict:
-    env = {
-        k: v
-        for k, v in environ.items()
-        if not k.startswith(SCRUB_PREFIXES) and k not in ("PYTHONPATH", "PYTHONHOME")
-    }
-    env.update(extra or {})
-    return env
-
-
 def omlx_model_settings(
     model_id: str, a8_off: bool = False, version: int | None = None
 ) -> dict:
@@ -918,7 +909,9 @@ def build_launch(
                 "--port",
                 p,
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {
                 "yunshu_vlm_draft": "unset (auto-discovery)",
                 "models_dir": "$HOME/.yunshu/models",
@@ -946,7 +939,9 @@ def build_launch(
                 "--prompt-concurrency",
                 "8",
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {"speculative": "none", "decode_concurrency": 8, "prompt_concurrency": 8},
             {str(Path(home) / ".cache/huggingface/hub/.snapshot014"): ""},
             {},
@@ -993,7 +988,9 @@ def build_launch(
                 "--log-level",
                 "info",
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             flags,
             {str(settings): settings_text},
             {str(Path(home) / "omlx-models" / mid): CHECKPOINT},
@@ -1001,7 +998,9 @@ def build_launch(
     if engine == "splash":
         # Splash keeps its models under the user's ~/Library/Application Support/Splash (read only for us);
         # a separate instance on our port, SSD cache off (its default), nothing written to the user's service.
-        env = scrubbed_env(environ, base_env)
+        env = hermetic.scrub(
+            base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+        )[0]
         return Launch(
             [
                 SPLASH_BIN,
@@ -1054,7 +1053,9 @@ def build_launch(
                 "--cache-dir",
                 str(Path(home) / "mtplx-cache"),
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {
                 "profile": "turbo",
                 "generation_mode": "mtp (default)",
@@ -1091,7 +1092,9 @@ def build_launch(
                 NO_THINK_KWARGS,
                 "--no-webui",
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {
                 "ctx": ctx,
                 "parallel": parallel,
@@ -1185,10 +1188,12 @@ def build_launch(
                     else []
                 ),
             ],
-            scrubbed_env(
-                environ,
+            hermetic.scrub(
                 {**base_env, "HF_HOME": str(Path(home) / "hf")},
-            ),
+                base=environ,
+                pythonpath=False,
+                drop_prefixes=SCRUB_PREFIXES,
+            )[0],
             {
                 "kv_format": "bf16 (lossless)",
                 "reasoning_effort": "none",
@@ -1238,7 +1243,9 @@ def build_launch(
                 "--max-context",
                 str(int(ctx_tokens)),
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {
                 "kv_format": "bf16 (lossless)",
                 "reasoning_effort": "none",
@@ -1275,7 +1282,9 @@ def build_launch(
                     else []
                 ),
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             # --parallel N streams, each of --context tokens (its own startup line: 'Qwen3.8-27B: 1 streams of 140000
             # tokens'), so a concurrent cell passes N and a context sized to the cell, not 140000
             {
@@ -1322,7 +1331,9 @@ def build_launch(
                 NO_THINK_KWARGS,
                 "--no-webui",
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {
                 "ctx": ctx,
                 "parallel": parallel,
@@ -1367,7 +1378,9 @@ def build_launch(
                 "--log-level",
                 "info",
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {
                 "mtp": "model_settings mtp_enabled=true (verify in log)",
                 "memory_guard_gb": 120,
@@ -1405,7 +1418,9 @@ def build_launch(
                 NO_THINK_KWARGS,
                 "--no-webui",
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {"ctx": ctx, "spec_type": "draft-mtp", "n_max": 3},
             {},
             {},
@@ -1433,7 +1448,9 @@ def build_launch(
                 # newcomer beside (default 1; mlx-serve serve --help). A concurrent cell serves N clients
                 *(["--max-concurrent", str(parallel)] if parallel > 1 else []),
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {
                 "ctx_size": int(ctx_tokens),
                 "spec_mode": "mtp",
@@ -1464,7 +1481,12 @@ def build_launch(
             # :360): without it every request re-prefills and warm / follow-up cells measure nothing. A user who
             # serves long conversations turns it on; disk persistence is then on by default (:78-91, :322, files
             # under ~/.cache/mlx-vlm/apc, apc.py:84-89, inside the isolated HOME)
-            scrubbed_env(environ, {**base_env, "APC_ENABLED": "1"}),
+            hermetic.scrub(
+                {**base_env, "APC_ENABLED": "1"},
+                base=environ,
+                pythonpath=False,
+                drop_prefixes=SCRUB_PREFIXES,
+            )[0],
             {
                 "speculative": "dflash",
                 "draft_kind": "dflash",
@@ -1504,7 +1526,9 @@ def build_launch(
                 *(["--spec-draft-n-max", "7"] if dflash2 else []),
                 "--metrics",
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {
                 "spec_type": "draft-dflash2" if dflash2 else "draft-mtp",
                 "reasoning": "off",
@@ -1529,7 +1553,9 @@ def build_launch(
                 "--chat-template-args",
                 NO_THINK_KWARGS,
             ],
-            scrubbed_env(environ, base_env),
+            hermetic.scrub(
+                base_env, base=environ, pythonpath=False, drop_prefixes=SCRUB_PREFIXES
+            )[0],
             {"speculative": "none"},
             # mlx_lm.server lists the HF cache on /v1/models (scan_cache_dir raises CacheNotFound
             # when the hub dir is missing: the 2026-11-03 smoke's 500). An empty hub dir in the
@@ -1565,14 +1591,16 @@ def build_launch(
                 *conc_args,
             ],
             # the pinned run launches with self-update off: 0.2.26 replaced its own binary mid-run
-            scrubbed_env(
-                environ,
+            hermetic.scrub(
                 {
                     **base_env,
                     "KAPITSA_HOME": kh,
                     **({"KAPITSA_NO_AUTO_UPDATE": "1", "CI": "true"} if pinned else {}),
                 },
-            ),
+                base=environ,
+                pythonpath=False,
+                drop_prefixes=SCRUB_PREFIXES,
+            )[0],
             {
                 "model": "27b",
                 "spec_mode": "dflash",

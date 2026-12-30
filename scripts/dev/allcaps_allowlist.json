@@ -1,4 +1,5 @@
 {
+  "yunshu_engine/round_driver/finite.py:NONFINITE_TOKEN": "invalid token protocol marker outside the nonnegative model vocabulary, not a tunable",
   "yunshu_engine/apc_manager.py:DEFAULT_PREFILL_TPS": "the prefill speed assumed until one is measured",
   "yunshu_engine/apc_manager.py:PREFILL_SAMPLE_TOKENS": "sample floor of a measurement, derived beside it",
   "yunshu_engine/apc_manager.py:EVICT_WAIT_S": "how long an evicted conversation may make its next turn wait, derived beside it",
@@ -936,5 +937,12 @@
   "yunshu_engine/image_metadata.py:USER_COMMENT_TAG": "EXIF tag 0x9286 UserComment, the tag mflux writes its recipe into (SPEC-145); an identifier, not a tunable",
   "yunshu_verify/quality.py:BESIDE_MARGIN": "share over the highest measured peak of a capture cell (SPEC-182): its bytes are the same every run",
   "yunshu_verify/quality.py:HISTORY_FILES": "bounds how many queue records are read for a peak history (SPEC-182); no behaviour of the engine",
-  "yunshu_verify/quality.py:HISTORY_RECORDS": "newest captures of one cell whose peak counts (SPEC-182): the footprint follows the code"
+  "yunshu_verify/quality.py:HISTORY_RECORDS": "newest captures of one cell whose peak counts (SPEC-182): the footprint follows the code",
+  "yunshu_engine/request.py:SEED_MASK64": "the 64-bit width a request seed is reduced to, the width the sampler keys on",
+  "yunshu_gateway/request_common.py:SEED_MASK64": "the 64-bit width every dialect folds a request seed to",
+  "yunshu_engine/exceptions.py:OUT_OF_MEMORY_RETRY_S": "seconds a client waits before retrying a request the device ran memory for: the number MemoryLedger.RETRY_AFTER_S already asks of a held request",
+  "yunshu_engine/memory_admission.py:BUFFER_TOO_LARGE": "the words MLX uses for an array above the largest Metal buffer; not a tuning value",
+  "yunshu_engine/memory_admission.py:OUT_OF_MEMORY_MARK": "a fixed wire mark of the engine's text error channel, not a tuning value",
+  "yunshu_gateway/model_hub.py:HUB": "the public address of the Hugging Face Hub, not a tuning value",
+  "yunshu_gateway/model_hub.py:VERSION": "the shape of a kept record, raised when it changes; not a tuning value"
 }

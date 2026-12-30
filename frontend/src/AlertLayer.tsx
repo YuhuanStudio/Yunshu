@@ -3,9 +3,7 @@ import { t, tr, useLocale } from "./i18n/index.ts";
 import { age } from "./i18n/format.ts";
 import { loadFailure } from "./load-failure.ts";
 import { isCalm } from "./outage-view";
-import {
-  Pressable,
-} from "@yuhuanowo/yunui";
+import { Pressable } from "@yuhuanowo/yunui";
 import { StatusPill } from "@yuhuanowo/yunui/patterns";
 import { AlertCapsule, ConnectionCapsule } from "./AlertCapsule.tsx";
 import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui.tsx";
@@ -275,13 +273,22 @@ export function AlertLayer({
       const pad = parseFloat(getComputedStyle(el).paddingRight) || 0;
       setFits(bandRight + 8 + first.offsetWidth + pad <= column.clientWidth);
     };
-    const observer = new ResizeObserver(measure);
+    // setFits changes this observed layer's width (on the row vs full column).
+    // Let the current delivery finish before changing its layout.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
     observer.observe(el);
     observer.observe(column);
     const band = column.querySelector('[data-testid="status-band"]');
     if (band) observer.observe(band);
     measure();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [wide, items.length]);
   useEffect(() => {
     const el = layer.current;
@@ -289,20 +296,29 @@ export function AlertLayer({
     if (!el || !column || typeof ResizeObserver === "undefined") return;
     // While alerts are shown the scroll area ends above them (--alert-reserve), so they never sit over page content.
     // When the first capsule is on the island row, which the page already clears, only the stack above it reserves room.
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       const h = el.offsetHeight;
-      column.style.setProperty(
-        "--alert-reserve",
+      const reserve =
         h <= 0
           ? "0px"
           : onRow
             ? `max(0px, calc(${h}px - var(--island-clear)))`
-            : `calc(${h}px + var(--island-clear) + ${EDGE})`,
-      );
+            : `calc(${h}px + var(--island-clear) + ${EDGE})`;
+      if (column.style.getPropertyValue("--alert-reserve") !== reserve)
+        column.style.setProperty("--alert-reserve", reserve);
+    };
+    // This property resizes the shell's scroll area, also watched by the
+    // page and its controls. Write it outside ResizeObserver delivery.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
     });
     observer.observe(el);
+    measure();
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
       column.style.removeProperty("--alert-reserve");
     };
   }, [onRow]);

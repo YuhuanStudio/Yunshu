@@ -40,6 +40,34 @@ def test_a_stored_result_is_found_under_the_same_limits_only(tmp_path):
     assert probe_memo.recall(probe_memo.name(path, memory=128, kind="packed")) is None
 
 
+def test_workspace_probe_uses_the_span_that_admission_normalizes(tmp_path, monkeypatch):
+    from yunshu_engine import memory_admission
+    from yunshu_engine.round_driver import generic
+    from yunshu_engine.round_driver import layer as layers
+
+    eng, _ = _engine(tmp_path, monkeypatch, beside=False)
+    monkeypatch.delattr(eng, "_probe_memory")
+    eng._model = object()
+    monkeypatch.setattr(layers, "language_model", lambda _: object())
+    monkeypatch.setattr(
+        layers,
+        "build_layer",
+        lambda *a, **k: SimpleNamespace(state=SimpleNamespace(prefill_only=None)),
+    )
+    monkeypatch.setattr(generic, "measure_cache_cost", lambda *a, **k: (16, 0, 0))
+    spans = []
+    monkeypatch.setattr(
+        generic,
+        "measure_prefill_workspace",
+        lambda lm, *, step, between: spans.append(step) or (step * 100, 0),
+    )
+    before = eng._probe_key(True, None)
+    monkeypatch.setattr(memory_admission, "PREFILL_STEP", 64)
+    assert eng._probe_key(True, None) != before
+    assert eng._probe_memory(True, None) == ((16, 0, 0), (6400, 0))
+    assert spans == [64]
+
+
 def test_a_changed_setting_that_touches_the_prefill_makes_another_name(
     tmp_path, monkeypatch
 ):

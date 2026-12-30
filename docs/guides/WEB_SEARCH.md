@@ -19,9 +19,12 @@ the response with `response.failed` ("generation failed").
 
 ## Select providers
 
-`YUNSHU_WEB_SEARCH_PROVIDER=auto` runs lightweight DuckDuckGo HTML, Wikipedia and
-configured keyed providers in parallel, with deduplication, reciprocal-rank fusion
-and provider health backoff. DuckDuckGo is best effort and may block automation.
+`YUNSHU_WEB_SEARCH_PROVIDER=auto` runs the keyless sources and configured keyed
+providers in parallel, with deduplication, reciprocal-rank fusion and provider
+health backoff. With no keys and no settings changed the keyless set is Wikipedia
+plus the weather and news feeds (wttr.in, Google News RSS). DuckDuckGo HTML is
+**opt-in**: `YUNSHU_WEB_DDG=1` adds it, because it answered an anomaly challenge to
+every request from this host (2026-12-14, 20/20), so it is off by default.
 SearXNG is optional; configure an instance explicitly to use it.
 
 ```bash

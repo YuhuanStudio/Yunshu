@@ -268,6 +268,25 @@ def test_media_ids_include_wrapper_config_and_native_audio():
     assert media_token_ids(native) == {903, 904}
 
 
+def test_processor_placeholder_ids_reach_a_config_that_declares_none():
+    """MiniCPM-V 4.6: the checkpoint carries image/video ids its config class drops (upstream)."""
+    from yunshu_engine.media_ids import carry_placeholder_ids, media_token_ids
+
+    model = SimpleNamespace(config=SimpleNamespace(text_config=SimpleNamespace()))
+    processor = SimpleNamespace(image_token_id=248056, video_token_id=248057)
+    assert media_token_ids(model) == set()
+    assert carry_placeholder_ids(model, processor) == {248056, 248057}
+    assert media_token_ids(model) == {248056, 248057}
+    # a second pass carries nothing, and a config that already declares an id keeps it
+    assert carry_placeholder_ids(model, processor) == set()
+    other = SimpleNamespace(config=SimpleNamespace(image_token_id=1))
+    assert carry_placeholder_ids(other, processor) == {248057}
+    assert other.config.image_token_id == 1
+    # no processor, or no config: nothing to carry, nothing raised
+    assert carry_placeholder_ids(model, None) == set()
+    assert carry_placeholder_ids(SimpleNamespace(), processor) == set()
+
+
 def test_image_cache_control_maps_wrapper_media_expansion(monkeypatch):
     eng = Engine.__new__(Engine)
     eng._model = SimpleNamespace(

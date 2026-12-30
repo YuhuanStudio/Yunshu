@@ -108,7 +108,7 @@ Web search, web fetch and the MCP connector run inside Yunshu so Claude Code, Co
 | Setting | Default | Effect |
 |---|---|---|
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | Search backend; `none` disables search |
-| `YUNSHU_WEB_KEYLESS` | on | Allows keyless DuckDuckGo and Wikipedia (best effort); set `0` to disable the keyless fallback |
+| `YUNSHU_WEB_KEYLESS` | on | Allows the keyless sources (Wikipedia, plus weather and news feeds; DuckDuckGo HTML needs `YUNSHU_WEB_DDG=1` too); set `0` to disable them |
 | `YUNSHU_WEB_RESEARCH` | off | Opt-in origin fetch, extraction and local ranking; stays off pending paired quality evaluation |
 | `YUNSHU_WEB_RESEARCH_MODEL` | unset | Names an already-loaded local embedding model; Yunshu never loads one or falls back to the generation model |
 | `YUNSHU_WEB_FETCH` | on | Serves the server-side `web_fetch` tool; private, loopback and link-local addresses are blocked |
@@ -156,7 +156,7 @@ scripts/dev/agentcompat --stages install,census,m3
 
 | Stage | What it proves |
 |---|---|
-| `install` | Installs the newest Claude Code, Codex and opencode under `/Volumes/P5Plus/yunshu-build/agentic-clis-latest` (never global; `install_agents.sh` with `*_V=latest`) |
+| `install` | Installs the newest Claude Code, Codex and opencode under an isolated directory outside the repository (never global; `install_agents.sh` with `*_V=latest`) |
 | `census` | The scripted sessions with those CLIs against the recording mock; diffed against the pinned census (paths, query keys, headers, beta values, body fields, tool and block types). Every new item must be written down in this page |
 | `m3` | Two bounded gpuq jobs on the M3 laptop (`m3_serve.py`, a small Qwen3.5 model, loopback only behind an `ssh -L` forward). Job 1 replays the first and last request of every census session plus SDK-shaped synthetic requests (status 2xx, SSE event order and fields, bodies validated by the official `anthropic` and `openai` models). Job 2 runs scripted agent tasks with the latest CLIs (edit, bash, MCP, image, `/context`). A dropped tunnel or a job that does not end cleanly fails the run and quarantines the lane for a person to check |
 

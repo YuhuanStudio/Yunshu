@@ -18,6 +18,37 @@ class TestPipelineType:
         assert PipelineType.QWEN_IMAGE.value == "qwen_image"
 
 
+@pytest.mark.parametrize("per_model, wanted", [(None, 8), (4, 4)])
+def test_serving_loader_reads_picture_precision_on_each_load(
+    tmp_path, monkeypatch, per_model, wanted
+):
+    import asyncio
+
+    from yunshu_engine import image_pipeline
+    from yunshu_engine.model_manager import ModelType, instantiate_engine
+
+    (tmp_path / "transformer").mkdir()
+    if per_model is not None:
+        (tmp_path / "model_settings.json").write_text(
+            json.dumps({"quantize": per_model})
+        )
+    monkeypatch.setenv("YUNSHU_IMAGE_QUANTIZE", "8")
+
+    class Picture:
+        def __init__(self, path, config, *, quantize):
+            self.quantize = quantize
+
+        async def start(self):
+            pass
+
+    monkeypatch.setattr(image_pipeline, "image_engine_class", lambda _: Picture)
+    first = asyncio.run(instantiate_engine(ModelType.IMAGE_GEN, str(tmp_path)))
+    assert first.quantize == wanted
+    monkeypatch.setenv("YUNSHU_IMAGE_QUANTIZE", "4")
+    again = asyncio.run(instantiate_engine(ModelType.IMAGE_GEN, str(tmp_path)))
+    assert first.quantize == wanted and again.quantize == 4
+
+
 class TestPipelineInfo:
     def test_creation(self):
         from yunshu_engine.image_pipeline import PipelineInfo, PipelineType

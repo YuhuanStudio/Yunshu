@@ -1,7 +1,9 @@
 #!/bin/bash
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 # SPEC-51 shipped-behaviour measurement (paid-off window): serve Qwen4-35B-A3B-oQ4e-mtp from
 # this worktree with the PAID search providers disabled, canary the setup on the live health
 # snapshot (zero paid calls), run the labelled-set harness against it, stop the server. One gpuq
+export PYTHONPATH="$(cd "$(dirname "$0")/../.." && pwd)/python${PYTHONPATH:+:$PYTHONPATH}"
 # job per thinking mode.
 #
 #   bash scripts/research/s51_serve_measure.sh [port] [default|off]
@@ -67,7 +69,7 @@ EXTRA=(
 touch "$SRV_LOG"
 mkdir -p "$OUTDIR/apc"
 env -u YUNSHU_AUTH_TOKEN ${EXTRA[@]+"${EXTRA[@]}"} \
-  "$PY" -m yunshu_cli serve --host 127.0.0.1 --port "$PORT" --no-console \
+  "$PY" -m yunshu_verify.hermetic --keep YUNSHU_APC_DISK_DIR --keep YUNSHU_AUTH_DISABLED --keep YUNSHU_WEB_SEARCH_DISABLED --keep YUNSHU_WEB_SEARCH_HEALTH_FILE --keep YUNSHU_WEB_SEARCH_PROVIDER -- "$PY" -m yunshu_cli serve --host 127.0.0.1 --port "$PORT" --no-console \
     --startup-timeout 900 --model "$MODEL" >"$SRV_LOG" 2>&1 &
 SRV=$!
 echo "server pid $SRV (shipped behaviour, port $PORT), log $SRV_LOG"

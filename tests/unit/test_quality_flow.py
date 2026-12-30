@@ -152,11 +152,11 @@ def test_an_arm_with_changed_weights_is_a_small_loss_and_not_noise(
 
     def check(name):
         """``name`` has the damaged records, n-qsa-dense sound ones."""
-        for n in ("n-ulp1", "n-qsa-dense"):
+        for n in ("n-ulp1", "n-qsa-dense", "n-chunk768", "n-chunk1024"):
             dirs[n] = _arm(tmp_path / name, n, ref, 0.01, 12)
         shutil.rmtree(dirs[name] / "A" / "id")
         shutil.copytree(hurt, dirs[name] / "A" / "id")
-        arms = [quality.ArmSpec(n, SimpleNamespace(key="k"), "base", {}) for n in ("n-ulp1", "n-qsa-dense")]  # fmt: skip
+        arms = [quality.ArmSpec(n, SimpleNamespace(key="k"), "base", {}) for n in ("n-ulp1", "n-qsa-dense", "n-chunk768", "n-chunk1024")]  # fmt: skip
         code = quality.check_noise(args, ctx, ref, dirs, base, arms, [], qjudge, qrule)
         return code, json.loads(quality.noise_file(ctx).read_text())
 
@@ -217,10 +217,10 @@ def _short(monkeypatch):
     )
 
 
-def _noise_doc(failing=(), arms=("n-a",), left_out=()):
+def _noise_doc(failing=(), arms=("n-a", "n-b", "n-c"), left_out=()):
     """The file a noise check leaves: every path judged for every arm."""
     paths = [p for p in (*qplan.PATHS, qrule.POOLED) if p not in left_out]
-    one = {p: dict(verdict="FAIL" if p in failing else "PASS", t=9.0, reason="kld worse") for p in paths}  # fmt: skip
+    one = {p: dict(verdict="FAIL" if p in failing else "PASS", t=9.0, reason="kld worse", moved=0.9) for p in paths}  # fmt: skip
     failed = [f"{a}/{p}: t 9" for a in arms for p in failing]
     return dict(ok=not failed, failed=failed, plan="p", perturbing=list(arms), arms={a: dict(paths=one) for a in arms})  # fmt: skip
 
@@ -685,14 +685,19 @@ def test_the_noise_check_judges_the_decode_paths_together(tmp_path):
 def test_a_model_the_rule_does_not_hold_on_gets_no_pass(tmp_path, monkeypatch, capsys):
     code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, noise=False)
     assert code == quality.EXIT["INCONCLUSIVE"]
-    assert "prefill: a neutral arm FAILs it (n-a t 9.0 kld worse)" in out
+    assert "prefill: a neutral arm FAILs it (n-a t 9.0 kld worse" in out
     assert "decode: a neutral arm" not in out
 
 
 def test_the_neutral_arms_of_a_run_can_be_named():
     from yunshu_verify.gpuq import InfraError
 
-    assert quality.chosen_neutral("") is quality.NEUTRAL
+    assert quality.chosen_neutral("") == quality.NEUTRAL[:3]
+    assert quality.CONTROL_HOST in {n[0] for n in quality.chosen_neutral("")}
+    assert [n[0] for n in quality.chosen_neutral("n-qsa-dense", controls=True)] == [
+        "n-qsa-dense",
+        quality.CONTROL_HOST,
+    ]
     got = quality.chosen_neutral("n-ulp2,n-qsa-dense")
     assert [n[0] for n in got] == ["n-ulp2", "n-qsa-dense"]
     with pytest.raises(InfraError, match="n-nope"):
@@ -1133,6 +1138,7 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     monkeypatch.setattr(quality, "model_dir", lambda m: tmp_path)
     monkeypatch.setattr(quality.abkld, "applicable", lambda *a: None)
     monkeypatch.setattr(quality.abkld, "checkpoint_identity", lambda m: "ident")
+    monkeypatch.setattr(quality, "check_base_ancestor", lambda *a: None)
     monkeypatch.setattr(quality, "resolve_arm", lambda n, r, **k: _spec(n, tmp_path / n).arm)  # fmt: skip
     monkeypatch.setattr(quality, "refuse_dependency_mismatch", lambda *a: None)
     monkeypatch.setattr(quality, "untraced", lambda *a: [])
@@ -1229,11 +1235,13 @@ def test_the_teacher_of_the_65k_window_declares_its_own_memory(tmp_path, monkeyp
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
     ctx = quality.Ctx(_weights(tmp_path, 32.8), "ident", "corpus", None, 54.0)
     asked = []
-    monkeypatch.setattr(quality, "submit_once", lambda c, label, what, argv, t, estimate: asked.append((what, argv, estimate)))  # fmt: skip
+    monkeypatch.setattr(quality, "submit_once", lambda c, label, what, argv, t, estimate, stall_min: asked.append((what, argv, estimate, stall_min)))  # fmt: skip
     root = qt.ensure(ctx, "main")
-    assert [w for w, _, _ in asked] == [f"teacher/main {k}of5" for k in range(5)]
-    assert all("MLX_ENABLE_TF32=0" in argv for _, argv, _ in asked)
+    assert [a[0] for a in asked] == [f"teacher/main {k}of5" for k in range(5)]
+    assert all("MLX_ENABLE_TF32=0" in a[1] for a in asked)
     assert asked[-1][2] > asked[0][2]
+    # one silent 65K window took longer than ten minutes: only the job's own time limit ends it
+    assert asked[0][3] == 10 and asked[-1][3] == ctx.timeout * 1.75
     (root / "t0" / "_done.teacher.0of5.json").write_text("{}")
     asked.clear()
     qt.ensure(ctx, "main")
@@ -1305,7 +1313,7 @@ def test_the_short_teacher_keeps_the_name_its_stored_captures_have(monkeypatch):
     from yunshu_verify import quality_teacher as qt
     from yunshu_verify import refcache
 
-    h = hashlib.sha256(json.dumps(["ident", refcache.runtime_id(None), qask.sha()]).encode())  # fmt: skip
+    h = hashlib.sha256(json.dumps(["ident", refcache.runtime_id(None), qask.sha(teacher=True)]).encode())  # fmt: skip
     for name in ("teacher.py", "capture.py", "exactgdn.py"):
         h.update((Path(teacher.__file__).parent / name).read_bytes())
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
@@ -1346,8 +1354,12 @@ def test_a_declared_secret_is_not_written_to_the_verdict(tmp_path, monkeypatch, 
         return got
 
     monkeypatch.setitem(globals(), "_spec", spec)
-    _, _, result = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    _, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=True)
     assert "private-credential" not in result.read_text()
+    assert "private-credential" not in out
+    reasons = "\n".join(_stored(result)["reasons"])
+    assert "MLX_SOME_TOKEN=<set>" in reasons
+    assert "YUNSHU_DEFAULT_MAX_TOKENS=123" in reasons
     env = _stored(result)["cand_env"]
     assert qswitches.matches(
         "MLX_SOME_TOKEN",
@@ -1396,3 +1408,86 @@ def test_the_long_cache_path_alone_has_the_reference_of_its_texts(monkeypatch):
     assert quality_texts.reference(ctx, ("apc",), None) is None
     assert quality_texts.reference(old, ("apclong",), None) is None
     assert quality_texts.reference(ctx, (), "had") == "had"
+
+
+def test_a_capture_whose_record_the_queue_has_archived_is_still_proved(tmp_path):
+    """The queue files a record away after a week: on 12-30 every verdict on a reference of 12-23 was refused for it."""
+    from types import SimpleNamespace
+
+    from yunshu_verify import quality
+
+    marker = tmp_path / "t0" / "_done.teacher.0of5.json"
+    marker.parent.mkdir()
+    marker.write_text(json.dumps({"job": "1223-000000-00-teacher"}))
+    archive = tmp_path / "jobs" / "archive"
+    archive.mkdir(parents=True)
+    gq = SimpleNamespace(jobs_dir=tmp_path / "jobs")
+    assert quality._job_of(gq, marker) is None
+    record = archive / "1223-000000-00-teacher.json"
+    record.write_text(json.dumps({"state": "done", "rc": 0}))
+    assert quality._job_of(gq, marker) == {"state": "done", "rc": 0}
+    record.write_text(json.dumps({"state": "done", "rc": 1}))
+    assert quality._job_of(gq, marker) is None
+
+
+def test_quality_refuses_diverged_arms_before_any_capture(tmp_path, monkeypatch):
+    """A branch pair must be rejected before the first ensure/queue operation."""
+    import subprocess
+
+    from yunshu_verify import abrun
+    from yunshu_verify.gpuq import InfraError
+
+    def git(*args, input=None):
+        return subprocess.run(
+            ["git", *args],
+            cwd=tmp_path,
+            input=input,
+            capture_output=True,
+            text=True,
+            check=True,
+            env={
+                **__import__("os").environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.org",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.org",
+            },
+        ).stdout.strip()
+
+    git("init", "-q")
+    tree = git("mktree", input="")
+    root = git("commit-tree", tree, "-m", "root")
+    base_sha = git("commit-tree", tree, "-p", root, "-m", "base branch")
+    cand_sha = git("commit-tree", tree, "-p", root, "-m", "candidate branch")
+    monkeypatch.setattr(abrun, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(quality, "model_dir", lambda *_: tmp_path)
+    monkeypatch.setattr(quality.abkld, "applicable", lambda *a: None)
+    monkeypatch.setattr(quality.abkld, "checkpoint_identity", lambda *_: "ident")
+    monkeypatch.setattr(quality, "Gpuq", lambda: None)
+    monkeypatch.setattr(
+        quality,
+        "resolve_arm",
+        lambda name, *a, **kw: abrun.Arm(
+            name, name, base_sha if name == "base" else cand_sha, tmp_path, ""
+        ),
+    )
+
+    def forbidden(*a, **kw):
+        pytest.fail("capture/teacher work ran before ancestor check")
+
+    monkeypatch.setattr(quality, "ensure", forbidden)
+    monkeypatch.setattr(quality.quality_teacher, "ensure", forbidden)
+    args = SimpleNamespace(
+        model="x",
+        mem_gb=1,
+        priority=-3,
+        timeout=1,
+        base="base",
+        cand="cand",
+        calibrate=False,
+        controls=False,
+        cand_mode="base",
+        cand_env=[],
+    )
+    with pytest.raises(InfraError, match="not an ancestor"):
+        quality.run(args)

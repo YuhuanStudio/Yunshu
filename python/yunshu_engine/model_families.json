@@ -1,18 +1,38 @@
 {
  "spelling": {
-  "z-image": "Z-Image",
+  "12hz": "12 Hz",
+  "24khz": "24 kHz",
   "bge": "BGE",
   "deepseek": "DeepSeek",
+  "embeddinggemma": "EmbeddingGemma",
+  "fish-audio": "Fish Audio",
+  "ft": "FT",
   "gemma": "Gemma",
   "glm": "GLM",
   "gpt-oss": "gpt-oss",
   "kokoro": "Kokoro",
   "minicpm": "MiniCPM",
+  "minicpm-o": "MiniCPM-o",
+  "minicpm-v": "MiniCPM-V",
+  "minilm": "MiniLM",
+  "ms-marco": "MS MARCO",
   "ocr": "OCR",
   "paddleocr": "PaddleOCR",
-  "whisper": "Whisper"
+  "radixark": "RadixArk",
+  "s2": "S2",
+  "smollm": "SmolLM",
+  "smolvlm": "SmolVLM",
+  "stable-diffusion": "Stable Diffusion",
+  "voxtral": "Voxtral",
+  "whisper": "Whisper",
+  "z-image": "Z-Image"
  },
  "families": [
+  [
+   "minicpm",
+   "OpenBMB",
+   "MiniCPM"
+  ],
   [
    "qwen",
    "Qwen",
@@ -131,8 +151,13 @@
  ],
  "name_families": [
   [
+   "radixark",
+   "RadixArk",
+   "DFlash2"
+  ],
+  [
    "z-image",
-   "Tongyi-MAI",
+   "Tongyi Lab (Alibaba)",
    "Z-Image"
   ],
   [
@@ -164,6 +189,76 @@
    "embeddinggemma",
    "Google",
    "EmbeddingGemma"
+  ],
+  [
+   "minicpm",
+   "OpenBMB",
+   "MiniCPM"
+  ],
+  [
+   "voxcpm",
+   "OpenBMB",
+   "VoxCPM"
+  ],
+  [
+   "voxtral",
+   "Mistral AI",
+   "Voxtral"
+  ],
+  [
+   "csm",
+   "Sesame",
+   "CSM"
+  ],
+  [
+   "parakeet",
+   "NVIDIA",
+   "Parakeet"
+  ],
+  [
+   "snac",
+   "Hubert Siuzdak",
+   "SNAC"
+  ],
+  [
+   "stable-diffusion",
+   "Stability AI",
+   "Stable Diffusion"
+  ],
+  [
+   "qwen-image",
+   "Qwen",
+   "Qwen-Image"
+  ],
+  [
+   "qwen",
+   "Qwen",
+   "Qwen"
+  ],
+  [
+   "fish-audio",
+   "Fish Audio",
+   "S2 Pro"
+  ],
+  [
+   "drama-3",
+   "Fish Audio",
+   "Drama-3"
+  ],
+  [
+   "realtime1",
+   "Fish Audio",
+   "Realtime1"
+  ],
+  [
+   "orpheus",
+   "Canopy Labs",
+   "Orpheus"
+  ],
+  [
+   "smolvlm",
+   "Hugging Face",
+   "SmolVLM"
   ]
  ],
  "hub_orgs": {
@@ -187,6 +282,16 @@
   "mistralai": "Mistral AI",
   "deepseek-ai": "DeepSeek",
   "microsoft": "Microsoft",
-  "thinkingmachines": "Thinking Machines"
+  "thinkingmachines": "Thinking Machines",
+  "openbmb": "OpenBMB",
+  "sesame": "Sesame",
+  "ibm-granite": "IBM",
+  "canopylabs": "Canopy Labs",
+  "huggingfacetb": "Hugging Face",
+  "stabilityai": "Stability AI",
+  "radixark": "RadixArk",
+  "z-lab": "z-lab",
+  "hubertsiuzdak": "Hubert Siuzdak",
+  "cross-encoder": "Sentence Transformers"
  }
 }

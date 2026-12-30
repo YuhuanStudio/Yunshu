@@ -538,3 +538,70 @@ def test_a_request_that_stands_still_is_counted_as_waiting_and_has_no_speed(
     finally:
         for info in infos:
             x_yunshu.registry.remove(info)
+
+
+@pytest.mark.parametrize("kind", ["direct", "single", "unsliced", "generator"])
+def test_every_aux_submission_waits_for_foreground_and_can_disconnect(presence, kind):
+    """One item, disabled slicing and generator construction use the same policy as a slice."""
+    from yunshu_engine.engine_work import run_engine_work
+
+    async def main():
+        work, ran, gone = WorkClass(-1), [], threading.Event()
+        current_class.set(work)
+
+        def make_gen():
+            ran.append("built")
+            return iter(())
+
+        if kind == "direct":
+            call = run_engine_work(
+                _Engine(), lambda: ran.append("ran"), cancel_event=gone
+            )
+        elif kind == "generator":
+            call = run_stepped(_Engine(), make_gen, slice_ms=0, cancel_event=gone)
+        else:
+            call = run_sliced(
+                _Engine(),
+                lambda xs: ran.extend(xs),
+                [1] if kind == "single" else [1, 2],
+                slice_ms=40 if kind == "single" else 0,
+                cancel_event=gone,
+            )
+        with presence.enter():
+            task = asyncio.create_task(call)
+            await _until(lambda: work.waits)
+            assert ran == []
+            gone.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 1)
+            assert ran == [] and not work.waits
+
+    asyncio.run(main())
+
+
+def test_paused_generator_closes_without_waiting_for_foreground(presence):
+    async def main():
+        work, ran, gone = WorkClass(), [], threading.Event()
+        current_class.set(work)
+
+        def steps():
+            try:
+                for i in range(200):
+                    ran.append(i)
+                    yield
+            finally:
+                ran.append("closed")
+
+        task = asyncio.create_task(
+            run_stepped(_Engine(), steps, slice_ms=40, cancel_event=gone)
+        )
+        await _until(lambda: len(ran) > 2)
+        with presence.enter():
+            work.lower("user")
+            await _until(lambda: work.waits)
+            gone.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 1)
+            assert ran[-1] == "closed"
+
+    asyncio.run(main())

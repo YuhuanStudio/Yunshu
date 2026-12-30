@@ -8,6 +8,17 @@ logged estimate, peak growth over the active memory before the request, the free
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import json
 import logging
@@ -193,6 +204,7 @@ def client(
 
 
 def main(argv: list[str]) -> int:
+    _hermetic.scrub(in_place=True)
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("--port", type=int, default=18995)

@@ -140,7 +140,8 @@ def test_no_verify_code_names_the_real_user_config_path():
     allowed = {
         "hermetic.py",
         "settings_contract.py",
-    }  # the first states the rule; the second works on a throwaway HOME
+        "quality_installation.py",
+    }  # rule, throwaway HOME, and read-only installation evidence (never capture settings)
     pat = re.compile(r"config\.toml|expanduser\(|Path\.home\(\)|\.yunshu/")
     bad = []
     for f in [

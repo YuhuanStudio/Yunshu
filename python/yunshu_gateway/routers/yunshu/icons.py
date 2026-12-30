@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import http.client
-import ipaddress
 import json
 import re
-import socket
-import ssl
 import time
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -19,6 +16,7 @@ from fastapi.responses import Response
 from yunshu_engine import settings
 
 from ...auth_guard import check_permission
+from ...public_fetch import get as _get
 
 router = APIRouter(tags=["yunshu"])
 MAX_BYTES = 512 * 1024
@@ -34,62 +32,6 @@ def valid_name(kind: str, name: str) -> bool:
         if kind == "hf"
         else bool(kind == "site" and HOST.fullmatch(name))
     )
-
-
-def _get(url: str, limit: int) -> tuple[bytes, str]:
-    for _ in range(5):
-        u = urlsplit(url)
-        if (
-            u.scheme != "https"
-            or not u.hostname
-            or u.username
-            or u.password
-            or u.port not in (None, 443)
-        ):
-            raise ValueError("unsafe URL")
-        addresses = socket.getaddrinfo(u.hostname, 443, type=socket.SOCK_STREAM)
-        if not addresses or any(
-            not ipaddress.ip_address(a[4][0]).is_global for a in addresses
-        ):
-            raise ValueError("non-public address")
-        # Connect to the checked address, while verifying TLS against the original hostname.
-        raw = socket.create_connection((str(addresses[0][4][0]), 443), timeout=5)
-        conn = http.client.HTTPSConnection(u.hostname, timeout=5)
-        try:
-            conn.sock = ssl.create_default_context().wrap_socket(
-                raw, server_hostname=u.hostname
-            )
-            path = u.path or "/"
-            if u.query:
-                path += "?" + u.query
-            conn.request(
-                "GET",
-                path,
-                headers={
-                    "Host": u.hostname,
-                    "Accept": "*/*",
-                    "User-Agent": "Yunshu-icon-cache",
-                },
-            )
-            response = conn.getresponse()
-            if response.status in (301, 302, 303, 307, 308):
-                location = response.getheader("Location")
-                if not location:
-                    raise ValueError("missing redirect")
-                url = urljoin(url, location)
-                continue
-            if response.status != 200:
-                raise ValueError("upstream error")
-            data = response.read(limit + 1)
-            if len(data) > limit:
-                raise ValueError("response too large")
-            return data, (response.getheader("Content-Type") or "").split(";")[
-                0
-            ].lower()
-        finally:
-            conn.close()
-            raw.close()
-    raise ValueError("too many redirects")
 
 
 _LINK = re.compile(r"<link\b[^>]*>", re.IGNORECASE)

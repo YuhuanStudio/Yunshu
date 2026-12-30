@@ -4,6 +4,14 @@
 # Category rows (`category = ...`) cover a whole category of settings that do not change served-model behaviour; the behaviour
 # categories (engine, cache, kernels, memory, model, speculative, text-engine, ...) are listed per setting.
 
+[[allow]]
+name = "YUNSHU_IMAGE_QUANTIZE"
+reason = "Picture-model load precision: test_image_pipeline exercises both engines and the serving loader; same-checkpoint pixel measurements are in READY-S145. No verify cell changes picture precision yet (gap); no LLM prefix cache."
+
+[[allow]]
+name = "YUNSHU_IMAGE_METADATA"
+reason = "Picture recipe serialization, off by default: test_image_metadata checks PNG/JPEG/WebP round trips and request/setting precedence; no verify cell reads embedded metadata yet (gap)."
+
 [[allow_category]]
 category = "auth"
 reason = "auth keys, tokens and header rules are exercised through the admin / auth cells by request, not by setting value; no per-setting cell"

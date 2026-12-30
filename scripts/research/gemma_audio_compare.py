@@ -8,6 +8,17 @@ answer. The same prompt, clips and greedy decoding in both modes.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import importlib.util
@@ -44,6 +55,34 @@ def score(rows: list[dict]) -> float:
     return errors / max(1, sum(len(words(r["ref"])) for r in rows))
 
 
+def audio_body(model: str, audio_b64: str) -> dict:
+    """The request the served arm sends: the text part first, then the audio.
+
+    The stock arm renders the bare PROMPT with mlx-vlm, which appends the audio marker after the text, and
+    the engine renders the media where the message put it (SPEC-177). Both arms must ask the same question:
+    sending the audio part first rendered a different prompt than the stock arm, and SPEC-186 root-caused
+    the Gemma 4 E4B 4-bit "quality gap" as exactly that confound.
+    """
+    return {
+        "model": model,
+        "max_tokens": 200,
+        "temperature": 0,
+        "chat_template_kwargs": {"enable_thinking": False},
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": PROMPT},
+                    {
+                        "type": "input_audio",
+                        "input_audio": {"data": audio_b64, "format": "wav"},
+                    },
+                ],
+            }
+        ],
+    }
+
+
 def served_hearer(args):
     spec = importlib.util.spec_from_file_location(
         "served", Path(__file__).with_name("qsa_rows_decline_served.py")
@@ -54,7 +93,7 @@ def served_hearer(args):
     (work / "home").mkdir(parents=True, exist_ok=True)
     port = served.free_port()
     env = {
-        **os.environ,
+        **_hermetic.scrub()[0],
         "HOME": str(work / "home"),
         "PYTHONPATH": str(Path(args.repo) / "python"),
     }
@@ -62,7 +101,7 @@ def served_hearer(args):
     proc = subprocess.Popen(
         [sys.executable, "-m", "yunshu_cli", "serve", "-m", args.model]
         + ["--port", str(port)],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         cwd=args.repo,
         stdout=log,
         stderr=subprocess.STDOUT,
@@ -84,24 +123,7 @@ def served_hearer(args):
 
     def hear(clip: str) -> str:
         audio = base64.b64encode(Path(clip).read_bytes()).decode()
-        body = {
-            "model": model,
-            "max_tokens": 200,
-            "temperature": 0,
-            "chat_template_kwargs": {"enable_thinking": False},
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "input_audio",
-                            "input_audio": {"data": audio, "format": "wav"},
-                        },
-                        {"type": "text", "text": PROMPT},
-                    ],
-                }
-            ],
-        }
+        body = audio_body(model, audio)
         request = urllib.request.Request(
             f"http://127.0.0.1:{port}/v1/chat/completions",
             data=json.dumps(body).encode(),

@@ -70,7 +70,7 @@ Yunshu 在 `POST /v1/messages`（也可用 `POST /messages`）提供 Anthropic M
 | `tools[].cache_control` | object | 參與快取計算（見下）。 | 支援 |
 | `bash_*`、`text_editor_*`、`memory_*`、`computer_*` 等型別工具 | object | 只以 `type` 與 `name` 宣告。Yunshu 會補上文件記載的 `input_schema`，讓本機模型能產生有效的 `tool_use`；由你的用戶端執行工具並送回 `tool_result`。`computer_*` 支援 `display_width_px`、`display_height_px`、`display_number` 與 `enable_zoom`。較新的 `computer_toolset_20260801` 協定尚未實作。 | 部分支援 |
 | `web_search_*`、`web_fetch_*`、`mcp_toolset` 與頂層 `mcp_servers` | array | 由伺服器執行。見[伺服器端工具](/docs/api/server-tools)。 | 支援 |
-| `code_execution_*` 與其他託管工具 | | 無法使用。 | 尚未支援 |
+| `code_execution_*` | object | 選擇性啟用：在本機的沙箱執行時（`srt`）中執行 bash、文字編輯器與 Python，並支援程式化工具呼叫。`YUNSHU_CODE_EXECUTION=1` 啟用；關閉時該請求返回 `400` 並指出名稱，啟用但缺少 srt 時返回 `503`。參見[程式碼執行指南](/docs/guides/code-execution)。 | 部分支援 |
 
 用戶端工具的結果與官方 API 一樣，以使用者訊息中的 `tool_result` 區塊送回。`tool_result` 可包含文字與圖片區塊。
 
@@ -322,7 +322,8 @@ print(n.input_tokens)
 | `cache_control` | <Support status="partial">提示與計算；快取本身是自動的</Support> |
 | `metadata`、`service_tier`、`container` | <Support status="partial">接受但忽略</Support> |
 | `context_management`（`clear_tool_uses`、`clear_thinking`） | <Support status="supported">已套用並回報 `applied_edits`</Support> |
-| 程式碼執行、託管的記憶工具、`search_result` 區塊、簽名或 redacted thinking | <Support status="unsupported">尚未支援</Support> |
+| 程式碼執行 | <Support status="partial">選擇性啟用（`YUNSHU_CODE_EXECUTION`）</Support> |
+| 託管的記憶工具、`search_result` 區塊、簽名或 redacted thinking | <Support status="unsupported">尚未支援</Support> |
 
 ## 相關頁面
 

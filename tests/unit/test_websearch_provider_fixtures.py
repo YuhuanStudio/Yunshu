@@ -119,6 +119,72 @@ async def test_pushdown_and_cache_partition(monkeypatch, tmp_path):
         settings.clear_overrides()
 
 
+async def test_options_reach_tavily_and_perplexity(monkeypatch, tmp_path):
+    """The options a caller builds must reach the provider it asks for, in that provider's own names."""
+    settings.set_override(
+        "YUNSHU_WEB_SEARCH_HEALTH_FILE", str(tmp_path / "health.json")
+    )
+    captured: list[httpx.Request] = []
+
+    def reply(request):
+        captured.append(request)
+        name = "tavily" if request.url.host.endswith("tavily.com") else "perplexity"
+        return httpx.Response(200, json=FIXTURES[name])
+
+    async def run(options, user_location=None):
+        captured.clear()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+            for provider in (search.Tavily("key"), search.Perplexity("key")):
+                await provider.search(
+                    "q",
+                    limit=5,
+                    client=client,
+                    options=options,
+                    user_location=user_location,
+                )
+        return [json.loads(c.content) for c in captured]
+
+    try:
+        tavily, perplexity = await run(
+            {
+                "topic": "news",
+                "language": "en",
+                "safe_search": True,
+                "time_range": "week",
+                "start_date": None,
+                "end_date": None,
+            },
+            {"country": "tw"},
+        )
+        assert (
+            tavily["topic"] == "news"
+            and tavily["time_range"] == "week"
+            and tavily["language"] == "en"
+            and tavily["safe_search"] is True
+        )
+        assert (
+            perplexity["search_recency_filter"] == "week"
+            and perplexity["search_language_filter"] == ["en"]
+            and perplexity["country"] == "TW"
+        )
+
+        tavily, perplexity = await run(
+            {"start_date": "2026-01-02", "end_date": "2026-03-04", "time_range": None}
+        )
+        assert (
+            tavily["start_date"] == "2026-01-02"
+            and tavily["end_date"] == "2026-03-04"
+            and "time_range" not in tavily
+        )
+        assert (
+            perplexity["search_after_date_filter"] == "01/02/2026"
+            and perplexity["search_before_date_filter"] == "03/04/2026"
+            and "search_recency_filter" not in perplexity
+        )
+    finally:
+        settings.clear_overrides()
+
+
 async def test_ddg_legitimate_empty_is_distinct_from_parser_failure(monkeypatch):
     _fresh_ddg(monkeypatch)
     async with httpx.AsyncClient(

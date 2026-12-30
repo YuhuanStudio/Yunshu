@@ -15,9 +15,9 @@ description: 如何在真实的编程 agent 循环（Claude Code、Codex CLI、o
 - API 错误（4xx、5xx、不完整或错误的流式响应；仅记录元数据）、格式错误的工具调用参数，以及泄漏到文本中的工具调用标记；
 - 服务器在运行期间的物理内存占用峰值。
 
-agent 是由 `scripts/research/agentic/install_agents.sh` 安装在 `/Volumes/P5Plus/yunshu-test-envs/agentic-clis` 下的固定版本副本，绝不使用你 `PATH` 上的那些：**opencode**（Chat Completions）、**Claude Code**（Messages）与 **Codex CLI**（Responses）。每次运行都有全新的 `HOME`、XDG 目录、`TMPDIR`、`CLAUDE_CONFIG_DIR` 与 `CODEX_HOME`、清理过的环境与假密钥，并在 `sandbox-exec` 下运行：除 loopback 外封锁所有网络、隐藏真实的 `~/.claude`、`~/.codex`、`~/.config`、钥匙串与 shell rc 文件，且只允许写入该次运行的目录。采样参数采用各 agent 默认发送的值。
+agent 是由 `scripts/research/agentic/install_agents.sh` 安装在仓库外独立目录中的固定版本副本，绝不使用你 `PATH` 上的那些：**opencode**（Chat Completions）、**Claude Code**（Messages）与 **Codex CLI**（Responses）。每次运行都有全新的 `HOME`、XDG 目录、`TMPDIR`、`CLAUDE_CONFIG_DIR` 与 `CODEX_HOME`、清理过的环境与假密钥，并在 `sandbox-exec` 下运行：除 loopback 外封锁所有网络、隐藏真实的 `~/.claude`、`~/.codex`、`~/.config`、钥匙串与 shell rc 文件，且只允许写入该次运行的目录。采样参数采用各 agent 默认发送的值。
 
-共有 20 个任务：12 个来自 Aider polyglot 基准的 Exercism Python 练习（下载到 `/Volumes/P5Plus/datasets/agentic`，commit 记录在 meta 行，绝不提交进仓库），以及 8 个自定义的多文件任务（修 bug、CLI 标志加测试、三文件重构、标准库 HTTP JSON API、按规格写解析器、在约 2,100 行的包中定位并修改的长上下文任务、在杂乱数据上来回处理的 shell 任务、失败测试集的分诊）。
+共有 20 个任务：12 个来自 Aider polyglot 基准的 Exercism Python 练习（下载到独立的数据集目录，commit 记录在 meta 行，绝不提交进仓库），以及 8 个自定义的多文件任务（修 bug、CLI 标志加测试、三文件重构、标准库 HTTP JSON API、按规格写解析器、在约 2,100 行的包中定位并修改的长上下文任务、在杂乱数据上来回处理的 shell 任务、失败测试集的分诊）。
 
 ## 为什么这样设计
 

@@ -34,8 +34,9 @@ def probe_architecture() -> str:
 
 
 def inside_gpuq(environ=None) -> bool:
-    """True only inside a gpuq job (the daemon sets GPUQ_JOB_ID); GPU tests never run outside the queue."""
-    return bool((os.environ if environ is None else environ).get("GPUQ_JOB_ID"))
+    """Queue authorization, also preserved by ci-local after it scrubs harness context."""
+    env = os.environ if environ is None else environ
+    return bool(env.get("GPUQ_JOB_ID") or env.get("CI_LOCAL_GPUQ_JOB_ID"))
 
 
 def m5_gpu_run_here() -> bool:

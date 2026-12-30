@@ -351,6 +351,28 @@ def build_native_grammar(
                     + " "
                     + lit("</｜DSML｜invoke>")
                 )
+        elif row["call"] == "param_call":
+            # MiniCPM 5 spells every argument as its own element, with no separator between the
+            # functions themselves:
+            #     <function name="X"><param name="k">v</param></function>
+            # A string value stops at the exact closing marker, so a value that has to contain "<" or
+            # "&" is written raw; the format's own CDATA escape is deliberately not offered — the
+            # grammar would have to choose per value and the reader would keep the markers.
+            fields = []
+            required = schema.get("required", [])
+            for k, prop in schema.get("properties", {}).items():
+                part = (
+                    f"{lit('<param name=' + json.dumps(k) + '>')} "
+                    f"{value(prop, '</param>')}"
+                )
+                fields.append(part if k in required else f"({part})?")
+            envelope = (
+                lit("<function name=" + json.dumps(name) + ">")
+                + " "
+                + " ".join(fields)
+                + " "
+                + lit("</function>")
+            )
         else:
             raise ValueError(f"unsupported native grammar: {family}")
         rules.append(f"{key}: {envelope}")

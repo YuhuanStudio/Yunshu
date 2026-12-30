@@ -298,8 +298,25 @@ class ContainerManager:
 
         threading.Thread(target=run, name="container-rescan", daemon=True).start()
 
+    def busy(self, cid: str) -> bool:
+        """True when a command is running in the container, or one of its cells waits for the
+        client's tool results.
+
+        Background GC leaves such a container alone: it would remove the directory the sandbox
+        process is writing into, and drop the lock that serialises runs in it. An explicit delete
+        still removes it. A check that raises counts as busy — the safe answer is to leave it."""
+        for check in list(_busy_checks):
+            try:
+                if check(cid):
+                    return True
+            except Exception:
+                return True
+        return False
+
     def gc(self) -> int:
-        """Delete expired containers, orphans, then the oldest until the cap holds. Returns count."""
+        """Delete expired containers, orphans, then the oldest until the cap holds. Returns count.
+
+        A container with a command running in it is never one of the ones deleted here."""
         removed = 0
         with self._lock:
             now = self.clock()
@@ -313,7 +330,7 @@ class ContainerManager:
                     self.delete(d.name)  # no bookkeeping: left over from a crash
                     removed += 1
                     continue
-                if c.expires_at <= now:
+                if c.expires_at <= now and not self.busy(d.name):
                     self.delete(d.name)
                     removed += 1
                 else:
@@ -337,6 +354,8 @@ class ContainerManager:
             for _last, name in sorted(live):
                 if total <= self.max_total_bytes:
                     break
+                if self.busy(name):
+                    continue
                 self.delete(name)
                 total -= sizes[name]
                 removed += 1
@@ -347,11 +366,17 @@ class ContainerManager:
 
 
 _delete_hooks: list = []  # called with the id before a container's files are removed
+_busy_checks: list = []  # called with the id; True = a command is running in that container
 
 
 def on_delete(hook) -> None:
     if hook not in _delete_hooks:
         _delete_hooks.append(hook)
+
+
+def on_busy(check) -> None:
+    if check not in _busy_checks:
+        _busy_checks.append(check)
 
 
 _mgr: ContainerManager | None = None

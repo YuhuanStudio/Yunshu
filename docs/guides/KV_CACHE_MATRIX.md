@@ -292,7 +292,7 @@ deleting it; the mover copies it (raw, or as a zstd container when the measured 
 tier that is mounted, has room and where restore time beats re-prefilling the tokens it saves at the observed
 prefill speed. A lookup takes the cheapest candidate over all tiers (restore time + prefill of the rest). An
 unmounted tier (volume gone, stat timeout) is skipped; on return its files are re-validated (header, size,
-checksums) and corrupt ones are deleted. A path under `/Volumes/NAME` whose volume is absent is never created.
+checksums) and corrupt ones are deleted. A path under an external volume that is not mounted is never created.
 An I/O error while scanning keeps the files and marks the tier unavailable. The cost of a hit from each
 tier is in `x_yunshu.cache.reload_ms`.
 

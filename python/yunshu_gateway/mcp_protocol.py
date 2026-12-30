@@ -45,7 +45,16 @@ _NAMED = {"tools/call": "name", "prompts/get": "name", "resources/read": "uri"}
 
 
 def handshake_version(requested: Any) -> str:
-    """The version to answer ``initialize`` with: the asked one when served, else the newest with a handshake."""
+    """The version to answer ``initialize`` with: the asked one when served, else the newest with a handshake.
+
+    A version nobody serves is answered with a handshake version rather than refused, and a client is
+    sent back through ``initialize`` instead of a modern request first. That is deliberate: the four
+    handshake generations are the ones in the field, and an ``initialize`` that refuses would leave a
+    client with a version typo and no way to learn what is served. ``2026-07-28`` asks the other way
+    round — ``server/discover`` names every version, and a client of that generation never needs a
+    handshake — so both orders are served, and which one a caller gets is decided by the version it
+    names (see ``is_stateless``). Refusing an unserved version to a 2026-07-28 caller is
+    ``stateless_refusal`` below."""
     if requested is None:
         return "2024-11-05"  # what a client that names none always got
     if requested in HANDSHAKE_VERSIONS:

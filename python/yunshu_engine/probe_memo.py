@@ -17,7 +17,7 @@ from .apc.fingerprint import checkpoint_fingerprint
 from .version import yunshu_version
 
 #: raise it when the prefill the probe runs changes within one release (the version alone does not say)
-PREFILL_REVISION = 1
+PREFILL_REVISION = 2
 _LIMIT = 1 << 42  # no figure of a probe is this large
 
 #: the settings whose values can change what a prefill needs; anything else (ports, paths, keys) is left out

@@ -252,7 +252,7 @@ fourteen keys of the retired `scripts/dev/m3sweep` (`PLAN` in `python/yunshu_ver
 
 ## Result store
 
-Results only; no server logs or raw captures are kept. The default root is `/Volumes/P5Plus/yunshu-build/verify-results`;
+Results only; no server logs or raw captures are kept. The default root is `verify-results` under the build root (`$YV_BUILD_ROOT`);
 `YUNSHU_VERIFY_RESULTS` (or `--results`) overrides it, and the same variable is how the engine's console finds the
 store. `runs/<run_id>/events.jsonl` is append-only and is the source of truth; `index.sqlite` holds the tables `runs`,
 `sessions`, `cells`, `metrics`, `coverage` and `baselines` and can be rebuilt from the event files (`reindex`). The
@@ -301,7 +301,7 @@ turns the PASS of every `timing = true` cell into `INCONCLUSIVE`. The measured G
 stored on the session and the run; a session over its estimate x 1.5 records `budget_drift_s`, and one over its tier's GPU
 cap (quick 20, merge 45, release 150, nightly 120, bringup 25 minutes) makes a passing run `INCONCLUSIVE`. Cells that need
 different restart-class settings cannot share one job, so the command refuses them. The job runs from a frozen checkout of
-HEAD under `/Volumes/P5Plus/yunshu-build/snapshots` (uncommitted changes are not in it, and the command says so), and the
+HEAD under a `snapshots` directory under the build root (uncommitted changes are not in it, and the command says so), and the
 server it starts must import exactly that tree or the session fails before loading. The `bringup` tier runs every cell that
 needs a served model (and, with `--record-golden`, records the goldens of a new model). `yunshu-verify nightly` queues the
 nightly tier for the catalog models marked `nightly = true`, at priority -1 (preempted by normal work), inside `--budget-min`
@@ -339,7 +339,7 @@ work; it starts only when serving is idle), one model after another. `--day` pic
 Scheduler: `scripts/dev/verify-nightly-install` renders `scripts/dev/launchd/com.yunshu.verify-nightly.plist.template` with
 this checkout's path and prints the `launchctl` commands. Nothing is copied or loaded without `--apply`; `--uninstall` removes
 the job. The job runs `scripts/dev/yunshu-verify nightly --day auto --priority -1` at 02:30 local time, with its output in
-`/Volumes/P5Plus/yunshu-build/verify-results/nightly.log`. The external disk must be mounted at 02:30 or the job cannot open
+`$YUNSHU_VERIFY_RESULTS/nightly.log`. The external disk must be mounted at 02:30 or the job cannot open
 its log. The report is a separate command: the scheduler does not run `nightly --report`.
 
 Report: `yunshu-verify nightly --report` reads the result store's finished runs with tier `nightly`. For each model it compares
@@ -359,7 +359,7 @@ scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick --la
 ```
 
 * **Arms.** `--base` and `--cand` take a git ref (a commit gets a pinned worktree under
-  `/Volumes/P5Plus/yunshu-build/verify/trees`) or a checkout directory (used as it is; its uncommitted changes are hashed
+  a `trees` directory under the build root) or a checkout directory (used as it is; its uncommitted changes are hashed
   into the arm's key). The base must be an ancestor of the candidate unless `--base-not-ancestor-ok` is passed.
   `--model` is a catalog id or a checkpoint directory. The harness always runs from a frozen copy of this checkout's HEAD
   (`--no-snapshot` runs it from the checkout instead); only the server's tree differs per arm.
@@ -410,7 +410,7 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
   | `apc` | the warm request (served from the prefix cache) equals the cold one and reports `cached_tokens > 0` (the `apc_hit_equals_cold` cell) | hit equals miss |
   | `quality` | paired MMLU-Pro through `scripts/research/accuracy/paired_eval.py`, one gpuq job per arm and round (up to six rounds) until both arms scored every item; each arm uses its own interpreter (or the `PAIRED_PY` environment) and the stage refuses before queueing when that interpreter lacks the tree's dependencies. Release suites only | every item scored in both arms and the net difference in correct answers within the stage's bound of one (`--mmlu-n`, `--quality-thinking`). A larger gap is triaged under the accuracy rule: a handful of near-tie flips in both directions with no broken output and identity holding is random and passes; a systematic drop or a broken output (truncation, garbage, repetition) is a bug to fix |
   | `kld` | teacher-forced top-k logprobs of five short windows (`ab_kld`, `golden` mode `logprobs`) on base and candidate | KL and top-1 agreement within the cell's bounds (`max_kld`, `min_top1`); a real difference is reported |
-  | `kld_ref` / `kld_ref_decode` | fp32-reference captures through `scripts/kldcap` (the base tree with dense fp32 attention) over the 15-window corpus of 8K and 32K real documents: `kld_ref` scores the prefill path, `kld_ref_decode` the decode path (T=1 steps through the served decode kernels). Captures are cached under `/Volumes/Micron/yunshu-kld-cache` per engine source, model, environment and corpus | PASS when `KLD(ref\|\|cand) <= KLD(ref\|\|base) x 1.1 + eps` and the candidate's top-1 agreement with the reference is not lower than the base's beyond the noise (`scripts/kldcap/noise.json`: eps 0.002, top-1 noise 0.001). An incomplete window fails. The prefill reference applies to the Qwen3.5 and Qwen4 model types only, and the decode reference to any model: elsewhere the stage is N/A, INCONCLUSIVE (`--arith-change-ok` makes it FAIL) |
+  | `kld_ref` / `kld_ref_decode` | fp32-reference captures through `scripts/kldcap` (the base tree with dense fp32 attention) over the 15-window corpus of 8K and 32K real documents: `kld_ref` scores the prefill path, `kld_ref_decode` the decode path (T=1 steps through the served decode kernels). Captures are cached under `$YV_KLD_CACHE` per engine source, model, environment and corpus | PASS when `KLD(ref\|\|cand) <= KLD(ref\|\|base) x 1.1 + eps` and the candidate's top-1 agreement with the reference is not lower than the base's beyond the noise (`scripts/kldcap/noise.json`: eps 0.002, top-1 noise 0.001). An incomplete window fails. The prefill reference applies to the Qwen3.5 and Qwen4 model types only, and the decode reference to any model: elsewhere the stage is N/A, INCONCLUSIVE (`--arith-change-ok` makes it FAIL) |
   | `speed` | paired resident servers in one gpuq job (`pairedspeed.py`, no arm-session cells): cold, warm and prefix-hit (cached prefix plus a fresh tail, from 3072 tokens up) TTFT at the `--ctx` sizes (default 1024 and 8192 tokens), decode on three prompts (prose, code, Chinese), and recorded agent request bodies when present. Judged on the paired per-round deltas: a regression is worse than `max(--speed-tol, noise)` (default 2 %) with all but one round agreeing (and 5 ms for a time metric); regressions are confirmed with two more rounds and robust statistics; a metric whose noise is above 5 % makes the stage INCONCLUSIVE | no metric regresses; a regression or a noisy stage is FAIL or INCONCLUSIVE as above |
   | `speed_long` | arm sessions on 32K and 128K prompts (`ab_speed_ttft_long`, `ab_speed_decode_long`, `ab_speed_followup_long`): TTFT, a 2048-token decode, and a follow-up after a 12 s pause | the same rules as `speed` |
   | `conc` | one reference stream and N simultaneous streams (`--conc-streams`, default 1,2), each decoding from a warm 8K-token prompt on paired resident servers; per-stream tokens per second | regression beyond 5 % (`tol`) fails |
@@ -616,7 +616,7 @@ or judged for that commit; the verdict lists every waiver, and `--fresh` drops t
 Run the gate on a pinned commit (a clean ref, so the verdict names exactly what was tested):
 
 ```sh
-scripts/dev/yunshu-verify gate --ref REF --priority P --root /Volumes/Micron/yunshu-gate \
+scripts/dev/yunshu-verify gate --ref REF --priority P --root /path/to/gate \
   --stages install,serve-27b,families,agent-sessions,long,soak-mmlu,soak-realistic
 ```
 
@@ -626,11 +626,11 @@ scripts/dev/yunshu-verify gate --ref REF --priority P --root /Volumes/Micron/yun
   `gate-root` beside the result store (`gate.sh` alone uses `~/.cache/yunshu/gate`); pass an external directory. `--fresh` reruns every stage; `--cell-timeout-min` caps the gate.sh jobs.
 * `scripts/dev/release_check [REF]` is the release wrapper. It runs `ci-local` through gpuq first; when that passes it
   launches the blocking checks at once and waits for all of them: `gate`, `m3sweep`, `agentcompat`, and `agentbench`
-  (priority -3, non-blocking, collected later). It then writes `verdict.json` under `/Volumes/P5Plus/yunshu-build/release-check/<sha>/`.
+  (priority -3, non-blocking, collected later). It then writes `verdict.json` under `<store>/release-check/<sha>/`.
   Its gate row runs `yunshu-verify gate` and reads `<out>/verify/gate/gate-<sha12>/verdict.json`.
 * Verdict: `<store>/gate/gate-<sha12>/verdict.json` (`overall`, `exit_code`, one entry per stage with its status, reasons and
   job) and `verdict.md` (Chinese summary). The store is `$YUNSHU_VERIFY_RESULTS`, default
-  `/Volumes/P5Plus/yunshu-build/verify-results`. Each stage also appends `<stage>.jsonl`, and its check rows sit in
+  `verify-results` under the build root. Each stage also appends `<stage>.jsonl`, and its check rows sit in
   `gate-<stage>/results-*.jsonl`. The `long` stage's own A/B verdict is under `<store>/ab/`, named in its stage entry.
 * Resume: rerunning the same commit reuses every stage that passed with the same fingerprint (see above); a stage that failed
   or never ran is rerun. Every stage except `long` is rerun unless the install marker under the gate root names this commit.
@@ -686,7 +686,7 @@ it is not in the script.
 | rerank | `scripts/research/rerank_reference.py`, `rerank_parity.py` | CPU oracle `nice -n 15 .venv/bin/python scripts/research/rerank_reference.py MODEL --items items.json --out ref.json`, then `rerank_parity.py --model MODEL --reference ref.json --out f` |
 | embedding | `scripts/research/priorfix_embedding_parity.py` | `--model ROOT/NAME --reference REF --out f` |
 | modelprobe | `scripts/research/bigmoe_probe.py` | `--model M --src C --out f` |
-| websearch | `scripts/research/websearch_probe.py` | base `--baseline`; cand `--embedding-model /Volumes/P5Plus/models/Qwen3-Embedding-0.6B --eval-snapshot scripts/research/data/websearch_adversarial.jsonl`; `--src ARM --model M --out f` |
+| websearch | `scripts/research/websearch_probe.py` | base `--baseline`; cand `--embedding-model /path/to/Qwen3-Embedding-0.6B --eval-snapshot scripts/research/data/websearch_adversarial.jsonl`; `--src ARM --model M --out f` |
 | multimodal | `scripts/research/multimodal_apc.py` | per-arm cells (reps 3), then the paired-quality cell with `--parity-items` |
 
 ## Status of the build
@@ -1172,13 +1172,13 @@ about a way that is not in its line.
 where the two runs lie at most 2.0 bootstrap errors apart; the factor 1.6 covers that. An arm with one unit changed in 1/64 of the unpacked weights fails no path. On the handover cell four sound captures
 gave 96 replies and none was called broken; one of the four was the base again, with the same tokens.
 
-**A handover** (`scripts/kldcap/qhand.py`). SPEC-67 took a prefix out of an unfinished disk write, and let the next turn take over the last turn's checkpoint in place. Both need long prefixes
+**A handover** (`scripts/kldcap/qhand.py`). Two faults are covered: a prefix taken out of an unfinished disk write, and the next turn taking over the last turn's checkpoint in place. Both need long prefixes
 and a request that follows at once. This cell uses the 17K and 65K windows, and its disk writes start 2 s late: two concurrent prompts behind a checkpoint that lives only in its write (0.1 GiB of cache), a next turn
 sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. One exception: where every next turn finds its checkpoint in memory with less room than its prompt needs, no takeover can happen (Qwen3.8-27B and Qwen3.5-9B on 2026-12-27; on Qwen4-35B-A3B a checkpoint is stored with room for 32,768 more tokens). This cell sets `YUNSHU_APC_REFERENCE_MIN_GB=0.05`, so that its 9K to 57K prompts are stored this way; with the default of 4 GiB, as in production, it begins on Qwen4 at 209,715 tokens. A takeover seen here is therefore no evidence that a prompt of this length is taken over in production. The report then says NOT REACHED and the rest is judged; a candidate that lost a takeover its base has is no PASS. The tokens are
 scored against the teacher, the base, and the arm's own cold run. `--paths hand` runs it alone.
 
 A reply is also judged on its own: more than 0.05 nats and 3 times above the same tokens of its arm's cold run is a FAIL, because foreign state ruins single replies and a mean over all of
-them cannot tell. **What is proven** (2026-12-24, Qwen4-35B-A3B): the serve from an unfinished write. The commit with the SPEC-67 defect gives 4.00 and 3.00 nats in two of eight replies, the
+them cannot tell. **What is proven** (2026-12-24, Qwen4-35B-A3B): the serve from an unfinished write. The commit with the first fault gives 4.00 and 3.00 nats in two of eight replies, the
 repaired one at most 0.017. **What is not:** the takeover in place. Its requests run, and the defective commit gave the same tokens there as the repaired one. A change of cache restore, cancel,
 eviction or draft rollback therefore still needs tests of its own and a second review.
 
@@ -1196,7 +1196,7 @@ arithmetic is right: the prompt is left out of the `:answer` paths, and the repo
 Qwen4-35B-A3B-oQ4e-mtp these are 16 of 288 prompts, with and without a thought alike: exact float32 fixes almost every answer, in one span or in two. The served bf16 arithmetic is what
 moves them. It costs about 0.13 nats and 14 % of the first choices at the first answer token, against 0.02 nats and 5 % on plain text.
 
-`yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice and one neutral arm. It says whether sound arms pass and how far two runs of one commit
+`yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice and three fp32 reduction arms. It says whether sound arms pass and how far two runs of one commit
 lie apart.
 
 `scripts/kldcap/qask.py` holds everything that changes a capture of this suite (texts, groups, settings, drafts, when a client leaves). Its source is the fingerprint: after an edit
@@ -1206,7 +1206,7 @@ Three more capture jobs per arm and two for the teacher, in directories of their
 
 ### The change must have run
 
-A verdict over captures that never entered the change says nothing about it: SPEC-67 passed 13 of 13 paths, 12 bit-identical, while neither of its two
+A verdict over captures that never entered the change says nothing about it: one change passed 13 of 13 paths, 12 bit-identical, while neither of its two
 new code paths ran once. The capture servers therefore record, per request group, every source line of the candidate's packages they ran and every
 engagement counter (`_ran.json`, `scripts/kldcap/ran.py`; what loading and the warm-up request ran is kept apart), and the verdict holds the diff
 between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becomes INCONCLUSIVE when:
@@ -1227,6 +1227,13 @@ between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becom
 * code that runs only while the server loads or warms up: kernel installers, builders that cache their result, a body `mx.compile` traces once. Loading
   never counts as run, because the load probes and the warm-up request score nothing; the report says `ran only while loading or warming up`;
 * every `not judged` change. A name the candidate no longer has is written `module:name`, and the test must mention the module.
+
+The candidate can carry these tests in `python/yunshu_verify/quality_coverage.json`, keyed by exact
+`package/file.py:qualified_function` with a list of pytest node-ids. The gate runs the selected tests on CPU with a fresh
+`HOME`; only passing tests that execute the changed block count. Skips, xfails, collection failures, and a test that merely
+mentions a function leave the block uncovered. Constants need an executed reader. The result stores the tests and their executed
+lines. Changed gateway and console functions also need this evidence when captures do not reach them; idle engagement counters remain
+unanswered even when another block has a passing test. Explicit `--covered-elsewhere` entries remain available for manual review.
 
 The file must exist in the candidate and mention the function. It is printed and stored with the verdict, and it never excuses counters that are all 0. Comments, docstrings, formatting and a function moved unchanged are not changes. FAIL stands whatever ran.
 
@@ -1327,9 +1334,9 @@ Cost on a 35B-A3B: six capture jobs per candidate; the statistics take about ten
 
 ```bash
 HOME=$(mktemp -d) PYTHONPATH=python:scripts scripts/dev/cputest /path/to/venv/bin/python -m kldcap.qfaults \
-  --base /Volumes/Micron/yunshu-kld-cache/qgate/anchors/Qwen4-35B-A3B-oQ4e-mtp-20261226 \
-  --ref /Volumes/Micron/yunshu-kld-cache/qgate/teacher-main-5295f9a6f205cba8 \
-  --texts-ref /Volumes/Micron/yunshu-kld-cache/qgate/teacher-texts-06942008ca60a3b0 \
+  --base "$YV_KLD_CACHE/qgate/anchors/Qwen4-35B-A3B-oQ4e-mtp-20261226" \
+  --ref "$YV_KLD_CACHE/qgate/teacher-main-5295f9a6f205cba8" \
+  --texts-ref "$YV_KLD_CACHE/qgate/teacher-texts-06942008ca60a3b0" \
   --out /tmp/quality-faults.json
 ```
 
@@ -1343,3 +1350,12 @@ The reference and base must score the same checkpoint and tokens. `--texts-ref` 
   per (source key, checkpoint, runtime, corpus) and the noise check per (model, corpus), so a warm candidate pays only its own three jobs.
 * A candidate that is a patch of the base (a probe) is passed as `--cand base-ref --cand-mode MODE` (`scripts/kldcap/qhooks.py`).
 * The corpus is `scripts/data/quality_corpus.jsonl` (`scripts/data/build_quality_corpus.py`): 28 windows of 2,048 tokens and two long windows.
+
+
+Calibration defaults to `n-rms2`, `n-rms4`, and `n-rms8`: different splits of fp32 RMS sums, keeping products, partial sums,
+normalization and weights in fp32. They patch the fast RMS operation used by dense/GDN paths and Qwen4's grouped, zero-centered
+RMS factory. CPU tests measure their error against fp64, including odd widths. The captures still have to demonstrate movement
+on the checkpoint in three arms on every moved path; a precision test is not calibration. The hook implementation participates in these arms' cache keys.
+Legacy `n-ragged64`/`n-ragged256` are explicit alternate-precision diagnostics, and `n-ulp*` change weights; neither certifies noise.
+The gate refuses a base that is not an ancestor of the candidate before scheduling any captures. Near-zero KLD reports include
+absolute nats alongside percentages; the existing 0.0002-nat size floor, significance threshold, and margins are unchanged.

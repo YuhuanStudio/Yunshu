@@ -15,8 +15,9 @@ class ErrorInfo:
     status: int
     message: str
     retryable: bool = False
-    # what went wrong, for the envelope tables: prompt_too_long | memory_limit | oom | engine |
-    # internal | other (an HTTPException / validation: the status and message speak for themselves)
+    # what went wrong, for the envelope tables: prompt_too_long | memory_limit | memory_oom | oom |
+    # engine | internal | other (an HTTPException / validation: the status and message speak
+    # for themselves)
     kind: str = "other"
     # the memory gate's numbers for a prompt that does not fit
     prompt_tokens: int = 0
@@ -36,7 +37,7 @@ def classify(exc: BaseException) -> ErrorInfo:
     """The status and message a client should see for ``exc``."""
     from fastapi import HTTPException
 
-    from yunshu_engine.exceptions import EngineStoppedError
+    from yunshu_engine.exceptions import EngineStoppedError, OutOfMemoryError
     from yunshu_engine.memory_admission import (
         MemoryAdmissionError,
         MemoryBusyError,
@@ -75,6 +76,10 @@ def classify(exc: BaseException) -> ErrorInfo:
         return ErrorInfo(
             507, f"Request refused, it cannot fit in memory: {exc}", kind="memory_limit"
         )
+    if isinstance(exc, OutOfMemoryError):
+        # the device ran out *while this request ran*: it was admitted and its work grew past the
+        # estimate, so coming back may succeed — unlike a request that never fits (507 above)
+        return ErrorInfo(503, str(exc), True, kind="memory_oom")
     if isinstance(exc, MemoryError):
         return ErrorInfo(507, "Out of GPU memory", kind="oom")
     if isinstance(exc, TimeoutError):
@@ -184,12 +189,12 @@ def openai_error(exc: BaseException) -> tuple[int, dict]:
         return 507, {
             "error": {"message": info.message, "type": "memory_error", "code": code}
         }
-    if info.kind == "memory_busy":
+    if info.kind in ("memory_busy", "memory_oom"):
         # what the non-stream 503 says (error_handlers.py): a client sees that a retry helps
         body = server_error_body(info.message)
-        body["error"]["code"] = "memory_busy"
+        body["error"]["code"] = info.kind
         body["error"]["x_yunshu"] = {
-            "reason": "memory_busy",
+            "reason": info.kind,
             "retry_after_s": getattr(exc, "retry_after_s", None),
         }
         return 503, body
@@ -225,14 +230,14 @@ def anthropic_error(exc: BaseException) -> tuple[int, dict]:
         body = anthropic_prompt_too_long(exc)
         assert body is not None
         return 400, body
-    if info.kind == "memory_busy":
+    if info.kind in ("memory_busy", "memory_oom"):
         return 503, {
             "type": "error",
             "error": {
                 "type": "overloaded_error",
                 "message": info.message,
                 "x_yunshu": {
-                    "reason": "memory_busy",
+                    "reason": info.kind,
                     "retry_after_s": getattr(exc, "retry_after_s", None),
                 },
             },

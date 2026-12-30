@@ -172,6 +172,9 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 | `d1-3B` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
 | `d1-3B-MLX-8bit` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
 | `Lance-3B-bf16` | qwen2_5_vl image specialist | FAIL | untested | untested | untested | untested | load: RuntimeError: server not ready after 174s; :     127.0.0.1:62413 - "GET /v1/yunshu/status HTTP/1; chat: load failed; stream: load failed; tools: load failed; vision: load failed |
+| `MiniCPM5-2B-mlx-4Bit` | `llama` (generic layer, an OpenBMB model) | pass | pass | pass | pass | untested | 2026-12-30 receipt: 42 of 51 rows applicable, all pass; image / video / audio / embeddings `na` — the card advertises no vision tower |
+| `MiniCPM-V-4.6-4bit` | `minicpmv4_6` (generic layer) | pass | pass | pass | pass | pass | 2026-12-30 receipt: 49 of 51 rows applicable, all pass, one picture, three, a document page, a video, a picture in a later turn |
+| `MiniCPM-V-4.7-1B-4bit` | `minicpmv4_7` (generic layer) | pass | pass | pass | pass | pass | 2026-12-30 receipt: 49 of 51 rows applicable, all pass, same vision set as 4.6 |
 
 `Lance-3B-bf16` is an image-to-image specialist, not a chat checkpoint: the server never became ready within 174 s (the reason was not captured; not re-run). Qwen3.5-4B (broken Hugging Face cache link), DeepSeek-V4-Flash and Qwen3.8-Flash-Next were not run.
 
@@ -188,6 +191,66 @@ A looped mixture-of-experts model: 24 layers whose middle 12 (layers 6 to 17) ru
 - **Memory:** the famcheck server peaked at 27.6 GB (M5 Max).
 - **Receipt (real server, 2026-11-30, gpuq `1130-091729-00-inkling2-famcheck-merged`):** load, chat, stream, tools, reasoning and vision all pass.
 - **A loading bug found here:** the engine's VLM load skipped NVFP4 outer scales and served garbage for this model until 2026-11-30; a dropped scale tensor now refuses the load, and `tests/unit/test_load_model_mirror.py` guards the loader against upstream steps it does not mirror.
+
+## MiniCPM (OpenBMB)
+
+Three ready MLX builds of OpenBMB's small models, all Apache-2.0, all served on the **generic layer** — the model's own
+upstream forward per row, no family code in the engine. The output framing, tool grammar and reasoning split come from
+each checkpoint's own chat template.
+
+- **Checkpoints:** `mlx-community/MiniCPM5-2B-mlx-4Bit` (1.3 GB, `model_type: llama`, text only),
+  `mlx-community/MiniCPM-V-4.6-4bit` (2.0 GB, `minicpmv4_6`) and `mlx-community/MiniCPM-V-4.7-1B-4bit` (2.5 GB,
+  `minicpmv4_7`). The two V builds take images, several pictures in one conversation, a document page and a video;
+  MiniCPM5-2B has no vision tower, so every image, video, audio and embedding row is `na`, not a failure.
+- **Naming:** MiniCPM5-2B's converter exports a `llama` architecture, so the family is taken from the card's
+  `base_model: openbmb/MiniCPM5-2B`, not from `model_type`; all three are reported as OpenBMB / MiniCPM.
+- **Speculation:** none. The checkpoints carry no MTP head (0 `mtp.*` tensors) and the vendor's DSpark drafters
+  (`openbmb/MiniCPM5-2B-DSpark`, `openbmb/MiniCPM-V-4.7-1B-DSpark`) are separate 5-layer models whose keys
+  (`dspark_target_layer_ids`, `mtp.<n>.*`) no local checkpoint declares, so our draft path refuses them at
+  `spec_select` with "model family has no speculative path". N-gram speculation is what the generic layer offers here.
+- **Receipt (real server, 2026-12-30, gpuq jobs `1229-233816` … `1230-000048`):** chat, stream, tools (auto, forced,
+  named, parallel, two calls in one turn), JSON schema, regex and grammar, thinking on and off, a 32K prompt, ten
+  prefix-cache turns, four concurrent requests and a mid-stream cancel all pass on all three.
+- **Speed against stock mlx-vlm 0.8.0 (2026-12-30, M5 Max, one resident server per prompt size, `enable_thinking=false`
+  sent explicitly to both servers so they do the same work):** ours is faster on every prefill and every prefix-reuse
+  cell of all three, and decode is level or better. Time to first token on a cold short prompt, milliseconds
+  (1K / 8K / 32K): MiniCPM5-2B **42 / 28 / 29** against stock's 212 / 198 / 310, MiniCPM-V-4.6 **34 / 25 / 24**
+  against 178 / 177 / 180, MiniCPM-V-4.7 **33 / 26 / 25** against 195 / 194 / 214. The same three sizes of cold
+  document prompt: 2B **93 / 656 / 3742 ms** against 234 / 1310 / 6600, 4.6 **46 / 301 / 1438** against 167 / 535 /
+  1816, 4.7 **50 / 301 / 1426** against 162 / 505 / 1948. Decode tok/s on a 512-token code prompt: 2B
+  **258 / 262 / 259** against 260 / 246 / 253, 4.6 **313 / 283 / 278** against 304 / 217 / 204, 4.7 **292 / 285 /
+  285** against 287 / 213 / 185. Prefix reuse is the widest gap: the same document a second time costs
+  **16 / 23 / 177 ms** on the 2B against stock's 169 / 364 / 931, **15 / 21 / 40** against 116 / 137 / 218 on 4.6 and
+  **13 / 21 / 42** against 116 / 173 / 219 on 4.7. **Two caveats:** every timing job came back `contended` from gpuq
+  (a foreign process held CPU for the window), and the 32K cold cell is cold on neither engine — the 8K document is an
+  exact prefix of the 32K one and both servers share one APC tier per run, so 6144 tokens are already resident on
+  ours *and* on stock's. `scripts/research/s179_speed.py` reproduces the table.
+- **Memory, two different numbers.** The engine's own live peak — the largest buffer the round driver held over a whole
+  51-row capability run — is **10.2 GiB** (MiniCPM5-2B), **6.2 GiB** (4.6), **6.6 GiB** (4.7). The process-tree
+  footprint gpuq measures over the same run is higher, **22.3 / 7.9 / 7.8 GiB**, because the engine raises the Metal
+  wired limit for generation (capped to the live load room — 46.5 GiB on the 2B) and the pool grows toward it. Over a
+  speed run the footprints are **5.8 / 6.2 / 7.3 GiB** against stock's 5.4 / 4.0 / 4.5. The catalog rows carry no
+  `mem_gb`: no verify job has run these yet.
+- **Blocks (counters from the speed runs' status pages and each server's `Layer blocks` line):** MiniCPM5-2B is a
+  text-model load and serves on the **dense** layer (42 layers), where it binds the native GQA and SwiGLU blocks
+  (`plain_gqa_native`, `swiglu_dense_native`, 2184 calls each), the prefill window (902), ragged KV (18) and the
+  write-behind APC tier (`apc_persist_deferred`, 20); the bind self-check reports `plain_gqa` at a relative
+  difference of `0.00e+00`. The two V builds serve on the **generic** layer (24 layers) and bind SwiGLU (39360) and
+  the prefill window (598), but their attention steps down to upstream for the gated-delta step
+  (`layer_native:attention:gated_delta`, 18 calls on each, with `dense_layer_unsupported` once per run) and the media
+  prefix probe is refused once per run on each (`media_prefix_probe_refused`). None gets a **split-invariant prefill**
+  — the generic layer does not install one — and none reports a drafter alarm. All three log one
+  `apc_capacity_unmeasured` fallback per run: the APC capacity probe measures nothing on these families, so the engine
+  admits every prompt through the upstream path.
+- **Thinking follows each template's own default — the engine stays neutral:** MiniCPM-V-4.7's chat template opens a
+  think block unless `enable_thinking` arrives explicitly false, 4.6's template sets the variable to false, and
+  MiniCPM5-2B's emits nothing. That spread is the documented rule (`sampling_defaults.request_mode`): a model whose
+  template opens a think block thinks unless asked not to, as vLLM does, so no engine-wide `enable_thinking=false` is
+  added for this family. Stock mlx-vlm fills `False` into the template kwargs itself (`prompt_utils.py:972-975` of
+  0.8.0), so a caller that compares the two servers must send the flag explicitly to **both**, or the two render
+  different prompts and 4.7 spends its whole budget on reasoning. `scripts/research/s179_speed.py` does exactly that
+  (both spellings on every cell, 512 tokens on the thinking cell). A per-checkpoint override is still available in
+  `model_settings.json`'s `enable_thinking`.
 
 ## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
 
@@ -226,5 +289,5 @@ A cold prefill beyond roughly 32K needs about 83-85 GB at its peak (the extra is
 | `Qwen3-Omni-30B-A3B-Instruct-4bit` (20 GB, M5 only) | audio, image, video in; text + speech out | `real 2026-10-06 Qwen3-Omni-30B-A3B-Instruct-4bit`: `/v1/omni/speech/stream` (text, audio-in, image-in), native speech-to-speech on both Realtime sockets, repeated audio hits the prefix cache (112 of 113 tokens). Repeated-image APC fixed with complete dense checkpoints: M5 `apcomni-omni-smoke-1007d` (`d0497e10`) hits 104/105 tokens and 96/127 on a follow-up; raw IDs equal cold and baseline. Image-block Anthropic `cache_control` creates/reads 54 tokens. Image+audio together remains unverified by this cache fix. |
 | Qwen2.5-Omni | not served | mlx-vlm 0.7.6 has no `qwen2_5_omni` model; there is no small speech-out omni checkpoint Yunshu can serve, so speech out stays on the M5 with Qwen3-Omni. |
 
-2026-10-07 cache receipts live under `/Volumes/P5Plus/yunshu-build/verify/runs/apcomni-*`;
+2026-10-07 cache receipts live in the verification runs store, outside the repository (`verify/runs/apcomni-*`);
 long-context timing and the 200-item image-conditioned cache gate are recorded separately.

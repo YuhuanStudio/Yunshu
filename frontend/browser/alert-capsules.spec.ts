@@ -538,6 +538,78 @@ for (const vw of [1440, 390])
     });
   }
 
+for (const dark of [false, true])
+  test(`alert measurements resize the shell after observer delivery (${dark ? "dark" : "light"})`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const violations: string[] = [];
+      Object.assign(window, { alertResizeWrites: violations });
+      let delivering = 0;
+      const Native = window.ResizeObserver;
+      window.ResizeObserver = class extends Native {
+        constructor(callback: ResizeObserverCallback) {
+          super((entries, observer) => {
+            delivering++;
+            try {
+              callback(entries, observer);
+            } finally {
+              delivering--;
+            }
+          });
+        }
+      };
+      const set = CSSStyleDeclaration.prototype.setProperty;
+      CSSStyleDeclaration.prototype.setProperty = function (
+        name,
+        value,
+        priority,
+      ) {
+        if (delivering && name === "--alert-reserve") violations.push(name);
+        return set.call(this, name, value, priority);
+      };
+    });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await install(
+      page,
+      world({
+        alerts: WATCH,
+        loadError: "Out of memory loading org/big-model",
+      }),
+      dark,
+    );
+    await page.goto("/console/#/overview");
+    await expect(page.getByText("引擎記憶體持續增加").first()).toBeVisible();
+    for (const width of [1440, 820, 390, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      await expect
+        .poll(() =>
+          page
+            .getByTestId("alert-layer")
+            .evaluate((el) =>
+              el.parentElement!.style.getPropertyValue("--alert-reserve"),
+            ),
+        )
+        .not.toBe("");
+      await shot(page, "observer", width, dark);
+    }
+    expect(
+      await page.evaluate(
+        () =>
+          (window as Window & { alertResizeWrites: string[] })
+            .alertResizeWrites,
+      ),
+    ).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
 for (const vw of [640, 820, 1024, 1100, 1280])
   test(`${vw} px: an alert capsule never overlaps the status band's capsules`, async ({
     page,

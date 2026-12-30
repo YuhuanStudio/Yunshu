@@ -1,0 +1,528 @@
+{
+  "aa": {
+    "source": "verify2-aap8-27b-01edff041658/speed.pairs.events.jsonl",
+    "source_sha256": "f450f995b2b437174b53b6846c0d599f4415f9090e1b4297f8da04f547c0a6b0",
+    "note": "Measured A/A pairs, same checkpoint and code on both arms.",
+    "pairs": [
+      {
+        "base": 76.8,
+        "block": 0,
+        "cand": 74.6,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 76.8,
+        "block": 1,
+        "cand": 77.4,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 76.6,
+        "block": 2,
+        "cand": 77.2,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 76.5,
+        "block": 3,
+        "cand": 78.5,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 78.0,
+        "block": 4,
+        "cand": 77.6,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 77.3,
+        "block": 5,
+        "cand": 78.6,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 78.3,
+        "block": 6,
+        "cand": 76.8,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 78.2,
+        "block": 7,
+        "cand": 78.7,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 76.8,
+        "block": 8,
+        "cand": 78.6,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 78.6,
+        "block": 9,
+        "cand": 78.9,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 75.9,
+        "block": 10,
+        "cand": 78.8,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 78.6,
+        "block": 11,
+        "cand": 79.4,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 79.7,
+        "block": 12,
+        "cand": 77.6,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 79.0,
+        "block": 13,
+        "cand": 78.5,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 79.1,
+        "block": 14,
+        "cand": 78.5,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 79.0,
+        "block": 15,
+        "cand": 79.4,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 79.2,
+        "block": 16,
+        "cand": 79.0,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 78.6,
+        "block": 17,
+        "cand": 78.8,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 79.0,
+        "block": 18,
+        "cand": 78.0,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 79.2,
+        "block": 19,
+        "cand": 78.8,
+        "order": "cb",
+        "residency": 1
+      }
+    ]
+  },
+  "slowdown": {
+    "source": "fv2-negctrl3-4pct-27b-a0e781c52bf6/speed.pairs.events.jsonl",
+    "source_sha256": "4a274e1cde11aebb05a0574d5099813397a594a554ecfd56a4cc14e181451005",
+    "note": "Measured saved decode:prose pairs, no resampling or scaling. Slowdown receipt used the 4% wall-time negative control.",
+    "pairs": [
+      {
+        "base": 75.2,
+        "block": 0,
+        "cand": 74.7,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 71.2,
+        "block": 1,
+        "cand": 75.7,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 73.3,
+        "block": 2,
+        "cand": 70.4,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 74.0,
+        "block": 3,
+        "cand": 74.4,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 77.3,
+        "block": 4,
+        "cand": 74.8,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 78.6,
+        "block": 5,
+        "cand": 74.8,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 75.0,
+        "block": 6,
+        "cand": 73.1,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 77.4,
+        "block": 7,
+        "cand": 73.7,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 79.2,
+        "block": 8,
+        "cand": 76.1,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 77.9,
+        "block": 9,
+        "cand": 75.2,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 76.9,
+        "block": 10,
+        "cand": 75.8,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 79.2,
+        "block": 11,
+        "cand": 76.8,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 82.2,
+        "block": 12,
+        "cand": 79.1,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 78.4,
+        "block": 13,
+        "cand": 75.2,
+        "order": "cb",
+        "residency": 0
+      },
+      {
+        "base": 78.0,
+        "block": 14,
+        "cand": 77.2,
+        "order": "bc",
+        "residency": 0
+      },
+      {
+        "base": 78.2,
+        "block": 15,
+        "cand": 75.8,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 78.5,
+        "block": 16,
+        "cand": 76.0,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 80.2,
+        "block": 17,
+        "cand": 75.1,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 79.6,
+        "block": 18,
+        "cand": 77.1,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 79.7,
+        "block": 19,
+        "cand": 76.5,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 76.4,
+        "block": 20,
+        "cand": 73.0,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 77.9,
+        "block": 21,
+        "cand": 74.5,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 77.8,
+        "block": 22,
+        "cand": 75.5,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 79.8,
+        "block": 23,
+        "cand": 73.6,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 79.0,
+        "block": 24,
+        "cand": 76.6,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 78.6,
+        "block": 25,
+        "cand": 76.1,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 76.7,
+        "block": 26,
+        "cand": 71.3,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 77.8,
+        "block": 27,
+        "cand": 75.0,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 77.1,
+        "block": 28,
+        "cand": 74.9,
+        "order": "bc",
+        "residency": 1
+      },
+      {
+        "base": 78.8,
+        "block": 29,
+        "cand": 75.3,
+        "order": "cb",
+        "residency": 1
+      },
+      {
+        "base": 79.6,
+        "block": 30,
+        "cand": 76.7,
+        "order": "bc",
+        "residency": 2
+      },
+      {
+        "base": 77.3,
+        "block": 31,
+        "cand": 74.2,
+        "order": "cb",
+        "residency": 2
+      },
+      {
+        "base": 77.9,
+        "block": 32,
+        "cand": 74.7,
+        "order": "bc",
+        "residency": 2
+      },
+      {
+        "base": 78.8,
+        "block": 33,
+        "cand": 75.0,
+        "order": "cb",
+        "residency": 2
+      },
+      {
+        "base": 78.3,
+        "block": 34,
+        "cand": 75.6,
+        "order": "bc",
+        "residency": 2
+      },
+      {
+        "base": 79.3,
+        "block": 35,
+        "cand": 75.3,
+        "order": "cb",
+        "residency": 2
+      },
+      {
+        "base": 78.4,
+        "block": 36,
+        "cand": 77.0,
+        "order": "bc",
+        "residency": 2
+      },
+      {
+        "base": 79.3,
+        "block": 37,
+        "cand": 75.1,
+        "order": "cb",
+        "residency": 2
+      },
+      {
+        "base": 78.3,
+        "block": 38,
+        "cand": 76.4,
+        "order": "bc",
+        "residency": 2
+      },
+      {
+        "base": 75.7,
+        "block": 39,
+        "cand": 74.4,
+        "order": "cb",
+        "residency": 2
+      },
+      {
+        "base": 74.1,
+        "block": 40,
+        "cand": 71.2,
+        "order": "bc",
+        "residency": 2
+      },
+      {
+        "base": 78.0,
+        "block": 41,
+        "cand": 74.9,
+        "order": "cb",
+        "residency": 2
+      },
+      {
+        "base": 77.8,
+        "block": 42,
+        "cand": 76.4,
+        "order": "bc",
+        "residency": 2
+      },
+      {
+        "base": 79.4,
+        "block": 43,
+        "cand": 75.1,
+        "order": "cb",
+        "residency": 2
+      },
+      {
+        "base": 79.2,
+        "block": 44,
+        "cand": 76.6,
+        "order": "bc",
+        "residency": 2
+      },
+      {
+        "base": 78.9,
+        "block": 45,
+        "cand": 76.0,
+        "order": "cb",
+        "residency": 3
+      },
+      {
+        "base": 78.3,
+        "block": 46,
+        "cand": 76.1,
+        "order": "bc",
+        "residency": 3
+      },
+      {
+        "base": 77.6,
+        "block": 47,
+        "cand": 74.9,
+        "order": "cb",
+        "residency": 3
+      }
+    ]
+  },
+  "identity": {
+    "prompt": {
+      "tokens": [
+        101,
+        102,
+        103
+      ],
+      "digest": "97e9f7f7a532ccf11ffa574fdf844a1f78c2391e2b1d69e7feb6991bf78add8c",
+      "n": 3,
+      "prompt_tokens": 64,
+      "logprobs": [
+        -0.1,
+        -0.2,
+        -0.3
+      ]
+    }
+  },
+  "identity_note": "Synthetic token capture: one token is flipped at replay; this is not a measured quality receipt.",
+  "same_trace": {
+    "status": "PASS",
+    "speed_pairs": false,
+    "prefill_nth": 2,
+    "dispatch_trace": {
+      "decode": {
+        "equal": true
+      },
+      "prefill": {
+        "equal": true
+      }
+    }
+  },
+  "changed_body_paths": [
+    "python/yunshu_engine/arch/qwen4/kernels/qsa_sparse_prefill.py",
+    "python/yunshu_engine/blocks/attn_chain.py"
+  ],
+  "same_trace_note": "Synthetic proxy result held identical while a source-body path changes. The saved real slowdown above must still be judged by wall pairs."
+}

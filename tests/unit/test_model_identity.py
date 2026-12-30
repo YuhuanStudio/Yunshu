@@ -38,7 +38,7 @@ def test_developer_and_family_come_from_config_model_type_then_name():
         "developer_hf_owner": "google",
         "family_name": "Gemma",
     }
-    assert identity("Z-Image-Turbo-MLX-4bit")["developer"] == "Tongyi-MAI"
+    assert identity("Z-Image-Turbo-MLX-4bit")["developer"] == "Tongyi Lab (Alibaba)"
     assert identity("some-unknown-thing")["developer"] is None
 
 
@@ -129,3 +129,66 @@ def test_identity_owner_falls_back_to_the_developer_name():
     assert identity("glm-5-4bit", "glm")["developer_hf_owner"] == "zai-org"
     assert identity("whisper-large-v3", "whisper")["developer_hf_owner"] == "openai"
     assert identity("mystery-model")["developer_hf_owner"] is None
+
+
+def test_a_converter_architecture_does_not_rename_the_model(tmp_path):
+    # MiniCPM5-2B ships model_type "llama" because that is what the converter exported; its card names
+    # openbmb/MiniCPM5-2B. The architecture must not make it Meta's Llama.
+    d = _card(
+        tmp_path, "---\nbase_model: openbmb/MiniCPM5-2B\n---\n", "MiniCPM5-2B-mlx-4Bit"
+    )
+    got = identity("mlx-community/MiniCPM5-2B-mlx-4Bit", "llama", d)
+    assert (got["developer"], got["family_name"]) == ("OpenBMB", "MiniCPM")
+    assert got["developer_hf_owner"] == "openbmb"
+    # The same family by model_type, and the plain name path for the vision checkpoints.
+    assert identity("MiniCPM-V-4.7-1B-4bit", "minicpmv4_7")["family_name"] == "MiniCPM"
+    assert identity("MiniCPM-V-4.6-4bit", "minicpmv4_6")["developer"] == "OpenBMB"
+    # A card that names no known family leaves the architecture's family alone.
+    d2 = _card(tmp_path, "---\nbase_model: someone/Thing-8B\n---\n", "thing-4bit")
+    assert identity("thing-4bit", "llama", d2)["family_name"] == "Llama"
+
+
+def test_minicpm_o_carries_its_own_name_version_and_maker(tmp_path):
+    """The model page called MiniCPM-o 5.5 "MiniCPM O 5 5" by Qwen: the text model inside is a Qwen architecture, and the
+    card has no base_model and its own links behind the first 6000 characters."""
+    card = tmp_path / "MiniCPM-o-5_5-4bit"
+    card.mkdir()
+    (card / "README.md").write_text(
+        "---\nlicense: apache-2.0\n---\n"
+        + "Compared with https://huggingface.co/Qwen/Qwen3.5-35B-A3B. "
+        + "x" * 9000
+        + " https://huggingface.co/openbmb/MiniCPM-o-5_5"
+    )
+    for model_type in ("minicpmo5_5", "qwen3_5_moe_text", None):
+        got = identity("MiniCPM-o-5_5-4bit", model_type, card)
+        assert got["display_name"] == "MiniCPM-o 5.5"
+        assert (
+            got["developer"]
+            == got["developer_hf_owner"].replace("openbmb", "OpenBMB")
+            == "OpenBMB"
+        )
+
+
+def test_an_underscore_between_two_digits_is_a_version_and_nothing_else_changes():
+    assert derive_display_name("MiniCPM-V-4_6-4bit") == "MiniCPM-V 4.6"
+    assert derive_display_name("MiniCPM-OCR-4bit") == "MiniCPM OCR"
+    assert derive_display_name("Qwen3.8-27B-oQ4e-mtp") == "Qwen3.8 27B"
+    assert derive_display_name("some_model_2025_11") == "Some Model 2025 11"
+
+
+@pytest.mark.parametrize(
+    "folder,bits,name",
+    [
+        ("drama-3-4", 4, "Drama 3"),
+        ("realtime1-mini-atd-8", 8, "realtime1 Mini Atd"),
+        ("drama-3-4", 8, "Drama 3 4"),
+        ("Phi-4", 4, "Phi 4"),
+    ],
+)
+def test_a_last_number_that_is_the_weights_width_is_not_the_name(
+    tmp_path, folder, bits, name
+):
+    path = tmp_path / folder
+    path.mkdir()
+    (path / "config.json").write_text(json.dumps({"quantization": {"bits": bits}}))
+    assert identity(folder, model_path=path)["display_name"] == name

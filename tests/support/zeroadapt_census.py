@@ -138,6 +138,17 @@ def _sanity(cfg: dict) -> None:
 # per-architecture values the name-based shrink cannot give (constraints between fields the config class checks); "text" is merged into the
 # nested text config, everything else into the top level
 _VLM_OVERRIDES: dict[str, dict[str, Any]] = {
+    "gpt2": {"n_ctx": 512, "n_positions": 512, "n_embd": 64, "n_head": 4, "n_layer": 2},
+    "gpt_bigcode": {
+        "n_positions": 512,
+        "n_embd": 64,
+        "n_inner": 128,
+        "n_head": 4,
+        "n_layer": 2,
+        "num_key_value_heads": 1,
+    },
+    # Keep an explicitly absent tower absent when the loader fills config defaults.
+    "cohere_compass": {"vision_config": None},
     # the mixer splits mamba_d_ssm into mamba_n_heads heads of mamba_d_head
     "falcon_h1": {"mamba_n_heads": 4, "mamba_d_head": 16, "mamba_d_ssm": 64},
     "exaone4": {
@@ -563,6 +574,9 @@ def build(model_type: str, out: Path, quant: str | None = None) -> str | None:
     flat = (
         importlib.util.find_spec(f"mlx_lm.models.{model_type}")
         and "text_config" not in cfg
+        # The upstream wrapper only prefixes model/lm_head keys. An output
+        # head with another name must keep the native language_model namespace.
+        and not any(k.startswith("output.") for k, _ in tree_flatten(lm.parameters()))
     )
     # a wrapper config (nested text_config) keeps mlx-vlm's own prefix
     prefix = "" if flat else "language_model."

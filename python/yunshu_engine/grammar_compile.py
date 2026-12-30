@@ -11,23 +11,41 @@ import asyncio
 import copy
 import json
 import threading
+import time
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any, cast
 
 
+@dataclass(frozen=True)
+class _Failure:
+    error: Exception
+    until: float
+
+    def raise_error(self) -> None:
+        # A traceback belongs to the caller; retaining or sharing it keeps requests alive.
+        raise copy.copy(self.error) from None
+
+
 class ArtifactCache:
-    """LRU plus single-flight construction. Failed artifacts are never retained.
+    """LRU plus single-flight construction, with a short cooldown for rejected inputs.
 
     Bound entries and key/source bytes, rather than claiming a native parser's
     opaque memory size. Oversized inputs still work but bypass retention.
     """
 
-    def __init__(self, max_entries: int = 128, max_key_bytes: int = 4 << 20):
+    def __init__(
+        self,
+        max_entries: int = 128,
+        max_key_bytes: int = 4 << 20,
+        failure_ttl: float = 30.0,
+    ):
         self.max_entries = max_entries
         self.max_key_bytes = max_key_bytes
+        self.failure_ttl = failure_ttl
         self._entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
         self._pending: dict[tuple, Future] = {}
         self._bytes = 0
@@ -40,8 +58,13 @@ class ArtifactCache:
         with self._lock:
             hit = self._entries.get(key)
             if hit is not None:
-                self._entries.move_to_end(key)
-                return hit[0]
+                if isinstance(hit[0], _Failure) and time.monotonic() >= hit[0].until:
+                    self._bytes -= self._entries.pop(key)[1]
+                else:
+                    self._entries.move_to_end(key)
+                    if isinstance(hit[0], _Failure):
+                        hit[0].raise_error()
+                    return hit[0]
             future = self._pending.get(key)
             owner = future is None
             if owner:
@@ -54,26 +77,39 @@ class ArtifactCache:
             result = build()
         except BaseException as exc:
             with self._lock:
+                if isinstance(exc, (ValueError, TimeoutError)):
+                    error = copy.copy(exc)
+                    error.__traceback__ = error.__cause__ = error.__context__ = None
+                    self._remember_locked(
+                        key, _Failure(error, time.monotonic() + self.failure_ttl), size
+                    )
                 self._pending.pop(key, None)
                 future.set_exception(exc)
             raise
         with self._lock:
-            self._entries[key] = (result, size)
-            self._bytes += size
-            while (
-                len(self._entries) > self.max_entries
-                or self._bytes > self.max_key_bytes
-            ):
-                _, (_, evicted_size) = self._entries.popitem(last=False)
-                self._bytes -= evicted_size
+            self._remember_locked(key, result, size)
             self._pending.pop(key, None)
             future.set_result(result)
         return result
 
+    def _remember_locked(self, key: tuple, result: Any, size: int) -> None:
+        self._entries[key] = (result, size)
+        self._bytes += size
+        while len(self._entries) > self.max_entries or self._bytes > self.max_key_bytes:
+            _, (_, evicted_size) = self._entries.popitem(last=False)
+            self._bytes -= evicted_size
+
     def contains(self, key: tuple) -> bool:
+        """A ready artifact, or the cached rejection (without an executor round trip)."""
         with self._lock:
-            if key not in self._entries:
+            hit = self._entries.get(key)
+            if hit is None:
                 return False
+            if isinstance(hit[0], _Failure):
+                if time.monotonic() >= hit[0].until:
+                    self._bytes -= self._entries.pop(key)[1]
+                    return False
+                hit[0].raise_error()
             self._entries.move_to_end(key)
             return True
 
@@ -248,7 +284,7 @@ async def prepare_constraint(spec: Any) -> None:
 
     raw = json.dumps(spec, ensure_ascii=False, separators=(",", ":"))
     key = ("prepared", settings.get("YUNSHU_JSON_SCHEMA_ENGINE"), raw)
-    # Repeated requests need no executor round trip. Only success gets this key.
+    # Repeated requests need no executor round trip, including a recent rejection.
     if ARTIFACTS.contains(key):
         return
     snapshot = copy.deepcopy(spec)
@@ -257,10 +293,24 @@ async def prepare_constraint(spec: Any) -> None:
     if gate is None:
         gate = asyncio.Semaphore(32)
         _ADMISSION[loop] = gate
-    async with gate:
+    await gate.acquire()
 
-        def build():
-            _prepare_spec(snapshot)
-            return True
+    def build():
+        _prepare_spec(snapshot)
+        return True
 
-        await loop.run_in_executor(_WORKERS, ARTIFACTS.get, key, build)
+    try:
+        future = loop.run_in_executor(_WORKERS, ARTIFACTS.get, key, build)
+    except BaseException:
+        gate.release()
+        raise
+
+    def completed(done: asyncio.Future) -> None:
+        gate.release()
+        # A cancelled request may no longer await this worker's rejection.
+        if not done.cancelled():
+            done.exception()
+
+    future.add_done_callback(completed)
+    # Cancelling a caller cannot release its queue reservation before the native compile ends.
+    await asyncio.shield(future)

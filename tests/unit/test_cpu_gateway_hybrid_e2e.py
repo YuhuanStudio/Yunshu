@@ -20,9 +20,7 @@ pytest.importorskip("transformers")
 pytest.importorskip("gguf")
 
 from tests.support.cpu_models import (
-    build_dflash2_dir,
     build_qwen35_dir,
-    qwen35_config,
     qwen_vocab_gguf,
     session_dir,
 )
@@ -35,6 +33,8 @@ from tests.support.cpu_serve import (
     sse_events,
     user,
 )
+from tests.support.gateway_snapshot import snapshot  # noqa: E402
+from yunshu_engine.utils import hardware  # noqa: E402
 
 pytestmark = [
     pytest.mark.slow,
@@ -70,6 +70,24 @@ def model_dir():
 @pytest.fixture
 def cpu_bitmask(monkeypatch):
     install_cpu_bitmask(monkeypatch)
+
+
+def test_tiny_model_serves_a_long_prompt_with_125_gib_of_working_set_left(
+    model_dir, monkeypatch
+):
+    from yunshu_engine.memory_admission import ESTIMATE_MARGIN
+
+    with serve(model_dir, **WARM) as (client, engine):
+        gate = engine._batch_runner.memory_gate
+        room = 5 * (1 << 30) // 4
+        # The CI worker can already occupy ~4 GiB of its 5.25 GiB working set.
+        # That must not make the tiny model's 64-token atom cost the workspace
+        # of a 2048-token probe. The same headroom occurs on a small real Mac.
+        monkeypatch.setattr(gate, "_ceiling_free", lambda: room)
+        assert gate.estimate(1024, 4) * (1 + ESTIMATE_MARGIN) < room
+        reply = chat(client, user("word " * 900), max_tokens=4)
+        assert reply.status_code == 200, reply.text
+        assert reply.json()["usage"]["prompt_tokens"] > 600
 
 
 def _tool_turn(i):
@@ -110,20 +128,6 @@ def agent_conversation(turns: int, note: bool = True) -> list[dict]:
     return msgs
 
 
-def snapshot(resp):
-    """Everything a client can compare: text, finish, per-token bytes / logprob / top-k."""
-    body = resp.json()["choices"][0]
-    rows = [
-        (
-            e["bytes"],
-            e["logprob"],
-            [(t["bytes"], t["logprob"]) for t in e["top_logprobs"]],
-        )
-        for e in logprob_rows(resp)
-    ]
-    return body["message"]["content"], body["finish_reason"], rows
-
-
 # fp32 on this CPU stack: a different prefill split (APC checkpoints vs one pass) moves a logprob
 # by about one ulp (~1e-6 at |lp| ~ 9). The split-invariant kernels that make it bit-exact are
 # Metal-only, so tokens (and their order) are exact and logprobs are held to 1e-5.
@@ -157,7 +161,9 @@ def run_turns(client, turns=(0, 1, 2), **extra):
 def test_apc_hit_equals_miss_over_an_agent_conversation_with_late_system_notes(
     model_dir,
 ):
+    virtual = hardware.is_paravirtual_metal()
     with serve(model_dir, **WARM) as (client, eng):
+        assert (eng._apc_backend is None) is virtual
         warm = run_turns(client)
         repeat = chat(client, agent_conversation(2), **LP)  # the identical turn again
         # the rendered prompts really are prefix-stable turn to turn (note stays in place)
@@ -176,8 +182,14 @@ def test_apc_hit_equals_miss_over_an_agent_conversation_with_late_system_notes(
         cold = run_turns(client)
     assert [cached_tokens(r) for r in cold] == [0, 0, 0]
     assert cached_tokens(warm[0]) == 0
-    assert all(cached_tokens(r) > 0 for r in warm[1:]), "later turns reuse the head"
-    assert cached_tokens(repeat) > cached_tokens(warm[2]) or cached_tokens(repeat) > 0
+    if virtual:
+        # The VM's stock-forward driver deliberately offers no prefix reuse.
+        assert [cached_tokens(r) for r in [*warm, repeat]] == [0, 0, 0, 0]
+    else:
+        assert all(cached_tokens(r) > 0 for r in warm[1:]), "later turns reuse the head"
+        assert (
+            cached_tokens(repeat) > cached_tokens(warm[2]) or cached_tokens(repeat) > 0
+        )
     for w, c in zip(warm, cold, strict=True):
         assert_same(w, c, "APC hit != miss")
     assert_same(repeat, warm[2])
@@ -371,25 +383,28 @@ def test_cache_store_off_writes_no_apc_entry_but_still_reuses_the_earlier_prefix
 ):
     off = {"X-Yunshu-Cache-Store": "off"}
     base, longer = agent_conversation(1), agent_conversation(2)
+    virtual = hardware.is_paravirtual_metal()
     with serve(model_dir, **WARM) as (client, eng):
         apc = eng._apc_backend
+        assert (apc is None) is virtual
 
         def entries():
-            return sorted(apc.snapshot()["entry_tokens"])
+            return [] if virtual else sorted(apc.snapshot()["entry_tokens"])
 
         first = chat(client, base, **LP)
         stored = entries()
-        assert stored, "a normal request stores"
+        assert not stored if virtual else stored, "a normal physical request stores"
         r3 = chat(client, longer, headers=off, **LP)
         assert entries() == stored, "nothing was stored"
         hit = cached_tokens(r3)
-        assert hit > 0, "the lookup still ran"
+        assert hit == 0 if virtual else hit > 0, "the physical lookup still ran"
         r4 = chat(client, longer, headers=off, **LP)
         assert cached_tokens(r4) == hit and entries() == stored
         r5 = chat(client, longer, **LP)  # now it stores
-        assert entries() != stored and cached_tokens(r5) == hit
+        assert (entries() == stored) is virtual
+        assert cached_tokens(r5) == hit
         r6 = chat(client, longer, **LP)
-        assert cached_tokens(r6) > hit
+        assert cached_tokens(r6) == 0 if virtual else cached_tokens(r6) > hit
     for r in (r4, r5, r6):
         assert_same(r, r3)
     assert first.status_code == 200
@@ -404,14 +419,18 @@ def test_cache_store_off_leaves_no_trace_in_any_store_of_the_process(model_dir):
     from yunshu_gateway.server_tools import replay_texts
 
     replay.clear()
+    virtual = hardware.is_paravirtual_metal()
     earlier, secret = agent_conversation(1), agent_conversation(2)
     with serve(model_dir, **WARM) as (client, eng):
+        assert (eng._apc_backend is None) is virtual
         prompts = eng._text_prompt_cache
 
         def held():
             features = getattr(eng._batch_runner, "feature_store", None)
             return {
-                "apc": sorted(eng._apc_backend.snapshot()["entry_tokens"]),
+                "apc": []
+                if virtual
+                else sorted(eng._apc_backend.snapshot()["entry_tokens"]),
                 "prompt ends": list(replay._STORE),
                 "prompt ids": list(prompts._cache),
                 "templates": list(prompts._template_cache),
@@ -435,84 +454,7 @@ def test_cache_store_off_leaves_no_trace_in_any_store_of_the_process(model_dir):
     replay.clear()
     changed = {k for k in before if after[k] != before[k]}
     # (the generic layer keeps no prompt ends: tests/unit/test_round_driver_apc.py has them)
-    assert {"apc", "prompt ids", "token prefixes"} <= changed, changed
-
-
-# ── speculative lanes: spec on == spec off ──
-
-
-def _telemetry(resp, tokens):
-    """The per-request telemetry the engine fills for a real request (not hand-set stats)."""
-    xy = resp.json()["x_yunshu"]
-    stages = xy["turn_stages_ms"]
-    assert stages["total"] > 0 and {"add", "wait_first", "emit", "other"} <= set(stages)
-    assert xy["itl_ms"]["n"] == tokens - 1
-    assert 0 <= xy["itl_ms"]["p95"] <= xy["itl_ms"]["max"]
-    return xy
-
-
-def _speculative(resp):
-    return resp.json()["x_yunshu"]["speculative"]
-
-
-def _spec_on_off(on_dir, on_env, off_env, prompt=None, max_tokens=40):
-    msgs = prompt or user("hello there " * 12)
-    out = []
-    for env in (on_env, off_env):
-        with serve(on_dir, YUNSHU_APC_DISK=0, **env) as (client, _):
-            r = chat(client, msgs, logprobs=True, top_logprobs=2, max_tokens=max_tokens)
-            assert r.status_code == 200, r.text
-            out.append(r)
-    return out
-
-
-@pytest.mark.parametrize("head", ["random", "repeater"])
-def test_mtp_lane_runs_on_cpu_and_spec_on_equals_off(head):
-    """Random weights never accept a draft (the reject path); the repeater checkpoint's head
-    always predicts right (the accept path with its GDN state replay). Both must give exactly
-    the plain-decode tokens AND logprobs."""
-    path = build_qwen35_dir(
-        session_dir(f"qwen35-mtp-{head}"),
-        dtype=mx.bfloat16,
-        lane_shape=True,
-        mtp=True,
-        repeater=head == "repeater",
-    )
-    # Forced, not auto-selected: with YUNSHU_DRAFT unset the engine also searches the model's parent directory for a
-    # matching "*dflash*" drafter, and ``session_dir`` gives every test of this process one shared root, so whichever
-    # xdist worker had already run the DFlash test below served MTP's checkpoint with that drafter (mode "dflash").
-    on, off = _spec_on_off(
-        path,
-        {"YUNSHU_MTP": 1, "YUNSHU_DRAFT": "mtp"},
-        {"YUNSHU_MTP": 0, "YUNSHU_DRAFT": "off"},
-    )
-    spec = _speculative(on)
-    assert spec["mode"] == "mtp" and spec["drafted"] > 0
-    assert _telemetry(on, 40)["reasons"]["spec"] == "drafting"
-    assert _telemetry(off, 40)["reasons"]["spec"] == "no_drafter"
-    if head == "random":
-        assert spec["accepted"] == 0
-    else:
-        assert spec["acceptance_rate"] > 0.9
-    assert on.json()["usage"]["completion_tokens"] == 40
-    assert off.json()["x_yunshu"].get("speculative") is None
-    assert snapshot(on) == snapshot(off), "spec on != spec off"
-
-
-def test_dflash_lane_runs_on_cpu_and_spec_on_equals_off():
-    lane_dir = build_qwen35_dir(
-        session_dir("qwen35-lane"), dtype=mx.bfloat16, lane_shape=True
-    )
-    drafter = build_dflash2_dir(
-        session_dir("dflash2"), target=qwen35_config(lane_shape=True)
-    )
-    on, off = _spec_on_off(
-        lane_dir,
-        {"YUNSHU_DRAFT": str(drafter), "YUNSHU_DRAFT_BITS": 0},
-        {"YUNSHU_DRAFT": "off"},
-    )
-    spec = _speculative(on)
-    assert spec["mode"] == "dflash" and spec["drafted"] > 0
-    assert _telemetry(on, 40)["reasons"]["spec"] == "drafting"
-    assert spec["block_size"] > 1
-    assert snapshot(on) == snapshot(off), "spec on != spec off"
+    expected = {"prompt ids", "token prefixes"} | (set() if virtual else {"apc"})
+    assert expected <= changed, changed
+    if virtual:
+        assert before["apc"] == after["apc"] == []

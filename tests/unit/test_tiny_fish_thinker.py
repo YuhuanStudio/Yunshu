@@ -174,6 +174,7 @@ def test_a_spoken_question_is_answered_through_the_engine(
     caplog.set_level(logging.INFO)
     save_checkpoint(tmp_path)
     from yunshu_engine.engine import Engine
+    from yunshu_engine.utils.hardware import is_paravirtual_metal
 
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
@@ -195,7 +196,7 @@ def test_a_spoken_question_is_answered_through_the_engine(
         await engine.start()
         try:
             first = await engine.generate(messages=[turn], max_tokens=4)
-            # the next turn of the conversation: the first clip is restored from the cache
+            # The next conversation turn also works on the VM's generic driver.
             again = [turn, {"role": "assistant", "content": "hi"}, turn]
             second = await engine.generate(messages=again, max_tokens=4)
             return engine._has_audio, engine._processor, first, second
@@ -205,5 +206,10 @@ def test_a_spoken_question_is_answered_through_the_engine(
     with fixed_host(monkeypatch):
         has_audio, loaded, first, second = asyncio.run(run())
     assert has_audio and loaded is not None
-    assert "Round driver layer: packed" in caplog.text  # the layer the real one uses
+    expected = (
+        "Apple Paravirtual Metal: generic-layer round driver without APC or speculation"
+        if is_paravirtual_metal()
+        else "Round driver layer: packed"
+    )
+    assert expected in caplog.text
     assert first["completion_tokens"] and second["completion_tokens"]

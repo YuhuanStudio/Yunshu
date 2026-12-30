@@ -10,6 +10,17 @@ Usage:
     PYTHONPATH=. uv run python scripts/test_e2e_http.py
 """
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import asyncio
 import io
 import json
@@ -205,7 +216,7 @@ async def main():
     # Start server as subprocess
     import subprocess
 
-    env = os.environ.copy()
+    env = _hermetic.scrub()[0]
     env["YUNSHU_MULTI_MODEL"] = "1"
     env["YUNSHU_MODELS_DIR"] = os.path.abspath("models")
     env["YUNSHU_PORT"] = "8901"
@@ -233,7 +244,7 @@ async def main():
             "--log-level",
             "warning",
         ],
-        env=env,
+        env=_hermetic.server_env(declared=env),
     )
 
     try:

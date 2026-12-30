@@ -13,7 +13,6 @@ import contextlib
 import errno
 import hashlib
 import os
-import shutil
 import stat as stat_mod
 from dataclasses import dataclass
 from pathlib import Path
@@ -292,7 +291,20 @@ def _remove(dfd: int, name: str) -> None:
     except FileNotFoundError:
         return
     if stat_mod.S_ISDIR(st.st_mode):
-        shutil.rmtree(name, dir_fd=dfd, ignore_errors=True)
+        # Do not depend on shutil's import-time supports_dir_fd census: an
+        # instrumented os.stat can make it select its path-only implementation.
+        # Every descent is relative to an open directory and refuses symlinks,
+        # including a directory replaced with a link after the stat above.
+        fd = os.open(name, _DIR, dir_fd=dfd)
+        try:
+            for child in os.listdir(fd):
+                # one entry the command locked does not keep the others here
+                with contextlib.suppress(OSError):
+                    _remove(fd, child)
+        finally:
+            os.close(fd)
+        with contextlib.suppress(FileNotFoundError):
+            os.rmdir(name, dir_fd=dfd)
     else:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(name, dir_fd=dfd)

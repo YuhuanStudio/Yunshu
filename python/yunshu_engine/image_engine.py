@@ -384,13 +384,16 @@ class ImageGenEngine(ModalityEngine):
 
     # -- adapters --------------------------------------------------------------------------------------------
 
-    def load_lora_adapter(
-        self, adapter_path: str, rank: int = 8, scale: float = 1.0
-    ) -> bool:
-        """Put a LoRA / LoKr ``.safetensors`` file on every following picture (its keys are checked by the first)."""
+    def load_lora_adapter(self, adapter_path: str, scale: float = 1.0) -> bool:
+        """Put a LoRA / LoKr ``.safetensors`` file on every following picture at ``scale`` (its keys are checked by
+        the first).
+
+        There is no ``rank`` here: a file-based adapter carries its own rank in the shapes it stores, and nothing that
+        is read later can be told to use another. The argument was accepted and dropped, so a caller who asked for a
+        strength got 1.0 and no way to see it."""
         if self._model is None or not Path(adapter_path).is_file():
             return False
-        self._loaded_loras = [(str(adapter_path), 1.0)]
+        self._loaded_loras = [(str(adapter_path), float(scale))]
         return True
 
     def unload_lora_adapter(self) -> bool:

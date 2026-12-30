@@ -9,6 +9,17 @@ raises (cap 700k): live_buffers = limit - headroom, i.e. buffers the engine real
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import gc
 import json
 import os
@@ -168,6 +179,7 @@ def monitor(out_dir: str) -> None:
 
 
 def main() -> None:
+    _hermetic.scrub(in_place=True)
     out = os.environ["METALBUF_OUT"]
     os.makedirs(out, exist_ok=True)
     if not os.environ.get("METALBUF_NO_MONITOR"):

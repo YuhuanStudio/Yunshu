@@ -61,6 +61,22 @@ MODELS: dict[str, type[CompatRequest]] = {
 }
 
 
+# Declared on the request models below, not part of Tavily's own request shape for these
+# endpoints, and acted on by nobody here: a search is answered live and no result is kept
+# to fall back to, and a crawl or a map returns the pages the site holds as they are.
+# Asking for one is a 400 that names it, never a 200 with the request quietly unanswered.
+UNHONOURED: dict[str, tuple[tuple[str, str], ...]] = {
+    "search": (
+        (
+            "cache_fallback",
+            "a search is answered live and nothing is stored to fall back to",
+        ),
+    ),
+    "crawl": (("categories", "a crawl returns the pages the site holds, as they are"),),
+    "map": (("categories", "a map lists the URLs the site holds, as they are"),),
+}
+
+
 def context(request):
     from ..auth_guard import actor
 
@@ -248,6 +264,9 @@ async def execute(endpoint, body, request):
             {"detail": [{**row, "loc": ["body", *row["loc"]]} for row in errors]},
             status_code=422,
         )
+    for name, why in UNHONOURED.get(endpoint, ()):
+        if getattr(model, name, None):
+            raise TavilyError(400, f"{name} is not supported: {why}")
     srv, ctx = service(request), context(request)
     if endpoint == "research":
         result = srv.start_research(model, ctx)

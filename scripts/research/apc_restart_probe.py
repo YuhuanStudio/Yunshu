@@ -1,6 +1,17 @@
 """Real restart probe for the APC SSD tier: serve, one long prompt, stop (term|kill), serve again,
 repeat the prompt, require cached > 0. Run under gpuq. Exits nonzero on any failure."""
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import contextlib
 import json
@@ -71,7 +82,7 @@ def post(port: int, prompt: str, timeout: float = 600) -> dict:
 
 
 def serve(model, port, home, log, launcher=None):
-    env = dict(os.environ, HOME=home, YUNSHU_MODEL=model)
+    env = dict(_hermetic.scrub()[0], HOME=home, YUNSHU_MODEL=model)
     p = subprocess.Popen(
         [
             sys.executable,
@@ -82,7 +93,7 @@ def serve(model, port, home, log, launcher=None):
             "--port",
             str(port),
         ],
-        env=env,
+        env=_hermetic.server_env(declared=env),
         stdout=open(log, "wb"),  # noqa: SIM115
         stderr=subprocess.STDOUT,
         start_new_session=True,

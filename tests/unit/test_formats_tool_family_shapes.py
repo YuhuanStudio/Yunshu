@@ -142,9 +142,10 @@ def _mismatches(family: str, base: Any) -> list[tuple]:
     return out
 
 
-def test_table_keys_are_the_twelve_families():
+def test_table_keys_are_every_family_the_parsers_name():
     assert set(formats.table("tool_family_shapes")) == (set(FAMILIES) - {"nope"}) | {
-        "gemma4"
+        "gemma4",
+        "minicpm5",
     }
 
 

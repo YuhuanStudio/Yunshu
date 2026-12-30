@@ -242,14 +242,27 @@ async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> d
                     "max_tokens": {"type": "integer", "default": 512},
                     "temperature": {
                         "type": "number",
+                        "minimum": 0,
+                        "maximum": 2,
                         "description": "Omitted: the model's generation_config value, else 1.0.",
                     },
-                    "top_p": {"type": "number"},
+                    # the ranges are the ones the request model declares; a value outside them is an
+                    # INVALID_PARAMS error naming the field. ``top_k`` has no lower bound because a
+                    # negative one is the vLLM / llama.cpp spelling of "disabled" and reads as 0.
+                    "top_p": {"type": "number", "minimum": 0, "maximum": 1},
                     "top_k": {"type": "integer"},
-                    "min_p": {"type": "number"},
-                    "repetition_penalty": {"type": "number"},
-                    "frequency_penalty": {"type": "number"},
-                    "presence_penalty": {"type": "number"},
+                    "min_p": {"type": "number", "minimum": 0, "maximum": 1},
+                    "repetition_penalty": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 2,
+                    },
+                    "frequency_penalty": {
+                        "type": "number",
+                        "minimum": -2,
+                        "maximum": 2,
+                    },
+                    "presence_penalty": {"type": "number", "minimum": -2, "maximum": 2},
                     "enable_thinking": {"type": "boolean"},
                     "seed": {"type": "integer"},
                     "stop": {"type": "array", "items": {"type": "string"}},
@@ -341,9 +354,17 @@ async def _tool_generate(
     from ..wire.parsers.sampled import SAMPLING_KEYS
     from ..wire.parsers.sampled import parse as parse_sampled
     from ..wire.request import to_engine_kwargs
+    from ..wire.sampling_bounds import SamplingRefusedError, check
     from ..x_yunshu import account_tokens, reserve_quota
 
-    _smp: dict[str, Any] = {f: args.get(f) for f in SAMPLING_KEYS}
+    # the caller's values are judged before the model's own defaults fill the gaps: an impossible
+    # value is a refused call naming the field, never a value spent inside a generation step
+    asked = {f: args.get(f) for f in SAMPLING_KEYS}
+    try:
+        asked = check(asked)
+    except SamplingRefusedError as refused:
+        return _rpc_error(JSONRPCError.INVALID_PARAMS, str(refused), req_id)
+    _smp: dict[str, Any] = {f: asked.get(f) for f in SAMPLING_KEYS}
     fill_sampling(_smp, model_path_for(registry, model))
     enable_thinking = args.get("enable_thinking")
     seed = args.get("seed")
@@ -811,15 +832,27 @@ def _headers(request: Request) -> Any:
     return getattr(request, "headers", None) or {}
 
 
-def _foreign_origin(request: Request) -> Response | None:
-    """403 for a browser page that is neither local nor listed: MCP servers must check ``Origin`` on every
-    request, with a credential or without (DNS rebinding)."""
+def _foreign_origin(request: Request) -> str | None:
+    """Why a browser page that is neither local nor listed is refused, or ``None`` when it may go
+    through. MCP servers must check ``Origin`` on every request, with a credential or without (DNS
+    rebinding). The reason is a sentence and not a body: the JSON-RPC routes answer it in their own
+    error shape and the REST reads raise it, so no route has to return a response its own type
+    annotation forbids."""
     headers = _headers(request)
     origin = headers.get("origin")
     if not origin or origin_ok(origin, headers.get("host")):
         return None
+    return "Forbidden: Origin not allowed"
+
+
+def _origin_refused(request: Request) -> Response | None:
+    """The same refusal in the JSON-RPC error shape the ``/v1/mcp`` JSON-RPC routes answer with, or
+    ``None`` when the request may go through."""
+    reason = _foreign_origin(request)
+    if reason is None:
+        return None
     return JSONResponse(
-        _rpc_error(JSONRPCError.INVALID_REQUEST, "Forbidden: Origin not allowed"),
+        _rpc_error(JSONRPCError.INVALID_REQUEST, reason),
         status_code=403,
     )
 
@@ -827,7 +860,7 @@ def _foreign_origin(request: Request) -> Response | None:
 @router.post("/mcp", response_model=None)
 async def mcp_endpoint(request: Request):
     """MCP over one POST (the reply in its response), or a message of an SSE session."""
-    if refused := _foreign_origin(request):
+    if refused := _origin_refused(request):
         return refused
     session_id = getattr(request, "query_params", {}).get("session")
     if session_id is None:
@@ -851,7 +884,7 @@ async def mcp_end_session(request: Request):
     from ..auth_guard import check_permission as _check_permission
     from ..auth_guard import resolve_owner
 
-    if refused := _foreign_origin(request):
+    if refused := _origin_refused(request):
         return refused
     _check_permission(request, "can_infer")
     sid = _headers(request).get(protocol.Wire.SESSION_HEADER)
@@ -891,6 +924,18 @@ def _reply(message: dict, stateless: bool, method: str) -> JSONResponse:
     return JSONResponse(_stamped(message, method), status_code=status)
 
 
+def _unparsed_reply(request: Request, code: int, message: str) -> JSONResponse:
+    """An error about a body that never became an object (invalid JSON, an array, a scalar).
+
+    A 2026-07-28 caller is told by its HTTP status too, and the generation is known from the
+    protocol-version header — the body is the thing that is broken, so it cannot say."""
+    return _reply(
+        _rpc_error(code, message, None),
+        protocol.is_stateless({}, _headers(request).get("mcp-protocol-version")),
+        "",
+    )
+
+
 async def _mcp_message(request: Request, stream_to: tuple | None = None):
     """MCP JSON-RPC endpoint.
 
@@ -925,20 +970,18 @@ async def _mcp_message(request: Request, stream_to: tuple | None = None):
     try:
         body = await request.json()
     except Exception:
-        return JSONResponse(
-            _rpc_error(JSONRPCError.PARSE_ERROR, "Parse error: invalid JSON", None)
+        return _unparsed_reply(
+            request, JSONRPCError.PARSE_ERROR, "Parse error: invalid JSON"
         )
     if isinstance(body, dict) and "method" not in body:
         if "result" in body or "error" in body:
             return Response(status_code=202)  # an answer of the client: nothing waits
     if not isinstance(body, dict):
         # Batch arrays / scalars are not supported — respond with a single error.
-        return JSONResponse(
-            _rpc_error(
-                JSONRPCError.INVALID_REQUEST,
-                "Invalid Request: expected a JSON-RPC object",
-                None,
-            )
+        return _unparsed_reply(
+            request,
+            JSONRPCError.INVALID_REQUEST,
+            "Invalid Request: expected a JSON-RPC object",
         )
     # Per JSON-RPC 2.0 an explicit `id: null` is a REQUEST; only an OMITTED id is a
     # notification. pydantic collapses both to None, so read the RAW body to tell
@@ -1167,6 +1210,8 @@ async def mcp_tools_discovery(request: Request):
     """REST endpoint for MCP tool discovery."""
     from ..auth_guard import check_permission as _check_permission
 
+    if refused := _origin_refused(request):
+        return refused
     _check_permission(request, "can_infer")
     result = await _handle_tools_list(None, None)
     return result.get("result", {})
@@ -1177,7 +1222,7 @@ async def mcp_sse_endpoint(request: Request):
     """MCP SSE endpoint for streaming connections."""
     from ..auth_guard import check_permission as _check_permission
 
-    if refused := _foreign_origin(request):
+    if refused := _origin_refused(request):
         return refused
     _check_permission(request, "can_infer")
 
@@ -1231,6 +1276,8 @@ async def mcp_client_status(request: Request) -> dict:
     """Get MCP client connection status and discovered tools."""
     from ..auth_guard import check_permission as _check_permission
 
+    if reason := _foreign_origin(request):
+        raise HTTPException(status_code=403, detail=reason)
     _check_permission(request, "can_infer")
     from ..auth_guard import is_admin
 
@@ -1256,6 +1303,8 @@ async def mcp_client_tools(request: Request) -> dict:
     """
     from ..auth_guard import check_permission as _check_permission
 
+    if reason := _foreign_origin(request):
+        raise HTTPException(status_code=403, detail=reason)
     _check_permission(request, "can_infer")
     from ..auth_guard import is_admin
 

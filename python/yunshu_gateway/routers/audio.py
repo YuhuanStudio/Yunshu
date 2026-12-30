@@ -1043,6 +1043,11 @@ async def create_transcription(
     known_speaker_references: list[str] | None = Form(
         None, alias="known_speaker_references[]"
     ),
+    # declared so they can be named in the 400 below: an undeclared multipart field is
+    # dropped by the form parser and the client is never told its request was not served
+    keywords: str | None = Form(None),
+    languages: list[str] | None = Form(None),
+    languages_bracket: list[str] | None = Form(None, alias="languages[]"),
 ) -> dict:
     """Transcribe audio file (OpenAI /v1/audio/transcriptions compatible)."""
     registry = request.app.state.registry
@@ -1068,6 +1073,8 @@ async def create_transcription(
         ("known_speaker_names", known_speaker_names),
         ("known_speaker_references", known_speaker_references),
         ("chunking_strategy", chunking_strategy not in (None, "auto")),
+        ("keywords", keywords),
+        ("languages", languages or languages_bracket),
     ):
         if value:
             raise HTTPException(

@@ -35,7 +35,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ENGINE = ("yunshu_engine", "yunshu_kv")
-OTHER = ("yunshu_gateway", "yunshu_cli", "yunshu_control")
+OTHER = (
+    "yunshu_gateway",
+    "yunshu_cli",
+    "yunshu_console",
+    "yunshu_client",
+    "yunshu_control",
+)
 COUNTING = ("count", "timed", "cheap", "bump")
 REPORTING = {"debug", "info", "warning", "error", "exception", "record", "log"}
 FN = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -553,6 +559,18 @@ def change_between(base: Path, cand: Path) -> Change:
         for f in sorted({*a, *b})
         if f not in a or f not in b or a[f].read_bytes() != b[f].read_bytes()
     ]
+    # Gateway/load-time changes need their own tests too; a logits capture is
+    # not evidence for them. Keep outside_the_engine as a report annotation.
+    for f in outside:
+        if f.endswith(".py"):
+            units += compare(
+                f,
+                a[f].read_text() if f in a else None,
+                b[f].read_text() if f in b else None,
+                other,
+            )
+        else:
+            units.append(Unit(f, "<file>", "data file", traceable=False))
     return Change(units, after - before, (touched & before), outside)
 
 
@@ -640,7 +658,7 @@ def _settle_constants(units: list[Unit], cand: Path, ran: Ran) -> None:
         return
     parsed = {
         f: Module.parse(p.read_text())
-        for f, p in _files(cand, ENGINE).items()
+        for f, p in _files(cand, (*ENGINE, *OTHER)).items()
         if f.endswith(".py")
     }
     alias = {n: {n} for n in want}  # constant -> the names that carry it
@@ -737,6 +755,35 @@ def _defines(cand: Path, module: str, name: str) -> bool:
             ):
                 return True
     return False
+
+
+def apply_test_evidence(evidence: Evidence, covered: dict[str, str]) -> None:
+    """Discharge only the exact units exercised by successful registered tests.
+
+    Other reasons (including idle engagement counters) survive unchanged.
+    """
+    for unit in evidence.change.units:
+        if unit.label() in covered:
+            unit.elsewhere = covered[unit.label()]
+    evidence.missing[:] = [u for u in evidence.missing if not u.elsewhere]
+    evidence.unjudged[:] = [u for u in evidence.unjudged if not u.elsewhere]
+    evidence.reasons[:] = [
+        r
+        for r in evidence.reasons
+        if not (
+            "changed blocks never ran in a scored request" in r
+            or "changes cannot be judged from the lines that ran" in r
+        )
+    ]
+    if evidence.missing:
+        evidence.reasons.append(
+            f"{len(evidence.missing)} changed blocks still need executed test evidence"
+        )
+    if evidence.unjudged:
+        evidence.reasons.append(
+            f"{len(evidence.unjudged)} changes still cannot be judged from the lines that ran"
+        )
+    evidence.ok = not evidence.reasons
 
 
 def parse_elsewhere(items: list[str], cand: Path) -> dict[str, str]:
@@ -939,15 +986,16 @@ def lines_of(e: Evidence, limit: int = 40) -> list[str]:
             "change: the candidate changes no engine code: the settings it switches and the counters that move are the evidence (rule 7)"
         ]
     else:
+        scope = "serving" if d["outside_the_engine"] else "engine"
         out = [
-            f"change: {d['blocks_ran']} of {d['blocks']} changed engine blocks ran in the captures"
+            f"change: {d['blocks_ran']} of {d['blocks']} changed {scope} blocks ran in the captures"
             + (
                 f", {len(d['covered_elsewhere'])} covered elsewhere"
                 if d["covered_elsewhere"]
                 else ""
             )
             + (
-                f"; {len(d['outside_the_engine'])} changed files outside the engine are not judged here"
+                f"; {len(d['outside_the_engine'])} changed files outside the engine are included"
                 if d["outside_the_engine"]
                 else ""
             )

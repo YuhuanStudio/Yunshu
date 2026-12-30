@@ -655,11 +655,9 @@ async def _stream_anthropic(
             return
         for d in enc.abort():
             yield anthropic_sse(d).encode()
-        error_event = {
-            "type": "error",
-            "error": {"type": "overloaded_error", "message": "Out of GPU memory"},
-        }
-        yield f"event: error\ndata: {json.dumps(error_event)}\n\n".encode()
+        # the classifier's envelope: the stream then says what the non-stream 503 body says, and
+        # when to come back (a refusal that asks for a retry carries the delay here, not a header)
+        yield f"event: error\ndata: {json.dumps(anthropic_error(mem_exc)[1])}\n\n".encode()
     except Exception as _stream_exc:
         logger.error("Anthropic streaming error", exc_info=True)
         for d in enc.abort():

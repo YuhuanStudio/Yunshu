@@ -41,6 +41,8 @@ CORPUS = host.BUILD_ROOT / "snapshot014/corpus"
 
 
 def filler(chars: int, salt: int) -> str:
+    if chars <= 0:
+        raise ValueError("filler size must be positive")
     texts = sorted(
         p
         for p in CORPUS.rglob("*")
@@ -48,9 +50,14 @@ def filler(chars: int, salt: int) -> str:
     )
     if not texts:
         raise FileNotFoundError(f"no filler corpus under {CORPUS}")
-    out, i = [], salt
-    while sum(len(x) for x in out) < chars and texts:
-        out.append(texts[i % len(texts)].read_text(errors="ignore")[:4000])
+    samples = [s for p in texts if (s := p.read_text(errors="ignore")[:4000]).strip()]
+    if not samples:
+        raise ValueError(f"empty filler corpus under {CORPUS}")
+    out, i, size = [], salt, 0
+    while size < chars:
+        sample = samples[i % len(samples)]
+        out.append(sample)
+        size += len(sample)
         i += 7
     return "\n\n".join(out)[:chars]
 
@@ -105,6 +112,7 @@ def run_one(
     usage = None
     finish = None
     digest = hashlib.sha256()
+    has_text = False
     queue_reasons: set = set()
     xy = None
     with httpx.Client(timeout=httpx.Timeout(1800.0)) as c:
@@ -133,6 +141,8 @@ def run_one(
                         or delta.get("reasoning_content")
                         or delta.get("reasoning")
                     ):
+                        text = delta.get("content") or delta.get("reasoning_content") or delta.get("reasoning")
+                        has_text |= bool(text.strip())
                         times.append(time.perf_counter())
                         digest.update(
                             (
@@ -148,6 +158,8 @@ def run_one(
         raise RuntimeError(
             f"{name}: incomplete stream (finish={finish}, usage={usage})"
         )
+    if not has_text or not times or not (usage.get("completion_tokens") or 0):
+        raise RuntimeError(f"{name}: empty response (completion_tokens={usage.get('completion_tokens')})")
     served = prompt_len.check_served_length(label, usage) if label is not None else None
     with lock:
         rows.append(
@@ -174,18 +186,31 @@ def scenario(url, model, out, label, plans, tokens, ctx_tokens, tok=None):
     lock = threading.Lock()
     t_zero = time.perf_counter()
     threads = []
-    for name, delay, ntok, greedy, salt in plans:
-        b = body(model, salt, ntok or tokens, None, greedy, ctx_tokens, tok)
+    failures: list[tuple[str, Exception]] = []
+    # Construct every prompt before starting any request: a bad corpus cannot leave peer threads running.
+    requests = [(name, delay, body(model, salt, ntok or tokens, None, greedy, ctx_tokens, tok))
+                for name, delay, ntok, greedy, salt in plans]
+    if not requests:
+        raise ValueError("scenario needs at least one request")
+    for name, delay, b in requests:
 
         def go(b=b, name=name, delay=delay):
             time.sleep(delay)
-            run_one(url, b, name, t_zero, rows, lock, ctx_tokens)
+            try:
+                run_one(url, b, name, t_zero, rows, lock, ctx_tokens)
+            except Exception as exc:
+                with lock:
+                    failures.append((name, exc))
 
         th = threading.Thread(target=go)
         th.start()
         threads.append(th)
     for th in threads:
         th.join()
+    if failures:
+        raise RuntimeError(f"{label}: request failed: {failures[0][0]}: {failures[0][1]}") from failures[0][1]
+    if len(rows) != len(requests):
+        raise RuntimeError(f"{label}: request failed: {len(rows)}/{len(requests)} records")
     for r in rows:
         tt = r["token_times"]
         # 1 s buckets of tokens/s while the request ran

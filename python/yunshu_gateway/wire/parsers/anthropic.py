@@ -44,7 +44,11 @@ def resolve_json_schema(req) -> dict | str | None:
     _of = (getattr(req, "output_config", None) or {}).get("format") or getattr(
         req, "output_format", None
     )
-    if isinstance(_of, dict) and _of.get("type") == "json_schema" and _of.get("schema"):
+    if (
+        isinstance(_of, dict)
+        and _of.get("type") == "json_schema"
+        and _of.get("schema") is not None
+    ):
         return cast(dict | str, _of["schema"])
     # Grammar constraint (regex, choice, CFG) — only if actually provided
     grammar = getattr(req, "grammar", None)
@@ -280,6 +284,15 @@ class AnthropicMessagesRequest(RequestCommon):
             raise ValueError("model: field is required and cannot be empty")
         if self.output_config and self.output_config.get("effort") is not None:
             check_effort(str(self.output_config["effort"]))
+        for field, form in (
+            ("output_config.format", (self.output_config or {}).get("format")),
+            ("output_format", self.output_format),
+        ):
+            if form is not None:
+                if not isinstance(form, dict) or form.get("type") != "json_schema":
+                    raise ValueError(f"{field}.type: only json_schema is supported")
+                if not isinstance(form.get("schema"), dict):
+                    raise ValueError(f"{field}.schema: must be a JSON Schema object")
         if not self.messages:
             raise ValueError("messages: field is required and cannot be empty")
         if self.tools:

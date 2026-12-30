@@ -6,6 +6,7 @@ See the module docstring of gpuq.py ("Serving awareness") for the behaviour; thi
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import urllib.error
@@ -69,8 +70,9 @@ def _fetch_busy(
     key: str | None,
     timeout: float = 2.0,
     background: frozenset[str] = frozenset(),
+    memory: dict | None = None,
 ) -> bool:
-    """True if the production server has active or queued requests. Reads counts only (never prompts).
+    """True if production has active or queued requests. Reads counts and memory counters (never prompts).
 
     ``background``: actors (``key:<id>``) whose requests do not count as serving (12-18: the RSI worker agents
     kept production busy all day, so p<0 jobs never started; the operator's own requests still pause jobs).
@@ -81,9 +83,14 @@ def _fetch_busy(
     req.add_header("X-Yunshu-Internal", "1")
     if key:
         req.add_header("Authorization", f"Bearer {key}")
+    if memory is not None:
+        memory.clear()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            reqs = json.loads(r.read()).get("requests") or {}
+            status = json.loads(r.read())
+        reqs = status.get("requests") or {}
+        if memory is not None:
+            memory.update(status.get("memory") or {})
         if background:
             busy_all = (
                 int(reqs.get("active") or 0) > 0 or int(reqs.get("queued") or 0) > 0
@@ -125,6 +132,7 @@ class ServingGate:
         self.cpu = None
         self.fetch = fetch or _fetch_busy
         self.fetch_off = _fetch_off
+        self._memory: dict[str, dict] = {}
         self._off: tuple[float, bool] = (float("-inf"), False)
         self.idle_since: float | None = None
         # idle clock that ignores the background actors (worker agents); equals idle_since without a list
@@ -156,6 +164,36 @@ class ServingGate:
     def reserve_gb(self) -> float:
         return float(self.cfg.get("reserve_gb", DEFAULT_RESERVE_GB))
 
+    @property
+    def memory_capacity_gb(self) -> float | None:
+        """Approximate upper bound beside production, from the status polls already made.
+
+        Ignore other apps and allow the allocator cache to return; the rest of the
+        serving processes' footprints stays resident. Only ordering uses this
+        bound: admission still asks the server's ledger (or current free memory).
+        Missing or unreadable figures leave the ordinary bounded hold in place.
+        """
+        urls = self.cfg.get("urls") or []
+        if not urls or self.cfg.get("activity_files"):
+            return None
+        totals, footprints = [], []
+        for url in dict.fromkeys(urls):
+            sample = self._memory.get(url, {})
+            try:
+                total = float(sample["total_bytes"])
+                footprint = float(sample["footprint_bytes"])
+                cache = float(sample.get("cache_bytes", 0))
+            except (KeyError, ValueError, TypeError):
+                return None
+            if (
+                not all(math.isfinite(x) and x >= 0 for x in (total, footprint, cache))
+                or total == 0
+            ):
+                return None
+            totals.append(total)
+            footprints.append(max(0.0, footprint - cache))
+        return max(0.0, (min(totals) - sum(footprints)) / 1e9 - self.reserve_gb)
+
     def poll(self, now: float | None = None) -> bool:
         """Query every server; return True when any is busy."""
         now = clock.now() if now is None else now
@@ -163,14 +201,23 @@ class ServingGate:
         busy = False
         bg = frozenset(self.cfg.get("background_actors") or ())
         fg_busy = False
+        memory: dict[str, dict] = {}
         for url in self.cfg.get("urls", []):
+            # The built-in fetch already reads these counters in the status JSON;
+            # collect them without another request or changing injected fetchers.
+            extra = (
+                {"memory": memory.setdefault(url, {})}
+                if self.fetch is _fetch_busy
+                else {}
+            )
             if bg:
-                r = self.fetch(url, key, background=bg)
+                r = self.fetch(url, key, background=bg, **extra)
                 b_all, b_fg = r if isinstance(r, tuple) else (r, r)
             else:
-                b_all = b_fg = bool(self.fetch(url, key))
+                b_all = b_fg = bool(self.fetch(url, key, **extra))
             busy = b_all or busy
             fg_busy = b_fg or fg_busy
+        self._memory = memory
         for filename in self.cfg.get("activity_files", []):
             try:
                 activity = json.loads(Path(filename).read_text())

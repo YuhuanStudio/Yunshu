@@ -38,6 +38,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from .. import engagement
+from ..memory_admission import CacheCost
 from .decode_set import DecodeSet
 from .ngram import LAST_HIDDEN
 
@@ -311,11 +312,17 @@ def fit_prefill_only(
     return 0
 
 
-class CacheCost(tuple):
-    """``(persistent, prefill_only, slot_layers)`` bytes per token / layers, plus ``fixed``: the bytes a cache holds
-    whatever the prompt length (recurrent state, conv state)."""
-
-    fixed: int = 0
+def _probe_position_capacity(lm: Any) -> int | None:
+    """A learned position table is a hard bound, unlike an extendable rotary base."""
+    for holder in (lm, getattr(lm, "model", None), getattr(lm, "transformer", None)):
+        for name in ("wpe", "embed_positions", "position_embeddings"):
+            table = getattr(holder, name, None)
+            shape: tuple[int, ...] = getattr(
+                getattr(table, "weight", None), "shape", ()
+            )
+            if len(shape) == 2:
+                return int(shape[0])
+    return None
 
 
 def measure_cache_cost(
@@ -329,6 +336,9 @@ def measure_cache_cost(
     prefills (``n1`` and ``n2`` tokens, multiples of the KV step so the capacity is exact) and the
     difference of ``nbytes``. Returns ``(persistent, prefill_only, slot_layers)``: bytes per token that stay
     for decode, bytes per token the prefill-only slots add, and how many layers carry such a slot."""
+    capacity = _probe_position_capacity(lm)
+    if capacity is not None and max(n1, n2) > capacity:
+        raise ValueError("cache cost probe exceeds the learned position table")
 
     def run(n: int) -> tuple[int, int, int]:
         between()
@@ -349,11 +359,7 @@ def measure_cache_cost(
 
     p1, s1, _ = run(n1)
     p2, s2, layers = run(n2)
-    span = n2 - n1
-    slope = max(0, (p2 - p1) // span)
-    out = CacheCost((slope, max(0, (s2 - s1) // span), layers))
-    out.fixed = max(0, p1 - slope * n1)
-    return out
+    return CacheCost.from_samples(n1, n2, (p1, s1, 0), (p2, s2, layers))
 
 
 def _probe_vocab(lm: Any) -> int:
@@ -380,6 +386,11 @@ def measure_prefill_workspace(
     points. A sparse-attention family whose window is at most ``step`` shows its flat part in ``fixed`` and
     only its dense part (an indexer) in the slope, which a model-type check could not tell. None when the
     probe cannot run."""
+    capacity = _probe_position_capacity(lm)
+    if capacity is not None and 3 * step > capacity:
+        # Out-of-range embedding gathers can segfault instead of raising.
+        # Leave the conservative unmeasured estimate in force for this model.
+        return None
     cache = new_cache(lm)
     saved = {a: getattr(lm, a) for a in STATE_ATTRS if hasattr(lm, a)}
     work: list[int] = []
@@ -462,6 +473,13 @@ def seed_media_rope(lm: Any, row: Any, feats: PromptFeatures) -> None:
     chunk does, so the suffix runs at its true positions (hit == cold)."""
     get_index = getattr(lm, "get_rope_index", None)
     if get_index is None or not hasattr(lm, "_position_ids"):
+        return
+    given = feats.kwargs.get("position_ids")
+    if given is not None and feats.rope_deltas is not None:
+        # The family built the whole prompt's index itself. MiniCPM-V 4.7 numbers from its crop grids and refuses to be
+        # asked from token ids alone, so its own answer is taken; the state kept is the same as after a rebuild.
+        row.state.saved["_position_ids"] = given
+        row.state.saved["_rope_deltas"] = feats.rope_deltas
         return
     ids = mx.array(row.req.ids, dtype=mx.int32)[None]
     position_ids, deltas = get_index(

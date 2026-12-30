@@ -104,6 +104,7 @@ def main(args: list[str] | None = None) -> int:
     sub, rest = args[0], args[1:]
     own, argv = _split(rest)
     p = argparse.ArgumentParser(prog=f"m3run_cache.py {sub}")
+    p.add_argument("--accept-cached", action="store_true")
     p.add_argument("--tree", required=True)
     p.add_argument("--also", action="append", default=[])
     p.add_argument("--model", action="append", default=[])
@@ -121,6 +122,9 @@ def main(args: list[str] | None = None) -> int:
     if sub == "get":
         rec = get(path) if mentions_pytest(argv) else None
         if rec is None:
+            return 1
+        if not o.accept_cached:
+            print("m3run: cached evidence is not an independent run; rerunning (use --accept-cached to acknowledge reuse, --repeat N for stability)", file=sys.stderr)
             return 1
         age = int(time.time() - rec["finished"])
         print(f"m3run: CACHED PASS, no helper run: tree {o.tree[:12]} passed {age // 60} min ago (job {rec['job']}, {rec['seconds']}s). Replaying its tail:", file=sys.stderr)

@@ -24,11 +24,11 @@ Anthropic 与 OpenAI 的 API 中，有些工具是由服务器执行，而不是
 | 配置 | 默认 | 意义 |
 | --- | --- | --- |
 | `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | 搜索后端：`auto`、`none`、`searxng`、`brave`、`tavily`、`exa`、`serper`、`perplexity`、`ddg_html`、`wikipedia`、`mwmbl`、`mojeek`、`marginalia`。`auto` 会并行查询多个轻量与已配置的提供者并合并结果；`none` 禁用搜索。 |
-| `YUNSHU_WEB_KEYLESS` | 打开 | 在 `auto` 模式下允许免密钥的 DuckDuckGo（尽力而为，可能被封锁）与 Wikipedia。 |
+| `YUNSHU_WEB_KEYLESS` | 打开 | 在 `auto` 模式下允许免密钥来源：Wikipedia，以及天气与新闻源。DuckDuckGo HTML 还需 `YUNSHU_WEB_DDG=1`。 |
 | `YUNSHU_SEARXNG_URL` | 未配置 | 自行架设的 SearXNG 基底 URL（需启用 JSON 输出）。可选。 |
 | `YUNSHU_BRAVE_API_KEY`、`YUNSHU_TAVILY_API_KEY`、`YUNSHU_EXA_API_KEY`、`YUNSHU_SERPER_API_KEY`、`YUNSHU_PERPLEXITY_API_KEY`、`YUNSHU_MOJEEK_API_KEY`、`YUNSHU_MARGINALIA_API_KEY` | 未配置 | 需要密钥的提供者所用的密钥。配置后会加入 `auto`。 |
 | `YUNSHU_WEB_SEARCH_RESULTS` | 5 | 每次搜索调用返回的结果数。 |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 1.0 秒 | `auto` 模式下每个提供者的期限。 |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 4.0 秒 | `auto` 模式下每个提供者的期限。 |
 | `YUNSHU_WEB_RESEARCH` | 关闭 | 用来源页面的摘录增强搜索摘要（被抓取的 URL 会离开本机）。 |
 | `YUNSHU_WEB_FETCH` | 打开 | 提供 `web_fetch`。关闭时，网页抓取请求会得到 `unavailable` 错误。 |
 | `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | 关闭 | 让 `web_fetch` 可以连到私有、loopback 与 link-local 地址。 |
@@ -58,6 +58,7 @@ Anthropic 与 OpenAI 的 API 中，有些工具是由服务器执行，而不是
 | `max_uses` | 支持 | 单一请求中达到此调用次数后，后续调用会得到 `max_uses_exceeded` 错误结果。 |
 | `allowed_domains`、`blocked_domains` | 支持 | 依网域过滤结果（网域也会比对其子网域）。 |
 | `user_location` | 支持 | 作为位置提示传给搜索提供者。 |
+| `response_inclusion` | 接受但忽略 | 仅 `web_search_20260318`。上游用它决定代码执行（code execution）在消费结果时产生的嵌套 `server_tool_use` / `web_search_tool_result` 是否返回；模型直接进行的搜索一律完整返回，而这里的搜索都是直接的，因此默认值就是本服务器送出的内容。 |
 | `cache_control`、`allowed_callers`、`defer_loading` | 接受但忽略 | |
 
 响应内容会交错出现下列区块：
@@ -82,7 +83,7 @@ Anthropic 与 OpenAI 的 API 中，有些工具是由服务器执行，而不是
 ]
 ```
 
-搜索失败时返回 `content: {"type": "web_search_tool_result_error", "error_code": "..."}`，错误码有 `unavailable`、`max_uses_exceeded`、`too_many_requests`、`invalid_input`、`query_too_long`（查询超过 400 个字符）。`usage.server_tool_use.web_search_requests` 记录调用次数。
+搜索失败时返回 `content: {"type": "web_search_tool_result_error", "error_code": "..."}`，错误码有 `invalid_tool_input`、`query_too_long`（查询超过 400 个字符）、`too_many_requests`、`max_uses_exceeded`、`unavailable`。`usage.server_tool_use.web_search_requests` 记录调用次数。
 
 ### 网页抓取
 
