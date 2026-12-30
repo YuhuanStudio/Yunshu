@@ -29,7 +29,7 @@ def _build(monkeypatch, model_type, lanes=True):
     from yunshu_engine.blocks import linear as lane_linear
 
     monkeypatch.setattr(
-        lane_linear, "convert", lambda lm: {"converted": 0, "skipped": []}
+        lane_linear, "convert", lambda lm, skip=(): {"converted": 0, "skipped": []}
     )
     from yunshu_engine.arch.qwen35 import tree_verify
 

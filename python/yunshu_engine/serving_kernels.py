@@ -223,7 +223,10 @@ def _route_verify_stack(c: _Setup) -> None:
         from .blocks import linear as lane_linear
 
         # (a second convert finds the driver's lanes already in place)
-        kernels["lane_linear"] = lane_linear.convert(lm)["converted"] or driver_lanes
+        # the routed kernels read a sparse block's shared expert in the stock layout, together with the experts
+        skip = c.hooks.stock_layout_paths(lm)
+        converted = lane_linear.convert(lm, skip=skip)["converted"]
+        kernels["lane_linear"] = converted or driver_lanes
         if settings.get("YUNSHU_PREFILL_MATMUL") == "stock":
             arming.set_stock_rows(lane_linear.STOCK_MIN_ROWS)
             # every spec-family size: nax_prefill.eligible() checks each call's shape (was 27B-only)

@@ -106,13 +106,32 @@ def test_a_model_type_without_a_measurement_takes_the_mtp_head_not_the_drafter(
     assert c.kind == "dflash"
 
 
+def test_a_drafter_measured_slower_is_not_taken_by_itself(tmp_path, monkeypatch):
+    """The community drafter of MiniCPM-o 5.5 wins on code and loses on prose, Chinese and several requests."""
+    target = {
+        "model_type": "minicpmo5_5",
+        "text_config": {"num_hidden_layers": 64, "hidden_size": 5120},
+    }
+    drafter = tmp_path / "incoai" / "Qwen3.8-27B-DFlash2"
+    _drafter(drafter)
+    monkeypatch.delenv("YUNSHU_DRAFT", raising=False)
+    ask = lambda: spec_select.choose(  # noqa: E731
+        target, spec_family=True, mtp_capable=False, models_dir=tmp_path
+    )
+    assert ask().kind == "none" and "YUNSHU_DRAFT" in ask().reason
+    monkeypatch.setenv("YUNSHU_DRAFT", str(drafter))
+    assert ask().kind == "dflash"
+
+
 def test_every_measured_entry_cites_its_run():
     from yunshu_engine.arch import qwen4, qwen35
 
     for table in (qwen35.MEASURED_DRAFT, qwen4.MEASURED_DRAFT):
         for model_type, (kind, evidence) in table.items():
             assert (
-                kind in ("mtp", "dflash") and "-" in evidence and len(evidence) > 20
+                kind in ("mtp", "dflash", "none")
+                and "-" in evidence
+                and len(evidence) > 20
             ), model_type
 
 

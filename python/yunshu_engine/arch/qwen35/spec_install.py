@@ -35,6 +35,11 @@ class SpecInstall:
 
         return _load_drafter_in_memory(model_path)
 
+    def adapt_dflash_drafter(self, drafter, directory):
+        from yunshu_engine.arch.qwen35 import dflash_plain
+
+        return dflash_plain.adapt(drafter, directory)
+
     def prepare_dflash_drafter(self, drafter, lm, bits: int) -> None:
         # Quantized drafter (YUNSHU_DRAFT_BITS, default 8): drafts are verified, so this only trades acceptance for
         # drafter bytes per cycle (27B server, 8-bit: faster than the shipped weights at 1K-32K; 4-bit: +3-8% at

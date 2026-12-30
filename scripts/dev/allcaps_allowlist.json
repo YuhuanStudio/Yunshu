@@ -943,6 +943,16 @@
   "yunshu_engine/exceptions.py:OUT_OF_MEMORY_RETRY_S": "seconds a client waits before retrying a request the device ran memory for: the number MemoryLedger.RETRY_AFTER_S already asks of a held request",
   "yunshu_engine/memory_admission.py:BUFFER_TOO_LARGE": "the words MLX uses for an array above the largest Metal buffer; not a tuning value",
   "yunshu_engine/memory_admission.py:OUT_OF_MEMORY_MARK": "a fixed wire mark of the engine's text error channel, not a tuning value",
+  "yunshu_engine/arch/minicpm_o/__init__.py:MODEL_TYPE": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: its config's model_type",
+  "yunshu_engine/arch/minicpm_o/audio_layout.py:SAMPLE_RATE": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: its hearing was trained at 16 kHz",
+  "yunshu_engine/arch/minicpm_o/audio_layout.py:HOP": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: samples per mel frame",
+  "yunshu_engine/arch/minicpm_o/audio_layout.py:PIECE_FRAMES": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: the encoder's position table holds 30 s",
+  "yunshu_engine/arch/minicpm_o/audio_layout.py:CHUNK_STEPS": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: the second its encoder attends within",
+  "yunshu_engine/arch/minicpm_o/audio_layout.py:POOL": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: encoder steps pooled into one audio token",
+  "yunshu_engine/arch/minicpm_o/processor.py:AUDIO_MARK": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: the clip's place in its prompt text",
+  "yunshu_engine/arch/minicpm_o/processor.py:AUDIO_TOKEN": "a fact of the MiniCPM-o 5.5 checkpoint, not a tuning value: its audio placeholder token",
+  "yunshu_engine/arch/qwen35/dflash_plain.py:TOP_K": "DFlash2's own default number of candidates a position",
+  "yunshu_engine/arch/qwen35/routed_rows.py:MAX_WINDOW": "the widest window the row-pair MoE kernel is built for (a kernel bound, not a tuning value)",
   "yunshu_gateway/model_hub.py:HUB": "the public address of the Hugging Face Hub, not a tuning value",
   "yunshu_gateway/model_hub.py:VERSION": "the shape of a kept record, raised when it changes; not a tuning value"
 }

@@ -2940,6 +2940,23 @@
     },
     {
       "kind": "inspired",
+      "path": "python/yunshu_engine/kernels/lane_qmv.py",
+      "repo": "https://github.com/ml-explore/mlx",
+      "clone": "reference/mlx",
+      "upstream_paths": [
+        "mlx/backend/metal/kernels/quantized.h"
+      ],
+      "commit": "v0.32.3",
+      "license": "MIT",
+      "local_changes": [
+        "qmv's nibble trick (activations pre-scaled by 2^-4j, the nibble read as word & (0xF << 4j)) on the lane layout: one column per lane over 32-column tiles, K split over simdgroups added in slice order"
+      ],
+      "tests": [
+        "tests/unit/test_lane_qmv.py"
+      ]
+    },
+    {
+      "kind": "inspired",
       "path": "python/yunshu_engine/blocks/copy_draft.py",
       "repo": "https://github.com/jundot/omlx",
       "clone": "reference/omlx",

@@ -242,6 +242,14 @@ class LoadHooks:
         verify_sdpa_split.set_model_row_exact(self.row_exact_verify, family=self.family)
         self.register_shared_providers()
 
+    def adapt_dflash_drafter(self, drafter, directory):
+        """The loaded drafter in the shape the family's draft path reads (another generation of the format)."""
+        return drafter
+
+    def stock_layout_paths(self, lm) -> tuple[str, ...]:
+        """Path parts of the projections a kernel of the family reads in the stock quantized layout: not converted to lanes."""
+        return ()
+
     def register_shared_providers(self) -> None:
         """The row-exact quantized projection the shared blocks call. Also reached by the text-only load, which
         never runs install_kernels: a quantized dense model would otherwise hit the fail-loud getter."""

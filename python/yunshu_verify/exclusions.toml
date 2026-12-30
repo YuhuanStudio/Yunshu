@@ -1803,6 +1803,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_int_code_linear.py::test_int_code_matches_quantized_matmul"]
 
 [[exclude]]
+id = "kernel:lane_qmv"
+kind = "unit-tested"
+reason = "the one-row vector projection matches mx.quantized_matmul within bf16 rounding on the lane layout (test_lane_qmv); model quality is scored by yunshu-verify quality"
+owner = "line-plain-vs-stock"
+expires = 2027-01-31
+tests = ["tests/unit/test_lane_qmv.py::test_matches_stock_quantized_matmul_on_the_lane_layout"]
+
+[[exclude]]
 id = "kernel:lane_virtual"
 kind = "unit-tested"
 reason = "speculative decode with the lane projections yields the same token ids as plain decode and verify rows match stock within 0.1; skips unless the lane self-test passes (M5-class GPU)"

@@ -104,6 +104,17 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
             ragged_kv.patch_qwen35_attention,
             ragged_kv.patch_qwen35_verify,
         )
+        # blocks/mlp.py (REF-GUARD-ARCH): one launch pair for router, experts and shared expert of a decode / verify step
+        from yunshu_engine.blocks import mlp as shared_mlp
+
+        from . import routed_rows
+
+        shared_mlp.register_routed_rows(routed_rows.step)
+
+    def stock_layout_paths(self, lm) -> tuple[str, ...]:
+        from . import routed_rows
+
+        return routed_rows.stock_layout_paths(lm)
 
     def configure_mtp_lane(self, lm, drafter, kernels: dict, tokenizer) -> None:
         """Copy-row budget for the driver's MTP verify."""
