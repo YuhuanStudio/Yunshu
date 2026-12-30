@@ -235,3 +235,20 @@ def test_public_chat_route_keeps_the_release_gate_and_dispatches_qualified_audio
         assert len(speaker.calls) == 1
     finally:
         set_engine(None)
+
+
+def test_a_voice_that_fails_midway_ends_with_an_error_event_and_a_log_line(
+    monkeypatch, caplog
+):
+    class Broken(Speaker):
+        async def stream(self, *args, **kwargs):
+            yield SimpleNamespace(kind="text", data="Hello ")
+            raise RuntimeError("the vocoder broke")
+
+    response = client(monkeypatch, Broken()).post(
+        "/chat", json=body(stream=True, audio={"format": "pcm16"})
+    )
+    events = [e for e in response.text.split("\n\n") if e]
+    assert events[-1] == "data: [DONE]"
+    assert "error" in json.loads(events[-2][6:])
+    assert "the vocoder broke" in caplog.text

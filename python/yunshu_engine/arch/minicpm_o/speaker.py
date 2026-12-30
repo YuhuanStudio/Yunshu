@@ -92,9 +92,9 @@ class NativeSpeaker:
         from .voice_stream import VoiceStream
 
         decoder = VoiceStream(self._flow, self._vocoder, self._prompts[name])
-        turn = NativeTurn(
-            self.processor.tokenizer, self._head, decoder, limit, temperature
-        )
+        # the served engine may hand over the tokenizer itself
+        tokenizer = getattr(self.processor, "tokenizer", self.processor)
+        turn = NativeTurn(tokenizer, self._head, decoder, limit, temperature)
         prepared[3].feed = turn.feed
         turn.tap = prepared[3]
         return turn

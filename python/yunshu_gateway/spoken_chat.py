@@ -6,6 +6,7 @@ import base64
 import contextlib
 import io
 import json
+import logging
 import time
 import wave
 
@@ -14,6 +15,8 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
 from .streaming import ClosingStreamingResponse
+
+logger = logging.getLogger(__name__)
 
 
 async def _conversation(messages: list[dict], temporary: list[str]) -> list[dict]:
@@ -223,7 +226,8 @@ async def spoken_chat(
             except Exception as exc:
                 from .wire.errors import openai_error_sse
 
-                yield openai_error_sse(str(exc), "server_error")
+                logger.error("Spoken reply failed: %s", exc, exc_info=True)
+                yield openai_error_sse(exc)
             yield "data: [DONE]\n\n"
 
         return ClosingStreamingResponse(stream(), media_type="text/event-stream")
