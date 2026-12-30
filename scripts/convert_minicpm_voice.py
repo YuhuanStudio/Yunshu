@@ -90,7 +90,7 @@ def _convert(source: Path, out: Path) -> dict[str, str]:
         raw / name
         for name in (
             "flow.pt",
-            "hift_original.pt",
+            "hift.pt",
             "campplus.onnx",
             "speech_tokenizer_v2_25hz.onnx",
         )
@@ -105,7 +105,7 @@ def _convert(source: Path, out: Path) -> dict[str, str]:
     )
     vocoder = CausalHiFT()
     vocoder.load_weights(
-        list(vocoder.sanitize(load_torch_weights(raw / "hift_original.pt")).items())
+        list(vocoder.sanitize(load_torch_weights(raw / "hift.pt")).items())
     )
     speaker = StepAudio2CAMPPlus()
     speaker.load_weights(
