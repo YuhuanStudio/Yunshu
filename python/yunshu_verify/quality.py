@@ -37,6 +37,7 @@ from . import (
     diffrun,
     hermetic,
     paths,
+    quality_coverage,
     quality_hand,
     quality_installation,
     quality_short,
@@ -44,7 +45,7 @@ from . import (
     quality_texts,
     refcache,
 )
-from .abrun import Arm, resolve_arm
+from .abrun import Arm, check_base_ancestor, resolve_arm
 from .gpuq import Gpuq, InfraError
 
 TOOL_VERSION = (
@@ -65,18 +66,9 @@ JOB_TIMEOUT_MIN = 20
 # Arithmetic-only variants of the base: (name, arm mode, extra settings, paths it cannot move). Each is equal quality by construction (another
 # split of the same reduction, another chunking, another kernel of the same arithmetic); a path outside ``affects`` is declared equal to the base.
 NEUTRAL: tuple[tuple[Any, ...], ...] = (
-    (
-        "n-ragged64",
-        "n-ragged=64",
-        {},
-        ("prefill", "chunk", "long_prefill", "apc_prefill"),
-    ),
-    (
-        "n-ragged256",
-        "n-ragged=256",
-        {},
-        ("prefill", "chunk", "long_prefill", "apc_prefill"),
-    ),
+    ("n-rms2", "n-rms=2", {}, ()),
+    ("n-rms4", "n-rms=4", {}, ()),
+    ("n-rms8", "n-rms=8", {}, ()),
     ("n-lanesk1", "n-lanesk=1", {}, ()),
     ("n-lanesk4", "n-lanesk=4", {}, ()),
     ("n-prefill-stock", "base", {"YUNSHU_PREFILL_ATTENTION": "stock"}, ()),
@@ -89,12 +81,30 @@ NEUTRAL: tuple[tuple[Any, ...], ...] = (
     ("n-chunk1536", "n-chunk=1536", {}, ()),
     ("n-hc-stock", "n-hc-stock", {}, ()),
     ("n-gdn-chunked", "base", {"YUNSHU_PREFILL_GDN": "chunked"}, ()),
+)
+# Kept as explicit diagnostic captures for old-record replay. Ragged chunk
+# widths select an attention kernel with bf16 probabilities; ULP arms change
+# weights. Neither is a precision-preserving negative control.
+DIAGNOSTIC: tuple[tuple[Any, ...], ...] = (
+    (
+        "n-ragged64",
+        "n-ragged=64",
+        {},
+        ("prefill", "chunk", "long_prefill", "apc_prefill"),
+    ),
+    (
+        "n-ragged256",
+        "n-ragged=256",
+        {},
+        ("prefill", "chunk", "long_prefill", "apc_prefill"),
+    ),
     ("n-ulp1", "n-ulp=1", {}, ()),
     ("n-ulp2", "n-ulp=2", {}, ()),
     ("n-ulp3", "n-ulp=3", {}, ()),
     ("n-ulp4", "n-ulp=4", {}, ()),
 )
 EVERY_PATH = (
+    "n-rms",
     "n-ragged",
     "n-chunk",
     "n-hc",
@@ -109,7 +119,7 @@ ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-int8", "base", {"YUNSHU_MLX_INT8_QMM": "on"}),
 )
 OUTPUT_CONTROLS = ("scale0985", "scale995", "scale97", "tiesrev", "tiesgrid")
-CONTROL_HOST = "n-lanesk4"  # the neutral arm whose forward also carries the output-side controls (a control with arithmetic noise of its own)
+CONTROL_HOST = "n-rms4"  # the neutral arm whose forward also carries the output-side controls (a control with arithmetic noise of its own)
 
 
 LONG_APC = {  # path -> (request group, server) of the long APC cells (restored prefix past the shared-prefix threshold)
@@ -337,6 +347,15 @@ class ArmSpec:
                 ctx.ident,
                 refcache.runtime_id(self.arm.python),
                 self.mode,
+                *(
+                    [
+                        hashlib.sha256(
+                            (REPO_ROOT / "scripts/kldcap/qneutral.py").read_bytes()
+                        ).hexdigest()
+                    ]
+                    if self.mode.startswith("n-rms=")
+                    else []
+                ),
                 sorted(self.env.items()),
                 # what reaches the server besides: nothing, unless the installed server gets it too
                 sorted(
@@ -817,15 +836,26 @@ def compare_arms(ref, dirs, base, a, va, b, vb, cache, qjudge, boot) -> dict:
     return out if together is None else out | {qrule.POOLED: together}
 
 
-def chosen_neutral(names: str) -> tuple[tuple[Any, ...], ...]:
-    """The neutral arms to capture: all, or the named ones (on a large model the arms that move nothing there are wasted GPU time)."""
-    if not names:
-        return NEUTRAL
-    want = names.split(",")
-    known = {n[0]: n for n in NEUTRAL}
+def chosen_neutral(
+    names: str, *, controls: bool = False
+) -> tuple[tuple[Any, ...], ...]:
+    """Capture the proven fp32 splits by default, or explicitly named legacy diagnostics.
+
+    Output controls also need their arithmetic-noise host when a caller selects
+    only a different arm. Keep that host in the plan rather than failing after
+    the captures finish.
+    """
+    known = {n[0]: n for n in (*NEUTRAL, *DIAGNOSTIC)}
+    want = (
+        names.split(",")
+        if names
+        else [n[0] for n in NEUTRAL if n[0].startswith("n-rms")]
+    )
     unknown = [n for n in want if n not in known]
     if unknown:
         raise InfraError(f"--neutral {unknown}: known arms are {sorted(known)}")
+    if controls and CONTROL_HOST not in want:
+        want.append(CONTROL_HOST)
     return tuple(known[n] for n in want)
 
 
@@ -914,12 +944,26 @@ def run(a) -> int:
             mode=a.cand_mode,
             env=everywhere | dict(kv.split("=", 1) for kv in a.cand_env),
         )
+    if cand:
+        try:
+            check_base_ancestor(base.arm, cand.arm)
+        except InfraError as exc:
+            # quality has no override: comparing these trees would attribute
+            # the base branch's own work to removals by the candidate.
+            raise InfraError(
+                "quality pair refused before captures: "
+                + str(exc).replace(", or pass --base-not-ancestor-ok", "")
+            ) from exc
+        print(
+            f"quality pair: base {base.arm.commit[:12]} is an ancestor of cand {cand.arm.commit[:12]}"
+        )
     refuse_dependency_mismatch(base, cand)
     if cand:
         try:  # before any capture is queued
             diffrun.parse_elsewhere(
                 getattr(a, "covered_elsewhere", None) or [], cand.arm.path
             )
+            quality_coverage.load(cand.arm.path)
         except diffrun.WaiverError as exc:
             raise InfraError(str(exc)) from exc
     # the long APC servers are expensive (16K-65K-token prefills, a server restart): only the arms that move the prefill attention's split
@@ -932,7 +976,9 @@ def run(a) -> int:
             everywhere | env,
             skip=skip if n.startswith(EVERY_PATH) else (*skip, *LONG_KINDS),
         )
-        for n, mode, env, skip in chosen_neutral(getattr(a, "neutral", ""))
+        for n, mode, env, skip in chosen_neutral(
+            getattr(a, "neutral", ""), controls=a.controls
+        )
     ]
     if a.controls:
         neutral = [
@@ -1123,10 +1169,12 @@ def check_noise(
     # n-ulp changes one unit in 1/64 of the unpacked weights: another model, a little further from this checkpoint's exact result, not other arithmetic on the
     # same one. It is a small real loss, so whether the rule refuses it says how sensitive the rule is, not whether it is right
     lossy = {n: per.pop(n) for n in list(per) if n.startswith("n-ulp")}
+    alternate = {n: per.pop(n) for n in list(per) if n.startswith("n-ragged")}
     doc = dict(
         model=ctx.model.name,
         corpus=ctx.corpus_sha,
         base=base.arm.key,
+        alternate_precision=qrule.noise_check(alternate)["arms"] if alternate else {},
         changed_weights=qrule.noise_check(lossy)["arms"] if lossy else {},
         plan=ctx.ref_plan or ctx.plan_sha,  # the same at every capture level
         at=time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1148,6 +1196,16 @@ def check_noise(
     for name, arm in doc["arms"].items():
         for line in near_limits(arm["paths"], "change", qrule):
             print(f"{line} [{name}]")
+    if alternate:
+        print("ALTERNATE PRECISION, NOT CALIBRATION (legacy ragged arms):")
+        for name, paths_ in doc["alternate_precision"].items():
+            print(
+                f"  {name}: "
+                + "; ".join(
+                    f"{p} {j['verdict']} {j['reason']}"
+                    for p, j in paths_["paths"].items()
+                )
+            )
     if lossy:
         print("SMALL REAL LOSSES: one unit changed in 1/64 of the unpacked weights (not neutral; may FAIL)")  # fmt: skip
     for name, arm in doc["changed_weights"].items():
@@ -1380,6 +1438,14 @@ def judge_candidate(
     short_dirs = quality_short.places(dirs["cand"]) if short_ref else []
     main_dirs = [dirs["cand"], *([quality_texts.beside(dirs["cand"])] if texts else [])]
     ran = evidence(*main_dirs, *(short_dirs if ctx.level == "release" else []))
+    automatic, test_evidence = quality_coverage.check(
+        cand.arm.path, [*ran.missing, *ran.unjudged], python=cand.arm.python
+    )
+    if automatic:
+        ran = evidence(*main_dirs, *(short_dirs if ctx.level == "release" else []))
+        diffrun.apply_test_evidence(ran, automatic)
+    if test_evidence.get("error"):
+        ran.reasons.append(f"automatic coverage: {test_evidence['error']}")
     if short_dirs and ctx.level != "release" and ran.missing:
         still = {u.label() for u in evidence(*main_dirs, *short_dirs).missing}
         only_short = [u.label() for u in ran.missing if u.label() not in still]
@@ -1416,7 +1482,7 @@ def judge_candidate(
     if identical:
         print("IDENTICAL: every judged path was captured and every recorded field is the base's")  # fmt: skip
     neutrals = len(checked.get("perturbing", []))
-    needed = 3  # arms with other arithmetic that moved this model and passed, before a verdict on it stands alone (lead, 12-24)
+    needed = qrule.MIN_NEUTRALS  # arms with other arithmetic that moved this model and passed, before a verdict on it stands alone (lead, 12-24)
     print(
         f"noise check: {neutrals} neutral{'s' if neutrals != 1 else ''} that move this model"
         + (
@@ -1472,6 +1538,7 @@ def judge_candidate(
                 positive_controls=controls,
                 at=time.strftime("%Y-%m-%d %H:%M:%S"),
                 change=ran.doc(),
+                test_evidence=test_evidence,
                 c=qrule.C,
                 paths={
                     p: {k: v for k, v in r.items() if k != "cmp"}
@@ -1550,6 +1617,14 @@ def report(
             f"{p:17}{m['tokens']:8d}{m['base']['kld']:10.5f}{m['cand']['kld']:10.5f}{m['base']['top1']:10.4f}{m['cand']['top1']:10.4f}{j['t']:6.2f}"
             f"  {_loss(j['upper']):>12}  {_loss(j['detects']):>12}  {x['verdict']:12} {note}"
         )
+    for p, x in per.items():
+        absolute = (x.get("judged") or {}).get("absolute")
+        if absolute and absolute["base_kld"] < 10 * qrule.NATS:
+            print(
+                f"absolute {p}: KLD change {absolute['kld_change']:+.6g} nats, "
+                f"95 % upper {absolute['kld_upper']:+.6g} nats; "
+                f"absolute floor {absolute['floor']:.6g} nats"
+            )
     for line in near_limits({p: x["judged"] for p, x in per.items() if x.get("judged")}, ctx.level, qrule):  # fmt: skip
         print(line)
     seen = [

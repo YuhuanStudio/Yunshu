@@ -1196,7 +1196,7 @@ arithmetic is right: the prompt is left out of the `:answer` paths, and the repo
 Qwen4-35B-A3B-oQ4e-mtp these are 16 of 288 prompts, with and without a thought alike: exact float32 fixes almost every answer, in one span or in two. The served bf16 arithmetic is what
 moves them. It costs about 0.13 nats and 14 % of the first choices at the first answer token, against 0.02 nats and 5 % on plain text.
 
-`yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice and one neutral arm. It says whether sound arms pass and how far two runs of one commit
+`yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice and three fp32 reduction arms. It says whether sound arms pass and how far two runs of one commit
 lie apart.
 
 `scripts/kldcap/qask.py` holds everything that changes a capture of this suite (texts, groups, settings, drafts, when a client leaves). Its source is the fingerprint: after an edit
@@ -1227,6 +1227,13 @@ between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becom
 * code that runs only while the server loads or warms up: kernel installers, builders that cache their result, a body `mx.compile` traces once. Loading
   never counts as run, because the load probes and the warm-up request score nothing; the report says `ran only while loading or warming up`;
 * every `not judged` change. A name the candidate no longer has is written `module:name`, and the test must mention the module.
+
+The candidate can carry these tests in `python/yunshu_verify/quality_coverage.json`, keyed by exact
+`package/file.py:qualified_function` with a list of pytest node-ids. The gate runs the selected tests on CPU with a fresh
+`HOME`; only passing tests that execute the changed block count. Skips, xfails, collection failures, and a test that merely
+mentions a function leave the block uncovered. Constants need an executed reader. The result stores the tests and their executed
+lines. Changed gateway and console functions also need this evidence when captures do not reach them; idle engagement counters remain
+unanswered even when another block has a passing test. Explicit `--covered-elsewhere` entries remain available for manual review.
 
 The file must exist in the candidate and mention the function. It is printed and stored with the verdict, and it never excuses counters that are all 0. Comments, docstrings, formatting and a function moved unchanged are not changes. FAIL stands whatever ran.
 
@@ -1343,3 +1350,12 @@ The reference and base must score the same checkpoint and tokens. `--texts-ref` 
   per (source key, checkpoint, runtime, corpus) and the noise check per (model, corpus), so a warm candidate pays only its own three jobs.
 * A candidate that is a patch of the base (a probe) is passed as `--cand base-ref --cand-mode MODE` (`scripts/kldcap/qhooks.py`).
 * The corpus is `scripts/data/quality_corpus.jsonl` (`scripts/data/build_quality_corpus.py`): 28 windows of 2,048 tokens and two long windows.
+
+
+Calibration defaults to `n-rms2`, `n-rms4`, and `n-rms8`: different splits of fp32 RMS sums, keeping products, partial sums,
+normalization and weights in fp32. They patch the fast RMS operation used by dense/GDN paths and Qwen4's grouped, zero-centered
+RMS factory. CPU tests measure their error against fp64, including odd widths. The captures still have to demonstrate movement
+on the checkpoint in three arms on every moved path; a precision test is not calibration. The hook implementation participates in these arms' cache keys.
+Legacy `n-ragged64`/`n-ragged256` are explicit alternate-precision diagnostics, and `n-ulp*` change weights; neither certifies noise.
+The gate refuses a base that is not an ancestor of the candidate before scheduling any captures. Near-zero KLD reports include
+absolute nats alongside percentages; the existing 0.0002-nat size floor, significance threshold, and margins are unchanged.

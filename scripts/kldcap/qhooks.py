@@ -805,7 +805,11 @@ def apply_mode(mode: str, rec: Recorder) -> None:
     if mode in ("base", ""):
         return
     name, _, arg = mode.partition("=")
-    if name in ("n-ragged", "n-ragged64", "n-ragged256"):
+    if name == "n-rms":
+        from kldcap import qneutral
+
+        qneutral.install(int(arg), rec)
+    elif name in ("n-ragged", "n-ragged64", "n-ragged256"):
         from yunshu_engine.kernels import ragged_attention as ra
 
         ra.CHUNK = int(arg or name[len("n-ragged") :] or 128)
