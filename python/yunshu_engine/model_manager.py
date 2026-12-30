@@ -427,6 +427,8 @@ class ModelEntry:
     taken: dict[str, Any] | None = None
     # The ledger's weights claim of a loaded model (its ``estimated_bytes``); released on unload / failed load.
     lease: Lease | None = None
+    # Device memory the last load added (None: not measured): what an unload waits to see go.
+    held_bytes: int | None = None
     # What a load of it waits for now (status ``models[].waits_for``); None: nothing.
     waits_for: str | None = None
     _wait_logged: float = float("-inf")
@@ -1144,6 +1146,7 @@ class ModelManager:
                 ):
                     load.more_room = functools.partial(self._more_room, entry)
                     self._loads[model_id] = load
+                    before_load = mx.get_active_memory()
                     try:
                         engine = await self._create_and_load_engine(
                             entry, engine_config
@@ -1197,6 +1200,8 @@ class ModelManager:
                     self._get_mlx_executor(),
                     lambda: (mx.synchronize(), mx.clear_cache(), return_freed_heap()),
                 )
+                added = mx.get_active_memory() - before_load
+                entry.held_bytes = added if added > 0 else None
 
                 # Post-load memory pressure check:
                 # After loading a new model, actual MLX active memory may
@@ -1506,15 +1511,19 @@ class ModelManager:
         await loop.run_in_executor(self._get_mlx_executor(), _release_gpu_state)
 
         # Memory settle barrier: poll until Metal buffers actually released
-        settle_tolerance = max(2 * 1024**3, int(estimated_bytes * 0.05))
-        min_expected_freed = max(0, estimated_bytes - settle_tolerance)
+        # what the load really added, where it was measured: the estimate is a budget (weights on disk with a margin),
+        # and a model that never held that much cannot give it back
+        held = estimated_bytes
+        if entry.held_bytes is not None:
+            held = min(entry.held_bytes, estimated_bytes or entry.held_bytes)
+        settle_tolerance = max(2 * 1024**3, int(held * 0.05))
+        min_expected_freed = max(0, held - settle_tolerance)
         settled = False
 
         for _ in range(10):
             active_now = mx.get_active_memory()
             actual_freed = pre_unload_active - active_now
-            # the estimate is a budget (weights on disk with a margin): a model that never held that much cannot give
-            # it back. With no model left, nothing but the tolerance staying is settled whatever the estimate said
+            # with no model left, nothing but the tolerance staying is settled whatever was expected
             if actual_freed >= min_expected_freed or (
                 last_model and active_now <= settle_tolerance
             ):

@@ -92,3 +92,42 @@ def test_a_model_estimated_above_what_it_held_has_settled_when_nothing_is_left(
     with caplog.at_level("INFO", logger=mm.logger.name):
         assert asyncio.run(manager.unload_model("m"))
     assert f"freed: 20.0GB, settled: {settled}" in caplog.text
+
+
+def test_an_unload_beside_another_model_waits_for_what_the_load_added(
+    monkeypatch, caplog
+):
+    """Production, 12-31: Qwen4 pinned, MiniCPM-o 5.5 unloaded. The barrier waited for the file size x 1.10."""
+    manager = mm.ModelManager()
+    for name in ("m", "pinned"):
+        manager.register_model(
+            name, "/nonexistent", estimated_bytes=23 << 30, model_type=mm.ModelType.LLM
+        )
+    manager.get_entry("pinned").is_loaded = True
+    active = [40 << 30]
+
+    async def load(entry, config):
+        active[0] += 20 << 30
+        return _Engine()
+
+    async def at_once(_delay):
+        return None
+
+    monkeypatch.setattr(mm.mx, "get_active_memory", lambda: active[0])
+    monkeypatch.setattr(manager, "_create_and_load_engine", load)
+
+    async def run() -> None:
+        engine = await manager.get_engine("m")
+
+        async def stop():
+            active[0] -= 20 << 30
+            engine._model = engine._lora_manager = None
+
+        engine.stop = stop
+        monkeypatch.setattr(mm.asyncio, "sleep", at_once)
+        assert await manager.unload_model("m")
+
+    with caplog.at_level("INFO", logger=mm.logger.name):
+        asyncio.run(run())
+    assert manager.get_entry("m").held_bytes == 20 << 30
+    assert "freed: 20.0GB, settled: True" in caplog.text
