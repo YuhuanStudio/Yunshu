@@ -934,7 +934,7 @@ def main(argv=None):
             link = models / path.name
             if not link.is_symlink():
                 link.symlink_to(path.resolve())
-        served = {"YUNSHU_MODELS_DIR": str(models)}
+        served = {"YUNSHU_MULTI_MODEL": "1", "YUNSHU_MODELS_DIR": str(models)}
     with (args.out / "server.log").open("wb") as log:
         proc = subprocess.Popen(
             command,

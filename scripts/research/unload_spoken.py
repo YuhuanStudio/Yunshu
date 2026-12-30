@@ -92,6 +92,7 @@ def main(argv: list[str]) -> None:
     (home / "models" / args.model.name).symlink_to(args.model.resolve())
     os.environ.update(
         HOME=str(home),
+        YUNSHU_MULTI_MODEL="1",
         YUNSHU_MODELS_DIR=str(home / "models"),
         YUNSHU_AUTH_DISABLED="1",
         HF_HUB_OFFLINE="1",
