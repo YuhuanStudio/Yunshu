@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import sys
+import weakref
 
 import pytest
 
-from yunshu_engine.kernels.patching import _MISSING, PatchSet
+from yunshu_engine.kernels.patching import _MISSING, _STASH, PatchSet
 
 _FLAGS = ("_PATCHED", "_QL_PATCHED", "_original")
 
@@ -24,7 +25,16 @@ def _keep_process_patches():
     snap = []
     for m in mods:
         ps = m._PATCHES
-        recs = [(o, n, old, getattr(o, n, _MISSING)) for o, n, old in ps._saved]
+        recs = []
+        for o, n, old in ps._saved:
+            target = o() if isinstance(o, weakref.ref) else o
+            if target is not None:
+                saved_old = (
+                    target.__dict__.get(_STASH, {}).get(old, _MISSING)
+                    if isinstance(o, weakref.ref)
+                    else old
+                )
+                recs.append((o, n, old, getattr(target, n, _MISSING), saved_old))
         flags = {k: m.__dict__[k] for k in _FLAGS if k in m.__dict__}
         dicts = {
             k: dict(m.__dict__[k])
@@ -35,9 +45,14 @@ def _keep_process_patches():
     yield
     for m, ps, recs, flags, dicts in snap:
         ps.restore()
-        for o, n, old, cur in recs:
+        for o, n, old, cur, saved_old in recs:
+            target = o() if isinstance(o, weakref.ref) else o
+            if target is None:
+                continue
+            if isinstance(o, weakref.ref):
+                target.__dict__[_STASH][old] = saved_old
             if cur is not _MISSING:
-                setattr(o, n, cur)  # noqa: B010
+                setattr(target, n, cur)  # noqa: B010
             ps._saved.append((o, n, old))
         m.__dict__.update(flags)
         for k, v in dicts.items():

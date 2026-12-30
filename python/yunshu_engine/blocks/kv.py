@@ -130,12 +130,12 @@ _STATE: dict = {
     "patched": set(),
 }
 _PATCHES = PatchSet()
-# (class matcher, patch_fn(cls), verify_patch_fn or None): the families register what they patch
+# (class matcher, patch_fn(module), verify_patch_fn or None): the families register what they patch
 _PATCHERS: list = []
 
 
 def register_attention_patcher(cls_matcher, patch_fn, verify_patch_fn=None) -> None:
-    """A family's gated-attention patcher: ``patch_fn(cls)`` routes ``cls`` through the ragged kernels;
+    """A family's gated-attention patcher: ``patch_fn(module)`` routes that instance through the ragged kernels;
     ``verify_patch_fn()`` (optional, run once) does the same for its speculative verify forward.
     Registered once per matcher (a repeat is ignored)."""
     if any(entry[0] is cls_matcher for entry in _PATCHERS):
@@ -371,9 +371,11 @@ def _attention(
     return out.transpose(0, 2, 1, 3).reshape(B, L, -1), gate
 
 
-def patch_qwen35_attention(cls) -> None:
+def patch_qwen35_attention(module) -> None:
     """Route Qwen3.5's gated attention class through the ragged kernel while ``set_dense_lane`` is on."""
-    orig = cls.__call__
+    orig = type(module).__call__
+    if getattr(orig, "_yunshu_ragged_attention", False):
+        return
 
     def __call__(
         self, x, mask=None, cache=None, position_ids=None, position_embeddings=None
@@ -384,17 +386,20 @@ def patch_qwen35_attention(cls) -> None:
         out, gate = res
         return self.o_proj(out * mx.sigmoid(gate))
 
-    _PATCHES.setattr(cls, "__call__", __call__)
+    __call__._yunshu_ragged_attention = True  # type: ignore[attr-defined]
+    _PATCHES.bind(module, "__call__", __call__)
 
 
-def patch_qwen35_verify() -> None:
+def patch_qwen35_verify(language_model) -> None:
     """The same for mlx-vlm's batch-invariant speculative forward."""
     try:
-        from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
+        from yunshu_engine.arch.qwen35.bindings import prepare
     except ImportError:  # pragma: no cover - mlx-vlm not installed
         return
-    vcls = sv.Qwen3_5BatchInvariantForward
+    vcls = type(prepare(language_model))
     vorig = vcls._attention
+    if getattr(vorig, "_yunshu_ragged_attention", False):
+        return
 
     def _v_attention(
         self, attention, x, mask, cache, position_ids, position_embeddings
@@ -415,6 +420,7 @@ def patch_qwen35_verify() -> None:
         out, gate = res
         return self._linear(attention.o_proj, out * mx.sigmoid(gate))
 
+    _v_attention._yunshu_ragged_attention = True  # type: ignore[attr-defined]
     _PATCHES.setattr(vcls, "_attention", _v_attention)
 
 
@@ -423,18 +429,19 @@ def install(language_model: Any) -> bool:
     ragged kernel serves it while ``set_dense_lane`` is on; any other cache keeps the stock path. Returns
     whether every attention class is patched."""
     classes = _attention_classes(language_model)
-    verified = _STATE.setdefault("verified", set())
-    for cls in classes:
-        if cls in _STATE["patched"]:
-            continue
+    verified = set()
+    from .owned import base_class
+
+    for module in _attention_modules(language_model):
+        cls = base_class(type(module))
         entry = _patcher_for(cls)
         if entry is None:
             continue
         _matcher, patch_fn, verify_fn = entry
-        patch_fn(cls)
+        patch_fn(module)
         _STATE["patched"].add(cls)
         if verify_fn is not None and _matcher not in verified:
-            verify_fn()
+            verify_fn(language_model)
             verified.add(_matcher)
     _STATE["installed"] = bool(_STATE["patched"])
     return bool(classes) and all(c in _STATE["patched"] for c in classes)

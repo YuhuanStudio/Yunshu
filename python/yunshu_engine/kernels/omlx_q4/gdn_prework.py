@@ -475,7 +475,7 @@ def _qwen4_prefill(module, inputs, cache):
         output_dtypes=[inputs.dtype] * 4,
     )
     cache[0] = next_conv
-    out, _ = q35.gated_delta_update(
+    out, _ = getattr(module, "_yunshu_gated_delta_update", q35.gated_delta_update)(
         q, k, v, a, b, module.A_log, module.dt_bias, cache=cache, use_kernel=True
     )
     if hasattr(cache, "advance"):
@@ -1317,11 +1317,10 @@ _QWEN4_GDN_CLASSES: dict = {}
 def _is_qwen4_gdn(module) -> bool:
     """Whether ``module`` is an ``nn.Module`` of the loaded Qwen4 GDN class."""
     cls = type(module)
-    qwen4 = _QWEN4_GDN_CLASSES.get(cls)
+    key = (cls.__module__, cls.__name__, isinstance(module, nn.Module))
+    qwen4 = _QWEN4_GDN_CLASSES.get(key)
     if qwen4 is None:
-        qwen4 = _QWEN4_GDN_CLASSES[cls] = issubclass(
-            cls, nn.Module
-        ) and gdn_flavor.is_flavor_class("qwen4", cls)
+        qwen4 = _QWEN4_GDN_CLASSES[key] = key[2] and gdn_flavor.is_flavor_class("qwen4", cls)
     return qwen4
 
 
@@ -1805,21 +1804,18 @@ def _qwen4_l2_norm_sites():
     )
 
 
-def apply_qwen35_gdn_prework_patch() -> bool:
+def apply_qwen35_gdn_prework_patch(model, verifier) -> bool:
     """Install fused prework at ordinary decode and speculative entry points."""
     global _PATCHED
-    if _PATCHED:
+    if getattr(model, "_yunshu_gdn_prework", False):
         return True
     if not mx.metal.is_available():
         return False
 
-    from mlx_vlm.models.qwen3_5 import language as q35
-    from mlx_vlm.models.qwen3_5.speculative_verifier import Qwen3_5BatchInvariantForward
+    from yunshu_engine.arch.qwen35.bindings import gdn_prework_originals
     from mlx_vlm.speculative.ops.linear import _target_verify_linears
 
-    cls = q35.Qwen3_5GatedDeltaNet
-    original = cls.__call__
-    original_verify = Qwen3_5BatchInvariantForward._gated_delta
+    q35, original, original_verify = gdn_prework_originals(verifier)
 
     def qwen4_decode(self, plan, inputs, cache):
         """The fused B1/T1 decode on a cached plan: in-projection, one step launch
@@ -2156,9 +2152,9 @@ def apply_qwen35_gdn_prework_patch() -> bool:
             )
         return result
 
-    _PATCHES.setattr(cls, "__call__", decode)
-    _PATCHES.setattr(cls, "_omlx_gdn_prework_patched", True)
-    _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_gated_delta", verify)
+    from yunshu_engine.arch.qwen35.bindings import bind_gdn_prework
+
+    bind_gdn_prework(model, verifier, decode, verify, _PATCHES)
     gdn_verify_fused.apply_arrays_cache_replay_patch()
     _PATCHED = True
     logger.info("Qwen fused GDN prework patch applied")

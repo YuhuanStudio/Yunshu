@@ -268,7 +268,7 @@ def _qwen4_first_module(sub: str) -> Any:
     return _QWEN4_FIRST_MODULE(sub)
 
 
-def install_qwen4() -> bool:
+def install_qwen4(verifier) -> bool:
     """Qwen4-Exp verify forward: one launch for the projections of a mixer that share a split and weight format.
 
     Its GDN layers read ``(in_proj_qkv, in_proj_z, in_proj_b, in_proj_a)`` and its attention layers
@@ -280,7 +280,7 @@ def install_qwen4() -> bool:
         return False
     if ql is None:  # pragma: no cover - mlx-vlm without a Qwen4 module
         return False
-    cls = ql.Qwen4ExpBatchInvariantForward
+    cls = type(verifier)
     if getattr(cls, "_yunshu_grouped_linears", False):
         return True
     original = cls._linears

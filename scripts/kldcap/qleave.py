@@ -21,6 +21,8 @@ import time
 import urllib.parse
 import uuid
 
+from . import qauth
+
 PROMPT = "prompt"  # the cut of this module: leave while the prompt is being computed
 PREFILL = "prefill"  # the phase that means it
 # phases past it: the prompt is over, so closing now would be a reply cut
@@ -43,9 +45,7 @@ def _poll(host, request_id: str) -> str:
     """The ``phase`` of one request, or ``""`` when the gateway does not know it yet (the request may not have reached the registry, or may be over)."""
     con = http.client.HTTPConnection(host.hostname or "", host.port, timeout=30)
     try:
-        con.request(
-            "GET", f"/v1/requests/{request_id}", None, {"Authorization": "Bearer k"}
-        )
+        con.request("GET", f"/v1/requests/{request_id}", None, qauth.HEADERS)
         reply = con.getresponse()
         payload = reply.read()
         if reply.status != 200:
@@ -93,7 +93,7 @@ def give_up(url: str, model: str, text: str, when: str) -> bool:
             json.dumps(body),
             {
                 "Content-Type": "application/json",
-                "Authorization": "Bearer k",
+                **qauth.HEADERS,
                 "X-Request-Id": request_id,
             },
         )

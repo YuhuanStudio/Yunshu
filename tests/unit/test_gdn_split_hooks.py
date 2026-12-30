@@ -61,10 +61,11 @@ def test_the_conv_takes_the_plain_prefill_conv_inside_prefill_math() -> None:
     lm = FakeLM()
     gdn_prefill.install_split_hooks(lm, FakeGDN)
     gdn_prefill._STATE.update(enabled=True, split=True)
-    layer = FakeGDN()
+    layer = lm.gdn
     assert layer._causal_conv1d_decode(1) == "decode-conv"
     with gdn_prefill.prefill_scope(True):
         assert layer._causal_conv1d_decode(1) == "prefill-conv"
+        assert FakeGDN()._causal_conv1d_decode(1) == "decode-conv"
 
 
 def test_the_install_is_idempotent_and_marks_what_it_patched() -> None:
@@ -81,7 +82,7 @@ def test_the_install_is_idempotent_and_marks_what_it_patched() -> None:
         FakeGDN._causal_conv1d_decode,
         FakeGDN.__call__,
     ) == first
-    assert FakeGDN._causal_conv1d_decode._yunshu_split_prefill is True
+    assert not getattr(FakeGDN._causal_conv1d_decode, "_yunshu_split_prefill", False)
     assert lm._supports_batch_invariant_decode._yunshu_split_prefill is True
     # the GDN module is owned in place (same class name and module, a mixin in front), once; nothing replaced the class's __call__
     from yunshu_engine.blocks import owned
@@ -133,5 +134,5 @@ def test_step_mode_keeps_the_per_token_kernel_in_split_prefill(monkeypatch) -> N
     q = mx.zeros((1, 128, 2, 4))
     g = mx.zeros((1, 128, 2))
     with gdn_prefill.prefill_scope(True):
-        gd.gated_delta_kernel(q, q, q, g, g, mx.zeros((1, 2, 4, 4)))
+        gdn_prefill._STATE["kernel"](q, q, q, g, g, mx.zeros((1, 2, 4, 4)))
     assert calls == ["step"]

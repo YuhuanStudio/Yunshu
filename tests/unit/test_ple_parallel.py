@@ -51,7 +51,7 @@ def _build(tmp_path, cache_rows):
 @pytest.fixture(autouse=True)
 def _restore():
     yield
-    ple_parallel.install(0)
+    ple_parallel.uninstall()
 
 
 @pytest.mark.parametrize("cache_rows", [0, 4])
@@ -59,14 +59,14 @@ def test_identical_to_upstream(tmp_path, cache_rows):
     manifest = _build(tmp_path, cache_rows)
     reference = ps.QuantizedMMapNGramEmbedding(manifest)
     patched = ps.QuantizedMMapNGramEmbedding(manifest)
-    assert ple_parallel.install(4)
+    assert ple_parallel.install(patched, 4)
     batches = [[3, 11, 20, 0, 6], [11, 3, 7], [20, 20 - 1, 1], [0]]
     ids = np.array(batches[0])
     for batch in batches:
         ids = np.unique(np.array(batch, dtype=np.int64))
-        ple_parallel.install(0)
+        ple_parallel.uninstall()
         expected = reference._read_rows(ids)
-        ple_parallel.install(4)
+        ple_parallel.install(patched, 4)
         got = patched._read_rows(ids)
         for want, have in zip(expected, got, strict=True):
             assert want.dtype == have.dtype and want.shape == have.shape
@@ -82,10 +82,11 @@ def test_identical_to_upstream(tmp_path, cache_rows):
 def test_out_of_range_and_toggle(tmp_path):
     manifest = _build(tmp_path, 0)
     table = ps.QuantizedMMapNGramEmbedding(manifest)
-    assert ple_parallel.install(2) and ple_parallel.active_threads() == 2
+    assert ple_parallel.install(table, 2) and ple_parallel.active_threads(table) == 2
     with pytest.raises(IndexError):
         table._read_rows(np.array([sum(SHARD_ROWS)]))
-    assert ple_parallel.install(0) is False and ple_parallel.active_threads() == 0
+    ple_parallel.uninstall()
+    assert ple_parallel.active_threads(table) == 0
 
 
 def _interleave(tmp_path, cache_rows):
@@ -126,10 +127,10 @@ def test_interleaved_rows_identical_to_upstream_and_to_the_ranges_table(
     assert reference._interleaved is not None
     for batch in ([3, 11, 20, 0, 6], [11, 3, 7], [20, 19, 1], [0], [5, 5, 2]):
         ids = np.array(batch, dtype=np.int64)
-        ple_parallel.install(0)
+        ple_parallel.uninstall()
         expected = reference._read_rows(ids)
         from_ranges = ranges._read_rows(ids)
-        ple_parallel.install(4)
+        ple_parallel.install(patched, 4)
         got = patched._read_rows(ids)
         for want, alt, have in zip(expected, from_ranges, got, strict=True):
             assert want.dtype == have.dtype and want.shape == have.shape

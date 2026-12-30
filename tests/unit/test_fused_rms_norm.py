@@ -20,8 +20,6 @@ Qwen4ExpRMSNorm = language.Qwen4ExpRMSNorm
 def cpu_and_patch():
     previous = mx.default_device()
     mx.set_default_device(mx.cpu)
-    assert frn.install() is True
-    assert frn.install() is True  # idempotent
     yield
     frn.uninstall()
     mx.set_default_device(previous)
@@ -31,6 +29,8 @@ def _norm(dim, group_size=None, eps=1e-6, seed=0):
     mx.random.seed(seed)
     norm = Qwen4ExpRMSNorm(dim, group_size=group_size, eps=eps)
     norm.weight = (mx.random.normal((dim,)) * 0.1).astype(mx.bfloat16)
+    assert frn.install(norm) is True
+    assert frn.install(norm) is True
     return norm
 
 
@@ -123,4 +123,4 @@ def test_uninstall_restores_upstream_call():
         )
         assert mx.allclose(got, want, rtol=0.02, atol=0.02)
     finally:
-        assert frn.install() is True
+        assert frn.install(norm) is True

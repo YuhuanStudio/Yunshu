@@ -82,9 +82,42 @@ def key_of(unit: diffrun.Unit) -> str:
     return f"{unit.file}:{name}"
 
 
-def _exercised(unit: diffrun.Unit, lines: set[int], tree: Path) -> bool:
+def _reads_setting(
+    tree: Path, names: tuple[str, ...], ran: dict[str, set[int]]
+) -> bool:
+    """An executed line of some file reads one of these settings by name (``settings.get("...")``)."""
+    for file, lines in ran.items():
+        source = (tree / "python" / file).read_text()
+        if not any(name in source for name in names):
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr.startswith("get")
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value in names
+                and lines.intersection(
+                    range(node.lineno, (node.end_lineno or node.lineno) + 1)
+                )
+            ):
+                return True
+    return False
+
+
+def _exercised(
+    unit: diffrun.Unit,
+    lines: set[int],
+    tree: Path,
+    ran: dict[str, set[int]] | None = None,
+) -> bool:
+    """``lines``: those of the unit's own file that ran; ``ran``: of every file, for a setting."""
     from . import diffrun
 
+    if unit.what == "constant" and unit.file.endswith("/settings.py"):
+        # a registered setting is a call, not a name: it is used where it is read
+        return _reads_setting(tree, unit.names, ran or {})
     if unit.what == "constant":
         # An import executing the definition is not a test of its use.
         path = tree / "python" / unit.file
@@ -161,12 +194,11 @@ def check(
                 if name == test or name.startswith(test + "[")
             ]
             if variants and all(doc.get("passed") for doc in variants):
-                lines = {
-                    line
-                    for doc in variants
-                    for line in doc.get("lines", {}).get(unit.file, [])
-                }
-                if _exercised(unit, lines, tree):
+                ran: dict[str, set[int]] = {}
+                for doc in variants:
+                    for file, lines in doc.get("lines", {}).items():
+                        ran.setdefault(file, set()).update(lines)
+                if _exercised(unit, ran.get(unit.file, set()), tree, ran):
                     passed.append(test)
         if passed:
             covered[unit.label()] = ", ".join(passed)

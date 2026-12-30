@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qask, qbusy, qhand, qlevel, qlong, qplan, qswitches, ran
+from . import qask, qauth, qbusy, qhand, qlevel, qlong, qplan, qswitches, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -112,7 +112,7 @@ def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
     req = urllib.request.Request(
         url + "/v1/completions",
         json.dumps(body).encode(),
-        {"Content-Type": "application/json", "Authorization": "Bearer k"},
+        {"Content-Type": "application/json", **qauth.HEADERS},
     )
     t0 = time.perf_counter()
     try:
@@ -143,7 +143,7 @@ def give_up(url: str, model: str, text: str, when: str) -> bool:
             "POST",
             "/v1/completions",
             json.dumps(body),
-            {"Content-Type": "application/json", "Authorization": "Bearer k"},
+            {"Content-Type": "application/json", **qauth.HEADERS},
         )
         if when == "prompt":
             time.sleep(0.25)
@@ -441,14 +441,13 @@ def main(argv=None) -> int:
         home.mkdir(parents=True)
 
     def start(phase: int, settings: dict) -> Server:
+        settings, private = qauth.lock(settings | asked)
         sets = [
-            x
-            for kk, vv in sorted((settings | asked).items())
-            for x in ("--set", f"{kk}={vv}")
+            x for kk, vv in sorted(settings.items()) for x in ("--set", f"{kk}={vv}")
         ]
         srv = Server(
             Path(a.model),
-            {},
+            private,
             out / f"_server.{a.server}.{k}of{n}.{phase}.log",
             argv=[*argv_srv, *sets, "--port"],
             proc_env={**proc_env, "QG_PART": str(phase)},
@@ -498,6 +497,7 @@ def main(argv=None) -> int:
         (out / "_plan.json").unlink(missing_ok=True)
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
+    qauth.refuse_foreign(out, a.server)
     if a.server == qhand.SERVER:
         unreachable = qhand.entered(
             tree,

@@ -247,7 +247,9 @@ def run_dense(a, mx, tracer):
     model, processor = load(str(a.model))
     lm = model.language_model
     if not a.stock:
-        omlx.apply()
+        from yunshu_engine.arch.qwen35.bindings import prepare
+
+        omlx.apply(lm, prepare(lm))
         install_invariant(
             lm,
             providers=qwen35_omlx.invariant_providers(),
@@ -423,7 +425,9 @@ def run_flashverify(a, mx, tracer):
             lane = {T: hidden_of(T) for T in a.rows}
             mx.eval(list(lane.values()))
             time_rows("flashverify lane (ungrouped)")
-            lane_virtual.install_qwen4()
+            from yunshu_engine.arch.qwen4.bindings import prepare
+
+            lane_virtual.install_qwen4(prepare(lm)[0])
             grouped = {T: hidden_of(T) for T in a.rows}
             mx.eval(list(grouped.values()))
             time_rows("flashverify lane grouped")

@@ -28,11 +28,13 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from . import install_registry
+from .patching import PatchSet
 from .window_rows import _STATE as _WINDOW
 from .window_rows import MAX_ROWS
 
+_PATCHES = PatchSet()
+
 _MARK = "_yunshu_window_ssm"
-_SSM: dict[str, Any] = {"patched": {}}
 _MIXER_ATTRS = (
     "conv1d",
     "in_proj",
@@ -136,11 +138,11 @@ def _can_record(cache: Any) -> bool:
     )
 
 
-def _patch(cls: type, make: Any) -> None:
-    if cls not in _SSM["patched"]:
-        _SSM["patched"][cls] = cls.__call__
-        install_registry.touched("kernels.window_ssm")
-        cls.__call__ = make(cls.__call__)  # type: ignore[method-assign]
+def _patch(module: Any, make: Any) -> None:
+    if not getattr(type(module).__call__, "_yunshu_window_ssm", False):
+        call = make(type(module).__call__)
+        call._yunshu_window_ssm = True
+        _PATCHES.bind(module, "__call__", call)
 
 
 def _mixer_call(stock: Any) -> Any:
@@ -172,9 +174,9 @@ def mark(language_model: Any) -> int:
     n = 0
     for _, module in getattr(language_model, "named_modules", lambda: [])():
         if is_mixer(module):
-            _patch(type(module), _mixer_call)
+            _patch(module, _mixer_call)
         elif is_gate(module):
-            _patch(type(module), _gate_call)
+            _patch(module, _gate_call)
         else:
             continue
         setattr(module, _MARK, True)
@@ -183,15 +185,13 @@ def mark(language_model: Any) -> int:
 
 
 def uninstall() -> None:
-    """Restore the patched classes (tests)."""
-    for cls, call in _SSM["patched"].items():
-        cls.__call__ = call
-    _SSM["patched"] = {}
+    """Restore only the instance method tables installed here."""
+    _PATCHES.restore()
 
 
 install_registry.register(
     "kernels.window_ssm",
     uninstall,
     requires=("kernels.window_rows",),
-    active=lambda: bool(_SSM["patched"]),
+    patches=_PATCHES,
 )

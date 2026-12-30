@@ -4,8 +4,12 @@ from __future__ import annotations
 the scoring routes served by a chat checkpoint). The model runs unmodified; the pooling
 (MEAN | CLS | LAST) comes from the checkpoint's sentence-transformers config."""
 
+import json
 import logging
+from pathlib import Path
 from typing import Any, cast
+
+from .exceptions import ModelLoadError
 
 logger = logging.getLogger(__name__)
 
@@ -14,24 +18,70 @@ class _PoolingSpecError(ValueError):
     """A sentence-transformers pooling spec is present but unreadable or names a mode this engine does not run."""
 
 
-def _pooling_from_spec(path: str) -> str:
-    """MEAN | CLS | LAST from a ``1_Pooling/config.json``. A spec that is corrupt, or asks for max / sqrt-length mean pooling, is
-    refused: serving it with another pooling returns vectors in the wrong space."""
-    import json as _json
+# sentence-transformers' Pooling spec names a mode as ``pooling_mode_<key>: true`` or, in newer releases, as
+# ``pooling_mode: <name>``
+_POOLING_NAMES = {
+    "cls": "CLS",
+    "cls_token": "CLS",
+    "mean": "MEAN",
+    "mean_tokens": "MEAN",
+    "lasttoken": "LAST",
+}
+# the parts of a sentence-transformers pipeline this engine runs; anything else changes the vector space
+_MODULES = ("Transformer", "Pooling", "Normalize")
 
+
+def _pooling_from_spec(path: str) -> str:
+    """MEAN | CLS | LAST from a ``1_Pooling/config.json``. A spec that is corrupt, asks for another mode (max,
+    sqrt-length mean, weighted mean) or for several concatenated is refused: serving it with another pooling returns
+    vectors in the wrong space."""
     try:
-        with open(path) as f:
-            d = _json.load(f)
-    except (OSError, ValueError) as exc:
+        d = json.loads(Path(path).read_text())
+        if not isinstance(d, dict):
+            raise ValueError("expected an object")
+        named = d.get("pooling_mode")
+    except (OSError, ValueError, AttributeError) as exc:
         raise _PoolingSpecError(f"{path}: unreadable pooling spec ({exc})") from exc
-    for key in ("pooling_mode_max_tokens", "pooling_mode_mean_sqrt_len_tokens"):
-        if d.get(key):
-            raise _PoolingSpecError(f"{path}: {key} pooling is not supported")
-    if d.get("pooling_mode_cls_token"):
-        return "CLS"
-    if d.get("pooling_mode_lasttoken"):
-        return "LAST"
-    return "MEAN"
+    if named is not None:
+        if not isinstance(named, (str, list)) or (
+            isinstance(named, list) and not all(isinstance(m, str) for m in named)
+        ):
+            raise _PoolingSpecError(f"{path}: pooling_mode is not supported")
+        modes = [named] if isinstance(named, str) else named
+    else:
+        modes = [
+            k.removeprefix("pooling_mode_")
+            for k, on in d.items()
+            if k.startswith("pooling_mode_") and on is True
+        ]
+    unknown = [m for m in modes if m not in _POOLING_NAMES]
+    if unknown or len(modes) > 1:
+        what = ", ".join(f"pooling_mode_{m}" for m in unknown or modes)
+        raise _PoolingSpecError(f"{path}: {what} is not supported")
+    return _POOLING_NAMES[modes[0]] if modes else "MEAN"
+
+
+def _refuse_unknown_modules(path: Path) -> None:
+    listed = path / "modules.json"
+    if not listed.is_file():
+        return
+    try:
+        modules = json.loads(listed.read_text())
+        if not isinstance(modules, list) or not all(
+            isinstance(m, dict) and isinstance(m.get("type"), str) for m in modules
+        ):
+            raise ValueError("expected a list of module descriptions")
+    except (OSError, ValueError) as exc:
+        raise ModelLoadError(
+            f"unreadable sentence model modules.json ({exc})", model_name=path.name
+        ) from exc
+    extra = sorted({m["type"].rsplit(".", 1)[-1] for m in modules} - set(_MODULES))
+    if extra:
+        raise ModelLoadError(
+            f"this sentence model has {', '.join(extra)} after its encoder (modules.json), which is not implemented: "
+            "its vectors would be in the wrong space",
+            model_name=path.name,
+        )
 
 
 class TextEmbedder:
@@ -51,7 +101,7 @@ class TextEmbedder:
         family — BAAI/bge-*) are trained to use the CLS token; mean-pooling them yields
         vectors in the wrong pooling space (degraded retrieval). Detect via the
         sentence-transformers `1_Pooling/config.json` shipped in the model dir. Defaults
-        to MEAN whenever the dir/config is absent or ambiguous → ZERO regression for the
+        to MEAN whenever the dir/config is absent → ZERO regression for the
         mean-pooled models (E5/Nomic/GTE) already served. Cached per engine.
         """
         cached = getattr(self, "_embed_pooling", None)
@@ -76,10 +126,12 @@ class TextEmbedder:
                     cand = str(hf_repo_to_path(self.model_name))
                 except Exception:
                     pass
+            if cand and _os.path.isdir(cand):
+                _refuse_unknown_modules(Path(cand))  # e.g. a Dense projection
             pcfg = _os.path.join(cand, "1_Pooling", "config.json")
             if cand and _os.path.isfile(pcfg):
                 pooling = _pooling_from_spec(pcfg)
-        except _PoolingSpecError:
+        except (_PoolingSpecError, ModelLoadError):
             raise
         except Exception:
             pooling = "MEAN"  # the spec could not be located (offline repo id): sentence-transformers default

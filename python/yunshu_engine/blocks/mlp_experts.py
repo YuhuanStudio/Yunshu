@@ -28,7 +28,7 @@ import mlx.core as mx
 from .. import engagement, module_cache
 from ..kernels import moe_prefill
 from ..kernels.omlx import moe_verify_gather as gather
-from .owned import base_class, own, release
+from .owned import base_class, own, release, unbound_class
 
 GROUPS = (32, 64, 128)
 _SHORT = "_yunshu_short_kernels"  # False: the owner keeps its own short calls
@@ -214,7 +214,7 @@ def rule(sw: Any) -> str | None:
     evaluated, so a refusal costs nothing at load."""
     if base_class(type(sw)).__name__ != "SwitchGLU":
         return "not-switchglu"
-    if type(getattr(sw, "activation", None)).__name__ != "SwiGLU":
+    if unbound_class(type(getattr(sw, "activation", None))).__name__ != "SwiGLU":
         return "activation"
     parts = _projections(sw)
     if parts is None:

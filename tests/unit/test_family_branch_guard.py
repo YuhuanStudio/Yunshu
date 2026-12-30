@@ -282,7 +282,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "PATCH: mlx_vlm.models.deepseek_v4 hyper-connection module",
     ),
     "yunshu_engine/kernels/lane_virtual.py": (
-        7,
+        6,
         "OWN: the Qwen4 exp batch-invariant forward class and its first-module lookup; its install_registry.register row names uninstall_qwen4",
     ),
     "yunshu_engine/kernels/omlx/__init__.py": (
@@ -290,7 +290,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: the two apply_qwen35_* patch entry points (the kernel package's public names)",
     ),
     "yunshu_engine/kernels/omlx/gdn_prework.py": (
-        18,
+        14,
         "PATCH+OWN: Qwen3.5 GDN prework (its Qwen4 half is deleted; the q4 tree is the Flash-Next one, see test_path_census F14); +1 its install_registry.register row names the qwen35 uninstall",
     ),
     "yunshu_engine/kernels/omlx/gdn_verify_fused.py": (
@@ -301,16 +301,12 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         4,
         "OWN: kernel names omlx_qwen35_packed_*",
     ),
-    "yunshu_engine/kernels/omlx/verify_linear.py": (
-        2,
-        "PATCH+OWN: speculative verifier import and the batch-invariant forward class",
-    ),
     "yunshu_engine/kernels/omlx/verify_qmm.py": (
-        14,
+        11,
         "PATCH+OWN: Qwen3_5BatchInvariantForward is the class the verify matmul binds into",
     ),
     "yunshu_engine/kernels/omlx/verify_sdpa_split.py": (
-        4,
+        3,
         "PATCH: Qwen3.5 left-padded attention it splits; +1 its install_registry.register row names the qwen35 uninstall",
     ),
     "yunshu_engine/kernels/omlx_q4/hc_prefill_nax.py": (
@@ -318,7 +314,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: the Metal kernel names of the Qwen4 hyper-connection prefill (omlx_qwen4_hc_prefill_*), copied from oMLX",
     ),
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py": (
-        199,
+        195,
         "PATCH+OWN: the Flash-Next tree of the fused GDN prework (its Metal source shares kernels/gdn_msl with the Qwen3.5 tree); +1 its install_registry.register row names the qwen35 uninstall; "
         "+11 the batched verify launch (SPEC-27 lever d): its kernel/launch/source builder names, its kernel-name string, its kernel-cache dict, and the four shared names its source builder references (verify step source, states write, decode header, deferred-states flag)",
     ),
@@ -340,7 +336,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: the owned split-prefill GDN body imports mlx_vlm.models.qwen3_5 language helpers (Qwen3.5 / Flash-Next share the GatedDeltaNet class)",
     ),
     "yunshu_engine/blocks/kv.py": (
-        2,
+        1,
         "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the batch-invariant forward class",
     ),
 }

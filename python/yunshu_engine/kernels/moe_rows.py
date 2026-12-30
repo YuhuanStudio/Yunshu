@@ -30,7 +30,7 @@ import logging
 import re
 from typing import Any
 
-from ..blocks.owned import ClassSwaps
+from ..blocks.owned import ClassSwaps, unbound_class
 from . import install_registry
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,10 @@ def switch_of(module: Any) -> Any:
     if sw is not None:
         return sw
     experts = getattr(module, "experts", None)
-    if experts is not None and type(experts).__name__ in ("SwitchGLU", "SwitchMLP"):
+    if experts is not None and unbound_class(type(experts)).__name__ in (
+        "SwitchGLU",
+        "SwitchMLP",
+    ):
         return experts
     return None
 

@@ -53,10 +53,6 @@ configs = (
     else ("ar", "mtp_exact", "mtp_fast")
 )
 
-qwen35_verify_linear.apply()
-qwen35_gdn_prework.apply_qwen35_gdn_prework_patch()
-qwen35_verify_sdpa_split.apply_qwen35_verify_sdpa_split_patch()
-qwen35_verify_qmm.apply_verify_qmm_patch()
 qwen35_gdn_verify_fused.apply_arrays_cache_replay_patch()
 ARM = {"on": False}
 import mlx_vlm.speculative.dflash as _dfl  # noqa: E402
@@ -123,6 +119,13 @@ if dflash_path:
 else:
     drafter, draft_kind = _load_drafter_in_memory(model_dir), "mtp"
 lm = model.language_model
+from yunshu_engine.arch.qwen35.bindings import prepare
+
+verifier = prepare(lm)
+qwen35_verify_linear.apply(verifier)
+qwen35_gdn_prework.apply_qwen35_gdn_prework_patch(lm, verifier)
+qwen35_verify_sdpa_split.apply_qwen35_verify_sdpa_split_patch(lm, verifier)
+qwen35_verify_qmm.apply_verify_qmm_patch(lm, verifier)
 
 
 def run(ids, cfg, max_tokens=2048):

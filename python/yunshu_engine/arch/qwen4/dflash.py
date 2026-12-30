@@ -60,7 +60,11 @@ def capture_forward(
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
     from yunshu_engine.arch.qwen4.kernels.tf_hc_forward import _tf_model
 
-    forward = qwen4_first_module("language")._QWEN4_BATCH_INVARIANT_FORWARD
+    forward = getattr(
+        lm,
+        "_yunshu_qwen4_verifier",
+        qwen4_first_module("language")._QWEN4_BATCH_INVARIANT_FORWARD,
+    )
     if position_ids is None and cache is not None:
         offset = cache[lm.model.fa_idx].offset
         offsets = mx.array(offset).astype(mx.int64).reshape(-1)
@@ -124,7 +128,9 @@ def install(lm: Any) -> None:
                 )
         return hidden
 
-    _PATCHES.setattr(Qwen4ExpDecoderLayer, "__call__", completed_layer)
+    for layer in lm.model.layers:
+        if isinstance(layer, Qwen4ExpDecoderLayer):
+            _PATCHES.bind(layer, "__call__", completed_layer)
 
     def call(self, inputs, inputs_embeds=None, mask=None, cache=None, **kwargs):
         layers = kwargs.get("capture_layer_ids")
@@ -182,9 +188,9 @@ def install(lm: Any) -> None:
             transaction.abort()
             raise
 
-    _PATCHES.setattr(cls, "__call__", call)
-    _PATCHES.setattr(cls, "speculative_verify_dflash_hidden", verify)
-    _PATCHES.setattr(cls, "_yunshu_dflash_capture", True)
+    _PATCHES.bind(lm, "__call__", call)
+    _PATCHES.bind(lm, "speculative_verify_dflash_hidden", verify)
+    _PATCHES.bind(lm, "_yunshu_dflash_capture", True)
 
 
 def uninstall() -> None:

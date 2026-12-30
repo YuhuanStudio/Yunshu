@@ -102,13 +102,15 @@ def main():
                 flush=True,
             )
 
-    omlx.apply()
     model, processor = load(a.model)
     lm, tok = model.language_model, processor.tokenizer
+    from yunshu_engine.arch.qwen35.bindings import prepare
+
+    omlx.apply(lm, prepare(lm))
     lane_linear.convert(lm)
     arming.set_stock_rows(lane_linear.PIECE)
     install(lm, providers=qwen35_omlx.invariant_providers())
-    GDNWindowRecurrence.install()
+    GDNWindowRecurrence.install(model=lm)
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
     ragged_kv.register_attention_patcher(

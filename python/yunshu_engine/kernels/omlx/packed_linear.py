@@ -35,6 +35,7 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
+from yunshu_engine.blocks.owned import unbound_class
 from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.kernels import install_registry, select
 
@@ -613,7 +614,7 @@ def int_mode() -> str | None:
 
 
 def _eligible_rule(shape, dtype, quant, device, *, linear, **extra):
-    if type(linear) is not nn.QuantizedLinear:
+    if unbound_class(type(linear)) is not nn.QuantizedLinear:
         return "not-quantized"
     if getattr(linear, "mode", "affine") != "affine":
         return "mode"
@@ -840,7 +841,7 @@ def apply(verifier_cls) -> bool:
     def _linears(self, linears, x):
         # the Qwen4 verifier inherits this class: it keeps its own route (a batched matmul in place of its
         # row-by-row one answers differently beside another row)
-        if type(self) is not verifier_cls:
+        if unbound_class(type(self)) is not unbound_class(verifier_cls):
             return original_linears(self, linears, x)
         linears = tuple(linears)
         out = project(linears, x)

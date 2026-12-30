@@ -661,7 +661,7 @@ COPIES: dict[tuple[str, str], tuple[int, str]] = {
         "TRACKED: both are verbatim oMLX hc_fused Metal sources (the decode v2 kernels and the NAX prefill kernels share the HC header and rinv helpers); unify behind one header module once the decode stack is the default",
     ),
     ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"): (
-        76,
+        74,
         "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",
     ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (

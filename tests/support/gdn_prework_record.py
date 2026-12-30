@@ -46,6 +46,7 @@ def record(module_name: str) -> dict:
         "PYTHONPATH": os.pathsep.join([src, here, os.environ.get("PYTHONPATH", "")]),
     }
     code = (
+        "import mlx.core as mx; mx.set_default_device(mx.cpu); "
         "import json, sys, gdn_prework_record as r; "
         "print('RECORD ' + json.dumps(r.record_in_process(sys.argv[1])))"
     )

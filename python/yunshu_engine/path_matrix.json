@@ -776,7 +776,7 @@
             ],
             [
               "python/yunshu_engine/serving_kernels.py",
-              "attn_prefill.enable()"
+              "attn_prefill.enable(lm)"
             ]
           ],
           "run": [
@@ -3004,7 +3004,7 @@
         "ev": [
           [
             "python/yunshu_engine/arch/qwen4/hooks.py",
-            "GDNWindowRecurrence.install_cache_replay()"
+            "GDNWindowRecurrence.install_cache_replay(verifier)"
           ]
         ],
         "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_kernels PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'qwen4_gdn_fused' on the real checkpoint)"
@@ -3787,7 +3787,7 @@
           ],
           [
             "python/yunshu_engine/serving_kernels.py",
-            "attn_prefill.enable()"
+            "attn_prefill.enable(lm)"
           ],
           [
             "python/yunshu_engine/batch_runner.py",
@@ -4435,7 +4435,7 @@
           ],
           [
             "python/yunshu_engine/serving_kernels.py",
-            "attn_prefill.enable()"
+            "attn_prefill.enable(lm)"
           ],
           [
             "python/yunshu_engine/batch_runner.py",

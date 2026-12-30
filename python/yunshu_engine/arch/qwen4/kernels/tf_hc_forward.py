@@ -272,7 +272,7 @@ def _grouped(
     return y, weights, logits
 
 
-def _point_gated_delta() -> bool:
+def _point_gated_delta(verifier) -> bool:
     """The verify half of ``blocks.gdn_window.GDNWindowRecurrence.install(cache_replay=True)``: Gated DeltaNet verify rows run on the oMLX Qwen4 fused plan (see kernels/qwen4_gdn.py) on
     both qwen4_exp layer loops: the fused-HC one above and the upstream one a pack whose HC weights
     are not affine keeps (TensorFold 2-bit). The block adds the ArraysCache deferred-rollback record.
@@ -288,11 +288,10 @@ def _point_gated_delta() -> bool:
         return False
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
 
-    cls = language.Qwen4ExpBatchInvariantForward
-    if _STATE["gdn_original"] is None:
+    cls = type(verifier)
+    if not cls.__dict__.get("_yunshu_gdn_pointed", False):
         # The composed layer is resolved per call through the MRO, as before: the oMLX prework later
         # replaces Qwen3_5BatchInvariantForward._gated_delta, and that is the one a fallback must run.
-        _STATE["gdn_original"] = cls.__dict__.get("_gated_delta", _INHERITED)
 
         def original(v, lyr, x, m, c):
             return super(cls, v)._gated_delta(lyr, x, m, c)
@@ -314,8 +313,9 @@ def _point_gated_delta() -> bool:
                 self, layer, mixed, spans, masks, caches, original
             )
 
-        cls._gated_delta = _gated_delta
-        cls._gated_delta_rows = _gated_delta_rows
+        _PATCHES.setattr(cls, "_gated_delta", _gated_delta)
+        _PATCHES.setattr(cls, "_gated_delta_rows", _gated_delta_rows)
+        _PATCHES.setattr(cls, "_yunshu_gdn_pointed", True)
     return True
 
 
@@ -356,7 +356,7 @@ def _tf_model(
         if _STATE["installed"]:
             _note_model_fallback(hidden, model)
         if hidden_sink is None:
-            return _STATE["original"](
+            return self._yunshu_tf_original(
                 self, model, inputs, cache, inputs_embeds, position_ids
             )
         # The upstream loop has no capture argument. Retain its arithmetic for
@@ -469,7 +469,7 @@ def set_moe(enabled: bool) -> None:
     _STATE["moe"] = bool(enabled)
 
 
-def install() -> bool:
+def install(verifier) -> bool:
     """Run the qwen4_exp layer loop on the fused HC kernels (idempotent)."""
     try:
         from yunshu_engine.arch.qwen4.family import qwen4_first_module
@@ -479,11 +479,11 @@ def install() -> bool:
         return False
     if language is None:
         return False
-    cls = language.Qwen4ExpBatchInvariantForward
-    if _STATE["installed"]:
+    cls = type(verifier)
+    if cls._model is _tf_model:
         return True
-    _STATE["original"] = cls._model
-    cls._model = _tf_model
+    _PATCHES.setattr(cls, "_yunshu_tf_original", staticmethod(cls._model))
+    _PATCHES.setattr(cls, "_model", _tf_model)
     _STATE["installed"] = True
     return True
 
@@ -496,23 +496,14 @@ def forget(model) -> None:
 
 
 def uninstall() -> None:
-    if not _STATE["installed"]:
-        return
-    from yunshu_engine.arch.qwen4.family import qwen4_first_module
-
-    language = qwen4_first_module("language")
-    assert language is not None
-    cls = language.Qwen4ExpBatchInvariantForward
-    if (
-        cls.__dict__.get("_model") is _tf_model
-    ):  # else someone already put their own back
-        cls._model = _STATE["original"]
-    saved = _STATE["gdn_original"]
-    if "_gated_delta_rows" in language.Qwen4ExpBatchInvariantForward.__dict__:
-        del language.Qwen4ExpBatchInvariantForward._gated_delta_rows
-    if saved is _INHERITED:
-        del language.Qwen4ExpBatchInvariantForward._gated_delta
-    elif saved is not None:
-        language.Qwen4ExpBatchInvariantForward._gated_delta = saved
-    _STATE["gdn_original"] = None
+    _PATCHES.restore()
     _STATE["installed"] = False
+
+
+from yunshu_engine.kernels import install_registry
+from yunshu_engine.kernels.patching import PatchSet
+
+_PATCHES = PatchSet()
+install_registry.register(
+    "arch.qwen4.kernels.tf_hc_forward", uninstall, patches=_PATCHES
+)

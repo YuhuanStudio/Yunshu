@@ -30,8 +30,11 @@ def _attention_index(lm):
 
 def _attend(lm, context, width, upstream, monkeypatch):
     """The attention layer's output for a ``width``-token window after ``context`` tokens, upstream or patched."""
-    cls = type(ql._QWEN4_BATCH_INVARIANT_FORWARD)
-    epi.install()
+    from yunshu_engine.arch.qwen4.bindings import prepare
+
+    verifier, _ = prepare(lm)
+    cls = type(verifier)
+    epi.install(verifier)
     if upstream:
         monkeypatch.setattr(cls, "_attention", epi.ORIGINAL["dense"])
         monkeypatch.setattr(cls, "_qsa_attention", epi.ORIGINAL["sparse"])
@@ -50,9 +53,7 @@ def _attend(lm, context, width, upstream, monkeypatch):
         off = int(cache[model.fa_idx].offset)
         position = (off + mx.arange(width, dtype=mx.int64))[None]
         mask = ql._create_qwen3_5_attention_mask(mixed, cache[model.fa_idx])
-        out = ql._QWEN4_BATCH_INVARIANT_FORWARD._qsa_attention(
-            attn, mixed, cache[index], position, mask
-        )
+        out = verifier._qsa_attention(attn, mixed, cache[index], position, mask)
         mx.eval(out)
         return out
     finally:
@@ -215,9 +216,8 @@ def test_a_two_position_window_no_longer_takes_the_single_masked_call():
         epi.rebuilt(_dense_like(False), "q", "sparse")
 
 
-def test_the_rebuilt_method_follows_its_module():
-    """A dispatcher put into the module after the rebuild is the one called: with a copy of the module's names the method
-    kept upstream's, which cannot read the two-segment K / V our dispatcher makes the cache hand out."""
+def test_the_rebuilt_method_keeps_its_own_helper_namespace():
+    """Dispatchers installed before binding are captured without writing helper names into upstream."""
     import types
 
     module = types.ModuleType("fake_language")
@@ -225,9 +225,10 @@ def test_the_rebuilt_method_follows_its_module():
     module.dispatch = lambda: "upstream"
     dense = types.FunctionType(source.__code__, module.__dict__, source.__name__)
     new = epi.rebuilt(dense, "q", "dense")
-    assert new.__globals__ is module.__dict__
+    assert new.__globals__ is not module.__dict__
+    assert "_yunshu_gated" not in module.__dict__
     module.dispatch = lambda: "ours"
-    assert new.__globals__["dispatch"]() == "ours"
+    assert new.__globals__["dispatch"]() == "upstream"
 
 
 def test_dense_window_records_keys_only_while_the_prefix_fits_the_budget():

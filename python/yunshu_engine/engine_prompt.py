@@ -692,7 +692,7 @@ class PromptMixin:
         calls = msg.get("tool_calls")
         if isinstance(calls, list):
             fields["tool_calls"] = self._normalize_vlm_tool_calls(calls)
-        for key in ("tool_call_id", "name", "reasoning_content"):
+        for key in ("tool_call_id", "name", "reasoning_content", "thinking"):
             if msg.get(key):
                 fields[key] = msg[key]
         return fields

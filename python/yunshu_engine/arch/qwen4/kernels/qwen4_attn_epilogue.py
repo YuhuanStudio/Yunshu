@@ -155,9 +155,9 @@ def rebuilt(func: Any, q_name: str, branch: str) -> Any:
                 "arch/qwen4/kernels/qwen4_attn_epilogue.py: review it against the new upstream source (just vendor-check)"
             )
         source = source.replace(_PAIR_OLD, _PAIR_NEW)
-    # the module's own names, not a copy: a dispatcher installed or put back later must reach this method too (a copy kept
-    # upstream's, which cannot read the two-segment K / V the cache hands out once ours is in the module)
-    names = func.__globals__
+    # Copy the upstream namespace before adding this verifier's epilogue helpers;
+    # another model must never inherit helpers written into upstream globals.
+    names = dict(func.__globals__)
     names.update(
         _yunshu_gated=gated,
         _yunshu_dense_window=dense_window,
@@ -212,19 +212,20 @@ def _dense_owner(cls: type) -> type:
     return owner
 
 
-def install() -> None:
+def install(verifier) -> None:
     """Replace the two methods on the Qwen4 forward class (idempotent); raises if upstream's are not the ones patched."""
     from yunshu_engine.arch.qwen4.family import qwen4_first_module
 
     language = qwen4_first_module("language")
     if language is None:
         raise RuntimeError("the installed mlx-vlm has no Qwen4 language module")
-    cls = _forward_class(language)
+    source_class = _forward_class(language)
+    cls = type(verifier)
     if getattr(cls.__dict__.get("_qsa_attention"), "_yunshu_epilogue", False):
         return
-    owner = _dense_owner(cls)
+    owner = _dense_owner(source_class)
     dense = _upstream(vars(owner)["_attention"], owner, "_attention")
-    sparse = cls.__dict__["_qsa_attention"]
+    sparse = source_class.__dict__["_qsa_attention"]
     new_dense = rebuilt(dense, "q_proj_output", "dense")
     new_sparse = rebuilt(sparse, "q_proj", "sparse")
     ORIGINAL.update(dense=dense, sparse=sparse)

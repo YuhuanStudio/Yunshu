@@ -5,7 +5,7 @@ import json
 from yunshu_engine.arch import registry
 from yunshu_engine.arch.generic.hooks import GenericHooks
 from yunshu_engine.arch.manifest import LoadHooks
-from yunshu_engine.arch.qwen4 import ple_parallel, ple_prepare, ple_ssd
+from yunshu_engine.arch.qwen4 import ple_prepare, ple_ssd
 from yunshu_engine.arch.qwen4.family import QWEN4_MODEL_TYPES
 from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
 
@@ -72,13 +72,13 @@ def test_qwen4_hooks_delegate_to_the_ple_modules(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(ple_ssd, "is_ple_tensor", lambda k: k.startswith("PLE"))
     monkeypatch.setattr(ple_ssd, "bytes_read_from_files", lambda p: 123)
-    monkeypatch.setattr(ple_parallel, "install", lambda n: seen.append(("par", n)))
     h = Qwen4Hooks()
     assert h.ple_from_files({"x": 1}, tmp_path) is True
     assert h.is_external_tensor("PLE.w") and not h.is_external_tensor("dense.w")
     assert h.external_bytes_read(tmp_path) == 123
     h.install_parallel_reads(4)
-    assert seen == [("ext", {"x": 1}, tmp_path), ("par", 4)]
+    assert seen == [("ext", {"x": 1}, tmp_path)]
+    assert h._ple_read_threads == 4
 
 
 def _write_config(path, config):

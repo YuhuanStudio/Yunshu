@@ -39,9 +39,12 @@ def test_both_loops_reach_the_plan_and_the_fallback_is_the_parent(monkeypatch):
         from yunshu_engine.blocks.gdn_window import register_cache_replay
 
         register_cache_replay(_tf._point_gated_delta)
-        assert GDNWindowRecurrence.install_cache_replay()
-        assert GDNWindowRecurrence.install_cache_replay()  # idempotent
-        verifier = object.__new__(cls)
+        from yunshu_engine.blocks.owned import instance_class
+
+        verifier = cls()
+        instance_class(verifier)
+        assert GDNWindowRecurrence.install_cache_replay(verifier)
+        assert GDNWindowRecurrence.install_cache_replay(verifier)  # idempotent
         assert verifier._gated_delta("L", "x", None, "c") == (
             "parent",
             ("L", "x", None, "c"),

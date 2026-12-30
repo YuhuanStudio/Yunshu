@@ -45,7 +45,7 @@ def test_dispatch_by_chunk_length_and_enable(patched):
     assert arithmetic_id.gdn_id(NO_SPLIT) == "gdn-step"
     assert GDNWindowRecurrence.install()
     assert arithmetic_id.gdn_id(NO_SPLIT) == f"gdn-chunked-ge{gdn_prefill.MIN_TOKENS}"
-    kernel = gd.gated_delta_kernel
+    kernel = gdn_prefill._STATE["kernel"]
     long = mx.zeros((1, gdn_prefill.MIN_TOKENS, 1, 1))
     short = mx.zeros((1, gdn_prefill.MIN_TOKENS - 1, 1, 1))
     g3 = mx.zeros((1, 1, 1))
@@ -107,7 +107,7 @@ def test_split_gdn_dispatch_is_confined_to_prompt_scope(patched, monkeypatch):
     q = mx.zeros((1, 1, 1, 1))
     gates = mx.zeros((1, 1, 1))
     state = mx.zeros((1,))
-    kernel = gd.gated_delta_kernel
+    kernel = gdn_prefill._STATE["kernel"]
     assert kernel(q, q, q, gates, gates, state) == "step"
     with gdn_prefill.prefill_scope(True):
         assert kernel(q, q, q, gates, gates, state) == "padded"
@@ -124,16 +124,19 @@ def test_singleton_prompt_keeps_prefill_forward_and_convolution(monkeypatch):
     monkeypatch.setattr(
         Qwen3_5GatedDeltaNet, "_causal_conv1d_decode", lambda *args: "decode-conv"
     )
+    layer = Qwen3_5GatedDeltaNet.__new__(Qwen3_5GatedDeltaNet)
+    layer.conv1d = lambda x: "prefill-conv"
     lm = SimpleNamespace(
-        _supports_batch_invariant_decode=lambda: True, named_modules=lambda: []
+        _supports_batch_invariant_decode=lambda: True,
+        named_modules=lambda: [("", layer)],
     )
     from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
 
     assert Qwen35Hooks().install_split_prefill(lm) == "split64-v1"
-    layer = SimpleNamespace(conv1d=lambda x: "prefill-conv")
     assert lm._supports_batch_invariant_decode()
     assert Qwen3_5GatedDeltaNet._causal_conv1d_decode(layer, None) == "decode-conv"
     with gdn_prefill.prefill_scope(True):
         assert not lm._supports_batch_invariant_decode()
-        assert Qwen3_5GatedDeltaNet._causal_conv1d_decode(layer, None) == "prefill-conv"
+        assert layer._causal_conv1d_decode(None) == "prefill-conv"
+        assert Qwen3_5GatedDeltaNet._causal_conv1d_decode(layer, None) == "decode-conv"
     assert lm._supports_batch_invariant_decode()
