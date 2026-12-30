@@ -66,3 +66,29 @@ def test_model_is_dead_at_the_first_settle_poll(monkeypatch, caplog):
     assert polls[0] == (True, True)
     assert polls[1] == (False, False)
     assert "freed: 8.0GB, settled: True" in caplog.text
+
+
+@pytest.mark.parametrize(("others", "settled"), [(False, True), (True, False)])
+def test_a_model_estimated_above_what_it_held_has_settled_when_nothing_is_left(
+    monkeypatch, caplog, others, settled
+):
+    """MiniCPM-o 5.5 (12-31): 21 GiB on disk, estimated 23, 20.8 held and all of it given back, logged "settled:
+    False" after the whole barrier. Beside another model the estimate is all there is to go by."""
+    manager = mm.ModelManager()
+    for name in ("m", "other"):
+        manager.register_model(
+            name, "/nonexistent", estimated_bytes=23 << 30, model_type=mm.ModelType.LLM
+        )
+    entry = manager.get_entry("m")
+    entry.engine, entry.is_loaded = _Engine(), True
+    manager.get_entry("other").is_loaded = others
+    held = iter([20 << 30])
+    monkeypatch.setattr(mm.mx, "get_active_memory", lambda: next(held, 0))
+
+    async def at_once(_delay):
+        return None
+
+    monkeypatch.setattr(mm.asyncio, "sleep", at_once)
+    with caplog.at_level("INFO", logger=mm.logger.name):
+        assert asyncio.run(manager.unload_model("m"))
+    assert f"freed: 20.0GB, settled: {settled}" in caplog.text

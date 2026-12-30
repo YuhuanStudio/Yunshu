@@ -1513,7 +1513,11 @@ class ModelManager:
         for _ in range(10):
             active_now = mx.get_active_memory()
             actual_freed = pre_unload_active - active_now
-            if actual_freed >= min_expected_freed:
+            # the estimate is a budget (weights on disk with a margin): a model that never held that much cannot give
+            # it back. With no model left, nothing but the tolerance staying is settled whatever the estimate said
+            if actual_freed >= min_expected_freed or (
+                last_model and active_now <= settle_tolerance
+            ):
                 settled = True
                 break
             await asyncio.sleep(0.5)
