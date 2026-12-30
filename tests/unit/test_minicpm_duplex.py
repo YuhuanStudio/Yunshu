@@ -470,7 +470,7 @@ async def test_cancelled_admission_cleans_a_row_already_attached(monkeypatch):
     attached = []
     runner = SimpleNamespace(wake_duplex=lambda: None, add_duplex=attached.append)
     engine = SimpleNamespace(
-        _batch_runner=runner, is_running=True, context_limit=32, _config={}
+        _batch_runner=runner, is_running=True, context_limit=lambda: 32, _config={}
     )
 
     async def cancelled(engine, fn, row, **kwargs):

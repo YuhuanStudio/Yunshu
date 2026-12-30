@@ -7,6 +7,13 @@ import asyncio
 from .engine_work import run_engine_work
 from .round_driver.duplex import DuplexRow
 
+CONTEXT_CAP = 32768
+
+
+def context_tokens(engine) -> int:
+    """The live context of one talk: the model's own length, at most ``CONTEXT_CAP`` (an unknown length is the cap)."""
+    return min(CONTEXT_CAP, engine.context_limit() or CONTEXT_CAP)
+
 
 async def open_session(engine, *, voice, instructions, tools, temperature):
     runner = engine._batch_runner
@@ -23,8 +30,7 @@ async def open_session(engine, *, voice, instructions, tools, temperature):
 
     # Native cache dtype follows the checkpoint embeddings (normally bf16),
     # admitted conservatively at fp32 before any persistent KV is allocated.
-    context = min(32768, engine.context_limit)
-    persistent = kv_bytes_per_token(engine._config, kv_bytes=4) * context
+    persistent = kv_bytes_per_token(engine._config, kv_bytes=4) * context_tokens(engine)
     row.start_bytes = persistent + (512 << 20)
     # Attaching a mailbox allocates no device tensors. The first driver advance
     # admits this budget before building the backend; later advances ask again.

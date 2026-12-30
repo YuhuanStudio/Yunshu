@@ -20,7 +20,7 @@ import uuid
 import numpy as np
 from PIL import Image
 
-from yunshu_engine.duplex_session import close_session
+from yunshu_engine.duplex_session import close_session, context_tokens
 from yunshu_engine.round_driver.duplex import DuplexClosedError
 
 from . import events, response_text, wire_ga
@@ -46,9 +46,7 @@ def configure(session):
     session.session.duplex = True
     voices = getattr(session._resolve_engine(), "duplex_voices", lambda: ["alloy"])
     session.session.duplex_voices = voices()
-    session.session.duplex_context_tokens = min(
-        32768, getattr(session._resolve_engine(), "context_limit", 32768)
-    )
+    session.session.duplex_context_tokens = context_tokens(session._resolve_engine())
 
 
 class DuplexRealtime:

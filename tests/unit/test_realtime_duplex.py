@@ -50,6 +50,9 @@ class Engine:
     def duplex_voices(self):
         return ["alloy", "zh", "en"]
 
+    def context_limit(self):  # a method, as on the served engine
+        return 0
+
     async def open_duplex(self, **kwargs):
         self.options.append(kwargs)
         return self.row
@@ -79,6 +82,14 @@ async def until(predicate):
 
 def step(text="臺灣", end=False):
     return SimpleNamespace(text=text, turn_start=True, turn_end=end)
+
+
+def test_the_live_context_is_capped_and_an_unknown_length_is_the_cap(session):
+    s, engine, _ = session
+    assert s.session.duplex_context_tokens == 32768
+    engine.context_limit = lambda: 4096
+    duplex.configure(s)
+    assert s.session.duplex_context_tokens == 4096
 
 
 @pytest.mark.asyncio

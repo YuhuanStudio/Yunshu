@@ -5,6 +5,7 @@ def for_model(engine, voice, instructions, tools, temperature):
     config = engine._config
     if not config.get("duplex_slot_protocol"):
         raise ValueError("This checkpoint has no duplex slot protocol")
+    from ..duplex_session import context_tokens
     from .minicpm_o.live import LiveBackend
     from .minicpm_o.speaker import NativeSpeaker
 
@@ -23,5 +24,5 @@ def for_model(engine, voice, instructions, tools, temperature):
         instructions,
         tools,
         temperature,
-        context_tokens=min(32768, engine.context_limit),
+        context_tokens=context_tokens(engine),
     )
