@@ -101,6 +101,7 @@ def test_one_row_call_takes_the_plan_and_counts_the_hit(monkeypatch):
     lin.weight = mx.zeros((1, 1))
     lin.sbt = mx.zeros((1, 32, 2), dtype=mx.bfloat16)
     lin._one = linear._OnePlan(("plan",))
+    lin._one.validated = True  # the first full call has run
     seen = []
     monkeypatch.setattr(
         lane_qmm,

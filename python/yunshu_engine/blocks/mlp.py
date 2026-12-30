@@ -64,6 +64,12 @@ def get_fused_moe() -> Callable[[Any, mx.array], Any]:
         ) from None
 
 
+def register_routed_rows(fn: Callable[[Any, mx.array], Any]) -> None:
+    """The one-launch router + experts + shared expert ``fn(mlp, x2d) -> [rows, D] or None`` a decode / verify step of
+    ``RoutedMoE.verified`` tries first; the arch's install hook registers it. None registered: the verifier's own path."""
+    _PROVIDERS["routed_rows"] = fn
+
+
 def register_swiglu(fn: Callable[[mx.array, mx.array], mx.array]) -> None:
     """The family's SwiGLU ``fn(gate, up)`` the packed dense MLP calls; the shared install hook registers it."""
     _PROVIDERS["swiglu"] = fn
@@ -263,8 +269,17 @@ class RoutedMoE:
         return _cat([self.mlp(x[:, s:e]) for s, e in spans])
 
     def verified(self, verifier: Any, x: mx.array) -> mx.array:
+        """Decode / verify rows: the routed kernels where they take the block, else the verifier's own path. That one weighs
+        the experts with the router's fp32 values: its output goes back to the hidden dtype here, or every later layer
+        (and the K/V it writes) runs in fp32."""
+        rows = _PROVIDERS.get("routed_rows")
+        if rows is not None and not self.streamed:
+            y = rows(self.mlp, x.reshape(-1, x.shape[-1]))
+            if y is not None:
+                fused: mx.array = y.reshape(x.shape)
+                return fused
         out: mx.array = verifier._feed_forward(self.mlp, x)
-        return out
+        return out if out.dtype == x.dtype else out.astype(x.dtype)
 
     def fused(self, x2d: mx.array) -> Any:
         """The fused router + experts (<= MAX_ROWS rows): ``("grouped", ...)`` or None (the caller falls back

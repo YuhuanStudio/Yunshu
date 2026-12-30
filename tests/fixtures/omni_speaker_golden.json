@@ -1,0 +1,26 @@
+{
+  "baseline": "9e175c7f56c0740fb386f3f5042f9b1b70944a6f",
+  "method": "OmniEngine._iter_materialized; real tiny Talker and Code2Wav, fixed Thinker ids; seed 207; float32 CPU",
+  "text": {
+    "chunk_samples": [
+      8,
+      0,
+      0,
+      0,
+      0,
+      16
+    ],
+    "audio_sha256": "e014c01fb8e234ed7f0ab22e33ea651ceecbebc7f6721ade5a213d9f50503894"
+  },
+  "media": {
+    "chunk_samples": [
+      8,
+      0,
+      0,
+      0,
+      0,
+      16
+    ],
+    "audio_sha256": "e014c01fb8e234ed7f0ab22e33ea651ceecbebc7f6721ade5a213d9f50503894"
+  }
+}

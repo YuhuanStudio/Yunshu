@@ -152,7 +152,9 @@ def _setup(monkeypatch, *, cached=True):
             "input_features": _clip(path),
         }, None
 
-    monkeypatch.setattr(omni_engine, "_prepare_inputs", prepare)
+    from yunshu_engine import omni_talker
+
+    monkeypatch.setattr(omni_talker, "_prepare_inputs", prepare)
     model = SimpleNamespace(
         thinker=SimpleNamespace(get_input_embeddings=get_input_embeddings),
         config=SimpleNamespace(

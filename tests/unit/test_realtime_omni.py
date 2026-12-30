@@ -445,3 +445,24 @@ async def test_json_looking_text_with_tools_is_delivered_whole_after_classificat
     (done,) = [e for e in events if e["type"] == "response.done"]
     assert done["response"]["status"] == "completed"
     assert done["response"]["output"][0]["content"][0]["text"] == text_done["text"]
+
+
+def test_native_speech_probe_follows_model_changes_without_loading_on_the_event_loop(
+    monkeypatch,
+):
+    class Engine:
+        def __init__(self, speaks):
+            self.speaks = speaks
+
+        def can_speak(self):
+            return self.speaks
+
+        def load(self):
+            raise AssertionError("routing must not load on the event loop")
+
+    choices = iter([Engine(True), Engine(False), Engine(True)])
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: next(choices))
+    monkeypatch.setattr(response_omni, "_OMNI_SPEECH_READY", None)
+    assert response_omni._omni_speech_ready(registry())
+    assert not response_omni._omni_speech_ready(registry())
+    assert response_omni._omni_speech_ready(registry())

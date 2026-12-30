@@ -675,6 +675,13 @@ async def handle_vlm_chat(
     )
     completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
 
+    if "audio" in (req.modalities or ()) or req.audio is not None:
+        from ..spoken_chat import spoken_chat
+
+        return await spoken_chat(
+            req, request, engine, messages, completion_id, json_schema=json_schema
+        )
+
     if req.stream:
         return ClosingStreamingResponse(
             (_stream_vlm_response_multi if req.n > 1 else _stream_vlm_response)(

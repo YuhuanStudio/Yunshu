@@ -60,6 +60,20 @@ The key goes in `x-goog-api-key`, `Authorization: Bearer` or (Gemini paths only)
 Streams Qwen3-Omni Thinker text + Talker audio as Server-Sent Events. Uses a served Qwen3-Omni model or a separate model selected with
 `YUNSHU_OMNI_MODEL`.
 
+Native speech uses one turn implementation shared with Chat audio output and Realtime.
+The MiniCPM-o 5.5 speaker implementation is awaiting real-model qualification; its
+advertised served outputs remain text-only until that check passes. It requires
+checkpoint-local voice assets prepared by `scripts/convert_minicpm_voice.py` from
+the release's token2wav files and reference recordings. Missing assets produce an
+explicit error. Its `zh` and `en` reference voices speak clauses as text arrives;
+the displayed text stays as written, while speech omits Markdown code, tables and links.
+
+For a qualified speech model, Chat accepts `"modalities": ["text", "audio"]` and
+`"audio": {"voice": "…", "format": "pcm16"}`. Streaming replies carry text and
+base64 PCM16 in `choices[].delta`; complete replies also accept `wav` and return
+`message.audio` with the written transcript. Unsupported combinations (tools,
+constrained output, logprobs, stop strings or explicit prompt-cache plans) return 400.
+
 ```jsonc
 // request
 {

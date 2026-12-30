@@ -2157,6 +2157,46 @@
       "tests": [
         "tests/unit/test_stt_segment.py"
       ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/minicpm_o/causal_hift.py",
+      "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
+      "clone": "reference/minicpm-o55-mlx",
+      "upstream_paths": [
+        "live/causal_hift.py"
+      ],
+      "commit": "02b4d0c8ede8",
+      "license": "Apache-2.0",
+      "source_reference": "minicpm-o55-live/causal_hift.py",
+      "source_sha256": "3fcd913a1de36f1664e652545112d50044bf4599584b599122d92dd51482fbf1",
+      "local_changes": [
+        "imports for the package layout; weights are read from the checkpoint's own voice folder"
+      ],
+      "why": "MiniCPM-o 5.5 needs the release causal HiFT and cached flow, rather than substituting the non-causal StepAudio2 vocoder.",
+      "tests": [
+        "tests/unit/test_minicpm_voice_stream.py"
+      ]
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/arch/minicpm_o/voice_stream.py",
+      "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
+      "clone": "reference/minicpm-o55-mlx",
+      "upstream_paths": [
+        "live/voice_stream.py"
+      ],
+      "commit": "02b4d0c8ede8",
+      "license": "Apache-2.0",
+      "source_reference": "minicpm-o55-live/voice_stream.py",
+      "source_sha256": "a29d287cb0e2f571d9bb9e1aaef3dccf846ef99d82e11670b3f9b7d495807da2",
+      "local_changes": [
+        "imports for the package layout; weights are read from the checkpoint's own voice folder"
+      ],
+      "why": "MiniCPM-o 5.5 needs the release causal HiFT and cached flow, rather than substituting the non-causal StepAudio2 vocoder.",
+      "tests": [
+        "tests/unit/test_minicpm_voice_stream.py"
+      ]
     }
   ],
   "inspired": [
@@ -5316,6 +5356,16 @@
       "why": "generate_with_fallback: the try with the highest average log probability is returned when the whole temperature ladder fails (ported into whisper_steps, SPEC-114)",
       "commit": "6cb639e",
       "reviewed_date": "2026-12-26"
+    },
+    {
+      "repo": "https://huggingface.co/ahoybrotherbear/MiniCPM-o-5_5-MLX-4bit",
+      "clone": "reference/minicpm-o55-mlx",
+      "globs": [
+        "live/causal_hift.py",
+        "live/voice_stream.py"
+      ],
+      "why": "the streaming voice of MiniCPM-o 5.5 (causal vocoder, cached flow) is taken from here",
+      "commit": "02b4d0c8ede8543d2cb2b6208e8fd64c1b4ee872"
     }
   ],
   "packages": [

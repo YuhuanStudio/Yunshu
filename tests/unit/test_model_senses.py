@@ -184,3 +184,10 @@ def test_the_status_row_keeps_the_kind_of_the_card(tmp_path, monkeypatch):
     [row] = snapshot._models(SimpleNamespace(model_manager=manager))
     assert (row["kind"], row["card_kind"]) == ("vlm", "omni")
     assert row["checkpoint_modalities"]["full_duplex"] is True
+
+
+def test_minicpm_o_speaks_once_its_voice_files_are_there():
+    assert senses.of(CPM_O).missing() == ["audio output", "full duplex"]
+    ready = senses.of({**CPM_O, "yunshu_speech": {"flow": "voice/x/flow.safetensors"}})
+    assert ready.served_outputs == ("text", "audio")
+    assert ready.missing() == ["full duplex"]

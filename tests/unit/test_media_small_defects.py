@@ -27,8 +27,8 @@ def test_no_speaking_model_yet_is_asked_again(monkeypatch):
     class _Engine:
         model = object()
 
-        def load(self):
-            pass
+        def can_speak(self):
+            return True
 
     def get(registry):
         exc = answers.pop(0)

@@ -49,3 +49,50 @@ class SpeechTap:
         if not self.positions:
             return mx.zeros((0, 0))
         return mx.stack([self._rows[p] for p in self.positions])
+
+
+class CommittedSpeechTap(SpeechTap):
+    """Last-hidden rows of generated input tokens, only after their branch is committed.
+
+    A decode window contains the previous committed token followed by drafts. Its
+    hidden row belongs to that input token, not to the next token its logits draw.
+    Rejected drafts and queued-but-cancelled positions never reach ``feed``.
+    Prompt rows are unnecessary, so prefix checkpoints remain usable.
+    """
+
+    generated = True
+
+    def __init__(self, feed=None):
+        super().__init__(-1, [])
+        self.feed = feed
+        self._pending: dict[int, tuple[int, mx.array]] = {}
+        self._fed = 0
+
+    def kwargs(self) -> dict[str, Any]:
+        return {"return_hidden": True}
+
+    def absorb(self, hidden: mx.array, start: int) -> None:
+        pass  # prompt positions are not spoken
+
+    def stage(self, start: int, tokens: list[int], hidden: mx.array) -> None:
+        if len(tokens) != int(hidden.shape[0]):
+            raise ValueError("speech token / hidden window lengths differ")
+        for i, token in enumerate(tokens):
+            index = start + i
+            if index >= self._fed:
+                self._pending[index] = (token, hidden[i])
+
+    def accept(self, through: int) -> None:
+        """Input tokens before ``through`` have been committed, in generation order."""
+        while self._fed < through:
+            pair = self._pending.pop(self._fed, None)
+            if pair is None:
+                raise RuntimeError(f"speech hidden row {self._fed} was not captured")
+            if self.feed is not None:
+                self.feed(*pair)
+            self._fed += 1
+        # Future staged positions may be a queued pipeline step. A later
+        # forward overwrites rejected draft positions before they can be accepted.
+
+    def clear(self) -> None:
+        self._pending.clear()

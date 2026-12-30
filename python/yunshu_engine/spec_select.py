@@ -320,6 +320,13 @@ def choose(
         registry.declaration("MEASURED_DRAFT", str(model_type)),
     )
     mtp_ok = mtp_capable and settings.get_bool("YUNSHU_MTP")
+    if measured is not None and measured[0] == "none":
+        # drafting was measured slower over the ordinary mix: a drafter beside the model is not taken by itself
+        return SpecChoice(
+            "none",
+            None,
+            f"no drafting by default (measured: {measured[1]}); YUNSHU_DRAFT=<drafter dir> turns it on",
+        )
     if measured is not None and measured[0] == "mtp" and mtp_ok:
         return SpecChoice("mtp", None, f"checkpoint MTP head (measured: {measured[1]})")
     if measured is None and mtp_ok:

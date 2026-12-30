@@ -193,16 +193,19 @@ def _drop_unloaded() -> None:
         held is not None
     ):  # also for a caller that still holds the object (a realtime session's last reply)
         held.model = held.processor = held._runner = None
+        held._native_speaker = held._prepare_served = None
 
 
 model_manager.state_listeners.append(_drop_unloaded)
 
 
 def _speaks(engine) -> bool:
+    from yunshu_engine.omni_speaker import available
+
     return (
         getattr(engine, "hf_model", None) is not None
         and getattr(engine, "processor", None) is not None
-        and bool(getattr(engine.hf_model, "has_talker", False))
+        and available(engine.hf_model, config=getattr(engine, "_config", None))
     )
 
 
@@ -240,10 +243,11 @@ def _served_suppress_ids(engine) -> list[int] | None:
     return list(getter() or []) if callable(getter) else None
 
 
-def _get_omni_engine(registry: EngineRegistry):
+def _get_omni_engine(registry: EngineRegistry, *, served=None, model_id=None):
     global _omni_engine, _omni_source
     _drop_unloaded()
-    served, model_id = _speakable_engine(registry)
+    if served is None:
+        served, model_id = _speakable_engine(registry)
     # a shared model that was reloaded or evicted is no longer the one the singleton holds
     if (
         _omni_engine is not None
@@ -264,11 +268,13 @@ def _get_omni_engine(registry: EngineRegistry):
                 lease = functools.partial(manager.lease, model_id)
                 _omni_source = (manager, model_id)
             _omni_engine = OmniEngine(
+                model_path=getattr(served, "_model_path", None),
                 model=served.hf_model,
                 processor=served.processor,
                 runner=_shared_runner(served),
                 suppress_ids=_served_suppress_ids(served),
                 lease=lease,
+                prepare=getattr(served, "_runner_input", None),
             )
         elif path:
             _omni_engine = OmniEngine(path)
@@ -349,6 +355,11 @@ async def omni_speech_stream(
     """
     _check_permission(request, "can_infer")
     eng = _get_omni_engine(request.app.state.registry)
+    if hasattr(eng, "aload"):
+        try:
+            await eng.aload()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Validate the requested voice up front (before the stream opens) so an
     # unknown speaker returns a clean 400 with the valid set — not a silent

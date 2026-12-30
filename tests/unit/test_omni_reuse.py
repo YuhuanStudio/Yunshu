@@ -47,7 +47,7 @@ def test_omni_engine_rejects_a_model_without_a_talker():
     from yunshu_engine.omni_engine import OmniEngine
 
     eng = OmniEngine(model=SimpleNamespace(has_talker=False), processor=object())
-    with pytest.raises(ValueError, match="no Talker"):
+    with pytest.raises(ValueError, match="no native speech head"):
         eng.load()
 
 

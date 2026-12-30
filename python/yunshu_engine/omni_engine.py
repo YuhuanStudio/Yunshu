@@ -1,18 +1,7 @@
-"""OmniEngine — serves unified omni models (Qwen3-Omni) with native
-Thinker + Talker streaming.
+"""One served spoken-answer path: turn, lease, text, cancellation and statistics.
 
-A unified omni model handles text + vision + speech-in and produces text +
-speech-out (Talker) in ONE model with a shared context — not an ASR→LLM→TTS
-cascade.
-
-A turn is a row of the round driver: the Thinker prefills and decodes there (prefix cache for text-only
-prompts, a speech tap collecting the hidden rows the Talker reads), then ``omni_talker`` runs the Talker and
-code2wav on the MLX thread between decode rounds and the audio arrives as chunks. Concurrent turns are
-concurrent rows. A model_path engine starts a served Engine for the model; a reused model (one omni model,
-two endpoints, no second copy) runs on the shared MLX executor thread that owns it, inside generation_stream.
-
-This is the forward differentiation: the only MLX server exposing Qwen3-Omni's
-native speech-out.
+The model's speaker prepares driver inputs and runs bounded audio steps on the
+shared MLX thread. Concurrent turns own their text and audio state independently.
 """
 
 from __future__ import annotations
@@ -28,73 +17,22 @@ from typing import Any, Literal
 import numpy as np
 
 from . import settings
+from .omni_speaker import (  # noqa: F401 - compatibility exports
+    _OMNI_SPEAKERS,
+    _VOICE_ALIASES,
+    _load_videos,
+    _prepare_inputs,
+    _resolve_speaker,
+    is_valid_speaker,
+    speaker_names,
+    voice_alias_names,
+)
 from .text_utils import detok_segment, final_segment
 
 logger = logging.getLogger(__name__)
 
-AUDIO_SAMPLE_RATE = 24000  # Qwen3-Omni Talker output
+AUDIO_SAMPLE_RATE = 24000  # native speech Talker output
 SpeakerName = str  # "Ethan" | "Chelsie" | "Aiden" | ... (model-defined)
-
-# Qwen3-Omni Talker speakers (lowercased; the model raises NotImplementedError
-# for anything else). Keep in sync with the model's talker_config.speaker_id.
-_OMNI_SPEAKERS = {"ethan", "chelsie", "aiden"}
-# Friendly aliases so an OpenAI-Realtime voice name (the default is "alloy")
-# selects a real Talker speaker instead of crashing — rough gender match, else
-# the engine default. This is a convenience map, not a fidelity claim.
-_VOICE_ALIASES = {
-    "alloy": "ethan",
-    "echo": "ethan",
-    "onyx": "ethan",
-    "ash": "ethan",
-    "ballad": "ethan",
-    "sage": "ethan",
-    "verse": "ethan",
-    "fable": "ethan",
-    "nova": "chelsie",
-    "shimmer": "chelsie",
-    "coral": "chelsie",
-    "marin": "chelsie",
-    "cedar": "ethan",
-}
-
-
-def speaker_names() -> list[str]:
-    """The Talker speakers every Omni checkpoint carries (lowercased, sorted)."""
-    return sorted(_OMNI_SPEAKERS)
-
-
-def voice_alias_names() -> list[str]:
-    """The OpenAI-style voice names that map onto a Talker speaker (sorted)."""
-    return sorted(_VOICE_ALIASES)
-
-
-def is_valid_speaker(value: str) -> bool:
-    """Whether ``value`` names a Talker speaker or one of its voice aliases (case-insensitive)."""
-    v = str(value).strip().lower()
-    return v in _OMNI_SPEAKERS or v in _VOICE_ALIASES
-
-
-def _resolve_speaker(
-    requested: str | None,
-    default: str,
-    valid_speakers: set[str] = _OMNI_SPEAKERS,
-) -> str:
-    """Map a requested voice/speaker to a valid Talker speaker, falling back to
-    ``default`` (never raising) so a stray voice name can't crash generation.
-
-    ``valid_speakers`` is the model's own speaker set (lowercased); it defaults
-    to the Qwen3-Omni set so the module-level helper stays usable without a
-    loaded model, but ``OmniEngine`` passes the set it derived at load time so
-    other Talker models with different speakers work too."""
-    if not requested:
-        return default
-    key = requested.strip().lower()
-    if key in valid_speakers:
-        return key.capitalize()
-    if key in _VOICE_ALIASES and _VOICE_ALIASES[key] in valid_speakers:
-        return _VOICE_ALIASES[key].capitalize()
-    logger.debug("Unknown omni speaker %r — using default %s", requested, default)
-    return default
 
 
 @dataclass
@@ -117,7 +55,7 @@ def cut_at_limit(generated: list[int], limit: int, stops: set[int]) -> bool:
 
 
 class OmniEngine:
-    """Loads ONE unified omni model (e.g. Qwen3-Omni) resident and streams
+    """Loads ONE unified omni model (e.g. native speech) resident and streams
     Thinker text + Talker audio. Turns run as round-driver rows."""
 
     def __init__(
@@ -141,11 +79,13 @@ class OmniEngine:
         runner: Any = None,
         suppress_ids: list[int] | None = None,
         lease: Any = None,
+        prepare: Any = None,
     ) -> None:
         # Either load from ``model_path`` OR adopt an already-loaded
         # ``(model, processor)`` — the latter lets the voice path reuse the model
         # the gateway already serves (one omni model, two endpoints, no 2nd copy).
         self.model_path = model_path
+        self._prepare_served = prepare
         self.speaker = speaker
         self.thinker_max = (
             thinker_max_new_tokens
@@ -157,7 +97,7 @@ class OmniEngine:
         self.chunk_size = chunk_size
         # Talker output rate — single source of truth consumers (the SSE endpoint
         # and the realtime resampler) read instead of hardcoding 24000. Derived
-        # from the model at load() when possible; 24 kHz is the Qwen3-Omni rate.
+        # from the model at load() when possible; 24 kHz is the native speech rate.
         self.sample_rate = sample_rate
         self.model: Any = model  # mlx-vlm omni model (dynamic; may be injected)
         self.processor: Any = processor
@@ -170,7 +110,7 @@ class OmniEngine:
         # executor thread (which owns generation_stream / Stream(gpu,1)); all GPU
         # work on it MUST run there. Lazily resolved (kept None for self-loaded).
         self._executor = None
-        # Valid Talker speakers — defaults to the Qwen3-Omni set, replaced at
+        # Valid Talker speakers — defaults to the native speech set, replaced at
         # load() with the loaded model's own speaker map (model-agnostic).
         self._valid_speakers: set[str] = set(_OMNI_SPEAKERS)
         self._served: Any = None  # the Engine an OmniEngine(path) started
@@ -209,6 +149,22 @@ class OmniEngine:
         eos = list(self._runner.stop_tokens or ()) if self._runner is not None else []
         return [TokenMaskProcessor(eos_ids=eos, **kw)]
 
+    def _row_options(self, sampling: dict | None) -> dict[str, Any]:
+        """A request's sampling words as the runner takes them: penalties and biases are logits processors there, made
+        by the function every chat request uses."""
+        from .batch_runner import build_penalty_processors
+
+        words = {"temperature": 0.0, **(sampling or {})}
+        bias = words.pop("logit_bias", None)
+        penalties = build_penalty_processors(
+            words.pop("repetition_penalty", 1.0),
+            words.pop("frequency_penalty", 0.0),
+            words.pop("presence_penalty", 0.0),
+            {int(k): float(v) for k, v in bias.items()} if bias else None,
+        )
+        own = self._thinker_processors() or []
+        return {**words, "logits_processors": [*penalties, *own] or None}
+
     def _neutralized(self, conv: list[dict]) -> list[dict]:
         """``conv`` with the template's structural special-token strings defused in the user's text (the served
         Engine does this for every chat request), so a spoken or typed ``<|im_end|>`` cannot close the turn."""
@@ -224,7 +180,7 @@ class OmniEngine:
     @property
     def valid_speakers(self) -> set[str]:
         """The loaded model's speaker set (lowercased). Until load(), the
-        Qwen3-Omni default set."""
+        native speech default set."""
         return set(self._valid_speakers)
 
     def resolve_speaker(self, requested: str | None) -> str | None:
@@ -240,8 +196,8 @@ class OmniEngine:
         key = requested.strip().lower()
         if key in self._valid_speakers:
             return key.capitalize()
-        if key in _VOICE_ALIASES and _VOICE_ALIASES[key] in self._valid_speakers:
-            return _VOICE_ALIASES[key].capitalize()
+        if key in _VOICE_ALIASES:
+            return _resolve_speaker(key, self.speaker, self._valid_speakers)
         return None
 
     def load(self) -> None:
@@ -256,21 +212,27 @@ class OmniEngine:
                     "OmniEngine needs a model_path or an injected model+processor."
                 )
             raise RuntimeError("OmniEngine has no model yet: await aload() first.")
-        if not getattr(self.model, "has_talker", False):
-            raise ValueError(
-                f"{self.model_path} has no Talker — not a unified-omni model. "
-                "OmniEngine requires a Thinker+Talker model (e.g. Qwen3-Omni)."
-            )
-        # Derive the model's own speaker set (model-agnostic, not the hardcoded
-        # Qwen names) from config.talker_config.speaker_id; keep the default set
-        # as a fallback for models that don't publish one.
-        talker_cfg = getattr(getattr(self.model, "config", None), "talker_config", None)
-        speaker_map = getattr(talker_cfg, "speaker_id", None) if talker_cfg else None
-        if speaker_map:
-            self._valid_speakers = {str(s).lower() for s in speaker_map}
-            logger.info("OmniEngine speakers: %s", sorted(self._valid_speakers))
+        from .omni_speaker import available
+
+        if not available(self.model, self.model_path):
+            raise ValueError(f"{self.model_path} has no native speech head")
+        native = self._get_speaker()
+        self._valid_speakers = set(native.voices())
+        self.sample_rate = native.sample_rate
+        if self.speaker.lower() not in self._valid_speakers and self._valid_speakers:
+            self.speaker = sorted(self._valid_speakers)[0]
         self._setup_done = True
         logger.info("OmniEngine ready (talker present, round-driver Thinker).")
+
+    def can_speak(self) -> bool:
+        """A declared speech head; loading and asset validation happen in ``aload``.
+
+        Realtime's synchronous routing probe must neither load weights on its
+        event loop nor remember a failure after the served model changes.
+        """
+        from .omni_speaker import available
+
+        return available(self.model, self.model_path)
 
     async def aload(self) -> None:
         """Make the engine ready: a model_path engine starts a served Engine for it (the round driver hosts the
@@ -290,6 +252,7 @@ class OmniEngine:
             self._served = served
             self.model, self.processor = served._model, served._processor
             self._runner = served._batch_runner
+            self._prepare_served = served._runner_input
             self._shared = True
         if self._runner is None:
             raise RuntimeError(
@@ -305,6 +268,7 @@ class OmniEngine:
         if served is not None:
             await served.stop()
             self.model = self.processor = self._runner = None
+            self._native_speaker = None
             self._shared = False
             self._setup_done = False
 
@@ -312,7 +276,7 @@ class OmniEngine:
         """Load + run throwaway generations so the user's FIRST real request is
         warm (~2.4s), not cold (~30s). Returns seconds taken.
 
-        Measured (Qwen3-Omni-30B-A3B-4bit / M3 Max): the cold cost is ~30s of
+        Measured (the tuned checkpoint / M3 Max): the cold cost is ~30s of
         model load + kernel JIT, plus a *separate* one-time ~4s tax on the very
         first generation that a single warmup pass does NOT absorb. Steady-state
         is ~2.4s and is prompt-shape-independent. So warmup runs TWO passes by
@@ -415,6 +379,7 @@ class OmniEngine:
         cache_store: bool = True,
         history: list[dict] | None = None,
         sampling: dict | None = None,
+        conversation: list[dict] | None = None,
     ) -> AsyncGenerator[OmniChunk]:
         """Stream Thinker text + Talker audio for one turn (concurrent turns are concurrent driver rows).
         Setting ``cancel`` stops the generation before its next step. ``cache_store=False`` (the
@@ -437,7 +402,9 @@ class OmniEngine:
             else self.thinker_max
         )
         conv = self._neutralized(
-            [
+            conversation
+            if conversation is not None
+            else [
                 *[{"role": m["role"], "content": m["content"]} for m in history or ()],
                 {
                     "role": "user",
@@ -446,7 +413,9 @@ class OmniEngine:
             ]
         )
         start = loop.time()
+        cancel = cancel or threading.Event()
         first_audio: float | None = None
+        first_text: float | None = None
         audio_samples = 0
         finish_reason = "stop"
         async with contextlib.aclosing(
@@ -458,6 +427,8 @@ class OmniEngine:
                     finish_reason = "length"
                 elif kind == "text":
                     if data:
+                        if first_text is None:
+                            first_text = now
                         yield OmniChunk("text", data, now)
                 elif kind == "audio":
                     if first_audio is None:
@@ -468,9 +439,20 @@ class OmniEngine:
             "done",
             {
                 "first_audio_s": first_audio,
+                "first_text_s": first_text,
+                "first_audio_after_text_s": (
+                    first_audio - first_text
+                    if first_audio is not None and first_text is not None
+                    else None
+                ),
                 "audio_seconds": audio_samples / self.sample_rate,
                 "total_s": loop.time() - start,
                 "finish_reason": finish_reason,
+                **(
+                    {"usage": cancel.speech_usage}
+                    if hasattr(cancel, "speech_usage")
+                    else {}
+                ),
             },
             loop.time() - start,
         )
@@ -501,61 +483,24 @@ class OmniEngine:
             async for item in turn:
                 yield item
 
-    def _prepare_driver(self, conv: list[dict], with_tap: bool = True):
-        """On the MLX thread: the Thinker row's inputs (prompt ids, prompt kwargs, speech tap) for one turn."""
-        import mlx.core as mx
+    def _get_speaker(self):
+        from .omni_speaker import for_model
 
-        from .mrope import clear_rope_state
-        from .omni_talker import speech_tap_for
-
-        mi, _ = _prepare_inputs(self.processor, conv)
-        input_ids = mi["input_ids"]
-        ids = [int(t) for t in input_ids[0].tolist()]
-        mm = {
-            k: mi[k]
-            for k in (
-                "input_features",
-                "feature_attention_mask",
-                "audio_feature_lengths",
-                "pixel_values",
-                "pixel_values_videos",
-                "image_grid_thw",
-                "video_grid_thw",
+        if getattr(self, "_native_speaker", None) is None:
+            self._native_speaker = for_model(
+                self.model,
+                self.processor,
+                self._runner,
+                self.model_path,
+                getattr(self, "_prepare_served", None),
             )
-            if mi.get(k) is not None
-        }
-        tap = speech_tap_for(self.model, ids) if with_tap else None
-        pkw = None
-        if mm:
-            if not self._runner.busy():
-                clear_rope_state(self.model)
-            embed = self.model.thinker.get_input_embeddings(input_ids, **mm)
-            data = {
-                k: v
-                for k, v in mi.items()
-                if k not in ("input_ids", "pixel_values", "attention_mask")
-            }
-            pkw = {
-                **data,
-                **{k: v for k, v in embed.to_dict().items() if v is not None},
-            }
-            mx.eval(list(pkw.values()))
-        salt = None
-        if mm:
-            # Placeholder token ids do not identify what was heard or seen: every processor media input goes into
-            # the APC namespace of this row (with the model / processor identity, as the served Engine's rows do).
-            from mlx_vlm.apc import semantic_extra_hash
+        return self._native_speaker
 
-            salt = semantic_extra_hash(
-                media={
-                    **mm,
-                    "second_per_grid_ts": mi.get("second_per_grid_ts"),
-                    "yunshu_media_boundary_schema": "omni-media-v1",
-                },
-                model=self.model.thinker,
-                processor=self.processor,
-            )
-        return input_ids, ids, pkw, tap, salt
+    def _prepare_driver(
+        self, conv: list[dict], with_tap: bool = True, voice: str | None = None
+    ):
+        """Prepare a driver row through the model's speaker, on the MLX thread (``voice``: who will say the reply)."""
+        return self._get_speaker().prepare(conv, with_tap, voice)
 
     async def transcribe(self, *args: Any, **kwargs: Any) -> str:
         """``_transcribe_turn``, with the shared model held loaded for it."""
@@ -593,7 +538,16 @@ class OmniEngine:
 
         _, ids, pkw, _, salt = await loop.run_in_executor(ex, _prep)
         stops = set(
-            self._runner.stop_tokens or {int(self.model.config.im_end_token_id)}
+            self._runner.stop_tokens
+            or {
+                int(
+                    getattr(
+                        getattr(self.processor, "tokenizer", self.processor),
+                        "eos_token_id",
+                        0,
+                    )
+                )
+            }
         )
         text = _ThinkerText(self.processor, stops)
 
@@ -628,16 +582,23 @@ class OmniEngine:
 
         from . import engagement
         from .mlx_executor import generation_stream
-        from .omni_talker import scatter_hidden, talker_audio_stream, thinker_ids
+        from .omni_speaker import thinker_ids
 
         loop = asyncio.get_running_loop()
         ex = getattr(self._runner, "_executor", None) or self._get_executor()
 
         def _prep():
             with mx.stream(generation_stream()):
-                return self._prepare_driver(conv)
+                return self._prepare_driver(conv, voice=spk)
 
         input_ids, ids, pkw, tap, salt = await loop.run_in_executor(ex, _prep)
+        usage: dict[str, Any] = {
+            "prompt_tokens": len(ids),
+            "completion_tokens": 0,
+            "total_tokens": len(ids),
+        }
+        if cancel is not None:
+            cancel.speech_usage = usage  # type: ignore[attr-defined]
         event = (
             threading.Event()
         )  # private: set on every exit so the row never decodes on for a gone consumer
@@ -645,120 +606,160 @@ class OmniEngine:
             event.cache_store = False  # type: ignore[attr-defined]  # the engines read it from the event (request_tracker does the same)
         queue: asyncio.Queue = asyncio.Queue()
 
+        from .omni_speaker import WAIT_FOR_TEXT
+
+        wake = asyncio.Event()
+        native = self._get_speaker()
+        eos = int(
+            getattr(self.model.config, "im_end_token_id", None)
+            or getattr(
+                getattr(self.processor, "tokenizer", self.processor),
+                "eos_token_id",
+                None,
+            )
+            or next(iter(self._runner.stop_tokens or {0}))
+        )
+        stops = set(self._runner.stop_tokens or {eos})
+        text_stream = _ThinkerText(self.processor, stops)
+
+        def _start():
+            with mx.stream(generation_stream()):
+                return native.turn(
+                    (input_ids, ids, pkw, tap, salt),
+                    spk,
+                    limit=self.talker_max,
+                    temperature=self.talker_temp,
+                    chunk_size=self.chunk_size,
+                )
+
+        gen = await loop.run_in_executor(ex, _start)
+        needs_tail = bool(getattr(tap, "generated", False))
+        done = object()
+
         async def _think() -> list[int]:
             out: list[int] = []
             try:
                 async for t in self._runner.aiter_tokens(
                     ids,
-                    max_tokens=tmax,
+                    # Last-hidden rows belong to input tokens. One internal step
+                    # captures the final visible token at a length limit.
+                    max_tokens=tmax + int(needs_tail),
                     prompt_kwargs=pkw,
                     apc_semantic_hash=salt,
                     cancel_event=event,
                     speech_tap=tap,
-                    allow_draft=False,
-                    logits_processors=self._thinker_processors(),
-                    **{"temperature": 0.0, **(sampling or {})},
+                    allow_draft=native.allow_draft,
+                    **self._row_options(sampling),
                 ):
-                    out.append(int(t))
-                    queue.put_nowait(int(t))
-            finally:
-                queue.put_nowait(None)
-            return out
+                    if cancel is not None and cancel.is_set():
+                        event.set()
+                        return out
+                    if len(out) >= tmax:
+                        continue
+                    token = int(t)
+                    out.append(token)
+                    usage["completion_tokens"] = len(out)
+                    usage["total_tokens"] = len(ids) + len(out)
+                    stats = getattr(event, "run_stats", None)
+                    if stats is not None:
+                        stats.consumed = len(out)
+                        usage["prompt_tokens_details"] = {
+                            "cached_tokens": stats.cached_tokens
+                        }
+                        if cancel is not None:
+                            cancel.run_stats = stats  # type: ignore[attr-defined]
+                    queue.put_nowait(("token", token))
 
-        gen = None
-        gen_open = False
-        think = asyncio.ensure_future(_think())
-        # every exit path (cancel, break, error) retrieves the Thinker's outcome, so a
-        # failure after a disconnect is never an "exception was never retrieved"
-        think.add_done_callback(lambda f: f.cancelled() or f.exception())
-        try:
-            eos = int(self.model.config.im_end_token_id)
-            stops = set(self._runner.stop_tokens or {eos})
-            text_stream = _ThinkerText(self.processor, stops)
-            while True:
+                    # A hidden-reading turn is fed by its driver's committed tap;
+                    # feed(token, None) is its no-op. Others collect the token here.
+                    def _feed(token=token):
+                        with mx.stream(generation_stream()):
+                            gen.feed(token)
+
+                    await loop.run_in_executor(ex, _feed)
+                    wake.set()
                 if cancel is not None and cancel.is_set():
                     event.set()
+                    return out
+                queue.put_nowait(("text_end", list(out)))
+                normalized = thinker_ids(out, tmax, eos, stops)
+
+                def _finish():
+                    with mx.stream(generation_stream()):
+                        gen.finish(normalized)
+
+                await loop.run_in_executor(ex, _finish)
+                wake.set()
+                return out
+            finally:
+                queue.put_nowait(("think_done", None))
+                wake.set()
+
+        def _step():
+            if event.is_set() or (cancel is not None and cancel.is_set()):
+                return done
+            with mx.stream(generation_stream()):
                 try:
-                    tok = await asyncio.wait_for(queue.get(), 0.05)
+                    wav = gen.audio()
+                except StopIteration:
+                    return done
+                if wav is WAIT_FOR_TEXT or wav is None:
+                    return wav
+                return np.asarray(wav, dtype=np.float32).reshape(-1)
+
+        async def _speak():
+            try:
+                while not event.is_set():
+                    wake.clear()
+                    wav = await loop.run_in_executor(ex, _step)
+                    if wav is done:
+                        return
+                    if wav is WAIT_FOR_TEXT:
+                        await wake.wait()
+                    elif wav is not None:
+                        queue.put_nowait(("audio", wav))
+            finally:
+                queue.put_nowait(("sound_done", None))
+
+        think = asyncio.ensure_future(_think())
+        sound = asyncio.ensure_future(_speak())
+        # Retrieve failures even when the consumer disconnects before seeing them.
+        for task in (think, sound):
+            task.add_done_callback(lambda f: f.cancelled() or f.exception())
+        ended: set[str] = set()
+        try:
+            while len(ended) < 2:
+                if cancel is not None and cancel.is_set():
+                    return
+                try:
+                    kind, data = await asyncio.wait_for(queue.get(), 0.05)
                 except TimeoutError:
                     continue
-                if tok is None:
-                    break
-                if cancel is not None and cancel.is_set():
-                    event.set()
-                    continue
-                delta = text_stream.feed(tok)
-                if delta:
-                    yield ("text", delta)
-            generated = await think
-            if event.is_set() or (cancel is not None and cancel.is_set()):
-                return
-            if cut_at_limit(generated, tmax, stops):
-                yield ("cut", None)
-            generated = thinker_ids(generated, tmax, eos, stops)
-            engagement.count("omni_thinker_on_driver")
-            self._prev_text_ids = list(generated)
-            tail = text_stream.finish()
-            if tail:
-                yield ("text", tail)
-
-            def _start():
-                with mx.stream(generation_stream()):
-                    seq = mx.concatenate(
-                        [input_ids, mx.array(generated, dtype=input_ids.dtype)[None]],
-                        axis=1,
-                    )
-                    embed_all = self.model.thinker.language_model.model.embed_tokens(
-                        seq
-                    )
-                    hidden = scatter_hidden(
-                        tap.rows(), tap.positions, int(seq.shape[1]), embed_all.dtype
-                    )
-                    return talker_audio_stream(
-                        self.model,
-                        input_ids,
-                        seq,
-                        hidden,
-                        embed_all,
-                        speaker=spk,
-                        talker_max_new_tokens=self.talker_max,
-                        talker_temperature=self.talker_temp,
-                        chunk_size=self.chunk_size,
-                        per_frame=True,
-                    )
-
-            gen = await loop.run_in_executor(ex, _start)
-            gen_open = True
-            done = object()
-            idle = object()
-
-            def _step():
-                with mx.stream(generation_stream()):
-                    try:
-                        wav = next(gen)
-                    except StopIteration:
-                        return done
-                    if wav is None:
-                        return idle  # one Talker frame done, no chunk yet: give the thread back to the driver
-                    return ("audio", np.asarray(wav, dtype=np.float32).reshape(-1))
-
-            while True:
-                if cancel is not None and cancel.is_set():
-                    return
-                item = await loop.run_in_executor(ex, _step)
-                if item is done:
-                    gen_open = False
-                    return
-                if item is idle:
-                    continue
-                yield item
+                if kind == "token":
+                    delta = text_stream.feed(data)
+                    if delta:
+                        yield ("text", delta)
+                elif kind == "text_end":
+                    if cut_at_limit(data, tmax, stops):
+                        yield ("cut", None)
+                    self._prev_text_ids = thinker_ids(data, tmax, eos, stops)
+                    engagement.count("omni_thinker_on_driver")
+                    tail = text_stream.finish()
+                    if tail:
+                        yield ("text", tail)
+                elif kind == "audio":
+                    yield ("audio", data)
+                else:
+                    ended.add(kind)
+                    await (think if kind == "think_done" else sound)
         finally:
-            # a cancelled or disconnected consumer: stop the Thinker row, close the Talker on the MLX thread
             event.set()
-            if not think.done():
-                think.cancel()  # its row is released at the next slice
-            if gen_open and gen is not None:
-                ex.submit(gen.close)
+            for task in (think, sound):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(think, sound, return_exceptions=True)
+            # Close on the owning thread before releasing the model lease.
+            await loop.run_in_executor(ex, gen.close)
 
 
 def _fresh_detokenizer(tok: Any) -> Any:
@@ -813,33 +814,6 @@ class _ThinkerText:
 
 
 _TRANSCRIBE_PROMPT = "Transcribe the audio verbatim. Output only the spoken words."
-
-
-def _load_videos(conv: list[dict]) -> list[dict]:
-    """The conversation with every ``video`` path read into the (T, C, H, W) frame array the video processor takes."""
-    from mlx_vlm.utils import load_video
-
-    out = []
-    for msg in conv:
-        parts = msg.get("content")
-        if isinstance(parts, list) and any(
-            p.get("type") == "video" and isinstance(p.get("video"), str) for p in parts
-        ):
-            parts = [
-                {**p, "video": load_video(p["video"])[0]}
-                if p.get("type") == "video" and isinstance(p.get("video"), str)
-                else p
-                for p in parts
-            ]
-            msg = {**msg, "content": parts}
-        out.append(msg)
-    return out
-
-
-def _prepare_inputs(processor: Any, conv: list[dict]) -> Any:
-    from mlx_vlm.models.qwen3_omni_moe.omni_utils import prepare_omni_inputs
-
-    return prepare_omni_inputs(processor, _load_videos(conv))
 
 
 def _build_content(

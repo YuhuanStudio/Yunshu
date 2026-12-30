@@ -36,29 +36,23 @@ def _omni_realtime_enabled(registry: EngineRegistry) -> bool:
         return False
 
 
-# Cached native-omni speech capability. None = not yet probed.
+# Last probe result for diagnostics; routing probes the current engine each time.
 _OMNI_SPEECH_READY: bool | None = None
 
 
 def _omni_speech_ready(registry: EngineRegistry) -> bool:
-    """True iff the configured omni model is actually loadable AND has a Talker.
+    """Whether the current engine declares native speech, without loading on the event loop.
 
-    ``_omni_realtime_enabled()`` only checks the env flags; the configured
-    ``YUNSHU_OMNI_MODEL`` may be a non-omni model (no Talker) or fail to load. In
-    that case the realtime path must fall back to the ASR→LLM→TTS cascade rather
-    than erroring — so ``YUNSHU_REALTIME_OMNI=1`` is safe to leave on with any
-    model. A probe of a model is cached process-wide; "nothing is loaded" is not. ``load()`` runs on the calling thread (the same context the
-    omni stream path already loads in) and is a cached no-op once the boot-time
-    preload has run; in the no-Talker fallback it loads once, then caches False."""
+    The turn's ``aload`` validates local voice files and reports a missing asset
+    as a response error. A routing probe must not silently select another voice
+    because those files are missing, or retain a verdict across model eviction.
+    """
     global _OMNI_SPEECH_READY
-    if _OMNI_SPEECH_READY is not None:
-        return _OMNI_SPEECH_READY
     try:
         from ..routers.omni import _get_omni_engine
 
         eng = _get_omni_engine(registry)
-        eng.load()  # idempotent; raises ValueError if the model has no Talker
-        _OMNI_SPEECH_READY = getattr(eng, "model", None) is not None
+        _OMNI_SPEECH_READY = eng.can_speak()
     except HTTPException:
         return (
             False  # nothing loaded that speaks, yet: a model loaded later must be found

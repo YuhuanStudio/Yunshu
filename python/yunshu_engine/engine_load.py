@@ -541,6 +541,8 @@ class LoadMixin:
         try:
             from mlx_vlm.utils import load_processor
 
+            # assets are read beside the weights, maybe before the model's own load registers what mlx-vlm does not ship
+            install_arch_models(model_path)
             _import_family_processing(config.get("model_type"))
             source = Path(
                 hooks.tokenizer_dir(model_path, config=config) if hooks else model_path
