@@ -84,15 +84,20 @@ function consoleHost(): string {
   return "127.0.0.1";
 }
 const host = consoleHost();
-const proxy = {
-  "/console/api": engine,
-  "/v1": engine,
-  "/health": engine,
-  "/api": engine,
-  "/debug": engine,
-  "/openapi.json": engine,
-  "/docs": engine,
-};
+// The Host the page was opened at is passed on as it is. Vite's short form ("/v1": url) puts the engine's in its place, so
+// this page's own writes looked like another site's (Origin differs from Host) and were refused with a 403. A page of
+// another site still differs, and is still refused.
+const proxy = Object.fromEntries(
+  [
+    "/console/api",
+    "/v1",
+    "/health",
+    "/api",
+    "/debug",
+    "/openapi.json",
+    "/docs",
+  ].map((path) => [path, { target: engine, changeOrigin: false }]),
+);
 export default defineConfig({
   plugins: [
     {
