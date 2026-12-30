@@ -3,7 +3,13 @@ skipping MLX conversion boilerplate and falling back to the base model's README 
 
 from __future__ import annotations
 
-from yunshu_engine.model_card import readme_introduction, readme_summary
+import pytest
+
+from yunshu_engine.model_card import (
+    introduction,
+    readme_introduction,
+    readme_summary,
+)
 
 
 def _readme(d, text: str):
@@ -71,3 +77,35 @@ def test_none_without_readme_and_capped_with_wrapping(tmp_path):
     p = _readme(tmp_path / "l", "It is a " + "word " * 400)
     out = readme_summary(p, hub_cache=tmp_path / "hub")
     assert out is not None and len(out) <= 601 and out.endswith("…")
+
+
+@pytest.mark.parametrize(
+    "name,readme,starts",
+    [
+        # a name in bold at the head of a line is prose, not a list item
+        (
+            "drama-3",
+            "# D\n\n**Drama 3** is Fish Audio's new-generation text-to-speech model for long scenes.\n",
+            "Drama 3 is Fish Audio's",
+        ),
+        # a request, a caption or another program's sentence is not the model's introduction
+        (
+            "Qwen3.5-9B",
+            "SGLang is a fast serving framework for large language models and vision models.\n\n"
+            "Over recent months we worked on this. Qwen3.5 represents a leap forward in multimodal learning.\n",
+            "Over recent months",
+        ),
+        (
+            "Qwen3-VL-2B-Instruct",
+            "Meet Qwen3-VL — the most powerful vision-language model in the Qwen series to date.\n",
+            "Meet Qwen3-VL",
+        ),
+    ],
+)
+def test_the_introduction_is_the_paragraph_about_the_model(name, readme, starts):
+    assert introduction(readme, name).startswith(starts)
+
+
+def test_a_readme_of_usage_alone_has_no_introduction():
+    usage = "laya.load() builds the model without a random initialisation, so loading is faster.\n"
+    assert introduction(usage, "laya") is None

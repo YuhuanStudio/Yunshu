@@ -1145,7 +1145,9 @@ def _readme_paragraphs(text: str) -> tuple[list[str], list[str]]:
         prose = (
             line
             and not fenced
-            and not line.startswith(("#", "-", "*", ">", "|", "<", "!", "[!", "+", "="))
+            and not line.startswith(
+                ("#", "-", "* ", ">", "|", "<", "!", "[!", "+", "=")
+            )
             and not re.match(r"\d+[.)] ", line)
         )
         if prose:
@@ -1166,7 +1168,8 @@ def _readme_paragraphs(text: str) -> tuple[list[str], list[str]]:
     return bases, out
 
 
-def _is_conversion_note(paragraph: str) -> bool:
+def _is_conversion_note(paragraph: str, *, must_say: bool = True) -> bool:
+    """``must_say``: also drop a paragraph without "is a ..." (``introduction`` scores that itself)."""
     import re
 
     # a lead-in to code ("Or from the command line:") or a fragment is not a description
@@ -1175,13 +1178,15 @@ def _is_conversion_note(paragraph: str) -> bool:
     if re.search(
         r"\b(this|the) (model|checkpoint|repository|repo|bundle) (was|is|provides|contains|has been)\b.{0,60}\b(quantiz|checkpoint|weights|bundle)"
         r"|\bquantized (using|with|from)\b|\bweight quantization\b|\boriginal model card\b|\bweights are stored\b|\bomlx\b|\bmlx port\b"
-        r"|\bone bundle\b|\btask prefix|\bFor more details\b|\bn-gram table\b|\bMLX 変換|\b量子化",
+        r"|\bone bundle\b|\btask prefix|\bFor more details\b|\bn-gram table\b|\bMLX 変換|\b量子化|^not applicable\b|^(table|figure) \d",
         paragraph,
         re.I,
     ):
         return True
     # a description says what the model is: "X is a ...", "A draft for ...". Usage notes, sizes and test results do not.
-    if not re.search(r"\b(is|are) (a|an|the|our|one)\b|^(A|An|We) ", paragraph):
+    if must_say and not re.search(
+        r"\b(is|are) (a|an|the|our|one)\b|^(A|An|We) ", paragraph
+    ):
         return True
     return bool(
         re.search(
@@ -1254,9 +1259,14 @@ def readme_introduction(
                     if not _is_conversion_note(p)
                 ]
                 if candidates:
-                    source = repo
+                    source, text = repo, upstream
                     break
-    return (_capped(candidates[0]), source) if candidates else (None, None)
+    if not candidates:
+        return None, None
+    # the paragraph that says what the model is, wherever the README puts it; else its first prose
+    name = (source or model_path.name).rsplit("/", 1)[-1]
+    said = introduction(text or "", name)
+    return said or _capped(candidates[0]), source
 
 
 def _capped(text: str) -> str:
@@ -1266,16 +1276,21 @@ def _capped(text: str) -> str:
 
 
 _SAYS_WHAT = re.compile(
-    r"\b(is|are) (a|an|the|our|one)\b|\b(represents?|consists? of|introduc\w+|releas(e|ing)|open-sourc\w+|unif(y|ies))\b",
+    r"\b(is|are) (a|an|the|our|one)\b|\b(is|are) [\w -]{0,30}[\w]['’]s\b|\b(represents?|consists? of|introduc\w+|releas(e|ing)|"
+    r"open-sourc\w+|unif(y|ies)|(family|series) (includes|comprises))\b|^(a|an|meet|welcome to) .{0,80}?\b(models?|series|mllm|llm|vlm)\b",
     re.I,
 )
 _NOT_AN_INTRODUCTION = re.compile(
     r"\b(install|pip|refer to|see the|click|download|visit|join|recommend\w*|guide|via APIs?|hard switch|soft switch|sampling|benchmark\w*|"
     r"compare[ds]?|feedback|github|discord|technical report|licen[sc]e|cite|citation|for more (details|information)|hardware|bfloat16|"
     r"converted|quantiz\w+|command|snippet|below|temperature|schedule|transformers|advise|latest version|weight repository|deploy\w*|"
-    r"leaderboard|elo-based|evaluat\w+|datasets?|for example|here is|set)\b",
+    r"leaderboard|elo-based|evaluat\w+|datasets?|for example|here is|set|wins|losses|positive texts|negative texts|"
+    r"can be deployed|adapted to|supports controlling|speculative decoding|llama-cli|llama cli|llama-server)\b",
     re.I,
 )
+
+
+_ABOUT_ITSELF = re.compile(r"\b(this (model|repository|generation)|we)\b", re.I)
 
 
 def introduction(readme: str, name: str) -> str | None:
@@ -1289,9 +1304,14 @@ def introduction(readme: str, name: str) -> str | None:
         while sentences and sentences[-1].rstrip().endswith(":"):
             sentences.pop()  # "... brings these improvements:" leads into a list that is not here
         p = " ".join(sentences)
-        if len(p) < 40:
+        # another program, a benchmark table, a request: an introduction is about the model (or "we", who made it)
+        about = family in p[:300].lower() or _ABOUT_ITSELF.search(p[:200])
+        about = about or (i == 0 and bool(_SAYS_WHAT.search(p[:220])))  # a tagline
+        if len(p) < 40 or not about or _is_conversion_note(p, must_say=False):
             continue
-        score = 3.0 * bool(_SAYS_WHAT.search(p[:220])) - 0.1 * i
+        if not _SAYS_WHAT.search(p[:220]):
+            continue
+        score = 3.0 - 0.1 * i
         score += 1.0 * (family in p[:160].lower()) + 1.0 * (len(p) >= 90)
         # "MiniCPM-V 4.6 is our ...", not a note that mentions it on the way
         score += 1.5 * p[:60].lower().replace("the ", "", 1).startswith(family)
