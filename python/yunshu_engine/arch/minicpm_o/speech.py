@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +43,20 @@ def head_config(raw: dict[str, Any]) -> MiniCPMTTSConfig:
         **{k: v for k, v in raw.items() if k in known}
         | {"condition_type": "hidden_text_merge"}
     )
+
+
+def sound_budget(words: int) -> int:
+    """Speech tokens a piece of ``words`` text tokens may take (the release's bound: about 16 a word are used, and a head
+    that misses its end would otherwise repeat a syllable for twenty seconds)."""
+    return min(500, max(75, 30 * words))
+
+
+@dataclass
+class ReplyState:
+    """What the voice has said in this reply: each piece goes on from it."""
+
+    cache: list[KVCache]
+    said: list[int] = field(default_factory=list)
 
 
 class SpeechHead(nn.Module):
@@ -94,45 +108,56 @@ class SpeechHead(nn.Module):
         return head
 
     def condition(
-        self, tokens: mx.array, hidden: mx.array, last: bool = True
+        self, tokens: mx.array, hidden: mx.array | None, last: bool = True
     ) -> mx.array:
-        """``[1, n, width]`` for ``n`` spoken tokens and their hidden states; ``last`` closes the text."""
+        """``[1, n, width]`` for ``n`` spoken tokens and their hidden states (none: only the closing marks); ``last``
+        says the reply ends with them, and is said once in a reply."""
         tts = self.tts
-        thought = tts.projector_semantic(hidden).astype(mx.float32)
-        thought = thought / mx.maximum(
-            mx.linalg.norm(thought, axis=-1, keepdims=True), 1e-12
-        )
-        words = tts.emb_text(tokens)
-        parts = [words + thought.astype(words.dtype)]
+        parts = []
+        if hidden is not None:
+            thought = tts.projector_semantic(hidden).astype(mx.float32)
+            thought = thought / mx.maximum(
+                mx.linalg.norm(thought, axis=-1, keepdims=True), 1e-12
+            )
+            words = tts.emb_text(tokens)
+            parts.append(words + thought.astype(words.dtype))
         ends = [tts.config.text_eos_token_id] if last else []
         parts.append(tts.emb_text(mx.array([*ends, tts.audio_bos_token_id])))
         return mx.concatenate(parts)[None]
+
+    def reply(self) -> ReplyState:
+        return ReplyState([KVCache() for _ in self.tts.model.layers])
+
+    def room(self, state: ReplyState, words: int) -> bool:
+        """Whether the voice can still place a piece of ``words`` tokens after what it has said."""
+        need = words + 2 + sound_budget(words)
+        return state.cache[0].offset + need <= self.tts.config.max_position_embeddings
 
     def tokens(
         self,
         condition: mx.array,
         sampling: TTSSamplingParams | None = None,
         limit: int = 2048,
+        state: ReplyState | None = None,
     ) -> Iterator[int]:
-        """Speech tokens one by one until the head says it is done."""
+        """Speech tokens one by one until the head says this piece is done; ``state`` is what the reply said before."""
         tts = self.tts
         how = sampling or TTSSamplingParams()
         stop = tts.config.num_audio_tokens - 1
-        cache = [KVCache() for _ in tts.model.layers]
-        said: list[int] = []
+        state = state or self.reply()
         x = condition
         for _ in range(limit):
             h = tts.model(
-                mx.zeros(x.shape[:2], mx.int32), cache=cache, input_embeddings=x
+                mx.zeros(x.shape[:2], mx.int32), cache=state.cache, input_embeddings=x
             )
             logits = tts.head_code[0](h[:, -1]).astype(mx.float32)
             logits = tts._apply_repetition_penalty(
-                logits, said, how.repetition_penalty, how.repetition_context_size
+                logits, state.said, how.repetition_penalty, how.repetition_context_size
             )
             token = int(tts._sample(logits, how).item())
             if token == stop:
                 return
-            said.append(token)
+            state.said.append(token)
             yield token
             x = tts.emb_code[0](mx.array([[token]]))
 

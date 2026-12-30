@@ -51,11 +51,17 @@ async def test_one_turn_interleaves_sound_and_text_then_closes_before_its_lease(
     conditions = []
 
     class Head:
-        def condition(self, tokens, hidden):
+        def reply(self):
+            return object()
+
+        def room(self, state, words):
+            return True
+
+        def condition(self, tokens, hidden, last):
             conditions.append((tokens.tolist(), hidden.tolist()))
             return tokens
 
-        def tokens(self, condition, sampling, limit):
+        def tokens(self, condition, sampling, limit, state):
             yield from range(25)
 
     class Native:
@@ -66,7 +72,7 @@ async def test_one_turn_interleaves_sound_and_text_then_closes_before_its_lease(
 
         def turn(self, prepared, voice, **kwargs):
             turn = NativeTurn(
-                tok, Head(), lambda codes, final=False: np.ones(8, np.float32), 100, 0
+                tok, Head(), lambda codes, final=False: np.ones(8, np.float32), 100
             )
             tap.feed = turn.feed
             turn.tap = tap

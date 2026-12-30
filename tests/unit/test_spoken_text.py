@@ -11,22 +11,36 @@ class Characters:
         return "".join(chr(c) for c in ids)
 
 
-def test_first_clause_is_twelve_characters_and_then_punctuation_rules():
+def test_pieces_are_ten_tokens_and_the_last_one_is_known():
     tok = Characters()
     c = Clauses(tok)
     raw = "這是超過十二個中文字的第一個句子，然後繼續說話。"
-    out = []
-    first_at = None
+    out, first_at = [], None
     for i, token in enumerate(tok.encode(raw)):
         c.feed(token)
         while clause := c.take():
-            if first_at is None:
-                first_at = i + 1
-            out.append(tok.decode(clause.ids))
-            assert [raw[p] for p in clause.places] == list(out[-1])
+            first_at = first_at or i + 1
+            out.append(clause)
     while clause := c.take(final=True):
-        out.append(tok.decode(clause.ids))
-    assert first_at == 16 and "".join(out) == raw and len(out[0]) == 12
+        out.append(clause)
+    assert first_at == 11  # ten to say and one that shows more is coming
+    assert [len(x.ids) for x in out] == [10, 10, 4]
+    assert [x.last for x in out] == [False, False, True]
+    assert "".join(tok.decode(x.ids) for x in out) == raw
+    assert [p for x in out for p in x.places] == list(range(len(raw)))
+
+
+def test_a_reply_that_ends_exactly_with_a_piece_still_gets_its_end():
+    tok = Characters()
+    c = Clauses(tok)
+    for token in tok.encode("一二三四五六七八九十甲" + " "):
+        c.feed(token)
+        piece = c.take()
+        if piece:
+            assert tok.decode(piece.ids) == "一二三四五六七八九十" and not piece.last
+    rest = c.take(final=True)
+    assert tok.decode(rest.ids).strip() == "甲" and rest.last
+    assert c.take(final=True) is None
 
 
 def test_code_tables_and_links_are_not_spoken():
@@ -34,7 +48,7 @@ def test_code_tables_and_links_are_not_spoken():
     text, places = selected(raw)
     assert "secret" not in text and "spoken" not in text and "example" not in text
     assert "link" not in text and "|" not in text
-    assert text == "Hello  world.\n\n  bye!"
+    assert text == "Hello  world.\n  bye!"
     assert "".join(raw[p] for p in places) == text
 
 
@@ -79,12 +93,11 @@ def test_streaming_cannot_speak_a_partial_url_or_private_tag():
 
 
 def test_final_plain_word_releases_an_ambiguous_suffix():
-    tok = Characters()
-    c = Clauses(tok)
-    for token in tok.encode("hello there h"):
-        c.feed(token)
-    assert c.take() is None  # the end is four characters away at most: wait for it
-    assert tok.decode(c.take(final=True).ids) == "hello there h"
+    out, _ = spoken("hello there h")
+    assert out == [
+        "hello there",
+        " h",
+    ]  # ``h`` may begin a link until the reply is over
 
 
 def test_tilde_fences_and_indented_code_are_omitted_while_streaming():
@@ -117,10 +130,12 @@ def spoken(raw, tok=None):
     return out, clauses
 
 
-def test_the_first_clause_never_ends_inside_a_word():
-    out, _ = spoken("The Mediterranean climate is mild. It rains in winter.")
-    assert out[0] == "The Mediterranean"
-    assert out[-1] == " It rains in winter." and "".join(out).startswith("The Med")
+def test_a_piece_never_ends_inside_a_word():
+    raw = "The Mediterranean climate is mild. It rains in winter."
+    out, _ = spoken(raw)
+    assert out[0] == "The Mediterranean" and "".join(out) == raw
+    ends = [len("".join(out[: k + 1])) for k in range(len(out) - 1)]
+    assert not any(raw[e - 1].isalnum() and raw[e].isalnum() for e in ends)
 
 
 def test_marks_inside_numbers_and_names_do_not_cut():
@@ -143,7 +158,7 @@ def test_a_long_answer_is_not_read_again_from_its_start():
 
     tok = Counting()
     out, clauses = spoken(raw, tok)
-    assert "".join(out).replace("\n", "") == raw.replace("\n", "")
+    assert "".join(out) == raw
     assert tok.most <= 3 * len(line) and clauses.base > 190 * len(line)
 
 
@@ -157,7 +172,7 @@ def test_places_stay_right_after_the_window_moved():
             places += clause.places
     while clause := clauses.take(final=True):
         places += clause.places
-    assert places == [i for i, c in enumerate(raw) if c != "\n"]
+    assert places == list(range(len(raw)))
 
 
 def test_code_over_several_lines_stays_out_when_the_window_moves():
@@ -165,15 +180,18 @@ def test_code_over_several_lines_stays_out_when_the_window_moves():
     assert "".join(out).replace("\n", "") == "看這段。就這樣。"
 
 
-def test_no_rest_of_a_mark_or_one_character_is_spoken_alone():
-    """12-31, heard on the real voice: a sentence of thirteen characters left its full stop as a clause, and words
-    nobody wrote were spoken for it."""
-    for raw in ("這道湯要再煮五分鐘就好了。", "小朋友正在公園裡開心地玩耍。"):
-        assert spoken(raw)[0] == [raw]
-    out, _ = spoken("今天的天空很藍，適合散步。……\n\n——\n好。")
-    assert "".join(out).count("好。") == 1
-    assert all(any(c.isalnum() for c in clause) for clause in out)
+def test_marks_before_the_first_word_wait_for_it():
+    """The voice invents words when it is given a mark alone (heard on the real one, 12-31)."""
+    tok = Characters()
+    c = Clauses(tok)
+    for token in tok.encode("……\n——" * 4):
+        c.feed(token)
+        assert c.take() is None
+    assert c.take(final=True) is None
+    out, _ = spoken("——\n好，開始了。")
+    assert any(ch.isalnum() for ch in out[0])
 
 
 def test_a_long_run_of_marks_ends():
-    assert spoken("好。" + "\n" * 5000 + "再見。")[0][-1] == "再見。"
+    out, _ = spoken("好。" + "\n" * 3000 + "再見。")
+    assert "".join(out) == "好。\n再見。"

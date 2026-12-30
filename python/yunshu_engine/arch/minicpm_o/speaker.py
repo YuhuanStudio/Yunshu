@@ -94,23 +94,24 @@ class NativeSpeaker:
         decoder = VoiceStream(self._flow, self._vocoder, self._prompts[name])
         # the served engine may hand over the tokenizer itself
         tokenizer = getattr(self.processor, "tokenizer", self.processor)
-        turn = NativeTurn(tokenizer, self._head, decoder, limit, temperature)
+        turn = NativeTurn(tokenizer, self._head, decoder, limit)
         prepared[3].feed = turn.feed
         turn.tap = prepared[3]
         return turn
 
 
 class NativeTurn:
-    """Each clause gets its original hidden rows; each sound piece advances this turn's decoder."""
+    """Each piece gets its original hidden rows and goes on from what was said; each sound piece advances this turn's decoder."""
 
-    def __init__(self, tokenizer, head, decoder, limit, temperature):
+    def __init__(self, tokenizer, head, decoder, limit):
         self.tokenizer, self.head, self.decoder = tokenizer, head, decoder
         self.clauses = Clauses(tokenizer)
         self.hidden: list[Any] = []
         self.ready: deque = deque()
         self.codes = None
+        self.said = None  # what the voice said so far: every piece goes on from it
         self.waiting: list[int] = []
-        self.limit, self.temperature = limit, temperature
+        self.limit = limit
         self.finished = self.spoke = False
         self.tap = None
         self.special = set(getattr(tokenizer, "all_special_ids", ()) or ())
@@ -132,15 +133,23 @@ class NativeTurn:
         if self.codes is None and self.ready:
             from mlx_vlm.models.minicpmo.tts import TTSSamplingParams
 
+            from .speech import sound_budget
             from .spoken import respell
 
             clause = self.ready.popleft()
             ids, places = respell(self.tokenizer, clause.ids)
-            hidden = mx.stack([self.hidden[clause.places[p]] for p in places])
+            if self.said is None or not self.head.room(self.said, len(ids)):
+                self.said = self.head.reply()  # a very long reply: a new breath
+            hidden = (
+                mx.stack([self.hidden[clause.places[p]] for p in places])
+                if ids
+                else None
+            )
             self.codes = self.head.tokens(
-                self.head.condition(mx.array(ids), hidden),
-                TTSSamplingParams(temperature=self.temperature),
-                limit=self.limit,
+                self.head.condition(mx.array(ids), hidden, last=clause.last),
+                TTSSamplingParams(),  # the release's own; the turn's temperature is Qwen3-Omni's
+                limit=min(self.limit, sound_budget(len(ids))),
+                state=self.said,
             )
         if self.codes is not None:
             try:

@@ -16,11 +16,22 @@ class Head:
         self.conditions = []
         self.closed = 0
 
-    def condition(self, ids, hidden):
-        self.conditions.append((ids.tolist(), hidden.tolist()))
+    def reply(self):
+        self.replies = getattr(self, "replies", 0) + 1
+        return object()
+
+    def room(self, state, words):
+        return True
+
+    def condition(self, ids, hidden, last):
+        self.conditions.append(
+            (ids.tolist(), hidden.tolist() if hidden is not None else [])
+        )
+        self.lasts = [*getattr(self, "lasts", []), last]
         return ids
 
-    def tokens(self, condition, sampling, limit):
+    def tokens(self, condition, sampling, limit, state):
+        self.states = {*getattr(self, "states", ()), id(state)}
         try:
             yield from range(min(limit, 26))
         finally:
@@ -53,7 +64,7 @@ def _drain(turn):
 def test_respelled_clauses_keep_original_hidden_positions_and_start_early():
     tok, head, decoder = Bytes("天空", "蓝色", "是"), Head(), Decoder()
     raw = "天空是藍色，hello `code()` world."
-    turn = NativeTurn(tok, head, decoder, 100, 0)
+    turn = NativeTurn(tok, head, decoder, 100)
     first_sound = None
     for i, token in enumerate(tok.encode(raw)):
         turn.feed(token, mx.array([i], mx.float32))
@@ -72,13 +83,16 @@ def test_respelled_clauses_keep_original_hidden_positions_and_start_early():
             if token == tok.encode("蓝色")[0]:
                 assert int(hidden[0]) == len(tok.encode("天空是藍色")) - 1
             assert 0 <= hidden[0] < len(original)
+    # one reply, one memory; only its last piece is told that the text is over
+    assert head.replies == 1 and len(head.states) == 1
+    assert head.lasts == [False] * (len(head.lasts) - 1) + [True]
     assert all(len(codes) == 25 for codes, final in decoder.calls if not final)
     assert sum(final for _, final in decoder.calls) == 1
 
 
 def test_empty_or_markup_only_turn_never_fabricates_silence():
     tok = Bytes()
-    turn = NativeTurn(tok, Head(), Decoder(), 100, 0)
+    turn = NativeTurn(tok, Head(), Decoder(), 100)
     for i, token in enumerate(tok.encode("```python\nsecret()\n```")):
         turn.feed(token, mx.array([i]))
     turn.finish([])
@@ -91,7 +105,7 @@ def test_cancel_closes_the_code_generator_and_drops_pending_hidden_rows():
     from yunshu_engine.round_driver.speech_tap import CommittedSpeechTap
 
     tok, head = Bytes(), Head()
-    turn = NativeTurn(tok, head, Decoder(), 100, 0)
+    turn = NativeTurn(tok, head, Decoder(), 100)
     turn.tap = CommittedSpeechTap(turn.feed)
     for i, token in enumerate(tok.encode("Hello world! And")):
         turn.feed(token, mx.array([i]))
