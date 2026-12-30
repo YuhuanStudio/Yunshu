@@ -274,7 +274,9 @@ def _refactor_gate(a) -> int | None:
         )
         return rc
     suite, stages = ab.parse_suite(a.suite)
-    kept, why = refactorgate.stages_after_gate(stages, ns.refequiv_results)
+    kept, why = refactorgate.stages_after_gate(
+        stages, ns.refequiv_results, refactorgate.runtime_may_differ(a.base, a.cand)
+    )
     print(f"yunshu-verify ab: {why}")
     if kept != stages:
         if not kept:
@@ -336,8 +338,11 @@ def _prefill_proxy_gate(a) -> None:
         )
         return
     results = getattr(ns, "refequiv_results", None)
-    if rc == 2 or not results:
-        print("yunshu-verify ab: prefill proxy gave no result: full speed stages")
+    a.proxy_refequiv = {"exit_code": rc, "results": results or []}
+    if rc or not results:
+        print(
+            f"yunshu-verify ab: prefill proxy not PASS (exit {rc}): full speed stages"
+        )
         return
     a.proxy_gpu_s = sum(float(r.get("wall_s") or 0) for r in results)
     if refactorgate.equivalent_everywhere(

@@ -110,7 +110,7 @@ Documents drift, so the claims above are re-earned by one command with one verdi
 
 | Stage | What it proves |
 |---|---|
-| `install` | installs the newest Claude Code / Codex / opencode under `/Volumes/P5Plus/yunshu-build/agentic-clis-latest` (never global; `install_agents.sh` with `*_V=latest`) |
+| `install` | installs the newest Claude Code / Codex / opencode under an isolated directory outside the repository (never global; `install_agents.sh` with `*_V=latest`) |
 | `census` | the scripted sessions with those CLIs against the recording mock; diff against the pinned census (paths, query keys, headers, beta values, body fields, tool / block types); every new item must be named in this file |
 | `m3` | two bounded (20 min) gpuq M3 serve jobs (`m3_serve.py`, Qwen3.5-9B-4bit, loopback only) behind an `ssh -L` forward. Job 1: the first and last request of every census session plus nine SDK-shaped synthetic requests (`synthetic_requests.py`) are replayed (status 2xx, SSE event order and fields, bodies validated by the official `anthropic` / `openai` models). Job 2: the scripted agent tasks run with the latest CLIs (edit, bash, MCP, image, /context). Each job is stopped over a loopback control port; a dropped tunnel kills the client and fails the run; a job that does not end cleanly fails it and means the laptop must be checked by a person (the lane quarantines itself, never clear that marker unseen) |
 
@@ -182,16 +182,18 @@ match softmax(filtered logits / T), none fall outside the filtered support, and 
 
 ## Server-side tools
 
-Search works without keys: `auto` queries DuckDuckGo HTML, Wikipedia and every configured provider
+Search works without keys: `auto` queries the keyless sources — Wikipedia plus the weather and news feeds,
+and DuckDuckGo HTML once you opt in with `YUNSHU_WEB_DDG=1` — and every configured provider
 (SearXNG, Brave, Tavily, Exa, Serper, Perplexity, Mojeek, Marginalia) in parallel, each under
 `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT`, with per-provider health backoff, and fuses the ranks (RRF).
 Explicit providers stay explicit. `none` disables search; `YUNSHU_WEB_KEYLESS=0` disables the keyless providers.
 
 **Queries leave the machine.** Model-generated query text can contain conversation context.
-DuckDuckGo/Wikipedia and any configured provider see that query and your IP; origin pages see
+Wikipedia, the feeds and any configured provider see that query and your IP; origin pages see
 fetch URLs. No conversation history or client authentication credentials are forwarded. Provider keys go only to their search APIs. `yunshu config` and
-search tool output disclose this. DuckDuckGo HTML is best effort for personal local use: automated
-access has uncertain terms, may be blocked and has no SLA. Admission is at most one DDG request
+search tool output disclose this. DuckDuckGo HTML is best effort for personal local use, which is why it is
+off by default: automated access has uncertain terms, may be blocked and has no SLA. With `YUNSHU_WEB_DDG=1`
+admission is at most one DDG request
 per second, with a five-minute cooldown after a block and no automatic retries. Prefer a configured
 search API or your own SearXNG for dependable service. `GET /v1/models` advertises availability.
 

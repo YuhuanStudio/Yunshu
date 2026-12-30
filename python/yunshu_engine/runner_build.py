@@ -149,6 +149,27 @@ def _round_prefill_chunk() -> int:
     return CHUNK
 
 
+def _configure_runner_memory(
+    eng: Any, runner: Any, *, measure: bool, packed_chunk: int | None = None
+) -> str:
+    """Admission and ledger ownership apply to the virtual stock driver too."""
+    runner.memory_gate = eng._build_memory_gate(
+        measure=measure, packed_chunk=packed_chunk
+    )
+    if runner.memory_gate is not None:
+        runner.memory_gate.held_release = runner.retained_reply_bytes
+    owner = getattr(eng, "_model_path", None) or "engine"
+    runner.register_ledger_source(
+        f"held_reply:{owner}",
+        runner.retained_reply_bytes,
+        lambda _want: runner.release_held_decode(),
+        order=2,
+    )
+    runner.register_committed_source(f"llm:{owner}")
+    runner.weights_lease = lambda: getattr(eng, "weights_lease", None)
+    return str(owner)
+
+
 def build_batch_runner(eng: Any, model_path: str):
     """Build the runner that serves every request of this model.
 
@@ -184,10 +205,16 @@ def build_batch_runner(eng: Any, model_path: str):
         )
         eng._prefix_invariant_dispatch = False
         eng._apc_prefill_stride = 0
-        runner = BatchRunner(eng._model, eng._processor, executor=eng._executor)
+        runner = BatchRunner(
+            eng._model,
+            eng._processor,
+            executor=eng._executor,
+            tokenizer=getattr(eng, "_tokenizer", None),
+        )
         runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
         runner.stop_tokens = set(eng._get_eos_ids())
         runner.inflight = lambda: eng._active_count
+        _configure_runner_memory(eng, runner, measure=True)
         from .round_driver.driver import RoundDriver
         from .round_driver.layer import build_layer
 
@@ -479,6 +506,7 @@ def build_batch_runner(eng: Any, model_path: str):
         draft_kind=draft_kind,
         executor=eng._executor,
         head_drafter=head,
+        tokenizer=getattr(eng, "_tokenizer", None),
     )
     runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
     runner.stop_tokens = set(eng._get_eos_ids())
@@ -490,7 +518,9 @@ def build_batch_runner(eng: Any, model_path: str):
         built = hooks.warm(eng._model)
         if built:
             logger.info("Family kernel plans built at load: %d", built)
-    runner.memory_gate = eng._build_memory_gate(
+    owner = _configure_runner_memory(
+        eng,
+        runner,
         measure=generic_layer,
         packed_chunk=(
             (_prefill_step(traits, 0) if own_forward else _round_prefill_chunk())
@@ -498,8 +528,6 @@ def build_batch_runner(eng: Any, model_path: str):
             else None
         ),
     )
-    if runner.memory_gate is not None:
-        runner.memory_gate.held_release = runner.retained_reply_bytes
     # The RAM budget is sized once at load; re-probe the APC volume's room on the decode-step
     # pressure path so a disk that frees after load drops the stale no-SSD tier (engine-side).
     runner._apc_budget_recheck = None if plan_only else eng._recheck_apc_budget
@@ -517,16 +545,6 @@ def build_batch_runner(eng: Any, model_path: str):
             "no declared resident size and no measured cache cost (memory admission off or the probe measured nothing)",
         )
     apc = eng._apc_backend
-    # Caches the ledger lists by owner and counts as room for every host's admission (an image or speech request
-    # can ask for them back): the finished reply's held cache, then the prefix cache's RAM entries.
-    owner = getattr(eng, "_model_path", None) or "engine"
-    runner.register_ledger_source(
-        f"held_reply:{owner}",
-        runner.retained_reply_bytes,
-        lambda _want: runner.release_held_decode(),
-        order=2,
-    )
-    runner.register_committed_source(f"llm:{owner}")
     from . import vision_steps
 
     runner.probe_render = lambda images: eng._apply_vlm_template_with_cache(
@@ -589,7 +607,6 @@ def build_batch_runner(eng: Any, model_path: str):
         runner.register_ledger_source(
             f"image_features:{owner}", store.nbytes, store.reclaim, order=0
         )
-    runner.weights_lease = lambda: getattr(eng, "weights_lease", None)
     if (
         runner.apc_manager is not None
         and getattr(eng, "_has_vision", False)

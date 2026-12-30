@@ -1,5 +1,6 @@
 """/console/ on the engine only points at the console process (deprecated for one release)."""
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -59,3 +60,29 @@ def test_the_pointer_stays_public_but_the_api_keeps_auth(monkeypatch):
     c = TestClient(app, follow_redirects=False)
     assert c.get("/console/").status_code == 200
     assert c.get("/v1/private-test").status_code == 401
+
+
+@pytest.mark.parametrize("up", [True, False])
+def test_the_route_check_reads_both_answers_of_the_pointer(monkeypatch, up):
+    """The console pointer is served-checked on a real server (route_checks.console_pointer, so the
+    three pointer routes need no exemption). Both of its answers are exercised here first: a check
+    that cannot read the page it is looking at fails without a model and a GPU."""
+    from tests.support.harness_path import use_harness
+
+    use_harness()
+
+    import route_checks as rc
+
+    monkeypatch.setattr(console_ui, "_console_up", lambda host, port: up)
+    app = FastAPI()
+    app.state.registry = registry()
+    mount_console_ui(app)
+    c = rc.Ctx(
+        url="http://engine.test",
+        token="",
+        model="m",
+        kind="text",
+        http=TestClient(app, base_url="http://engine.test", follow_redirects=False),
+    )
+    rc.REGISTRY["console_pointer"].fn(c)
+    assert c.notes["console_pointer"] == (["page"] if not up else ["redirect"])

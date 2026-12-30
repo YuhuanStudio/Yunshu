@@ -46,7 +46,7 @@ description: OpenAI Chat Completions 端点，支持 tools、结构化输出、l
 | `frequency_penalty` | number | `0.0` | `-2` 至 `2`。与 OpenAI 相同：计入每个已生成的 token（不含提示词）。 | 支持 |
 | `presence_penalty` | number | `0.0` | `-2` 至 `2`。与 OpenAI 相同：token 一旦生成过就套用。 | 支持 |
 | `logit_bias` | object | 无 | token id 到偏移量的映射，每个值介于 `-100` 至 `100`。键为字符串形式的 token id。 | 支持 |
-| `seed` | integer | 无 | 64 位有符号整数。让采样可复现。 | 支持 |
+| `seed` | integer | 无 | 任意整数。会折叠到 64 位，因此同一数值的两种写法得到相同流。让采样可复现。 | 支持 |
 | `top_n_sigma` | number | `0.0` | `0` 至 `10`。只保留 logit 落在最大值 n 个标准差内的 token；`0` 为关闭。 | 扩展 |
 | `xtc_probability`、`xtc_threshold` | number | `0.0` | XTC 采样器。概率 `0` 至 `1`，阈值 `0` 至 `0.5`。 | 扩展 |
 | `min_tokens` | integer | `0` | 在累积到这么多 token 之前，屏蔽结束符。 | 扩展 |
@@ -122,7 +122,7 @@ description: OpenAI Chat Completions 端点，支持 tools、结构化输出、l
 | --- | --- | --- | --- |
 | `logprobs` | boolean | 在 `choices[].logprobs.content` 返回每个 token 的对数概率。 | 支持 |
 | `top_logprobs` | integer | 每个 token 的候选数，`0` 至 `20`。需要 `logprobs: true`。 | 支持 |
-| `prompt_logprobs` | integer | 提示词各 token 的 logprobs，返回在 `choices[].prompt_logprobs`。 | 扩展 |
+| `prompt_logprobs` | integer | 提示词各 token 的 logprobs，返回在 `choices[].prompt_logprobs`。仅限 `stream: false`；流式请求带此字段会收到具名错误。 | 扩展 |
 
 ### 缓存
 

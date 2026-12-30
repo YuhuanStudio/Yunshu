@@ -33,3 +33,12 @@ def test_eviction_gain_bounds_returns_and_piece_gate_is_not_met():
                     budget, conversations, gain_on_evict=True, piece_tokens=size
                 )
                 assert 0 < 1 - pieces.written_bytes / gain.written_bytes < 1 / 3
+
+
+def test_a_bound_by_the_wait_keeps_part_of_the_saving_and_little_of_the_work():
+    everything = replay.replay(4, 8)
+    tokens = replay.replay(4, 8, gain_on_evict=True)
+    wait = replay.replay(4, 8, gain_on_evict=True, evict_gain=1024)
+    assert wait.written_bytes < 0.8 * everything.written_bytes
+    assert wait.prefilled_again < tokens.prefilled_again / 25
+    assert wait.max_return_gap < 1024

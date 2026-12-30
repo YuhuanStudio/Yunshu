@@ -1,4 +1,3 @@
-import { dropLabels } from "./drop-labels.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
@@ -222,7 +221,6 @@ function Upload({
         </DialogDescription>
         <div className="mt-4 space-y-4">
           <FileDropzone
-            labels={dropLabels()}
             accept="application/json,.json"
             onFiles={(files) => void choose(files[0])}
             label={

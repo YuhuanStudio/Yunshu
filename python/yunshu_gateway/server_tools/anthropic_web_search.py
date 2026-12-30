@@ -59,7 +59,20 @@ def _search_query(messages) -> str:
 
 
 def _declared_web_search_tool(req) -> dict | None:
-    """The declared web_search_* tool spec (domains, max_uses, ...), else None."""
+    """The declared web_search_* tool spec (domains, max_uses, ...), else None.
+
+    Two fields of the newer versions are read by nobody here, on purpose:
+    `allowed_callers` (which tool kinds may call the search) and
+    `response_inclusion` (web_search_20260318). Upstream, `response_inclusion`
+    only decides whether the nested server_tool_use / web_search_tool_result
+    pairs a *code execution* call produced while consuming a result are returned;
+    a search made directly by the model is always returned in full. Every search
+    answered here is such a direct call — the code-execution sandbox does not
+    consume a search result — so the default ("full") is what this path emits and
+    there is nothing to narrow. Both are kept on the spec by the parser
+    (AnthropicTool allows extra fields) rather than refused: a client that sends
+    them gets the same answer it would get upstream.
+    """
     for t in req.tools or []:
         d = t.model_dump(exclude_none=True) if hasattr(t, "model_dump") else dict(t)
         if str(d.get("type") or "").startswith("web_search_"):

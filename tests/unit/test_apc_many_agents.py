@@ -1,5 +1,4 @@
-"""Sixteen agents take turns while the RAM tier holds only a few of their checkpoints (B-143): every conversation's
-next turn still restores its previous one, from RAM or from the SSD tier."""
+"""Sixteen agents exceed the RAM tier (B-143): each restores within its configured SSD restart gap."""
 
 import pytest
 
@@ -31,8 +30,13 @@ def test_every_agent_restores_its_previous_turn(tmp_path, min_gain):
             m.begin_request()
             if agent in last:
                 cache, hit = m.lookup_exact_cache(_ids(agent, n))
-                if cache is None or hit < last[agent]:
+                # Small-gain evictions deliberately keep the shorter SSD checkpoint
+                # (SPEC-157). Zero gain retains the exact-tip contract; a positive
+                # gain bounds the prefill, and must never lose the conversation.
+                if cache is None or not 0 <= last[agent] - hit < max(1, min_gain):
                     lost.append((turn, agent, hit, last[agent]))
+                if cache is not None:
+                    assert cache[-1].offset == hit
             m.begin_request()
             m.store_exact_cache(_ids(agent, n), _cache(n))
             m.disk.flush()

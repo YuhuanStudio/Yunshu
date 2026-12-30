@@ -32,8 +32,10 @@ def test_gpu_tests_need_a_gpuq_job(monkeypatch):
     from m5_gpu_gate import inside_gpuq, m5_gpu_run_here
 
     assert inside_gpuq({"GPUQ_JOB_ID": "7"}) is True
+    assert inside_gpuq({"CI_LOCAL_GPUQ_JOB_ID": "ci-7"}) is True
     assert inside_gpuq({}) is False
     monkeypatch.delenv("GPUQ_JOB_ID", raising=False)
+    monkeypatch.delenv("CI_LOCAL_GPUQ_JOB_ID", raising=False)
     monkeypatch.setenv("YUNSHU_TEST_M5_GPU", "1")
     assert m5_gpu_run_here() is False
     monkeypatch.setenv("GPUQ_JOB_ID", "7")

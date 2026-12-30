@@ -445,6 +445,7 @@ def submit_once(
     argv: list[str],
     timeout: float,
     estimate: float | None = None,
+    stall_min: float = 10,
 ) -> None:
     estimate = estimate or ctx.mem
     # a fixed --mem-gb is a ceiling for every cell, not a floor: the cell's own measurement decides below it
@@ -461,7 +462,7 @@ def submit_once(
             argv,
             timeout_min=timeout,
             mem_gb=mem,
-            stall_min=10,
+            stall_min=stall_min,
             priority=ctx.priority,
             cwd=REPO_ROOT,
             # teacher-forced logits do not depend on timing: captures run beside production (user 2026-12-11:
@@ -1350,6 +1351,8 @@ def judge_candidate(
             )
     overall = max((r["verdict"] for r in per.values()), key=lambda v: RANK[v])
 
+    from kldcap import qswitches
+
     # PASS also needs the captures to have run the change (diffrun.py); FAIL stands whatever ran
     def evidence(*captures: Path) -> diffrun.Evidence:
         return diffrun.judge(
@@ -1363,7 +1366,11 @@ def judge_candidate(
                 getattr(a, "covered_elsewhere", None) or [], cand.arm.path
             ),
             settings=tuple(  # rule 7: the value too, so the report names KEY=VALUE
-                sorted((k, str(v)) for k, v in cand.env.items() if base.env.get(k) != v)
+                sorted(
+                    (k, qswitches.display(k, v))
+                    for k, v in cand.env.items()
+                    if base.env.get(k) != v
+                )
             ),
         )
 
@@ -1425,8 +1432,6 @@ def judge_candidate(
     print("\n".join(diffrun.ways([*main_dirs, *short_dirs], cand.arm.path)))
     for why in reasons:
         print(f"{overall}: {why}")
-    from kldcap import qswitches
-
     switch_salt = qswitches.salt(ROOT)
     out = ROOT / "results"
     out.mkdir(parents=True, exist_ok=True)

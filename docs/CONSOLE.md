@@ -393,10 +393,8 @@ uv run pytest tests/unit/test_console_ui.py -q
 ```
 
 Build the console before building a wheel; the release workflow checks that `index.html` is in it. Hatch includes generated `console_static`
-assets when present; source distributions include the frontend and pinned YunUI
-package under `frontend/vendor/`. That package contains the approved YunUI code
-without requiring a sibling checkout or an npm release; provenance and checksum are
-recorded in `frontend/vendor/README.md`. No release version was changed.
+assets when present; source distributions include the frontend. YunUI comes from npm at the exact version in
+`frontend/package.json`; `frontend/pnpm-lock.yaml` holds its checksum.
 
 Browser/API fixture checks validate the UI without model inference. Model-backed
 acceptance checks on a shared machine belong in `gpuq` / `yunshu-verify`; see

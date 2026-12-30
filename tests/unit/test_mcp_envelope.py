@@ -9,6 +9,8 @@ import asyncio
 import json
 import types
 
+import pytest
+
 from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import (
     mcp as M,  # noqa: N812  # intentional short module alias
@@ -16,8 +18,9 @@ from yunshu_gateway.routers import (
 
 
 class _FakeRequest:
-    def __init__(self, raw: bytes | object):
+    def __init__(self, raw: bytes | object, headers: dict | None = None):
         self._raw = raw
+        self.headers = headers or {}
         self.state = types.SimpleNamespace(rbac_key=None, role="admin")
         self.app = types.SimpleNamespace(
             state=types.SimpleNamespace(registry=registry())
@@ -29,12 +32,12 @@ class _FakeRequest:
         return self._raw
 
 
-def _call(raw, monkeypatch):
+def _call(raw, monkeypatch, headers=None):
     # _check_permission is imported inside the endpoint from .models — neutralize it.
     monkeypatch.setattr(
         "yunshu_gateway.routers.models._check_permission", lambda *a, **k: None
     )
-    resp = asyncio.run(M.mcp_endpoint(_FakeRequest(raw)))
+    resp = asyncio.run(M.mcp_endpoint(_FakeRequest(raw, headers)))
     return resp
 
 
@@ -88,6 +91,33 @@ def test_valid_request_dispatches(monkeypatch):
     b = _body(resp)
     assert b["result"]["serverInfo"]["name"] == "yunshu"
     assert b["id"] == 1
+
+
+_STATELESS = {"mcp-protocol-version": "2026-07-28"}
+
+
+@pytest.mark.parametrize(
+    "raw, code", [(b"{not json", -32700), ([1, 2, 3], -32600), ("42", -32600)]
+)
+def test_a_stateless_caller_is_told_by_the_status_too(monkeypatch, raw, code):
+    """2026-07-28 gives an error code an HTTP status (mcp_protocol.STATELESS_STATUS), so a body that
+    never parses is still a 400 and not a 200 carrying an error. The version is read from the
+    protocol-version header: the body is the thing that is broken."""
+    resp = _call(raw, monkeypatch, headers=_STATELESS)
+    assert resp.status_code == 400, f"code {code} came back {resp.status_code}"
+    assert _body(resp)["error"]["code"] == code
+    # and the body is stamped the way every 2026-07-28 reply is
+    assert _body(resp)["id"] is None
+
+
+@pytest.mark.parametrize("raw, code", [(b"{not json", -32700), ([1, 2, 3], -32600)])
+def test_an_older_caller_still_gets_200_with_the_error(monkeypatch, raw, code):
+    """The handshake generations answer a JSON-RPC error in a 200 body; only the per-request
+    generation puts it in the status."""
+    for headers in (None, {"mcp-protocol-version": "2025-11-25"}):
+        resp = _call(raw, monkeypatch, headers=headers)
+        assert resp.status_code == 200
+        assert _body(resp)["error"]["code"] == code
 
 
 def test_notification_202_carries_no_body(monkeypatch):

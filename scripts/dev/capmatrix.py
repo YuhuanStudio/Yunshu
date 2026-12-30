@@ -22,6 +22,9 @@ from pathlib import Path
 
 MATRIX = Path(__file__).with_name("capmatrix.json")
 NEEDLE = "PX-7741-QUARTZ"
+DOC_WORD = "BAMBOO"  # the word printed on the document page (vision_document_page)
+VIDEO_RGB = (255, 0, 0)  # the colour every frame of the clip carries (vision_video)
+CONCURRENT = ("ORCHID", "MARBLE", "QUARTZ", "BEACON")  # four rows asked at once (concurrent_four)
 
 
 # ---------------------------------------------------------------- transport
@@ -216,8 +219,8 @@ def _loads(v):
 
 
 # ---------------------------------------------------------------- body building
-def _png_b64() -> str:
-    """A 64x64 solid red PNG (stdlib only)."""
+def _png_b64(rgb=(255, 0, 0)) -> str:
+    """A 64x64 solid PNG of ``rgb`` (stdlib only). Default red, the colour ``vision_image`` asks about."""
     import base64
     import struct
     import zlib
@@ -226,7 +229,7 @@ def _png_b64() -> str:
         c = struct.pack(">I", len(d)) + t + d
         return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
 
-    raw = b"".join(b"\x00" + b"\xff\x00\x00" * 64 for _ in range(64))
+    raw = b"".join(b"\x00" + bytes(rgb) * 64 for _ in range(64))
     png = (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
@@ -234,6 +237,49 @@ def _png_b64() -> str:
         + chunk(b"IEND", b"")
     )
     return base64.b64encode(png).decode()
+
+
+def _doc_b64() -> str:
+    """A document page (white portrait page, one printed word) as base64. Needs Pillow, like every real page scan."""
+    import base64
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (480, 640), "white")
+    d = ImageDraw.Draw(img)
+    for i in range(18):  # printed body text: lines of grey bars
+        d.rectangle([40, 60 + i * 28, 440, 70 + i * 28], fill=(120, 120, 120))
+    d.rectangle([40, 20, 440, 36], fill=(0, 0, 0))  # a heading rule
+    font = ImageFont.load_default(size=64)  # a size that survives a VLM's downsample
+    x, y = d.textbbox((0, 0), DOC_WORD, font=font)[:2]
+    d.text(((480 - x) // 2, (640 - y) // 2), DOC_WORD, fill="black", font=font)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _vid_b64() -> str:
+    """A 4-frame clip of one colour, as base64. Frames go through the model's video path, so the question is
+    about that colour; every frame carries it, so a model that samples any frame answers the same."""
+    import base64
+    import os
+    import tempfile
+
+    import cv2
+    import numpy as np
+
+    path = os.path.join(tempfile.mkdtemp(prefix="capmatrix-"), "clip.mp4")
+    w = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), 4.0, (64, 64))
+    if not w.isOpened():
+        raise RuntimeError("cv2 cannot write an mp4 here; the video row cannot be built")
+    for _ in range(4):
+        # cv2 takes BGR. Writing VIDEO_RGB straight in stored it as blue, and every model that
+        # answered the clip's real colour was failed for it (MiniCPM-V-4.6 and -4.7 both said "Blue").
+        w.write(np.full((64, 64, 3), VIDEO_RGB, dtype=np.uint8)[:, :, ::-1])
+    w.release()
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode()
 
 
 def _wav_b64() -> str:
@@ -266,17 +312,32 @@ def _subst(o):
         return "data:image/png;base64," + _png_b64()
     if o == "IMGB64":
         return _png_b64()
+    if o == "IMG_GREEN":
+        return "data:image/png;base64," + _png_b64((0, 255, 0))
+    if o == "IMG_BLUE":
+        return "data:image/png;base64," + _png_b64((0, 0, 255))
+    if o == "DOCIMG":
+        return "data:image/png;base64," + _doc_b64()
     if o == "AUDIO":
         return _wav_b64()
+    if o == "VIDEO":
+        # a data: URL, not a path: the gateway confines file_id/file:// to YUNSHU_MEDIA_DIR, and a
+        # runner and its server do not necessarily agree on where that is.
+        return "data:video/mp4;base64," + _vid_b64()
     return o
 
 
 def build_body(row, model, think_off_style=None):
     body = _subst(json.loads(json.dumps(row["body"])))
     body.setdefault("model", model)
-    if row.get("think") is False and row.get("path") == "/v1/chat/completions":
-        body.setdefault("chat_template_kwargs", {"enable_thinking": False})
-        body.setdefault("enable_thinking", False)
+    # A row that asks about thinking asks for it, in both spellings the gateway reads. Several cards
+    # keep the think block closed until ``enable_thinking`` is true (MiniCPM5-2B, MiniCPM-V-4.6), so
+    # a row that only hopes for thinking measures the card's default instead of the split. The off
+    # case has always been sent this way, so every engine in ``applies`` already takes the field.
+    if row.get("think") is not None and row.get("path") == "/v1/chat/completions":
+        on = bool(row["think"])
+        body.setdefault("chat_template_kwargs", {"enable_thinking": on})
+        body.setdefault("enable_thinking", on)
     return body
 
 
@@ -356,9 +417,11 @@ def s_cancel(cl, row):
 
 
 def s_cache(cl, row):
+    """``turns`` repeats of one long prompt: the first cold, every later turn on the prefix. A turn that loses
+    the prefix mid-run is a fail, so a cache that serves two turns and then evicts does not pass on ten."""
     doc = long_doc(row.get("lines", 400))
     cached = []
-    for _ in range(2):
+    for _ in range(row.get("turns", 2)):
         r = chat(
             cl,
             doc + "\n\nWhat is the maintenance access code? Reply with the code only.",
@@ -368,9 +431,10 @@ def s_cache(cl, row):
             return False, f"status {r['status']}"
         u = r["json"].get("usage") or {}
         cached.append((u.get("prompt_tokens_details") or {}).get("cached_tokens"))
-    return isinstance(cached[1], int) and cached[1] > 0 and not cached[0], {
-        "cached_tokens": cached
-    }
+    warm = [c for c in cached[1:] if isinstance(c, int) and c > 0]
+    return (
+        len(warm) == len(cached) - 1 and len(cached) >= 2 and not cached[0]
+    ), {"cached_tokens": cached}
 
 
 def s_long(cl, row):
@@ -394,6 +458,29 @@ def s_long(cl, row):
     }
 
 
+def s_conc(cl, row):
+    """Four requests in flight at once, each asking for a different word. Every row must come back with its own
+    word: a batch that cross-talks answers one row's question in another's slot."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    words = row.get("words", list(CONCURRENT))
+
+    def one(w):
+        r = chat(cl, f"Reply with only the word {w}.", max_tokens=16)
+        return r["status"], _text(r)
+
+    t0 = time.time()
+    with ThreadPoolExecutor(max_workers=len(words)) as pool:
+        got = list(pool.map(one, words))
+    wall = round(time.time() - t0, 2)
+    bad = [
+        f"{w}: status {s} text {t[:40]!r}"
+        for w, (s, t) in zip(words, got, strict=True)
+        if s != 200 or w.lower() not in t.lower()
+    ]
+    return not bad, {"wall_s": wall, "bad": bad}
+
+
 _NOISE = {
     "events",
     "usage",
@@ -407,7 +494,7 @@ _NOISE = {
     "model",
     "output_text",
 }
-SCRIPTS = {"seed": s_seed, "cancel": s_cancel, "cache": s_cache, "long": s_long}
+SCRIPTS = {"seed": s_seed, "cancel": s_cancel, "cache": s_cache, "long": s_long, "conc": s_conc}
 
 
 # ---------------------------------------------------------------- running

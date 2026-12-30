@@ -10,6 +10,7 @@ import math
 
 from fastapi import HTTPException
 
+from ..request_common import fold_seed
 from ..wire.image_url import is_safe_image_url
 from ..wire.request import RequestError, normalize_logit_bias, parse_response_format
 
@@ -129,13 +130,18 @@ def normalized_logit_bias_or_400(req) -> dict[int, float] | None:
 
 
 def messages_have_images(messages: list[dict]) -> bool:
-    """Check if any message contains image content.
+    """Check if any message contains image content, screening every image URL on the way.
 
     Handles all OpenAI image content types:
     - image_url (with url field — http/https/data URLs)
     - image (with image_url or data field — some models)
     - image_data (base64 inline)
+
+    The scan is also the routes' SSRF check of an image URL, so it must look at all of them: a
+    request whose *second* image points at a private host gets the same 400 as one whose first
+    does. It used to return at the first image part, which left the rest unscreened.
     """
+    found = False
     for msg in messages:
         content = msg.get("content", "")
         if isinstance(content, list):
@@ -162,8 +168,8 @@ def messages_have_images(messages: list[dict]) -> bool:
                             else:
                                 _msg = f"Image URL blocked by SSRF protection (private/internal host): '{url[:80]}'"
                             raise HTTPException(status_code=400, detail=_msg)
-                        return True
-    return False
+                        found = True
+    return found
 
 
 def messages_have_audio(messages: list[dict]) -> bool:
@@ -206,10 +212,9 @@ def per_choice_seed(user_seed: int | None, idx: int) -> int:
     the same family of bug seen for VLM determinism.
     """
     if user_seed is not None:
-        # Choice 0 keeps the caller's seed (so n=1 and choice 0 of n>1 are the same stream);
-        # the others add the index and wrap in the signed 64-bit range the API accepts.
-        v = (int(user_seed) + int(idx)) & ((1 << 64) - 1)
-        return v - (1 << 64) if v >= 1 << 63 else v
+        # Choice 0 keeps the caller's seed (so n=1 and choice 0 of n>1 are the same stream); the
+        # others add the index, and every one of them is one 64-bit number like any other seed.
+        return fold_seed(int(user_seed) + int(idx))
     import time as _t
 
     from yunshu_engine.orphan_adoption import AutoSeed

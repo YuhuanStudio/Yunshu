@@ -25,7 +25,7 @@ VLM image and JSON/thinking controls, diagnostics, and live OpenAPI discovery us
 the backend's existing endpoints.
 
 See [the console guide](../docs/CONSOLE.md) for metric definitions and packaging,
-and [the pinned YunUI package](vendor/README.md) for provenance. Keep using public
+and `package.json` for the exact YunUI version. Keep using public
 YunUI components when extending this application; do not recreate its controls.
 
 Current agent validation is CPU/fixture-only: do not use GPU inference or restart

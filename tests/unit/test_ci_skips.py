@@ -25,6 +25,14 @@ def test_parse_counts_summary_and_reasons():
     assert reasons["could not import 'gguf'"] == 2
 
 
+def test_collection_skips_without_a_line_number_keep_their_reason():
+    total, reasons = ci_skips.parse(
+        "SKIPPED [2] tests/unit/test_bench.py: requires the benchmark census\n"
+        "1 passed, 2 skipped in 1.0s\n"
+    )
+    assert total == 2 and reasons == {"requires the benchmark census": 2}
+
+
 def test_judge_fails_above_baseline_and_without_baseline():
     assert ci_skips.judge("plain", 8, {"plain": 8})[0]
     assert not ci_skips.judge("plain", 9, {"plain": 8})[0]

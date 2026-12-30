@@ -31,9 +31,10 @@ internal accounting continues even when usage is omitted from the response.
 
 ## Retrieval and latency
 
-The SERP remains a provider. Built-in metasearch runs direct DDG HTML and Wikipedia, plus configured
-keyed sources, in parallel; reciprocal-rank fusion deduplicates candidates. DDG is best effort and can block
-automation. SearXNG is optional and requires an explicit instance, never required or recommended. Query text
+The SERP remains a provider. Built-in metasearch runs the keyless sources (Wikipedia plus the weather and news
+feeds) and configured keyed sources, in parallel; reciprocal-rank fusion deduplicates candidates. DDG HTML is
+opt-in (`YUNSHU_WEB_DDG=1`) — best effort, and off by default because it blocks automated queries. SearXNG is
+optional and requires an explicit instance, never required or recommended. Query text
 leaves the machine to these providers. `yunshu config` shows the most recent query-free provider health snapshot;
 `/tavily/providers` shows live health. Three consecutive failures trigger bounded exponential backoff; a
 half-open probe restores a recovered source. Captcha/rate limits back off immediately.
@@ -106,7 +107,7 @@ There is no image-index fallback for DDG/Wikipedia. Requested image descriptions
 
 ## Reproducible client checks
 
-Install real SDK packages only in an isolated environment under `/Volumes/P5Plus/yunshu-test-envs`.
+Install real SDK packages only in an isolated environment outside the serving venv.
 `uv` installs Python packages; do not install them into the serving venv. Run:
 
 ```sh

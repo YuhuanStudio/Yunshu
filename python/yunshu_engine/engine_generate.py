@@ -25,9 +25,9 @@ from . import (
     next_turn,
 )
 from .engine_media import _request_temp_files
-from .exceptions import EngineStoppedError
 from .memory_admission import (
     MemoryAdmissionError,
+    is_memory_refusal,
     memory_limit_error,
     metal_oom_refusal,
     refusal_text,
@@ -883,11 +883,7 @@ class GenerateMixin:
                     request_id=req_id,
                     finish_reason="error",
                     finished=True,
-                    error=(
-                        refusal_text(exc)
-                        if isinstance(exc, (MemoryAdmissionError, EngineStoppedError))
-                        else str(exc)
-                    ),
+                    error=(refusal_text(exc) if is_memory_refusal(exc) else str(exc)),
                     prompt_tokens=prompt_tokens,
                     completion_tokens=_completion_count(stats),
                 )

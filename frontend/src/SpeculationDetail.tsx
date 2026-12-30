@@ -1,3 +1,4 @@
+import { BarChart } from "@yuhuanowo/yunui";
 import { pairText } from "./pair-text.ts";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import type { Row } from "./RequestTrace";
@@ -8,8 +9,7 @@ const pct = (rate: number | null, digits = 0) =>
   rate == null ? "—" : `${number(rate * 100, digits)}%`;
 
 /**
- * Acceptance per draft depth: one fixed-height column per depth, the fill is accepted / drafted.
- * The numbers sit under the columns, so the figure never depends on the bar alone.
+ * Acceptance per draft depth, accepted / drafted in percent.
  */
 export function DepthBars({
   depths,
@@ -20,37 +20,31 @@ export function DepthBars({
 }) {
   if (!depths.length) return null;
   return (
-    <ul
-      className="flex items-end gap-2 tabular-nums"
+    <div
       data-testid={testId}
-      aria-label={t("requests.spec.depthLabel")}
-    >
-      {depths.map((d) => (
-        <li
-          key={d.depth}
-          className="flex min-w-0 max-w-14 flex-1 flex-col items-center gap-1"
-          title={t("requests.spec.depthTip", {
+      data-depths={depths.length}
+      title={depths
+        .map((d) =>
+          t("requests.spec.depthTip", {
             depth: d.depth,
             accepted: number(d.accepted, 0),
             drafted: number(d.drafted, 0),
-          })}
-        >
-          <span className="text-xs">{pct(d.rate)}</span>
-          <span
-            aria-hidden="true"
-            className="relative block h-10 w-full overflow-hidden rounded-sm bg-muted"
-          >
-            <span
-              className="absolute inset-x-0 bottom-0 bg-primary"
-              style={{ height: `${Math.round((d.rate ?? 0) * 100)}%` }}
-            />
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t("requests.spec.depthN", { depth: d.depth })}
-          </span>
-        </li>
-      ))}
-    </ul>
+          }),
+        )
+        .join("\n")}
+    >
+      <BarChart
+        density="compact"
+        height={88}
+        ariaLabel={t("requests.spec.depthLabel")}
+        formatValue={(v) => `${number(v, 0)}%`}
+        data={depths.map((d) => ({
+          id: String(d.depth),
+          label: t("requests.spec.depthN", { depth: d.depth }),
+          value: d.rate == null ? null : d.rate * 100,
+        }))}
+      />
+    </div>
   );
 }
 

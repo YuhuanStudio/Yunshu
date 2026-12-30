@@ -40,8 +40,12 @@ class SearchRequest(CompatRequest):
     start_date: date | None = None
     end_date: date | None = None
     days: int | None = Field(None, ge=0)
-    max_age_hours: float | None = Field(None, ge=0)
+    # Tavily's own range is -1 to 720 and -1 is its default, meaning "no limit"; a client
+    # that sends the default must not be refused. A negative value is treated as no limit.
+    max_age_hours: float | None = Field(None, ge=-1)
     fetch_timeout: float | None = Field(None, gt=0, le=60)
+    # Declared so a request that asks for it can be refused by name (routers/tavily.py,
+    # UNHONOURED); nothing here caches a search, and this is not a field of Tavily's /search.
     cache_fallback: bool = False
     include_published_date: bool = False
     filter_by_published_date: bool = False
@@ -142,6 +146,9 @@ class CrawlRequest(CompatRequest):
     include_favicon: bool = False
     extract_depth: Literal["basic", "advanced"] = "basic"
     format: Literal["markdown", "text"] = "markdown"
+    # Declared so a request that asks for it can be refused by name (routers/tavily.py,
+    # UNHONOURED); a crawl returns the pages the site holds and this is not a field of
+    # Tavily's /crawl.
     categories: list[str] | None = None
 
     @field_validator(

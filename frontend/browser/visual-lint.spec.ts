@@ -305,7 +305,7 @@ test("phone top bar is the hamburger, the title and the status pill; search and 
     expect(controls).toBe(2); // the hamburger and the status pill
     await expect(header.getByTestId("footer-compact")).toBeVisible();
     await expect(header.getByTestId("live-phase")).toHaveCount(0);
-    await expect(header.getByTestId("bell-badge")).toHaveCount(0);
+    await expect(header.locator('[data-testid="bell"] button > span')).toHaveCount(0);
     const over = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
@@ -313,7 +313,7 @@ test("phone top bar is the hamburger, the title and the status pill; search and 
     await page.getByRole("button", { name: "開啟導覽" }).click();
     const sheet = page.getByRole("navigation", { name: /./ }).first();
     await expect(page.getByRole("button", { name: "搜尋" })).toBeVisible();
-    await expect(page.getByTestId("bell-badge")).toBeAttached();
+    await expect(page.getByTestId("bell")).toBeAttached();
     await expect(sheet).toBeVisible();
     // leave the app: a reload still in flight interrupted the next width's navigation in WebKit
     await page.goto("about:blank");

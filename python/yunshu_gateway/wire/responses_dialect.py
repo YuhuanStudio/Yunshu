@@ -1185,16 +1185,26 @@ def own_input_messages(messages: list[dict], instructions=None) -> list[dict]:
     return list(messages)
 
 
+def memory_abort_args(exc: Exception) -> tuple[str, str]:
+    """The ``response.failed`` code and message of a memory failure, one answer for both Responses
+    stream sites (the dialect's round and the server-tool round) so neither invents its own wording:
+    a prompt that does not fit is the request's fault, a refusal that asks for a retry names itself
+    and the classifier's message says how long to wait, anything else is the device running out."""
+    from .errors import classify
+
+    prompt_body = openai_prompt_too_long(exc)
+    if prompt_body is not None:
+        return "context_length_exceeded", prompt_body["error"]["message"]
+    info = classify(exc)
+    if info.retryable:
+        return info.kind, info.message
+    return "server_error", "Insufficient GPU memory"
+
+
 def abort_frames(enc, exc: Exception) -> list[bytes]:
     """The terminal SSE frames of a stream that failed: the encoder's ``response.failed`` and [DONE]."""
     if isinstance(exc, MemoryError):
-        prompt_body = openai_prompt_too_long(exc)
-        events = enc.abort(
-            "context_length_exceeded" if prompt_body else "server_error",
-            prompt_body["error"]["message"]
-            if prompt_body
-            else "Insufficient GPU memory",
-        )
+        events = enc.abort(*memory_abort_args(exc))
     else:
         refused = isinstance(exc, TemplateRefusalError)
         events = enc.abort(

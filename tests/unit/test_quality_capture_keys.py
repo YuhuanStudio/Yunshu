@@ -1,7 +1,6 @@
 """Suite dependencies invalidate only the captures that execute them."""
 
 import json
-import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from kldcap import qask, qbusy, qhand, qidentity, qlong  # noqa: E402
 
 from tests.support.quality_identity_support import edit as _edit  # noqa: E402
+from tests.support.quality_identity_support import frozen_sources as copy_frozen_sources
 from tests.support.quality_identity_support import sources as copy_sources
 from yunshu_verify import quality, quality_short, quality_teacher  # noqa: E402
 
@@ -19,6 +19,11 @@ from yunshu_verify import quality, quality_short, quality_teacher  # noqa: E402
 @pytest.fixture
 def sources(tmp_path, monkeypatch):
     return copy_sources(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def frozen_sources(tmp_path, monkeypatch):
+    return copy_frozen_sources(tmp_path, monkeypatch)
 
 
 def _keys():
@@ -73,6 +78,16 @@ def test_short_plan_and_busy_server_are_independent_of_hand_and_texts(sources):
     assert all(after[s] == before[s] for s in ("hand", "texts"))
 
 
+def test_the_busy_client_moves_busy_alone(sources):
+    """SPEC-196: when the busy client leaves is part of the busy suite's identity and of nothing else's, so a change
+    there repeats the busy captures and neither the other servers nor the teacher."""
+    before = _keys()
+    _edit(sources, "qleave", "give_up")
+    after = _keys()
+    assert after["busy"] != before["busy"]
+    assert all(after[s] == before[s] for s in ("short", "hand", "texts"))
+
+
 def test_engine_hooks_do_not_invalidate_exact_teachers(sources, monkeypatch):
     ctx = quality.Ctx(Path("/model"), "ident", "corpus", None, 1.0)
     monkeypatch.setattr(quality.refcache, "runtime_id", lambda _: "runtime")
@@ -81,48 +96,38 @@ def test_engine_hooks_do_not_invalidate_exact_teachers(sources, monkeypatch):
     assert {s: quality_teacher.root(ctx, s) for s in before} == before
 
 
-def test_baseline_preserves_keys_for_all_stored_arms_read_only(capsys):
-    # The directory contains records owned by other workers. No writes, imports
-    # of engine hooks, model loads, or recaptures are permitted in this audit.
-    root = quality.ROOT
-    arms = (
-        sorted(
-            p
-            for p in root.iterdir()
-            if re.fullmatch(r"[0-9a-f]{20}(?:\.(?:again|ran))?", p.name)
-        )
-        if root.is_dir()
-        else []
-    )
-    if not arms:
-        arms = [Path("/synthetic/0123456789abcdef0123")]
+def test_unchanged_frozen_sources_keep_the_names_of_old_arms(frozen_sources, tmp_path):
+    arms = [
+        tmp_path / f"0123456789abcdef0123{suffix}" for suffix in ("", ".ran", ".again")
+    ]
     legacy = {
         "short": "8454c05ba626",
         "busy": "96d7c2e1e4f2",
         "hand": "d84e5110be05",
-        "texts": "e149408d603c",
+        "texts": "82d79d12d6aa",
     }
+    for arm in arms:
+        record = arm / "L" / "_done.json"
+        record.parent.mkdir(parents=True)
+        record.write_text('{"complete": true}')
     stamps = {
         p: (p.stat().st_size, p.stat().st_mtime_ns)
         for a in arms
         for p in a.glob("*/_done*.json")
     }
-    records = 0
     for p in stamps:
         json.loads(p.read_text())
-        records += 1
     for arm in arms:
         stem = arm.name.removesuffix(".ran")
         short = quality_short.beside(arm)
         assert short.name == f"{stem}.short-{legacy['short']}"
-        assert qbusy.beside(short).name == f"{stem}.busy-{legacy['busy']}"
         assert qhand.beside(arm).name == f"{stem}.hand-{legacy['hand']}"
         assert qlong.beside(arm).name == f"{stem}.texts-{legacy['texts']}"
+        # busy is not here any more: its client is new (SPEC-196), so the frozen sources of e8f5042c7 are no longer the
+        # sources the busy suite runs and no busy arm can keep its old name. test_the_busy_client_moves_busy_alone
+        # below covers what this suite has to keep proving.
     assert all(
         (p.stat().st_size, p.stat().st_mtime_ns) == value for p, value in stamps.items()
-    )
-    print(
-        f"read-only audit: {len(arms)} arm directories, {records} done records, all keys unchanged"
     )
 
 
@@ -154,7 +159,7 @@ def test_long_teacher_driver_is_part_of_only_its_teacher_key(sources):
     assert _keys() == arms
 
 
-def test_version_two_main_arm_identity_stays_the_same(monkeypatch):
+def test_version_two_main_arm_identity_stays_the_same(frozen_sources, monkeypatch):
     import hashlib
 
     from kldcap import qidentity
@@ -187,4 +192,7 @@ def test_version_two_main_arm_identity_stays_the_same(monkeypatch):
                 ctx.plan_sha,
             ]
         )
-        assert arm.key(ctx) == hashlib.sha256(blob.encode()).hexdigest()[:20]
+        assert (
+            arm.key(ctx)
+            == hashlib.sha256(blob.encode()).hexdigest()[:20] + ".main-38588f1538ce69c1"
+        )

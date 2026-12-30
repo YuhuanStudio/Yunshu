@@ -47,7 +47,11 @@ from typing import Any
 
 import numpy as np
 
-from .apc_manager import SpillDiskStore, disk_reads_allowed
+from .apc_manager import (
+    DEFAULT_PREFILL_TPS,
+    SpillDiskStore,
+    disk_reads_allowed,
+)
 from .token_prefix import starts_with
 
 logger = logging.getLogger(__name__)
@@ -63,9 +67,6 @@ _MAGIC = b"YSCX1\0\0\0"
 _TRAILER = struct.Struct("<QI8s")  # header length, header crc32, magic
 OVERSHOOT_DELETE = (
     1.5  # over this multiple of its cap a tier deletes instead of waiting for the mover
-)
-DEFAULT_PREFILL_TPS = (
-    1500.0  # until a real prefill has been observed (conservative: high)
 )
 _TWO_BYTE = {"BF16", "F16"}
 
@@ -534,6 +535,8 @@ class FileTier:
         self.is_last = is_last
         self.index: dict[int, _Entry] = {}
         self._lock = threading.RLock()
+        self._quarantine_epochs: dict[int, int] = {}
+        self._quarantined: set[int] = set()
         self._avail = (0.0, False)
         self._check: Any = None
         self._last_ok = 0.0
@@ -647,6 +650,9 @@ class FileTier:
                     ENCODED_SUFFIX,
                 ) or not p.stem.startswith("exact_"):
                     continue
+                if p.with_suffix(p.suffix + ".quarantined").exists():
+                    self._unlink(p)
+                    continue
                 with open(
                     p, "rb"
                 ) as probe:  # an I/O error is the volume's, not the file's
@@ -667,6 +673,9 @@ class FileTier:
                 tokens = tuple(
                     int(x) for x in meta.get("token_ids", "").split(",") if x
                 )
+                if int(meta["cache_hash"]) in self._quarantined:
+                    self._unlink(p)
+                    continue
                 self.index[int(meta["cache_hash"])] = _Entry(
                     p,
                     p.stat().st_size,
@@ -759,6 +768,28 @@ class FileTier:
             e.orig, self.decode_bps, e.ratio if e.encoded else 1.0
         )
 
+    def invalidate_exact(self, keys):
+        with self._lock:
+            for key in keys:
+                self._quarantined.add(key)
+                self._quarantine_epochs[key] = self._quarantine_epochs.get(key, 0) + 1
+                # Never create a directory on the boot disk for a missing mount.
+                # The primary's durable key also reapplies this on reconnection.
+                if ensure_root(self.root):
+                    self.dir.mkdir(parents=True, exist_ok=True)
+                    for suffix in (RAW_SUFFIX, ENCODED_SUFFIX):
+                        path = self.dir / (_hex_for(key) + suffix)
+                        path.with_suffix(path.suffix + ".quarantined").touch()
+                self.drop(key)
+
+    def allow_exact(self, key):
+        # Only a newly published primary checkpoint can revive its lower copies.
+        with self._lock:
+            self._quarantined.discard(key)
+            for suffix in (RAW_SUFFIX, ENCODED_SUFFIX):
+                path = self.dir / (_hex_for(key) + suffix)
+                path.with_suffix(path.suffix + ".quarantined").unlink(missing_ok=True)
+
     def drop(self, h: int) -> None:
         with self._lock:
             e = self.index.pop(h, None)
@@ -785,6 +816,13 @@ class FileTier:
 
     def put(self, src: Path, cache_hash: int, meta: dict, orig: int) -> bool:
         """Copy (or encode) ``src`` here. False when this tier cannot take it now."""
+        with self._lock:
+            epoch = self._quarantine_epochs.get(cache_hash, 0)
+            if cache_hash in self._quarantined or any(
+                (self.dir / (_hex_for(cache_hash) + suffix + ".quarantined")).exists()
+                for suffix in (RAW_SUFFIX, ENCODED_SUFFIX)
+            ):
+                return False
         if not self.available():
             return False
         encode = False
@@ -845,6 +883,9 @@ class FileTier:
             self._moving.discard(dst)
         tokens = tuple(int(x) for x in meta.get("token_ids", "").split(",") if x)
         with self._lock:
+            if epoch != self._quarantine_epochs.get(cache_hash, 0):
+                self._unlink(dst)
+                return False
             self.index[int(cache_hash)] = _Entry(
                 dst,
                 written,
@@ -955,6 +996,9 @@ class TieredDiskStore(SpillDiskStore):
         """Add a lower tier; the lower tiers stay ordered by measured read bandwidth. Tiers on
         the same volume (the primary store included) are told apart by their directory name."""
         tier.owner = self
+        _lock, _epochs, invalid = self._quarantine_state()
+        if invalid:
+            tier.invalidate_exact(invalid)
         self.lower.append(tier)
         self.lower.sort(key=lambda t: -(t.profile.read_bps if t.profile else 0.0))
         for i, t in enumerate(self.lower):
@@ -1234,6 +1278,7 @@ class TieredDiskStore(SpillDiskStore):
                 )
                 tier.drop(h)
                 return None
+        self.last_loaded_key = h
         return loaded
 
     # ── supersede across tiers ─────────────────────────────────────────
@@ -1265,6 +1310,14 @@ class TieredDiskStore(SpillDiskStore):
         if ok:
             self._tok_cache().pop(cache_hash, None)
         return ok
+
+    def invalidate_exact(self, keys):
+        keys = set(keys)
+        for tier in self.lower:
+            tier.invalidate_exact(keys)
+        super().invalidate_exact(keys)
+        for key in keys:
+            self._where.pop(key, None)
 
     # ── placement ──────────────────────────────────────────────────────
     def _evict_path(self, path) -> bool:
@@ -1316,6 +1369,11 @@ class TieredDiskStore(SpillDiskStore):
         self._remove_primary(path)
 
     def _enqueue_shard(self, shard_id, block_hashes, payload, **kw):
+        _lock, _epochs, invalid = self._quarantine_state()
+        if getattr(payload, "cache_hash", None) in invalid:
+            # A healthy re-store must wait for quarantined readers to release
+            # the old inode, rather than reviving it through upstream dedup.
+            return super()._enqueue_shard(shard_id, block_hashes, payload, **kw)
         path = self._shard_path(shard_id)
         with self._lease_lock:
             revived = path in self._deferred and path.exists()
@@ -1330,16 +1388,26 @@ class TieredDiskStore(SpillDiskStore):
 
     def _write_payload(self, shard_id, block_hashes, payload) -> bool:
         ok = super()._write_payload(shard_id, block_hashes, payload)
-        if ok:
-            h = getattr(payload, "cache_hash", None)
-            if h is not None:
-                for t in (
-                    self.lower
-                ):  # the fresh copy is the fastest one: drop slower duplicates
-                    if h in t.index:
-                        t.drop(h)
-            self._wake.set()
-        return ok
+        lock, epochs, invalid = self._quarantine_state()
+        key = getattr(payload, "cache_hash", None)
+        with lock:
+            if key in invalid or getattr(payload, "write_epoch", 0) != epochs.get(
+                key, 0
+            ):
+                self._purge_exact_file(key)
+                return False
+            if ok:
+                h = getattr(payload, "cache_hash", None)
+                if h is not None:
+                    for tier in self.lower:
+                        tier.allow_exact(h)
+                    for t in (
+                        self.lower
+                    ):  # the fresh copy is the fastest one: drop slower duplicates
+                        if h in t.index:
+                            t.drop(h)
+                self._wake.set()
+            return ok
 
     def _own_files(self):
         """(mtime, size, hash, path) of this model's primary-store files, oldest first."""

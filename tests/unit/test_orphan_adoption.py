@@ -210,6 +210,17 @@ def test_adopter_gets_rebased_stats_so_replay_is_no_speed():
     _run(main())
 
 
+def test_a_server_made_seed_keeps_its_mark_on_the_way_to_the_engine():
+    """A client that sends its request again after a broken connection finds the running reply by the request without this seed."""
+    from yunshu_engine.request import SamplingParams
+    from yunshu_gateway.request_common import fold_seed
+    from yunshu_gateway.routers._chat_shared import per_choice_seed
+
+    made = per_choice_seed(None, 0)
+    assert isinstance(fold_seed(made), oa.AutoSeed)
+    assert isinstance(SamplingParams(seed=made).seed, oa.AutoSeed)
+
+
 def test_server_made_seed_is_not_identity():
     from yunshu_gateway.routers._chat_shared import per_choice_seed
 

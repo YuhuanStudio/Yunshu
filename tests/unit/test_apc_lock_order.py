@@ -65,6 +65,8 @@ def _tracked(tmp_path, tracker):
     store._chunks.lock = w("chunk_refs", store._chunks.lock)
     store.__dict__["_handoff"] = (w("handoff", threading.Lock()), {})
     store.__dict__["_serve"] = (w("serve", threading.Lock()), {})
+    quarantine, epochs, invalid = store._quarantine_state()
+    store.__dict__["_quarantines"] = (w("quarantine", quarantine), epochs, invalid)
     store.__dict__["_meta_parse_lock"] = w("meta_parse", threading.Lock())
     lineage = store.__dict__.get("_lineage")
     if lineage is not None:
@@ -81,6 +83,12 @@ def _workload(mgr, store, budget):
         mgr._persist_behind(key)
         store.flush()
         keys.append((key, tokens))
+    # a quarantined checkpoint: its file goes, a new publication under the same key replaces it
+    bad, bad_tokens = keys[0]
+    mgr.invalidate_exact([bad])
+    mgr.store_exact_cache(list(bad_tokens), _cache(len(bad_tokens)), _owned=True)
+    mgr._persist_behind(bad)
+    store.flush()
     key, tokens = keys[-1]
     mgr._spill(key, mgr._exact_cache[key]) if key in mgr._exact_cache else None
     mgr._exact_cache.clear()
@@ -115,6 +123,9 @@ def test_every_cache_lock_pair_is_taken_in_the_documented_order(tmp_path):
     assert not against, f"taken against {ORDER}: {against}"
     # the two locks of the deadlock were both exercised, in the one order
     assert ("budget", "chunk_refs") in tracker.edges
+    # removing a quarantined file tells the budget and the chunk references while the quarantine is held
+    assert ("quarantine", "budget") in tracker.edges
+    assert ("quarantine", "chunk_refs") in tracker.edges
 
 
 def test_the_check_reports_a_reversed_pair(tmp_path):

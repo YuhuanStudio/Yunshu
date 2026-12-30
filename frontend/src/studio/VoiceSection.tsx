@@ -5,6 +5,7 @@ import {
   Card,
   Field,
 } from "@yuhuanowo/yunui";
+import { ChatMessage } from "@yuhuanowo/yunui/chat";
 import { Mic, PhoneOff, Plug } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
@@ -215,9 +216,9 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" aria-live="polite" data-testid="voice-captions">
           {turns.length === 0 && <p className="m-auto text-sm text-muted-foreground">{connected ? t("studio.voice.hold") : t("studio.voice.empty")}</p>}
           {turns.map((x, i) => (
-            <p key={i} className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${x.role === "user" ? "self-end bg-muted" : "self-start border border-border"}`}>
+            <ChatMessage key={i} role={x.role} density="compact" name={x.role === "user" ? t("studio.voice.you") : model}>
               {x.text}
-            </p>
+            </ChatMessage>
           ))}
         </div>
         <Button

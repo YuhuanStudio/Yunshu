@@ -67,7 +67,7 @@ scripts/dev/release_check main --label-prefix <prefix>
 scripts/dev/release_check main --dry-run     # preview only: no CI, no GPU jobs
 ```
 
-`release_check` 把以 SHA 為鍵的證據保存在 `/Volumes/P5Plus/yunshu-build/release-check/`，固定使用乾淨的工作樹，並印出 agentbench 的收集指令。CI、關卡、M3 sweep 與代理相容性會阻擋發版；agentbench 以優先權 -3 執行，僅供參考，但其結果仍必須收集並記錄。絕不要直接執行 `gate.sh`：`yunshu-verify gate` 透過 GPU 佇列提交並保存成功階段的證據，所以重跑會略過已通過的部分。請檢查每個已完成工作的結束狀態與最終的證據紀錄。
+`release_check` 把以 SHA 為鍵的證據保存在 `<store>/release-check/`，固定使用乾淨的工作樹，並印出 agentbench 的收集指令。CI、關卡、M3 sweep 與代理相容性會阻擋發版；agentbench 以優先權 -3 執行，僅供參考，但其結果仍必須收集並記錄。絕不要直接執行 `gate.sh`：`yunshu-verify gate` 透過 GPU 佇列提交並保存成功階段的證據，所以重跑會略過已通過的部分。請檢查每個已完成工作的結束狀態與最終的證據紀錄。
 
 </Step>
 <Step>

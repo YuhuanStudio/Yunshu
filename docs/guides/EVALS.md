@@ -6,6 +6,10 @@ The OpenAI-compatible Evals API stores definitions, runs and output items locall
 Use the OpenAI SDK with Yunshu's `/v1` base URL. Twelve routes cover eval CRUD,
 run create/list/retrieve/cancel/delete and output-item list/retrieve.
 
+**The upstream shape has an end date.** OpenAI's Evals API is scheduled to shut down on **2026-11-30**; its
+deprecations page names an external tool as the replacement. These routes are served here as a local API, so an
+eval written against them keeps working.
+
 ## Grade a supplied response
 
 This example uses a lexical grader and does not invoke a model:

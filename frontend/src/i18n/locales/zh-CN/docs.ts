@@ -41,6 +41,7 @@ const docs: Shape<typeof zh> = {
   "reference.link": "OpenAPI ↗",
   sse: "服务器发送事件（SSE）",
   "toc.title": "本页内容",
+  "nav.hidden": "还有 {n} 页",
   "nav.back": "返回控制台",
   "nav.reference": "交互式 API 参考（OpenAPI）",
   "pager": "上一页与下一页",

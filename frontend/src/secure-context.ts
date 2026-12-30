@@ -1,3 +1,5 @@
+import { copyToClipboard } from "@yuhuanowo/yunui";
+
 /**
  * Browser APIs that exist only in a secure context (HTTPS or localhost).
  *
@@ -20,24 +22,7 @@ export function randomId(): string {
 
 /** Copy text; rejects when nothing was copied, so callers can say so. */
 export async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } finally {
-    area.remove();
-  }
-  if (!ok) throw new Error("copy failed");
+  if (!(await copyToClipboard(text))) throw new Error("copy failed");
 }
 
 /** Recording needs a secure context: over LAN HTTP the browser does not expose the microphone at all. */

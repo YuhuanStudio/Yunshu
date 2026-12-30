@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 from fastapi import FastAPI, Request
@@ -35,6 +36,80 @@ def _metal_compiler_in_chain(
     return _metal_compiler_in_chain(
         exc.__cause__, _depth + 1, seen
     ) or _metal_compiler_in_chain(exc.__context__, _depth + 1, seen)
+
+
+def _cache_owners(registry: object) -> list[object]:
+    """Every loaded engine whose cache can answer, the one the request named first.
+
+    A Metal live-buffer refusal counts buffers for the whole process, not for one model, so one
+    engine's idle checkpoints cannot clear another's: with several models loaded every loaded cache
+    has to give its idle checkpoints back, or the refusal stands. The engine the request named leads
+    (so the one that raised is released first); the pinned engine and every loaded entry follow."""
+    from yunshu_engine.request_tracker import current_request_info
+
+    out: list[object] = []
+
+    def add(engine: object) -> None:
+        if engine is not None and not any(engine is seen for seen in out):
+            out.append(engine)
+
+    model = getattr(current_request_info.get(), "model", None)
+    if model:
+        with contextlib.suppress(Exception):  # an unknown name still gets its 507
+            add(registry.engine_if_loaded(registry.canonical_id(model)))  # type: ignore[attr-defined]
+    add(getattr(registry, "engine", None))
+    manager = getattr(registry, "model_manager", None)
+    if manager is not None:
+        for entry in manager.list_entries():
+            if getattr(entry, "is_loaded", False):
+                add(getattr(entry, "engine", None))
+    return out
+
+
+def _fold_gave(total: dict | None, one: dict) -> dict:
+    """One engine's answer folded into the running total, on the keys the 507 log line reads."""
+    if total is None:
+        total = {
+            "dropped": 0,
+            "idle": 0,
+            "buffers_before": 0,
+            "buffers_after": 0,
+            "engines": 0,
+        }
+    for key in ("dropped", "idle", "buffers_before", "buffers_after"):
+        value = one.get(key)
+        if isinstance(value, int):
+            total[key] += value
+    total["engines"] += 1
+    return total
+
+
+async def _give_idle_cache_back(request: Request) -> dict | None:
+    """Every loaded engine's cache gives its idle checkpoints back, or None when none could.
+
+    On the MLX thread like every other cache call, and unowned: the request that raised is over, so
+    there is no lease to hold, and a cache that cannot be reached (no engine, a test double, the ANE
+    path) must not turn a 507 into a 500 — one engine that raises leaves the rest asked."""
+    registry = getattr(request.app.state, "registry", None)
+    if registry is None:
+        return None
+    from yunshu_engine.engine_work import run_unowned
+
+    gave: dict | None = None
+    for engine in _cache_owners(registry):
+        fn = getattr(engine, "apc_release_idle", None)
+        if not callable(fn):
+            continue
+        try:
+            one: dict | None = await run_unowned(fn)
+        except Exception:  # noqa: BLE001
+            logger.debug(
+                "idle cache release after a live-buffer refusal failed", exc_info=True
+            )
+            continue
+        if one:
+            gave = _fold_gave(gave, one)
+    return gave
 
 
 def install_error_handlers(app: FastAPI) -> None:
@@ -277,13 +352,28 @@ def install_error_handlers(app: FastAPI) -> None:
         from yunshu_engine.exceptions import is_resource_count_failure
 
         if is_resource_count_failure(exc):
-            # the Metal live-buffer maximum is held for the life of the process: say so
-            logger.error(
-                "Metal live-buffer limit on %s %s: %s",
-                request.method,
-                request.url.path,
-                exc,
-            )
+            # the Metal live-buffer maximum is a count of buffers, not bytes: freeing memory does not
+            # clear it and the ledger's byte reclaim never fires on it, so the cache gives its idle
+            # checkpoints back here and the next request starts from a cache that let them go
+            gave = await _give_idle_cache_back(request)
+            if gave is not None:
+                logger.error(
+                    "Metal live-buffer limit on %s %s: %s (gave %d idle checkpoint(s) back over %d cache(s), %d -> %d buffers)",
+                    request.method,
+                    request.url.path,
+                    exc,
+                    gave.get("dropped", 0),
+                    gave.get("engines", 0),
+                    gave.get("buffers_before", 0),
+                    gave.get("buffers_after", 0),
+                )
+            else:
+                logger.error(
+                    "Metal live-buffer limit on %s %s: %s",
+                    request.method,
+                    request.url.path,
+                    exc,
+                )
             msg = (
                 "The GPU live-buffer limit was reached; restart the server to clear it"
             )

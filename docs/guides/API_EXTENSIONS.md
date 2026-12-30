@@ -16,6 +16,23 @@ The Gemini API under `/v1beta` ([GEMINI_OLLAMA.md](GEMINI_OLLAMA.md#gemini-api))
 The route and field list is in [API_SURFACE.md](API_SURFACE.md#yunshu-extensions).
 The extensions are tested with a fake engine in `tests/unit/test_api_extensions.py`, and against a real server with the OpenAI, Anthropic and Ollama SDKs in `scripts/realmodel/smoke_api_extensions.py`.
 
+## Discovering extensions
+
+`GET /version` identifies `service: "yunshu"` and returns a `features` object with `schema_version: 1`.
+Clients can use its `requests`, `leases` and `event_stream` paths instead of guessing from a model name.
+`progress.sse_comments` and `progress.interval_s` follow the current progress setting; `server_tools.web_search`
+and `server_tools.code_execution` report whether those tools are enabled in configuration. Model support,
+installed dependencies and the caller's permissions still determine whether a particular operation succeeds.
+Leases require an admin; requests and events retain their usual permissions and caller visibility.
+
+HTTP responses passing through the gateway extension middleware carry `X-Yunshu-Server: yunshu`, including
+compatibility routes such as `/api/version` and model lists. Browser CORS responses expose this header and
+`X-Yunshu-Ignored-Fields`. The latter names accepted fields with no effect: for example, a caller without
+admin permission can generate with `keep_alive`, but receives `keep_alive` in that header because the
+server's own residency policy applies. Tracked generation responses also include it in
+`x_yunshu.ignored_fields`, alongside any fields ignored by the protocol adapter. A single-model server,
+which never unloads its model on an idle timer, reports `keep_alive` as ignored too.
+
 ## What other servers expose, and what Yunshu took
 
 | Server | What it exposes | Taken | Left out, and why |

@@ -45,6 +45,40 @@ def test_the_output_folder_is_read_as_it_was_made(box):
     assert names(c) == [] and not out.exists()
 
 
+def test_output_cleanup_needs_no_shutil_descriptor_support(box, monkeypatch):
+    import shutil
+
+    c, host = box
+    out = cfiles.make_output_dir(c, "call")
+    (out / "sub").mkdir()
+    (out / "sub" / "data").write_bytes(b"x")
+    (out / "sub" / "link").symlink_to(host, target_is_directory=True)
+
+    def unavailable(*args, **kwargs):
+        raise NotImplementedError("dir_fd unavailable on this platform")
+
+    monkeypatch.setattr(shutil, "rmtree", unavailable)
+    cfiles.drop_output_dir(c, "call")
+    assert not out.exists()
+    assert (host / "key.txt").read_text() == "secret"
+
+
+def test_cleanup_refuses_a_directory_swapped_for_a_link_after_stat(box, monkeypatch):
+    c, host = box
+    out = cfiles.make_output_dir(c, "call")
+    opened = os.open
+
+    def replace(name, flags, *args, **kwargs):
+        if name == "call":
+            out.rmdir()
+            out.symlink_to(host, target_is_directory=True)
+        return opened(name, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", replace)
+    cfiles.drop_output_dir(c, "call")
+    assert (host / "key.txt").read_text() == "secret"
+
+
 @pytest.mark.parametrize("swapped", ["the folder", "its parent", "a file", "nothing"])
 def test_a_link_left_by_the_command_is_not_followed(box, swapped):
     c, host = box
@@ -167,3 +201,19 @@ def test_a_socket_counts_against_the_limit_like_a_request():
     ):
         pass
     assert refused.value.code == 1013
+
+
+def test_an_entry_the_command_locked_does_not_keep_the_others(box):
+    c, _ = box
+    out = cfiles.make_output_dir(c, "call")
+    locked = out / "locked"
+    locked.mkdir()
+    (locked / "in").write_bytes(b"x")
+    for i in range(5):
+        (out / f"f{i}").write_bytes(b"x")
+    locked.chmod(0)
+    try:
+        cfiles.drop_output_dir(c, "call")
+        assert [p.name for p in out.iterdir()] == ["locked"]
+    finally:
+        locked.chmod(0o700)

@@ -1,3 +1,4 @@
+import { CodeBlock } from "./LazyCodeBlock";
 import { useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -267,12 +268,14 @@ export function ToolsTester({
         {tab === "tools" ? (
           <div className="space-y-1.5">
             <Field id="tools-defs" label={t("playground.tools.defs.label")}>
-              <Textarea autoGrow maxRows={16}
-              className="min-h-40 font-mono text-xs"
-              value={defs}
-              spellCheck={false}
-              onChange={(e) => setDefs(e.target.value)}
-            />
+              <Textarea
+                autoGrow
+                maxRows={16}
+                className="min-h-40 font-mono text-xs"
+                value={defs}
+                spellCheck={false}
+                onChange={(e) => setDefs(e.target.value)}
+              />
             </Field>
             <p
               className={`text-xs ${checked.ok ? "text-muted-foreground" : "text-error"}`}
@@ -287,12 +290,14 @@ export function ToolsTester({
         ) : (
           <div className="space-y-1.5">
             <Field id="tools-schema" label={t("playground.tools.schema.label")}>
-              <Textarea autoGrow maxRows={16}
-              className="min-h-40 font-mono text-xs"
-              value={schemaText}
-              spellCheck={false}
-              onChange={(e) => setSchemaText(e.target.value)}
-            />
+              <Textarea
+                autoGrow
+                maxRows={16}
+                className="min-h-40 font-mono text-xs"
+                value={schemaText}
+                spellCheck={false}
+                onChange={(e) => setSchemaText(e.target.value)}
+              />
             </Field>
             {"error" in schema && (
               <p
@@ -314,11 +319,13 @@ export function ToolsTester({
         )}
         <div className="space-y-1.5">
           <Field id="tools-prompt" label={t("playground.tools.prompt.label")}>
-            <Textarea autoGrow maxRows={16}
-            className="min-h-16 text-sm"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-          />
+            <Textarea
+              autoGrow
+              maxRows={16}
+              className="min-h-16 text-sm"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -367,7 +374,7 @@ export function ToolsTester({
               return (
                 <li
                   key={i}
-                  className="space-y-2 rounded-lg bg-(--bg-elevated) p-3"
+                  className="card space-y-2 p-3"
                   data-testid="tool-round"
                 >
                   <p className="text-sm font-semibold">
@@ -389,7 +396,8 @@ export function ToolsTester({
                     </span>
                   </p>
                   {r.toolCalls.map((c) => {
-                    const bad = !c.known || !!c.parseError || c.issues.length > 0;
+                    const bad =
+                      !c.known || !!c.parseError || c.issues.length > 0;
                     const validity = !c.known
                       ? t("playground.tools.call.unknown")
                       : c.parseError
@@ -400,71 +408,76 @@ export function ToolsTester({
                             })
                           : t("playground.tools.call.valid");
                     return (
-                    <div
-                      key={c.id}
-                      className="space-y-1.5"
-                      data-testid="tool-call"
-                      data-call={c.name}
-                    >
-                      <ToolCall
-                        title={c.name || "—"}
-                        status={bad ? "error" : "success"}
-                        summary={validity}
-                        input={
-                          c.parseError == null
-                            ? JSON.stringify(c.args, null, 2)
-                            : c.rawArguments
-                        }
-                        defaultOpen
-                        labels={{
-                          success: validity,
-                          error: validity,
-                          input: t("playground.tools.call.args"),
-                          copy: t("playground.tools.call.copy"),
-                          copied: t("playground.tools.call.copied"),
-                          copyFailed: t("playground.tools.call.copyFailed"),
-                          showMore: t("playground.tools.call.showMore"),
-                          showLess: t("playground.tools.call.showLess"),
-                        }}
-                      />
-                      {c.issues.length > 0 && (
-                        <ul className="space-y-0.5 font-mono text-xs text-error">
-                          {c.issues.map((x, k) => (
-                            <li key={k}>
-                              {x.path} {x.message}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {i === rounds.length - 1 && waiting && (
-                        <>
-                          <Field id={`res-${c.id}`} label={t("playground.tools.call.result", {
-                              name: c.name,
-                            })}>
-                            <Textarea autoGrow maxRows={16}
-                            className="min-h-12 font-mono text-xs"
-                            value={d.results[c.id] ?? ""}
-                            spellCheck={false}
-                            onChange={(e) =>
-                              setRounds((all) =>
-                                all.map((x, k) =>
-                                  k === i
-                                    ? {
-                                        ...x,
-                                        results: {
-                                          ...x.results,
-                                          [c.id]: e.target.value,
-                                        },
-                                      }
-                                    : x,
-                                ),
-                              )
-                            }
-                          />
-                          </Field>
-                        </>
-                      )}
-                    </div>
+                      <div
+                        key={c.id}
+                        className="space-y-1.5"
+                        data-testid="tool-call"
+                        data-call={c.name}
+                      >
+                        <ToolCall
+                          title={c.name || "—"}
+                          status={bad ? "error" : "success"}
+                          summary={validity}
+                          input={
+                            c.parseError == null
+                              ? JSON.stringify(c.args, null, 2)
+                              : c.rawArguments
+                          }
+                          defaultOpen
+                          labels={{
+                            success: validity,
+                            error: validity,
+                            input: t("playground.tools.call.args"),
+                            copy: t("playground.tools.call.copy"),
+                            copied: t("playground.tools.call.copied"),
+                            copyFailed: t("playground.tools.call.copyFailed"),
+                            showMore: t("playground.tools.call.showMore"),
+                            showLess: t("playground.tools.call.showLess"),
+                          }}
+                        />
+                        {c.issues.length > 0 && (
+                          <ul className="space-y-0.5 font-mono text-xs text-error">
+                            {c.issues.map((x, k) => (
+                              <li key={k}>
+                                {x.path} {x.message}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {i === rounds.length - 1 && waiting && (
+                          <>
+                            <Field
+                              id={`res-${c.id}`}
+                              label={t("playground.tools.call.result", {
+                                name: c.name,
+                              })}
+                            >
+                              <Textarea
+                                autoGrow
+                                maxRows={16}
+                                className="min-h-12 font-mono text-xs"
+                                value={d.results[c.id] ?? ""}
+                                spellCheck={false}
+                                onChange={(e) =>
+                                  setRounds((all) =>
+                                    all.map((x, k) =>
+                                      k === i
+                                        ? {
+                                            ...x,
+                                            results: {
+                                              ...x.results,
+                                              [c.id]: e.target.value,
+                                            },
+                                          }
+                                        : x,
+                                    ),
+                                  )
+                                }
+                              />
+                            </Field>
+                          </>
+                        )}
+                      </div>
                     );
                   })}
                   {r.content.trim() && (
@@ -517,9 +530,7 @@ export function ToolsTester({
             <p className="text-xs text-muted-foreground">
               {t("playground.tools.raw")}
             </p>
-            <pre className="overflow-x-auto rounded bg-muted/40 p-2 font-mono text-xs">
-              {structured.content}
-            </pre>
+            <CodeBlock language="json">{structured.content}</CodeBlock>
             <p className="text-xs text-muted-foreground">
               {t("playground.tools.schema.note")}
             </p>

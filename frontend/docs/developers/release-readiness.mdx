@@ -67,7 +67,7 @@ scripts/dev/release_check main --label-prefix <prefix>
 scripts/dev/release_check main --dry-run     # preview only: no CI, no GPU jobs
 ```
 
-`release_check` keeps SHA-keyed evidence under `/Volumes/P5Plus/yunshu-build/release-check/`, pins a clean tree and prints the agentbench collect command. CI, the gate, the M3 sweep and agent compatibility block the release; agentbench runs at priority -3 and is informational, but its result must still be collected and recorded. Never run `gate.sh` directly: `yunshu-verify gate` submits through the GPU queue and preserves successful stage evidence, so a rerun skips what already passed. Read every completed job's exit status and final evidence record.
+`release_check` keeps SHA-keyed evidence under `<store>/release-check/`, pins a clean tree and prints the agentbench collect command. CI, the gate, the M3 sweep and agent compatibility block the release; agentbench runs at priority -3 and is informational, but its result must still be collected and recorded. Never run `gate.sh` directly: `yunshu-verify gate` submits through the GPU queue and preserves successful stage evidence, so a rerun skips what already passed. Read every completed job's exit status and final evidence record.
 
 </Step>
 <Step>

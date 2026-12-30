@@ -1,6 +1,9 @@
 allowBuilds:
   esbuild: true
 
+minimumReleaseAgeExclude:
+  - '@yuhuanowo/yunui@0.3.0'
+
 # YunUI's controls and Fumadocs share these compatible Radix versions. Avoid
 # shipping two copies of collection/focus state machinery in the console shell.
 overrides:

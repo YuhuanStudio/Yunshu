@@ -197,7 +197,7 @@ def test_a_longer_one_on_the_ssd_must_save_more_than_reading_it_costs(
 ):
     _reply(tiers, make)
     _put(tiers, "ssd", 1536, make)
-    tiers.disk.observe_prefill(1000, 1.0)
+    tiers.disk.observe_prefill(5000, 5.0)
     tiers.disk.eff_bps = read_bps
     assert _restored(tiers, plan, [1536]) == want
 
@@ -209,6 +209,13 @@ def test_an_ssd_read_and_a_prefill_are_measured_by_the_plain_store(tiers):
     assert not disk.prefill_observed
     disk.observe_prefill(2000, 1.0)
     assert disk.prefill_tps == 2000
+    # a chat's follow-up turns: 300 tokens and 0.6 s of fixed cost say nothing about the speed of a long prompt
+    for _ in range(50):
+        disk.observe_prefill(300, 0.65)
+    disk.observe_prefill(5000, float("nan"))
+    assert disk.prefill_tps == 2000
+    disk.observe_prefill(8000, 8.0)  # a long one is believed, slower or not
+    assert disk.prefill_tps == pytest.approx(1800)
     disk.exact_cache_bytes = lambda _h: 128 << 20
     disk._note_read(1, 0.5)
     assert disk.eff_bps == pytest.approx((128 << 20) / 0.5)
@@ -232,3 +239,9 @@ def test_a_background_row_leaves_the_standing_reply_alone(tiers, make, extends):
     assert not (hit or {}).get("standing")
     assert tiers.m._standing is held
     assert _restored(tiers, False, [REPLY]) == REPLY  # the person's next turn
+
+
+def test_a_first_short_turn_does_not_set_a_slow_rate(tiers):
+    """The rate decides how much an eviction may leave unwritten and whether a multi-GiB write may stop the GPU thread."""
+    tiers.disk.observe_prefill(260, 0.65)  # 400 tokens/s, nearly all of it fixed cost
+    assert not tiers.disk.prefill_observed

@@ -40,7 +40,10 @@ Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet`, `qwen2_
 | `prompt` | string | no | Text prompt passed to the model. | supported |
 | `temperature` | number | no | 0 to 1. Omitted means the model uses its own default (Whisper: its fallback schedule 0.0 to 1.0). | supported |
 | `seed` | integer | no | Seeds the sampling of Whisper's temperature fallback (default 0), so the same audio and settings always give the same transcript. | extension |
+| `stream` | boolean | no | `true` answers `text/event-stream` with a `transcript.text.delta` event and a `transcript.text.done` event, as the official streaming transcription does. Only with `response_format` `json` or `text`. | supported |
 | `timestamp_granularities` | list of string | no | Pass `word` to request word timestamps. Both `timestamp_granularities` and the SDK spelling `timestamp_granularities[]` are accepted. | supported |
+
+`stream=true` sends the events as the model finishes, not while it works: these ASR models transcribe a whole uploaded file in one pass, so the single `transcript.text.delta` carries the complete transcript. There are no partial transcripts to send.
 
 A clip whose loudest sample is below -60 dBFS (digital silence or noise far under any speech) returns an empty `text` without running the model, and without loading it when it is not loaded yet. Quiet speech is transcribed: the test looks at the peak of the whole clip, and the quietest real speech in the 28 test clips peaks at -42 dBFS.
 
@@ -78,6 +81,10 @@ Translation is a Whisper capability. If neither the loaded model path nor the re
 ## Speech
 
 `POST /v1/audio/speech` accepts a JSON body (or `multipart/form-data` with the same field names). It returns the audio bytes with a `Content-Disposition: attachment; filename=speech.<ext>` header.
+
+The upstream API caps `input` at 4096 characters. Nothing here meters a request per client, so the local limit is wider — 32768 characters, after which long text is split into `segment_size` pieces and synthesized in order — and a request that fits here may be refused upstream.
+
+**The upstream shapes have end dates.** The speech models behind this route are scheduled to shut down on **2027-01-06**, and `/v1/audio/translations` on **2027-02-26** (the upstream deprecations page). These routes are served here as a local API on whatever model is loaded, so a client keeps working past those dates.
 
 | Parameter | Type | Required | Description | Status |
 | --- | --- | --- | --- | --- |

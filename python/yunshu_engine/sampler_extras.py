@@ -99,5 +99,13 @@ def dry_breaker_ids(tokenizer, breakers: Sequence[str]) -> list[int]:
 def mirostat_draw(state: sampler_math.MirostatV2, logprobs: mx.array) -> mx.array:
     """One token ``[1]`` from a ``[1, V]`` temperature-scaled row (one device read)."""
     row = logprobs.astype(mx.float32).reshape(-1)
-    tok = state.pick(np.array(row))
+    values = np.array(row)
+    if not np.isfinite(values).any():
+        # Its ordinary token read must quarantine this row. Do not let numpy's
+        # empty max / invalid categorical probability raise across its peers,
+        # and do not advance adaptive state on a distribution that cannot draw.
+        from .round_driver.finite import NONFINITE_TOKEN
+
+        return mx.array([NONFINITE_TOKEN], dtype=mx.int32)
+    tok = state.pick(values)
     return mx.array([tok], dtype=mx.uint32)

@@ -62,7 +62,7 @@ for (const theme of ["light", "dark"])
         await boot(page, "speech", theme, w, h);
         await page.getByTestId("speech-text").fill("Hello, this is a test of the Yunshu studio speech synthesis.");
         await page.getByTestId("speech-go").click();
-        await expect(page.getByTestId("waveform")).toBeVisible({ timeout: 300_000 });
+        await expect(page.getByTestId("speech-result").getByRole("slider")).toBeVisible({ timeout: 300_000 });
         await expect(page.getByTestId("studio-history").locator("img, audio, video")).toHaveCount(1, { timeout: 60_000 });
         await shoot(page, `speech-result-${tag}`);
         if (!sections.includes("transcribe")) return;

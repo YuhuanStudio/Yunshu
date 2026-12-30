@@ -138,6 +138,31 @@ async def test_a_foreign_origin_is_refused_even_with_a_credential(client):
     assert r.status_code == 200
 
 
+async def test_the_rest_reads_check_the_origin_too(client, monkeypatch):
+    """The three read routes under ``/v1/mcp`` answer a foreign page the way the POST does.
+
+    A page that rebinds its own name to this machine reads these without a credential, and what they
+    hold is the operator's: the tool list, and which MCP servers are connected.
+    """
+    monkeypatch.setattr("yunshu_gateway.auth_guard.is_admin", lambda request: True)
+    foreign = {"origin": "https://evil.example"}
+    for path in ("/v1/mcp/tools", "/v1/mcp/client/status", "/v1/mcp/client/tools"):
+        assert (await client.get(path, headers=foreign)).status_code == 403, path
+    # each answers it in its own shape: the two client reads are REST and say so in "detail", the
+    # discovery route is JSON-RPC and says so in "error"
+    assert (
+        "detail" in (await client.get("/v1/mcp/client/status", headers=foreign)).json()
+    )
+    assert "error" in (await client.get("/v1/mcp/tools", headers=foreign)).json()
+    # a caller with no Origin (a CLI, the console on another local port) still reads them
+    assert (await client.get("/v1/mcp/tools")).status_code == 200
+    assert (
+        await client.get(
+            "/v1/mcp/client/tools", headers={"origin": "http://localhost:5173"}
+        )
+    ).status_code == 200
+
+
 async def test_tools_say_what_they_do_and_text_is_also_structured(client):
     tools = (await client.post("/v1/mcp", json=_rpc("tools/list"))).json()["result"]
     for tool in tools["tools"]:

@@ -595,13 +595,16 @@ class Qwen21ImageEngine(ImageGenEngine):
             "Qwen-Image-2.1 inpaints through images/edits with a mask."
         )
 
-    def load_lora_adapter(
-        self, adapter_path: str, rank: int = 8, scale: float = 1.0
-    ) -> bool:  # type: ignore[override]
-        """Apply a LoRA / LoKr ``.safetensors`` file to every following picture (its keys are checked by the first)."""
+    def load_lora_adapter(self, adapter_path: str, scale: float = 1.0) -> bool:
+        """Apply a LoRA / LoKr ``.safetensors`` file to every following picture at ``scale`` (its keys are checked by
+        the first).
+
+        There is no ``rank`` here: a file-based adapter carries its own rank in the shapes it stores, and nothing that
+        is read later can be told to use another. The argument was accepted and dropped, so a caller who asked for a
+        strength got 1.0 and no way to see it."""
         if not Path(adapter_path).is_file():
             return False
-        self._loaded_loras = [(adapter_path, 1.0)]
+        self._loaded_loras = [(adapter_path, float(scale))]
         return True
 
     def unload_lora_adapter(self) -> bool:

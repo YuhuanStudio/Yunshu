@@ -32,10 +32,8 @@ KEYED_ELSEWHERE: dict[str, str] = {
     "YUNSHU_BF16_ACTIVATIONS": 'round driver key, ":narrow-norms" (RoundDriver, norm_dtype.narrowed)',
     "YUNSHU_ANE_FFN_SPLIT": "prefill kernel id (ane_ffn_runtime.kernel_suffix)",
     "YUNSHU_APC_DISK_ENCODING": "storage only, never lossy",
+    "YUNSHU_IMAGE_QUANTIZE": "picture models; they keep no prefix cache",
     "YUNSHU_AUX_PLACEMENT": "non-LLM engines; they keep no prefix cache",
-    # image_quantize_bits (image_pipeline.py) narrows a picture checkpoint's own weights as it loads; the picture
-    # engine writes no prefix cache, and the VLM's vision tower is a separate load that never reads it
-    "YUNSHU_IMAGE_QUANTIZE": "picture generation (mflux); it keeps no prefix cache",
 }
 
 

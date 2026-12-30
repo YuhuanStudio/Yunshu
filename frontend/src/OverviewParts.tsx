@@ -8,6 +8,7 @@ import {
   HeldText,
   HugWidth,
   StatusIndicator,
+  Badge,
 } from "@yuhuanowo/yunui";
 import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { ArrowRight, BookOpenText, ChevronDown, Zap } from "lucide-react";
@@ -156,13 +157,18 @@ export function StateStrip({
                 data-phase={id}
                 data-lit={lit ? "true" : "false"}
                 aria-current={a?.phase === id ? "true" : undefined}
-                className={`inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-xs ${lit ? "bg-(--bg-elevated) text-foreground" : "text-muted-foreground opacity-50"}`}
               >
-                <StatusIndicator status={dot(id, lit)} />
-                {tr(`overview.phase.${id}`)}
-                <Slot ch={2} align="right" className="tabular-nums">
-                  {lit ? countOf(id) : ""}
-                </Slot>
+                <Badge
+                  size="md"
+                  className={lit ? undefined : "border-transparent opacity-50"}
+                  variant={lit ? "secondary" : "outline"}
+                  icon={<StatusIndicator status={dot(id, lit)} />}
+                >
+                  {tr(`overview.phase.${id}`)}
+                  <Slot ch={2} align="right" className="tabular-nums">
+                    {lit ? countOf(id) : ""}
+                  </Slot>
+                </Badge>
               </li>
             );
           })}
@@ -200,7 +206,8 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
     tip: string,
   ) => (
     <div className="contents" data-testid={testId} title={tip}>
-      <StatCard wrapSubtext
+      <StatCard
+        wrapSubtext
         compact
         icon={icon}
         label={term}
@@ -469,7 +476,8 @@ export function FoldSection({
       <CollapsibleTrigger asChild>
         <Button
           variant="outline"
-          className="h-11 w-full justify-between rounded-xl px-4"
+          size="lg"
+          className="w-full justify-between px-4"
         >
           {title}
           <ChevronDown

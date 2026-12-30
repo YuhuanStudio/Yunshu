@@ -14,7 +14,7 @@ Anthropic 的 `code_execution` 工具讓模型在提供服務的機器上執行�
 - **`containers.py`** 為每個容器保留一個工作區目錄，具備閒置過期與總大小上限。
 - **`executor.py`** 把工具呼叫轉成沙盒化的行程。`bash_code_execution` 在 `srt` 下執行；`text_editor_code_execution`（`view`、`create`、`str_replace`）在行程內執行，路徑被限制在容器之內。
 
-模型在一個宣告的工具（`code_execution_20250825`，同時接受 `20260120` 與 `20260521` 類型，行為相同）之下看到兩個子工具。伺服器執行工具迴圈，並像官方 API 一樣回傳 `server_tool_use` 與結果區塊。
+模型在一個宣告的工具之下最多看到三個子工具：`bash_code_execution`、`text_editor_code_execution` 與 `code_execution`（Python）。提供哪些取決於宣告的版本——`code_execution_20250522` 只有 Python，且每次呼叫使用新的直譯器；`code_execution_20250825` 是 bash 與文字編輯器，並在請求允許程式碼呼叫用戶端工具時加上 Python；`code_execution_20260120` 及之後是三者齊備，且直譯器的狀態在容器內跨呼叫保留。在 `allowed_callers` 中列出 `code_execution_*` 的用戶端工具只提供給程式碼呼叫，不直接提供給模型。伺服器執行工具迴圈，並像官方 API 一樣回傳 `server_tool_use` 與結果區塊。
 
 ## 為什麼這樣設計
 
@@ -95,15 +95,15 @@ sequenceDiagram
 ## 與 Anthropic 容器的差異
 
 - 它在 macOS 上執行，而不是 Linux x86_64。Python 是 Yunshu 本身執行所用的直譯器，只有標準函式庫。
-- 呼叫之間沒有 REPL 狀態，也沒有程式化工具呼叫。
-- 尚未提供 OpenAI 的 `code_interpreter` 與 `shell`。
+- OpenAI 的 `code_interpreter` 與託管 `shell` 在 Responses 路徑上使用同一個沙盒執行，並以 OpenAI 的形狀回傳（`code_interpreter_call` 搭配 `code_interpreter_call.outputs`、`shell_call`）。
 - 沙盒依賴 macOS 的 `sandbox-exec`，Apple 已將其標示為棄用，而 `srt` 是 0.0.x 版本（指南記錄測試過的版本為 0.0.81）。
 
 ## 如何驗證
 
 ```bash
 yunshu doctor        # the "code execution" row shows the srt version and a self-test
-uv run pytest tests/unit/test_sandbox_core.py tests/unit/test_server_tools_code_execution.py -q
+uv run pytest tests/unit/test_sandbox_core.py tests/unit/test_server_tools_code_execution.py \
+    tests/unit/test_server_tools_responses_code.py tests/unit/test_server_tools_code_programmatic.py -q
 ```
 
 `tests/unit/test_sandbox_srt_integration.py` 在安裝了真實 `srt` 時會實際對它進行測試。

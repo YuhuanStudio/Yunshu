@@ -4,11 +4,13 @@ import asyncio
 import os
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from yunshu_engine.paths import private_media_path, private_media_paths
 from yunshu_gateway.sandbox import containers as cont
+from yunshu_gateway.sandbox import executor as executor_mod
 from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.result import ExecResult, model_text
 from yunshu_gateway.sandbox.srt import (
@@ -164,6 +166,68 @@ def test_container_gc_orphans_and_capacity(mgr):
     orphan = mgr.root / ("container_" + "a" * 24)
     orphan.mkdir()
     assert mgr.gc() == 1 and not orphan.exists()
+
+
+def test_gc_leaves_a_container_whose_command_is_still_running(mgr, monkeypatch):
+    """Expiry and the cap both removed a container out from under the command running in it.
+
+    The lock a bash or editor run holds for its whole duration is the thing GC has to see; the
+    container goes at the next gc, not this one."""
+    monkeypatch.setattr(executor_mod, "_executor", None)
+    monkeypatch.setattr(cont, "_busy_checks", [], raising=False)
+    ex = executor_mod.get_executor()
+    ex._manager = mgr
+    c = mgr.create()
+    mgr.now[0] += 120  # the ttl is 60 s: every container is expired here
+
+    async def run_now():
+        async with ex._lock(
+            c.id
+        ):  # what `bash` and `editor` hold while a run is in flight
+            assert mgr.gc() == 0, "gc deleted the container a run is using"
+            assert c.path.exists() and c.work.is_dir()
+        assert mgr.gc() == 1 and not c.path.exists()
+
+    run(run_now())
+
+
+def test_a_running_python_cell_keeps_its_container_too(mgr, monkeypatch):
+    """A Python cell runs in the container's own process, not under the executor's lock."""
+    c = mgr.create()
+    monkeypatch.setattr(executor_mod, "_executor", None)
+    monkeypatch.setattr(cont, "_busy_checks", [], raising=False)
+    ex = executor_mod.get_executor()
+    ex._manager = mgr
+    pool = executor_mod.get_pool()
+    pool.sessions[c.id] = SimpleNamespace(paused=False, _active=True)
+    mgr.now[0] += 120
+    try:
+        assert mgr.gc() == 0 and c.path.exists()
+        pool.sessions[c.id]._active = False
+        assert mgr.gc() == 1 and not c.path.exists()
+    finally:
+        pool.sessions.pop(c.id, None)
+
+
+def test_the_cap_deletes_the_oldest_container_that_is_not_running(mgr, monkeypatch):
+    a, b = mgr.create(), mgr.create()
+    monkeypatch.setattr(executor_mod, "_executor", None)
+    monkeypatch.setattr(cont, "_busy_checks", [], raising=False)
+    ex = executor_mod.get_executor()
+    ex._manager = mgr
+    for c in (a, b):
+        (c.work / "big").write_bytes(b"x" * 5000)
+    mgr.rescan()
+    mgr.max_total_bytes = 6000
+    mgr.now[0] += 1
+
+    async def hold_a():
+        async with ex._lock(a.id):  # a is the oldest, and the one running
+            assert mgr.gc() == 1
+            assert a.path.exists(), "the cap deleted the container a run is using"
+            assert not b.path.exists()
+
+    run(hold_a())
 
 
 # ── text editor (in-process, confined) ──────────────────────────────────────

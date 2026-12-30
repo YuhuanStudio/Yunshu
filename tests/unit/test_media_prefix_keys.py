@@ -377,12 +377,16 @@ def test_two_images_of_one_size_get_two_drafter_window_keys(monkeypatch):
         keys = image_key_ids(ids, {PAD}, [digest * 32], [(1, 4, 4)], 2)
         req = Request(ids=ids, max_tokens=1, sampling=None, key_ids=keys)
         layer = SimpleNamespace(nbytes=1, shape=(1, 8), digest=digest)
-        return SimpleNamespace(req=req, salt=7, hit=len(ids), layer=layer)
+        return SimpleNamespace(
+            req=req, salt=7, hit=len(ids), layer=layer, window_keys=set()
+        )
 
     first, second = row(b"a"), row(b"b")
     driver._store_window(first, len(ids))
     driver._store_window(second, len(ids))
     assert len(stored) == 2
+    assert len(first.window_keys) == len(second.window_keys) == 1
+    assert first.window_keys.isdisjoint(second.window_keys)
     driver._seed_window(first)
     driver._seed_window(second)
     assert seeded == [b"a", b"b"]

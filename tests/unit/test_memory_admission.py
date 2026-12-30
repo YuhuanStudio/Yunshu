@@ -511,11 +511,14 @@ METAL_OOM = (
 
 def test_metal_oom_is_a_memory_refusal_not_an_internal_error():
     refusal = ma.metal_oom_refusal(RuntimeError(METAL_OOM))
-    assert isinstance(refusal, ma.MemoryAdmissionError)
+    # the request was admitted and then the device ran out: a retry may succeed, so the refusal
+    # says when to come back instead of that no prompt could ever fit
+    assert isinstance(refusal, ma.OutOfMemoryError)
+    assert refusal.retry_after_s > 0
     assert ma.metal_oom_refusal(RuntimeError("shape mismatch")) is None
 
 
-def test_stream_turns_a_metal_oom_into_the_admission_refusal_text():
+def test_stream_turns_a_metal_oom_into_a_retryable_refusal_text():
     import asyncio
     from types import SimpleNamespace
 
@@ -533,7 +536,8 @@ def test_stream_turns_a_metal_oom_into_the_admission_refusal_text():
     asyncio.run(Engine._stream_vlm_runner_text(eng, [1, 2, 3], "req1", queue))
     assert sent and sent[-1].error is not None
     rebuilt = ma.memory_limit_error(sent[-1].error)
-    assert isinstance(rebuilt, ma.MemoryAdmissionError)
+    assert isinstance(rebuilt, ma.OutOfMemoryError)
+    assert ma.out_of_memory(rebuilt)
 
 
 def test_short_conversation_keeps_its_grid_checkpoint_for_a_sibling_branch():

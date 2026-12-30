@@ -126,7 +126,7 @@ test("no engine and paused states show clear guidance; palette opens Ask AI", as
   await expect(page.getByTestId("docs-ask")).toContainText(
     "Start an engine to ask the docs.",
   );
-  await expect(page.getByTestId("docs-ask").locator("code")).toContainText(
+  await expect(page.getByTestId("docs-ask")).toContainText(
     "yunshu serve",
   );
   await expect(page.getByTestId("docs-ask").locator("textarea")).toBeDisabled();

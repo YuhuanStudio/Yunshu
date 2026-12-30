@@ -46,7 +46,7 @@ Unknown top-level fields are ignored, so a client can keep sending OpenAI fields
 | `frequency_penalty` | number | `0.0` | `-2` to `2`. As OpenAI: counts every generated token (the prompt is not counted). | supported |
 | `presence_penalty` | number | `0.0` | `-2` to `2`. As OpenAI: applies once a token has been generated. | supported |
 | `logit_bias` | object | none | Map of token id to bias, each `-100` to `100`. Keys are token ids as strings. | supported |
-| `seed` | integer | none | 64-bit signed. Makes sampling reproducible. | supported |
+| `seed` | integer | none | Any integer. Reduced to 64 bits, so two spellings of one value ask for the same stream. Makes sampling reproducible. | supported |
 | `top_n_sigma` | number | `0.0` | `0` to `10`. Keeps tokens whose logit is within n sigma of the maximum; `0` is off. | extension |
 | `xtc_probability`, `xtc_threshold` | number | `0.0` | XTC sampler. Probability `0` to `1`, threshold `0` to `0.5`. | extension |
 | `min_tokens` | integer | `0` | Mask end-of-sequence until this many tokens exist. | extension |
@@ -122,7 +122,7 @@ Reasoning text is returned in `message.reasoning_content`, separate from `conten
 | --- | --- | --- | --- |
 | `logprobs` | boolean | Return per-token log probabilities in `choices[].logprobs.content`. | supported |
 | `top_logprobs` | integer | `0` to `20` alternatives per token. Requires `logprobs: true`. | supported |
-| `prompt_logprobs` | integer | Per-token logprobs for the prompt, returned in `choices[].prompt_logprobs`. | extension |
+| `prompt_logprobs` | integer | Per-token logprobs for the prompt, returned in `choices[].prompt_logprobs`. Requires `stream: false`; streaming requests with this field are rejected by name. | extension |
 
 ### Caching
 

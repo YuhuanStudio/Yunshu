@@ -52,6 +52,31 @@ def test_a_full_window_is_an_error_not_a_zero_budget():
         token_budget.plan(100, 140, 10)
 
 
+def test_the_window_guard_and_the_planner_refuse_the_same_prompt():
+    """One boundary for the window, drawn the same way by both guards.
+
+    The planner refused a prompt that left no room for an answer while ``validate_context_window`` —
+    the check every route runs first, and the one its name presents as *the* window check — let a
+    prompt of exactly the window through. On the routes both ran, so the stricter one decided; a
+    caller that ran only the validator would have handed a full window to the engine."""
+    from fastapi import HTTPException
+
+    from yunshu_gateway.streaming import validate_context_window
+
+    eng = _engine()
+    assert (
+        validate_context_window(CTX - 1, None, eng) is None
+    )  # one token of room is a request
+    with pytest.raises(HTTPException) as refused:
+        validate_context_window(CTX, None, eng)
+    assert refused.value.status_code == 400
+    # the same words the planner uses, so the two refusals cannot drift apart
+    with pytest.raises(ValueError) as planned:
+        token_budget.plan(CTX, CTX, 10)
+    assert str(planned.value) == refused.value.detail
+    assert "context window" in refused.value.detail
+
+
 def test_unknown_window_means_no_budget():
     assert token_budget.plan(None, 5000, 4096) is None
     assert token_budget.plan(0, 5000, 4096) is None

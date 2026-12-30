@@ -285,6 +285,25 @@ def test_server_failure_detection_and_timeout(tmp_path):
     line = "2026 ERROR yunshu_gateway.main: FATAL: model 'x' load failed: [Errno 2] ple-store.json"
     assert "load failed" in cs.load_failure("INFO ok\n" + line + "\nINFO next")
     assert cs.load_failure("INFO ok\nGET /v1/models 200") is None
+    # a warning with exc_info=True prints a traceback that does not mean the model failed to load
+    warned = (
+        "2026-12-28 19:31:03,368 WARNING yunshu_engine.media_probe: media prefix probe failed\n"
+        "Traceback (most recent call last):\n"
+        '  File "m.py", line 1, in probe\n'
+        "ValueError: no media placeholders in the probe prompt\n"
+        "2026-12-28 19:31:03,560 INFO yunshu_engine.engine: Startup complete"
+    )
+    assert cs.load_failure(warned) is None
+    assert "FATAL" in cs.load_failure(
+        warned.replace(
+            "WARNING yunshu_engine.media_probe: media prefix probe failed",
+            "ERROR yunshu_gateway.lifespan: FATAL: model 'x' load failed: boom",
+        )
+    )
+    # an uncaught crash on stderr, with no log line before it, still reads as a failure
+    assert "Traceback" in cs.load_failure(
+        "Uvicorn running on http://127.0.0.1:8000\nTraceback (most recent call last):"
+    )
     assert cs.load_timeout(str(tmp_path / "missing")) == 90
     (tmp_path / "a.safetensors").write_bytes(b"x" * 1024)
     assert cs.load_timeout(str(tmp_path)) > 90

@@ -237,9 +237,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from .memory_ledger import current_load, get_ledger, run_load, run_read
 
         self._load_beside_work = get_ledger().working(load=current_load.get())
+        self._load_stage_seconds: dict[str, float] = {}
         self._reading_stop = threading.Event()
         try:
-            await run_read(self.prefetch_weights)
+            await run_read(self._prefetch_load_files)
             lease = current_load.get()
             if self._reading_stop.is_set() or (
                 lease is not None and lease.given_up.is_set()
@@ -247,7 +248,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 raise RuntimeError(
                     "Model load cancelled"
                 )  # given up after the last file
-            await run_load(self._executor, self.load)
+            with self._load_stage("mlx_load"):
+                await run_load(self._executor, self.load)
         except BaseException as exc:
             # load() failed or the start was cancelled: do NOT set _running=True, and release what the load built
             # (patches, tables, the model) so nothing outlives the engine nobody holds. A cancelled start leaves
@@ -265,8 +267,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             raise
         self._running = True
         self._start_time = time.monotonic()
-        await self._load_probe()
-        await self._warm_prompt_prefill()
+        with self._load_stage("load_probe"):
+            await self._load_probe()
+        with self._load_stage("warm_prompts"):
+            await self._warm_prompt_prefill()
         self._schedule_calibration()
 
     _calibration: asyncio.Task | None = None
@@ -632,11 +636,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         error text, not as a 500 on the first request of a model that reported itself loaded.
 
         It leaves no trace: no prefix-cache read or write (an empty write plan), no inter-token sample, the block-use counters put
-        back, and the buffers it touched released before the engine reports ready."""
+        back. Its unused buffers are trimmed before ready when idle; beside another
+        conversation the shared pool is left to the idle service."""
         if self._tokenizer is None or getattr(self, "_batch_runner", None) is None:
             return
         from . import batch_runner, engagement, fallbacks
-        from .memory_ledger import current_load
+        from .memory_ledger import current_load, get_ledger
         from .mlx_executor import sync_and_clear_cache
 
         t0 = time.monotonic()
@@ -701,11 +706,20 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             ) from exc
         finally:
             batch_runner.PROBING[0] = False
-        with contextlib.suppress(Exception):
-            await asyncio.get_running_loop().run_in_executor(
-                self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-                sync_and_clear_cache,
-            )
+        lease = current_load.get()
+
+        def clear_when_idle():
+            # The pool is shared by every model. The idle service trims it later; a
+            # load must not synchronize and release another conversation's buffers.
+            if not get_ledger().working(load=lease):
+                sync_and_clear_cache()
+
+        if not get_ledger().working(load=lease):
+            with contextlib.suppress(Exception):
+                await asyncio.get_running_loop().run_in_executor(
+                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                    clear_when_idle,
+                )
         logger.info(
             "Load probe ok: one generation step through the serving path in %.0f ms",
             (time.monotonic() - t0) * 1000,
@@ -715,12 +729,19 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         """Stop the engine a failed or cancelled ``start`` left half built. ``after_load``: the load thread may
         still run (the start was cancelled); a no-op queued on the single MLX executor returns once it has ended."""
         if after_load:
+            # A cancelled reader may still be inside a tokenizer/processor constructor. Let it
+            # finish before clearing its assets, just as the MLX barrier waits for model setup.
+            from .memory_ledger import run_read
+
+            with contextlib.suppress(BaseException):
+                await run_read(lambda handed: None)
             with contextlib.suppress(BaseException):
                 await asyncio.get_running_loop().run_in_executor(
                     self._executor,  # type: ignore[arg-type]  # ScopedExecutor
                     lambda: None,
                 )
         self._prefetched = None
+        self._prefetched_assets = None
         try:
             await self.stop()
         except Exception:  # noqa: BLE001 - the start's own error is the one the caller sees
@@ -914,6 +935,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self._apc_semantic_hash = None
         self._batch_runner = None
         self._processor = None
+        self._processor_prepared = False
+        self._prefetched_assets = None
         self._running = False
         if getattr(self, "_gc_policy", "default") != "default":
             gc_policy.unfreeze()
@@ -1456,11 +1479,13 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     def _probe_key(self, measure: bool, packed_chunk: int | None) -> str:
         from . import probe_memo
+        from .memory_admission import PREFILL_STEP
 
         return probe_memo.name(
             self._model_path,
             kind="generic" if measure else "packed",
             chunk=packed_chunk,
+            step=PREFILL_STEP,
             split=None if measure else self._key_plan().split_invariant,
             memory=self._memory_total_bytes(),
             kv=self._kv_format,
@@ -1478,6 +1503,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         measured = None
         workspace = None
         from . import expert_stream
+        from .memory_admission import PREFILL_STEP
 
         # streamed experts: the probes run on shapes only, without reading the experts from disk
         with expert_stream.dry_run(getattr(self, "_estream_arenas", None)):
@@ -1497,7 +1523,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 except Exception:
                     logger.warning("cache cost probe failed", exc_info=True)
                 try:
-                    workspace = generic.measure_prefill_workspace(lm, between=between)
+                    workspace = generic.measure_prefill_workspace(
+                        lm, step=PREFILL_STEP, between=between
+                    )
                 except Exception:
                     logger.warning("prefill workspace probe failed", exc_info=True)
             elif packed_chunk is not None:
@@ -1525,6 +1553,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         chunk,
                         long_from,
                         LONG_CHUNK,
+                        step=PREFILL_STEP,
                         split=self._key_plan().split_invariant,
                         between=between,
                         **({} if deep else {"deep": 0}),

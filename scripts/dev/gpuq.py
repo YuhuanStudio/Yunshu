@@ -135,6 +135,8 @@ from gpuq_state import (  # noqa: E402
     _write,
     clock,
     job_path,
+    machine_lock_path,
+    other_queue,
     paths,
 )
 from gpuq_views import (
@@ -176,9 +178,18 @@ def _new_id(label: str) -> str:
         n += 1
 
 
+def _refuse_second_queue() -> None:
+    if owner := other_queue():
+        raise SystemExit(
+            f"gpuq: refused: the queue {owner} runs the jobs of this machine; a second queue would use the same GPU "
+            "beside it, unseen. Submit there (unset GPUQ_DIR). Another directory is not a dry run: its jobs really start."
+        )
+
+
 def _ensure_daemon() -> None:
     if _daemon_running():
         return
+    _refuse_second_queue()
     log = open(paths.root / "daemon.log", "a")  # noqa: SIM115 - handed to the daemon process
     subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), "_daemon"],
@@ -221,6 +232,10 @@ def submit(
     allow_spaced_args: bool = False,
     workload: str | None = None,
 ) -> str:
+    if (
+        not _daemon_running()
+    ):  # before the record is written: a refused submit leaves no job behind
+        _refuse_second_queue()
     # Refused before anything is queued: a label is one token, and an argv element that is several
     # arguments glued together (zsh does not word-split $VAR) fails in 0 s after its queue wait.
     refusals = gpuq_preflight.label_problems(label)
@@ -638,6 +653,14 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     )
     job["out_before"] = _output_snapshot(job)
     job["out_start"] = output_sigs(job)
+    # A cancel can arrive while the outputs are inspected, before a process
+    # exists. Do not launch work already cancelled (nor wait for its SIGINT).
+    if _read(path).get("cancel"):
+        job.update(state="cancelled", ended=clock.now(), starting=False, rc=None)
+        if ledger is not None:
+            gpuq_lease.give_back(ledger, job)
+        _save_job(path, job)
+        return
     log = open(paths.logs / f"{job['id']}.log", "w")  # noqa: SIM115 - closed after the job ends
     pause_file = paths.logs / f"{job['id']}.pauses.json"
     _write(pause_file, {"pauses": []})
@@ -1497,6 +1520,18 @@ def daemon() -> None:
     lock.truncate()
     lock.write(str(os.getpid()))
     lock.flush()
+    machine = open(machine_lock_path(), "a")  # noqa: SIM115 - held for the daemon's lifetime
+    try:
+        fcntl.flock(machine, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        _dlog(
+            "not started: another queue runs the jobs of this machine",
+            owner=other_queue(),
+        )
+        return
+    machine.truncate(0)
+    machine.write(str(paths.root.resolve()))
+    machine.flush()
     _write(
         paths.root / "daemon-capabilities.json",
         {"pid": os.getpid(), "devices": ["m5", "m3"]},
@@ -1748,7 +1783,10 @@ def main() -> int:
     sub.add_parser("stats").add_argument("--hours", type=float, default=24.0)
     sub.add_parser("log").add_argument("id")
     sub.add_parser("cancel").add_argument("id")
-    rp = sub.add_parser("reprioritize")
+    rp = sub.add_parser(
+        "reprioritize",
+        help="change pending priority; does not add the job to WINDOW_FIRST",
+    )
     rp.add_argument("id")
     rp.add_argument("priority", type=int)
     hp = sub.add_parser(
@@ -1870,6 +1908,9 @@ def main() -> int:
         if not _reprioritize(paths.jobs / f"{a.id}.json", a.priority):
             print(f"gpuq: {a.id} is not pending", file=sys.stderr)
             return 1
+        print(
+            f"gpuq: {a.id} priority set to {a.priority}; this does not add it to WINDOW_FIRST. In a speed window only that list grants first-group order; other jobs keep their own_priority for new-work/backlog order."
+        )
     elif a.op == "_daemon":
         # A daemon started from a background shell job inherits SIGINT ignored,
         # and so would every job: timeouts and cancels (SIGINT first) would then

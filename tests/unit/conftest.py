@@ -932,6 +932,7 @@ def _real_paths_sandbox(tmp_path_factory, monkeypatch):
     for d in ("gpuq", "telemetry", "quiet", "out", "home"):
         (box / d).mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("GPUQ_DIR", str(box / "gpuq"))
+    monkeypatch.setenv("GPUQ_MACHINE_LOCK", str(box / "gpuq-machine.lock"))
     monkeypatch.setenv("TFB_TELEMETRY_DIR", str(box / "telemetry"))
     monkeypatch.setenv("TFB_OUT", str(box / "out"))
     monkeypatch.setenv("QUIET_DIR", str(box / "quiet"))

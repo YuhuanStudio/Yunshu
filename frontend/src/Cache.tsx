@@ -19,6 +19,7 @@ import {
   type DataTableColumn,
   StatCard,
   StatGrid,
+  SettingRow,
 } from "@yuhuanowo/yunui/patterns";
 import {
   Database,
@@ -498,12 +499,14 @@ export default function Cache({
       ) : (
         <>
           <StatGrid data-stat-grid="">
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               icon={Database}
               label={t("cache.stat.total")}
               value={<ByteValue bytes={totalBytes} />}
             />
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               icon={Gauge}
               label={t("cache.stat.hitRate")}
               value={
@@ -515,7 +518,8 @@ export default function Cache({
                   : t("cache.stat.noLookups")
               }
             />
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               icon={MemoryStick}
               label={t("cache.stat.share")}
               value={share == null ? "—" : percent(share, 1)}
@@ -525,7 +529,8 @@ export default function Cache({
                   : t("cache.stat.shareOf", { gb: number(apcGb, 1) })
               }
             />
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               icon={Layers}
               label={t("cache.stat.models")}
               value={number(caches.length, 0)}
@@ -560,23 +565,24 @@ export default function Cache({
               description={t("cache.noPrefix.description")}
               data-testid="cache-no-prefix"
             >
-              <ul className="divide-y divide-border">
+              <ul>
                 {noCache
                   .filter((m) => !caches.some((c) => c.model === m.id))
                   .map((m) => {
                     const family = familyOfKind(shownKind(m));
                     return (
-                      <li
-                        key={m.id}
-                        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 text-sm"
-                        data-testid="cache-no-prefix-row"
-                      >
-                        <ModelInline id={m.id} />
-                        <span className="text-muted-foreground">
-                          {has(`cache.noPrefix.reason.${family}`)
-                            ? tr(`cache.noPrefix.reason.${family}`)
-                            : t("cache.noPrefix.reason.other")}
-                        </span>
+                      <li key={m.id} data-testid="cache-no-prefix-row">
+                        <SettingRow
+                          title={<ModelInline id={m.id} />}
+                          stack
+                          control={
+                            <span className="text-sm text-muted-foreground">
+                              {has(`cache.noPrefix.reason.${family}`)
+                                ? tr(`cache.noPrefix.reason.${family}`)
+                                : t("cache.noPrefix.reason.other")}
+                            </span>
+                          }
+                        />
                       </li>
                     );
                   })}

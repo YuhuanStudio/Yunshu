@@ -267,17 +267,14 @@ export function Settings({
               className="scroll-mt-4"
               bodyClassName="px-4 pb-3"
             >
-              <ul
-                className="divide-y divide-border"
-                data-testid="shortcut-list"
-              >
+              <ul data-testid="shortcut-list">
                 {shortcuts.map(([keys, text]) => (
-                  <li
-                    key={keys}
-                    className="flex items-center justify-between gap-4 py-2 text-sm"
-                  >
-                    <span className="min-w-0 truncate">{text}</span>
-                    <Kbd>{keys}</Kbd>
+                  <li key={keys}>
+                    <SettingRow
+                      title={text}
+                      stack={false}
+                      control={<Kbd>{keys}</Kbd>}
+                    />
                   </li>
                 ))}
               </ul>

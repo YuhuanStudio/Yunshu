@@ -4,6 +4,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  Alert,
 } from "@yuhuanowo/yunui";
 import {
   DetailList,
@@ -111,10 +112,7 @@ export function HostPanel({
         }
       />
       {unknown ? (
-        <p
-          className="rounded-lg bg-(--bg-elevated) px-4 py-3 text-sm text-muted-foreground"
-          data-testid="host-unavailable"
-        >
+        <Alert variant="neutral" data-testid="host-unavailable">
           {t("overview.host.unavailable")}
           {tm.reason &&
             (has(`overview.host.reason.${tm.reason}`) ? (
@@ -127,7 +125,7 @@ export function HostPanel({
                 <span className="font-mono">{tm.reason}</span>
               </span>
             ))}
-        </p>
+        </Alert>
       ) : (
         <>
           <div
@@ -135,7 +133,8 @@ export function HostPanel({
             data-stat-grid=""
             data-testid="host-stats"
           >
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               compact
               icon={Zap}
               label={t("overview.host.gpuPower")}
@@ -155,7 +154,8 @@ export function HostPanel({
                   : t("overview.host.domainsSumUnknown")
               }
             />
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               compact
               icon={Activity}
               label={t("overview.host.gpuClock")}
@@ -174,7 +174,8 @@ export function HostPanel({
                   : t("overview.host.activeUnknown")
               }
             />
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               compact
               icon={Thermometer}
               label={t("overview.host.die")}
@@ -193,7 +194,8 @@ export function HostPanel({
                   : t("overview.host.dieMax")
               }
             />
-            <StatCard wrapSubtext
+            <StatCard
+              wrapSubtext
               compact
               icon={Cpu}
               label={t("overview.host.thermal")}

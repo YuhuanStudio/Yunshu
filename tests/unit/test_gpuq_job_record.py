@@ -91,6 +91,11 @@ def test_a_cancel_in_the_first_moment_ends_the_job(q, monkeypatch):
     monkeypatch.setattr(
         q, "_output_snapshot", lambda job: q._patch_job(path_of(q, jid), cancel=True)
     )
+
+    def never_launch(*args, **kwargs):
+        pytest.fail("a job cancelled before launch must not start a process")
+
+    monkeypatch.setattr(q.subprocess, "Popen", never_launch)
     began = time.time()
     done = start(q, jid, monkeypatch)
     assert done["state"] == "cancelled" and time.time() - began < 15

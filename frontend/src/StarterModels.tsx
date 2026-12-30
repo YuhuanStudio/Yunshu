@@ -1,3 +1,4 @@
+import { SettingRow } from "@yuhuanowo/yunui/patterns";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Badge } from "@yuhuanowo/yunui";
 import { SectionCard } from "./ui";
@@ -66,43 +67,45 @@ export default function StarterModels({
       title={t("models.starters.title")}
       description={t("models.starters.description")}
     >
-      <ul className="divide-y divide-border" data-testid="starter-models">
+      <ul data-testid="starter-models">
         {starters.map((s) => {
           const name = s.repo.slice(s.repo.indexOf("/") + 1);
           const role = `models.starters.role.${name.replaceAll(".", "_")}`;
           return (
-            <li key={s.repo} className="flex flex-wrap items-center gap-3 py-3">
-              <div className="min-w-0 flex-1 basis-52">
-                <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                  <span className="break-all">{name}</span>
-                  {s.recommended && (
-                    <Badge variant="secondary">
-                      {t("models.starters.recommended")}
-                    </Badge>
-                  )}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {[
-                    // i18n-keys: models.starters.role.
-                    has(role) ? tr(role) : null,
-                    bytesText(s.weightsGb * 1e9),
-                    t(`downloads.fit.${s.verdict}`),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant={s.recommended ? "default" : "secondary"}
-                disabled={!!busy || s.verdict === "wont_fit"}
-                aria-label={`${t("models.starters.download")} ${s.repo}`}
-                onClick={() => download(s.repo)}
-              >
-                {busy === s.repo
-                  ? t("downloads.add.checking")
-                  : t("models.starters.download")}
-              </Button>
+            <li key={s.repo}>
+              <SettingRow
+                title={
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="break-all">{name}</span>
+                    {s.recommended && (
+                      <Badge variant="secondary">
+                        {t("models.starters.recommended")}
+                      </Badge>
+                    )}
+                  </span>
+                }
+                description={[
+                  // i18n-keys: models.starters.role.
+                  has(role) ? tr(role) : null,
+                  bytesText(s.weightsGb * 1e9),
+                  t(`downloads.fit.${s.verdict}`),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                control={
+                  <Button
+                    size="sm"
+                    variant={s.recommended ? "default" : "secondary"}
+                    disabled={!!busy || s.verdict === "wont_fit"}
+                    aria-label={`${t("models.starters.download")} ${s.repo}`}
+                    onClick={() => download(s.repo)}
+                  >
+                    {busy === s.repo
+                      ? t("downloads.add.checking")
+                      : t("models.starters.download")}
+                  </Button>
+                }
+              />
             </li>
           );
         })}

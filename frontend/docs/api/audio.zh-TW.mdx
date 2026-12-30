@@ -40,7 +40,10 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 | `prompt` | string | 否 | 傳給模型的提示文字。 | 支援 |
 | `temperature` | number | 否 | 0 到 1。省略時由模型使用自己的預設值。 | 支援 |
 | `seed` | integer | 否 | 設定 Whisper 溫度回退取樣的隨機種子（預設 0），相同音訊與設定永遠得到相同轉寫。 | 擴充 |
+| `stream` | boolean | 否 | `true` 時以 `text/event-stream` 回覆，依官方串流轉寫的形式送出 `transcript.text.delta` 與 `transcript.text.done` 事件。僅可與 `response_format` 的 `json` 或 `text` 併用。 | 支援 |
 | `timestamp_granularities` | list of string | 否 | 傳入 `word` 可要求逐字時間戳。同時接受 `timestamp_granularities` 與 SDK 使用的 `timestamp_granularities[]`。 | 支援 |
+
+`stream=true` 的事件是在模型完成後才送出，而不是邊做邊送：這些 ASR 模型一次轉換整個上傳檔案，因此單一個 `transcript.text.delta` 就帶完整份轉寫文字。沒有逐步的部分轉寫可送。
 
 最大樣本低於 -60 dBFS 的音訊（數位靜音，或遠低於任何語音的雜訊）會直接回傳空 `text`，不執行模型；模型尚未載入時也不會載入。輕聲語音照常轉寫：判斷依據是整段音訊的峰值，28 段測試音訊中最輕的真實語音峰值為 -42 dBFS。
 
@@ -78,6 +81,10 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 ## 語音合成
 
 `POST /v1/audio/speech` 接受 JSON 本文（或欄位名稱相同的 `multipart/form-data`），回傳音訊位元組，並帶有 `Content-Disposition: attachment; filename=speech.<ext>` 標頭。
+
+上游 API 將 `input` 上限設為 4096 字元。本機不像上游那樣逐要求計量，因此本地上限較寬——32768 字元，超過後長文會按 `segment_size` 切段依序合成——所以在這裡合法的請求，送到上游可能被拒。
+
+**上游這些形式有結束日期。** 這條路由背後的語音模型排定於 **2027-01-06** 停用，`/v1/audio/translations` 則為 **2027-02-26**（上游 deprecations 頁面）。這些路由在本機以本地 API 的形式提供，使用任何已載入的模型，因此越過這些日期用戶仍能使用。
 
 | 參數 | 型別 | 必填 | 說明 | 狀態 |
 | --- | --- | --- | --- | --- |

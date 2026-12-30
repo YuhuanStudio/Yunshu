@@ -18,7 +18,8 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
+from yunshu_engine import settings  # noqa: E402
+from yunshu_engine.batch_runner import BatchRunner
 from yunshu_engine.memory_admission import Decision
 
 GIB = 1 << 30
@@ -132,23 +133,51 @@ def test_a_reference_job_that_fits_is_untouched():
     assert job.mem_est == POST_REF
 
 
-def test_automatic_tip_keeps_the_flush_reservation_until_its_layout_is_known():
+@pytest.fixture
+def tip_below_large_reference_floor():
+    # The tip stays gated at 4 GiB pending quality. The former 2 GiB example
+    # only selected a tip under the old 1.25 GiB cutoff. Set the independent
+    # large-reference floor higher to exercise the tip's copy fallback today.
+    settings.set_override("YUNSHU_APC_REFERENCE_MIN_GB", 8)
+    yield
+    settings.clear_overrides()
+
+
+@pytest.mark.parametrize("refuse_at,held", [(100 * GIB, False), (60 * GIB, True)])
+def test_automatic_tip_keeps_the_flush_reservation_until_its_layout_is_known(
+    tip_below_large_reference_floor, refuse_at, held
+):
     """The measured rate includes auxiliary state: capture can find less K/V than the cutoff."""
-    runner, job = _fake_runner(100 * GIB, supported=True)
-    runner.memory_gate.kv_per_token = 2 * GIB // N
-    runner.memory_gate.buffer_kv_per_token = 2 * GIB // N
+    runner, job = _fake_runner(refuse_at, supported=True)
+    runner.memory_gate.kv_per_token = 5 * GIB // N
+    runner.memory_gate.buffer_kv_per_token = 5 * GIB // N
     runner.apc_manager = SimpleNamespace(memory_max_bytes=16 * GIB)
     runner.driver.reference_tip_supported = lambda: True
-    assert BatchRunner._memory_wait(runner, job, []) is False
+    assert BatchRunner._memory_wait(runner, job, []) is held
     assert job.reference_only and job.cache_store
     assert job.__dict__["_reference_tip_only"]
     assert job.mem_est == FULL  # the copy fallback is still covered, not FULL - FLUSH
+    if held:
+        assert job.stats.queue_reason == "memory"
 
 
-def test_auxiliary_state_does_not_force_the_reference_tail_below_the_kv_cutoff():
+def test_auxiliary_state_does_not_force_the_reference_tail_below_the_kv_cutoff(
+    tip_below_large_reference_floor,
+):
     runner, job = _fake_runner(100 * GIB, supported=True)
-    runner.memory_gate.kv_per_token = 2 * GIB // N  # includes a large auxiliary state
-    runner.memory_gate.buffer_kv_per_token = GIB // N
+    runner.memory_gate.kv_per_token = 5 * GIB // N  # includes a large auxiliary state
+    runner.memory_gate.buffer_kv_per_token = 3 * GIB // N
+    runner.apc_manager = SimpleNamespace(memory_max_bytes=16 * GIB)
+    runner.driver.reference_tip_supported = lambda: True
+    assert BatchRunner._memory_wait(runner, job, []) is False
+    assert not job.reference_only and job.cache_store
+    assert job.mem_est == FULL
+
+
+def test_the_former_two_gib_tip_stays_a_copy_at_the_current_cutoff():
+    runner, job = _fake_runner(100 * GIB, supported=True)
+    runner.memory_gate.kv_per_token = 2 * GIB // N
+    runner.memory_gate.buffer_kv_per_token = 2 * GIB // N
     runner.apc_manager = SimpleNamespace(memory_max_bytes=16 * GIB)
     runner.driver.reference_tip_supported = lambda: True
     assert BatchRunner._memory_wait(runner, job, []) is False

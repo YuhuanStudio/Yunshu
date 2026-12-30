@@ -459,3 +459,26 @@ def test_another_user_config_path_is_read_at_once(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "user_config_path", lambda: broken)
     with pytest.raises(settings.ConfigFileError):
         settings.get("YUNSHU_QUEUE_LIMIT")
+
+
+def test_a_setting_of_the_last_release_that_is_gone_says_what_holds_now(
+    tmp_path, monkeypatch
+):
+    """A 0.1.9 configuration still starts; the message explains instead of guessing a name."""
+    cfg = tmp_path / "c.toml"
+    cfg.write_text("".join(f"{n.lower()} = 1\n" for n in settings.RETIRED))
+    monkeypatch.setenv("YUNSHU_CONFIG", str(cfg))
+    said = settings.validate({}, warn=False)
+    assert len(said) == len(settings.RETIRED) and not any(
+        "did you mean" in w for w in said
+    )
+    for name, now in settings.RETIRED.items():
+        name = "YUNSHU_" + name
+        assert name not in settings.REGISTRY
+        assert f"{name} no longer exists and is ignored: {now}" in said
+
+
+def test_names_that_share_only_the_prefix_are_not_suggested():
+    assert settings.close_matches("YUNSHU_XQJ_ZZZW") == []
+    assert "YUNSHU_HOST" not in settings.close_matches("YUNSHU_TYPO_SETTING")
+    assert "YUNSHU_MTP_BLOCK_SIZE" in settings.close_matches("YUNSHU_MTP_BLOKC_SIZE")

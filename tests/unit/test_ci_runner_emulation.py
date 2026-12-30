@@ -1,11 +1,36 @@
 """ci-local must see what the hosted runner sees: the pieces that emulate it are pure and checked here without a GPU."""
 
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 from scripts.dev import ci_paravirtual
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_runner_path_shim_preserves_descriptor_capabilities(tmp_path):
+    # A fresh interpreter imports the shim BEFORE shutil, just like sitecustomize.
+    code = """
+import os
+from scripts.dev.ci_path_shim import install
+before = [os.stat in s for s in (os.supports_dir_fd, os.supports_fd, os.supports_follow_symlinks)]
+install(('/denied',))
+assert before == [os.stat in s for s in (os.supports_dir_fd, os.supports_fd, os.supports_follow_symlinks)]
+import shutil
+assert shutil.rmtree.avoids_symlink_attacks
+root = os.open('.', os.O_RDONLY | os.O_DIRECTORY)
+os.mkdir('tree', dir_fd=root)
+shutil.rmtree('tree', dir_fd=root)
+os.close(root)
+"""
+    subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+        check=True,
+    )
 
 
 def test_runner_device_info_is_a_small_paravirtual_machine():

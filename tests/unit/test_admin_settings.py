@@ -75,6 +75,8 @@ def test_known_classes_by_read_site():
     assert r["YUNSHU_CORS_ORIGINS"].applies == "live"
     assert r["YUNSHU_MTP"].applies == "reload"  # spec_select at runner build
     assert r["YUNSHU_KV_PRECISION"].applies == "reload"
+    assert r["YUNSHU_IMAGE_QUANTIZE"].applies == "reload"
+    assert r["YUNSHU_IMAGE_METADATA"].applies == "live"
     assert r["YUNSHU_RATE_LIMIT_RPM"].applies == "restart"  # middleware __init__
     assert r["YUNSHU_MAX_REQUEST_SIZE"].applies == "restart"  # create_app
 
@@ -87,6 +89,8 @@ async def test_config_get_exposes_applies_and_limits():
     assert all(s["applies"] in ("live", "reload", "restart") for s in rows.values())
     assert rows["YUNSHU_QUEUE_LIMIT"]["minimum"] == 0
     assert rows["YUNSHU_BRAVE_API_KEY"]["secret"] is True
+    assert rows["YUNSHU_IMAGE_QUANTIZE"]["applies"] == "reload"
+    assert rows["YUNSHU_IMAGE_QUANTIZE"]["choices"] == [0, 4, 8]
 
 
 # ── PATCH config ───────────────────────────────────────────────────────
@@ -116,11 +120,16 @@ async def test_patch_reports_reload_and_restart():
         r = await c.patch(
             "/v1/yunshu/config",
             json={
-                "settings": {"YUNSHU_MTP_BLOCK_SIZE": 4, "YUNSHU_RATE_LIMIT_RPM": 60}
+                "settings": {
+                    "YUNSHU_MTP_BLOCK_SIZE": 4,
+                    "YUNSHU_RATE_LIMIT_RPM": 60,
+                    "YUNSHU_IMAGE_QUANTIZE": 8,
+                }
             },
         )
     j = r.json()
     assert j["results"]["YUNSHU_MTP_BLOCK_SIZE"]["status"] == "needs_reload"
+    assert j["results"]["YUNSHU_IMAGE_QUANTIZE"]["status"] == "needs_reload"
     assert j["results"]["YUNSHU_RATE_LIMIT_RPM"]["status"] == "needs_restart"
     assert j["restart_required"] is True and j["restart_for"] == [
         "YUNSHU_RATE_LIMIT_RPM"

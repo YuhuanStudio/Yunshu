@@ -155,12 +155,12 @@ test("a restart raises a toast and a bell entry; the bell is calm until then", a
     "data-level",
     "ok",
   );
-  await expect(page.getByTestId("bell-badge")).toBeHidden();
+  await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
   w.uptime = 12;
   await expect(
     page.getByText(/引擎已重新啟動 · \d\d:\d\d/).first(),
   ).toBeVisible({ timeout: 9000 });
-  await expect(page.getByTestId("bell-badge")).toBeVisible();
+  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible();
   await page.getByRole("button", { name: /通知，1 則未讀/ }).click();
   await expect(
     page

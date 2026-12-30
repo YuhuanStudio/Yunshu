@@ -157,6 +157,110 @@ def test_unknown_endpoint_is_rejected(routes):
     assert route_matches("/v1/chat/completions/{completion_id}", routes)
 
 
+FRONTEND_DOCS = sorted((ROOT / "frontend/docs").rglob("*.mdx"))
+
+# The two enums Anthropic publishes for these result blocks:
+# platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool and
+# .../web-fetch-tool, "Errors" sections, fetched 2026-12-29.
+SEARCH_ERROR_CODES = frozenset(
+    {
+        "too_many_requests",
+        "invalid_tool_input",
+        "max_uses_exceeded",
+        "query_too_long",
+        "request_too_large",
+        "unavailable",
+    }
+)
+FETCH_ERROR_CODES = SEARCH_ERROR_CODES | frozenset(
+    {
+        "url_too_long",
+        "url_not_allowed",
+        "url_not_in_prior_context",
+        "url_not_accessible",
+        "unsupported_content_type",
+        "content_too_large",
+    }
+)
+# A list item may carry a parenthetical gloss and one list separator, nothing else:
+# a zh page writes "`query_too_long`（查詢超過 400 個字元）、`too_many_requests`".
+_LIST_GAP = re.compile(
+    r"^\s*(?:[（(][^）)]*[）)])?\s*"
+    r"(?:,|，|、|：|:|和|與|与|或|and|or)\s*$"
+)
+
+
+def code_runs(segment):
+    """Maximal runs of backticked names held together by list separators only."""
+    runs, current, pos = [], [], None
+    for found in re.finditer(r"`([a-z][a-z_]{2,})`", segment):
+        if current and not _LIST_GAP.match(segment[pos : found.start()]):
+            runs.append(current)
+            current = []
+        current.append(found[1])
+        pos = found.end()
+    if current:
+        runs.append(current)
+    return runs
+
+
+def documented_error_codes(line, marker, official):
+    """The error codes a line lists after naming one of the two result blocks.
+
+    A run counts as a list of codes when it holds at least one the API publishes, so a
+    page that only names a field (`error_code`) or a parameter is left alone.
+    """
+    segment = line.split(marker, 1)[1]
+    # The other block's list, when the line names both, is not this block's.
+    other = (
+        "web_fetch_tool_result_error"
+        if marker == "web_search_tool_result_error"
+        else "web_search_tool_result_error"
+    )
+    if other in segment:
+        segment = segment.split(other, 1)[0]
+    return [code for run in code_runs(segment) if set(run) & official for code in run]
+
+
+@pytest.mark.parametrize(
+    "path", list(DOCS) + FRONTEND_DOCS, ids=lambda p: str(p.relative_to(ROOT))
+)
+def test_documented_server_tool_error_codes_are_official(path):
+    # source-scan: a page's wording of the error codes is the thing under test. A code the
+    # API does not publish cannot be one a client of this server ever sees.
+    text = path.read_text()
+    for marker, official in (
+        ("web_search_tool_result_error", SEARCH_ERROR_CODES),
+        ("web_fetch_tool_result_error", FETCH_ERROR_CODES),
+    ):
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if marker not in line:
+                continue
+            named = documented_error_codes(line, marker, official)
+            unknown = sorted(set(named) - official)
+            assert not unknown, (str(path.relative_to(ROOT)), lineno, marker, unknown)
+
+
+def test_error_code_lists_are_read():
+    # The scan above is only as good as this: a wrong code in a real list is caught, and a
+    # field name on the same line is not mistaken for one.
+    good = "`web_search_tool_result_error`: `invalid_tool_input`, `query_too_long`."
+    assert documented_error_codes(
+        good, "web_search_tool_result_error", SEARCH_ERROR_CODES
+    ) == [
+        "invalid_tool_input",
+        "query_too_long",
+    ]
+    bad = "`web_search_tool_result_error`, `error_code` 為 `invalid_input`、`unavailable`。"
+    assert "invalid_input" in documented_error_codes(
+        bad, "web_search_tool_result_error", SEARCH_ERROR_CODES
+    )
+    fields = "`web_fetch_tool_result_error` 的 `error_code` 與 `allowed_domains`。"
+    assert not documented_error_codes(
+        fields, "web_fetch_tool_result_error", FETCH_ERROR_CODES
+    )
+
+
 @pytest.mark.parametrize("name", ["API_SURFACE.md", "API_EXTENSIONS.md"])
 def test_memory_unit_contract_is_documented(name):
     # source-scan: the guide's wording of the unit contract is the thing under test

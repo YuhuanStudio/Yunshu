@@ -21,6 +21,7 @@ from .containers import (
     Container,
     ContainerManager,
     get_manager,
+    on_busy,
     on_delete,
 )
 from .repl import ReplError, ReplOutcome, get_pool
@@ -116,6 +117,15 @@ class CodeExecutor:
     def forget(self, cid: str) -> None:
         """A deleted container's lock goes with it (one lock per container ever used would otherwise stay for the process lifetime)."""
         self._locks.pop(cid, None)
+
+    def busy(self, cid: str) -> bool:
+        """Something is running in this container: a bash or editor run holds the container's lock
+        for its whole duration, a Python cell is a live or paused session of the container's
+        process. Container GC reads this before it deletes anything."""
+        lock = self._locks.get(cid)
+        if lock is not None and lock.locked():
+            return True
+        return get_pool().busy(cid)
 
     def _env(self, c: Container, out_dir: Path) -> dict[str, str]:
         py_bin = os.path.join(sys.base_prefix, "bin")
@@ -438,4 +448,5 @@ def get_executor() -> CodeExecutor:
     if _executor is None:
         _executor = CodeExecutor()
         on_delete(_executor.forget)
+        on_busy(_executor.busy)
     return _executor

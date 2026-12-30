@@ -78,6 +78,7 @@ _AUTH_FIELDS = (
     "type",
     "scopes",
     "client_id",
+    "client_metadata_url",
     "client_secret",
     "issuer",
     "redirect_port",
@@ -87,10 +88,11 @@ _AUTH_FIELDS = (
 @dataclass(frozen=True)
 class AuthSettings:
     scopes: tuple[str, ...] | None = None  # None: what the server asks for
-    client_id: str = ""  # registered by hand; else the server registers us
+    client_id: str = ""  # registered by hand; else metadata or dynamic registration
     client_secret: str = ""
     issuer: str = ""  # which authorization server, when a server names several
     redirect_port: int = 0  # 0: any free one; a client registered by hand may need one
+    client_metadata_url: str = ""  # operator-hosted HTTPS Client ID Metadata Document
 
     @classmethod
     def read(cls, auth: dict | None) -> AuthSettings:
@@ -106,18 +108,37 @@ class AuthSettings:
             isinstance(scopes, list) and all(isinstance(s, str) and s for s in scopes)
         ):
             raise ValueError("auth.scopes must be a list of strings")
-        for key in ("client_id", "client_secret", "issuer"):
+        for key in ("client_id", "client_secret", "issuer", "client_metadata_url"):
             if not isinstance(auth.get(key, ""), str):
                 raise ValueError(f"auth.{key} must be a string")
         port = auth.get("redirect_port", 0)
         if type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("auth.redirect_port must be a port number")
+        metadata_url = auth.get("client_metadata_url", "")
+        if metadata_url:
+            u = urlsplit(metadata_url)
+            if (
+                u.scheme != "https"
+                or not u.hostname
+                or not u.path
+                or u.username is not None
+                or u.password is not None
+                or u.fragment
+            ):
+                raise ValueError(
+                    "auth.client_metadata_url must be an HTTPS document URL with a path"
+                )
+            if not port:
+                raise ValueError(
+                    "auth.client_metadata_url needs a fixed auth.redirect_port"
+                )
         return cls(
-            tuple(scopes) if scopes is not None else None,
-            auth.get("client_id", ""),
-            auth.get("client_secret", ""),
-            auth.get("issuer", ""),
-            port,
+            scopes=tuple(scopes) if scopes is not None else None,
+            client_id=auth.get("client_id", ""),
+            client_secret=auth.get("client_secret", ""),
+            issuer=auth.get("issuer", ""),
+            redirect_port=port,
+            client_metadata_url=metadata_url,
         )
 
 
@@ -744,6 +765,11 @@ class SignIn:
         elif (
             same
             and same.client_id
+            and same.client_id != self.settings.client_metadata_url
+            and not (
+                self.settings.client_metadata_url
+                and found.metadata.get("client_id_metadata_document_supported") is True
+            )
             and urlsplit(same.redirect_uri).port == port
             and set(scopes) <= set(same.scopes)
         ):
@@ -808,6 +834,34 @@ class SignIn:
 
     async def _get_client(self, made: Credentials) -> None:
         assert self._found is not None
+        metadata_url = self.settings.client_metadata_url
+        if (
+            metadata_url
+            and self._found.metadata.get("client_id_metadata_document_supported")
+            is True
+        ):
+            status, doc = await _send("GET", metadata_url, self.url_of_server)
+            redirects = doc.get("redirect_uris")
+            if (
+                status != 200
+                or doc.get("client_id") != metadata_url
+                or not isinstance(doc.get("client_name"), str)
+                or not doc["client_name"].strip()
+                or not isinstance(redirects, list)
+                or made.redirect_uri not in redirects
+                or not all(isinstance(u, str) for u in redirects)
+                or doc.get("token_endpoint_auth_method", "none") != "none"
+            ):
+                raise SignInError(
+                    "the Client ID Metadata Document must identify itself, name the client and allow this callback with public-client authentication",
+                    "invalid_client_metadata",
+                )
+            made.client_id, made.client_secret, made.auth_method = (
+                metadata_url,
+                "",
+                "none",
+            )
+            return
         made.client_id, made.client_secret, made.auth_method = await _register(
             self._found, self.url_of_server, made.redirect_uri, made.scopes
         )

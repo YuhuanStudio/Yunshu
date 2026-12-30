@@ -413,7 +413,7 @@ function PageTabs({
 }
 
 import { useTheme } from "next-themes";
-import { installThemeTransition, THEME_COLOR } from "./theme-transition";
+import { THEME_COLOR } from "./theme-color";
 import { setCalm } from "./calm-state.ts";
 import { isCalm } from "./outage-view.ts";
 
@@ -817,7 +817,6 @@ export default function App() {
     ))
       meta.content = THEME_COLOR[resolvedTheme ?? "light"] ?? THEME_COLOR.light;
   }, [resolvedTheme]);
-  useEffect(installThemeTransition, []);
   function navigate(p: string, id: string | null = null) {
     location.hash = "/" + p + (id ? "/" + encodeURIComponent(id) : "");
     const from = routeRef.current.page;

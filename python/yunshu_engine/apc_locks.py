@@ -14,6 +14,7 @@ ORDER = (
     "persist",  # manager._persist_lock: the postponed-write list; held across a queueing decision
     "manager",  # manager.lock: the RAM tier's tables
     "plock",  # manager._plock: hit and retention bookkeeping
+    "quarantine",  # SpillDiskStore._quarantines: which keys may not be published; held while a refused file is removed
     "budget",  # DiskBudget._lock: the SSD root's file table; held across an eviction
     "chunk_refs",  # ChunkRefs.lock: which checkpoint references which chunk; never tell the budget while holding it
     "lineage",  # the chunk lineage memo
@@ -39,6 +40,7 @@ ORDER = (
 # module -> the locks it creates, one name per ``threading.Lock`` / ``RLock`` / ``Condition`` call in it
 SITES: dict[str, tuple[str, ...]] = {
     "apc_manager.py": (
+        "quarantine",
         "handoff",
         "serve",
         "meta_parse",

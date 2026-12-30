@@ -140,3 +140,28 @@ def test_status_shows_effective_priority():
     # waiting never lifts a priority
     assert gpuq_views.prio_note(j, time.time(), wt) == ""
     assert gpuq_views.prio_note(top, time.time(), wt) == ""
+
+
+def test_starved_p0_can_pass_fresh_p2_but_same_effective_priority_gate_wins():
+    """Intentional bounded inversion in _pick, not in _eff_priority."""
+    pol = gpuq.gpuq_policy
+    for old_gate, fresh_gate, winner in (
+        (False, False, "old"),
+        (False, True, "fresh"),
+        (True, False, "old"),
+        (True, True, "old"),
+    ):
+        old = job("old", pol.AGE_STARVE_S + 60, 0, "a", gate=old_gate)
+        fresh = job("fresh", 1, 2, "b", gate=fresh_gate)
+        assert gpuq._eff_priority(old, None, 2) == 0
+        assert gpuq._pick([old, fresh])["id"] == winner
+    # Once its bounded share is spent, even the old gate waits behind p2.
+    done = dict(
+        old,
+        state="done",
+        started=time.time() - 2,
+        ended=time.time() - 1,
+        aged_admit=True,
+    )
+    old2 = job("old2", pol.AGE_STARVE_S + 30, 0, "a", gate=True)
+    assert gpuq._pick([done, old2, fresh])["id"] == "fresh"
