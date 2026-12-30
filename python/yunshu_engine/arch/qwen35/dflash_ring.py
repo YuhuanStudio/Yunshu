@@ -21,6 +21,8 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from yunshu_engine.blocks.owned import unbound_class
+
 INVALID = -(1 << 30)
 
 
@@ -169,7 +171,7 @@ def _fuse_context_kv(drafter: Any):
         weight = mx.concatenate([p.weight for p in projections], axis=0)
         mx.eval(weight)
         return (lambda x: x @ weight.T), widths
-    if not all(type(p) is nn.QuantizedLinear for p in projections):
+    if not all(unbound_class(type(p)) is nn.QuantizedLinear for p in projections):
         return None
     first = projections[0]
     fmt = (first.group_size, first.bits, getattr(first, "mode", "affine"))

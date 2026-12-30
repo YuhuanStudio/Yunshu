@@ -35,6 +35,7 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
+from yunshu_engine.blocks.owned import unbound_class
 from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.kernels import install_registry, select
 
@@ -613,7 +614,7 @@ def int_mode() -> str | None:
 
 
 def _eligible_rule(shape, dtype, quant, device, *, linear, **extra):
-    if type(linear) is not nn.QuantizedLinear:
+    if unbound_class(type(linear)) is not nn.QuantizedLinear:
         return "not-quantized"
     if getattr(linear, "mode", "affine") != "affine":
         return "mode"

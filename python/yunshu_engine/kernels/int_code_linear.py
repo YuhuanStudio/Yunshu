@@ -27,6 +27,7 @@ from typing import cast
 import mlx.core as mx
 import mlx.nn as nn
 
+from ..blocks.owned import unbound_class
 from . import select
 from .tensorfold import lane_qmm
 
@@ -35,7 +36,7 @@ INT_BITS = (5, 6, 8)
 
 def _eligible_rule(shape, dtype, quant, device, *, linear, **extra):
     """A bias-free affine 5/6/8-bit group-64 QuantizedLinear the kernel reads."""
-    if type(linear) is not nn.QuantizedLinear:
+    if unbound_class(type(linear)) is not nn.QuantizedLinear:
         return "not-quantized"
     if getattr(linear, "mode", "affine") != "affine":
         return "mode"

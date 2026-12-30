@@ -30,6 +30,7 @@ import mlx.nn as nn
 from .. import engagement
 from ..kernels import arming, gdn_prefill, nax_prefill
 from ..kernels.tensorfold import lane_qmm
+from .owned import unbound_class
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ def eligible(module: Any) -> bool:
 
 def unsupported_reason(module: Any) -> str | None:
     """The lane admission gate, with the property that keeps a projection on stock ops."""
-    if type(module) is not nn.QuantizedLinear:
+    if unbound_class(type(module)) is not nn.QuantizedLinear:
         return f"projection class={type(module).__name__}, requires QuantizedLinear"
     if getattr(module, "mode", "affine") != "affine":
         return f"quantization mode={module.mode}, requires affine"

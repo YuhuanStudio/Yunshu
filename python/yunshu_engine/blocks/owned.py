@@ -70,6 +70,13 @@ def base_class(cls: type) -> type:
     return cls
 
 
+def unbound_class(cls: type) -> type:
+    """``cls`` without this file's per-instance method tables (an owned subclass stays): what an exact class gate asks."""
+    while _binding_attr in cls.__dict__:
+        cls = cls.__dict__[_binding_attr]
+    return cls
+
+
 def is_owned(module: Any) -> bool:
     return any(_base_attr in cls.__dict__ for cls in type(module).__mro__)
 
