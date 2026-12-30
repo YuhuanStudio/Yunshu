@@ -93,7 +93,7 @@ def test_cancel_closes_the_code_generator_and_drops_pending_hidden_rows():
     tok, head = Bytes(), Head()
     turn = NativeTurn(tok, head, Decoder(), 100, 0)
     turn.tap = CommittedSpeechTap(turn.feed)
-    for i, token in enumerate(tok.encode("Hello world!")):
+    for i, token in enumerate(tok.encode("Hello world! And")):
         turn.feed(token, mx.array([i]))
     turn.tap.stage(0, [123], mx.array([[1.0]]))
     assert turn.audio() is None  # a single speech-code step

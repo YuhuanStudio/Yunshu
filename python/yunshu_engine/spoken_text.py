@@ -18,9 +18,10 @@ _OMIT = re.compile(
 # A full-width mark ends a clause at once. A Latin one only before white space: 3.13, 1,000 and e.g. are read whole.
 _END = re.compile(r"[。！？；，、：\n]|[.!?;,:](?=\s)")
 _LATIN = re.compile(r"[0-9A-Za-zÀ-ɏ'’.,%$€£-]")
-FIRST = (
-    12  # characters of the first clause: sound starts here when no mark came earlier
-)
+# characters of the first clause: sound starts here when no mark came earlier
+FIRST = 12
+# a mark this close behind them ends the clause instead: a rest of one character is not spoken well
+AHEAD = 4
 
 
 def selected(text: str, *, final: bool = False) -> tuple[str, list[int]]:
@@ -94,7 +95,7 @@ class Clauses:
     def _end(self, tail: str, final: bool) -> int:
         found = _END.search(tail)
         end = found.end() if found else 0
-        if self.first and len(tail) >= FIRST and not 0 < end <= FIRST:
+        if self.first and not 0 < end <= FIRST + AHEAD and len(tail) >= FIRST + AHEAD:
             at = FIRST
             while (
                 at < len(tail) and _LATIN.match(tail[at - 1]) and _LATIN.match(tail[at])
@@ -111,13 +112,17 @@ class Clauses:
         start = next(
             (j for j, p in enumerate(offsets) if p >= self.consumed), len(offsets)
         )
-        tail = text[start:]
-        if not tail.strip():
-            return None
-        end = self._end(tail, final)
-        if not end:
-            return None
-        spoken = tail[:end]
+        while True:
+            tail = text[start:]
+            end = self._end(tail, final) if tail.strip() else 0
+            if not end:
+                return None
+            spoken = tail[:end]
+            if any(c.isalnum() for c in spoken):
+                break
+            # a mark alone is skipped: the voice invents words for it
+            start += end
+            self.consumed = offsets[start - 1] + 1
         self.first = False
         # Retokenization may join characters across an omitted span. The hidden
         # of the original character at each spoken token's end stays its place.

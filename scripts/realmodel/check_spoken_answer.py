@@ -353,7 +353,7 @@ def realtime(url, model, out):
             event = json.loads(ws.recv(timeout=600))
             if event["type"] == "error":
                 raise RuntimeError(str(event))
-            if event["type"] == "response.audio.delta":
+            if event["type"] == "response.output_audio.delta":
                 sound.extend(base64.b64decode(event["delta"], validate=True))
                 event = {**event, "delta": "<saved as PCM>"}
             events.append(event)

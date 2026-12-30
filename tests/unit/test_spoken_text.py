@@ -11,7 +11,7 @@ class Characters:
         return "".join(chr(c) for c in ids)
 
 
-def test_first_clause_starts_at_twelve_and_then_at_punctuation():
+def test_first_clause_is_twelve_characters_and_then_punctuation_rules():
     tok = Characters()
     c = Clauses(tok)
     raw = "這是超過十二個中文字的第一個句子，然後繼續說話。"
@@ -26,7 +26,7 @@ def test_first_clause_starts_at_twelve_and_then_at_punctuation():
             assert [raw[p] for p in clause.places] == list(out[-1])
     while clause := c.take(final=True):
         out.append(tok.decode(clause.ids))
-    assert first_at == 12 and "".join(out) == raw
+    assert first_at == 16 and "".join(out) == raw and len(out[0]) == 12
 
 
 def test_code_tables_and_links_are_not_spoken():
@@ -83,9 +83,8 @@ def test_final_plain_word_releases_an_ambiguous_suffix():
     c = Clauses(tok)
     for token in tok.encode("hello there h"):
         c.feed(token)
-    first = c.take()
-    assert tok.decode(first.ids) == "hello there "
-    assert tok.decode(c.take(final=True).ids) == "h"
+    assert c.take() is None  # the end is four characters away at most: wait for it
+    assert tok.decode(c.take(final=True).ids) == "hello there h"
 
 
 def test_tilde_fences_and_indented_code_are_omitted_while_streaming():
@@ -144,7 +143,7 @@ def test_a_long_answer_is_not_read_again_from_its_start():
 
     tok = Counting()
     out, clauses = spoken(raw, tok)
-    assert "".join(out).strip() == raw.strip()
+    assert "".join(out).replace("\n", "") == raw.replace("\n", "")
     assert tok.most <= 3 * len(line) and clauses.base > 190 * len(line)
 
 
@@ -158,9 +157,23 @@ def test_places_stay_right_after_the_window_moved():
             places += clause.places
     while clause := clauses.take(final=True):
         places += clause.places
-    assert places == list(range(len(raw)))
+    assert places == [i for i, c in enumerate(raw) if c != "\n"]
 
 
 def test_code_over_several_lines_stays_out_when_the_window_moves():
     out, _ = spoken("看這段。\n```python\na = 1\nb = 2\n```\n就這樣。\n")
     assert "".join(out).replace("\n", "") == "看這段。就這樣。"
+
+
+def test_no_rest_of_a_mark_or_one_character_is_spoken_alone():
+    """12-31, heard on the real voice: a sentence of thirteen characters left its full stop as a clause, and words
+    nobody wrote were spoken for it."""
+    for raw in ("這道湯要再煮五分鐘就好了。", "小朋友正在公園裡開心地玩耍。"):
+        assert spoken(raw)[0] == [raw]
+    out, _ = spoken("今天的天空很藍，適合散步。……\n\n——\n好。")
+    assert "".join(out).count("好。") == 1
+    assert all(any(c.isalnum() for c in clause) for clause in out)
+
+
+def test_a_long_run_of_marks_ends():
+    assert spoken("好。" + "\n" * 5000 + "再見。")[0][-1] == "再見。"
