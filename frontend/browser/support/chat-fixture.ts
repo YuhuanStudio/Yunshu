@@ -1,3 +1,4 @@
+import { quietFeed } from "./quiet-feed";
 import type { Page } from "@playwright/test";
 
 /** A same-origin engine stand-in for the chat surfaces: status with two chat models, a streaming
@@ -54,6 +55,7 @@ export async function installEngine(
     current: { words: 40, every: 20, reasoning: "Let me think about it." },
   },
 ) {
+  await quietFeed(page);
   await page.addInitScript(() => {
     localStorage.setItem("yunshu.console.url", location.origin);
   });
