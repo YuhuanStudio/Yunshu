@@ -1725,6 +1725,11 @@ def _json_units(text: str) -> list[str]:
 def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
     """The calls of an unterminated body that were already complete. The open one is never
     repaired into a call."""
+    return _complete_unit(body, fmt, tools)[0]
+
+
+def _complete_unit(body: str, fmt: ToolFormat, tools: Any) -> tuple[list[Call], str]:
+    """``_complete_calls``, and the text behind the last of them."""
     text = body.strip().removeprefix("<|python_tag|>").strip()
     candidates = _json_units(text)
     ends: set[int] = set()
@@ -1751,7 +1756,10 @@ def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
     if grammar and grammar.call_close and grammar.call_close in text:
         rest = text[text.index(grammar.call_close) + len(grammar.call_close) :]
         if not _only_a_next_call(rest, (grammar.call_start,)):
-            return []  # text follows the closer: it may have been a line of the value
+            return (
+                [],
+                text,
+            )  # text follows the closer: it may have been a line of the value
     for candidate in candidates:
         if (
             grammar
@@ -1766,10 +1774,13 @@ def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
             ):
                 continue
         try:
-            return _read_call(fmt, candidate, tools)
+            calls = _read_call(fmt, candidate, tools)
         except Exception:  # noqa: BLE001 - not a complete unit
             continue
-    return []
+        # (a list's candidate carries the bracket that closes it, which the text does not)
+        end = len(candidate) - (not text.startswith(candidate))
+        return calls, text[end:]
+    return [], text
 
 
 def _arguments_unwritten(tail: str) -> bool:
@@ -1925,10 +1936,27 @@ def parse_block(
             continue
         except Exception:  # noqa: BLE001 - any parser failure = not this format
             logger.debug("rejected %s tool call (%d chars)", fmt.name, len(body))
+            if span == (len(text), len(text)):
+                # the reply ended inside the block, behind a whole call: the calls that are written to their own end
+                done = _only_declared(_complete_calls(body, fmt, tools), tools)
+                if done:
+                    if lost is not None:
+                        lost.append(fmt.name)
+                    return done, len(text), True
             if unreadable is None:
                 unreadable = (body, span[1])
             continue
         declared_calls = _only_declared(calls, tools)
+        if (
+            lost is not None
+            and span == (len(text), len(text))
+            and fmt.span.member
+            and fmt.span.member[1] in body
+            and body.rsplit(fmt.span.member[1], 1)[1].strip()
+        ):
+            lost.append(
+                fmt.name
+            )  # a reader that passes over an unfinished member says so
         if calls and not declared_calls:
             if lost is not None:
                 lost.append(UNDECLARED)
@@ -2137,18 +2165,61 @@ def _only_declared(calls: list[Call], tools: Any) -> list[Call]:
 
 
 def whole_calls(
-    text: str, formats: Sequence[ToolFormat], tools: Any, *, cut: bool = False
+    text: str,
+    formats: Sequence[ToolFormat],
+    tools: Any,
+    *,
+    cut: bool = False,
+    lost: list | None = None,
 ):
-    """The calls of a message that is nothing but calls (``whole`` formats), or None. ``cut``:
-    the complete ones of a message that stopped short."""
+    """The calls of a message that is nothing but calls (``whole`` formats), or None. The complete ones of a message that
+    stopped short (``cut``), or that the model itself ended inside a further call; what follows them is noted in ``lost``.
+    A message that goes on with anything else is an answer, and none of it is a call."""
     for fmt in formats:
         if fmt.whole:
             try:
-                return fmt.parse(text, tools)
+                calls = fmt.parse(text, tools)
+                # with no marker around it, JSON that names no declared tool is what the model answered
+                if calls and not _only_declared(calls, openai_tools(tools)):
+                    continue
+                return calls
             except Exception:  # noqa: BLE001
-                if cut and (done := _complete_calls(text, fmt, tools)):
+                done, rest = _complete_unit(text, fmt, tools)
+                if not done:
+                    continue
+                rest = rest.lstrip(" \n\r\t,;]")
+                if cut or (
+                    _only_declared(done, tools) == done and _starts_a_call(rest, tools)
+                ):
+                    if rest and lost is not None:
+                        lost.append("whole")
                     return done
     return None
+
+
+def _stops_short(text: str) -> bool:
+    """Whether ``text`` is JSON that ends before it is written out; damage before the end is something else."""
+    try:
+        json.JSONDecoder().raw_decode(text)
+    except json.JSONDecodeError as e:
+        return e.pos >= len(text.rstrip()) or e.msg.startswith("Unterminated string")
+    except (ValueError, RecursionError):
+        return False
+    return False
+
+
+def _starts_a_call(rest: str, tools: Any) -> bool:
+    """Whether ``rest``, behind a whole call, is the beginning of another one that was not written out: nothing, an
+    unfinished JSON object, or a declared tool's name (or its start) with an argument list still open."""
+    if not rest:
+        return True
+    if rest.startswith("{"):
+        return _stops_short(rest)
+    name, opened, arguments = rest.partition("(")
+    known = _known_tools(openai_tools(tools))
+    if not opened:
+        return any(n.startswith(name) for n in known)
+    return name in known and not arguments.rstrip(" \n]").endswith(")")
 
 
 def _tidy(text: str) -> str:
@@ -2193,13 +2264,16 @@ def parse_tool_output(
     if not text:
         return [], text or ""
     tools = openai_tools(tools)
-    whole = whole_calls(text, formats, tools, cut=cut)
+    left: list = []
+    whole = whole_calls(text, formats, tools, cut=cut, lost=left)
     if whole:
         whole = _only_declared(whole, tools)
     if whole:
         out = coerce_tool_calls(whole, tools) or []
         if record:
-            record_tool_outcome(len(out), 0)
+            record_tool_outcome(len(out), len(left))
+        if lost is not None:
+            lost.extend(left)
         return out, ""
     if cut and any(f.whole for f in formats) and cut_whole_message(text, tools):
         if record:

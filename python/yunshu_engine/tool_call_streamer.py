@@ -354,9 +354,12 @@ class ToolCallStreamer:
             if head.startswith(self._whole_prefixes) and not final:
                 return out  # the message may be a JSON call: hold it
             if head.startswith(self._whole_prefixes):
+                left: list[str] = []
                 calls = whole_calls(
-                    self._buf, self._formats, self._tools, cut=self._cut
+                    self._buf, self._formats, self._tools, cut=self._cut, lost=left
                 )
+                self._lost.extend(left)
+                self._failed_blocks += len(left)
                 if calls is None and self._cut:
                     if cut_whole_message(self._buf, self._tools):
                         self._lost.append("whole")

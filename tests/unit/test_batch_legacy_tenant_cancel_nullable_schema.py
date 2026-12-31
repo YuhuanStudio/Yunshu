@@ -29,7 +29,7 @@ def test_simplified_middleware_stamps_owner_identity():
     assert current_actor.get() == "owner"
     assert (request.state.actor, request.state.role) == ("owner", "owner")
 
-    key = SimpleNamespace(key_id="k1", scopes={"chat"})
+    key = SimpleNamespace(key_id="k1", scopes={"chat"}, kind="key")
     request = SimpleNamespace(state=SimpleNamespace())
     auth_mw._stamp_identity(request, key)
     assert current_actor.get() == "key:k1"

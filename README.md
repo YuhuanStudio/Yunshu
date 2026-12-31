@@ -28,7 +28,7 @@ Underneath is an inference engine of its own, built for Apple Silicon. You can u
 
 ## Install
 
-A Mac with Apple Silicon, macOS 15 or later, and [uv](https://docs.astral.sh/uv/).
+A Mac with Apple Silicon, macOS 15 or later, and [uv](https://docs.astral.sh/uv/). An M5-class Mac needs macOS 26.2 or later for its NAX kernels.
 
 ```bash runnable
 uv tool install --python 3.13 "yunshu[vision]"     # or: brew install yuhuanstudio/tap/yunshu
