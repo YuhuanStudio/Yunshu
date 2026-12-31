@@ -2765,6 +2765,7 @@ test("branch from an earlier reply: the chat ends there, the whole one stays in 
   await more.last().click();
   await expect(branch).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await more.first().click();
   await branch.click();
   await expect(playground).not.toContainText("second turn");
