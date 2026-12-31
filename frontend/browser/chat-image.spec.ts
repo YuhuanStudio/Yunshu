@@ -65,7 +65,8 @@ test("a drawn picture: the tool, the reply, the next turn, the studio's works", 
   expect(replay).toMatchObject({
     id: "ig_1",
     revised_prompt: "a cat on a roof",
-    result: null,
+    // the newest picture goes back, so that "change it" has something to change
+    result: PNG,
   });
 
   // the conversation and its pictures come back after a reload
