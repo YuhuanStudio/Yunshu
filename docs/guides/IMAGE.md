@@ -122,10 +122,21 @@ yunshu install imagegen
 ```
 
 The second command adds mflux 0.24.0, the picture models' code, without its requirements: the released mflux asks for an
-older MLX than Yunshu runs, so a package extra cannot name it. It works for `uv tool`, pip and Homebrew installs (with
-Homebrew, first add the extra with the environment's own pip: `"$(brew --prefix)"/opt/yunshu/libexec/bin/pip install "yunshu[imagegen]"`).
-Running it again changes nothing. An upgrade of Yunshu may remove mflux; `yunshu doctor` says so. From a source checkout,
-`uv sync --extra imagegen` is enough.
+older MLX than Yunshu runs, so a package extra cannot name it. Running it again changes nothing. From a source
+checkout, `uv sync --extra imagegen` is enough.
+
+An upgrade of Yunshu can remove what you added:
+
+- `uv tool`: `uv tool upgrade` removes mflux. `yunshu doctor` says so; run `yunshu install imagegen` again.
+- pip: `pip install -U yunshu` leaves mflux in place. `yunshu doctor` says when its version no longer fits.
+- Homebrew: the formula's environment has its own pip. Add the extra with it, then run the command. `brew upgrade`
+  builds a new environment without either, and `yunshu doctor` cannot know you had them, so run both lines again after
+  every `brew upgrade`:
+
+  ```bash
+  "$(brew --prefix)"/opt/yunshu/libexec/bin/pip install "yunshu[imagegen]"
+  yunshu install imagegen
+  ```
 
 ## Z-Image-Turbo
 
