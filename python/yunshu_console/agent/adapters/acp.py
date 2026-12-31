@@ -149,17 +149,40 @@ def agent_env(home: Path, extra: dict[str, str]) -> dict[str, str]:
 
 
 def diff_of(content: Any) -> tuple[str | None, str | None]:
-    """The unified diff and the file path of an ACP tool call's ``diff`` content item, if it has one."""
+    """The unified diff of every ``diff`` content item of an ACP tool call, and the first one's file path. The person
+    who is asked sees all that would change."""
+    diffs: list[str] = []
+    first: str | None = None
     for item in content or []:
         if isinstance(item, dict) and item.get("type") == "diff":
             path = str(item.get("path", ""))
             old, new = item.get("oldText"), str(item.get("newText", ""))
-            return (
+            diffs.append(
                 unified_replace(path, str(old), new)
                 if old
                 else unified_new_file(path, new)
-            ), path
-    return None, None
+            )
+            first = path if first is None else first
+    return ("".join(diffs), first) if diffs else (None, None)
+
+
+def files_of(call: dict[str, Any], args: dict[str, Any]) -> list[str]:
+    """Every file a call names, wherever it names it."""
+    found: list[Any] = [
+        item.get("path")
+        for item in call.get("content") or []
+        if isinstance(item, dict) and item.get("type") == "diff"
+    ]
+    found += [loc.get("path") for loc in call.get("locations") or []]
+    found += [args.get(k) for k in ("path", "file_path", "filePath", "notebook_path")]
+    changes = args.get("changes")
+    if isinstance(changes, dict):
+        found += list(changes)
+    elif isinstance(changes, list):
+        for change in changes:
+            if isinstance(change, dict):
+                found += [change.get("path"), change.get("move_path")]
+    return [str(p) for p in found if p]
 
 
 def text_of(content: Any) -> str:
@@ -656,7 +679,8 @@ class AcpProcess(HarnessProcess):
             kind == "edit"
             and str(known.get("kind")) not in ("delete", "move")
             and (self.spec.auto_approve_edits or self._edits_allowed)
-            and _plain_file(self.spec.project, path)
+            and (named := files_of(known, args))
+            and all(_plain_file(self.spec.project, p) for p in named)
         ):
             return _option(options, True)
         aid = uuid.uuid4().hex[:10]
@@ -828,15 +852,22 @@ _AGENT_SETTINGS = {"opencode.json", "opencode.jsonc"}
 def _plain_file(project: Path, path: str | None) -> bool:
     """Whether an edit may go without asking: a file inside the project, and not under a dot name (hooks, git and
     agent settings live there and can run commands)."""
-    if not path:
+    # ``~`` and ``@`` are prefixes some agents expand before they open the file; a URI is not a path
+    if not path or path.startswith(("~", "@", "file:")) or "\0" in path:
         return False
-    target = Path(os.path.normpath(os.path.join(project, path)))
-    with contextlib.suppress(ValueError, OSError):
-        inside = target.resolve().relative_to(project.resolve())
-        return inside.name not in _AGENT_SETTINGS and not any(
+    joined = os.path.join(project, path)
+    # ``..`` after a symlink means one place to the system and another to a program that tidies the text first
+    for target in (joined, os.path.normpath(joined)):
+        try:
+            inside = Path(target).resolve().relative_to(project.resolve())
+        except (ValueError, OSError):
+            return False
+        # the file system of a Mac does not tell names apart by case
+        if inside.name.lower() in _AGENT_SETTINGS or any(
             part.startswith(".") for part in inside.parts
-        )
-    return False
+        ):
+            return False
+    return True
 
 
 class AcpAdapter(Adapter):

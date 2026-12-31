@@ -14,6 +14,8 @@ BIG = "x" * (3 * 1024 * 1024)
 mode = MODES[-1]
 asked: dict[str, int] = {}  # permission request id -> prompt id
 waiting = None  # a prompt that waits for session/cancel
+reached: dict[str, int] = {}  # client request id -> prompt id
+refused: list[int] = []
 
 
 def send(obj):
@@ -175,6 +177,35 @@ def prompt(rid, text):
         )
     elif word == "edit":
         ask(rid, edit(rest))
+    elif word == "patch":  # one edit of several files, named by the prompt
+        ask(
+            rid,
+            {
+                "toolCallId": "p1",
+                "title": "patch",
+                "kind": "edit",
+                "content": [
+                    {"type": "diff", "path": p, "newText": f"{p}\n"}
+                    for p in rest.split()
+                ],
+            },
+        )
+    elif word == "reach":  # asks the client for files and a terminal of its own
+        for n, (name, params) in enumerate(
+            [
+                ("fs/read_text_file", {"path": "/etc/hosts"}),
+                ("fs/write_text_file", {"path": "/tmp/x", "content": "x"}),
+                ("terminal/create", {"command": "ls"}),
+            ]
+        ):
+            reached[f"r{n}"] = rid
+            send(
+                {
+                    "id": f"r{n}",
+                    "method": name,
+                    "params": {"sessionId": "s1", **params},
+                }
+            )
     elif word == "switch":
         update({"sessionUpdate": "current_mode_update", "currentModeId": rest})
         say("switched")
@@ -248,6 +279,12 @@ for line in sys.stdin:
         if waiting is not None:
             done(waiting, "cancelled")
             waiting = None
+    elif method is None and rid in reached:
+        turn = reached.pop(rid)
+        refused.append(msg.get("error", {}).get("code", msg.get("result")))
+        if not reached:
+            say(" ".join(map(str, refused)))
+            done(turn)
     elif method is None and rid in asked:
         turn = asked.pop(rid)
         if turn != waiting:
