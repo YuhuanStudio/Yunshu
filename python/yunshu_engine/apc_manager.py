@@ -4528,10 +4528,18 @@ class _Coordinator(APCCoordinator):
             return 0
         return len(last[0]) if tuple(token_ids[: len(last[0])]) == tuple(last[0]) else 0
 
-    def _parting(self, token_ids, final: int) -> int:
-        """Where this prompt parts from a recent one, when a checkpoint may lie there; else 0."""
+    def _parting(self, token_ids, final: int, marked: bool = False) -> int:
+        """Where this prompt parts from a recent one, when a checkpoint may lie there; else 0.
+
+        On a layer whose prefill is not split-invariant an extra cut is another computation than the cold one, so a plain
+        prompt gets none. A prompt with cache marks (``marked``) is cut at every turn anyway: there any place on the grid will do.
+        """
         mgr = self.manager
-        if not (mgr.prefill_alignment and mgr.divergence_cuts):
+        if not (
+            mgr.aligned_points
+            if marked
+            else mgr.prefill_alignment and mgr.divergence_cuts
+        ):
             return 0
         n = mgr.divergence_point(token_ids, self.__dict__.get("keep_prompt", True))
         return n if mgr.exact_cache_min_tokens <= n < final else 0
@@ -4619,7 +4627,7 @@ class _Coordinator(APCCoordinator):
                 # (a fork point is kept only where there is room to spare). Asked once for a request: its answer depends
                 # on what other prompts came in between.
                 if "part" not in policy:
-                    policy["part"] = self._parting(token_ids, final)
+                    policy["part"] = self._parting(token_ids, final, marked=True)
                 part = cut(policy["part"]) if policy["part"] else 0
                 # ``points`` names every place a lookup may take, ``writes`` the few that are stored
                 writes = {n for n, _ in policy.get("writes", policy["points"])}
