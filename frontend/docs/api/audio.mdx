@@ -104,7 +104,8 @@ The upstream API caps `input` at 4096 characters. Nothing here meters a request 
 | `language` | string | no | Language code for multilingual models. | extension |
 | `seed` | integer | no | Random seed. | extension |
 | `segment_size` | integer | no | 50 to 2000, default 300. Only used by the streaming route. | extension |
-| `instructions`, `stream_format` | | no | OpenAI fields that are not part of the schema; they are ignored. | accepted and ignored |
+| `instructions` | string | no | How to speak; the same field as `instruct`. Sending both with different text is a `400`. | supported |
+| `stream_format` | string | no | `audio` (default) or `sse`. | supported |
 
 ### Output formats
 

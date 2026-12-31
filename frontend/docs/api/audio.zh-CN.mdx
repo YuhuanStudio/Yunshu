@@ -104,7 +104,8 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `language` | string | 否 | 多语系模型使用的语言代码。 | 扩展 |
 | `seed` | integer | 否 | 随机种子。 | 扩展 |
 | `segment_size` | integer | 否 | 50 到 2000，默认 300。只用于流式路由。 | 扩展 |
-| `instructions`、`stream_format` | | 否 | 不在结构内的 OpenAI 字段，会被忽略。 | 接受但忽略 |
+| `instructions` | string | 否 | 怎么念；等同于 `instruct`。两者内容不同又同时发送是 `400`。 | 支持 |
+| `stream_format` | string | 否 | `audio`（默认）或 `sse`。 | 支持 |
 
 ### 输出格式
 

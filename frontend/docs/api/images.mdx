@@ -26,15 +26,19 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. Image generatio
 | `n` | integer | no | 1 to 10, default 1. Images are generated one after another. | supported |
 | `size` | string | no | `WIDTHxHEIGHT`, default `1024x1024`. Both sides must be between 64 and 2048 and multiples of 64. | supported |
 | `response_format` | string | no | `b64_json` (default) or `url`. | supported |
-| `num_inference_steps` | integer | no | 1 to 100, default 4 (tuned for Turbo models). | extension |
+| `num_inference_steps` | integer | no | 1 to 100. Unset: the model's own default (Z-Image Turbo 4, Qwen-Image 40). | extension |
 | `seed` | integer | no | Image `i` uses `seed + i`. Without a seed each image gets a fresh random seed. | extension |
 | `control_image` | string | no | Base64 image (a `data:` URL prefix is allowed) used as a control signal. | extension |
 | `control_scale` | number | no | 0 to 2; unset, the model's own (Z-Image 0.9, Qwen-Image 0.8). Only used with `control_image`. | extension |
 | `preview_interval` | integer | no | Streaming route only: emit a decoded preview every N steps (0 = off). | extension |
 | `embed_metadata` | boolean | no | Write the settings that made the picture (prompt, negative prompt, seed, steps, guidance, size, model, LoRAs) into the picture: a `parameters` text chunk plus the exact recipe as JSON, EXIF for `jpeg` / `webp`. Off unless asked — that text travels with a file somebody shares. `YUNSHU_IMAGE_METADATA` sets the default. | extension |
-| `quality`, `style`, `background`, `output_format`, `moderation` | | no | OpenAI fields that are not part of the schema; ignored. | accepted and ignored |
+| `output_format` | string | no | `png` (default), `jpeg` or `webp`; `output_compression` (0 to 100) goes with the last two. | supported |
+| `quality` | string | no | `low` to `max`: scales the model's step count when you give none. | supported |
+| `stream`, `partial_images` | boolean, integer | no | Picture events as OpenAI streams them; halfway pictures where the model can decode them. | supported |
+| `background` | string | no | `transparent` for models with an alpha channel (Qwen-Image 2.1). | supported |
+| `style`, `input_fidelity` and other fields no model has | | no | A `400` that names the field. | refused |
 
-The response is always PNG data:
+The response is PNG data unless `output_format` asks for `jpeg` or `webp`:
 
 ```json
 {
@@ -204,7 +208,7 @@ Errors use the OpenAI envelope `{"error": {"message", "type", "param", "code"}}`
 | Image edits and variations (image-to-image), mask inpainting | <Support status="supported">supported</Support> |
 | Hosted `url` links | <Support status="unsupported">data URIs only</Support> |
 | Control image guidance | <Support status="extension">Yunshu extension</Support> |
-| `gpt-image-1` options (`quality`, `background`, `output_format`) | <Support status="unsupported">ignored</Support> |
+| `gpt-image-1` options (`quality`, `background`, `output_format`) | <Support status="supported">supported</Support> |
 | Lance/Wan style image checkpoints | <Support status="unsupported">501</Support> |
 | OCR with OCR models or VLM fallback | <Support status="supported">supported</Support> |
 

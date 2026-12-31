@@ -26,15 +26,19 @@ description: OpenAI 風格的本機圖像生成、編輯與變體端點，以及
 | `n` | integer | 否 | 1 到 10，預設 1。圖片依序逐張生成。 | 支援 |
 | `size` | string | 否 | `WIDTHxHEIGHT`，預設 `1024x1024`。兩邊都必須介於 64 到 2048，且為 64 的倍數。 | 支援 |
 | `response_format` | string | 否 | `b64_json`（預設）或 `url`。 | 支援 |
-| `num_inference_steps` | integer | 否 | 1 到 100，預設 4（針對 Turbo 模型調整）。 | 擴充 |
+| `num_inference_steps` | integer | 否 | 1 到 100。未給時用模型自己的預設（Z-Image Turbo 4、Qwen-Image 40）。 | 擴充 |
 | `seed` | integer | 否 | 第 `i` 張使用 `seed + i`。未提供 seed 時，每張圖各自使用新的隨機 seed。 | 擴充 |
 | `control_image` | string | 否 | 作為控制訊號的 base64 圖片（可帶 `data:` URL 前綴）。 | 擴充 |
 | `control_scale` | number | 否 | 0 到 2；不設時用模型自己的值（Z-Image 0.9，Qwen-Image 0.8）。僅在有 `control_image` 時使用。 | 擴充 |
 | `preview_interval` | integer | 否 | 僅串流路由：每 N 步輸出一張解碼後的預覽（0 表示關閉）。 | 擴充 |
 | `embed_metadata` | boolean | 否 | 把生成這張圖的設定（prompt、負向 prompt、seed、steps、guidance、尺寸、模型、LoRA）寫進圖檔本身：`parameters` 文字區塊加上精確設定的 JSON，`jpeg` / `webp` 則寫在 EXIF。預設關閉——這段文字會跟著檔案被分享出去。`YUNSHU_IMAGE_METADATA` 可改預設值。 | 擴充 |
-| `quality`、`style`、`background`、`output_format`、`moderation` | | 否 | 不在結構內的 OpenAI 欄位，會被忽略。 | 接受但忽略 |
+| `output_format` | string | 否 | `png`（預設）、`jpeg` 或 `webp`；後兩者可加 `output_compression`（0 到 100）。 | 支援 |
+| `quality` | string | 否 | `low` 到 `max`：未指定步數時按比例調整模型的步數。 | 支援 |
+| `stream`、`partial_images` | boolean、integer | 否 | 依 OpenAI 的方式串流圖片事件；模型能解碼時給中途圖。 | 支援 |
+| `background` | string | 否 | 有 alpha 通道的模型（Qwen-Image 2.1）可用 `transparent`。 | 支援 |
+| `style`、`input_fidelity` 等沒有模型支援的欄位 | | 否 | 回 `400` 並指出欄位名稱。 | 拒絕 |
 
-回應一律是 PNG 資料：
+除非 `output_format` 要 `jpeg` 或 `webp`，回應是 PNG：
 
 ```json
 {
@@ -204,7 +208,7 @@ fs.writeFileSync("out.png", Buffer.from(img.data[0].b64_json!, "base64"));
 | 圖像編輯與變體（圖生圖） | <Support status="supported">支援（含遮罩重繪）</Support> |
 | 代管的 `url` 連結 | <Support status="unsupported">僅提供 data URI</Support> |
 | 控制圖引導 | <Support status="extension">Yunshu 擴充</Support> |
-| `gpt-image-1` 選項（`quality`、`background`、`output_format`） | <Support status="unsupported">被忽略</Support> |
+| `gpt-image-1` 選項（`quality`、`background`、`output_format`） | <Support status="supported">支援</Support> |
 | Lance/Wan 類圖像 checkpoint | <Support status="unsupported">501</Support> |
 | 使用 OCR 模型或 VLM 後備的 OCR | <Support status="supported">支援</Support> |
 
