@@ -7,7 +7,9 @@ import {
   type Executor,
   type ExecutorIO,
   type ExecutorInput,
+  type Task,
 } from "../src/live/task-bus.ts";
+import { loadStudioMessages } from "../src/i18n/index.ts";
 import { newsText, taskTools } from "../src/live/task-tools.ts";
 import { helperExecutor } from "../src/live/helper-executor.ts";
 
@@ -162,12 +164,24 @@ test("the tools offer no way to approve, and delegate returns started", async ()
   assert.match(await call("look_at_screen", {}), /nothing is shared/);
   assert.match(await call("cancel_task", { task_id: "t1" }), /stopped/);
   w.runs[0].io.ask({ id: "q", title: "x" });
+});
+
+test("the voice is told in plain words what a task waits for, and that nothing is done yet", async () => {
+  await loadStudioMessages();
+  const title = "count the files";
+  const task = {
+    id: "t1",
+    title,
+    question: { id: "q", title: `${title}: ls -la (/Users/me/Projects)` },
+  } as unknown as Task;
+  const said = newsText(task, "question");
+  // the step alone: the title came twice and the folder with it, and the model said the work was ready (12-31)
+  assert.match(said, /^\[Task t1/);
+  assert.match(said, /ls -la/);
+  assert.doesNotMatch(said, /count the files|Projects/);
   assert.match(
-    newsText(
-      { ...bus.get("t1")!, question: { id: "q", title: "run tests" } },
-      "question",
-    ),
-    /press Allow or Deny/,
+    newsText({ ...task, result: "3 files" } as Task, "result"),
+    /count the files[^]*\n3 files$/,
   );
 });
 
