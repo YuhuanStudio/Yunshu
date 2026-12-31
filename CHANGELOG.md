@@ -103,9 +103,8 @@ In detail:
 
 - A new console: chat, coding agents in your project folders, a studio for pictures, speech and video, and pages that keep your works, notes and projects.
 - MiniCPM-o 5.5 chats with text, pictures and recordings and answers aloud in Chinese and English.
-<!-- Uncomment only when live talk has passed its release checks.
-- Live talk with MiniCPM-o 5.5: speak with it while it listens, interrupt it, and show it your camera or screen.
--->
+- Live talk with MiniCPM-o 5.5: speak with it while it listens, interrupt it, and show it your camera or screen; it can look things up and hand longer work to an agent while you go on talking.
+- The workbench on your phone, with microphone and camera: the console also answers over HTTPS on your own network.
 - New picture models: FLUX.2-klein-4B (generation and edits) and SeedVR2 (upscaling); Qwen-Image-2.1 gains inpainting, ControlNet and LoRA.
 - Long conversations start the next turn from the cache and come back from the SSD in about 1 s instead of 12 s.
 - A long prompt no longer silences the replies beside it, and a loading model interrupts a running reply far less.
