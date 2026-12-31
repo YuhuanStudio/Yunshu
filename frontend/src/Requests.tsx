@@ -1047,8 +1047,9 @@ export function Requests({
                           k="time"
                           sort={sort}
                           setSort={setSort}
-                          // a request of an earlier day has its date before the time
-                          className={`${dated ? "w-[6rem]" : "w-[4.5rem]"} whitespace-nowrap max-sm:hidden`}
+                          // room for the date a request of an earlier day has before its time, also while there is none: the first such
+                          // row pushed every name aside
+                          className="w-[6rem] whitespace-nowrap max-sm:hidden"
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
