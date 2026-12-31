@@ -1,3 +1,4 @@
+import StyleSheet from "./StyleSheet";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -81,7 +82,6 @@ const Lightbox = lazyPart(() =>
 /** Reference images in all, when the model's card does not say (Qwen-Image-2.1 edits take this many). */
 const MAX_REFS = 10;
 
-const STYLES = ["photo", "cinema", "watercolor", "anime", "render", "poster"];
 
 interface Ref {
   id: string;
@@ -622,23 +622,10 @@ export function ImageSection({
             />
           </Field>
           <Field label={t("studio.style.label")}>
-            <Picker
-              className="w-full"
-              aria-label={t("studio.style.label")}
-              value=""
-              searchable={false}
-              options={STYLES.map((key) => ({
-                value: key,
-                // i18n-keys: studio.style.
-                label: tr(`studio.style.${key}.name`),
-                description: tr(`studio.style.${key}.words`),
-              }))}
-              labels={{ placeholder: t("studio.style.add") }}
-              onChange={(key: string) => {
-                // the words go into the prompt, where they can be read and changed
-                const words = tr(`studio.style.${key}.words`);
-                setPrompt((p) => (p.trim() ? `${p.trim()}, ${words}` : words));
-              }}
+            <StyleSheet
+              add={(words) =>
+                setPrompt((p) => (p.trim() ? `${p.trim()}, ${words}` : words))
+              }
             />
           </Field>
           {editing && (
