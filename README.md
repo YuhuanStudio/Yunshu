@@ -31,7 +31,7 @@ It is tuned for Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B, and runs othe
 - Claude Code, Codex and opencode work out of the box with `yunshu launch`.
 - Image, audio and video input; speech to text, text to speech, OCR, image generation and embeddings with optional extras.
 - Realtime voice over WebSocket or WebRTC, and video generation with MiniMax-H3.
-- Server-side web search and fetch, code execution and MCP tools. Batches and evals run behind your interactive requests.
+- Server-side web search and fetch, code execution and MCP tools, also from remote MCP servers that need a sign-in ([`yunshu mcp add`](docs/guides/MCP.md)). Batches and evals run behind your interactive requests.
 - A local web console with live requests, models, cache, logs and API keys, a chat Playground and an Agent page that runs a coding agent in your project.
 - Memory-aware: a request waits, or is refused with a reason, instead of pushing the Mac into swap.
 - Private by default: no analytics, and diagnostics never contain prompts.
@@ -97,7 +97,10 @@ To start the server at login, run `yunshu service install -m <model>`.
 | Other Qwen3.5 / 3.6 models | `mlx-community/Qwen3.5-9B-MLX-4bit` | Same engine and cache; speculative decoding if the checkpoint has an MTP head. |
 | GLM-5.3, DeepSeek-V4-Flash | | Large models. Prefix cache works; optional expert streaming from SSD. |
 | Gemma 4, Qwen-VL, Qwen-Omni and other mlx-vlm models | | Images, audio and video where the model supports them. |
+| MiniCPM-o 5.5 | `openbmb/MiniCPM-o-5_5`, converted on this Mac | Chat with text, pictures and recordings; spoken answers in Chinese and English. No live two-way talk yet. Convert with `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` from a source checkout. |
+| MiniCPM5 and MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | Tools and thinking; MiniCPM-V 4.6 and 4.7 also take pictures and video. |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | Image generation, reference edits and RGBA (`uv sync --extra imagegen`; Qwen Research License). See [docs/guides/IMAGE.md](docs/guides/IMAGE.md). |
+| FLUX.2-klein-4B and SeedVR2-3B | `mflux-community/flux2-klein-4b-mflux-q4` | Image generation and instruction edits (FLUX.2 klein), upscaling (SeedVR2), with `uv sync --extra imagegen`. See [docs/guides/IMAGE.md](docs/guides/IMAGE.md). |
 | MiniMax-H3 | `MiniMaxAI/MiniMax-H3` (8-bit bundle) | Text-to-video **with stereo audio** on `/v1/videos` (create, poll, MP4; optional 4-8 step Turbo LoRA). MiniMax H3 Community License: not for the EU, UK, South Korea or US. See [docs/guides/VIDEO.md](docs/guides/VIDEO.md). |
 | Text models from mlx-lm | | Tools, JSON schema and logprobs. |
 | Speech to text: Whisper, Qwen3-ASR, Cohere Transcribe 2 and Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | `/v1/audio/transcriptions` through mlx-audio. A long clip runs in slices, so the main model keeps decoding meanwhile. Cohere Transcribe 2 covers 14 languages, detects the language and returns word times. |

@@ -31,7 +31,7 @@ Yunshu 針對 Qwen3.8-27B、Qwen3.8-Flash-Next 與 Qwen4-35B-A3B 做過調校，
 - 用 `yunshu launch` 就能直接使用 Claude Code、Codex 與 opencode。
 - 支援影像、音訊與影片輸入；語音轉文字、文字轉語音、OCR、圖像生成與 embeddings 可另外安裝擴充套件。
 - 透過 WebSocket 或 WebRTC 的即時語音，以及用 MiniMax-H3 生成影片。
-- 伺服器端的網路搜尋與抓取、程式碼執行與 MCP 工具。批次與評估排在互動請求之後執行。
+- 伺服器端的網路搜尋與抓取、程式碼執行與 MCP 工具，也可連接需要登入的遠端 MCP 伺服器（[`yunshu mcp add`](docs/guides/MCP.md)）。批次與評估排在互動請求之後執行。
 - 本機網頁 Console，可查看即時請求、模型、快取、記錄與 API 金鑰，並有聊天 Playground，以及在你的專案裡執行程式代理的 Agent 頁面。
 - 會管理記憶體：記憶體不足時請求會等待，或是附上原因直接拒絕，不會把 Mac 推進 swap。
 - 預設保護隱私：不蒐集使用分析，診斷資訊也不會包含提示詞。
@@ -97,7 +97,10 @@ yunshu launch claude      # or: codex, opencode
 | 其他 Qwen3.5 / 3.6 模型 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 使用相同的引擎與快取；檢查點若有 MTP 頭，就支援推測解碼。 |
 | GLM-5.3、DeepSeek-V4-Flash | | 大型模型。支援前綴快取，可選擇從 SSD 串流專家權重。 |
 | Gemma 4、Qwen-VL、Qwen-Omni 與其他 mlx-vlm 模型 | | 模型支援時可輸入影像、音訊與影片。 |
+| MiniCPM-o 5.5 | `openbmb/MiniCPM-o-5_5`，在這台 Mac 上轉檔 | 可用文字、圖片和錄音對話，能用中文和英文語音回答；目前還不能邊聽邊說。在原始碼目錄中用 `scripts/convert_minicpm_o.py` 和 `scripts/convert_minicpm_voice.py` 轉檔。 |
+| MiniCPM5 與 MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | 支援工具呼叫與思考；MiniCPM-V 4.6 和 4.7 還可輸入圖片和影片。 |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | 影像生成、參考圖編輯與 RGBA（`uv sync --extra imagegen`；Qwen Research License）。見 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
+| FLUX.2-klein-4B 與 SeedVR2-3B | `mflux-community/flux2-klein-4b-mflux-q4` | 影像生成與依指令修圖（FLUX.2 klein）、超解析度放大（SeedVR2）；需要 `uv sync --extra imagegen`。見 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
 | MiniMax-H3 | `MiniMaxAI/MiniMax-H3`（8-bit 套件） | `/v1/videos` 文生影片，**同步輸出立體聲音訊**（建立、輪詢、MP4；可選 4-8 步 Turbo LoRA）。MiniMax H3 社群授權：不適用於歐盟、英國、韓國、美國。見 [docs/guides/VIDEO.md](docs/guides/VIDEO.md)。 |
 | mlx-lm 的純文字模型 | | 支援工具呼叫、JSON schema 與 logprobs。 |
 | 語音轉文字：Whisper、Qwen3-ASR、Cohere Transcribe 2 與 Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | 透過 mlx-audio 提供 `/v1/audio/transcriptions`。長音訊分片執行，主模型在此期間持續解碼。Cohere Transcribe 2 支援 14 種語言，可自動偵測語言並回傳詞級時間戳。 |
