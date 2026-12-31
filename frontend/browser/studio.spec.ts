@@ -217,6 +217,31 @@ test("video: cancelled before the engine has answered, the job is stopped all th
   await expect(page.getByTestId("video-job")).toHaveCount(0);
 });
 
+test("video: an answer that was on its way does not bring a stopped job back", async ({
+  page,
+}) => {
+  await installStudio(page);
+  let answer = () => {};
+  let hold = false;
+  const held = new Promise<void>((go) => (answer = go));
+  await page.route("**/v1/videos/video_abc", async (route) => {
+    if (hold && route.request().method() === "GET") await held;
+    await route.fallback();
+  });
+  await open(page, "video");
+  await page.getByTestId("video-prompt").fill("sunset");
+  await page.getByTestId("video-go").click();
+  const job = page.getByTestId("video-job");
+  await expect(job).toHaveCount(1);
+  hold = true;
+  await page.waitForRequest("**/v1/videos/video_abc");
+  await job.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(job).toHaveAttribute("data-status", "failed");
+  answer();
+  await page.waitForTimeout(1500);
+  await expect(job).toHaveAttribute("data-status", "failed");
+});
+
 test("search: both rankings list the best document first", async ({ page }) => {
   await installStudio(page);
   await open(page, "search");

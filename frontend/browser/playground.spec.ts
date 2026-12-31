@@ -2662,6 +2662,34 @@ test("several files attach to one prompt: images and documents, each removable, 
   expect(parts.sort()).toEqual(["file", "image_url", "text"]);
 });
 
+test("a long paste stays with the chat it was made in", async ({ page }) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  await playground.locator("textarea").first().fill("two and two");
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
+  await expect(playground).toContainText("is four.");
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "long words ".repeat(300));
+    document
+      .querySelector('[data-testid="playground"] textarea')!
+      .dispatchEvent(
+        Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+          clipboardData: dt,
+        }),
+      );
+  });
+  const card = playground.getByText("貼上的文字", { exact: true });
+  await expect(card).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/playground?action=new"));
+  await expect(playground).not.toContainText("is four.");
+  await expect(card).toHaveCount(0);
+  await historyList(page).locator("[data-id]").first().click();
+  await expect(playground).toContainText("is four.");
+  await expect(card).toBeVisible();
+});
+
 test("the shortcuts sheet lists the Playground's editing keys", async ({
   page,
 }) => {

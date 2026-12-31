@@ -165,7 +165,11 @@ export function Agent({
   // a session started elsewhere can be watched and stopped here, not approved
   const held = useLocalStore(secrets);
   const may = !session || mayApprove(session, held);
-  const extras = useComposerExtras<null>();
+  // what waits belongs to the session it was written in, not to the one on screen when that turn ends
+  const extras = useComposerExtras<string>(
+    undefined,
+    (of) => of === session?.id,
+  );
   // Build or plan: what was picked here, else the session's, else the default for new ones.
   const [pickedMode, setPickedMode] = useState<AgentMode | null>(null);
   const prefs = useLocalStore(chatPrefs);
@@ -251,8 +255,11 @@ export function Agent({
 
   const fail = useCallback((e: unknown) => setProblem(failureText(e)), []);
 
+  const startStop = useRef<AbortController | null>(null);
   /** The first message starts the session: there is nothing to press before typing. */
   async function start(text: string) {
+    const stop = new AbortController();
+    startStop.current = stop;
     setStarting(true);
     setProblem(null);
     try {
@@ -266,10 +273,19 @@ export function Agent({
         mode: sendMode.current,
         ...agentSettings(prefs),
       });
+      // stopped before there was a session: nothing was asked of the agent
+      if (stop.signal.aborted) {
+        dropSecret(made.id);
+        setDraft(text);
+        await closeSession(connection, made.id);
+        return;
+      }
       setSession(made);
       setSessions((all) => [made, ...all.filter((x) => x.id !== made.id)]);
       await sendMessage(connection, made.id, text, sendMode.current, files);
       setFiles([]);
+      // stopped while the message was on its way: a stop sent before it had nothing to stop
+      if (stop.signal.aborted) await cancelSession(connection, made.id);
     } catch (e) {
       setDraft(text);
       fail(e);
@@ -343,18 +359,24 @@ export function Agent({
       void import("./system-notify.ts").then((m) => m.systemNotify(kind));
   }, [view.state]);
   // what waited goes when the turn ends
+  const waits = extras.queue.length;
   useEffect(() => {
-    if (running || !live) return;
-    const head = extras.next();
-    if (head) deliver(head.text);
+    if (view.state !== "idle" || !waits) return;
+    // a session just opened tells its story from the start: it is idle when nothing more comes
+    const timer = setTimeout(() => {
+      const head = extras.next();
+      if (head) deliver(head.text);
+    }, 250);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, live, extras.queue]);
+  }, [sid, view.state, view.lastSeq, waits]);
 
   // the stop button and Esc
   const halt = () => {
     const waiting = extras.drain().map((q) => q.text);
     if (waiting.length)
       setDraft((d) => [...waiting, d].filter(Boolean).join("\n\n"));
+    if (starting) startStop.current?.abort();
     if (session) void cancelSession(connection, session.id).catch(fail);
   };
   useEscStop(() => running || starting, halt);
@@ -793,7 +815,7 @@ export function Agent({
               extras.taken();
               // files wait in the composer until the message that carries them leaves
               if (!live) return void start(text);
-              if (running) extras.wait(text, null);
+              if (running) extras.wait(text, session!.id);
               else deliver(text);
             },
             onStop: halt,

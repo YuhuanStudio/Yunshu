@@ -1,5 +1,5 @@
 import { RecordingProblem } from "./RecordingProblem.tsx";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -19,7 +19,7 @@ import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { dropLabels, errText } from "./studio-parts";
 import { useRecorder } from "./studio-audio";
-import { postJson } from "./studio-net";
+import { deleteJson, postJson } from "./studio-net";
 
 /** One recording the user either speaks now or uploads. */
 function Take({
@@ -102,8 +102,17 @@ export function VoiceCloneDialog({
   const [error, setError] = useState<string | null>(null);
   const ready = name.trim() && language.trim() && consent && sample && agree;
 
+  const making = useRef<AbortController | null>(null);
+  /** Closed while it is made: the voice is not wanted any more. */
+  const close = () => {
+    making.current?.abort();
+    onClose();
+  };
+
   async function create() {
     if (!ready || busy) return;
+    const stop = new AbortController();
+    making.current = stop;
     setBusy(true);
     setError(null);
     try {
@@ -116,6 +125,7 @@ export function VoiceCloneDialog({
         "/audio/voice_consents",
         { form: cform },
       );
+      stop.signal.throwIfAborted();
       const vform = new FormData();
       vform.append("type", "audio_sample");
       vform.append("name", name.trim());
@@ -125,17 +135,25 @@ export function VoiceCloneDialog({
       const v = await postJson<{ id: string }>(connection, "/audio/voices", {
         form: vform,
       });
+      if (stop.signal.aborted) {
+        await deleteJson(
+          connection,
+          `/audio/voices/${encodeURIComponent(v.id)}`,
+        );
+        return;
+      }
       onCreated(v.id);
       onClose();
     } catch (e) {
-      setError(errText(e) || t("studio.clone.failed"));
+      if (!stop.signal.aborted)
+        setError(errText(e) || t("studio.clone.failed"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent data-testid="clone-dialog">
         <DialogTitle>{t("studio.clone.title")}</DialogTitle>
         <DialogDescription>{t("studio.clone.desc")}</DialogDescription>
@@ -185,7 +203,7 @@ export function VoiceCloneDialog({
           </Field>
           {error && <Alert variant="error">{error}</Alert>}
           <DialogFooter>
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" onClick={close}>
               {t("studio.cancel")}
             </Button>
             <Button disabled={!ready || busy} onClick={() => void create()}>

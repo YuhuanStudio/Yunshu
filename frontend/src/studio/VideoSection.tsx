@@ -44,7 +44,7 @@ import {
 import { CanWaitSwitch, standsStill, useCanWait } from "./can-wait";
 import { clock, etaSeconds, parseVideoJob } from "./studio-lib";
 import { deleteJson, getBlob, getJson, postJson } from "./studio-net";
-import type { StudioEntry } from "./studio-history";
+import { studioHistory, type StudioEntry } from "./studio-history";
 
 const SIZES = ["768x448", "448x768", "512x512"];
 const ACTIVE = new Set(["queued", "in_progress"]);
@@ -100,8 +100,30 @@ export function VideoSection({
   // Poll every job still running on the engine; finished ones are fetched once and kept as a blob.
   useEffect(() => {
     let live = true;
+    let asking = false;
+    /** Write news of a job onto what is kept of it now: it may have been stopped or deleted since the question. */
+    const note = async (id: string, news: Partial<JobMeta>, blob?: Blob) => {
+      const now = (await studioHistory().list("video")).find(
+        (x) => x.id === id,
+      );
+      if (!live || !now || !ACTIVE.has(metaOf(now).status)) return;
+      await history.update({
+        ...now,
+        ...(blob ? { blob } : {}),
+        meta: { ...metaOf(now), ...news },
+      });
+    };
     const tick = async () => {
       setNow(Date.now());
+      if (asking) return;
+      asking = true;
+      try {
+        await askAll();
+      } finally {
+        asking = false;
+      }
+    };
+    const askAll = async () => {
       for (const e of entriesRef.current) {
         const m = metaOf(e);
         if (!ACTIVE.has(m.status)) continue;
@@ -129,31 +151,21 @@ export function VideoSection({
               connection,
               `/videos/${encodeURIComponent(m.jobId)}/content`,
             );
-            await history.update({
-              ...e,
-              blob,
-              meta: { ...m, status: "completed", progress: 100 },
-            });
+            await note(e.id, { status: "completed", progress: 100 }, blob);
           } else if (j.status === "failed") {
-            await history.update({
-              ...e,
-              meta: { ...m, status: "failed", error: j.error ?? "" },
-            });
+            await note(e.id, { status: "failed", error: j.error ?? "" });
           } else if (j.status !== m.status || j.progress !== m.progress) {
-            await history.update({
-              ...e,
-              meta: { ...m, status: j.status, progress: j.progress },
-            });
+            await note(e.id, { status: j.status, progress: j.progress });
           }
         } catch (err) {
           const gone =
             err instanceof Error &&
             "status" in err &&
             (err as { status?: number }).status === 404;
-          if (gone && live)
-            await history.update({
-              ...e,
-              meta: { ...m, status: "failed", error: t("studio.video.gone") },
+          if (gone)
+            await note(e.id, {
+              status: "failed",
+              error: t("studio.video.gone"),
             });
         }
       }
@@ -196,11 +208,10 @@ export function VideoSection({
         ...(of.seed !== undefined ? { seed: of.seed } : {}),
       };
       const j = parseVideoJob(
-        await postJson<unknown>(
-          connection,
-          "/videos",
-          { json: body, headers: wait.headers() },
-        ),
+        await postJson<unknown>(connection, "/videos", {
+          json: body,
+          headers: wait.headers(),
+        }),
       );
       // the order went out whole: broken off, the engine would make the film and nobody could stop it
       if (signal.aborted) {

@@ -874,8 +874,9 @@ function PlaygroundPage({
   const [leaving, setLeaving] = useState(false);
   const draftKey =
     messages.length && !leaving ? conversationId.current : NEW_CHAT;
-  const typed = useRef({ key: draftKey, draft, files });
-  typed.current = { key: draftKey, draft, files };
+  const heldCards = useRef(new Map<string, typeof extras.cards>());
+  const typed = useRef({ key: draftKey, draft, files, cards: extras.cards });
+  typed.current = { key: draftKey, draft, files, cards: extras.cards };
   /** The project a conversation started from; it is its own from the first message on. */
   const nextProject = useRef<string | null>(null);
   const firstWords = useRef<string | null>(null);
@@ -889,10 +890,12 @@ function PlaygroundPage({
     writeDraft(now.key, now.draft);
     if (now.files.length) heldFiles.current.set(now.key, now.files);
     else heldFiles.current.delete(now.key);
+    heldCards.current.set(now.key, now.cards);
   };
   const showDraft = (key: string) => {
     setDraft(readDraft(key));
     setFiles(heldFiles.current.get(key) ?? []);
+    extras.showCards(heldCards.current.get(key));
   };
   const emptyNow = useRef(() => {});
   emptyNow.current = () => {
@@ -2374,7 +2377,24 @@ function PlaygroundPage({
     if (!loading) return go(to);
     if (to !== "new" && to.id === conversationId.current) return;
     goingTo.current = to;
-    extras.drain();
+    // what waited was written for the chat being left: it stays there, unsent
+    const waiting = extras.drain();
+    if (waiting.length) {
+      const words = waiting.map((q) => q.text);
+      const kept = waiting.flatMap((q) => q.extra);
+      const id = conversationId.current;
+      if (leaving) {
+        // the box is the new chat's already
+        writeDraft(id, [...words, readDraft(id)].filter(Boolean).join("\n\n"));
+        heldFiles.current.set(id, [
+          ...kept,
+          ...(heldFiles.current.get(id) ?? []),
+        ]);
+      } else {
+        setDraft((d) => [...words, d].filter(Boolean).join("\n\n"));
+        setFiles((f) => [...kept, ...f]);
+      }
+    }
     stopRun();
   }
   useEffect(() => {

@@ -38,8 +38,11 @@ const card = (id: string, kind: string) => ({
 const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAA2ElEQVR4nO3awRGDQAxDUcqhiNSUcypOHSmAALbXtsxIM7rvf1fMtr8+j94GLxAAXSAAukAAdIEA6IKhgO97P2464G/02WYBXOm5jFVAOD2LEQekpK8zgoD0+rAhAiiqjxncgNL6gMEHaKj3GhyAtnqXgQbQXG83cAAg9UYDAQBYbzEIIEAtAF5/axBAAAEEGA2YYLjOE0CAcgDWcNvGAUAZLGE0gH6DsYoJ0GmwJ5F9nW4weGMoLzRFhlgG8ZUyhbH+tC71HkzFQ/pbBT0B0BMAPQHQezzgBzidkyAiXVqhAAAAAElFTkSuQmCC";
 
-async function open(page: Page, { images = true, fail = 0, delay = 0 } = {}) {
-  await installEngine(page, { current: { words: 3, every: 10 } });
+async function open(
+  page: Page,
+  { images = true, fail = 0, delay = 0, words = 3, every = 10 } = {},
+) {
+  await installEngine(page, { current: { words, every } });
   await page.addInitScript((group) => {
     const w = window as unknown as { __sent: unknown[] };
     w.__sent = [];
@@ -260,4 +263,19 @@ test("on a phone", async ({ page }) => {
       () => document.documentElement.scrollWidth - innerWidth,
     ),
   ).toBeLessThanOrEqual(0);
+});
+
+test("stopping a room tells the engine, which goes on writing for a dropped connection", async ({
+  page,
+}) => {
+  await open(page, { words: 400, every: 50 });
+  const room = page.getByTestId("group-room");
+  await room.locator("textarea").fill("hello");
+  await room.getByRole("button", { name: "送出" }).click();
+  await expect(room.getByText(/word0 word1/).first()).toBeVisible();
+  const told = page.waitForRequest(
+    (r) => r.method() === "DELETE" && /\/v1\/requests\/./.test(r.url()),
+  );
+  await page.getByRole("button", { name: "停止" }).click();
+  await told;
 });
