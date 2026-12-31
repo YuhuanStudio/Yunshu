@@ -698,14 +698,14 @@ def test_old_pictures_leave_a_long_conversation_and_the_rest_keeps_its_places(li
 
     full = [layer for layer in live.cache if isinstance(layer, KVCache)]
     assert full
-    held, used = full[0].offset, live.fed_tokens
+    held, used = full[0].offset, live.kept_tokens
     capacity = full[0].keys.shape[2]
     spans = [(held - 12, held - 8), (held - 6, held - 2)]
     before = mx.array(full[0].keys[..., :held, :])
     live.pictures = list(spans)
     live.config.picture_tokens = 7  # eight are held: the oldest goes
     live._forget_pictures()
-    assert [full[0].offset, live.fed_tokens] == [held - 4, used - 4]
+    assert [full[0].offset, live.kept_tokens] == [held - 4, used - 4]
     assert full[0].keys.shape[2] == capacity  # the call's capacity stays reserved
     kept = mx.concatenate(
         [before[..., : held - 12, :], before[..., held - 8 :, :]], axis=2
@@ -857,3 +857,13 @@ def test_spoken_answers_and_the_live_talk_share_one_voice_in_memory(
     )
     assert spoken is live_talk and len(made) == 1
     assert live_talk.prepare_served == "the served preparation"
+
+
+def test_usage_counts_what_leaves_the_cache_too_and_a_retracted_call_frees_its_room(
+    live,
+):
+    used, kept = live.fed_tokens, live.kept_tokens
+    mark = live._mark()
+    drain(live._feed(live._embed([1, 2, 3])))
+    live._back_to(mark)
+    assert live.kept_tokens == kept and live.fed_tokens == used + 3

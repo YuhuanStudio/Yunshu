@@ -35,6 +35,7 @@ FIRST_SAMPLES = 16480
 FIRST_PADDING = 560
 SPEECH_TOKENS_PER_SECOND = 25
 SAME_CALL_SECONDS = 5
+# of the context: when the oldest seconds leave, and down to what
 TOOLS_PROMPT = "You are operating in duplex Agent mode. The timeline is organized into units of approximately one second. In the user_audio_slot, you receive the user's speech for the current unit. When you need to speak, make a speak decision in the ai_spoken_slot and generate the text to be spoken during the current unit; otherwise, make a listen decision. In the ai_non_spoken_slot, you may generate tool_call content, but you must not generate think content; if no additional action is needed, generate no_action. In the input_event_slot, you receive tool results or other independent event information. Unless there are other special requirements, you must follow these interaction principles: you should not speak while the user is speaking. You should begin replying to the user in the unit where the user finishes expressing their intent. If the user's intent can be answered without any tool call, you should only generate the text to be spoken in the ai_spoken_slot. If the user's request requires a tool call to fulfill, then in that same unit you should begin generating a short filler sentence in the ai_spoken_slot to acknowledge the task, and at the same time begin generating the tool call content in the ai_non_spoken_slot of that unit."
 VIDEO_PROMPT = "In the user_video_slot, you receive one frame of the user's video for the current unit. "
 VOICE_PROMPT = " Speak using the voice in the following audio."
@@ -181,6 +182,8 @@ class DuplexSession:
         self.speech_said: list[int] = []
         self.held: list[tuple[int, mx.array]] = []
         self.pictures: list[tuple[int, int]] = []
+        self.units: list[tuple[int, int]] = []
+        self.kept_tokens = self.unit_start = 0
         self.events: list = []
         self.running: dict = {}
         self.answered: dict = {}
@@ -268,9 +271,10 @@ class DuplexSession:
         if self.position > self.model.config.text_config.max_position_embeddings:
             raise ValueError("Duplex context is full; start a new session")
         embeds = mx.concatenate(embeds, axis=1)
-        if self.fed_tokens + embeds.shape[1] > self.context_limit:
+        if self.kept_tokens + embeds.shape[1] > self.context_limit:
             raise ValueError("Duplex context is full; start a new session")
-        self.fed_tokens += embeds.shape[1]
+        self.kept_tokens += embeds.shape[1]
+        self.fed_tokens += embeds.shape[1]  # all that was ever read, for usage
         out = self.model.language_model(
             mx.zeros((1, embeds.shape[1]), mx.int32),
             inputs_embeds=embeds,
@@ -329,7 +333,8 @@ class DuplexSession:
     def reset(self, voice=None):
         self.cache = self.model.language_model.make_cache()
         self.position = 0
-        self.fed_tokens = self.generated_tokens = 0
+        self.fed_tokens = self.generated_tokens = self.kept_tokens = 0
+        self.units: list[tuple[int, int]] = []  # where each second lies in the cache
         seed = self.config.seed
         self.rng = mx.random.key(secrets.randbits(32) if seed is None else seed)
         self.said = []
@@ -451,23 +456,32 @@ class DuplexSession:
         self.silent_open = self.wire is None
         return [ids["silent_full"], ids["silent_end"]]
 
+    def _offset(self):
+        """How many positions the conversation holds now (of the layers that keep them one by one)."""
+        return next(layer for layer in self.cache if isinstance(layer, KVCache)).offset
+
     def _forget_pictures(self):
-        """Take the oldest pictures out of the conversation: the places of everything else stay as they are, and the
-        linear layers keep what they made of the pictures."""
+        """Take the oldest pictures out of the conversation."""
         limit = self.config.picture_tokens
         size = sum(end - start for start, end in self.pictures)
         if not limit or size <= limit:
             return
         gone = []
         while size > limit * 3 // 4:  # several at once, because this takes a moment
-            gone.append(self.pictures.pop(0))
+            gone.append(self.pictures[len(gone)])
             size -= gone[-1][1] - gone[-1][0]
+        self._drop(gone)
+
+    def _drop(self, gone):
+        """Take the spans ``gone`` (in order, apart from each other) out of the caches: the places of everything else
+        stay as they are, and the linear layers keep what they made of what leaves."""
+        if not gone:
+            return
         starts = [0, *(end for _, end in gone)]
-        shift = sum(end - start for start, end in gone)
         for layer in self.cache:
             if isinstance(layer, KVCache):
                 stops = [*(start for start, _ in gone), layer.offset]
-                length = layer.offset - shift
+                length = layer.offset - sum(end - start for start, end in gone)
                 # in place, so that the reserved capacity of the call stays
                 for name in ("keys", "values"):
                     held = getattr(layer, name)
@@ -477,8 +491,19 @@ class DuplexSession:
                     )
                     mx.eval(held)
                 layer.offset = length
-        self.fed_tokens -= shift
-        self.pictures = [(start - shift, end - shift) for start, end in self.pictures]
+        self.kept_tokens -= sum(end - start for start, end in gone)
+
+        def left(spans):
+            out = []
+            for start, end in spans:
+                if any(a <= start and end <= b for a, b in gone):
+                    continue
+                before = sum(b - a for a, b in gone if b <= start)
+                inside = sum(b - a for a, b in gone if start <= a and b <= end)
+                out.append((start - before, end - before - inside))
+            return out
+
+        self.units, self.pictures = left(self.units), left(self.pictures)
 
     def _mark(self):
         """The place in the conversation, to come back to."""
@@ -486,10 +511,10 @@ class DuplexSession:
             layer.offset if isinstance(layer, KVCache) else list(layer.cache)
             for layer in self.cache
         ]
-        return (self.position, states)
+        return (self.position, self.kept_tokens, states)
 
     def _back_to(self, mark):
-        self.position, states = mark
+        self.position, self.kept_tokens, states = mark
         for layer, state in zip(self.cache, states, strict=True):
             if isinstance(layer, KVCache):
                 layer.trim(layer.offset - state)
@@ -535,6 +560,7 @@ class DuplexSession:
         if self.config.tools:
             tokens = yield from self._call_tools(tokens, step)
         yield from self._feed(self._embed([*tokens, self.ids["unit_end"]]))
+        self.units.append((self.unit_start, self._offset()))
         return step
 
     def _see(self, picture, max_slices):
@@ -590,12 +616,12 @@ class DuplexSession:
             for call, when in self.answered.items()
             if self.seconds < when + SAME_CALL_SECONDS
         }
+        self.unit_start = self._offset()
         parts = [self._embed([ids["unit"]])]
         if picture is not None:
             self._forget_pictures()
             parts.append(self._see(picture, max_slices))
-            full = next(layer for layer in self.cache if isinstance(layer, KVCache))
-            seen = full.offset + 1  # after the start of the second
+            seen = self.unit_start + 1  # after the start of the second
             self.pictures.append((seen, seen + parts[-1][0].shape[1]))
         parts += [self._embed([ids["user"]]), self._hear(second)]
         start = [ids["user_end"], *self._take_events(), ids["reply"]]
@@ -769,6 +795,7 @@ class DuplexSession:
         self.speech_said = []
         self.held = []
         self.pictures = []
+        self.units = []
         self.events.clear()
         self.running.clear()
         self.answered.clear()
