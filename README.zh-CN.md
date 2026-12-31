@@ -106,6 +106,10 @@ yunshu launch claude      # or: codex, opencode
 | 语音转文字：Whisper、Qwen3-ASR、Cohere Transcribe 2 与 Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | 通过 mlx-audio 提供 `/v1/audio/transcriptions`。长音频分片执行，主模型在此期间继续解码。Cohere Transcribe 2 支持 14 种语言，可自动识别语言并返回词级时间戳。 |
 | Fish Audio 语音（模型文件需自备） | `realtime1-mini-atd`、`drama-3`、`realtime1-mini-thinker`，在这台 Mac 上转换 | 判断对方是否说完、可复制声音的语音合成，以及听得懂语音的对话模型。Fish Audio 社区许可：个人与研究用途免费，未经 Fish 许可不得作为托管服务。见 [docs/guides/TRANSPORTS.md](docs/guides/TRANSPORTS.md)。 |
 
+<!-- 实时对话通过发布检查、指南写好之后才取消注释；同时删掉 MiniCPM-o 一行里的“暂不支持边听边说”，并链接指南。
+**实时对话（MiniCPM-o 5.5）。** 在 `/v1/realtime` 上边听边说：可以开口打断它，让它看摄像头或屏幕，说话的同时它还能调用工具。第一版的限制：支持中文和英文；没有 WebRTC；不能用自己的声音；没有回声消除，请戴耳机。
+-->
+
 运行 `yunshu doctor -m <model>` 可以确认模型能否放进内存。
 各系列的支持情况见[模型支持](docs/guides/MODEL_SUPPORT.md)。
 

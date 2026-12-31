@@ -161,6 +161,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - BGE-M3 sparse scores and ColBERT vectors at `/pooling`, in vLLM's task format.
 - Realtime voice: Fish Audio's Realtime1-Mini-Thinker and Drama-3 (you supply the checkpoints), saved voices over the Realtime socket and `/v1/audio/speech`, and, opt-in (`YUNSHU_REALTIME_AUDIO_INPUT=direct`), a chat model that hears the audio itself instead of a transcript.
 - Yunshu's own MCP server speaks the current protocol versions, and a client can wait for work that takes minutes instead of polling.
+<!-- Uncomment only when live talk has passed its release checks; then drop "Its live mode (listening while it talks) is not served yet." from the MiniCPM-o line.
+- MiniCPM-o 5.5 live talk on `/v1/realtime`: it listens while it speaks, can be interrupted by voice, takes camera or screen pictures and uses tools meanwhile. Chinese and English; no WebRTC, no voice of your own, no echo cancellation yet.
+-->
 - While a request is being generated, the Mac does not idle-sleep (`YUNSHU_PREVENT_SLEEP`, on by default).
 
 ### Changed

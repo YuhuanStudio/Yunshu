@@ -106,6 +106,10 @@ To start the server at login, run `yunshu service install -m <model>`.
 | Speech to text: Whisper, Qwen3-ASR, Cohere Transcribe 2 and Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | `/v1/audio/transcriptions` through mlx-audio. A long clip runs in slices, so the main model keeps decoding meanwhile. Cohere Transcribe 2 covers 14 languages, detects the language and returns word times. |
 | Fish Audio voice (you supply the checkpoints) | `realtime1-mini-atd`, `drama-3`, `realtime1-mini-thinker`, converted on this Mac | Turn detection, speech with voice cloning, and a chat model that hears. Fish Audio Community License: personal and research use free, no hosted service without Fish's licence. See [docs/guides/TRANSPORTS.md](docs/guides/TRANSPORTS.md). |
 
+<!-- Uncomment only when live talk has passed its release checks and its guide exists; then drop "No live two-way talk yet" from the MiniCPM-o row and link the guide.
+**Live talk (MiniCPM-o 5.5).** Talk while it listens, on `/v1/realtime`: interrupt it by voice, show it your camera or screen, and let it use tools while you go on talking. First version: Chinese and English, no WebRTC, no voice of your own, no echo cancellation (use headphones).
+-->
+
 Run `yunshu doctor -m <model>` to see whether a model fits in memory.
 Per-family status is in [Model support](docs/guides/MODEL_SUPPORT.md).
 
