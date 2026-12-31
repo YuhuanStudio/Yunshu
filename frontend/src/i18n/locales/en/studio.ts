@@ -417,6 +417,12 @@ const studio: Shape<typeof zh> = {
   "live.wayNeeds.omni": "No omni model yet.",
   "live.task.about":
     "Things that take a while are done in the background while you keep talking.",
+  "live.way.duplex": "One model that listens while it speaks",
+  "live.wayAbout.duplex":
+    "It hears you while it talks and decides the turns itself.",
+  "live.wayNeeds.duplex": "No installed model listens while it speaks yet.",
+  "live.role.duplex": "Model that listens while it speaks",
+  "live.missing.duplex": "No installed model listens while it speaks yet.",
   "live.cannotSee": "this model cannot see pictures",
   "live.duplexCaptions": "A live talk writes down only what the model says.",
   "live.noShare": "this browser cannot share the screen",

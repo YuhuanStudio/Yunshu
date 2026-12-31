@@ -517,7 +517,8 @@ test("each way is offered only when the models can do it, and loaded ones in the
   const combo = resolveChoice({ mode: "combo", tts: "kokoro" }, models);
   assert.deepEqual(
     toUnload(combo, models).map((m) => m.id),
-    ["omni", "other"],
+    // the session names its speech model: the other one may stay loaded
+    ["omni"],
   );
   // what is loaded does not choose the way
   assert.equal(resolveChoice({}, models).mode, "combo");
@@ -624,4 +625,27 @@ test("a session the engine calls full duplex is configured as one, with no voice
   assert.equal(ended.state, "error");
   assert.equal(ended.problem, "lost");
   assert.deepEqual(ended.notice, { kind: "engine", detail: "context is full" });
+});
+
+test("a model the engine serves as full duplex gets its own way, and not the omni one", () => {
+  const talks = {
+    id: "mc",
+    kind: "vlm",
+    loaded: false,
+    input_modalities: ["text", "image", "audio"],
+    output_modalities: ["text", "audio"],
+    checkpoint_modalities: { full_duplex: true, not_served: [] as string[] },
+  };
+  assert.deepEqual(waysFor([talks]), ["duplex"]);
+  const choice = resolveChoice({}, [talks]);
+  assert.deepEqual(
+    [choice.mode, choice.duplex, choice.omni],
+    ["duplex", "mc", ""],
+  );
+  // not served yet: it is an omni model like any other
+  const later = {
+    ...talks,
+    checkpoint_modalities: { full_duplex: true, not_served: ["full duplex"] },
+  };
+  assert.deepEqual(waysFor([later]), ["omni"]);
 });

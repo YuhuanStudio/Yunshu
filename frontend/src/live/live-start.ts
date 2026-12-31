@@ -53,13 +53,15 @@ export function liveConfig(
 ): LiveConfig {
   const target = realtimeTarget(connection);
   const omni = choice.mode === "omni";
+  const own = omni || choice.mode === "duplex"; // it speaks for itself
   const model = answering(choice);
   return {
     url: `${target.url}?model=${encodeURIComponent(model)}`,
     protocols: target.protocols,
     model,
     omni,
-    asr: omni ? "" : choice.mode === "hear" ? choice.captions : choice.asr,
+    asr: own ? "" : choice.mode === "hear" ? choice.captions : choice.asr,
+    speech: own ? undefined : choice.tts,
     hear: choice.mode === "hear",
     voice: choice.voice,
     instructions: [

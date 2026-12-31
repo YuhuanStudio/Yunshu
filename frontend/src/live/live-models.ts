@@ -3,6 +3,7 @@ import { canChat } from "../default-models.ts";
 import {
   currentCards,
   serves,
+  servesDuplex,
   type ModelRow,
   type Role,
 } from "../model-takes.ts";
@@ -14,14 +15,16 @@ export interface LiveModel {
   /** What the engine reports the checkpoint takes and gives: text, image, audio, video. */
   input_modalities?: readonly string[];
   output_modalities?: readonly string[];
+  checkpoint_modalities?: { full_duplex: boolean; not_served: string[] } | null;
 }
 
 /**
  * "combo": a recognition model writes down what was said and a chat model answers. "hear": the chat model takes the
- * sound itself. Both speak with a speech model. "omni": one model hears and speaks.
+ * sound itself. Both speak with a speech model. "omni": one model hears and speaks. "duplex": one model that listens
+ * while it speaks, and takes the turns itself.
  */
-export type LiveMode = "combo" | "hear" | "omni";
-export const MODES: readonly LiveMode[] = ["combo", "hear", "omni"];
+export type LiveMode = "combo" | "hear" | "omni" | "duplex";
+export const MODES: readonly LiveMode[] = ["combo", "hear", "omni", "duplex"];
 
 export interface LiveChoice {
   mode: LiveMode;
@@ -30,6 +33,7 @@ export interface LiveChoice {
   tts: string;
   hear: string;
   omni: string;
+  duplex: string;
   /** The recognition model that writes the captions when the model hears; empty: none. */
   captions: string;
   voice: string;
@@ -47,7 +51,7 @@ export interface LiveChoice {
   memory: boolean;
 }
 
-export type LiveRole = "asr" | "think" | "tts" | "hear" | "omni";
+export type LiveRole = "asr" | "think" | "tts" | "hear" | "omni" | "duplex";
 
 const cardOf = (m: LiveModel) => currentCards().get(m.id);
 /** What it takes and gives: the status row's word, else the card's. */
@@ -63,6 +67,9 @@ const chats = (m: LiveModel) => canChat(rowOf(m), cardOf(m));
 const speaks = (m: LiveModel) =>
   chats(m) && reads(m, "audio") && gives(m, "audio");
 
+const duplexes = (m: LiveModel) =>
+  servesDuplex(m.checkpoint_modalities) || !!cardOf(m)?.duplex;
+
 /** A picture model: the engine draws with it. */
 export const draws = (m: LiveModel) => does(m, "draw") && !chats(m);
 
@@ -72,17 +79,20 @@ const CAN: Record<LiveRole, (m: LiveModel) => boolean> = {
   think: (m) => chats(m) && !speaks(m),
   tts: (m) => does(m, "speak") && !chats(m),
   hear: (m) => chats(m) && !speaks(m) && reads(m, "audio"),
-  omni: speaks,
+  // one that listens while it speaks is talked to that way: its sessions are full duplex whatever is chosen
+  omni: (m) => speaks(m) && !duplexes(m),
+  duplex: (m) => chats(m) && duplexes(m),
 };
 
 const ROLES: Record<LiveMode, readonly LiveRole[]> = {
   combo: ["asr", "think", "tts"],
   hear: ["hear", "tts"],
   omni: ["omni"],
+  duplex: ["duplex"],
 };
 export const rolesOf = (mode: LiveMode) => ROLES[mode];
 
-/** The voice names the realtime socket accepts for a separate speech model (session_config.py). */
+/** The voice names the realtime socket takes for a speech model that lists none of its own (session_config.py). */
 export const CASCADE_VOICES = [
   "alloy",
   "ash",
@@ -109,11 +119,13 @@ export const canSee = (m: LiveModel | undefined) => !!m && reads(m, "image");
 
 /** The model that answers in the chosen way. */
 export const answering = (choice: LiveChoice) =>
-  choice.mode === "omni"
-    ? choice.omni
-    : choice.mode === "hear"
-      ? choice.hear
-      : choice.think;
+  choice.mode === "duplex"
+    ? choice.duplex
+    : choice.mode === "omni"
+      ? choice.omni
+      : choice.mode === "hear"
+        ? choice.hear
+        : choice.think;
 
 /** The console's default models, for what was not chosen for live conversation itself. */
 export interface LiveDefaults {
@@ -130,6 +142,7 @@ const FOLLOWS: Record<LiveRole, keyof LiveDefaults | undefined> = {
   tts: "speak",
   hear: "chat",
   omni: undefined,
+  duplex: undefined,
 };
 
 /** The model named for a role: chosen for live conversation, else the console's default for the task. */
@@ -188,6 +201,7 @@ export function resolveChoice(
   // a separate speech model takes the realtime socket's names and the cloned voices only
   const offered =
     mode === "omni" ||
+    mode === "duplex" ||
     spoken.startsWith("voice_") ||
     (CASCADE_VOICES as readonly string[]).includes(spoken);
   const task = saved.task || defaults.search || think;
@@ -198,6 +212,7 @@ export function resolveChoice(
     tts: pick("tts"),
     hear: pick("hear"),
     omni,
+    duplex: pick("duplex"),
     captions: saved.captions ?? asr,
     voice: saved.voice || (offered && spoken) || "alloy",
     hold: saved.hold ?? false,
@@ -215,8 +230,8 @@ export const missingRoles = (choice: LiveChoice): LiveRole[] =>
   ROLES[choice.mode].filter((r) => !choice[r]);
 
 /**
- * Loaded models that would take the chosen ones' place: the engine answers every realtime session with a loaded omni
- * model, and speaks with the first loaded speech model.
+ * Loaded models that would take the chosen one's place: the engine answers every realtime session with a loaded model
+ * that speaks for itself. A speech model need not be unloaded: the session names the one it speaks with.
  */
 export function toUnload<M extends LiveModel>(
   choice: LiveChoice,
@@ -224,8 +239,9 @@ export function toUnload<M extends LiveModel>(
 ): M[] {
   return models.filter((m) => {
     if (!m.loaded) return false;
-    if (choice.mode === "omni") return speaks(m) && m.id !== choice.omni;
-    return speaks(m) || (CAN.tts(m) && m.id !== choice.tts);
+    if (choice.mode === "omni" || choice.mode === "duplex")
+      return speaks(m) && m.id !== answering(choice);
+    return speaks(m);
   });
 }
 

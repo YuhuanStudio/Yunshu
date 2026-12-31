@@ -176,24 +176,26 @@ export default function Live({
             }
           />
         )}
-        <Voice connection={connection} setup={setup} />
+        <Voice connection={connection} setup={setup} facts={probe.session} />
       </SettingsGroup>
       <SettingsGroup title={t("studio.live.turns")}>
-        <SettingRow
-          title={t("studio.live.turns")}
-          control={
-            <SegmentedSelect
-              aria-label={t("studio.live.turns")}
-              value={choice.hold ? "hold" : "free"}
-              onChange={(v) => change({ hold: v === "hold" })}
-              options={(["free", "hold"] as const).map((value) => ({
-                value,
-                // i18n-keys: studio.live.turns.
-                label: t(`studio.live.turns.${value}`),
-              }))}
-            />
-          }
-        />
+        {choice.mode !== "duplex" && (
+          <SettingRow
+            title={t("studio.live.turns")}
+            control={
+              <SegmentedSelect
+                aria-label={t("studio.live.turns")}
+                value={choice.hold ? "hold" : "free"}
+                onChange={(v) => change({ hold: v === "hold" })}
+                options={(["free", "hold"] as const).map((value) => ({
+                  value,
+                  // i18n-keys: studio.live.turns.
+                  label: t(`studio.live.turns.${value}`),
+                }))}
+              />
+            }
+          />
+        )}
         <SettingRow
           title={t("studio.live.memory.use")}
           description={
@@ -217,12 +219,17 @@ export default function Live({
   );
 }
 
+const names_ = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+
 function Voice({
   connection,
   setup,
+  facts,
 }: {
   connection: Connection;
   setup: LiveSetupState;
+  /** What a Realtime session says of itself (`session.created`). */
+  facts: Record<string, unknown> | null;
 }) {
   const { saved, choice, change, models } = setup;
   const omni = choice.mode === "omni";
@@ -237,16 +244,29 @@ function Voice({
       live = false;
     };
   }, [connection]);
-  // an omni model has speakers of its own; a speech model takes the realtime socket's names
-  const names = omni
-    ? voices.filter((v) => !v.custom).map((v) => v.id)
-    : [...CASCADE_VOICES];
+  // the engine's own list where it gives one: the duplex checkpoint's voices, the chosen speech model's voices
+  const duplex = choice.mode === "duplex";
+  const said = duplex
+    ? names_(
+        (facts?.x_yunshu_duplex as { voices?: unknown } | undefined)?.voices,
+      )
+    : facts?.x_yunshu_speech_model === choice.tts
+      ? names_(facts?.x_yunshu_voices)
+      : [];
+  const own = omni || duplex;
+  const names = said.length
+    ? said
+    : omni
+      ? voices.filter((v) => !v.custom).map((v) => v.id)
+      : duplex
+        ? ["alloy"]
+        : [...CASCADE_VOICES];
   const offered = [
     ...(names.length ? names : ["alloy"]).map((id) => ({
       value: id,
       label: capital(id),
     })),
-    ...(omni ? [] : voices.filter((v) => v.custom)).map((v) => ({
+    ...(own ? [] : voices.filter((v) => v.custom)).map((v) => ({
       value: v.id,
       label: voiceLabel(v),
     })),

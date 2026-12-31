@@ -148,6 +148,8 @@ export interface LiveConfig {
   /** The speech-recognition model; empty lets the engine choose (an omni model writes its own). */
   asr: string;
   voice: string;
+  /** The speech model that reads the answers out; the engine's first loaded one without it. */
+  speech?: string;
   instructions: string;
   hold: boolean;
   /** Earlier messages of a chat, given to the model before the first word. */
@@ -624,6 +626,9 @@ export class LiveSession {
       session: {
         type: "realtime",
         output_modalities: ["audio"],
+        ...(this.config.speech
+          ? { x_yunshu_speech_model: this.config.speech }
+          : {}),
         instructions: this.config.instructions,
         enable_thinking: false,
         // whether the model hears the turn itself or reads a recognition model's words
