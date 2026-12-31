@@ -867,6 +867,15 @@ def _audio(kind: str, model_path: Path, config: dict) -> dict | None:
             "voices": spk,
             "voice_design": config.get("tts_model_type") == "voice_design",
         }
+    # a chat model that speaks its answers: the voices it can be asked for
+    if kind in ("vlm", "omni") and "audio" in senses.of(config).served_outputs:
+        speech = config.get("yunshu_speech") or {}
+        talker = config.get("talker_config") or {}
+        names = speech.get("voices") or talker.get("speaker_id") or {}
+        return {
+            "task": "spoken_answers",
+            "voices": sorted(str(n).lower() for n in names),
+        }
     return None
 
 
