@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findRouteMentions, loadRoutes, walk, CONTENT } from "../scripts/docs-routes.mjs";
+import {
+  findRouteMentions,
+  loadRoutes,
+  walk,
+  CONTENT,
+} from "../scripts/docs-routes.mjs";
 
 // The check against the routes the server really registers is tests/unit/test_docs_routes.py
 // (it dumps them from the live app); these pin the finder itself.
@@ -21,11 +26,18 @@ test("a made-up route does not match a registered one", async () => {
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const f = join(mkdtempSync(join(tmpdir(), "routes-")), "routes.json");
-  writeFileSync(f, JSON.stringify(["POST /v1/chat/completions", "GET /v1/files/{file_id}"]));
+  writeFileSync(
+    f,
+    JSON.stringify(["POST /v1/chat/completions", "GET /v1/files/{file_id}"]),
+  );
   const routes = loadRoutes(f);
-  assert.ok(routes.some((r: { re: RegExp }) => r.re.test("/v1/chat/completions")));
+  assert.ok(
+    routes.some((r: { re: RegExp }) => r.re.test("/v1/chat/completions")),
+  );
   assert.ok(routes.some((r: { re: RegExp }) => r.re.test("/v1/files/abc")));
-  assert.ok(!routes.some((r: { re: RegExp }) => r.re.test("/v1/does-not-exist")));
+  assert.ok(
+    !routes.some((r: { re: RegExp }) => r.re.test("/v1/does-not-exist")),
+  );
 });
 
 test("the docs content directory has the three-locale page sets", () => {

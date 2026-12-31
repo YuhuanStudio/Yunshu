@@ -18,7 +18,8 @@ const errors: Shape<typeof zh> = {
   "refused.atMost": "“{field}”最多只能是 {n}。",
   "refused.value": "引擎不接受“{field}”的这个值。",
   "refused.part": "引擎不接受这一类内容：{type}。",
-  "refused.memory": "处理到一半时这台 Mac 的内存不够了。请再试一次，或先卸载其他模型。",
+  "refused.memory":
+    "处理到一半时这台 Mac 的内存不够了。请再试一次，或先卸载其他模型。",
   "status.503": "引擎目前无法受理这个请求，可以稍后重试。",
   "status.507":
     "内存或存储空间不足以处理这个请求。请缩短内容，或卸载其他模型后重试。",

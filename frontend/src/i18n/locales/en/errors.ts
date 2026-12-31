@@ -19,7 +19,8 @@ const errors: Shape<typeof zh> = {
   "refused.atMost": "The value of {field} must be at most {n}.",
   "refused.value": "The engine does not accept this value of {field}.",
   "refused.part": "The engine does not take this kind of content: {type}.",
-  "refused.memory": "The Mac ran out of memory while working on this. Try again, or unload another model first.",
+  "refused.memory":
+    "The Mac ran out of memory while working on this. Try again, or unload another model first.",
   "status.503":
     "The engine cannot take the request right now. You can try again.",
   "status.507":

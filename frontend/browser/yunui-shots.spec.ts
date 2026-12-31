@@ -31,5 +31,7 @@ for (const theme of ["light", "dark"] as const)
       await installTables(page.context());
       await page.goto(`/console/#/${hash}`);
       await page.waitForTimeout(2000);
-      await page.screenshot({ path: `${dir}/${browserName}-${name}-${theme}.png` });
+      await page.screenshot({
+        path: `${dir}/${browserName}-${name}-${theme}.png`,
+      });
     });

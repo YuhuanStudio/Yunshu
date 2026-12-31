@@ -15,7 +15,8 @@ const errors = {
   "refused.atMost": "「{field}」最多只能是 {n}。",
   "refused.value": "引擎不接受「{field}」的這個值。",
   "refused.part": "引擎不接受這一類內容：{type}。",
-  "refused.memory": "處理到一半時這台 Mac 的記憶體不夠了。請再試一次，或先卸載其他模型。",
+  "refused.memory":
+    "處理到一半時這台 Mac 的記憶體不夠了。請再試一次，或先卸載其他模型。",
   "status.503": "引擎目前無法受理這個請求，可以稍後重試。",
   "status.507":
     "記憶體或儲存空間不足以處理這個請求。請縮短內容，或卸載其他模型後重試。",

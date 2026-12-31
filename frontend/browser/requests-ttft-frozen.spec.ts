@@ -24,9 +24,24 @@ test("a decoding row keeps its TTFT while its running total grows", async ({
         uptime_s: 3_600 + sample,
         load_error: null,
         models: [
-          { id: "org/qwen-mlx", type: "text", kind: "llm", loaded: true, loading: false, pinned: false, size_gb: 8, expires_in_s: 900 },
+          {
+            id: "org/qwen-mlx",
+            type: "text",
+            kind: "llm",
+            loaded: true,
+            loading: false,
+            pinned: false,
+            size_gb: 8,
+            expires_in_s: 900,
+          },
         ],
-        memory: { active_gb: 12, cache_gb: 2, peak_gb: 14, total_gb: 64, pressure: 0.2 },
+        memory: {
+          active_gb: 12,
+          cache_gb: 2,
+          peak_gb: 14,
+          total_gb: 64,
+          pressure: 0.2,
+        },
         requests: {
           active: 1,
           queued: 0,
@@ -65,15 +80,20 @@ test("a decoding row keeps its TTFT while its running total grows", async ({
   const header = requests.getByRole("columnheader");
   const names = await header.allInnerTexts();
   const ttftCol = names.findIndex((n) => n.trim() === "TTFT");
-  const totalCol = names.findIndex((n) => n.trim() === "總計" || n.trim() === "Total");
+  const totalCol = names.findIndex(
+    (n) => n.trim() === "總計" || n.trim() === "Total",
+  );
   expect(ttftCol).toBeGreaterThanOrEqual(0);
   const ttft = () => row.getByRole("cell").nth(ttftCol);
   await expect(ttft()).toHaveText("1.2 s");
-  const total0 = totalCol >= 0 ? await row.getByRole("cell").nth(totalCol).innerText() : "";
+  const total0 =
+    totalCol >= 0 ? await row.getByRole("cell").nth(totalCol).innerText() : "";
   // Several polls later the elapsed time has grown by minutes; TTFT has not moved.
   await page.waitForTimeout(7_500);
   expect(sample).toBeGreaterThan(2);
   await expect(ttft()).toHaveText("1.2 s");
   if (totalCol >= 0)
-    expect(await row.getByRole("cell").nth(totalCol).innerText()).not.toBe(total0);
+    expect(await row.getByRole("cell").nth(totalCol).innerText()).not.toBe(
+      total0,
+    );
 });
