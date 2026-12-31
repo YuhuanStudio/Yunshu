@@ -26,6 +26,17 @@ from .modality_engine import ModalityEngine
 from .model_discovery import folder_name, hf_repo_id_for
 from .types import EngineConfig
 
+_PROCESSOR_FILES = [
+    "preprocessor_config.json",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "vocab.json",
+    "merges.txt",
+    "special_tokens_map.json",
+    "added_tokens.json",
+    "normalizer.json",
+    "generation_config.json",
+]
 _REPO_SUFFIXES = ("-mlx", "-bf16", "-fp16", "-4bit", "-8bit", "-q4", "-q8")
 
 
@@ -54,9 +65,7 @@ def _ensure_whisper_processor(model_path: str) -> None:
     # Only LOCAL dirs — an HF repo id resolves its own processor on download.
     if not os.path.isdir(model_path):
         return
-    if hf_repo_id_for(model_path):
-        return  # nothing is written into the cache: ``_whisper_processor`` reads the base repository after the load
-    base = os.path.basename(model_path.rstrip("/"))
+    base = folder_name(model_path)
     if "whisper" not in base.lower():
         return
     if os.path.exists(os.path.join(model_path, "preprocessor_config.json")):
@@ -68,20 +77,11 @@ def _ensure_whisper_processor(model_path: str) -> None:
         logger.info(
             "Whisper processor missing in %s — auto-fetching from %s", model_path, repo
         )
+        # a snapshot of the Hugging Face cache is not written into: the base repository goes into the cache beside it
         snapshot_download(
             repo,
-            local_dir=model_path,
-            allow_patterns=[
-                "preprocessor_config.json",
-                "tokenizer.json",
-                "tokenizer_config.json",
-                "vocab.json",
-                "merges.txt",
-                "special_tokens_map.json",
-                "added_tokens.json",
-                "normalizer.json",
-                "generation_config.json",
-            ],
+            local_dir=None if hf_repo_id_for(model_path) else model_path,
+            allow_patterns=_PROCESSOR_FILES,
         )
     except Exception as e:
         logger.warning(
@@ -102,12 +102,27 @@ def _whisper_processor(model: Any, model_path: str) -> None:
     try:
         from transformers import WhisperProcessor
 
-        model._processor = WhisperProcessor.from_pretrained(repo)
+        # from disk only: this runs on the MLX thread, and the fetch is done
+        model._processor = WhisperProcessor.from_pretrained(repo, local_files_only=True)
     except Exception as e:
         raise RuntimeError(
             f"this Whisper checkpoint has no processor (preprocessor_config.json and the tokenizer files) and "
             f"{repo} could not give one ({type(e).__name__}). Add the files to the model folder."
         ) from e
+
+
+_TEXT_READERS = ("_processor", "_tokenizer", "tokenizer", "_token_list", "_vocab")
+
+
+def _require_text_reader(model: Any) -> None:
+    """Several families of mlx-audio load without their tokenizer files and say nothing: such a model turns speech
+    into an empty or unreadable answer, so the load fails instead."""
+    have = [getattr(model, n) for n in _TEXT_READERS if hasattr(model, n)]
+    if have and all(reader is None for reader in have):
+        raise RuntimeError(
+            "this transcription checkpoint has no tokenizer or processor files (tokenizer.json, vocab.json, "
+            "preprocessor_config.json and the like, by its family). Add them to the model folder."
+        )
 
 
 def mlx_audio_names(model_path: str) -> dict[str, Any]:
@@ -163,6 +178,10 @@ class ASREngine(ModalityEngine):
     def is_loaded(self) -> bool:
         return self._model is not None
 
+    def _fetch_sync(self) -> None:
+        # Whisper repos that ship only weights lack the HF processor
+        _ensure_whisper_processor(self._model_path)
+
     def _load_sync(self) -> None:
         """Load the ASR model (sync, called from executor)."""
         try:
@@ -176,10 +195,9 @@ class ASREngine(ModalityEngine):
 
         install_stt()  # mlx-audio fixes after the 0.5.9 pin (whisper no_speech, Qwen3-ASR language)
 
-        # Whisper repos that ship only weights lack the HF processor → fetch it first.
-        _ensure_whisper_processor(self._model_path)
         model = load_model(self._model_path, **mlx_audio_names(self._model_path))
         _whisper_processor(model, self._model_path)
+        _require_text_reader(model)
         self._model = model
         logger.info(f"ASR engine loaded: {self._model_path}")
 

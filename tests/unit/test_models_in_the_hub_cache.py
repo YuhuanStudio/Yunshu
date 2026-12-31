@@ -76,7 +76,8 @@ def test_a_whisper_without_processor_takes_the_base_one_or_does_not_load(
     snap = _snapshot(cache, "mlx-community/whisper-large-v3-turbo", {"a": "x"})
     asked = []
 
-    def give(repo):
+    def give(repo, **kwargs):
+        assert kwargs == {"local_files_only": True}  # no network on the MLX thread
         asked.append(repo)
         return "processor"
 
@@ -87,7 +88,7 @@ def test_a_whisper_without_processor_takes_the_base_one_or_does_not_load(
     assert model._processor == "processor"
     assert asked == ["openai/whisper-large-v3-turbo"]
 
-    def none(repo):
+    def none(repo, **kwargs):
         raise OSError("offline")
 
     fake.WhisperProcessor.from_pretrained = none
