@@ -1289,11 +1289,14 @@ function PlaygroundPage({
   // a page fetch is another format's tool: chosen, it stands for that message instead of drawing
   const drawing =
     imageTool && !!imageModel?.loaded && !noTools && !webFetch && !speaking;
+  const watches = can(chosen, "video");
+  const videoSound = watches && !!currentCards().get(model)?.videoSound;
   const mediaUnready = files.some(
     (f) =>
       f.state === "working" ||
       (f.kind === "audio" && !hears && !f.transcript?.trim()) ||
       (f.kind === "video" &&
+        !watches &&
         !(supportsImage && f.frames?.length) &&
         !f.transcript?.trim()),
   );
@@ -1342,10 +1345,14 @@ function PlaygroundPage({
           : running && dialect === "chat"
             ? "responses"
             : dialect;
-    // Messages has no sound
+    // Messages has no sound and no video
     return wire === "messages" &&
       history.some((m) =>
-        m.files?.some((f) => f.kind === "audio" && !f.transcript?.trim()),
+        m.files?.some(
+          (f) =>
+            (f.kind === "audio" && !f.transcript?.trim()) ||
+            (f.kind === "video" && watches),
+        ),
       )
       ? "chat"
       : wire;
@@ -1418,6 +1425,8 @@ function PlaygroundPage({
                         f,
                         can(target, "audio"),
                         can(target, "image"),
+                        can(target, "video"),
+                        !!currentCards().get(cfg.model)?.videoSound,
                       ) ?? []
                     );
                   }),
@@ -3449,7 +3458,7 @@ function PlaygroundPage({
               engine={engine}
               files={files}
               setFiles={setFiles}
-              reach={{ hears, sees: supportsImage }}
+              reach={{ hears, sees: supportsImage, watches, videoSound }}
               editing={editing}
               roles={roles}
               onCancelEdit={() => setEditing(null)}
@@ -3732,6 +3741,7 @@ function PlaygroundPage({
           engine={engine}
           model={model}
           hears={hears}
+          heardVideo={videoSound}
           files={files}
           setFiles={setFiles}
           onRoles={setRoles}

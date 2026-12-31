@@ -23,6 +23,8 @@ export interface ModelSays {
   redraws?: boolean;
   /** The voices a model that speaks can be asked for. */
   voices?: readonly string[];
+  /** A video sent to the model reaches it with its sound. */
+  videoSound?: boolean;
 }
 
 let cards: ReadonlyMap<string, ModelSays> = new Map();
@@ -51,6 +53,7 @@ export function readCards(body: unknown): Map<string, ModelSays> {
           output: list(y.output_modalities),
           redraws: !!y.request_parameters?.denoise_strength,
           voices: list(y.audio?.voices),
+          videoSound: y.audio?.video_sound === true,
         },
       ];
     }),

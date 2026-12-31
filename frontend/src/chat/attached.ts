@@ -27,12 +27,16 @@ export interface Attached {
 export type MediaPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string } }
+  | { type: "video_url"; video_url: { url: string } }
   | { type: "input_audio"; input_audio: { data: string; format: string } };
 
 export function mediaParts(
   f: Attached,
   hears: boolean,
   sees: boolean,
+  /** The model takes the video itself; `heard`: with its sound. */
+  watches = false,
+  heard = false,
 ): MediaPart[] {
   const text = (t: string) => ({ type: "text" as const, text: t });
   const said = f.transcript?.trim();
@@ -51,6 +55,13 @@ export function mediaParts(
       ];
     return [text(`[Recording "${f.name}": its sound could not be passed on]`)];
   }
+  if (watches)
+    return [
+      { type: "video_url", video_url: { url: f.url } },
+      ...(said && !heard
+        ? [text(`[Sound track of "${f.name}", written down]\n${f.transcript}`)]
+        : []),
+    ];
   const frames = sees ? (f.frames ?? []) : [];
   return [
     text(

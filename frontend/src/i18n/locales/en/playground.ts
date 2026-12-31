@@ -473,6 +473,10 @@ const playground: Shape<typeof zh> = {
     "The model gets {n} still pictures from {s} s of video, without sound. It does not see what happens between them.",
   "media.sendsWordsOnly":
     "The model gets only the words of the sound, no pictures.",
+  "media.sendsVideo": "The video goes to the model, with its sound.",
+  "media.sendsVideoWords":
+    "The video goes to the model; its sound as written words.",
+  "media.sendsVideoSilent": "The video goes to the model; its sound does not.",
   "media.sendsNothing":
     "Nothing in this video can reach the model. Choose a model that sees, or get a speech model.",
   "media.noFrames":

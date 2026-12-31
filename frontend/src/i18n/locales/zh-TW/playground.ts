@@ -445,6 +445,9 @@ const playground = {
   "media.sendsFrames":
     "模型只收到 {s} 秒影片的 {n} 張畫面，沒有聲音；看不到畫面之間的事。",
   "media.sendsWordsOnly": "模型只收到聲音的文字，沒有畫面。",
+  "media.sendsVideo": "影片連聲音一起交給模型。",
+  "media.sendsVideoWords": "影片交給模型，聲音改用文字稿。",
+  "media.sendsVideoSilent": "影片交給模型，不含聲音。",
   "media.sendsNothing":
     "這支影片沒有任何內容能給模型。請選看得懂圖的模型，或下載語音辨識模型。",
   "media.noFrames": "瀏覽器打不開這支影片，所以沒有擷取畫面。",

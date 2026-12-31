@@ -17,6 +17,7 @@ export interface CompletionMessage {
         | { type: "text"; text: string }
         | { type: "image_url"; image_url: { url: string } }
         | { type: "file"; file: { filename: string; file_data: string } }
+        | { type: "video_url"; video_url: { url: string } }
         | { type: "input_audio"; input_audio: { data: string; format: string } }
       )[];
   /** Responses only: items of this turn (a drawn picture's call) that stand before the message. */
@@ -370,16 +371,21 @@ export function buildPayload(
                         }
                       : part.type === "input_audio"
                         ? part
-                        : part.type === "file"
+                        : part.type === "video_url"
                           ? {
-                              type: "input_file",
-                              filename: part.file.filename,
-                              file_data: part.file.file_data,
+                              type: "input_video",
+                              video_url: part.video_url.url,
                             }
-                          : {
-                              type: "input_image",
-                              image_url: part.image_url.url,
-                            },
+                          : part.type === "file"
+                            ? {
+                                type: "input_file",
+                                filename: part.file.filename,
+                                file_data: part.file.file_data,
+                              }
+                            : {
+                                type: "input_image",
+                                image_url: part.image_url.url,
+                              },
                   ),
           };
           // a reply that was only a picture has no words to send
@@ -444,6 +450,8 @@ export function buildPayload(
               // Messages has no sound: the chat sends it through another format
               if (part.type === "input_audio")
                 return { type: "text", text: "[sound not passed on]" };
+              if (part.type === "video_url")
+                return { type: "text", text: "[video not passed on]" };
               const match = IMAGE_DATA_URL.exec(part.image_url.url);
               return match
                 ? {
