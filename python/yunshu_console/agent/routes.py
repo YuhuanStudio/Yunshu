@@ -2,8 +2,13 @@
 
 Access (user 12-18): any authenticated console user with the admin scope (the engine token, or an API key with the admin
 scope), from loopback, the LAN or through a key; the person at this Mac (``local_operator``) as everywhere in the console.
-Anyone else, and a key without the admin scope, gets 403. The agent works only inside the configured workspace roots and
-every write and shell command goes through the harness's approval, surfaced here as ``approval`` events.
+Anyone else, and a key without the admin scope, gets 403. Saying yes takes more: an agent's own commands run on this
+Mac and pass that rule, so an approval, "always allow" and leaving plan mode need the secret that the answer to
+``POST /sessions`` carried (header ``X-Yunshu-Approval-Secret``), or a credential presented from another machine.
+Watching and stopping need neither. The agent works only inside the configured workspace roots and
+every write and shell command goes through the harness's approval, surfaced here as ``approval`` events. A session or a
+message may ask for ``plan`` mode, which only an adapter whose harness enforces it offers (``modes`` in ``/harnesses``):
+nothing is written or changed, and nothing is asked.
 """
 
 from __future__ import annotations
@@ -11,7 +16,8 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Any
+from functools import partial
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -20,12 +26,13 @@ from starlette.responses import StreamingResponse
 
 from yunshu_engine import settings
 
-from . import workspace
+from . import lease, workspace
 from .adapters import registry
 from .harness import HarnessError
 from .manager import AgentManager
 
 PREFIX = "/v1/yunshu/agent"
+SECRET_HEADER = "x-yunshu-approval-secret"
 
 
 def _presented(headers: Any) -> str | None:
@@ -67,15 +74,58 @@ def check_agent_access(request: Request) -> None:
     )
 
 
+def needs_secret(request: Request) -> bool:
+    """Whether this caller approves only with the session's secret: any caller on this Mac, whatever key it presents,
+    for the agent's commands run here too and may hold one. The socket's peer decides, never a forwarding header."""
+    from yunshu_gateway.net.loopback import is_this_machine_peer
+
+    client = request.client
+    return client is None or is_this_machine_peer(client.host)
+
+
+def check_may_approve(request: Request, secret: str) -> None:
+    """After ``check_agent_access``, which has judged the key of a caller from elsewhere."""
+    from yunshu_common.token_compare import tokens_equal
+
+    if tokens_equal(request.headers.get(SECRET_HEADER), secret):
+        return
+    if not needs_secret(request) and _presented(request.headers):
+        return
+    raise HTTPException(
+        403,
+        "Only the page that started this session can approve here. You can watch it or stop it; "
+        "to approve, start a new session.",
+    )
+
+
+class CreateProject(BaseModel):
+    name: str
+
+
 class CreateSession(BaseModel):
     harness: str
     project: str
     model: str | None = None
     auto_approve_edits: bool = False
+    mode: Literal["build", "plan"] = "build"
+    # the settings page; an agent acts on those its ``honours`` lists and ignores the rest
+    max_steps: int | None = Field(default=None, ge=1, le=500)
+    subagents: bool = True
+    sandbox: bool = False
+    project_map: bool = True
+    engine_tools: bool = False  # offer the engine's MCP tools to this session
+
+
+class Attachment(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    mime: str = Field(default="", max_length=100)
+    data: str = Field(max_length=12_000_000)  # base64
 
 
 class Message(BaseModel):
     text: str = Field(min_length=1, max_length=100_000)
+    attachments: list[Attachment] = Field(default_factory=list, max_length=4)
+    mode: Literal["build", "plan"] | None = None
 
 
 class Answer(BaseModel):
@@ -136,16 +186,33 @@ def build_router(
     @router.get("/projects")
     async def projects(request: Request) -> dict[str, Any]:
         check_agent_access(request)
+        workspace.ensure_default()
         return {
             "roots": [str(r) for r in workspace.roots()],
             "configured": [str(r) for r in settings.get("YUNSHU_AGENT_ROOTS")],
             "projects": workspace.projects(),
         }
 
+    @router.post("/projects")
+    async def create_project(request: Request, body: CreateProject) -> dict[str, str]:
+        check_agent_access(request)
+        try:
+            path = workspace.create_project(body.name)
+        except workspace.WorkspaceError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"path": str(path), "name": path.name, "root": str(path.parent)}
+
     @router.get("/sessions")
     async def list_sessions(request: Request) -> dict[str, Any]:
         check_agent_access(request)
-        return {"object": "list", "data": [s.summary() for s in mgr.sessions.values()]}
+        ask = needs_secret(request)
+        return {
+            "object": "list",
+            "data": [
+                {**s.summary(), "approval_needs_secret": ask}
+                for s in mgr.sessions.values()
+            ],
+        }
 
     @router.post("/sessions")
     async def create(request: Request, body: CreateSession) -> dict[str, Any]:
@@ -161,19 +228,31 @@ def build_router(
                     "project": body.project,
                     "model": model_id,
                     "engine_url": origin(),
-                    "api_key": credential(request),
                     "auto_approve_edits": body.auto_approve_edits,
+                    "mode": body.mode,
+                    "max_steps": body.max_steps,
+                    "subagents": body.subagents,
+                    "sandbox": body.sandbox,
+                    "project_map": body.project_map,
+                    "engine_tools": body.engine_tools,
                     "context": info.context,
                     "max_output": info.max_output,
                     "reasoning": info.reasoning,
                     "tools": info.tools,
-                }
+                    "vision": info.vision,
+                },
+                lend=partial(lease.inference_credential, origin(), credential(request)),
             )
         except workspace.WorkspaceError as e:
             raise HTTPException(403, str(e)) from e
         except HarnessError as e:
             raise HTTPException(400, str(e)) from e
-        return session.summary()
+        # the one time the secret leaves this process
+        return {
+            **session.summary(),
+            "approval_needs_secret": needs_secret(request),
+            "approval_secret": session.secret,
+        }
 
     def find(sid: str):
         s = mgr.get(sid)
@@ -184,8 +263,7 @@ def build_router(
     @router.get("/sessions/{sid}")
     async def get_session(request: Request, sid: str) -> dict[str, Any]:
         check_agent_access(request)
-        summary: dict[str, Any] = find(sid).summary()
-        return summary
+        return {**find(sid).summary(), "approval_needs_secret": needs_secret(request)}
 
     @router.get("/sessions/{sid}/events")
     async def stream(request: Request, sid: str, after: int = 0) -> StreamingResponse:
@@ -219,8 +297,16 @@ def build_router(
     @router.post("/sessions/{sid}/messages", status_code=202)
     async def message(request: Request, sid: str, body: Message) -> dict[str, Any]:
         check_agent_access(request)
+        session = find(sid)
+        if body.mode == "build" and session.spec.mode == "plan":  # asks less
+            check_may_approve(request, session.secret)
         try:
-            await mgr.send(find(sid), body.text)
+            await mgr.send(
+                session,
+                body.text,
+                body.mode,
+                [a.model_dump() for a in body.attachments],
+            )
         except HarnessError as e:
             raise HTTPException(409, str(e)) from e
         return {"accepted": True}
@@ -230,8 +316,10 @@ def build_router(
         request: Request, sid: str, approval_id: str, body: Answer
     ) -> dict[str, Any]:
         check_agent_access(request)
+        session = find(sid)
+        check_may_approve(request, session.secret)
         try:
-            await mgr.answer(find(sid), approval_id, body.decision)
+            await mgr.answer(session, approval_id, body.decision)
         except HarnessError as e:
             raise HTTPException(409, str(e)) from e
         return {"answered": True}

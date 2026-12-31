@@ -48,7 +48,7 @@ from yunshu_gateway.middleware.body import (
     read_body,
     replay_receive,
 )
-from yunshu_gateway.security import key_store, outward
+from yunshu_gateway.security import key_store, outward, session_secrets
 from yunshu_gateway.security.principal import (
     ADMIN_TOKEN,
     INTERNAL_HEADER,
@@ -166,6 +166,8 @@ def _stamp_identity(request: Request, principal=None) -> None:
     """Record who the request is (see the module docstring); ``None`` = the local owner."""
     if getattr(principal, "kind", None) == "anonymous":
         actor, role = principal.name, "anonymous"
+    elif principal is not None and principal.kind == "session":
+        actor, role = principal.name, "key"  # inference only, never the owner
     elif principal is not None and principal.key_id:
         actor = f"key:{principal.key_id}"
         role = "admin" if "admin" in principal.scopes else "key"
@@ -353,6 +355,12 @@ class AuthMiddleware:
             with contextlib.suppress(Exception):
                 request.state.principal = ADMIN_TOKEN
             _stamp_identity(request)
+            return None, None
+
+        if token and (session := session_secrets.lookup(token)):
+            lockout.succeeded(request)
+            request.state.principal = session
+            _stamp_identity(request, session)
             return None, None
 
         # Stored API keys: enabled / expiry, then quotas (429 + Retry-After).

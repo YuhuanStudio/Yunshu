@@ -168,7 +168,9 @@ def is_guarded_write(path: str, method: str) -> bool:
     path = path.rstrip("/")
     if method == "POST" and path == "/v1/yunshu/downloads":
         guarded = True  # a finished download registers the model by itself
-    elif path in ("/v1/yunshu/config", "/v1/yunshu/cors"):
+    elif path in ("/v1/yunshu/config", "/v1/yunshu/cors") or path.startswith(
+        "/v1/yunshu/session-secrets"
+    ):
         guarded = True
     else:
         guarded = any(

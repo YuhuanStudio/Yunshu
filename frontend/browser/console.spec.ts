@@ -25,7 +25,7 @@ type RequestFixture = {
 
 /** Engine routes the console treats as optional (history, memory ledger, effective config, recent requests). */
 const OPTIONAL_ROUTE =
-  /\/v1\/yunshu\/(history|memory|config|downloads|events|service|cors|keys|host|mcp\/servers|requests\/recent|models\/local|models\/[^/]+\/(fit|prepare))(\?|$)/;
+  /\/v1\/yunshu\/(history|memory|config|downloads|events|service|cors|keys|host|mcp\/servers|requests\/recent|models\/local|models\/[^/]+\/(fit|hub|prepare))(\?|$)/;
 
 function createApiFixture() {
   const token = "playwright-only-token";
@@ -161,6 +161,9 @@ function createApiFixture() {
         401,
       );
     }
+    // the models page asks what each model can do
+    if (method === "GET" && path === "/models")
+      return json(route, { object: "list", data: [] });
     if (method === "GET" && path === "/yunshu/status")
       return json(route, statusBody(url.pathname));
     if (method === "GET" && path.startsWith("/models/")) {
@@ -453,27 +456,27 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
     api.expectedResponses,
     "engine integration",
   );
-  await page.goto("/console/");
+  await page.goto("/console/#/overview");
   await expect(page.getByTestId("overview")).toBeVisible();
-  await expect(page.getByText("需要有效的存取權杖")).toBeVisible();
+  // the words are also announced to screen readers: the shown ones are meant
+  await expect(
+    page.getByRole("paragraph").filter({ hasText: "需要有效的存取權杖" }),
+  ).toBeVisible();
 
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   const tokenInput = page.getByLabel("存取權杖");
   await tokenInput.fill("wrong-playwright-token");
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
-  await page.getByRole("link", { name: "引擎總覽", exact: true }).click();
-  await expect(page.getByText("需要有效的存取權杖")).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/overview"));
+  // the words are also announced to screen readers: the shown ones are meant
+  await expect(
+    page.getByRole("paragraph").filter({ hasText: "需要有效的存取權杖" }),
+  ).toBeVisible();
 
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   await tokenInput.fill(api.token);
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
-  await page.getByRole("link", { name: "引擎總覽", exact: true }).click();
+  await page.evaluate(() => (location.hash = "#/overview"));
   await expect(page.getByTestId("live-phase")).toBeVisible();
   const storage = await page.evaluate(() =>
     JSON.stringify({
@@ -496,7 +499,7 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
     /本頁開啟後採樣（此引擎沒有提供歷史） · [2-9]\d* 筆/,
   );
 
-  await page.getByRole("link", { name: "模型庫", exact: true }).click();
+  await page.evaluate(() => (location.hash = "#/models"));
   const models = page.getByTestId("models");
   // A library row opens the model's own page (no JSON dialog); the sidebar link returns to the library.
   await models
@@ -506,10 +509,7 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
   await expect(
     page.getByRole("heading", { level: 1, name: /Qwen3\.8-27B/ }),
   ).toBeVisible();
-  await page
-    .getByLabel("控制台導覽")
-    .getByRole("link", { name: "模型庫", exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/models"));
   await expect(models).toBeVisible();
 
   const qwenSmall = models.getByRole("row").filter({ hasText: "Qwen3.5-9B" });
@@ -555,7 +555,7 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
     qwenSmall.getByRole("img", { name: "未載入", exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "請求與效能", exact: true }).click();
+  await page.evaluate(() => (location.hash = "#/requests"));
   const activeRow = page.getByRole("row").filter({ hasText: "qa-active-1" });
   await activeRow.getByRole("button", { name: "更多動作" }).click();
   await page.getByRole("menuitem", { name: "取消", exact: true }).click();
@@ -585,17 +585,14 @@ test("stream send/stop and changing service URL resets sampled history", async (
     "stream integration",
   );
   await page.goto("/console/");
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   await fillToken(page, api.token);
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
-  await page.getByRole("link", { name: "推理測試", exact: true }).click();
+  await page.evaluate(() => (location.hash = "#/playground"));
   const playground = page.getByTestId("playground");
   const composer = playground.locator("textarea").first();
   await composer.fill("正常 route SSE QA");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("Playwright response.");
   await expect(playground).toContainText("Stream completed.");
   await expect
@@ -609,7 +606,7 @@ test("stream send/stop and changing service URL resets sampled history", async (
     .toBe(1);
 
   await composer.fill("STOP QA STREAM");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(playground).toContainText("Playwright partial response.");
   await page.getByRole("button", { name: "停止生成", exact: true }).click();
   await expect(
@@ -625,10 +622,7 @@ test("stream send/stop and changing service URL resets sampled history", async (
     )
     .toBe(1);
 
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   await page
     .getByLabel("服務位址")
     .fill(
@@ -645,7 +639,7 @@ test("stream send/stop and changing service URL resets sampled history", async (
       { timeout: 8_000 },
     )
     .toBeGreaterThanOrEqual(1);
-  await page.getByRole("link", { name: "引擎總覽", exact: true }).click();
+  await page.evaluate(() => (location.hash = "#/overview"));
   await expect(page.getByTestId("overview")).toContainText(
     "本頁開啟後採樣（此引擎沒有提供歷史） · 1 筆 · 中斷期間不補資料",
   );

@@ -47,12 +47,9 @@ export function StatusDot({
             className="inline-flex shrink-0"
           >
             <StatusIndicator
-              status={STATUS[tone]}
+              // a download in progress is information, not a state of health
+              status={tone === "running" ? "info" : STATUS[tone]}
               shape={shape}
-              // YunUI has no "information" colour: a download in progress takes it here
-              className={
-                tone === "running" ? "[&_svg]:text-(--info)" : undefined
-              }
             />
           </span>
         </TooltipTrigger>

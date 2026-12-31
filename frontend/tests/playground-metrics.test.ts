@@ -60,3 +60,20 @@ test("firstDivergence and compareOutputs are exact", () => {
     { kind: "diverged", offset: 1 },
   );
 });
+
+test("the time a reply waits for a tool is neither thinking nor writing", async () => {
+  const { noteTool, thinkTime } = await import("../src/playground-metrics.ts");
+  const run: RunTiming = {
+    start: 0,
+    firstAt: 1000,
+    thinkStart: 1000,
+    chunks: 11,
+  };
+  noteTool(run, 3000, true);
+  noteTool(run, 5000, true); // the call's own later events do not start it again
+  noteTool(run, 93_000, false);
+  run.thinkEnd = 95_000;
+  run.endAt = 96_000;
+  assert.equal(thinkTime(run), 4000);
+  assert.equal(runStats(run, 96_000).tokensPerSecond, 2);
+});

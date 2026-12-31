@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { imageEvent } from "../src/stream.ts";
+import { replayItems } from "../src/chat/generated-image.ts";
 import {
-  chatCompletionsUrl,
+  buildPayload,
   streamCompletion,
   type CompletionDelta,
 } from "../src/stream.ts";
@@ -41,21 +43,6 @@ function installFetch(t: test.TestContext, implementation: typeof fetch): void {
     globalThis.fetch = original;
   });
 }
-
-test("normalizes base URLs without duplicating /v1", () => {
-  assert.equal(
-    chatCompletionsUrl("http://127.0.0.1:8000"),
-    "http://127.0.0.1:8000/v1/chat/completions",
-  );
-  assert.equal(
-    chatCompletionsUrl("http://127.0.0.1:8000/v1/"),
-    "http://127.0.0.1:8000/v1/chat/completions",
-  );
-  assert.equal(
-    chatCompletionsUrl("http://localhost:8000/api/v1"),
-    "http://localhost:8000/api/v1/chat/completions",
-  );
-});
 
 test("parses fragmented UTF-8 SSE, CRLF, comments, content and reasoning deltas", async (t) => {
   let requestUrl = "";
@@ -544,4 +531,133 @@ test("a server that keeps the body open after the done event is cancelled, not w
   );
   assert.ok(Date.now() - started < 3_000);
   assert.equal(state.cancelled, true);
+});
+
+test("image generation is a Responses tool, and a drawn picture's call is sent back without the picture", () => {
+  const request = {
+    ...body,
+    imageGeneration: { model: "z-image" },
+    messages: [
+      { role: "user", content: "Draw a cat" },
+      {
+        role: "assistant",
+        content: "",
+        items: replayItems([
+          { id: "ig_1", status: "done", prompt: "a cat", url: "data:x" },
+          { id: "ig_2", status: "failed" },
+        ]),
+      },
+    ],
+  };
+  const responses = buildPayload("responses", request);
+  assert.deepEqual(responses.tools, [
+    { type: "image_generation", model: "z-image" },
+  ]);
+  assert.deepEqual(responses.input, [
+    { role: "user", content: "Draw a cat" },
+    {
+      type: "image_generation_call",
+      id: "ig_1",
+      status: "completed",
+      result: null,
+      revised_prompt: "a cat",
+    },
+  ]);
+  const chat = buildPayload("chat", request);
+  assert.equal(chat.tools, undefined);
+  assert.equal(chat.imageGeneration, undefined);
+  assert.ok(!JSON.stringify(chat).includes("image_generation_call"));
+});
+
+test("the newest picture goes back with its call, so that it can be changed", () => {
+  const [old, newest] = replayItems(
+    [
+      {
+        id: "ig_1",
+        status: "done",
+        prompt: "a cat",
+        url: "data:image/png;base64,AAA",
+      },
+      {
+        id: "ig_2",
+        status: "done",
+        prompt: "a hat",
+        url: "data:image/png;base64,BBB",
+        edited: true,
+      },
+    ],
+    true,
+  );
+  assert.equal(old!.result, null);
+  assert.equal(newest!.result, "BBB");
+  assert.equal(newest!.action, "edit");
+});
+
+test("a picture that was not drawn carries the engine's reason", () => {
+  const event = imageEvent(
+    {
+      type: "image_generation_call",
+      id: "ig_1",
+      status: "failed",
+      x_yunshu: {
+        error: { code: "no_image_model", message: "no picture model" },
+      },
+    },
+    true,
+  );
+  assert.equal(event?.status, "failed");
+  assert.equal(event?.reason, "no picture model");
+});
+
+test("image_generation_call events become a running and then a finished picture", async (t) => {
+  const item = { id: "ig_1", type: "image_generation_call" };
+  const events = [
+    {
+      type: "response.output_item.added",
+      item: { ...item, status: "in_progress", result: null },
+    },
+    { type: "response.image_generation_call.generating", item_id: "ig_1" },
+    { type: "response.image_generation_call.completed", item_id: "ig_1" },
+    {
+      type: "response.output_item.done",
+      item: {
+        ...item,
+        status: "completed",
+        result: "aGk=",
+        revised_prompt: "a cat",
+        size: "1024x1024",
+      },
+    },
+    {
+      type: "response.output_item.done",
+      item: { ...item, id: "ig_2", status: "failed", result: null },
+    },
+    { type: "response.completed", response: {} },
+  ];
+  installFetch(t, async () =>
+    responseWithChunks([
+      new TextEncoder().encode(
+        events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
+      ),
+    ]),
+  );
+  const pictures: unknown[] = [];
+  await streamCompletion(
+    connection,
+    body,
+    (delta) => delta.image && pictures.push(delta.image),
+    new AbortController().signal,
+    "responses",
+  );
+  assert.deepEqual(pictures, [
+    { id: "ig_1", status: "running" },
+    {
+      id: "ig_1",
+      status: "done",
+      prompt: "a cat",
+      size: "1024x1024",
+      url: "data:image/png;base64,aGk=",
+    },
+    { id: "ig_2", status: "failed" },
+  ]);
 });

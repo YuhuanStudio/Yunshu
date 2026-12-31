@@ -1,6 +1,6 @@
 import { create, insertMultiple, save } from "@orama/orama";
 import { tokenizeDocs } from "./src/docs/orama-tokenizer";
-import { defineConfig } from "vite";
+import { defineConfig, type HttpProxy } from "vite";
 import react from "@vitejs/plugin-react";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { remarkMermaid } from "./scripts/remark-mermaid.mjs";
@@ -84,15 +84,34 @@ function consoleHost(): string {
   return "127.0.0.1";
 }
 const host = consoleHost();
-const proxy = {
-  "/console/api": engine,
-  "/v1": engine,
-  "/health": engine,
-  "/api": engine,
-  "/debug": engine,
-  "/openapi.json": engine,
-  "/docs": engine,
-};
+// The Host the page was opened at is passed on as it is. Vite's short form ("/v1": url) puts the engine's in its place, so
+// this page's own writes looked like another site's (Origin differs from Host) and were refused with a 403. A page of
+// another site still differs, and is still refused.
+const proxy = Object.fromEntries(
+  [
+    "/console/api",
+    "/v1",
+    "/health",
+    "/api",
+    "/debug",
+    "/openapi.json",
+    "/docs",
+  ].map((path) => [
+    path,
+    {
+      target: engine,
+      changeOrigin: false,
+      // realtime voice is a WebSocket under /v1
+      ws: path === "/v1",
+      // a stream's headers go out at once: they waited for its first event, so the live log stayed on "connecting"
+      configure: (server: HttpProxy.ProxyServer) => {
+        server.on("proxyRes", (_from, _req, res) => {
+          setImmediate(() => !res.headersSent && res.flushHeaders());
+        });
+      },
+    },
+  ]),
+);
 export default defineConfig({
   plugins: [
     {

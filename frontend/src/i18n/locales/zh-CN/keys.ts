@@ -10,7 +10,8 @@ const keys: Shape<typeof zh> = {
   "unavailable.unsupported.description":
     "请升级 Yunshu；在那之前仍可使用服务启动时设置的 YUNSHU_AUTH_TOKEN。",
   "unavailable.denied.title": "需要管理员密钥",
-  "unavailable.denied.description": "这里需要管理员权限。请用下方按钮输入管理员密钥。",
+  "unavailable.denied.description":
+    "这里需要管理员权限。请用下方按钮输入管理员密钥。",
   "unavailable.error.title": "无法读取密钥",
   "unavailable.error.description": "请确认服务仍在运行，稍后再试。",
   "secret.titleCreate": "密钥“{name}”已创建",
@@ -30,6 +31,7 @@ const keys: Shape<typeof zh> = {
   "empty.title": "还没有密钥",
   "empty.description":
     "创建密钥后，服务会开始要求验证；原有的 YUNSHU_AUTH_TOKEN 仍是管理员密钥。",
+  "table.concurrent": "同时最多 {n} 个",
   "table.aria": "API 密钥列表",
   "table.name": "名称",
   "table.requests": "近 24 小时请求",

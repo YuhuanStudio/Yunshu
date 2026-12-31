@@ -1,3 +1,8 @@
+import { IconButton } from "@yuhuanowo/yunui";
+import { Reasoned } from "./Reasoned";
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import { SectionCard, GroupLabel } from "@yuhuanowo/yunui/patterns";
+import { identityOf } from "./model-directory";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHead } from "./PageHead";
 import { useFlip } from "./motion/flip";
@@ -5,21 +10,18 @@ import { has, t, tr } from "./i18n/index.ts";
 import {
   Button,
   Card,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  EmptyState,
+  confirm,
   Progress,
   IconTile,
+  StateMessage,
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
   DataTable,
   type DataTableColumn,
-  StatCard,
-  StatGrid,
+  type DataTableSort,
   SettingRow,
+  sortRows,
 } from "@yuhuanowo/yunui/patterns";
 import {
   Database,
@@ -42,15 +44,15 @@ import {
 import { useCache } from "./admin-hooks";
 import { bytesText } from "./byte-format";
 import { ByteValue } from "./ByteValue";
-import { Reasoned } from "./Reasoned";
 import { useSignals } from "./signals";
 import { familyOfKind, shownKind } from "./model-activity";
 import { useRouteAction } from "./useRouteAction";
+import { tableLabels } from "./data-table-labels";
 import { CacheLifecyclePanel } from "./CacheLifecyclePanel";
 import { number, percent, relative } from "./i18n/format";
 import { ModelInline } from "./ModelName";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import { SectionCard, UnavailableNotice, modelLabel, type Engine } from "./ui";
+import { UnavailableNotice, modelLabel, type Engine, TileGrid } from "./ui";
 
 export function tierLabel(name: string): string {
   if (name === "ram") return t("cache.tier.ram");
@@ -77,48 +79,60 @@ function EntriesTable({
   truncated: boolean;
 }) {
   const [all, setAll] = useState(false);
-  const sorted = useMemo(
-    () => [...entries].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)),
-    [entries],
-  );
+  const [sort, setSort] = useState<DataTableSort>({
+    column: "bytes",
+    direction: "desc",
+  });
+  const columns = entryColumns();
+  // the whole set is ordered, then cut: a sort shows the largest of all, not of the ones on screen
+  const sorted = sortRows(entries, columns, sort);
   const shown = all ? sorted : sorted.slice(0, SHOWN);
   const listRef = useRef<HTMLDivElement>(null);
   useFlip(listRef);
-  if (!entries.length)
-    return (
-      <p className="text-sm text-muted-foreground">{t("cache.entries.none")}</p>
-    );
   return (
-    <div className="space-y-2">
-      {/* Entries come and go and re-sort as the cache fills: room for eight rows is kept, and rows glide. */}
-      <div className="min-h-[10rem]" data-live-list="" ref={listRef}>
-        <DataTable
-          label={t("cache.entries.title")}
-          columns={entryColumns()}
-          rows={shown}
-          rowId={(e) => `${e.tier}:${e.key}`}
-          rowProps={(e) => ({
-            "data-flip": `${e.tier}:${e.key}`,
-            "data-testid": "cache-entry",
-          })}
-          columnMenu={false}
-        />
-      </div>
-      <p className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-        <span>
-          {t("cache.entries.shown", {
-            shown: shown.length,
-            total: entries.length,
-          })}
-          {truncated && ` ${t("cache.entries.truncated")}`}
-        </span>
-        {sorted.length > SHOWN && (
-          <Button size="sm" variant="ghost" onClick={() => setAll((v) => !v)}>
-            {all ? t("cache.entries.less") : t("cache.entries.more")}
-          </Button>
-        )}
-        <span>{t("cache.entries.noText")}</span>
-      </p>
+    // Entries come and go and re-sort as the cache fills: room for eight rows is kept, and rows glide.
+    <div className="min-h-[10rem]" data-live-list="" ref={listRef}>
+      <DataTable
+        label={t("cache.entries.title")}
+        columns={columns}
+        rows={shown}
+        rowId={(e) => `${e.tier}:${e.key}`}
+        rowProps={(e) => ({
+          "data-flip": `${e.tier}:${e.key}`,
+          "data-testid": "cache-entry",
+        })}
+        sort={sort}
+        onSortChange={setSort}
+        manualSort
+        columnMenu={false}
+        labels={tableLabels()}
+        emptyState={
+          <StateMessage size="panel" title={t("cache.entries.none")} />
+        }
+        footer={
+          entries.length ? (
+            <p className="flex flex-wrap items-center gap-3 px-3 py-2 text-xs text-muted-foreground">
+              <span>
+                {t("cache.entries.shown", {
+                  shown: shown.length,
+                  total: entries.length,
+                })}
+                {truncated && ` ${t("cache.entries.truncated")}`}
+              </span>
+              {sorted.length > SHOWN && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setAll((v) => !v)}
+                >
+                  {all ? t("cache.entries.less") : t("cache.entries.more")}
+                </Button>
+              )}
+              <span>{t("cache.entries.noText")}</span>
+            </p>
+          ) : undefined
+        }
+      />
     </div>
   );
 }
@@ -135,6 +149,8 @@ function entryColumns(): DataTableColumn<CacheEntry>[] {
     },
     {
       id: "tier",
+      sortable: true,
+      sortValue: (e) => e.tier,
       header: t("cache.entries.tier"),
       width: "content",
       align: "center",
@@ -147,6 +163,8 @@ function entryColumns(): DataTableColumn<CacheEntry>[] {
     },
     {
       id: "tokens",
+      sortable: true,
+      sortValue: (e) => e.tokens,
       header: t("cache.entries.tokens"),
       width: "content",
       align: "right",
@@ -154,6 +172,8 @@ function entryColumns(): DataTableColumn<CacheEntry>[] {
     },
     {
       id: "bytes",
+      sortable: true,
+      sortValue: (e) => e.bytes,
       header: t("cache.entries.bytes"),
       width: "content",
       align: "right",
@@ -161,6 +181,8 @@ function entryColumns(): DataTableColumn<CacheEntry>[] {
     },
     {
       id: "hits",
+      sortable: true,
+      sortValue: (e) => e.hits,
       header: t("cache.entries.hits"),
       width: "content",
       align: "right",
@@ -169,6 +191,8 @@ function entryColumns(): DataTableColumn<CacheEntry>[] {
     },
     {
       id: "lastHit",
+      sortable: true,
+      sortValue: (e) => e.lastHitAgeS,
       header: t("cache.entries.lastHit"),
       width: "content",
       align: "right",
@@ -209,7 +233,7 @@ function tierColumns(
           >
             {/* a phone keeps the room for the tier's name */}
             <span className="hidden sm:contents">
-              <IconTile size={28} shape="circle">
+              <IconTile size={24} shape="circle">
                 <Icon size={14} />
               </IconTile>
             </span>
@@ -234,7 +258,7 @@ function tierColumns(
             ? Math.min(100, (tier.usedBytes / tier.capBytes) * 100)
             : null;
         return (
-          <div className="relative ml-auto w-fit min-w-24 md:min-w-28">
+          <div className="relative ml-auto w-fit min-w-24 @min-[42rem]/page:min-w-28">
             <div>
               <ByteValue bytes={tier.usedBytes} />
               {tier.capBytes != null && tier.capBytes > 0 && (
@@ -246,7 +270,7 @@ function tierColumns(
             </div>
             {pct != null && (
               <Progress
-                className="absolute left-0 right-0 top-full mt-1 h-1"
+                className="absolute left-0 right-0 top-full mt-1"
                 value={pct}
                 label={t("cache.tiers.usageAria", {
                   tier: tierLabel(tier.name),
@@ -291,17 +315,15 @@ function tierColumns(
                 : null;
         return (
           <Reasoned reason={reason}>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8"
+            <IconButton
+              size="sm"
+              tooltip={false}
               disabled={!!reason}
-              aria-label={`${t("cache.clear.button")} ${tierLabel(tier.name)}`}
+              label={`${t("cache.clear.button")} ${tierLabel(tier.name)}`}
               title={t("cache.clear.button")}
               onClick={() => onClear({ model, tier })}
-            >
-              <Trash2 size={14} />
-            </Button>
+              icon={<Trash2 size={14} />}
+            />
           </Reasoned>
         );
       },
@@ -322,14 +344,23 @@ function ModelCacheCard({
 }) {
   const rate = hitRate(cache);
   return (
-    <SectionCard
-      icon={Database}
-      title={<ModelInline id={cache.model} />}
-      description={<span className="font-mono">{cache.model}</span>}
-      data-testid="cache-model"
-    >
+    <section data-testid="cache-model">
+      <GroupLabel
+        as="h2"
+        title={<ModelInline id={cache.model} />}
+        description={
+          // the id only where the title is not already it
+          identityOf(cache.model).name === cache.model ? undefined : (
+            <span className="font-mono">{cache.model}</span>
+          )
+        }
+      />
       {cache.error ? (
-        <p className="text-sm text-muted-foreground">{t("cache.modelError")}</p>
+        <StateMessage
+          size="line"
+          status="error"
+          title={t("cache.modelError")}
+        />
       ) : (
         <div className="space-y-6">
           <div>
@@ -342,8 +373,9 @@ function ModelCacheCard({
                 "data-testid": "cache-tier",
                 "data-tier": tier.name,
               })}
-              rowHeight={56}
+              rowHeight={44}
               columnMenu={false}
+              labels={tableLabels()}
             />
           </div>
           <p
@@ -370,14 +402,12 @@ function ModelCacheCard({
             </span>
           </p>
           <div className="space-y-2">
-            <h3 className="text-sm font-semibold">
-              {t("cache.entries.title")}
-            </h3>
+            <h3 className="text-ui font-medium">{t("cache.entries.title")}</h3>
             <EntriesTable entries={cache.entries} truncated={cache.truncated} />
           </div>
         </div>
       )}
-    </SectionCard>
+    </section>
   );
 }
 
@@ -395,13 +425,11 @@ export default function Cache({
     (m) => m.loaded && familyOfKind(shownKind(m)) !== "text",
   );
   const ledger = useSignals().ledgerState;
-  const [target, setTarget] = useState<ClearTarget | null>(null),
-    [clearing, setClearing] = useState(false),
+  const [clearing, setClearing] = useState(false),
     [result, setResult] = useState<{
       bytes: number | null;
       tier: string;
-    } | null>(null),
-    [error, setError] = useState("");
+    } | null>(null);
   const data = polled.data;
 
   // Palette verb `#/cache?action=clear[&model=id]`: open the confirm dialog for the first
@@ -420,27 +448,39 @@ export default function Cache({
         c.tiers.some((x) => clearableTier(x.name)),
     );
     const tier = pick?.tiers.find((x) => clearableTier(x.name));
-    if (pick && tier) setTarget({ model: pick.model, tier });
+    if (pick && tier) void askClear({ model: pick.model, tier });
   }, [wantClear, online, data]);
 
-  async function confirm() {
-    const tg = target;
-    const tier = tg ? clearableTier(tg.tier.name) : null;
-    if (!tg || !tier) return;
-    setClearing(true);
-    setError("");
-    setResult(null);
-    try {
-      const r = await clearCache(connection, { tier, model: tg.model });
-      setResult({ bytes: r.freedBytes, tier: tg.tier.name });
-      setTarget(null);
-      polled.refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setTarget(null);
-    } finally {
-      setClearing(false);
-    }
+  /** Asks, then clears while the dialog shows it is busy; a refused clear stays in the dialog with the reason. */
+  async function askClear(target: ClearTarget) {
+    const tier = clearableTier(target.tier.name);
+    if (!tier) return;
+    await confirm({
+      variant: "warning",
+      title: t("cache.clear.title", { tier: tierLabel(target.tier.name) }),
+      message: t("cache.clear.description", {
+        model: target.model,
+        entries: number(target.tier.entries, 0),
+        size: bytesText(target.tier.usedBytes),
+      }),
+      confirmText: t("cache.clear.confirm"),
+      cancelText: t("cache.clear.keep"),
+      errorText: () => t("cache.clear.failed"),
+      action: async () => {
+        setClearing(true);
+        setResult(null);
+        try {
+          const r = await clearCache(connection, {
+            tier,
+            model: target.model,
+          });
+          setResult({ bytes: r.freedBytes, tier: target.tier.name });
+          polled.refresh();
+        } finally {
+          setClearing(false);
+        }
+      },
+    });
   }
 
   const caches = data?.caches ?? [];
@@ -480,33 +520,48 @@ export default function Cache({
     <DashboardPage data-testid="cache">
       {header}
       {!data ? (
-        <Card className="p-2">
-          <EmptyState
-            size="inline"
-            icon={<Database size={22} />}
-            title={t("cache.loading")}
-          />
+        <Card>
+          {polled.error ? (
+            <StateMessage
+              size="panel"
+              status="error"
+              title={t("cache.loadError")}
+              description={polled.error}
+              onRetry={polled.refresh}
+              retryLabel={t("models.table.retry")}
+            />
+          ) : (
+            <StateMessage
+              size="panel"
+              status="loading"
+              title={t("cache.loading")}
+            />
+          )}
         </Card>
       ) : !data.enabled ? (
-        <Card className="p-2" data-testid="cache-disabled">
-          <EmptyState
-            size="inline"
-            icon={<Database size={22} />}
+        <Card data-testid="cache-disabled">
+          <StateMessage
+            size="panel"
+            icon={<Database />}
             title={t("cache.disabledTitle")}
             description={t("cache.disabledDescription")}
           />
         </Card>
       ) : (
         <>
-          <StatGrid data-stat-grid="">
+          <TileGrid data-stat-grid="">
             <StatCard
-              wrapSubtext
+              compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Database}
               label={t("cache.stat.total")}
               value={<ByteValue bytes={totalBytes} />}
             />
             <StatCard
-              wrapSubtext
+              compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Gauge}
               label={t("cache.stat.hitRate")}
               value={
@@ -519,7 +574,9 @@ export default function Cache({
               }
             />
             <StatCard
-              wrapSubtext
+              compact
+              wrapSubtext={2}
+              className="h-full"
               icon={MemoryStick}
               label={t("cache.stat.share")}
               value={share == null ? "—" : percent(share, 1)}
@@ -530,12 +587,14 @@ export default function Cache({
               }
             />
             <StatCard
-              wrapSubtext
+              compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Layers}
               label={t("cache.stat.models")}
               value={number(caches.length, 0)}
             />
-          </StatGrid>
+          </TileGrid>
           {result && (
             <p role="status" className="text-sm" data-testid="cache-cleared">
               {t("cache.clear.freed", {
@@ -544,23 +603,18 @@ export default function Cache({
               })}
             </p>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-error">
-              {t("cache.clear.failed")}
-            </p>
-          )}
           {caches.map((c) => (
             <ModelCacheCard
               key={c.model}
               cache={c}
               canClear={online}
               clearing={clearing}
-              onClear={setTarget}
+              onClear={(target) => void askClear(target)}
             />
           ))}
           {noCache.some((m) => !caches.some((c) => c.model === m.id)) && (
             <SectionCard
-              icon={Info}
+              icon={<Info />}
               title={t("cache.noPrefix.title")}
               description={t("cache.noPrefix.description")}
               data-testid="cache-no-prefix"
@@ -597,30 +651,6 @@ export default function Cache({
           </p>
         </>
       )}
-      <Dialog open={!!target} onOpenChange={(o) => !o && setTarget(null)}>
-        <DialogContent closeLabel={t("cache.clear.close")}>
-          <DialogTitle>
-            {t("cache.clear.title", {
-              tier: target ? tierLabel(target.tier.name) : "",
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {t("cache.clear.description", {
-              model: target?.model ?? "",
-              entries: number(target?.tier.entries, 0),
-              size: bytesText(target?.tier.usedBytes),
-            })}
-          </DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setTarget(null)}>
-              {t("cache.clear.keep")}
-            </Button>
-            <Button disabled={clearing} onClick={() => void confirm()}>
-              {t("cache.clear.confirm")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </DashboardPage>
   );
 }

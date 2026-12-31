@@ -6,13 +6,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
 } from "@yuhuanowo/yunui";
+import { DataTable } from "@yuhuanowo/yunui/patterns";
 import { ChartCard, Columns } from "./AnalyticsPanels";
 import { MIN_PERCENTILE_SAMPLES } from "./analytics";
 import {
@@ -25,7 +20,7 @@ import { t, tr, useLocale } from "./i18n/index.ts";
 import { formatMs } from "./duration";
 import type { Row } from "./RequestTrace";
 import { number } from "./ui";
-import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { tableLabels } from "./data-table-labels";
 
 // i18n-keys: requests.dist.group., requests.dist.dim.
 const k = (ms: number) => (ms >= 1000 ? `${ms / 1000}s` : String(ms));
@@ -155,61 +150,63 @@ export function LatencyDistribution({ rows }: { rows: readonly Row[] }) {
         />
       )}
       {table && (
-        <Table
-          scrollLabel={t("requests.dist.tableAria")}
-          className={chart ? `mt-4 ${TABLE_CLASS}` : TABLE_CLASS}
-        >
-          <Thead>
-            <Tr>
-              <Th className="w-full">{t("requests.dist.col.group")}</Th>
-              <Th className="w-[1%] whitespace-nowrap" align="right">
-                {t("requests.dist.col.n")}
-              </Th>
-              <Th className="w-[1%] whitespace-nowrap" align="right">
-                P50
-              </Th>
-              <Th className="w-[1%] whitespace-nowrap" align="right">
-                P90
-              </Th>
-            </Tr>
-          </Thead>
-          <Tbody>
-            {dist.groups.map((g) => (
-              <Tr key={g.id} data-group={g.id}>
-                <Td className={ENTITY_CELL} title={groupLabel(g.id)}>
-                  <span className="block truncate font-medium">
-                    {groupLabel(g.id)}
-                  </span>
-                </Td>
-                <Td className={NUM_CELL}>{number(g.n, 0)}</Td>
-                <Td
-                  className={NUM_CELL}
+        <DataTable
+          className={chart ? "mt-4" : undefined}
+          responsive
+          label={t("requests.dist.tableAria")}
+          labels={tableLabels()}
+          columnMenu={false}
+          rows={dist.groups}
+          rowId={(g) => g.id}
+          rowLabel={(g) => groupLabel(g.id)}
+          rowProps={(g) => ({ "data-group": g.id })}
+          columns={[
+            {
+              id: "group",
+              header: t("requests.dist.col.group"),
+              minWidth: 72,
+              sortable: true,
+              sortValue: (g) => groupLabel(g.id),
+              cell: (g) => (
+                <span
+                  className="block truncate font-medium"
+                  title={groupLabel(g.id)}
+                >
+                  {groupLabel(g.id)}
+                </span>
+              ),
+            },
+            {
+              id: "n",
+              header: t("requests.dist.col.n"),
+              align: "right",
+              width: "content",
+              sortable: true,
+              cell: (g) => number(g.n, 0),
+            },
+            ...(["p50", "p90"] as const).map((key) => ({
+              id: key,
+              header: key.toUpperCase(),
+              align: "right" as const,
+              width: "content" as const,
+              sortable: true,
+              sortValue: (g: (typeof dist.groups)[number]) => g[key],
+              cell: (g: (typeof dist.groups)[number]) => (
+                <span
                   title={
-                    g.p50 == null
+                    g[key] == null
                       ? t("requests.dist.tooFew", {
                           min: MIN_PERCENTILE_SAMPLES,
                         })
                       : undefined
                   }
                 >
-                  {ms(g.p50)}
-                </Td>
-                <Td
-                  className={NUM_CELL}
-                  title={
-                    g.p90 == null
-                      ? t("requests.dist.tooFew", {
-                          min: MIN_PERCENTILE_SAMPLES,
-                        })
-                      : undefined
-                  }
-                >
-                  {ms(g.p90)}
-                </Td>
-              </Tr>
-            ))}
-          </Tbody>
-        </Table>
+                  {ms(g[key])}
+                </span>
+              ),
+            })),
+          ]}
+        />
       )}
       <p className="mt-3 text-xs leading-5 tabular-nums text-muted-foreground">
         {t("requests.dist.note", { min: MIN_PERCENTILE_SAMPLES })}

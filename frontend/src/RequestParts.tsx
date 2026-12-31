@@ -93,8 +93,8 @@ export function ModelFilter({
         value={[...selected]}
         onChange={onChange}
         compact
-        // the toolbar's 32 px row: the trigger is as tall as the controls around it, so the filter arriving moves nothing
-        className={`w-full ${always ? "sm:w-48" : "sm:w-60"} [&_[data-yunui=model-multi-select-trigger]]:min-h-8 [&_[data-yunui=model-multi-select-trigger]]:py-0.5`}
+        // the toolbar's 28 px row: the trigger is as tall as the controls around it, so the filter arriving moves nothing
+        className={`w-full ${always ? "sm:w-[11rem]" : "sm:w-60"} [&_[data-yunui=picker-field]]:h-7 [&_[data-yunui=picker-field]]:px-3 [&_[data-yunui=picker-field]]:text-xs`}
       />
     </div>
   );

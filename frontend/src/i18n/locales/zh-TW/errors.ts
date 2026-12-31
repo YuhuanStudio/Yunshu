@@ -6,7 +6,8 @@ const errors = {
   "status.missing": "引擎沒有要求的模型或介面。",
   "status.413": "請求太大。請縮短內容或移除附件。",
   "status.503": "引擎目前無法受理這個請求，可以稍後重試。",
-  "status.507": "記憶體或儲存空間不足以處理這個請求。請縮短內容，或卸載其他模型後重試。",
+  "status.507":
+    "記憶體或儲存空間不足以處理這個請求。請縮短內容，或卸載其他模型後重試。",
   "status.retryAfter": "{s} 秒後可重試。",
   "status.409": "操作與引擎目前的狀態衝突，請確認後再試。",
   "status.429": "請求過於頻繁或引擎忙碌，請稍後再試。",
@@ -40,6 +41,8 @@ const errors = {
   "address.protocol": "引擎位址必須使用 HTTP 或 HTTPS。",
   "address.credentials": "引擎位址不可包含帳號或密碼。",
   "address.query": "引擎位址不可包含查詢參數或錨點。",
+  agentKeyRequired:
+    "雲樞在代理伺服器後面，無法確認你就在這台 Mac 前。請到「設定」輸入管理員金鑰，才能使用程式代理。",
   "address.path": "無效的 API 路徑。",
   "stream.interrupted": "生成中斷，引擎回報了錯誤。",
   "stream.failed": "生成失敗",

@@ -10,6 +10,9 @@ import {
   isChanged,
   parseConfig,
 } from "../src/config-view.ts";
+import { loadEngineMessages } from "../src/i18n/index.ts";
+
+await loadEngineMessages(); // the settings page loads them before it is shown
 
 const payload = {
   settings: [

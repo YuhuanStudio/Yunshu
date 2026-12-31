@@ -1,3 +1,4 @@
+import { noticeOf } from "./support/notices";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { toCompare } from "./support/playground-ui";
 
@@ -129,8 +130,7 @@ test("a refused token keeps the overview and asks for the token in place", async
   await expect(page.getByRole("heading", { name: "引擎總覽" })).toBeVisible();
   await expect(page.getByText("連接本機推理引擎")).toHaveCount(0);
   // the token is entered in a popover on the connection capsule
-  await page
-    .getByTestId("connection-state")
+  await noticeOf(page, "connection-state")
     .getByRole("button", { name: "輸入權杖" })
     .click();
   const field = page.getByLabel("解鎖金鑰").first();
@@ -156,11 +156,14 @@ test("a restart raises a toast and a bell entry; the bell is calm until then", a
     "ok",
   );
   await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
-  w.uptime = 12;
+  // an engine that started again has run for less time than has passed since its last answer
+  w.uptime = 1;
   await expect(
     page.getByText(/引擎已重新啟動 · \d\d:\d\d/).first(),
   ).toBeVisible({ timeout: 9000 });
-  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible();
+  await expect(
+    page.locator('[data-testid="bell"] button > span'),
+  ).toBeVisible();
   await page.getByRole("button", { name: /通知，1 則未讀/ }).click();
   await expect(
     page
@@ -196,6 +199,7 @@ test("palette verbs deep-link into the page that owns the action", async ({
 }) => {
   await install(page, world());
   await page.goto("/console/#/overview");
+  await expect(page.getByTestId("overview")).toBeVisible();
   await page.keyboard.press("Control+k");
   await page
     .getByRole("combobox")
@@ -224,11 +228,7 @@ test("palette verbs deep-link into the page that owns the action", async ({
 test("after navigation focus is on the page heading", async ({ page }) => {
   await install(page, world());
   await page.goto("/console/#/overview");
-  await page
-    .getByRole("link", { name: "請求與效能" })
-    .first()
-    .click()
-    .catch(() => undefined);
+  await expect(page.getByTestId("overview")).toBeVisible();
   await page.evaluate(() => (location.hash = "#/diagnostics"));
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.tagName))
@@ -243,7 +243,7 @@ test("? opens the shortcuts sheet and g then r goes to requests", async ({
   await page.locator("body").click();
   await page.keyboard.press("?");
   await expect(
-    page.getByRole("dialog").getByText("鍵盤快捷鍵").first(),
+    page.getByRole("dialog").getByText("鍵盤快速鍵").first(),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("g");
@@ -251,27 +251,33 @@ test("? opens the shortcuts sheet and g then r goes to requests", async ({
   await expect(page).toHaveURL(/#\/requests/);
 });
 
-test("the sidebar has the four groups; downloads, cache, logs and keys are tabs", async ({
+test("the sidebar has the places to work in, the engine and the settings; on an engine page it lists those", async ({
   page,
 }) => {
   await install(page, world());
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/console/#/overview");
+  await page.goto("/console/#/playground");
   const nav = page.getByRole("navigation", { name: "控制台導覽" });
-  for (const group of ["監控", "模型", "開發", "管理"])
-    await expect(nav.getByText(group, { exact: true })).toBeVisible();
-  for (const [from, label, hash] of [
-    ["models", "下載", "downloads"],
-    ["models", "快取", "cache"],
-    ["diagnostics", "日誌", "logs"],
-    ["settings", "金鑰", "keys"],
-    ["settings", "API 接入", "api"],
+  for (const place of [
+    "新對話",
+    "生成",
+    "專案",
+    "代理",
+    "群組",
+    "筆記",
+    "引擎",
+  ])
+    await expect(nav.getByText(place, { exact: true }).first()).toBeVisible();
+  await page.goto("/console/#/overview");
+  const side = page.getByTestId("engine-side");
+  for (const [label, hash] of [
+    ["模型", "models"],
+    ["請求", "requests"],
+    ["診斷", "diagnostics"],
+    ["日誌", "logs"],
+    ["快取", "cache"],
   ] as const) {
-    await page.goto(`/console/#/${from}`);
-    await page
-      .getByTestId("page-tabs")
-      .getByText(label, { exact: true })
-      .click();
+    await side.getByRole("link", { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#/${hash}`));
   }
 });
@@ -280,7 +286,7 @@ test("playground: Esc stops a running generation", async ({ page }) => {
   const w = world();
   await install(page, w);
   await page.goto("/console/#/playground");
-  const box = page.getByPlaceholder("輸入測試提示詞…");
+  const box = page.getByPlaceholder("輸入訊息…");
   await box.fill("hello");
   await box.press("Enter");
   await expect.poll(() => w.chatPending).toBe(true);
@@ -288,28 +294,44 @@ test("playground: Esc stops a running generation", async ({ page }) => {
   await expect(page.getByText(/已停止/).first()).toBeVisible();
 });
 
-test("playground: an unloaded model offers Load in place; compare says why there is no spec switch", async ({
+const UNLOADED = {
+  id: "Qwen3.5-9B",
+  kind: "llm",
+  loaded: false,
+  loading: false,
+  pinned: false,
+  size_gb: 5.8,
+};
+
+test("playground: the first message can be sent to a model that is not loaded", async ({
   page,
 }) => {
-  const w = world({
-    models: [
-      {
-        id: "Qwen3.5-9B",
-        kind: "llm",
-        loaded: false,
-        loading: false,
-        pinned: false,
-        size_gb: 5.8,
-      },
-    ],
-  });
+  const w = world({ models: [UNLOADED] });
   await install(page, w);
   await page.goto("/console/#/playground");
-  const load = page.getByTestId("load-inline");
-  await expect(load).toContainText("載入 Qwen3.5-9B");
-  await load.getByRole("button").click();
-  await expect.poll(() => w.loadCalls).toEqual(["Qwen3.5-9B"]);
+  // opening the page loads nothing, and nothing stands between the person and the first message
+  const box = page.getByRole("textbox").first();
+  await box.fill("哈囉");
+  await expect(page.getByTestId("load-inline")).toHaveCount(0);
+  expect(w.loadCalls).toEqual([]);
+  const asked = page.waitForRequest(
+    (r) =>
+      r.method() === "POST" &&
+      /\/v1\/(chat\/completions|responses)$/.test(r.url()),
+  );
+  await box.press("Enter");
+  expect((await asked).postDataJSON().model).toBe("Qwen3.5-9B");
+});
+
+test("playground: a compare asks for each unloaded model; why there is no spec switch", async ({
+  page,
+}) => {
+  const w = world({ models: [UNLOADED] });
+  await install(page, w);
+  await page.goto("/console/#/playground");
   await toCompare(page);
+  await page.getByTestId("load-inline").getByRole("button").click();
+  await expect.poll(() => w.loadCalls).toEqual(["Qwen3.5-9B"]);
   await expect(page.getByTestId("spec-note")).toContainText("沒有逐次開關");
 });
 
@@ -338,10 +360,7 @@ test("delayed navigation focus preserves a settings field already being edited",
   await page.goto("/console/#/overview");
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   const field = page.getByLabel("服務位址", { exact: true });
   await field.fill(`${new URL(page.url()).origin}/server-b`);
   await page.clock.runFor(250);

@@ -8,18 +8,22 @@ const cache: Shape<typeof zh> = {
   unsupportedTitle: "This engine version has no cache management",
   unsupportedDescription:
     "Upgrade the engine to inspect and clear the prefix cache here.",
+  loadError: "Could not read the cache",
   loading: "Loading",
   disabledTitle: "No prefix cache right now",
   disabledDescription:
     "Load a model that supports prefix caching and its usage and hits show up here.",
   modelError: "This model's cache data is unavailable right now.",
   "noPrefix.title": "Models without a prefix cache",
-  "noPrefix.description": "A prefix cache keeps the start of a conversation so the next turn skips its prefill. These loaded models have no conversation to reuse.",
+  "noPrefix.description":
+    "A prefix cache keeps the start of a conversation so the next turn skips its prefill. These loaded models have no conversation to reuse.",
   "noPrefix.reason.tts": "Speech synthesis: each request is a new text",
   "noPrefix.reason.asr": "Transcription: each request is new audio",
   "noPrefix.reason.image": "Image generation: each request is a new prompt",
-  "noPrefix.reason.embedding": "Embeddings: no conversation, each text is encoded on its own",
-  "noPrefix.reason.rerank": "Reranking: each query and document set is scored fresh",
+  "noPrefix.reason.embedding":
+    "Embeddings: no conversation, each text is encoded on its own",
+  "noPrefix.reason.rerank":
+    "Reranking: each query and document set is scored fresh",
   "noPrefix.reason.ocr": "OCR: each request is a new page",
   "noPrefix.reason.other": "No conversation prefix to reuse",
   "stat.total": "Cached",
@@ -65,7 +69,6 @@ const cache: Shape<typeof zh> = {
     "This drops {entries} entries ({size}) of {model} from this tier; the same prefixes will be prefilled again.",
   "clear.confirm": "Clear",
   "clear.keep": "Keep",
-  "clear.close": "Close clear confirmation",
   "clear.freed": "Cleared the {tier} tier and freed {size}.",
   "clear.failed": "Clearing failed; try again shortly.",
   "clear.offlineReason": "The engine is offline; clearing is unavailable.",
@@ -75,7 +78,8 @@ const cache: Shape<typeof zh> = {
   toMemory: "Back to Models for memory",
   ledgerLink: "View the prefix cache",
   "life.title": "Cache lifecycle",
-  "life.desc": "Counts since the engine started (/debug/kv-cache). The engine reports how many per kind, not a reason per event, and nothing links to a single request.",
+  "life.desc":
+    "Counts since the engine started (/debug/kv-cache). The engine reports how many per kind, not a reason per event, and nothing links to a single request.",
   "life.model": "Model: {model}",
   "life.entries": "{n} entries",
   "life.bytes.ram": "RAM {size}",
@@ -87,7 +91,8 @@ const cache: Shape<typeof zh> = {
   "life.stage.removal": "Removed and evicted",
   "life.stage.hits": "Hits",
   "life.hitRate": "Request hit rate {pct}",
-  "life.unavailable": "Lifecycle counters: this engine does not provide them (/debug is off, or it has no prefix cache).",
+  "life.unavailable":
+    "Lifecycle counters: this engine does not provide them (/debug is off, or it has no prefix cache).",
   "life.empty": "This engine's prefix cache reported no counters.",
   "life.counter.exact_stores": "Stored",
   "life.counter.memory_skips": "Skipped (over the RAM budget)",

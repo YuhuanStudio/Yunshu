@@ -18,7 +18,6 @@ import {
   MAX_HISTORY,
   diffLibrary,
   parseLibraryData,
-  libraryKey,
   parseLibrary,
   sentHistory,
   titleOf,
@@ -43,14 +42,6 @@ const entry = (id: string, at = 1): HistoryEntry => ({
   title: id,
   model: "m",
   messages: [{ role: "user", content: "hi" }],
-});
-
-test("the key is per service address and never holds a token", () => {
-  assert.equal(
-    libraryKey("http://a:1"),
-    "yunshu.console.playground:http://a:1",
-  );
-  assert.notEqual(libraryKey("http://a:1"), libraryKey("http://b:1"));
 });
 
 test("unreadable storage is an empty library, bad rows are dropped, values are clamped", () => {
@@ -123,7 +114,6 @@ test("the title is the first user line, one line, shortened", () => {
   assert.equal(titleOf([]), "");
 });
 
-
 test("export round-trips through a schema check; another schema or kind is refused", () => {
   const lib = { presets: [preset("p")], history: [entry("h", 5)] };
   const round = parseExport(JSON.parse(JSON.stringify(exportLibrary(lib, 0))));
@@ -177,11 +167,6 @@ test("renaming a preset trims, caps and never blanks the name", () => {
   );
 });
 
-
-import {
-  searchHistory,
-} from "../src/playground-library.ts";
-
 const fullEntry = (over: Partial<HistoryEntry> = {}): HistoryEntry => ({
   id: "c1",
   title: "Release notes",
@@ -194,14 +179,6 @@ const fullEntry = (over: Partial<HistoryEntry> = {}): HistoryEntry => ({
   ...over,
 });
 
-test("search matches every word in the title or any message, case-insensitively", () => {
-  const list = [fullEntry(), fullEntry({ id: "c2", title: "Other", messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "world" }] })];
-  assert.deepEqual(searchHistory(list, "").map((h) => h.id), ["c1", "c2"]);
-  assert.deepEqual(searchHistory(list, "SUMMARY notes").map((h) => h.id), ["c1"]);
-  assert.deepEqual(searchHistory(list, "hello world").map((h) => h.id), ["c2"]);
-  assert.deepEqual(searchHistory(list, "nothing here"), []);
-});
-
 test("rename marks the title as typed so the next save keeps it", () => {
   const [renamed] = renameHistory([fullEntry()], "c1", "My title");
   assert.equal(renamed.title, "My title");
@@ -211,19 +188,36 @@ test("rename marks the title as typed so the next save keeps it", () => {
 test("a stored conversation keeps ids and versions; broken versions are dropped", () => {
   const withBranches = fullEntry({
     branches: {
-      u1: { at: 1, list: [[{ id: "a1", role: "assistant", content: "one" }], [{ id: "a2", role: "assistant", content: "two" }]] },
+      u1: {
+        at: 1,
+        list: [
+          [{ id: "a1", role: "assistant", content: "one" }],
+          [{ id: "a2", role: "assistant", content: "two" }],
+        ],
+      },
     },
   });
-  const [back] = parseLibrary(JSON.stringify({ presets: [], history: [withBranches] })).history;
+  const [back] = parseLibrary(
+    JSON.stringify({ presets: [], history: [withBranches] }),
+  ).history;
   assert.equal(back.messages[0].id, "u1");
   assert.equal(back.branches?.u1.at, 1);
   assert.equal(back.branches?.u1.list.length, 2);
-  const bad = { ...withBranches, branches: { u1: { at: 5, list: [[], []] }, x: { at: 0, list: [] } } };
-  assert.equal(parseLibrary(JSON.stringify({ history: [bad] })).history[0].branches, undefined);
+  const bad = {
+    ...withBranches,
+    branches: { u1: { at: 5, list: [[], []] }, x: { at: 0, list: [] } },
+  };
+  assert.equal(
+    parseLibrary(JSON.stringify({ history: [bad] })).history[0].branches,
+    undefined,
+  );
 });
 
 test("Markdown export has a heading and one section per turn", () => {
-  const md = conversationMarkdown(fullEntry(), { you: "You", assistant: "Qwen3.8-27B" });
+  const md = conversationMarkdown(fullEntry(), {
+    you: "You",
+    assistant: "Qwen3.8-27B",
+  });
   assert.match(md, /^# Release notes/);
   assert.match(md, /Model: Qwen3.8-27B/);
   assert.match(md, /## You\n\nSummarise the notes/);
@@ -244,7 +238,11 @@ test("a saved conversation is never cut: long replies, many turns, attachments a
     role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
     content: i === 1 ? "x".repeat(25_000) : `message ${i}`,
     ...(i === 0
-      ? { files: [{ kind: "doc" as const, name: "a.txt", url: "data:text/plain,hi" }] }
+      ? {
+          files: [
+            { kind: "doc" as const, name: "a.txt", url: "data:text/plain,hi" },
+          ],
+        }
       : {}),
   }));
   const settings = {
@@ -337,8 +335,8 @@ test("undoing an import keeps turns added after it, and an older copy is not imp
     "continued",
   );
   assert.equal(
-    mergeLibraries(lib(entry(5, "newer")), lib(entry(2, "imported")))
-      .history[0].messages[0].content,
+    mergeLibraries(lib(entry(5, "newer")), lib(entry(2, "imported"))).history[0]
+      .messages[0].content,
     "newer",
   );
 });

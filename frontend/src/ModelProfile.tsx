@@ -1,17 +1,19 @@
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { useSignals } from "./signals.tsx";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { tierText } from "./model-tier";
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge, Skeleton } from "@yuhuanowo/yunui";
-import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
+import { Alert, Badge, Skeleton, StateMessage } from "@yuhuanowo/yunui";
+import { DetailList, DetailRow, SettingRow } from "@yuhuanowo/yunui/patterns";
 import { Cpu, SlidersHorizontal } from "lucide-react";
 import { ApiError, requestJson, type Connection } from "./api";
 import { parseConfig } from "./config-view";
 import type { FitResult } from "./admin-models-api";
 import { t } from "./i18n/index.ts";
+import { detailLabels } from "./data-table-labels";
 import { ByteValue } from "./ByteValue";
-import { SectionCard, number } from "./ui";
+import { number } from "./ui";
 import {
   engineOptions,
   parseProfile,
@@ -213,30 +215,33 @@ export function ModelProfile({
           : t("models.profile.fit.fits");
   return (
     <SectionCard
-      icon={Cpu}
+      icon={<Cpu />}
       title={t("models.profile.title")}
       description={t("models.profile.description")}
       data-testid="model-profile"
     >
       {cardError && (
-        <p role="alert" className="mb-3 text-sm text-error">
+        <Alert className="mb-3" variant="error">
           {t("models.profile.error", { error: cardError })}
-        </p>
+        </Alert>
       )}
       <DetailList ariaLabel={t("models.profile.title")}>
         <DetailRow
+          labels={detailLabels()}
           label={t("models.profile.row.quant")}
           mono={false}
           value={cell(quantText)}
         />
         {textModel && (
           <DetailRow
+            labels={detailLabels()}
             label={t("models.profile.row.drafter")}
             mono={false}
             value={cell(drafterValue)}
           />
         )}
         <DetailRow
+          labels={detailLabels()}
           label={t("models.profile.row.weights")}
           mono={false}
           value={
@@ -250,12 +255,14 @@ export function ModelProfile({
           }
         />
         <DetailRow
+          labels={detailLabels()}
           label={t("models.profile.row.fit")}
           mono={false}
           value={fitValue}
         />
         {textModel && (
           <DetailRow
+            labels={detailLabels()}
             label={t("models.profile.row.streaming")}
             mono={false}
             value={
@@ -265,12 +272,14 @@ export function ModelProfile({
         )}
         {textModel && (
           <DetailRow
+            labels={detailLabels()}
             label={t("models.profile.row.prefix")}
             mono={false}
             value={cell(prefixText)}
           />
         )}
         <DetailRow
+          labels={detailLabels()}
           label={t("models.profile.row.tier")}
           mono={false}
           value={cell((p) =>
@@ -284,6 +293,7 @@ export function ModelProfile({
         {textModel && (
           <>
             <DetailRow
+              labels={detailLabels()}
               label={t("models.profile.row.layer")}
               mono={false}
               value={cell((p) =>
@@ -291,6 +301,7 @@ export function ModelProfile({
               )}
             />
             <DetailRow
+              labels={detailLabels()}
               label={t("models.profile.row.drafterUsed")}
               mono={false}
               value={cell((p) => {
@@ -302,6 +313,7 @@ export function ModelProfile({
               })}
             />
             <DetailRow
+              labels={detailLabels()}
               label={t("models.profile.row.resident")}
               mono={false}
               value={cell((p) => {
@@ -388,49 +400,54 @@ function OptionRow({ o }: { o: EngineOption }) {
       ? t(`models.options.applies.${o.applies}`)
       : null;
   return (
-    <li
-      className="space-y-2 border-t border-border py-3 first:border-t-0 first:pt-0"
+    <div
       data-testid={`option-${o.name}`}
       data-quality-changing={o.qualityChanging}
       data-active={o.active}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">
-          {t(`models.options.${key}.name`)}
-        </span>
-        <Badge variant={o.qualityChanging ? "warning" : "success"}>
-          {o.qualityChanging
-            ? t("models.options.qualityChanging")
-            : t("models.options.lossless")}
-        </Badge>
-      </div>
-      <p className="text-sm">
-        <span className="text-muted-foreground">
-          {t("models.options.current")}:{" "}
-        </span>
-        <span className={o.active ? "text-warning" : undefined}>
-          {optionValue(o)}
-        </span>
-      </p>
-      {o.choices.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" role="list">
-          {o.choices.map((c) => (
-            <Choice key={c} o={o} choice={c} />
-          ))}
-        </div>
-      )}
-      <p className="text-xs text-muted-foreground">
-        {t(`models.options.${key}.help`)}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {[
-          applies && t("models.options.applies", { when: applies }),
-          t("models.options.source", { source: o.source }),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
-    </li>
+      <SettingRow
+        title={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {t(`models.options.${key}.name`)}
+            <Badge variant={o.qualityChanging ? "warning" : "success"}>
+              {o.qualityChanging
+                ? t("models.options.qualityChanging")
+                : t("models.options.lossless")}
+            </Badge>
+          </span>
+        }
+        description={
+          <span className="block space-y-1">
+            {o.choices.length > 0 && (
+              <span className="flex flex-wrap gap-1.5" role="list">
+                {o.choices.map((c) => (
+                  <Choice key={c} o={o} choice={c} />
+                ))}
+              </span>
+            )}
+            <span className="block">{t(`models.options.${key}.help`)}</span>
+            <span className="block">
+              {[
+                applies && t("models.options.applies", { when: applies }),
+                t("models.options.source", { source: o.source }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </span>
+        }
+        control={
+          <span className="text-sm">
+            <span className="text-muted-foreground">
+              {t("models.options.current")}:{" "}
+            </span>
+            <span className={o.active ? "text-warning" : undefined}>
+              {optionValue(o)}
+            </span>
+          </span>
+        }
+      />
+    </div>
   );
 }
 
@@ -438,7 +455,7 @@ export function EngineOptionsCard({ options }: { options: OptionsState }) {
   const { address } = useSignals();
   return (
     <SectionCard
-      icon={SlidersHorizontal}
+      icon={<SlidersHorizontal />}
       title={t("models.options.title")}
       description={t("models.options.description")}
       data-testid="engine-options"
@@ -449,26 +466,35 @@ export function EngineOptionsCard({ options }: { options: OptionsState }) {
       }
     >
       {options.state === "ok" ? (
-        <ul className="min-h-24">
+        <div className="min-h-24">
           {options.options.map((o) => (
             <OptionRow key={o.name} o={o} />
           ))}
-        </ul>
+        </div>
       ) : (
-        <p
+        <StateMessage
+          className="min-h-24"
+          size="line"
           role={options.state === "error" ? "alert" : "status"}
-          className="min-h-24 text-sm text-muted-foreground"
-        >
-          {options.state === "loading"
-            ? t("models.options.loading")
-            : options.state === "forbidden"
-              ? t("models.options.forbidden")
-              : options.state === "unsupported"
-                ? t("models.options.unsupported")
-                : t("models.options.error", {
-                    error: options.state === "error" ? options.error : "",
-                  })}
-        </p>
+          status={
+            options.state === "loading"
+              ? "loading"
+              : options.state === "error"
+                ? "error"
+                : "empty"
+          }
+          title={
+            options.state === "loading"
+              ? t("models.options.loading")
+              : options.state === "forbidden"
+                ? t("models.options.forbidden")
+                : options.state === "unsupported"
+                  ? t("models.options.unsupported")
+                  : t("models.options.error", {
+                      error: options.state === "error" ? options.error : "",
+                    })
+          }
+        />
       )}
       {options.state === "forbidden" && <AdminKeyButton baseUrl={address} />}
     </SectionCard>

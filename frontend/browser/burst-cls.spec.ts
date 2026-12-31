@@ -137,9 +137,7 @@ for (const width of [390, 820, 1440])
       await page.goto(`/console/#/${route}`);
       if (route === "playground") {
         await page.locator("textarea").first().fill("Hello");
-        await page
-          .getByRole("button", { name: "傳送測試", exact: true })
-          .click();
+        await page.getByRole("button", { name: "傳送", exact: true }).click();
       }
       await page.waitForTimeout(2000);
       await page.evaluate(() => {

@@ -120,21 +120,38 @@ test.describe("API reference operation picker on a phone", () => {
     isMobile: true,
     hasTouch: true,
   });
-  test("the 177-operation list is capped to the screen, scrolls, and an operation far down can be picked", async ({
+  test("the long operation list is capped to the screen, scrolls, and an operation far down can be picked", async ({
     page,
     browserName,
   }) => {
     test.skip(browserName !== "webkit");
     await installEngine(page);
     await page.goto("/console/#/docs/api/reference");
-    await page.getByRole("combobox").first().tap();
+    await page
+      .getByRole("button", { name: "操作", exact: false })
+      .first()
+      .tap();
     const list = page.locator("[role=listbox]");
     await expect(list).toBeVisible();
     const box = (await list.boundingBox())!;
     expect(box.height).toBeLessThanOrEqual(874);
     expect(box.x + box.width).toBeLessThanOrEqual(402);
-    const far = page.locator("[role=option]").nth(120);
-    await far.scrollIntoViewIfNeeded();
+    // only the part in sight is drawn: the end of the list is there once it is scrolled to
+    const options = page.locator("[role=option]");
+    const first = await options.allTextContents();
+    expect(
+      Number(await options.first().getAttribute("aria-setsize")),
+    ).toBeGreaterThan(170);
+    await options.first().evaluate((el) => {
+      let box: Element | null = el;
+      while (box && box.scrollHeight <= box.clientHeight + 4)
+        box = box.parentElement;
+      if (box) box.scrollTop = box.scrollHeight;
+    });
+    const far = options.last();
+    await expect
+      .poll(async () => first.includes((await far.textContent()) ?? ""))
+      .toBe(false);
     await far.tap();
     await expect(page).toHaveURL(/reference\?operation=/);
   });

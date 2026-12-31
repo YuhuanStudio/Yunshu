@@ -1,4 +1,5 @@
-import { CopyButton } from "@yuhuanowo/yunui";
+import { Button, CopyButton } from "@yuhuanowo/yunui";
+import { ViewOptions } from "@yuhuanowo/yunui/patterns";
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { t, useLocale } from "../i18n";
@@ -31,22 +32,31 @@ export function PageActions({ slug }: { slug: string }) {
           failed: t("docs.actions.failed"),
         }}
       />
-      <a
-        href={`https://chatgpt.com/?q=${prompt}`}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex items-center gap-1"
-      >
-        {t("docs.actions.chatgpt")} <ExternalLink size={12} />
-      </a>
-      <a
-        href={`https://claude.ai/new?q=${prompt}`}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex items-center gap-1"
-      >
-        {t("docs.actions.claude")} <ExternalLink size={12} />
-      </a>
+      <ViewOptions
+        markdownUrl={markdown}
+        labels={{
+          markdown: "Markdown",
+          markdownTitle: t("docs.actions.view"),
+        }}
+      />
+      <Button asChild variant="ghost" size="xs">
+        <a
+          href={`https://chatgpt.com/?q=${prompt}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t("docs.actions.chatgpt")} <ExternalLink size={12} />
+        </a>
+      </Button>
+      <Button asChild variant="ghost" size="xs">
+        <a
+          href={`https://claude.ai/new?q=${prompt}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t("docs.actions.claude")} <ExternalLink size={12} />
+        </a>
+      </Button>
       {error && <span role="alert">{error}</span>}
     </div>
   );

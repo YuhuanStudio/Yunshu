@@ -1,4 +1,10 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { buildUrl, type Connection } from "./api";
 
 export const IconConnection = createContext<Connection | null>(null);
@@ -9,8 +15,15 @@ export function useCachedIcon(
   name: string | null,
 ): string | null {
   const connection = useContext(IconConnection);
-  const key = JSON.stringify([connection?.baseUrl, connection?.token, kind, name]);
-  const [result, setResult] = useState<{ key: string; url: string } | null>(null);
+  const key = JSON.stringify([
+    connection?.baseUrl,
+    connection?.token,
+    kind,
+    name,
+  ]);
+  const [result, setResult] = useState<{ key: string; url: string } | null>(
+    null,
+  );
   useEffect(() => {
     setResult(null);
     if (!connection || !name) return;
@@ -19,10 +32,16 @@ export function useCachedIcon(
     const headers = new Headers();
     if (connection.token.trim())
       headers.set("Authorization", `Bearer ${connection.token.trim()}`);
-    void Promise.resolve().then(() => fetch(
-      buildUrl(connection, `/yunshu/icons/${kind}/${encodeURIComponent(name)}`),
-      { headers, signal: controller.signal },
-    ))
+    void Promise.resolve()
+      .then(() =>
+        fetch(
+          buildUrl(
+            connection,
+            `/yunshu/icons/${kind}/${encodeURIComponent(name)}`,
+          ),
+          { headers, signal: controller.signal },
+        ),
+      )
       .then((response) => {
         if (!response.ok) throw new Error("Icon unavailable");
         return response.blob();
@@ -58,7 +77,10 @@ function notifySiteIcons() {
  * when the engine has none; a load starts at the first call and re-renders the
  * subscriber through `useSiteIcons`.
  */
-function siteIconFor(connection: Connection | null, domain: string): string | undefined {
+function siteIconFor(
+  connection: Connection | null,
+  domain: string,
+): string | undefined {
   if (!connection || !domain) return undefined;
   const key = JSON.stringify([connection.baseUrl, connection.token, domain]);
   const hit = siteIcons.get(key);
@@ -70,9 +92,15 @@ function siteIconFor(connection: Connection | null, domain: string): string | un
     headers.set("Authorization", `Bearer ${connection.token.trim()}`);
   void Promise.resolve()
     .then(() =>
-      fetch(buildUrl(connection, `/yunshu/icons/site/${encodeURIComponent(domain)}`), {
-        headers,
-      }),
+      fetch(
+        buildUrl(
+          connection,
+          `/yunshu/icons/site/${encodeURIComponent(domain)}`,
+        ),
+        {
+          headers,
+        },
+      ),
     )
     .then((response) => {
       if (!response.ok) throw new Error("Icon unavailable");

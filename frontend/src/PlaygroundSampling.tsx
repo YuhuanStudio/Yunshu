@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
 import {
-  Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
   Field,
   NumberInput,
 } from "@yuhuanowo/yunui";
@@ -28,47 +27,44 @@ export default function PlaygroundSampling({
   const [chosen, setOpen] = useState<boolean | null>(null);
   const open = chosen ?? set > 0;
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-mx-2 h-8 w-[calc(100%+1rem)] justify-between px-2 text-xs font-normal"
-        >
+    <Accordion
+      type="single"
+      collapsible
+      value={open ? "more" : ""}
+      onValueChange={(v) => setOpen(v === "more")}
+    >
+      <AccordionItem value="more">
+        <AccordionTrigger>
           {set > 0
             ? t("playground.params.moreSet", { count: set })
             : t("playground.params.more")}
-          <ChevronDown
-            size={14}
-            className={`text-muted-foreground transition-transform duration-(--dur-fast) ${open ? "rotate-180" : ""}`}
-          />
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="-mx-1">
-        <div className="space-y-2 px-1 pb-1 pt-2">
-          {SAMPLING_FIELDS.map((f) => (
-            <Field
-              key={f.key}
-              layout="row"
-              label={t(`playground.params.${f.key}`)}
-            >
-              <NumberInput
-                id={`sampling-${f.key}`}
-                allowEmpty
-                min={0}
-                max={f.key === "seed" ? undefined : f.max}
-                step={f.step}
-                className="w-36"
-                placeholder={t("playground.params.thinkAuto")}
-                value={value[f.key] ?? undefined}
-                onChange={(v) =>
-                  onChange(parseSampling({ ...value, [f.key]: v }))
-                }
-              />
-            </Field>
-          ))}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-2">
+            {SAMPLING_FIELDS.map((f) => (
+              <Field
+                key={f.key}
+                layout="row"
+                label={t(`playground.params.${f.key}`)}
+              >
+                <NumberInput
+                  id={`sampling-${f.key}`}
+                  allowEmpty
+                  min={0}
+                  max={f.key === "seed" ? undefined : f.max}
+                  step={f.step}
+                  className="w-36"
+                  placeholder={t("playground.params.thinkAuto")}
+                  value={value[f.key] ?? undefined}
+                  onChange={(v) =>
+                    onChange(parseSampling({ ...value, [f.key]: v }))
+                  }
+                />
+              </Field>
+            ))}
+          </div>
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
   );
 }

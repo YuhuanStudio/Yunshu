@@ -6,13 +6,13 @@ import {
   useState,
   type ComponentType,
 } from "react";
-import { Spinner } from "@yuhuanowo/yunui";
-import { PageHeader } from "@yuhuanowo/yunui/patterns";
+import { Button, StateMessage } from "@yuhuanowo/yunui";
+import { PageHeader, PageTurn } from "@yuhuanowo/yunui/patterns";
 import { DocsBody, PageLastUpdate } from "fumadocs-ui/layouts/docs/page";
 import { DocsProvider } from "./docs/provider";
 import { PageActions } from "./docs/PageActions";
 import "./docs/fumadocs.css";
-import { t, useLocale, type Locale } from "./i18n/index.ts";
+import { t, useLocale, type Locale, loadModelMessages } from "./i18n/index.ts";
 import { routeQuery } from "./route";
 import { setDocTitle } from "./docs/title-store.ts";
 import { docHref, loadToc, pageLoader, slugOf } from "./docs/data.ts";
@@ -21,7 +21,12 @@ import { TocAside, TocCompact } from "./docs/DocsToc";
 import type { Node } from "fumadocs-core/page-tree";
 import type { DocsToc } from "./docs/types.ts";
 
-const ApiReference = lazyPart(() => import("./docs/ApiReference"));
+const ApiReference = lazyPart(
+  async () =>
+    (
+      await Promise.all([import("./docs/ApiReference"), loadModelMessages()])
+    )[0],
+);
 
 type Loaded = {
   slug: string;
@@ -121,16 +126,18 @@ function DocsContent({ sub }: { sub: string | null }) {
   if (toc && !info && slug !== "api/reference")
     return (
       <div data-testid="docs">
-        <div role="status" className="max-w-xl space-y-3 py-10">
-          <h1 className="heading-xl">{t("docs.notFound.title")}</h1>
-          <p className="text-body">{t("docs.notFound.body")}</p>
-          <a
-            href={docHref("index")}
-            className="text-sm font-medium underline underline-offset-4"
-          >
-            {t("docs.notFound.back")}
-          </a>
-        </div>
+        <StateMessage
+          role="status"
+          size="section"
+          as="h1"
+          title={t("docs.notFound.title")}
+          description={t("docs.notFound.body")}
+          action={
+            <Button asChild variant="secondary" size="sm">
+              <a href={docHref("index")}>{t("docs.notFound.back")}</a>
+            </Button>
+          }
+        />
       </div>
     );
 
@@ -155,23 +162,27 @@ function DocsContent({ sub }: { sub: string | null }) {
         role={!toc ? (failed ? "alert" : "status") : undefined}
       >
         {!toc ? (
-          failed ? (
-            t("docs.error.body")
-          ) : (
-            <span className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-              <Spinner className="size-4" />
-              {t("docs.loading")}
-            </span>
-          )
+          <StateMessage
+            status={failed ? "error" : "loading"}
+            size="section"
+            title={t(failed ? "docs.error.body" : "docs.loading")}
+          />
         ) : reference ? (
-          <Suspense fallback={<Spinner />}>
+          <Suspense
+            fallback={
+              <StateMessage status="loading" title={t("docs.loading")} />
+            }
+          >
             <ApiReference />
           </Suspense>
         ) : failed ? (
-          <div role="alert" className="space-y-2 py-6">
-            <h1 className="heading-lg">{t("docs.error.title")}</h1>
-            <p className="text-body">{t("docs.error.body")}</p>
-          </div>
+          <StateMessage
+            role="alert"
+            status="error"
+            as="h1"
+            title={t("docs.error.title")}
+            description={t("docs.error.body")}
+          />
         ) : (
           <>
             {info && (
@@ -188,50 +199,24 @@ function DocsContent({ sub }: { sub: string | null }) {
                 </Suspense>
               </DocsBody>
             ) : (
-              <div
-                role="status"
-                className="flex items-center gap-2 py-6 text-sm text-muted-foreground"
-              >
-                <Spinner className="size-4" />
-                {t("docs.loading")}
-              </div>
+              <StateMessage
+                status="loading"
+                size="panel"
+                title={t("docs.loading")}
+              />
             )}
             {info?.lastUpdated && (
               <PageLastUpdate date={new Date(info.lastUpdated)} />
             )}
-            {(prev || next) && (
-              <nav
-                aria-label={t("docs.pager")}
-                className="grid grid-cols-2 gap-3 border-t border-border pt-4"
-              >
-                {prev ? (
-                  <a
-                    href={docHref(prev.slug)}
-                    className="card card-interactive flex min-w-0 flex-col gap-0.5 p-3 text-sm"
-                  >
-                    <span className="text-xs text-muted-foreground">
-                      {t("docs.prev")}
-                    </span>
-                    <span className="truncate font-medium">{prev.title}</span>
-                  </a>
-                ) : (
-                  <span />
-                )}
-                {next ? (
-                  <a
-                    href={docHref(next.slug)}
-                    className="card card-interactive flex min-w-0 flex-col gap-0.5 p-3 text-right text-sm"
-                  >
-                    <span className="text-xs text-muted-foreground">
-                      {t("docs.next")}
-                    </span>
-                    <span className="truncate font-medium">{next.title}</span>
-                  </a>
-                ) : (
-                  <span />
-                )}
-              </nav>
-            )}
+            <PageTurn
+              previous={prev && { href: docHref(prev.slug), title: prev.title }}
+              next={next && { href: docHref(next.slug), title: next.title }}
+              labels={{
+                previous: t("docs.prev"),
+                next: t("docs.next"),
+                nav: t("docs.pager"),
+              }}
+            />
           </>
         )}
       </article>

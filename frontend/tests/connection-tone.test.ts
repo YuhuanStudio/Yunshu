@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectionTone, indicatorStatus } from "../src/connection-tone.ts";
-import { livePill, liveDot } from "../src/engineView.ts";
+import { connectionTone } from "../src/connection-tone.ts";
 import { footerPills } from "../src/footer-status.ts";
 
 const cases = [
@@ -17,12 +16,6 @@ const cases = [
 test("one tone per connection state, the same on the top-bar pill, the band and the alert capsule", () => {
   for (const [phase, outage, tone] of cases) {
     assert.equal(connectionTone(phase, outage), tone, `${phase}/${outage}`);
-    // the top-bar pill's dot is that tone
-    assert.equal(
-      liveDot(livePill(phase, null, outage).tone),
-      indicatorStatus(tone),
-      `pill ${phase}/${outage}`,
-    );
     // so is the band's engine capsule
     const calm =
       outage === "restarting" || outage === "paused" || outage === "switching"

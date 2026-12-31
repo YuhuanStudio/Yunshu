@@ -1,4 +1,4 @@
-import { Figure } from "@yuhuanowo/yunui/patterns";
+import { Figure, StatCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { cleanKey } from "./key-text.ts";
 import { lazyPart } from "./lazy-page";
@@ -6,27 +6,31 @@ import { nameOf } from "./model-directory";
 import {
   Alert,
   Button,
-  Card,
   HugWidth,
-  IconTile,
   Input,
   PasswordInput,
   Switch,
   Field,
+  Picker,
 } from "@yuhuanowo/yunui";
-import { Check, Copy, type LucideIcon } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import {
   Suspense,
   useEffect,
   useState,
   type HTMLAttributes,
   type ReactNode,
+  createContext,
+  useContext,
 } from "react";
 import type { EngineStatus } from "./api";
 import { t } from "./i18n/index.ts";
 import type { useEngine } from "./useEngine";
 export type Engine = ReturnType<typeof useEngine>;
-export type Model = EngineStatus["models"][number];
+export type Model = EngineStatus["models"][number] & {
+  /** On the disk, not in the engine's list yet (local-models.ts): where it is, and what is wrong with its files. */
+  disk?: { path: string; problem: string | null };
+};
 export {
   number,
   fixed,
@@ -125,9 +129,6 @@ export function TokenPrompt({
 }
 
 /** The status band's capsule box (YunUI StatusPill + this padding and shadow): every capsule on the island row uses it. */
-export const ISLAND_CAPSULE =
-  "relative px-3 py-1.5 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.35)]";
-
 /** 「資料停在 HH:MM」: shown over panels whose numbers are no longer being refreshed. */
 export function StaleStamp({ engine }: { engine: Engine }) {
   if (engine.phase === "online" && engine.retrying)
@@ -166,47 +167,8 @@ export function staleText(engine: Engine): string | null {
     { time: clockShort(engine.updatedAt) },
   );
 }
-/** A card with a Yunxin-style header: icon chip, title, description and a trailing action. */
-export function SectionCard({
-  icon: Icon,
-  title,
-  description,
-  action,
-  children,
-  className,
-  bodyClassName = "px-4 pb-4",
-  ...props
-}: {
-  icon: LucideIcon;
-  bodyClassName?: string;
-  title: ReactNode;
-  description?: ReactNode;
-  action?: ReactNode;
-  children?: ReactNode;
-  className?: string;
-} & Omit<HTMLAttributes<HTMLDivElement>, "title">) {
-  return (
-    <Card className={className} {...props}>
-      <div className="flex flex-wrap items-center gap-3 px-4 pb-3 pt-4">
-        <IconTile>
-          <Icon size={17} strokeWidth={1.75} />
-        </IconTile>
-        <div className="min-w-40 flex-1">
-          <h2 className="yunui-section-title truncate text-base font-semibold">
-            {title}
-          </h2>
-          {description && (
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </div>
-        {action}
-      </div>
-      <div className={bodyClassName}>{children}</div>
-    </Card>
-  );
-}
+/** Inside the settings window a section is a quiet label over its card (YunUI's SettingsGroup). */
+export const InSettings = createContext<boolean | "window">(false);
 export const supportsChat = (model: Pick<Model, "kind"> | undefined) =>
   !!model && /llm|vlm|batched|omni/i.test(model.kind);
 /** A drafter or an encoder is part of another model: it is never loaded or picked on its own. */
@@ -245,26 +207,41 @@ export const phaseDot = (phase: string): "online" | "away" | "neutral" =>
       ? "away"
       : "neutral";
 
-/** A label + value pair with tabular numerals: the console's basic readout. */
-export function Readout({
-  label,
+/** The figures of a page side by side, laid out by the page's own width. */
+export const TileGrid = ({
+  className = "@min-[42rem]/page:grid-cols-4",
+  ...props
+}: HTMLAttributes<HTMLDivElement>) => (
+  <div className={`grid grid-cols-2 gap-2 ${className}`} {...props} />
+);
+/** A choice in a page's row of filters: YunUI's small picker. */
+export function SmallSelect({
   value,
-  unit,
-  hint,
+  options,
+  onChange,
+  className,
+  placeholder,
+  ...props
 }: {
-  label: string;
-  value: ReactNode;
-  unit?: string;
-  hint?: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  className?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  "aria-label"?: string;
 }) {
   return (
-    <div className="min-w-0">
-      <Figure label={label} value={value} unit={unit} />
-      {/* one line kept, so a hint that arrives moves nothing */}
-      <p className="mt-0.5 min-h-[1.125rem] truncate text-xs text-muted-foreground">
-        {hint}
-      </p>
-    </div>
+    <Picker
+      {...props}
+      size="sm"
+      searchable={false}
+      className={className}
+      value={value}
+      options={options}
+      labels={placeholder ? { placeholder } : undefined}
+      onChange={onChange}
+    />
   );
 }
 
@@ -282,6 +259,21 @@ export function useMinWidth(px: number) {
     return () => list.removeEventListener("change", update);
   }, [query]);
   return matches;
+}
+
+/** True once the page's own column is that wide: the sidebar and a side panel take room that the window's width does not show. */
+export function useRoom(px: number) {
+  const [fits, setFits] = useState(() => innerWidth - 300 >= px);
+  useEffect(() => {
+    const page = document.querySelector("[data-page-wrap]");
+    if (!page || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(([e]) =>
+      setFits(e.contentRect.width >= px),
+    );
+    watch.observe(page);
+    return () => watch.disconnect();
+  }, [px]);
+  return fits;
 }
 
 /** Model size in GB; the engine may not report it (null or 0), which is shown as unknown, never "0 GB". */
@@ -336,44 +328,49 @@ export function UnavailableNotice({
   adminKey?: string;
 }) {
   return (
-    <Alert variant="neutral" title={title} data-testid={testId}>
+    <Alert
+      variant="neutral"
+      title={title}
+      data-testid={testId}
+      actions={
+        adminKey !== undefined || toSettings ? (
+          <>
+            {adminKey !== undefined && <AdminKeyButton baseUrl={adminKey} />}
+            {toSettings && (
+              <Button size="sm" variant="secondary" asChild>
+                <a href="#/settings" data-testid="unavailable-to-settings">
+                  {t("common.configure")}
+                </a>
+              </Button>
+            )}
+          </>
+        ) : undefined
+      }
+    >
       {description}
-      {adminKey !== undefined && <AdminKeyButton baseUrl={adminKey} />}
-      {toSettings && (
-        <a
-          href="#/settings"
-          className="mt-2 block w-fit text-sm font-medium underline underline-offset-4"
-          data-testid="unavailable-to-settings"
-        >
-          {t("common.configure")}
-        </a>
-      )}
     </Alert>
   );
 }
 
 /**
- * A stat value with its unit: the unit sits right after the number, smaller and muted,
- * on the same baseline. A percent sign stays glued to the number at full size.
- * `text` may carry the unit itself ("344 ms"), the way the duration formatter prints it.
+ * What a stat card is given for a figure: `value` and, apart from it, its `unit`. `text` may carry the unit itself
+ * ("344 ms"), the way the duration formatter prints it; a percent sign stays on the number. The number is a box that
+ * keeps its width (no rolling digits: a live figure that rolls on every sample reads as jumping).
  */
-export function StatValue({ text, unit }: { text: string; unit?: string }) {
+export function statFigure(text: string, unit?: string) {
   const m = unit ? null : /^(-?[\d.,]+)\s+(\S+)$/.exec(text);
   const value = m ? m[1] : text;
   const u = unit ?? m?.[2];
-  // Tabular digits, no reserved width: the unit sits right after the number. The number and its unit
-  // share one HugWidth box, so a changing digit count never opens a gap before the unit and a figure that
-  // flickers around a digit boundary does not resize. No rolling digits: a live figure that rolls on every
-  // sample reads as jumping (live numbers are paced readouts, see LiveNumber).
-  const figure = <span className="tabular-nums">{value}</span>;
-  if (!u || value === "—") return <HugWidth>{figure}</HugWidth>;
-  if (u === "%") return <HugWidth>{figure}%</HugWidth>;
-  return (
-    <HugWidth>
-      {figure}
-      <span className="ml-1 text-xs font-normal text-muted-foreground">
-        {u}
-      </span>
-    </HugWidth>
-  );
+  const percent = u === "%" && value !== "—";
+  return {
+    value: (
+      <HugWidth>
+        <span className="tabular-nums">
+          {value}
+          {percent && "%"}
+        </span>
+      </HugWidth>
+    ),
+    unit: value === "—" || percent ? undefined : u,
+  };
 }

@@ -36,13 +36,17 @@ export function engineChips(p: Profile | null, loaded: boolean): Chip[] {
   if (s?.drafter?.inUse)
     chips.push({
       key: "drafter",
-      label: t("models.detail.facts.drafter", { kind: drafterKindLabel(s.drafter.kind ?? "") }),
+      label: t("models.detail.facts.drafter", {
+        kind: drafterKindLabel(s.drafter.kind ?? ""),
+      }),
       why: p.drafter?.reason ?? t("models.detail.caps.why.drafter"),
     });
   else if (!loaded && p.drafter && p.drafter.kind !== "none")
     chips.push({
       key: "drafter",
-      label: t("models.detail.facts.drafter", { kind: drafterKindLabel(p.drafter.kind) }),
+      label: t("models.detail.facts.drafter", {
+        kind: drafterKindLabel(p.drafter.kind),
+      }),
       why: p.drafter.reason ?? t("models.detail.caps.why.drafterPlan"),
     });
   if (p.prefixCache?.supported)
@@ -65,4 +69,3 @@ export function engineChips(p: Profile | null, loaded: boolean): Chip[] {
     });
   return chips;
 }
-

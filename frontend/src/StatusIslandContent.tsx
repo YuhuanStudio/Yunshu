@@ -202,12 +202,7 @@ export function StatusIslandContent({
           uptime: uptimeText(status.uptime_s),
         })}
         action={
-          <Button
-            variant="outline"
-            size="sm"
-            className="rounded-full"
-            onClick={go("overview")}
-          >
+          <Button variant="outline" size="sm" onClick={go("overview")}>
             {t("shell.island.overview")}
           </Button>
         }
@@ -445,19 +440,11 @@ function MachineCard({ host, now }: { host: HostState; now: number }) {
         rows
       ) : (
         <Collapsible open={open} onOpenChange={setOpen}>
-          <CollapsibleTrigger asChild>
-            <Button
-              variant="ghost"
-              data-testid="island-machine-toggle"
-              className="h-auto w-full justify-between gap-2 border-transparent bg-transparent p-0 text-left text-[13px] font-normal tabular-nums text-foreground hover:bg-transparent"
-            >
-              <span className="truncate">{summary || DASH}</span>
-              <ChevronDown
-                aria-hidden
-                size={14}
-                className={`shrink-0 text-muted-foreground transition-transform duration-(--dur-base) ease-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`}
-              />
-            </Button>
+          <CollapsibleTrigger
+            variant="line"
+            data-testid="island-machine-toggle"
+          >
+            <span className="truncate tabular-nums">{summary || DASH}</span>
           </CollapsibleTrigger>
           <CollapsibleContent>
             <div className="pt-1.5">{rows}</div>

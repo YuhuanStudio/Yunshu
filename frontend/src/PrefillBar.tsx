@@ -12,7 +12,7 @@ import { prefillSplit } from "./prefill-split";
  */
 export function PrefillBar({
   row,
-  height = 4,
+  height,
   className,
   caption = false,
 }: {
@@ -20,6 +20,7 @@ export function PrefillBar({
     RequestRow,
     "prompt_tokens" | "cached_tokens" | "processed_tokens" | "percent"
   > & { request_id?: string };
+  /** Left out: YunUI's own bar height. */
   height?: number;
   className?: string;
   /** A visible legend line under the bar when there is a cache hit (a tooltip does not exist on a phone). */
@@ -46,8 +47,10 @@ export function PrefillBar({
         : undefined;
   const bar = (
     <LiveBar
-      className={className}
+      // the legend's names carry live counts: one width per digit, so the shares beside them stand still
+      className={`tabular-nums ${className ?? ""}`}
       height={height}
+      legend={caption && s.cached > 0}
       resetKey={row.request_id}
       label={t("requests.trace.prefillProgress")}
       valueText={valueText}
@@ -71,20 +74,5 @@ export function PrefillBar({
       tone="neutral"
     />
   );
-  if (!caption || s.cached <= 0) return bar;
-  return (
-    <div className="w-full space-y-1">
-      {bar}
-      <p
-        className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground"
-        data-testid="prefill-cache-legend"
-      >
-        <span
-          aria-hidden
-          className="size-1.5 shrink-0 rounded-full bg-(--info)"
-        />
-        {t("overview.prefill.cached", { n: number(s.cached, 0) })}
-      </p>
-    </div>
-  );
+  return bar;
 }

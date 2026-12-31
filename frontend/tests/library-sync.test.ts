@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { librarySync, type LibrarySync } from "../src/library-sync.ts";
 import type { HistoryEntry, Library } from "../src/playground-library.ts";
-import { disk, installStorage, local, settled } from "./support/fake-storage.ts";
+import {
+  disk,
+  installStorage,
+  local,
+  settled,
+} from "./support/fake-storage.ts";
 
 const BASE = "http://engine.test";
 const chat = (id: string, at: number, text = id): HistoryEntry => ({
@@ -114,80 +119,4 @@ test("a copy that its open tab wrote again since is not removed", async () => {
 
 test.after(() => {
   for (const t of tabs.splice(0)) t.close();
-});
-
-const legacy = (...history: HistoryEntry[]) =>
-  disk.records.set(BASE, { presets: [], history });
-
-test("what an old tab adds after the migration is taken in, and deleted chats stay deleted (H41-2)", async () => {
-  begin();
-  legacy(chat("kept", 1), chat("deleted", 2), chat("continued", 3));
-  const a = await tab();
-  const before = a.view.library;
-  a.view.library = {
-    ...before,
-    history: before.history.filter((h) => h.id !== "deleted"),
-  };
-  a.sync.save(before, a.view.library);
-  await settled();
-  // the old tab goes on: a new chat, and a later turn in an old one
-  legacy(
-    chat("kept", 1),
-    chat("deleted", 2),
-    chat("continued", 5, "more from the old tab"),
-    chat("added", 6),
-  );
-  const b = await reload();
-  assert.deepEqual(texts(b.view.library), [
-    "added",
-    "kept",
-    "more from the old tab",
-  ]);
-});
-
-test("a chat changed on both sides is kept twice, once however often the old tab saves (H41-2)", async () => {
-  begin();
-  legacy(chat("c", 1, "start"));
-  const a = await tab();
-  const before = a.view.library;
-  a.view.library = {
-    ...before,
-    history: [chat("c", Date.now(), "new console")],
-  };
-  a.sync.save(before, a.view.library, "c");
-  await settled();
-  legacy(chat("c", Date.now() + 1000, "old console"));
-  await reload();
-  legacy(chat("c", Date.now() + 2000, "old console, more"));
-  const b = await reload();
-  assert.deepEqual(texts(b.view.library), ["new console", "old console, more"]);
-});
-
-test("an upgrade on a full disk shows the old chats and says they are not saved (H41-4)", async () => {
-  begin();
-  legacy(chat("old", 1));
-  disk.full = true;
-  const a = await tab();
-  assert.deepEqual(texts(a.view.library), ["old"]);
-  assert.equal(a.view.stored, false);
-  disk.full = false;
-  await a.add(chat("new", 2));
-  const b = await reload();
-  assert.deepEqual(texts(b.view.library), ["new", "old"]);
-});
-
-test("a chat an old tab imports after the upgrade, with an old date, is taken in", async () => {
-  begin();
-  legacy(chat("kept", 5), chat("deleted", 6));
-  const a = await tab();
-  const before = a.view.library;
-  a.view.library = {
-    ...before,
-    history: before.history.filter((h) => h.id !== "deleted"),
-  };
-  a.sync.save(before, a.view.library);
-  await settled();
-  legacy(chat("kept", 5), chat("deleted", 6), chat("imported", 1));
-  const b = await reload();
-  assert.deepEqual(texts(b.view.library), ["imported", "kept"]);
 });

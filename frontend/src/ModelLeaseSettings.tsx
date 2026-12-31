@@ -9,10 +9,9 @@ import {
   SelectValue,
 } from "@yuhuanowo/yunui";
 import { ModelPicker } from "./ModelPicker";
-import { SettingRow } from "@yuhuanowo/yunui/patterns";
+import { SettingRow, SettingsGroup } from "@yuhuanowo/yunui/patterns";
 import { warmupModel, type Connection } from "./api";
-import { MemoryStick } from "lucide-react";
-import { runsAlone, SectionCard, type Engine } from "./ui";
+import { runsAlone, type Engine } from "./ui";
 import type { Perform } from "./Models";
 export function ModelLeaseSettings({
   connection,
@@ -35,14 +34,11 @@ export function ModelLeaseSettings({
       setModel(eligible[0]?.id ?? "");
   }, [engine.status?.models, model]);
   return (
-    <SectionCard
-      icon={MemoryStick}
+    <SettingsGroup
       title={t("models.lease.title")}
-      description={t("models.lease.description")}
-      bodyClassName="px-4 pb-4"
+      footer={t("models.lease.description")}
     >
       <SettingRow
-        divider={false}
         title={t("models.lease.model")}
         description={t("models.lease.modelHint")}
         control={
@@ -56,7 +52,6 @@ export function ModelLeaseSettings({
         }
       />
       <SettingRow
-        divider={false}
         title={t("models.lease.idle")}
         description={t("models.lease.idleHint")}
         control={
@@ -79,8 +74,9 @@ export function ModelLeaseSettings({
           </Select>
         }
       />
-      <div>
+      <div className="flex flex-wrap items-center gap-3 py-3">
         <Button
+          size="sm"
           disabled={!model || busy || engine.phase !== "online"}
           onClick={() =>
             void perform(`warmup:${model}`, () =>
@@ -94,12 +90,12 @@ export function ModelLeaseSettings({
         >
           {t("models.lease.apply")}
         </Button>
+        {!eligible.length && (
+          <span className="text-xs text-muted-foreground">
+            {t("models.lease.none")}
+          </span>
+        )}
       </div>
-      {!eligible.length && (
-        <p className="text-xs text-muted-foreground">
-          {t("models.lease.none")}
-        </p>
-      )}
-    </SectionCard>
+    </SettingsGroup>
   );
 }

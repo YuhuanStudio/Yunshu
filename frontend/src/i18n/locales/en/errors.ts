@@ -6,10 +6,13 @@ const errors: Shape<typeof zh> = {
   "status.401": "Authentication failed. Check the access token.",
   "status.403": "You do not have permission for this action.",
   "status.404": "Not found. This engine version may not offer this endpoint.",
-  "status.missing": "The engine does not have the requested model or interface.",
+  "status.missing":
+    "The engine does not have the requested model or interface.",
   "status.413": "The request is too large. Shorten it or remove an attachment.",
-  "status.503": "The engine cannot take the request right now. You can try again.",
-  "status.507": "Not enough memory or storage for this request. Shorten it or unload another model, then retry.",
+  "status.503":
+    "The engine cannot take the request right now. You can try again.",
+  "status.507":
+    "Not enough memory or storage for this request. Shorten it or unload another model, then retry.",
   "status.retryAfter": "Retry in {s} s.",
   "status.409":
     "The action conflicts with the engine's current state. Check and try again.",
@@ -20,8 +23,10 @@ const errors: Shape<typeof zh> = {
   "status.other": "The engine returned HTTP {status}.",
   "failure.network":
     "Cannot reach the engine. Check the server address and that the engine is running.",
-  "failure.paused": "The console is paused for a measurement and resumes by itself.",
-  "failure.waiting": "The engine is restarting or switching; this resumes by itself.",
+  "failure.paused":
+    "The console is paused for a measurement and resumes by itself.",
+  "failure.waiting":
+    "The engine is restarting or switching; this resumes by itself.",
   "failure.timeout": "The engine timed out. Try again shortly.",
   "failure.json": "The engine returned content that is not valid JSON.",
   "failure.empty": "The engine returned an empty response.",
@@ -50,6 +55,8 @@ const errors: Shape<typeof zh> = {
   "address.credentials":
     "The engine address cannot contain a user name or password.",
   "address.query": "The engine address cannot contain a query or fragment.",
+  agentKeyRequired:
+    "Yunshu is behind a proxy, so it cannot tell that you are at this Mac. Enter an admin key in Settings to use the coding agent.",
   "address.path": "Invalid API path.",
   "stream.interrupted": "Generation stopped: the engine reported an error.",
   "stream.failed": "Generation failed",

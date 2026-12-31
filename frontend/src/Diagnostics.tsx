@@ -1,3 +1,7 @@
+import { detailsLabels } from "./copy-labels.ts";
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
+import { createElement } from "react";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { activity, waitingPart } from "./engineView";
@@ -14,16 +18,10 @@ import {
   Button,
   Card,
   confirm,
-  EmptyState,
   SegmentedBar,
   StableHeight,
+  StateMessage,
   StatusIndicator,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
   NavTabs,
 } from "@yuhuanowo/yunui";
 import { PageHead } from "./PageHead";
@@ -32,14 +30,18 @@ import { memoryPairText } from "./byte-format";
 import { MemoryLedger } from "./MemoryLedger";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyPart } from "./lazy-page";
-import { CodeBlock } from "./LazyCodeBlock";
+
+const JsonView = lazyPart(() =>
+  import("@yuhuanowo/yunui/ai").then((m) => ({ default: m.JsonView })),
+);
 import {
   DashboardPage,
+  DataTable,
   DetailList,
   DetailRow,
-  SectionRow,
-  StatCard,
-  StatGrid,
+  Figure,
+  GroupLabel,
+  SettingRow,
 } from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
@@ -57,23 +59,22 @@ import {
 import { ApiError, type Connection, type EngineStatus } from "./api";
 import { requestServerJson } from "./management-api";
 import { detailText } from "./errors.ts";
-import { ErrorNote } from "./error-note";
 import { ByteValue } from "./ByteValue";
 import { ModelEntity } from "@yuhuanowo/yunui/model";
-import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { tableLabels } from "./data-table-labels";
 import { RealtimeHealth } from "./RealtimeHealth";
 import { SupportBundle } from "./SupportBundle";
 import { has, t, tr } from "./i18n/index.ts";
 import { list } from "./i18n/format.ts";
 import {
   LocalModelIcon,
-  SectionCard,
-  StatValue,
+  statFigure,
   modelLabel,
   clock,
   elapsed,
   number,
   type Engine,
+  TileGrid,
 } from "./ui";
 const groups = {
   system: [
@@ -230,41 +231,6 @@ export function healthChecks(
               },
             ],
     });
-    const active = status.memory.active_gb,
-      total = status.memory.total_gb;
-    const ratio = active != null && total ? active / total : undefined;
-    // The tiles show memory and CPU: a row only where something is wrong with them, or where there are no tiles.
-    if ((ratio ?? 0) > 0.9 || systemState === "disabled")
-      rows.push({
-        key: "memory",
-        name: t("diagnostics.health.memory.name"),
-        status: ratio == null ? "neutral" : ratio > 0.9 ? "away" : "online",
-        bar:
-          ratio == null || !total
-            ? undefined
-            : {
-                value: active ?? 0,
-                total,
-                tone: ratio > 0.9 ? "warning" : "accent",
-              },
-        value: active != null && total ? memoryPairText(active, total) : "—",
-        hint:
-          ratio != null && ratio > 0.9
-            ? t("diagnostics.health.memory.hintHigh")
-            : t("diagnostics.stat.metalPeak", {
-                value: number(status.memory.peak_gb),
-              }),
-        links:
-          ratio != null && ratio > 0.9
-            ? [
-                { href: "#/models", label: t("diagnostics.fix.models") },
-                {
-                  href: "#/cache?action=clear",
-                  label: t("diagnostics.fix.cache"),
-                },
-              ]
-            : undefined,
-      });
     rows.push({
       key: "queue",
       name: t("diagnostics.health.queue.name"),
@@ -325,6 +291,44 @@ export function healthChecks(
       value: `${number(cpu)}%`,
       hint: t("diagnostics.health.cpu.hintHigh"),
     });
+  if (status) {
+    const active = status.memory.active_gb,
+      total = status.memory.total_gb;
+    const ratio = active != null && total ? active / total : undefined;
+    // The tiles show memory and CPU: a row only where something is wrong with them, or where there are no tiles. Last in the list:
+    // a fault that comes up moves no other row.
+    if ((ratio ?? 0) > 0.9 || systemState === "disabled")
+      rows.push({
+        key: "memory",
+        name: t("diagnostics.health.memory.name"),
+        status: ratio == null ? "neutral" : ratio > 0.9 ? "away" : "online",
+        bar:
+          ratio == null || !total
+            ? undefined
+            : {
+                value: active ?? 0,
+                total,
+                tone: ratio > 0.9 ? "warning" : "accent",
+              },
+        value: active != null && total ? memoryPairText(active, total) : "—",
+        hint:
+          ratio != null && ratio > 0.9
+            ? t("diagnostics.health.memory.hintHigh")
+            : t("diagnostics.stat.metalPeak", {
+                value: number(status.memory.peak_gb),
+              }),
+        links:
+          ratio != null && ratio > 0.9
+            ? [
+                { href: "#/models", label: t("diagnostics.fix.models") },
+                {
+                  href: "#/cache?action=clear",
+                  label: t("diagnostics.fix.cache"),
+                },
+              ]
+            : undefined,
+      });
+  }
   return rows;
 }
 export type Verdict = {
@@ -558,21 +562,21 @@ export function Diagnostics({
       />
       {/* Without /debug there is one tile at most; that figure is already a health row. */}
       {hasSystem && (
-        <StatGrid data-stat-grid="" data-testid="resource-readouts">
+        <TileGrid data-stat-grid="" data-testid="resource-readouts">
           {hasSystem && (
-            <StatCard wrapSubtext
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Cpu}
               label="CPU"
               value={
-                refused ? (
-                  t("diagnostics.stat.noAccess")
-                ) : (
-                  <StatValue
-                    text={number(metric(at(system, "cpu", "percent")))}
-                    unit="%"
-                  />
-                )
+                refused
+                  ? t("diagnostics.stat.noAccess")
+                  : statFigure(
+                      number(metric(at(system, "cpu", "percent"))),
+                      "%",
+                    ).value
               }
               subtext={
                 metric(at(system, "cpu", "logical_cores")) != null
@@ -584,19 +588,19 @@ export function Diagnostics({
             />
           )}
           {hasSystem && (
-            <StatCard wrapSubtext
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Activity}
               label={t("diagnostics.stat.unifiedMemory")}
               value={
-                refused ? (
-                  t("diagnostics.stat.noAccess")
-                ) : (
-                  <StatValue
-                    text={number(metric(at(system, "memory", "percent")))}
-                    unit="%"
-                  />
-                )
+                refused
+                  ? t("diagnostics.stat.noAccess")
+                  : statFigure(
+                      number(metric(at(system, "memory", "percent"))),
+                      "%",
+                    ).value
               }
               subtext={
                 gb(at(system, "memory", "used_bytes")) != null
@@ -607,18 +611,25 @@ export function Diagnostics({
               }
             />
           )}
-          <StatCard wrapSubtext
+          <StatCard
             compact
+            wrapSubtext={2}
+            className="h-full"
             icon={Database}
+            unit={
+              (status?.memory.active_gb ??
+                gb(at(system, "gpu", "active_bytes"))) == null
+                ? undefined
+                : "GB"
+            }
             label={t("diagnostics.stat.metalActive")}
             value={
-              <StatValue
-                text={number(
+              statFigure(
+                number(
                   status?.memory.active_gb ??
                     gb(at(system, "gpu", "active_bytes")),
-                )}
-                unit="GB"
-              />
+                ),
+              ).value
             }
             subtext={
               status
@@ -629,8 +640,10 @@ export function Diagnostics({
             }
           />
           {/* always there: without it the row had a hole while the engine is away or another tab is open */}
-          <StatCard wrapSubtext
+          <StatCard
             compact
+            wrapSubtext={2}
+            className="h-full"
             icon={Server}
             label={t("diagnostics.stat.requestsProcessed")}
             value={number(metric(at(engineCounters, "requests_processed")), 0)}
@@ -640,11 +653,11 @@ export function Diagnostics({
                 : t("diagnostics.stat.engineCounter")
             }
           />
-        </StatGrid>
+        </TileGrid>
       )}
       {refused && <AdminKeyButton baseUrl={connection.baseUrl} />}
       <SectionCard
-        icon={HeartPulse}
+        icon={<HeartPulse />}
         title={t("diagnostics.health.title")}
         data-testid="health-checks"
         action={
@@ -701,11 +714,15 @@ export function Diagnostics({
           </div>
         }
       >
-        <ul className="-my-2">
+        <ul>
           {shownChecks.map((check) => (
-            <li key={check.key} className="py-3">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                <div className="min-w-0">
+            <li
+              key={check.key}
+              className="[&:not(:first-child)]:border-t [&:not(:first-child)]:border-hairline"
+            >
+              <SettingRow
+                divider={false}
+                title={
                   <StatusIndicator
                     // red is YunUI's "busy"; its "offline" is a grey dot
                     status={check.status === "offline" ? "busy" : check.status}
@@ -714,36 +731,41 @@ export function Diagnostics({
                       {check.name}
                     </span>
                   </StatusIndicator>
-                  <p
-                    className="mt-0.5 pl-4 text-xs text-muted-foreground"
-                    title={check.title}
-                  >
+                }
+                description={
+                  <span className="block pl-3" title={check.title}>
                     {check.hint}
-                  </p>
-                </div>
-                <span className="min-w-28 text-right text-sm tabular-nums sm:col-start-3 sm:row-start-1">
-                  {check.value}
-                </span>
-                {/* Beside the figure: a row does not grow when its action arrives. */}
-                {(check.links || check.paused) && (
-                  <div
-                    className="flex flex-wrap gap-2 max-sm:col-span-2 max-sm:pl-4"
-                    data-testid={`fix-${check.key}`}
-                  >
-                    {check.paused && <ResumeServing connection={connection} />}
-                    {check.links?.map((link) => (
-                      <Button
-                        key={link.href}
-                        size="sm"
-                        variant="secondary"
-                        asChild
+                  </span>
+                }
+                control={
+                  <div className="flex flex-wrap items-center justify-end gap-3">
+                    {/* Beside the figure: a row does not grow when its action arrives. */}
+                    {(check.links || check.paused) && (
+                      <div
+                        className="flex flex-wrap gap-2"
+                        data-testid={`fix-${check.key}`}
                       >
-                        <a href={link.href}>{link.label}</a>
-                      </Button>
-                    ))}
+                        {check.paused && (
+                          <ResumeServing connection={connection} />
+                        )}
+                        {check.links?.map((link) => (
+                          <Button
+                            key={link.href}
+                            size="sm"
+                            variant="secondary"
+                            asChild
+                          >
+                            <a href={link.href}>{link.label}</a>
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                    <span className="min-w-28 text-right text-sm tabular-nums">
+                      {check.value}
+                    </span>
                   </div>
-                )}
-              </div>
+                }
+              />
               {check.key === "engine" &&
                 status &&
                 check.status === "offline" && (
@@ -789,13 +811,16 @@ export function Diagnostics({
                 </p>
               )}
               {check.bar && (
-                <SegmentedBar
-                  className="mt-2 pl-4"
-                  height={6}
-                  total={check.bar.total}
-                  segments={[{ value: check.bar.value, tone: check.bar.tone }]}
-                  label={`${check.name}: ${check.value}`}
-                />
+                <div className="mt-2 pl-4">
+                  <SegmentedBar
+                    height={10}
+                    total={check.bar.total}
+                    segments={[
+                      { value: check.bar.value, tone: check.bar.tone },
+                    ]}
+                    label={`${check.name}: ${check.value}`}
+                  />
+                </div>
               )}
             </li>
           ))}
@@ -812,7 +837,7 @@ export function Diagnostics({
       />
       {debugOff && (
         <SectionCard
-          icon={Server}
+          icon={<Server />}
           title={t("diagnostics.off.title")}
           description={t("diagnostics.off.description")}
           data-testid="debug-disabled"
@@ -829,7 +854,8 @@ export function Diagnostics({
       )}
       {!debugOff && (
         <>
-          <SectionRow
+          <GroupLabel
+            as="h2"
             title={t("diagnostics.items.title")}
             action={
               <p className="text-xs text-muted-foreground">
@@ -852,7 +878,21 @@ export function Diagnostics({
             <NavTabs
               ariaLabel={t("diagnostics.tabs.aria")}
               activeKey={group}
-              onChange={(value) => setGroup(value as Group)}
+              onChange={(value) => {
+                // The panel is short for an instant while it changes. Safari pulls the page up at once, and StableHeight
+                // takes that for the reader scrolling and lets its height go: the page keeps its height until the new
+                // panel stands.
+                const held = document.querySelector<HTMLElement>(
+                  "[data-testid=page-scroll] > *",
+                );
+                if (held) held.style.minHeight = `${held.offsetHeight}px`;
+                setGroup(value as Group);
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => {
+                    if (held) held.style.minHeight = "";
+                  }),
+                );
+              }}
               tabs={[
                 {
                   key: "system",
@@ -904,38 +944,42 @@ export function Diagnostics({
           </div>
           <StableHeight watch={group} panelsClassName="space-y-6">
             {loading && (
-              <Card className="p-4 text-sm text-muted-foreground" role="status">
-                {t("diagnostics.loading", {
-                  items: list(
-                    groups[group].map((item) => groupTitle(item.key)),
-                  ),
-                })}
+              <Card>
+                <StateMessage
+                  size="panel"
+                  status="loading"
+                  role="status"
+                  title={t("diagnostics.loading", {
+                    items: list(
+                      groups[group].map((item) => groupTitle(item.key)),
+                    ),
+                  })}
+                />
               </Card>
             )}
             {group === "requests" && request !== undefined && (
               <SectionCard
-                icon={Timer}
+                icon={<Timer />}
                 title={t("diagnostics.latency.title")}
                 description={t("diagnostics.latency.description")}
               >
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   {["p50", "p90", "p95", "p99"].map((key) => (
-                    <div key={key}>
-                      <p className="text-xs text-muted-foreground">{key}</p>
-                      <p className="mt-2 text-2xl font-semibold tabular-nums">
-                        {number(
-                          metric(at(request, "latency_percentiles", key)),
-                        )}{" "}
-                        <span className="text-xs">ms</span>
-                      </p>
-                    </div>
+                    <Figure
+                      key={key}
+                      label={key}
+                      value={number(
+                        metric(at(request, "latency_percentiles", key)),
+                      )}
+                      unit="ms"
+                    />
                   ))}
                 </div>
               </SectionCard>
             )}
             {group === "memory" && (
               <SectionCard
-                icon={MemoryStick}
+                icon={<MemoryStick />}
                 title={t("models.detail.holders.title")}
                 description={t("models.detail.holders.description")}
               >
@@ -945,13 +989,13 @@ export function Diagnostics({
             {results.map((row) => (
               <SectionCard
                 key={row.key}
-                icon={groupIcon[group]}
+                icon={createElement(groupIcon[group])}
                 title={groupTitle(row.key)}
                 description={<span className="font-mono">{row.path}</span>}
                 className="min-w-0"
                 action={
                   <StatusIndicator
-                    className="gap-1.5 text-xs text-muted-foreground"
+                    className="text-muted-foreground"
                     status={row.error ? (calm ? "neutral" : "away") : "online"}
                   >
                     {row.error
@@ -967,17 +1011,18 @@ export function Diagnostics({
                 }
               >
                 {row.error ? (
-                  <ErrorNote
-                    tone="muted"
-                    message={
+                  <StateMessage
+                    size="line"
+                    role="status"
+                    title={
                       calm ? t(`diagnostics.calm.${calm}.hint`) : row.error
                     }
-                    detail={calm ? undefined : row.detail}
-                    className="text-sm"
+                    details={calm ? undefined : row.detail}
+                    detailsLabels={detailsLabels()}
                   />
                 ) : (
                   <div className="space-y-4">
-                    <DetailList className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
+                    <DetailList className="grid gap-x-8 sm:grid-cols-2">
                       {Object.entries(
                         row.data && typeof row.data === "object"
                           ? row.data
@@ -993,6 +1038,10 @@ export function Diagnostics({
                         .map(([key, value]) => (
                           <DetailRow
                             key={key}
+                            labels={{
+                              showAll: t("diagnostics.row.showAll"),
+                              showLess: t("diagnostics.row.showLess"),
+                            }}
                             label={key}
                             value={
                               typeof value === "number" && key !== "pid"
@@ -1003,92 +1052,77 @@ export function Diagnostics({
                         ))}
                     </DetailList>
                     {Array.isArray(at(row.data, "caches")) && (
-                      <Table
-                        scrollLabel={t("diagnostics.cache.scroll")}
-                        className={TABLE_CLASS}
-                      >
-                        <Thead>
-                          <Tr>
-                            <Th className="w-full">
-                              {t("diagnostics.cache.model")}
-                            </Th>
-                            <Th
-                              className="w-[1%] whitespace-nowrap"
-                              align="right"
-                            >
-                              {t("diagnostics.cache.prefixHit")}
-                            </Th>
-                            <Th
-                              className="w-[1%] whitespace-nowrap"
-                              align="right"
-                            >
-                              {t("diagnostics.cache.resident")}
-                            </Th>
-                            <Th
-                              className="w-[1%] whitespace-nowrap"
-                              align="right"
-                            >
-                              SSD
-                            </Th>
-                          </Tr>
-                        </Thead>
-                        <Tbody>
-                          {(at(row.data, "caches") as unknown[]).map(
-                            (cache, index) => {
-                              const id = String(at(cache, "model_id") ?? "");
-                              const hit = metric(
-                                at(cache, "apc", "token_hit_rate"),
-                              );
-                              const resident = metric(
-                                at(cache, "apc", "resident_bytes"),
-                              );
-                              const disk = metric(
-                                at(cache, "apc", "disk_bytes"),
-                              );
-                              return (
-                                <Tr key={index}>
-                                  <Td
-                                    label={t("diagnostics.cache.model")}
-                                    className={ENTITY_CELL}
-                                  >
-                                    {id ? (
-                                      <div className="w-0 min-w-full" title={id}>
-                                        <ModelEntity
-                                        icon={
-                                          <LocalModelIcon id={id} size={28} />
-                                        }
-                                        name={modelLabel(id)}
-                                      />
-                                      </div>
-                                    ) : (
-                                      <span className="text-muted-foreground">
-                                        —
-                                      </span>
-                                    )}
-                                  </Td>
-                                  <Td
-                                    label={t("diagnostics.cache.prefixHit")}
-                                    className={NUM_CELL}
-                                  >
-                                    {hit == null
-                                      ? "—"
-                                      : `${number(hit * 100)}%`}
-                                  </Td>
-                                  <Td
-                                    label={t("diagnostics.cache.resident")}
-                                    className={NUM_CELL}
-                                  >
-                                    <ByteValue bytes={resident} />
-                                  </Td>
-                                  <Td label="SSD" className={NUM_CELL}>
-                                    <ByteValue bytes={disk} />
-                                  </Td>
-                                </Tr>
-                              );
-                            },
-                          )}
-                        </Tbody>
-                      </Table>
+                      <DataTable
+                        label={t("diagnostics.cache.scroll")}
+                        labels={tableLabels()}
+                        columnMenu={false}
+                        responsive
+                        rows={(at(row.data, "caches") as unknown[]).map(
+                          (cache, index) => ({
+                            key: String(index),
+                            model: String(at(cache, "model_id") ?? ""),
+                            hit: metric(at(cache, "apc", "token_hit_rate")),
+                            resident: metric(
+                              at(cache, "apc", "resident_bytes"),
+                            ),
+                            disk: metric(at(cache, "apc", "disk_bytes")),
+                          }),
+                        )}
+                        rowId={(c) => c.key}
+                        rowLabel={(c) => c.model}
+                        emptyState={
+                          <StateMessage
+                            size="line"
+                            title={t("models.table.empty")}
+                          />
+                        }
+                        columns={[
+                          {
+                            id: "model",
+                            header: t("diagnostics.cache.model"),
+                            minWidth: 96,
+                            sortable: true,
+                            cell: (c) =>
+                              c.model ? (
+                                <div className="w-0 min-w-full" title={c.model}>
+                                  <ModelEntity
+                                    icon={
+                                      <LocalModelIcon id={c.model} size={20} />
+                                    }
+                                    name={modelLabel(c.model)}
+                                  />
+                                </div>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              ),
+                          },
+                          {
+                            id: "hit",
+                            header: t("diagnostics.cache.prefixHit"),
+                            align: "right",
+                            width: "content",
+                            sortable: true,
+                            cell: (c) =>
+                              c.hit == null ? "—" : `${number(c.hit * 100)}%`,
+                          },
+                          {
+                            id: "resident",
+                            header: t("diagnostics.cache.resident"),
+                            align: "right",
+                            width: "content",
+                            sortable: true,
+                            cell: (c) => <ByteValue bytes={c.resident} />,
+                          },
+                          {
+                            id: "disk",
+                            header: "SSD",
+                            align: "right",
+                            width: "content",
+                            sortable: true,
+                            cell: (c) => <ByteValue bytes={c.disk} />,
+                          },
+                        ]}
+                      />
                     )}
                     <Button
                       size="sm"
@@ -1107,9 +1141,20 @@ export function Diagnostics({
                         : t("diagnostics.raw.show")}
                     </Button>
                     {expanded[row.key] && (
-                      <CodeBlock language="json">
-                        {JSON.stringify(row.data, null, 2) ?? "null"}
-                      </CodeBlock>
+                      <Suspense fallback={null}>
+                        <JsonView
+                          value={row.data ?? null}
+                          defaultDepth={3}
+                          labels={{
+                            copy: t("diagnostics.action.copy"),
+                            copied: t("diagnostics.action.copied"),
+                            expandAll: t("diagnostics.raw.expandAll"),
+                            collapseAll: t("diagnostics.raw.collapseAll"),
+                            items: (count) =>
+                              t("diagnostics.raw.items", { count }),
+                          }}
+                        />
+                      </Suspense>
                     )}
                   </div>
                 )}

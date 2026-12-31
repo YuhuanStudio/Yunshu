@@ -1,16 +1,24 @@
 import { ApiError, buildUrl, requestJson, type Connection } from "../api";
+import { keptFrom, secretHeaders } from "./secret.ts";
 
-/** One harness the console can run: found on PATH, or only startable through npx (offered, never installed silently). */
+/** One agent the console can run, found on this Mac; the console installs and downloads none. */
 export interface Harness {
   harness: string;
   label: string;
   installed: boolean;
   version: string | null;
   command: string | null;
-  via: "path" | "npx" | null;
   install: string | null;
+  /** The agent is here and only this adapter is missing; `install` then installs the adapter alone. */
+  needs?: string | null;
   note: string | null;
   searched_path: string;
+  /** Which of build and plan the harness can be held to; a console without the field only builds. */
+  modes?: ("build" | "plan")[];
+  /** The settings it acts on: steps, subagents, sandbox, map. */
+  honours?: string[];
+  /** Newer by a major version than the one its approvals were checked with. */
+  unchecked?: boolean;
 }
 
 export interface Project {
@@ -36,7 +44,10 @@ export interface SessionSummary {
   events: number;
   pending: Pending[];
   auto_approve_edits: boolean;
+  mode?: "build" | "plan";
   error: string | null;
+  /** This caller approves only with the session's secret (a caller on the Mac that runs the console). */
+  approval_needs_secret?: boolean;
 }
 
 /** The normalized events (python/yunshu_console/agent/events.py). */
@@ -59,6 +70,13 @@ export const listProjects = (c: Connection, signal?: AbortSignal) =>
     { signal },
   );
 
+/** An empty folder directly under the first allowed directory. */
+export const createProject = (c: Connection, name: string) =>
+  requestJson<Project>(c, `${BASE}/projects`, {
+    method: "POST",
+    body: { name },
+  });
+
 export const createSession = (
   c: Connection,
   body: {
@@ -66,18 +84,36 @@ export const createSession = (
     project: string;
     model?: string;
     auto_approve_edits: boolean;
+    mode?: "build" | "plan";
+    max_steps?: number;
+    subagents?: boolean;
+    sandbox?: boolean;
+    project_map?: boolean;
+    engine_tools?: boolean;
   },
 ) =>
-  requestJson<SessionSummary>(c, `${BASE}/sessions`, {
-    method: "POST",
-    body,
-    timeoutMs: 120_000,
-  });
+  requestJson<SessionSummary & { approval_secret?: string }>(
+    c,
+    `${BASE}/sessions`,
+    { method: "POST", body, timeoutMs: 120_000 },
+  ).then(keptFrom);
 
-export const sendMessage = (c: Connection, id: string, text: string) =>
+export const sendMessage = (
+  c: Connection,
+  id: string,
+  text: string,
+  mode?: "build" | "plan",
+  attachments?: readonly { name: string; mime: string; data: string }[],
+) =>
   requestJson<{ accepted: boolean }>(c, `${BASE}/sessions/${id}/messages`, {
     method: "POST",
-    body: { text },
+    body: {
+      text,
+      ...(mode ? { mode } : {}),
+      ...(attachments?.length ? { attachments } : {}),
+    },
+    headers: secretHeaders(id),
+    timeoutMs: 120_000,
   });
 
 export const answerApproval = (
@@ -89,7 +125,7 @@ export const answerApproval = (
   requestJson<{ answered: boolean }>(
     c,
     `${BASE}/sessions/${id}/approvals/${encodeURIComponent(approval)}`,
-    { method: "POST", body: { decision } },
+    { method: "POST", body: { decision }, headers: secretHeaders(id) },
   );
 
 export const cancelSession = (c: Connection, id: string) =>

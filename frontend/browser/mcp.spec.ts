@@ -29,8 +29,18 @@ async function engine(page: Page) {
   const state = {
     rows: [
       row("design"),
-      row("locked", { state: "auth_required", sign_in: "none", tools: 0, tool_names: [] }),
-      row("local", { transport: "stdio", url: "", sign_in: "none", editable: false }),
+      row("locked", {
+        state: "auth_required",
+        sign_in: "none",
+        tools: 0,
+        tool_names: [],
+      }),
+      row("local", {
+        transport: "stdio",
+        url: "",
+        sign_in: "none",
+        editable: false,
+      }),
     ],
     calls: [] as { method: string; path: string; body: unknown }[],
     attempt: "waiting",
@@ -45,11 +55,15 @@ async function engine(page: Page) {
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
     state.calls.push({ method, path, body });
     const [name, action, attempt, finish] = path.split("/").filter(Boolean);
-    const found = state.rows.find((s) => s.name === decodeURIComponent(name ?? ""));
+    const found = state.rows.find(
+      (s) => s.name === decodeURIComponent(name ?? ""),
+    );
     if (!name && method === "GET")
       return route.fulfill(json({ servers: state.rows }));
     if (!name && method === "POST") {
-      state.rows.push(row(body.name, { url: body.config.url, sign_in: "none" }));
+      state.rows.push(
+        row(body.name, { url: body.config.url, sign_in: "none" }),
+      );
       return route.fulfill(json(state.rows.at(-1)!));
     }
     if (!found) return route.fulfill({ status: 404, json: { detail: "none" } });
@@ -76,8 +90,14 @@ async function engine(page: Page) {
     if (action === "login" && finish === "finish") {
       if (!String(body.callback_url).includes("code="))
         return route.fulfill({ status: 400, json: { detail: "bad" } });
-      Object.assign(found, { sign_in: "signed_in", state: "connected", tools: 2 });
-      return route.fulfill(json({ id: "a1", state: "completed", server: found }));
+      Object.assign(found, {
+        sign_in: "signed_in",
+        state: "connected",
+        tools: 2,
+      });
+      return route.fulfill(
+        json({ id: "a1", state: "completed", server: found }),
+      );
     }
     if (action === "login" && method === "GET")
       return route.fulfill(json({ id: "a1", state: state.attempt }));
@@ -104,7 +124,9 @@ for (const width of [1440, 390])
     await expect(design).toContainText("已連線");
     await expect(design).toContainText("2 個工具");
     await expect(design).toContainText("https://design.example.com/mcp");
-    await expect(page.getByTestId("mcp-server-locked")).toContainText("需要登入");
+    await expect(page.getByTestId("mcp-server-locked")).toContainText(
+      "需要登入",
+    );
     // a program on the engine's machine is shown and cannot be changed
     const local = page.getByTestId("mcp-server-local");
     await expect(local).toContainText("YUNSHU_ADMIN_WRITE_EXEC_SETTINGS");
@@ -143,7 +165,7 @@ test("settings: add, switch off, tools and permission, remove", async ({
     .poll(() => state.calls.find((c) => c.method === "PATCH")?.body)
     .toEqual({ enabled: false });
 
-  await page.getByRole("button", { name: "design 的更多動作" }).click();
+  await page.getByRole("button", { name: "design 的更多操作" }).click();
   await page.getByRole("menuitem", { name: "工具與授權" }).click();
   const tools = page.getByTestId("mcp-tools");
   await expect(tools).toContainText("花掉你在那個服務帳號上的錢");
@@ -158,7 +180,7 @@ test("settings: add, switch off, tools and permission, remove", async ({
     auto_approve: ["who_am_i"],
   });
 
-  await page.getByRole("button", { name: "video 的更多動作" }).click();
+  await page.getByRole("button", { name: "video 的更多操作" }).click();
   await page.getByRole("menuitem", { name: "移除" }).click();
   await page.getByRole("button", { name: "移除", exact: true }).click();
   await expect(page.getByTestId("mcp-server-video")).toHaveCount(0);
@@ -169,7 +191,7 @@ test("settings: a saved key keeps an address from moving, said in the console's 
 }) => {
   await engine(page);
   await settings(page);
-  await page.getByRole("button", { name: "design 的更多動作" }).click();
+  await page.getByRole("button", { name: "design 的更多操作" }).click();
   await page.getByRole("menuitem", { name: "修改位址" }).click();
   const form = page.getByTestId("mcp-form");
   await form.getByLabel("位址").fill("https://elsewhere.example.com/mcp");
@@ -213,11 +235,18 @@ test("settings: closing a waiting sign-in cancels it, signing out is asked of th
     .getByTestId("mcp-server-locked")
     .getByRole("button", { name: "登入", exact: true })
     .click();
-  await page.getByTestId("mcp-login").getByRole("button", { name: "取消" }).click();
+  await page
+    .getByTestId("mcp-login")
+    .getByRole("button", { name: "取消" })
+    .click();
   await expect
-    .poll(() => state.calls.some((c) => c.method === "DELETE" && c.path === "/locked/login/a1"))
+    .poll(() =>
+      state.calls.some(
+        (c) => c.method === "DELETE" && c.path === "/locked/login/a1",
+      ),
+    )
     .toBe(true);
-  await page.getByRole("button", { name: "design 的更多動作" }).click();
+  await page.getByRole("button", { name: "design 的更多操作" }).click();
   await page.getByRole("menuitem", { name: "登出" }).click();
   await expect
     .poll(() => state.calls.some((c) => c.path === "/design/logout"))
@@ -245,13 +274,16 @@ async function chooseServer(page: Page) {
 }
 async function pickDialect(page: Page, label: string) {
   const panel = await openParams(page);
-  await panel.getByRole("group", { name: "API 格式" }).getByRole("button").click();
+  await panel
+    .getByRole("group", { name: "API 格式" })
+    .getByRole("button")
+    .click();
   await page.getByRole("option", { name: label, exact: true }).click();
   await closeParams(page);
 }
 const say = async (page: Page, text: string) => {
   await page.getByRole("textbox").last().fill(text);
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
 };
 
 test("playground: a chosen server goes with the request and its call is drawn", async ({
@@ -289,7 +321,10 @@ test("playground: a chosen server goes with the request and its call is drawn", 
   await say(page, "draw a robot");
   await expect(page.getByText("Here it is.")).toBeVisible();
   expect(bodies[0].mcp_servers).toEqual(["design"]);
-  await page.getByRole("button", { name: /text_to_image/ }).first().click();
+  await page
+    .getByRole("button", { name: /text_to_image/ })
+    .first()
+    .click();
   await expect(
     page.getByTestId("mcp-media").getByRole("link", { name: /robot\.png/ }),
   ).toBeVisible();

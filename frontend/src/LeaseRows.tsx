@@ -1,9 +1,10 @@
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { useEffect, useState } from "react";
 import { requestJson, type Connection } from "./api";
 import { bytesText } from "./byte-format";
 import { MemoryStick } from "lucide-react";
-import { NoteRow } from "./EngineWaits";
-import { SectionCard } from "./ui";
+
 import { t } from "./i18n/index.ts";
 
 type Lease = {
@@ -41,16 +42,16 @@ export function LeaseRows({ connection }: { connection: Connection }) {
   if (!leases.length) return null;
   return (
     <SectionCard
-      icon={MemoryStick}
+      icon={<MemoryStick />}
       title={t("diagnostics.lease.title")}
       description={t("diagnostics.lease.description")}
     >
-      <ul className="-mb-2" data-testid="lease-rows">
+      <RecordList className="-mx-3" data-testid="lease-rows">
         {leases.map((l) => (
-          <NoteRow
+          <RecordRow
             key={l.id}
-            name={l.label}
-            note={
+            title={l.label}
+            description={
               l.stopped
                 ? t("diagnostics.lease.stopped")
                 : l.state === "revoking"
@@ -59,10 +60,10 @@ export function LeaseRows({ connection }: { connection: Connection }) {
                     ? t("diagnostics.lease.granted")
                     : t("diagnostics.lease.waiting")
             }
-            figure={`${l.used_bytes != null ? `${bytesText(l.used_bytes)} / ` : ""}${bytesText(l.bytes)}`}
+            meta={`${l.used_bytes != null ? `${bytesText(l.used_bytes)} / ` : ""}${bytesText(l.bytes)}`}
           />
         ))}
-      </ul>
+      </RecordList>
     </SectionCard>
   );
 }

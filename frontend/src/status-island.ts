@@ -32,12 +32,6 @@ export function decodeSparkPoints(
   }));
 }
 
-/** The same samples as bare values (oldest first), for charts that do not need the time. */
-export const decodeSparkline = (
-  series: readonly SeriesPoint[],
-  windowMs = SPARK_WINDOW_MS,
-): number[] => decodeSparkPoints(series, windowMs).map((p) => p.v);
-
 /** "VLM" for a vision or omni model, "LLM" otherwise; null when the kind is missing. */
 export function modelKind(
   model: EngineModelStatus | undefined,

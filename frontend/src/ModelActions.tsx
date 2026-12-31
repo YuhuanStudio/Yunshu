@@ -1,10 +1,19 @@
 import { t } from "./i18n/index.ts";
 import { useState } from "react";
-import { Pin, PinOff, Play, Power, Square, Zap } from "lucide-react";
+import {
+  FolderOpen,
+  Pin,
+  PinOff,
+  Play,
+  Power,
+  Square,
+  Zap,
+} from "lucide-react";
 import {
   Alert,
   Button,
   DropdownMenuItem,
+  IconButton,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -20,6 +29,8 @@ import { markLoading } from "./loading-clock";
 import { ModelManagement } from "./ModelManagement";
 import { runsAlone, supportsChat, type Model } from "./ui";
 import { fitVerdict } from "./memory-api";
+import { loadListed } from "./local-models";
+import { copyText } from "./secure-context.ts";
 import { FitHint } from "./FitHint";
 
 export type Perform = (
@@ -39,6 +50,8 @@ export function ModelActions({
   freeGb,
   page = false,
   compact = false,
+  deletable = true,
+  pin,
 }: {
   model: Model;
   connection: Connection;
@@ -53,6 +66,10 @@ export function ModelActions({
   page?: boolean;
   /** A table row: one ghost icon button for the primary action (Test, or Load when not loaded) and the rest in the "..." menu. */
   compact?: boolean;
+  /** The engine deletes only what is in its own models folder. */
+  deletable?: boolean;
+  /** Keep this one at the top of the list (this browser only). */
+  pin?: { on: boolean; toggle: () => void };
 }) {
   const quiet = page ? "outline" : "secondary";
   const unsupported =
@@ -64,7 +81,7 @@ export function ModelActions({
     [running, setRunning] = useState(0);
   const load = () => {
     markLoading(model.id, true);
-    void perform(`load:${model.id}`, () => loadModel(connection, model.id));
+    void perform(`load:${model.id}`, () => loadListed(connection, model));
   };
   /** Dry-run the load first; only a tight or failing verdict stops to ask. */
   async function startLoad() {
@@ -94,6 +111,26 @@ export function ModelActions({
     }
     load();
   }
+  const broken = model.disk?.problem
+    ? t("models.local.incompleteReason")
+    : null;
+  const more =
+    model.disk || pin ? (
+      <>
+        {pin && (
+          <DropdownMenuItem onSelect={pin.toggle}>
+            {pin.on ? <PinOff size={14} /> : <Pin size={14} />}
+            {pin.on ? t("models.list.unpin") : t("models.list.pin")}
+          </DropdownMenuItem>
+        )}
+        {model.disk && (
+          <DropdownMenuItem onSelect={() => void copyText(model.disk!.path)}>
+            <FolderOpen size={14} />
+            {t("models.local.copyPath")}
+          </DropdownMenuItem>
+        )}
+      </>
+    ) : undefined;
   const fit =
     !model.loaded && !model.loading && freeGb !== undefined
       ? fitVerdict(model.size_gb, freeGb)
@@ -134,28 +171,25 @@ export function ModelActions({
               }}
             />
           ) : (
-            <Reasoned
-              reason={
+            <Button
+              disabledReason={
                 review?.verdict === "wont_fit"
                   ? t("models.fit.wontReason")
-                  : null
+                  : undefined
               }
+              size="sm"
+              disabled={review?.verdict === "wont_fit"}
+              onClick={() => {
+                setReview(null);
+                load();
+              }}
             >
-              <Button
-                size="sm"
-                disabled={review?.verdict === "wont_fit"}
-                onClick={() => {
-                  setReview(null);
-                  load();
-                }}
-              >
-                {t(
-                  review?.verdict === "fits"
-                    ? "models.actions.load"
-                    : "models.fit.loadAnyway",
-                )}
-              </Button>
-            </Reasoned>
+              {t(
+                review?.verdict === "fits"
+                  ? "models.actions.load"
+                  : "models.fit.loadAnyway",
+              )}
+            </Button>
           )}
         </div>
       </DialogContent>
@@ -166,11 +200,13 @@ export function ModelActions({
       ? t("models.actions.offlineReason")
       : unsupported
         ? unsupported
-        : model.loading
-          ? t("models.actions.loadingReason")
-          : busy
-            ? t("models.actions.busyReason")
-            : null;
+        : broken
+          ? broken
+          : model.loading
+            ? t("models.actions.loadingReason")
+            : busy
+              ? t("models.actions.busyReason")
+              : null;
     const unloadReason = model.pinned
       ? t("models.actions.pinnedReason")
       : model.loading
@@ -183,36 +219,37 @@ export function ModelActions({
     return (
       <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">
         {model.loaded ? (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-8 w-8"
+          <IconButton
+            size="sm"
+            tooltip={false}
             disabled={!online || !supportsChat(model)}
-            aria-label={t("models.actions.test")}
+            label={t("models.actions.test")}
             title={
               supportsChat(model)
                 ? t("models.actions.testTitleChat")
                 : t("models.actions.testTitleApi")
             }
+            icon={<Play />}
             onClick={() => test(model.id)}
-          >
-            <Play size={14} />
-          </Button>
+          />
         ) : !runsAlone(model) ? null : (
           <Reasoned reason={loadReason}>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8"
+            <IconButton
+              size="sm"
+              tooltip={false}
               disabled={
-                !online || !!busy || !!unsupported || model.loading || checking
+                !online ||
+                !!busy ||
+                !!unsupported ||
+                !!broken ||
+                model.loading ||
+                checking
               }
-              aria-label={t("models.actions.load")}
+              label={t("models.actions.load")}
               title={unsupported ?? fit?.text ?? t("models.actions.load")}
+              icon={<Power />}
               onClick={() => void startLoad()}
-            >
-              <Power size={14} />
-            </Button>
+            />
           </Reasoned>
         )}
         <ModelManagement
@@ -220,6 +257,7 @@ export function ModelActions({
           modelId={model.id}
           disabled={!online || !!busy || model.loading}
           perform={perform}
+          deletable={deletable}
           extraItems={
             model.loaded ? (
               <>
@@ -253,8 +291,11 @@ export function ModelActions({
                   <Square size={14} />
                   {t("models.actions.unload")}
                 </DropdownMenuItem>
+                {more}
               </>
-            ) : undefined
+            ) : (
+              more
+            )
           }
         />
         {dialog}
@@ -279,7 +320,6 @@ export function ModelActions({
             <Button
               variant={page ? "default" : "secondary"}
               size="sm"
-              className="h-8"
               disabled={!online || !supportsChat(model)}
               title={
                 supportsChat(model)
@@ -296,7 +336,6 @@ export function ModelActions({
             <Button
               variant={quiet}
               size="sm"
-              className="h-8"
               disabled={!online || !!busy}
               onClick={() =>
                 void perform(`warmup:${model.id}`, () =>
@@ -317,7 +356,6 @@ export function ModelActions({
             {page && supportsChat(model) && (
               <Button
                 size="sm"
-                className="h-8"
                 disabled
                 title={t("models.detail.tryNeedsLoad")}
               >
@@ -331,21 +369,23 @@ export function ModelActions({
                   ? t("models.actions.offlineReason")
                   : unsupported
                     ? unsupported
-                    : model.loading
-                      ? t("models.actions.loadingReason")
-                      : busy
-                        ? t("models.actions.busyReason")
-                        : null
+                    : broken
+                      ? broken
+                      : model.loading
+                        ? t("models.actions.loadingReason")
+                        : busy
+                          ? t("models.actions.busyReason")
+                          : null
               }
             >
               <Button
                 variant={quiet}
                 size="sm"
-                className="h-8"
                 disabled={
                   !online ||
                   !!busy ||
                   !!unsupported ||
+                  !!broken ||
                   model.loading ||
                   checking
                 }
@@ -379,7 +419,6 @@ export function ModelActions({
             <Button
               variant={quiet}
               size="sm"
-              className="h-8"
               disabled={!online || !!busy || model.loading || model.pinned}
               onClick={(e) => requestUnload(model, e.currentTarget)}
             >
@@ -394,7 +433,6 @@ export function ModelActions({
           <Button
             variant="outline"
             size="sm"
-            className="h-8"
             disabled={!online || !!busy || model.loading}
             onClick={() =>
               void perform(
@@ -414,6 +452,8 @@ export function ModelActions({
           modelId={model.id}
           disabled={!online || !!busy || model.loading}
           perform={perform}
+          deletable={deletable}
+          extraItems={more}
         />
       </div>
       <FitHint fit={fit} className="basis-full" />

@@ -158,7 +158,7 @@ test("the language switch re-renders the open page in that language", async ({
 
 for (const [hash, label] of [
   ["api", /完整 API 參考/],
-  ["settings", /每個設定的說明/],
+  ["settings/config", /每個設定的說明/],
   ["keys", /驗證與金鑰說明/],
 ] as const) {
   test(`the ${hash} page links to its docs page`, async ({ page }) => {
@@ -242,7 +242,9 @@ for (const [locale, title] of [
     ).toHaveLength(6);
     await expect(article(page).getByRole("table").first()).toBeVisible();
     for (const figure of figures)
-      await expect(article(page).getByRole("table").first()).toContainText(figure);
+      await expect(article(page).getByRole("table").first()).toContainText(
+        figure,
+      );
     expect(errors).toEqual([]);
   });
 }

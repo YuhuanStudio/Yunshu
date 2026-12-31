@@ -1,24 +1,19 @@
-import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { pairText } from "./pair-text.ts";
 import {
   Gauge,
   SegmentedBar,
+  StateMessage,
   StatusIndicator,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
 } from "@yuhuanowo/yunui";
+import { DataTable, StatCard } from "@yuhuanowo/yunui/patterns";
 import type { BarMark, BarSegment, SegmentTone } from "@yuhuanowo/yunui";
 import { bytesText } from "./byte-format.ts";
 import { dateTime, gb, number } from "./i18n/format.ts";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import type { MemoryLedgerData, MemoryOwner } from "./memory-api";
 import { useSignals } from "./signals.tsx";
-import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { tableLabels } from "./data-table-labels";
 
 /** Capacity tones, as in Strata: warning from 80%, danger above 92% of unified memory. */
 export const LEDGER_WARN = 0.8,
@@ -107,15 +102,15 @@ function Stat({
   title?: string;
 }) {
   return (
-    <div className="min-w-0" title={title}>
-      <StatCard
-        compact
-        className="h-full"
-        label={label}
-        tone={tone}
-        value={<span data-testid={testid}>{value}</span>}
-      />
-    </div>
+    <StatCard
+      compact
+      wrapSubtext={2}
+      className="h-full"
+      title={title}
+      label={label}
+      tone={tone}
+      value={<span data-testid={testid}>{value}</span>}
+    />
   );
 }
 
@@ -139,8 +134,8 @@ export function AdmissionPanel({ data }: { data: MemoryLedgerData }) {
       data-testid="memory-admission"
       aria-label={t("overview.admission.title")}
     >
-      <h3 className="text-sm font-semibold">{t("overview.admission.title")}</h3>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <h3 className="text-ui font-medium">{t("overview.admission.title")}</h3>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 @min-[42rem]/page:grid-cols-6">
         <Stat
           label={t("overview.admission.admit")}
           value={n(a?.admit)}
@@ -277,7 +272,7 @@ export function MemoryLedgerView({
             {tone === "error" && (
               <StatusIndicator
                 status="offline"
-                className="ml-2 gap-1.5 text-xs text-muted-foreground"
+                className="ml-2 text-muted-foreground"
               >
                 {t("overview.ledger.nearLimit")}
               </StatusIndicator>
@@ -307,7 +302,7 @@ export function MemoryLedgerView({
           marks={marks}
           total={data.total_gb}
           legend={!compact}
-          height={compact ? 6 : 10}
+          height={10}
           formatValue={(v) => gb(v, 1)}
           label={t("overview.ledger.barLabel")}
         />
@@ -324,64 +319,85 @@ export function MemoryLedgerView({
         </p>
       )}
       {!compact && (
-        <div className="overflow-x-auto">
-          <Table
-            aria-label={t("overview.ledger.tableAria")}
-            scrollLabel={t("overview.ledger.tableLabel")}
-            className={TABLE_CLASS}
-          >
-            <Thead>
-              <Tr>
-                <Th className="w-full">{t("overview.ledger.colOwner")}</Th>
-                <Th className="w-[1%] whitespace-nowrap" align="right">
-                  {t("overview.ledger.colSize")}
-                </Th>
-                <Th className="text-center w-[1%] whitespace-nowrap">
-                  {t("overview.ledger.colReclaimable")}
-                </Th>
-              </Tr>
-            </Thead>
-            <Tbody>
-              {data.owners.map((o, i) => (
-                <Tr key={`${o.kind}-${o.id}-${i}`}>
-                  <Td className={ENTITY_CELL}>
-                    <span className="block truncate font-medium">
-                      {ownerLabel(o)}
-                    </span>
-                  </Td>
-                  <Td
-                    className={NUM_CELL}
-                    title={o.source ?? t("overview.ledger.noCounter")}
-                  >
-                    {o.gb == null ? (
-                      t("overview.ledger.unknown")
-                    ) : (
-                      <>
-                        {o.estimated ? "≈ " : ""}
-                        {gb(o.gb, 2)}
-                        {o.estimated && (
-                          <span className="ml-1 text-xs text-muted-foreground">
-                            {t("overview.ledger.estimatedShort")}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </Td>
-                  <Td className="whitespace-nowrap text-center text-xs text-muted-foreground">
-                    {o.reclaimable
-                      ? t("overview.ledger.reclaimable")
-                      : t("overview.ledger.notReclaimable")}
-                  </Td>
-                </Tr>
-              ))}
-            </Tbody>
-          </Table>
-          {unknownOwners.length > 0 && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {t("overview.ledger.unknownNote")}
-            </p>
-          )}
-        </div>
+        <DataTable
+          responsive
+          label={t("overview.ledger.tableAria")}
+          labels={tableLabels()}
+          columnMenu={false}
+          rows={data.owners.map((o, i) => ({
+            ...o,
+            key: `${o.kind}-${o.id}-${i}`,
+          }))}
+          rowId={(o) => o.key}
+          rowLabel={ownerLabel}
+          emptyState={
+            <StateMessage size="line" title={t("overview.ledger.noOwners")} />
+          }
+          columns={[
+            {
+              id: "owner",
+              header: t("overview.ledger.colOwner"),
+              minWidth: 96,
+              sortable: true,
+              sortValue: ownerLabel,
+              cell: (o) => (
+                <span
+                  className="block truncate font-medium"
+                  title={ownerLabel(o)}
+                >
+                  {ownerLabel(o)}
+                </span>
+              ),
+            },
+            {
+              id: "size",
+              header: t("overview.ledger.colSize"),
+              align: "right",
+              width: "content",
+              sortable: true,
+              sortValue: (o) => o.gb,
+              cell: (o) => (
+                <span title={o.source ?? t("overview.ledger.noCounter")}>
+                  {o.gb == null ? (
+                    t("overview.ledger.unknown")
+                  ) : (
+                    <>
+                      {o.estimated ? "≈ " : ""}
+                      {gb(o.gb, 2)}
+                      {o.estimated && (
+                        <span className="ml-1 text-xs text-muted-foreground">
+                          {t("overview.ledger.estimatedShort")}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </span>
+              ),
+            },
+            {
+              id: "reclaimable",
+              header: t("overview.ledger.colReclaimable"),
+              align: "center",
+              width: "content",
+              sortable: true,
+              sortValue: (o) => o.reclaimable,
+              cell: (o) => (
+                <span className="text-xs text-muted-foreground">
+                  {o.reclaimable
+                    ? t("overview.ledger.reclaimable")
+                    : t("overview.ledger.notReclaimable")}
+                </span>
+              ),
+            },
+          ]}
+          footer={
+            unknownOwners.length > 0 ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground">
+                {t("overview.ledger.unknownNote")}
+              </p>
+            ) : undefined
+          }
+        />
       )}
       {!compact && <AdmissionPanel data={data} />}
       {data.owners.some((o) => o.kind.startsWith("apc")) && (
@@ -407,23 +423,25 @@ export function MemoryLedger({ compact = false }: { compact?: boolean }) {
   const { data, unsupported, error, denied } = ledgerState;
   if (unsupported)
     return (
-      <p
-        className="text-sm text-muted-foreground"
+      <StateMessage
+        size="line"
         data-testid="memory-ledger-unsupported"
-      >
-        {t("overview.ledger.unsupported")}
-      </p>
+        title={t("overview.ledger.unsupported")}
+      />
     );
   if (!data)
     return (
-      <div>
-        <p role="status" className="text-sm text-muted-foreground">
-          {error
+      <StateMessage
+        size="panel"
+        status={error ? "error" : "loading"}
+        role="status"
+        title={
+          error
             ? t("overview.ledger.error", { error })
-            : t("overview.ledger.loading")}
-        </p>
-        {denied && <AdminKeyButton baseUrl={address} />}
-      </div>
+            : t("overview.ledger.loading")
+        }
+        action={denied ? <AdminKeyButton baseUrl={address} /> : undefined}
+      />
     );
   return <MemoryLedgerView data={data} compact={compact} />;
 }

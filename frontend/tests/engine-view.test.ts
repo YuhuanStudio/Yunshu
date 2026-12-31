@@ -10,10 +10,8 @@ import {
   prefillProgressText,
   tabTitle,
   totalsFrom,
-  windowLabel,
 } from "../src/engineView.ts";
 import { footerPills } from "../src/footer-status.ts";
-import { percentileWhenEnough } from "../src/analytics.ts";
 import { parseServerHistory } from "../src/history-api.ts";
 import {
   chartRows,
@@ -55,13 +53,6 @@ const last = {
   ttft_ms: 100,
   t: 1,
 };
-
-test("the window label comes from throughput.window_s", () => {
-  assert.equal(windowLabel(status()), "近 60 秒");
-  const s = status();
-  s.throughput.window_s = 30;
-  assert.equal(windowLabel(s), "近 30 秒");
-});
 
 test("a request in prefill is never called idle", () => {
   const s = status({
@@ -138,9 +129,13 @@ test("a prefill with no chunk progress reads the same text in the pill and the b
   assert.equal(a.progress, null);
   assert.equal(prefillProgressText(a), "8 秒");
   assert.equal(livePill("online", s).detail, "8 秒");
-  const band = footerPills({ phase: "online", errorStatus: null, status: s, gpuBusy: null, ledger: null }).find(
-    (p) => p.key === "now",
-  );
+  const band = footerPills({
+    phase: "online",
+    errorStatus: null,
+    status: s,
+    gpuBusy: null,
+    ledger: null,
+  }).find((p) => p.key === "now");
   assert.equal(band?.value, "8 秒");
 });
 
@@ -190,12 +185,6 @@ test("null or malformed optional fields never fail the status", () => {
   assert.equal(s.models[0].size_gb, undefined);
   assert.equal(s.memory.active_gb, undefined);
   assert.ok(Math.abs((s.memory.cache_gb as number) - binaryGb(2)) < 1e-9);
-});
-
-test("percentiles need 20 samples", () => {
-  const few = Array.from({ length: 19 }, (_, i) => i);
-  assert.equal(percentileWhenEnough(few, 0.95), null);
-  assert.equal(percentileWhenEnough([...few, 19], 0.5), 9);
 });
 
 const point = (at: number, decode: number | null = null): SeriesPoint => ({

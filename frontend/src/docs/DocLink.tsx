@@ -16,11 +16,7 @@ export function DocLink({
   className?: string;
 }) {
   return (
-    <Button
-      asChild
-      variant="link"
-      className={`h-auto w-fit gap-1.5 p-0 text-sm font-normal text-muted-foreground hover:text-foreground ${className ?? ""}`}
-    >
+    <Button asChild variant="link" className={`w-fit ${className ?? ""}`}>
       <a
         href={docHref(slug, heading)}
         data-testid="doc-link"

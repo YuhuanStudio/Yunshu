@@ -3,6 +3,7 @@ import type {
   AgentTimelineFileChange,
   AgentTimelineToolApproval,
 } from "@yuhuanowo/yunui/ai";
+import type { ReactNode } from "react";
 import { t, tr } from "../i18n/index.ts";
 import {
   parseDiff,
@@ -80,6 +81,8 @@ function toolEntry(
   tool: ToolView,
   approval: ApprovalView | undefined,
   project?: string,
+  content?: ReactNode,
+  locked?: boolean,
 ): AgentTimelineEntry {
   const command =
     tool.name === "bash" ? String(tool.input?.command ?? "") : undefined;
@@ -93,15 +96,21 @@ function toolEntry(
     command: command || undefined,
     output: tool.output,
     files: files(tool, project),
-    approval: approval ? approvalOf(approval) : undefined,
+    approval: approval ? approvalOf(approval, content, locked) : undefined,
   };
 }
 
 /** What the row's approval needs: the changed lines or the command, and the labels. "Always" covers file edits only. */
-function approvalOf(a: ApprovalView): AgentTimelineToolApproval {
+function approvalOf(
+  a: ApprovalView,
+  content?: ReactNode,
+  locked?: boolean,
+): AgentTimelineToolApproval {
   const decided = a.decision;
   return {
+    content,
     id: a.id,
+    disabled: locked,
     argsText: a.diff
       ? diffText(a.diff)
       : a.kind === "shell"
@@ -127,7 +136,12 @@ function approvalOf(a: ApprovalView): AgentTimelineToolApproval {
   };
 }
 
-function approvalEntry(a: ApprovalView, project?: string): AgentTimelineEntry {
+function approvalEntry(
+  a: ApprovalView,
+  project?: string,
+  content?: ReactNode,
+  locked?: boolean,
+): AgentTimelineEntry {
   const decided = a.decision;
   const title =
     a.kind === "edit" && a.file
@@ -135,7 +149,9 @@ function approvalEntry(a: ApprovalView, project?: string): AgentTimelineEntry {
       : a.title;
   return {
     kind: "approval",
+    content,
     id: a.id,
+    disabled: locked,
     title,
     verb:
       a.kind === "shell"
@@ -169,6 +185,10 @@ function approvalEntry(a: ApprovalView, project?: string): AgentTimelineEntry {
 export function timelineEntries(
   turn: Turn,
   project?: string,
+  /** What an approval shows besides text, by approval id. */
+  content: ReadonlyMap<string, ReactNode> = new Map(),
+  /** The request is shown and cannot be answered here. */
+  locked = false,
 ): AgentTimelineEntry[] {
   const toolIds = new Set(turn.tools.map((x) => x.id));
   const byTool = new Map(
@@ -179,11 +199,22 @@ export function timelineEntries(
   return turn.order.flatMap((o) => {
     if (o.kind === "tool") {
       const tool = turn.tools.find((x) => x.id === o.id);
-      return tool ? [toolEntry(tool, byTool.get(tool.id), project)] : [];
+      const asked = tool && byTool.get(tool.id);
+      return tool
+        ? [
+            toolEntry(
+              tool,
+              asked,
+              project,
+              content.get(asked?.id ?? ""),
+              locked,
+            ),
+          ]
+        : [];
     }
     const a = turn.approvals.find((x) => x.id === o.id);
     return a && !(a.tool && toolIds.has(a.tool))
-      ? [approvalEntry(a, project)]
+      ? [approvalEntry(a, project, content.get(a.id), locked)]
       : [];
   });
 }

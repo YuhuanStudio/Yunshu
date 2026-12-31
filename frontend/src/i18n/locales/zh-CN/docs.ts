@@ -44,7 +44,7 @@ const docs: Shape<typeof zh> = {
   "nav.hidden": "还有 {n} 页",
   "nav.back": "返回控制台",
   "nav.reference": "交互式 API 参考（OpenAPI）",
-  "pager": "上一页与下一页",
+  pager: "上一页与下一页",
   prev: "上一页",
   next: "下一页",
   copyLink: "复制此段落的链接",
@@ -54,9 +54,6 @@ const docs: Shape<typeof zh> = {
   "notFound.title": "找不到这份文档",
   "notFound.body": "这个网址没有对应的文档页面。",
   "notFound.back": "回到文档首页",
-  "link.api": "完整 API 参考",
-  "link.settings": "每个设置的说明",
-  "link.keys": "验证与密钥说明",
   "link.lead": "文档",
   "actions.copy": "复制 Markdown",
   "actions.copied": "已复制",
@@ -69,6 +66,11 @@ const docs: Shape<typeof zh> = {
   "fd.noHeadings": "这一页没有章节",
   "fd.copyText": "复制代码",
   "fd.copiedText": "已复制代码",
+  "link.keys": "验证与密钥说明",
+  "link.api": "完整 API 参考",
+  "link.settings": "每个设置的说明",
+  "actions.view": "以 Markdown 查看",
+  "reference.search": "搜索操作",
 };
 
 export default docs;

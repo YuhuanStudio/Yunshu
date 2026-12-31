@@ -34,7 +34,7 @@ export default function QaLine({
           area
           label={ariaLabel}
           readout={(v, i) => `${labels[i] ?? ""} · ${format(v)}`}
-          className="h-40 w-full"
+          className="w-full"
         />
       ) : (
         <p className="m-0 text-sm" role="img" aria-label={ariaLabel}>

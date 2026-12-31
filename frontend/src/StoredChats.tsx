@@ -105,12 +105,15 @@ export default function StoredChats({
           title:
             (typeof row.title === "string" && row.title) ||
             t("playground.library.history.untitled"),
-          text: row.model ? modelLabel(String(row.model)) : undefined,
+          text: [row.title, row.model && modelLabel(String(row.model))]
+            .filter((x) => typeof x === "string")
+            .join(" "),
           meta: row.model ? modelLabel(String(row.model)) : undefined,
           updatedAt:
             typeof row.created === "number" ? row.created * 1000 : undefined,
         }))}
         locale={locale}
+        searchable
         loading={loading}
         error={error || undefined}
         onRetry={() => setVersion((v) => v + 1)}

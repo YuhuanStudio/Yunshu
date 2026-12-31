@@ -10,6 +10,8 @@ import contextlib
 import json
 import logging
 import os
+import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -18,6 +20,8 @@ from typing import Any
 
 from yunshu_engine import paths
 from yunshu_gateway.stores._jsonstore import atomic_write_json
+
+from . import legacy
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()  # sessions start and stop on worker threads
@@ -58,7 +62,7 @@ def record(pid: int, path: Path | None = None) -> None:
     path = path or default_path()
     row = {"pid": pid, "started": _started(pid), "owner": os.getpid()}
     with _lock:
-        _write(path, [*_read(path), row])
+        _write(path, [*(r for r in _read(path) if r["pid"] != pid), row])
 
 
 def forget(pid: int, path: Path | None = None) -> None:
@@ -67,6 +71,16 @@ def forget(pid: int, path: Path | None = None) -> None:
         rows = _read(path)
         if any(r["pid"] == pid for r in rows):
             _write(path, [r for r in rows if r["pid"] != pid])
+
+
+def _sweep_homes(root: Path) -> None:
+    """Remove the session folders (``<harness>/<console pid>-<session>``) of consoles that are gone."""
+    for folder in root.glob("*/*-*"):
+        made = re.fullmatch(r"(\d+)-[0-9a-f]{12}", folder.name)
+        if made and folder.is_dir() and not folder.is_symlink():
+            owner = int(made[1])
+            if owner == os.getpid() or not _started(owner):
+                shutil.rmtree(folder, ignore_errors=True)
 
 
 def sweep(path: Path | None = None) -> int:
@@ -82,6 +96,8 @@ def sweep(path: Path | None = None) -> int:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(pid, signal.SIGKILL)
                 ended += 1
+    _sweep_homes(path.parent)
+    legacy.remove_credentials(path.parent)
     if path.exists():
         _write(path, keep)
     if ended:

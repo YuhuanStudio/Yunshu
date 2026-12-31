@@ -1,26 +1,15 @@
+import { DocLink } from "./docs/DocLink";
 import { useEffect, useMemo, useState } from "react";
 import { copyLabels } from "./copy-labels.ts";
-import { PageHead } from "./PageHead";
-import { DocLink } from "./docs/DocLink";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Field,
-  CopyField,
-} from "@yuhuanowo/yunui";
+import { PageTitle } from "./settings/shared";
+import { CopyField } from "@yuhuanowo/yunui";
 import { CodeBlock } from "./LazyCodeBlock";
-import { DashboardPage, SectionRow } from "@yuhuanowo/yunui/patterns";
 import {
-  Bot,
-  Code2,
-  Globe,
-  KeyRound,
-  Terminal,
-  type LucideIcon,
-} from "lucide-react";
+  DashboardPage,
+  GroupLabel,
+  SettingRow,
+  SettingsGroup,
+} from "@yuhuanowo/yunui/patterns";
 import { requestJson, type Connection } from "./api";
 import { ApiCatalog } from "./ApiCatalog";
 import { t, useLocale } from "./i18n/index.ts";
@@ -30,16 +19,8 @@ import {
   buildIntegrations,
   engineRoot,
 } from "./integrations";
-import { SectionCard, modelLabel, supportsChat, type Engine } from "./ui";
-
-const integrationIcon: Record<string, LucideIcon> = {
-  "claude-code": Bot,
-  codex: Bot,
-  opencode: Bot,
-  openai: Code2,
-  anthropic: Code2,
-  curl: Terminal,
-};
+import { ModelPicker } from "./LazyModelPicker";
+import { supportsChat, type Engine } from "./ui";
 
 export function ApiView({
   connection,
@@ -114,71 +95,75 @@ export function ApiView({
   );
   return (
     <DashboardPage data-testid="api">
-      <PageHead
+      <PageTitle
         title={t("api.page.title")}
         description={t("api.page.description")}
       />
       <DocLink slug="api/overview" label={t("docs.link.api")} />
-      <SectionCard
-        icon={Globe}
+      <SettingsGroup
         title={t("api.address.title")}
-        description={t("api.address.description")}
+        footer={t("api.address.description")}
       >
-        <div className="grid gap-5 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
-          <Field label={t("api.address.openai")}>
-            <CopyField value={`${root}/v1`} labels={copyLabels()} />
-          </Field>
-          <Field label={t("api.address.anthropic")}>
-            <CopyField value={root} labels={copyLabels()} />
-          </Field>
-          <Field label={t("api.address.modelLabel")} className="min-w-0">
-            <div>
-              <Select
-                value={model || undefined}
-                onValueChange={setModel}
-                disabled={!models.length}
-              >
-                <SelectTrigger
-                  aria-label={t("api.address.modelAria")}
-                  className="w-full lg:w-56"
-                >
-                  <SelectValue placeholder="local" />
-                </SelectTrigger>
-                <SelectContent>
-                  {models.map((id) => (
-                    <SelectItem key={id} value={id}>
-                      {modelLabel(id)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </Field>
-        </div>
-      </SectionCard>
-      <SectionRow title={t("api.clients.title")} />
-      <div className="grid gap-4 lg:grid-cols-2" data-testid="integrations">
+        {(
+          [
+            ["api.address.openai", `${root}/v1`],
+            ["api.address.anthropic", root],
+          ] as const
+        ).map(([label, value]) => (
+          <SettingRow
+            key={label}
+            title={t(label)}
+            stack
+            control={
+              <div className="w-full min-w-0 @md:w-80">
+                <CopyField value={value} labels={copyLabels()} />
+              </div>
+            }
+          />
+        ))}
+        <SettingRow
+          title={t("api.address.modelLabel")}
+          control={
+            <ModelPicker
+              className="w-full @md:w-80"
+              models={(status?.models ?? []).filter(supportsChat)}
+              value={models.includes(model) ? model : ""}
+              onChange={setModel}
+              label={t("api.address.modelAria")}
+              align="end"
+            />
+          }
+        />
+      </SettingsGroup>
+      <GroupLabel as="h2" title={t("api.clients.title")} />
+      <div className="grid gap-4" data-testid="integrations">
         {integrations.map((item) => (
-          <SectionCard
+          <div
             key={item.id}
-            icon={integrationIcon[item.id] ?? KeyRound}
-            title={item.title}
-            description={item.description}
-            className="min-w-0"
+            className="flex min-w-0 flex-col"
             data-testid={`integration-${item.id}`}
           >
-            {LAUNCH_COMMAND[item.id] && (
-              <div className="mb-3" data-testid={`launch-${item.id}`}>
-                <p className="mb-1.5 text-xs text-muted-foreground">
-                  {t("api.launch.label")}
-                </p>
-                <CodeBlock language="bash">{LAUNCH_COMMAND[item.id]}</CodeBlock>
+            <SettingsGroup title={item.title}>
+              <p className="m-0 pt-3 text-xs text-muted-foreground">
+                {item.description}
+              </p>
+              <div className="py-3">
+                {LAUNCH_COMMAND[item.id] && (
+                  <div className="mb-3" data-testid={`launch-${item.id}`}>
+                    <p className="m-0 mb-1.5 text-xs text-muted-foreground">
+                      {t("api.launch.label")}
+                    </p>
+                    <CodeBlock language="bash">
+                      {LAUNCH_COMMAND[item.id]}
+                    </CodeBlock>
+                  </div>
+                )}
+                <CodeBlock language={item.language} filename={item.filename}>
+                  {item.code}
+                </CodeBlock>
               </div>
-            )}
-            <CodeBlock language={item.language} filename={item.filename}>
-              {item.code}
-            </CodeBlock>
-          </SectionCard>
+            </SettingsGroup>
+          </div>
         ))}
       </div>
       <p className="text-xs text-muted-foreground">

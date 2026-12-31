@@ -29,6 +29,7 @@ const qa = {
   "runs.cells": "{green} / {total}",
   "cells.title": "沒有通過的項目",
   "cells.description": "執行 {run}：沒有通過的項目與原因。",
+  "cells.none": "這次執行沒有記錄任何項目。",
   "cells.allGreen": "{count} 個項目全部通過。",
   "coverage.title": "覆蓋率",
   "coverage.description": "每個來源種類最近的結果（取自最近 {runs} 次執行）。",
@@ -77,8 +78,7 @@ const qa = {
   "chart.value": "值",
   "chart.noise": "雜訊",
   "receipts.title": "所有項目",
-  "receipts.description":
-    "這次執行的每個項目與判定。",
+  "receipts.description": "這次執行的每個項目與判定。",
   "receipts.probes": "詳細資料",
   "receipts.none": "這次執行沒有項目。",
   "covTrend.title": "覆蓋率隨執行變化",

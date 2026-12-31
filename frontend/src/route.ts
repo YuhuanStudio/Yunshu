@@ -16,6 +16,9 @@ export const PAGES = [
   "playground",
   "studio",
   "agent",
+  "projects",
+  "groups",
+  "notes",
   "api",
   "docs",
   "keys",
@@ -25,35 +28,55 @@ export type Page = (typeof PAGES)[number];
 
 /** The sections of the Settings page; one shows at a time (`#/settings/<section>`, the first when absent). */
 export const SETTINGS_SECTIONS = [
-  "connection",
+  "general",
+  "defaults",
+  "live",
   "appearance",
+  "features",
+  "connection",
   "models",
   "config",
   "service",
   "network",
   "mcp",
+  "connectors",
+  "skills",
   "shortcuts",
+  "about",
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /**
- * The console has six top-level pages. The rest are tabs of one of them and keep their own address,
- * so `#/downloads`, `#/logs`, `#/keys` ... still open (the old links keep working) and show their
+ * The app opens on the chat. Everything about the engine sits behind one entry (the overview and its tabs);
+ * a tab keeps its own address, so `#/downloads`, `#/logs`, `#/keys` ... still open (the old links keep working) and show their
  * parent's tab strip with the right tab selected.
  */
 export const TABS: Partial<Record<Page, readonly Page[]>> = {
-  models: ["models", "downloads", "cache"],
-  diagnostics: ["diagnostics", "logs", "qa"],
+  overview: [
+    "overview",
+    "models",
+    "downloads",
+    "requests",
+    "diagnostics",
+    "logs",
+    "qa",
+    "cache",
+  ],
   settings: ["settings", "keys", "api"],
 };
 export const PARENT: Partial<Record<Page, Page>> = {
-  downloads: "models",
-  cache: "models",
-  logs: "diagnostics",
-  qa: "diagnostics",
+  models: "overview",
+  downloads: "overview",
+  requests: "overview",
+  diagnostics: "overview",
+  logs: "overview",
+  qa: "overview",
+  cache: "overview",
   keys: "settings",
   api: "settings",
 };
+/** Where the app opens, and where an unknown address leads. */
+export const HOME: Page = "playground";
 /** The sidebar entry a page belongs to. */
 export const topPage = (page: Page): Page => PARENT[page] ?? page;
 
@@ -72,7 +95,7 @@ export function parseRoute(hash: string): Route {
   const [p = "", ...rest] = path.split("/");
   const page: Page = (PAGES as readonly string[]).includes(p)
     ? (p as Page)
-    : "overview";
+    : HOME;
   let sub: string | null = null;
   try {
     sub =
@@ -116,8 +139,6 @@ export const VERBS = [
   { id: "createKey", href: routeHref("keys", { action: "create" }) },
   { id: "logs", href: routeHref("logs") },
 ] as const;
-export type VerbId = (typeof VERBS)[number]["id"];
-
 /** `g` then one key goes to a page (the Linear convention). */
 export const CHORDS: Record<string, Page> = {
   o: "overview",
@@ -130,6 +151,9 @@ export const CHORDS: Record<string, Page> = {
   p: "playground",
   u: "studio",
   g: "agent",
+  j: "projects",
+  t: "groups",
+  n: "notes",
   a: "api",
   f: "docs",
   k: "keys",
@@ -150,11 +174,12 @@ export function isTypingTarget(
   );
 }
 
-/** The hash with the one-shot intent keys (`action`, `model`) removed, so a reload does not repeat them. */
+/** The hash with the one-shot intent keys (`action`, `model`, `chat`, `message`) removed, so a reload does not repeat them. */
 export function withoutIntent(hash: string): string {
   const { page, sub, query } = parseRoute(hash);
   const keep: Record<string, string> = {};
-  for (const [k, v] of query) if (k !== "action" && k !== "model") keep[k] = v;
+  for (const [k, v] of query)
+    if (!["action", "model", "chat", "message"].includes(k)) keep[k] = v;
   return routeHref(page, keep, sub);
 }
 

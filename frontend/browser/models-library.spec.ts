@@ -492,32 +492,56 @@ test.describe("downloads", () => {
 });
 
 test.describe("models library", () => {
-  test("on-disk models that are not registered appear with facts and status", async ({
+  test("a model on the disk that the engine has not listed is a row like any other, and loading it lists it first", async ({
     page,
   }) => {
-    await install(page, world());
+    const w = world();
+    await install(page, w);
+    const sent: { model: string; path: string }[] = [];
+    await page.route("**/v1/yunshu/models/register", (route) => {
+      sent.push(route.request().postDataJSON());
+      w.calls.push("POST /v1/yunshu/models/register");
+      return route.fulfill({ json: { object: "yunshu.model" } });
+    });
     await openModels(page);
-    const rows = page.getByTestId("local-row");
-    await expect(rows).toHaveCount(2); // the registered one is not repeated
-    await expect(rows.filter({ hasText: "org/on-disk" })).toContainText(
-      "4 位元量化",
-    );
-    await expect(rows.filter({ hasText: "org/on-disk" })).toContainText(
-      "上下文 32,768",
-    );
-    await expect(rows.filter({ hasText: "org/on-disk" })).toContainText(
-      "檔案完整",
-    );
-    const half = rows.filter({ hasText: "org/half" });
+    // one list: no second heading, and the one the engine knows is not repeated
+    await expect(page.getByTestId("local-inventory")).toHaveCount(0);
+    const row = page.locator('[data-model-row="org/on-disk"]');
+    await expect(row).toHaveCount(1);
+    await expect(row.getByRole("checkbox")).toBeVisible();
+    await row.getByRole("button", { name: "載入", exact: true }).click();
+    await expect
+      .poll(() => w.calls.filter((c) => /register$|models\/load$/.test(c)))
+      .toEqual(["POST /v1/yunshu/models/register", "POST /v1/models/load"]);
+    expect(sent[0].model).toBe("org/on-disk");
+    expect(sent[0].path).toContain("on-disk");
+
+    const half = page.locator('[data-model-row="org/half"]');
     await expect(half).toContainText("檔案不完整");
     await expect(half).toContainText("missing model-00002");
     await expect(
-      half.getByRole("button", { name: "註冊並載入" }),
+      half.getByRole("button", { name: "載入", exact: true }),
     ).toBeDisabled();
-    await half.getByTestId("reasoned").focus();
-    await expect(page.getByRole("tooltip").first()).toContainText(
-      "檔案不完整，請先重新下載",
+  });
+
+  test("an engine that cannot take the folder while it runs says to restart it", async ({
+    page,
+  }) => {
+    await install(page, world());
+    await page.route("**/v1/yunshu/models/register", (route) =>
+      route.fulfill({
+        status: 400,
+        json: { error: { message: "config.json requires a model_type" } },
+      }),
     );
+    await openModels(page);
+    await page
+      .locator('[data-model-row="org/on-disk"]')
+      .getByRole("button", { name: "載入", exact: true })
+      .click();
+    await expect(
+      page.getByText("重新啟動引擎後就能載入").first(),
+    ).toBeVisible();
   });
 
   test("Load asks first when the fit is tight, and shows what would be evicted", async ({
@@ -642,9 +666,7 @@ test.describe("models library", () => {
     await expect(page.getByTestId("cache-unsupported")).toBeVisible();
   });
 
-  test("sort, pin and compare: pinned first, the order is kept, ticks compare side by side", async ({
-    page,
-  }) => {
+  const library = () => {
     const w = world();
     w.models = [
       model("org/zeta", {
@@ -658,49 +680,124 @@ test.describe("models library", () => {
       model("org/other", { size_gb: 1 }),
       model("org/last", { size_gb: 2 }),
     ];
-    await install(page, w);
+    return w;
+  };
+  const rowOf = (page: Page, id: string) =>
+    page.locator(`[data-model-row="${id}"]`);
+  const tick = (page: Page, id: string) =>
+    rowOf(page, id).getByRole("checkbox").click();
+
+  test("sort and pin: a pinned model goes first and stays there after a reload", async ({
+    page,
+  }) => {
+    await install(page, library());
     await openModels(page);
-    const names = async () =>
-      page
-        .getByTestId("models")
-        .locator("tbody tr")
-        .evaluateAll((rows) =>
-          rows.map((r) => r.querySelector("a")?.textContent?.trim() ?? ""),
-        );
-    const row = (id: string) =>
-      page.locator(
-        `[data-testid="model-row-tools"][data-model-id="${id}"]:visible`,
-      );
-    expect((await names())[0]).toContain("zeta"); // engine order
+    const first = () =>
+      page.locator("[data-model-row]").first().getAttribute("data-model-row");
+    expect(await first()).toBe("org/zeta"); // engine order
     await page.getByRole("button", { name: "服務順序" }).click();
     await page.getByRole("option", { name: "大小（大到小）" }).click();
-    expect((await names())[0]).toContain("alpha");
-    // a pin goes first and survives a reload (this browser only)
-    await row("org/other").getByTestId("model-pin").click();
-    expect((await names())[0]).toContain("other");
+    await expect.poll(first).toBe("org/alpha");
+    await tick(page, "org/other");
+    await bar(page, "釘選到最上方");
+    await expect.poll(first).toBe("org/other");
     await page.reload();
     await expect(page.getByTestId("models")).toBeVisible();
-    expect((await names())[0]).toContain("other");
-    await expect(row("org/other").getByTestId("model-pin")).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    await expect.poll(first).toBe("org/other");
+    await expect(
+      rowOf(page, "org/other").getByTestId("model-pinned"),
+    ).toBeVisible();
+  });
+
+  /** An action of the bar over the ticked rows; what does not fit there is in its "more" menu. */
+  const bar = async (page: Page, name: string) => {
+    const over = page.getByTestId("model-bulk");
+    // some carry how many of the ticked they take: "載入 (2)"
+    const named = new RegExp(`^${name}( \\(\\d+\\))?$`);
+    const button = over.getByRole("button", { name: named });
+    if (await button.count()) return button.click();
+    await over.getByRole("button", { name: "更多動作", exact: true }).click();
+    await page.getByRole("menuitem", { name: named }).click();
+  };
+
+  test("ticks are for doing something with several: they load one after another, and what failed stays ticked", async ({
+    page,
+  }) => {
+    const w = library();
+    await install(page, w);
+    const loads: string[] = [];
+    await page.route("**/v1/models/load", (route) => {
+      const { model: id } = route.request().postDataJSON() as { model: string };
+      loads.push(id);
+      return id === "org/last"
+        ? route.fulfill({ status: 500, json: { error: { message: "boom" } } })
+        : route.fulfill({ json: { status: "loaded" } });
+    });
+    await openModels(page);
+    for (const id of ["org/zeta", "org/other", "org/last"])
+      await tick(page, id);
+    await expect(
+      page.getByTestId("model-bulk").getByText("已選 3 個").first(),
+    ).toBeVisible();
+    // one bar for both lists, and the columns stand where their heads are
+    await expect(page.getByTestId("model-bulk")).toHaveCount(1);
+    // and nothing gives way to it: the search stays
+    await expect(page.locator("#models-search")).toBeVisible();
+    const at = (q: string) =>
+      page
+        .getByTestId("models-rest")
+        .locator(q)
+        .first()
+        .evaluate((e) => Math.round(e.getBoundingClientRect().right));
+    expect(await at("[data-model-row] > :nth-child(4)")).toBe(
+      await at("thead tr > :nth-child(4)"),
     );
-    // compare: one tick says what is missing, two show the table with reasons for empty values
-    await row("org/zeta").getByTestId("model-compare-tick").click();
+    // nothing is compared by ticking
+    await expect(page.getByTestId("model-compare")).toHaveCount(0);
+    await bar(page, "載入");
+    await expect
+      .poll(() => loads)
+      .toEqual(["org/zeta", "org/other", "org/last"]);
+    await expect(page.getByText("完成 2 個，失敗 1 個").first()).toBeVisible();
+    await expect(
+      page.getByTestId("model-bulk").getByText("已選 1 個").first(),
+    ).toBeVisible();
+    await expect(rowOf(page, "org/last").getByRole("checkbox")).toBeChecked();
+  });
+
+  test("more than fits is asked about first", async ({ page }) => {
+    const w = library();
+    await install(page, w);
+    await openModels(page);
+    for (const id of ["org/alpha", "org/mid"]) await tick(page, id);
+    await bar(page, "載入"); // 29 GB into 23
+    await expect(page.getByText("記憶體可能不夠")).toBeVisible();
+    await page.getByRole("button", { name: "取消", exact: true }).click();
+    expect(w.calls).not.toContain("POST /v1/models/load");
+  });
+
+  test("compare is one of the actions: a window over the list, what differs first to see", async ({
+    page,
+  }) => {
+    await install(page, library());
+    await openModels(page);
+    await tick(page, "org/zeta");
+    await tick(page, "org/mid");
+    await bar(page, "比較");
     const cmp = page.getByTestId("model-compare");
-    await expect(cmp).toContainText("再勾選一個模型");
-    await row("org/mid").getByTestId("model-compare-tick").click();
     await expect(cmp).toContainText("比較 2 個模型");
     await expect(cmp).toContainText("8B");
     await expect(cmp).toContainText("32K");
     await expect(cmp.getByText("無資料").first()).toBeVisible();
-    if (SHOTS) {
-      await page.getByTestId("page-scroll").evaluate((e) => (e.scrollTop = 0));
-      mkdirSync(SHOTS, { recursive: true });
-      await page.screenshot({ path: `${SHOTS}/models-library-compare.png` });
-    }
-    await cmp.getByRole("button", { name: "清除比較" }).click();
+    const before = await cmp.locator("tbody tr").count();
+    await cmp.getByRole("switch", { name: "只看不同的項目" }).click();
+    expect(await cmp.locator("tbody tr").count()).toBeLessThan(before);
+    await page.keyboard.press("Escape");
     await expect(cmp).toHaveCount(0);
+    // the choice is still there for the next thing
+    await expect(
+      page.getByTestId("model-bulk").getByText("已選 2 個").first(),
+    ).toBeVisible();
     await noOverflow(page);
   });
 });
@@ -788,7 +885,7 @@ test.describe("screenshots", () => {
           fullPage: true,
         });
         await openModels(page);
-        await page.getByTestId("local-row").first().waitFor();
+        await page.getByText("org/on-disk").first().waitFor();
         await page.screenshot({
           path: `${SHOTS}/models-${tag}.png`,
           fullPage: true,
@@ -821,18 +918,24 @@ test.describe("iPhone width (402x874)", () => {
       );
     expect(Math.max(...inner) - Math.min(...inner)).toBeLessThanOrEqual(1);
     await noOverflow(page);
-    // the secondary header actions sit in the page's "..." menu on a phone
-    await page.getByTestId("page-more").click();
+    // the first header action stands by itself on a phone, the others in the page's "..." menu
     await expect(
-      page.getByRole("menuitem", { name: "下載模型" }),
+      page.getByRole("button", { name: "下載模型" }).first(),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "更多操作", exact: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("menuitem", { name: "重新整理" }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await inside(
       page,
       page
-        .getByTestId("local-row")
-        .first()
-        .getByRole("button", { name: "註冊並載入" }),
+        .locator("[data-model-row]")
+        .getByRole("button", { name: "載入", exact: true })
+        .last(),
     );
   });
   test("downloads and cache fit and every action is reachable", async ({
@@ -861,7 +964,7 @@ test("a reason stays readable when focusing scrolls its off-screen control into 
   await page.setViewportSize({ width: 1280, height: 260 });
   await install(page, world());
   await openModels(page);
-  const half = page.getByTestId("local-row").filter({ hasText: "org/half" });
+  const half = page.locator('[data-model-row="org/half"]');
   await expect(half).toContainText("檔案不完整");
   const reasoned = half.getByTestId("reasoned");
   expect((await reasoned.boundingBox())!.y).toBeGreaterThan(260);

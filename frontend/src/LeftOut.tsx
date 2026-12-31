@@ -1,3 +1,4 @@
+import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
 import { Details } from "./Details";
 import { t } from "./i18n/index.ts";
 
@@ -21,21 +22,25 @@ export default function LeftOut({
   return (
     <div data-testid="models-left-out">
       <Details label={t("parts.leftOut.title", { n: rows.length })}>
-        <ul className="mt-2 space-y-1">
+        <DetailList className="mt-2">
           {rows.map((row) => {
             const known = REASONS.find((r) => r === row.reason);
             return (
-              <li key={row.id} className="break-all">
-                <span className="font-mono">{row.id}</span>
-                {" · "}
-                {known
-                  ? // i18n-keys: parts.leftOut.reason.
-                    t(`parts.leftOut.reason.${known}`)
-                  : row.reason}
-              </li>
+              <DetailRow
+                key={row.id}
+                label={<span className="font-mono">{row.id}</span>}
+                value={
+                  known
+                    ? // i18n-keys: parts.leftOut.reason.
+                      t(`parts.leftOut.reason.${known}`)
+                    : row.reason
+                }
+                mono={false}
+                maxLines={6}
+              />
             );
           })}
-        </ul>
+        </DetailList>
       </Details>
     </div>
   );

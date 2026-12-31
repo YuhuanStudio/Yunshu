@@ -1,3 +1,4 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { useState } from "react";
 import {
   Button,
@@ -6,12 +7,7 @@ import {
   CollapsibleTrigger,
   Alert,
 } from "@yuhuanowo/yunui";
-import {
-  DetailList,
-  DetailRow,
-  SectionRow,
-  StatCard,
-} from "@yuhuanowo/yunui/patterns";
+import { DetailList, DetailRow, GroupLabel } from "@yuhuanowo/yunui/patterns";
 import { Activity, ChevronDown, Cpu, Thermometer, Zap } from "lucide-react";
 import { ChartCard, SeriesChart } from "./AnalyticsPanels";
 import type { HostTelemetry, HostSystem } from "./host-api";
@@ -23,9 +19,6 @@ import { clock, fixed, number } from "./ui";
 export const HOST_STALE_S = 6;
 
 const dash = "—";
-const unit = (u: string) => (
-  <span className="ml-1 text-xs font-normal text-muted-foreground">{u}</span>
-);
 const reasonOf = (r: Record<string, string>, ...keys: string[]) =>
   keys.map((k) => r[k]).find(Boolean) ?? undefined;
 
@@ -37,7 +30,8 @@ function Reading({
   reason,
 }: {
   v: number | null;
-  u: string;
+  /** Where there is no stat card to hold it. */
+  u?: string;
   digits?: number;
   reason?: string;
 }) {
@@ -46,7 +40,7 @@ function Reading({
   return (
     <>
       {digits > 0 ? fixed(v, digits) : number(v, 0)}
-      {unit(u)}
+      {u && <span className="ms-1 text-muted-foreground">{u}</span>}
     </>
   );
 }
@@ -91,12 +85,13 @@ export function HostPanel({
   }));
   return (
     <section
-      className="space-y-3"
+      className="space-y-3 [&>:first-child]:mb-0"
       data-testid="host-panel"
       data-state={tm.state}
       data-stale={stale ? "true" : undefined}
     >
-      <SectionRow
+      <GroupLabel
+        as="h2"
         title={t("overview.host.title")}
         action={
           <span
@@ -129,19 +124,20 @@ export function HostPanel({
       ) : (
         <>
           <div
-            className={`grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4 ${stale ? "opacity-60" : ""}`}
+            className={`grid grid-cols-2 gap-2 sm:gap-3 @min-[60rem]/page:grid-cols-4 ${stale ? "opacity-60" : ""}`}
             data-stat-grid=""
             data-testid="host-stats"
           >
             <StatCard
-              wrapSubtext
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Zap}
               label={t("overview.host.gpuPower")}
+              unit={tm.watts.gpu == null ? undefined : "W"}
               value={
                 <Reading
                   v={tm.watts.gpu}
-                  u="W"
                   digits={1}
                   reason={reasonOf(r, "watts.gpu", "watts")}
                 />
@@ -155,14 +151,15 @@ export function HostPanel({
               }
             />
             <StatCard
-              wrapSubtext
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Activity}
               label={t("overview.host.gpuClock")}
+              unit={tm.gpu.frequencyMhz == null ? undefined : "MHz"}
               value={
                 <Reading
                   v={tm.gpu.frequencyMhz}
-                  u="MHz"
                   reason={reasonOf(r, "gpu.frequency_mhz", "gpu")}
                 />
               }
@@ -175,14 +172,15 @@ export function HostPanel({
               }
             />
             <StatCard
-              wrapSubtext
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Thermometer}
               label={t("overview.host.die")}
+              unit={tm.temperature.dieMaxC == null ? undefined : "°C"}
               value={
                 <Reading
                   v={tm.temperature.dieMaxC}
-                  u="°C"
                   reason={reasonOf(r, "temperature.die_max_c", "temperature")}
                 />
               }
@@ -195,8 +193,9 @@ export function HostPanel({
               }
             />
             <StatCard
-              wrapSubtext
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Cpu}
               label={t("overview.host.thermal")}
               value={
@@ -320,20 +319,23 @@ export function HostPanel({
             {t("overview.host.honesty")}
           </p>
           {Object.keys(r).length > 0 && (
-            <ul
-              className="mt-2 space-y-0.5 text-xs text-muted-foreground"
-              data-testid="host-reasons"
-            >
-              {Object.entries(r).map(([k, v]) => (
-                <li key={k}>
-                  <span className="font-mono">{k}</span>
-                  {" · "}
-                  {has(`overview.host.reason.${v}`)
-                    ? tr(`overview.host.reason.${v}`)
-                    : v}
-                </li>
-              ))}
-            </ul>
+            <div data-testid="host-reasons">
+              <DetailList className="mt-2">
+                {Object.entries(r).map(([k, v]) => (
+                  <DetailRow
+                    key={k}
+                    label={<span className="font-mono">{k}</span>}
+                    value={
+                      has(`overview.host.reason.${v}`)
+                        ? tr(`overview.host.reason.${v}`)
+                        : v
+                    }
+                    mono={false}
+                    maxLines={6}
+                  />
+                ))}
+              </DetailList>
+            </div>
           )}
         </CollapsibleContent>
       </Collapsible>

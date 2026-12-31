@@ -8,11 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Activity } from "lucide-react";
-import {
-  Card,
-  EmptyState,
-  reducedMotion,
-} from "@yuhuanowo/yunui";
+import { Card, EmptyState, reducedMotion } from "@yuhuanowo/yunui";
 import type {
   ColumnChartProps,
   MetricChartProps,
@@ -172,17 +168,21 @@ export function ChartCard({
   "data-testid"?: string;
 }) {
   return (
-    <Card className={"min-w-0 p-4 " + (className ?? "")} data-testid={testId}>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="heading-md">{title}</h2>
-          {description && (
-            <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-          )}
+    <Card className={"min-w-0 " + (className ?? "")} data-testid={testId}>
+      <div className="p-4">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-ui font-medium">{title}</h2>
+            {description && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {description}
+              </p>
+            )}
+          </div>
+          {action && <div className="shrink-0">{action}</div>}
         </div>
-        {action && <div className="shrink-0">{action}</div>}
+        {children}
       </div>
-      {children}
     </Card>
   );
 }

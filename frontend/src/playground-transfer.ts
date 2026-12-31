@@ -70,7 +70,12 @@ export function conversationMarkdown(
   const head = `# ${entry.title || "Conversation"}\n\n${entry.model ? `Model: ${entry.model}\n` : ""}Date: ${new Date(entry.at).toISOString()}\n`;
   const turns = entry.messages.map(
     (m) =>
-      `\n## ${m.role === "user" ? labels.you : labels.assistant}\n\n${m.content.trim()}\n`,
+      `\n## ${m.role === "user" ? labels.you : labels.assistant}\n\n${[
+        ...(m.images ?? []).map((i) => `*[image: ${i.prompt ?? i.id}]*`),
+        m.content.trim(),
+      ]
+        .filter(Boolean)
+        .join("\n\n")}\n`,
   );
   return head + turns.join("");
 }
@@ -284,4 +289,20 @@ export async function importLibrary(
       },
     },
   );
+}
+
+/** A conversation as a note: its words as Markdown under its own name. */
+export async function saveAsNote(entry: HistoryEntry) {
+  const { addNote, freeTitle, noteStore } = await import("./noteStore.ts");
+  const name = freeTitle(
+    noteStore.get().notes,
+    entry.title || t("playground.library.history.untitled"),
+  );
+  addNote(name, {
+    body: conversationMarkdown(entry, {
+      you: t("playground.export.you"),
+      assistant: entry.model || t("playground.export.assistant"),
+    }),
+  });
+  toast.success(t("work.side.savedNote", { name }));
 }

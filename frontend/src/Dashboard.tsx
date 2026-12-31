@@ -1,3 +1,4 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { ModelPicker } from "./LazyModelPicker";
 import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
@@ -25,17 +26,10 @@ import {
   Skeleton,
   SkeletonSwap,
   Sparkline,
+  StateMessage,
   StatusIndicator,
-  Table,
   toast,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
-  Pressable,
   useCopy,
-  Field,
 } from "@yuhuanowo/yunui";
 import { rangeSeconds, sinceStartId, useRangeHistory } from "./useRangeHistory";
 import type {
@@ -45,7 +39,14 @@ import type {
 } from "@yuhuanowo/yunui/charts";
 import { PrefillBar } from "./PrefillBar";
 import { useFlip } from "./motion/flip";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ArrowRight,
   Check,
@@ -58,18 +59,16 @@ import {
   Play,
   RefreshCw,
   Server,
-  Stethoscope,
   Timer,
   Zap,
 } from "lucide-react";
 import {
-  CodeBlock,
+  CodeBlock as YunCodeBlock,
   DashboardPage,
+  DataTable,
   DetailList,
   DetailRow,
-  SectionRow,
-  StatCard,
-  StatGrid,
+  GroupLabel,
 } from "@yuhuanowo/yunui/patterns";
 import { ChartCard, SeriesChart } from "./AnalyticsPanels";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
@@ -105,7 +104,8 @@ import {
   supportsChat,
   runsAlone,
   type Engine,
-  StatValue,
+  statFigure,
+  TileGrid,
 } from "./ui";
 import { lazyPart } from "./lazy-page";
 import { formatMs } from "./duration";
@@ -117,7 +117,10 @@ import { ModelsChart } from "./ModelsChart";
 import { familyOfKind, shownKind } from "./model-activity";
 import { parseMemory } from "./model-activity.ts";
 import { useHostTelemetry } from "./host-hook";
-import { NUM_CELL, TABLE_CLASS } from "./table-classes";
+import { tableLabels } from "./data-table-labels";
+
+// as LazyCodeBlock: not refilled with every status, or Safari pulls a reader at the end of the page back up
+const CodeBlock = memo(YunCodeBlock);
 // Color follows the entity: decode is slot 1 and prefill slot 2 on every chart of the page; context
 // series (the sum, the reserve pool) are the de-emphasis gray.
 const memorySeries = (): MetricSeries[] => [
@@ -170,7 +173,7 @@ const formatCount = (value: number) => number(value, 0);
 const LANES_SHOWN = 5;
 /** Room for three lanes of 4 rem (+1 px divider) and the head of a fourth, about as high as the chart beside them. It is
  *  always there; a fourth and fifth request show their head and are reached by scrolling, so a burst never moves the page. */
-const LANES_ROOM = 3;
+const LANES_ROOM = 2;
 const LANE_AREA_PX = LANES_ROOM * 65 + 32;
 
 /**
@@ -314,7 +317,6 @@ function RequestLane({
                 size="sm"
                 variant="secondary"
                 // on a phone the line under the row is close: the button stays within it
-                className="max-sm:h-6"
                 aria-label={t("overview.lane.cancel")}
                 onClick={() => {
                   void cancelRequest(connection, row.request_id).then(
@@ -329,7 +331,7 @@ function RequestLane({
           </div>
           {progress != null ? (
             <div className="col-span-2 flex h-4 items-center gap-3">
-              <PrefillBar row={row} className="h-1 min-w-0 flex-1" />
+              <PrefillBar row={row} className="min-w-0 flex-1" />
               <Slot
                 ch={22}
                 align="right"
@@ -383,34 +385,6 @@ function savedBaseUrl(): string | null {
   } catch {
     return null;
   }
-}
-
-function QuickAction({
-  icon,
-  title,
-  caption,
-  onClick,
-}: {
-  icon: ReactNode;
-  title: string;
-  caption: string;
-  onClick: () => void;
-}) {
-  return (
-    // YunUI's quick link: one interactive card, the whole of it the button
-    <Pressable
-      onClick={onClick}
-      className="card card-interactive focus-ring flex min-w-0 items-center gap-3 p-4 text-left"
-    >
-      <span className="text-muted-foreground">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{title}</span>
-        <span className="block truncate text-xs text-muted-foreground">
-          {caption}
-        </span>
-      </span>
-    </Pressable>
-  );
 }
 
 export function Dashboard({
@@ -522,6 +496,7 @@ export function Dashboard({
   const items = status?.requests.items ?? [];
   const lanes = useLaneSlots(items, LANES_SHOWN);
   const laneRef = useRef<HTMLUListElement>(null);
+  const placedFirst = useRef<boolean | null>(null);
   useFlip(laneRef);
   const hostState = useHostTelemetry(connection, online);
   const hostShown =
@@ -619,74 +594,91 @@ export function Dashboard({
           title={t("overview.page.title")}
           description={t("overview.page.descConnect")}
         />
-        <Card className="p-4">
-          <EmptyState
-            size="inline"
-            icon={<Server size={22} strokeWidth={1.5} />}
-            title={t("overview.connect.title")}
-            description={t("overview.connect.desc")}
-            action={
-              <Button onClick={() => navigate("settings")}>
-                {t("overview.connect.action")}
-                <ArrowRight size={14} />
-              </Button>
-            }
-          />
-          <ol className="mt-4 grid gap-4 sm:grid-cols-3">
-            {(["1", "2", "3"] as const).map((n) => (
-              <li key={n}>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {`0${n}`}
-                </span>
-                <h2 className="yunui-section-title mt-2 text-base font-semibold">
-                  {tr(`overview.connect.step${n}.title`)}
-                </h2>
-                <p className="mt-1 text-caption">
-                  {tr(`overview.connect.step${n}.desc`)}
-                </p>
-              </li>
-            ))}
-          </ol>
+        <Card>
+          <div className="p-4">
+            <EmptyState
+              size="inline"
+              icon={<Server size={22} strokeWidth={1.5} />}
+              title={t("overview.connect.title")}
+              description={t("overview.connect.desc")}
+              action={
+                <Button onClick={() => navigate("settings")}>
+                  {t("overview.connect.action")}
+                  <ArrowRight size={14} />
+                </Button>
+              }
+            />
+            <ol className="mt-4 grid gap-4 sm:grid-cols-3">
+              {(["1", "2", "3"] as const).map((n) => (
+                <li key={n}>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {`0${n}`}
+                  </span>
+                  <h2 className="mt-2 text-ui font-medium">
+                    {tr(`overview.connect.step${n}.title`)}
+                  </h2>
+                  <p className="mt-1 text-caption">
+                    {tr(`overview.connect.step${n}.desc`)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
         </Card>
-        <SectionRow title={t("overview.connect.curl")} />
+        <GroupLabel as="h2" title={t("overview.connect.curl")} />
         <CodeBlock code={curl} language="bash" filename={baseUrl} />
       </DashboardPage>
     );
   // Several loaded models are the point of the page for a multi-model engine: they sit under the live card,
   // not below the charts and the quick actions.
-  const modelsFirst = (status?.models.filter((m) => m.loaded).length ?? 0) > 1;
+  // Settled by the first status of this visit: a model that loads later must not lift the section over the charts being read.
+  if (placedFirst.current == null && status)
+    placedFirst.current = status.models.filter((m) => m.loaded).length > 1;
+  const modelsFirst = placedFirst.current ?? false;
   const modelsSection = (
     <FoldSection title={t("overview.models.title")}>
-      <SectionRow
-        title={t("overview.models.title")}
-        action={
-          <Button size="sm" variant="ghost" onClick={() => navigate("models")}>
-            {t("overview.models.library")}
-            <ArrowRight size={13} />
-          </Button>
-        }
-      />
-      {status?.models.some(runsAlone) ? (
-        <ModelsActivity
-          status={status}
-          onOpen={(id) => navigate("models", id)}
-          onAct={
-            online
-              ? (id, action) => {
-                  location.hash = routeHref("models", { action, model: id });
-                }
-              : undefined
+      <section>
+        <GroupLabel
+          as="h2"
+          title={t("overview.models.title")}
+          action={
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => navigate("models")}
+            >
+              {t("overview.models.library")}
+              <ArrowRight size={13} />
+            </Button>
           }
         />
-      ) : (
-        <Card className="min-w-0 p-0">
-          <p className="px-5 py-5 text-sm text-muted-foreground sm:px-6">
-            {status
-              ? t("overview.models.none")
-              : t("overview.models.connectFirst")}
-          </p>
-        </Card>
-      )}
+        {status?.models.some(runsAlone) ? (
+          <ModelsActivity
+            status={status}
+            onOpen={(id) => navigate("models", id)}
+            onAct={
+              online
+                ? (id, action) => {
+                    location.hash = routeHref("models", { action, model: id });
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <Card className="min-w-0">
+            <div className="p-0">
+              <StateMessage
+                size="panel"
+                title={
+                  status
+                    ? t("overview.models.none")
+                    : t("overview.models.connectFirst")
+                }
+              />
+            </div>
+          </Card>
+        )}
+      </section>
     </FoldSection>
   );
 
@@ -719,7 +711,7 @@ export function Dashboard({
             disabled:
               !online ||
               !status?.models.some(
-                (model) => model.loaded && supportsChat(model),
+                (model) => supportsChat(model) && runsAlone(model),
               ),
             onSelect: () => navigate("playground"),
           },
@@ -798,17 +790,15 @@ export function Dashboard({
         />
       </div>
 
-      {/* Offline or refused: the banner says why; four empty placeholder cards would only add blank space.
-          While connecting, the skeleton cross-fades into the cards in the same grid cell (no pop, no shift). */}
       {status || engine.phase === "connecting" ? (
         <SkeletonSwap
           ready={status != null}
           skeleton={
-            <StatGrid data-stat-grid="">
+            <TileGrid data-stat-grid="">
               {[0, 1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-[104px] w-full rounded-lg" />
+                <Skeleton key={i} className="h-24" />
               ))}
-            </StatGrid>
+            </TileGrid>
           }
         >
           {status && (
@@ -823,23 +813,29 @@ export function Dashboard({
                   {t("overview.stats.scope")}
                 </p>
               )}
-              <div
-                className={`grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5 max-xl:[&>:last-child]:col-span-2 ${dim}`}
+              <TileGrid
+                className={`tabular-nums max-[42rem]:[&>:last-child]:col-span-2 @min-[42rem]/page:grid-cols-[1fr_1fr_1.3fr_1fr_1fr] ${dim}`}
                 data-testid="overview-stats"
                 data-stat-grid=""
               >
                 <SpeedPair status={status} />
                 <StatCard
-                  wrapSubtext
                   compact
+                  wrapSubtext={2}
+                  className="h-full"
                   icon={Timer}
                   label={t("overview.stats.ttft")}
+                  unit={
+                    ttft.median == null
+                      ? undefined
+                      : statFigure(formatMs(ttft.median)).unit
+                  }
                   value={
                     <span title={t("overview.tip.ttft")}>
                       {ttft.median == null ? (
                         <NoValue testId="ttft-none" />
                       ) : (
-                        <StatValue text={formatMs(ttft.median)} />
+                        statFigure(formatMs(ttft.median)).value
                       )}
                     </span>
                   }
@@ -854,8 +850,9 @@ export function Dashboard({
                   }
                 />
                 <StatCard
-                  wrapSubtext
                   compact
+                  wrapSubtext={2}
+                  className="h-full"
                   icon={Gauge}
                   label={t("overview.stats.prefixRate")}
                   value={
@@ -880,10 +877,12 @@ export function Dashboard({
                   }
                 />
                 <StatCard
-                  wrapSubtext
                   compact
+                  wrapSubtext={2}
+                  className="h-full"
                   icon={HardDrive}
                   label={t("overview.stats.metal")}
+                  unit="GB"
                   value={
                     <HugWidth>
                       <span
@@ -895,9 +894,6 @@ export function Dashboard({
                           digits={1}
                         />
                       </span>
-                      <span className="ml-1 text-xs font-normal text-muted-foreground">
-                        GB
-                      </span>
                     </HugWidth>
                   }
                   subtext={t("overview.stats.metalSub", {
@@ -905,7 +901,7 @@ export function Dashboard({
                     peak: number(memory?.peak_gb),
                   })}
                 />
-              </div>
+              </TileGrid>
             </>
           )}
         </SkeletonSwap>
@@ -913,7 +909,7 @@ export function Dashboard({
 
       {/* Live: what the engine is doing right now. Idle collapses to one compact card. */}
       <Card
-        className={`relative grid min-w-0 overflow-hidden p-0 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] ${dim}`}
+        className={`relative grid min-w-0 overflow-hidden p-0 @min-[60rem]/page:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] ${dim}`}
         data-testid="live-panel"
         data-quiet={quiet ? "true" : undefined}
       >
@@ -929,7 +925,7 @@ export function Dashboard({
           </div>
         )}
         <div
-          className={`flex min-w-0 flex-col justify-between gap-5 p-4 max-xl:order-2 ${quiet ? "invisible max-xl:hidden" : ""}`}
+          className={`flex min-w-0 flex-col justify-between gap-3 p-4 @max-[60rem]/page:order-2 ${quiet ? "invisible max-sm:hidden" : ""}`}
         >
           <div className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -986,7 +982,7 @@ export function Dashboard({
               className="mt-3"
               data={heroData}
               series={rates[heroMetric as "decode" | "prefill"]}
-              height={150}
+              height={104}
               idleLabel={t("overview.chart.quiet")}
               ariaLabel={
                 heroMetric === "decode"
@@ -1004,10 +1000,10 @@ export function Dashboard({
           </div>
         </div>
         <div
-          className={`flex min-w-0 flex-col gap-3 p-4 max-xl:order-1 ${quiet ? "invisible" : ""}`}
+          className={`flex min-w-0 flex-col gap-3 p-4 @max-[60rem]/page:order-1 ${quiet ? "invisible" : ""}`}
         >
           <div className="flex items-center justify-between gap-3">
-            <h2 className="yunui-section-title text-base font-semibold">
+            <h2>
               {t("overview.active.title")}
               {status && (
                 <span className="ml-2 text-muted-foreground tabular-nums">
@@ -1079,75 +1075,12 @@ export function Dashboard({
 
       {modelsFirst && modelsSection}
 
-      {hostShown && (
-        <FoldSection title={t("overview.host.title")}>
-          <HostPanel state={hostState} now={Date.now()} />
-        </FoldSection>
-      )}
-
-      <FoldSection title={t("overview.quick.title")}>
-        <SectionRow title={t("overview.quick.title")} />
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <QuickAction
-            icon={<Play size={18} strokeWidth={1.5} />}
-            title={t("overview.quick.prompt.title")}
-            caption={t("overview.quick.prompt.caption")}
-            onClick={() => navigate("playground")}
-          />
-          <QuickAction
-            icon={<HardDrive size={18} strokeWidth={1.5} />}
-            title={t("overview.quick.load.title")}
-            caption={t("overview.quick.load.caption")}
-            onClick={() => navigate("models")}
-          />
-          <QuickAction
-            icon={
-              quickCopy.state === "copied" ? (
-                <Check size={18} strokeWidth={1.5} />
-              ) : (
-                <Link2 size={18} strokeWidth={1.5} />
-              )
-            }
-            title={
-              quickCopy.state === "copied"
-                ? t("overview.quick.url.copied")
-                : t("overview.quick.url.title")
-            }
-            caption={`${baseUrl}/v1`}
-            onClick={() => void quickCopy.copy(`${baseUrl}/v1`)}
-          />
-          <QuickAction
-            icon={<Stethoscope size={18} strokeWidth={1.5} />}
-            title={t("overview.quick.diag.title")}
-            caption={t("overview.quick.diag.caption")}
-            onClick={() => navigate("diagnostics")}
-          />
-        </div>
-        {/* YunUI's "getting started" card: the request to copy, for the model picked here */}
-        <Card className="space-y-3 p-5">
-          {chatLoaded.length > 1 && (
-            <Field
-              label={t("overview.quick.snippetModel")}
-              className="max-w-72"
-            >
-              <ModelPicker
-                label={t("overview.quick.snippetModel")}
-                models={chatLoaded}
-                value={quickModel}
-                onChange={setQuickChoice}
-                className="w-72 max-w-full"
-              />
-            </Field>
-          )}
-          <CodeBlock code={curl} language="bash" filename="curl" />
-        </Card>
-      </FoldSection>
-
       <FoldSection title={t("overview.perf.title")}>
         {/* One crosshair, one zoom window and one time range for every chart below (hover a chart, all read that moment). */}
         <MetricChartGroup>
-          <div className={`space-y-6 ${dim}`}>
-            <SectionRow
+          <div className={`space-y-3 [&>:first-child]:mb-0 ${dim}`}>
+            <GroupLabel
+              as="h2"
               title={t("overview.perf.title")}
               action={
                 <div className="flex flex-wrap items-center gap-2">
@@ -1177,7 +1110,7 @@ export function Dashboard({
                 </div>
               }
             />
-            <div className="-mt-3 space-y-0.5 text-xs tabular-nums text-muted-foreground">
+            <div className="flex flex-wrap gap-x-3 px-1 text-xs tabular-nums text-muted-foreground">
               <p>
                 {engine.historyFrom != null
                   ? t("overview.perf.noteEngine", {
@@ -1188,101 +1121,124 @@ export function Dashboard({
               </p>
               <p>{t("overview.chart.scrub")}</p>
             </div>
-            <div className="grid gap-5 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-              <ChartCard
-                data-testid="throughput-panel"
-                title={t("overview.throughput.title")}
-                description={t("overview.throughput.desc")}
-                action={
-                  <SegmentedTray
-                    aria-label={t("overview.throughput.metric")}
-                    value={metric}
-                    onChange={setMetric}
-                    options={[
-                      { value: "decode", label: t("overview.series.decode") },
-                      { value: "prefill", label: t("overview.series.prefill") },
-                      {
-                        value: "both",
-                        label: t("overview.throughput.compare"),
-                      },
-                    ]}
-                  />
-                }
-              >
-                <SeriesChart
-                  busy={busy}
-                  data={data}
-                  series={throughputSeries}
-                  height={220}
-                  ariaLabel={t("overview.throughput.aria")}
-                  formatX={clock}
-                  formatY={formatNumber}
-                  maxGap={rangeGapMs}
-                  liveWindowMs={longRange.active ? undefined : rangeMs}
-                  refreshing={longRange.loading}
-                  markers={perfMarks}
-                  smoothed
-                  tools={{ smooth: true, log: true, expand: true }}
-                  expandTitle={t("overview.throughput.title")}
-                />
-                <Button
-                  className="mt-2"
-                  size="sm"
-                  variant="ghost"
-                  aria-expanded={table}
-                  onClick={() => setTable(!table)}
+            <div className="grid gap-3 @min-[52rem]/page:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+              <div className="min-w-0 space-y-3">
+                <ChartCard
+                  data-testid="throughput-panel"
+                  title={t("overview.throughput.title")}
+                  description={t("overview.throughput.desc")}
+                  action={
+                    <SegmentedTray
+                      aria-label={t("overview.throughput.metric")}
+                      value={metric}
+                      onChange={setMetric}
+                      options={[
+                        { value: "decode", label: t("overview.series.decode") },
+                        {
+                          value: "prefill",
+                          label: t("overview.series.prefill"),
+                        },
+                        {
+                          value: "both",
+                          label: t("overview.throughput.compare"),
+                        },
+                      ]}
+                    />
+                  }
                 >
-                  {table
-                    ? t("overview.throughput.hideTable")
-                    : t("overview.throughput.showTable")}
-                </Button>
-                {table && (
-                  <ScrollFade className="mt-3 max-h-60 overflow-auto">
-                    <Table
-                      scrollLabel={t("overview.throughput.tableLabel")}
-                      className={TABLE_CLASS}
-                    >
-                      <Thead>
-                        <Tr>
-                          <Th className="w-full">
-                            {t("overview.throughput.colTime")}
-                          </Th>
-                          <Th
-                            className="w-[1%] whitespace-nowrap"
-                            align="right"
-                          >
-                            {t("overview.series.decode")}
-                          </Th>
-                          <Th
-                            className="w-[1%] whitespace-nowrap"
-                            align="right"
-                          >
-                            {t("overview.series.prefill")}
-                          </Th>
-                          <Th
-                            className="w-[1%] whitespace-nowrap"
-                            align="right"
-                          >
-                            {t("overview.models.metalGb")}
-                          </Th>
-                        </Tr>
-                      </Thead>
-                      <Tbody>
-                        {points.slice(-200).map((p) => (
-                          <Tr key={p.at}>
-                            <Td className="w-full tabular-nums">
-                              {clock(p.at)}
-                            </Td>
-                            <Td className={NUM_CELL}>{number(p.decode)}</Td>
-                            <Td className={NUM_CELL}>{number(p.prefill)}</Td>
-                            <Td className={NUM_CELL}>{number(p.memActive)}</Td>
-                          </Tr>
-                        ))}
-                      </Tbody>
-                    </Table>
-                  </ScrollFade>
-                )}
-              </ChartCard>
+                  <SeriesChart
+                    busy={busy}
+                    data={data}
+                    series={throughputSeries}
+                    height={130}
+                    ariaLabel={t("overview.throughput.aria")}
+                    formatX={clock}
+                    formatY={formatNumber}
+                    maxGap={rangeGapMs}
+                    liveWindowMs={longRange.active ? undefined : rangeMs}
+                    refreshing={longRange.loading}
+                    markers={perfMarks}
+                    smoothed
+                    tools={{ smooth: true, log: true, expand: true }}
+                    expandTitle={t("overview.throughput.title")}
+                  />
+                  <Button
+                    className="mt-2"
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={table}
+                    onClick={() => setTable(!table)}
+                  >
+                    {table
+                      ? t("overview.throughput.hideTable")
+                      : t("overview.throughput.showTable")}
+                  </Button>
+                  {table && (
+                    <DataTable
+                      className="mt-3"
+                      label={t("overview.throughput.tableLabel")}
+                      labels={tableLabels()}
+                      columnMenu={false}
+                      maxHeight={240}
+                      rows={points.slice(-200)}
+                      rowId={(p) => String(p.at)}
+                      rowLabel={(p) => clock(p.at)}
+                      emptyState={
+                        <StateMessage
+                          size="line"
+                          title={t("overview.chart.noDataHere")}
+                        />
+                      }
+                      columns={[
+                        {
+                          id: "at",
+                          header: t("overview.throughput.colTime"),
+                          sortable: true,
+                          cell: (p) => (
+                            <span className="tabular-nums">{clock(p.at)}</span>
+                          ),
+                        },
+                        ...(
+                          [
+                            ["decode", t("overview.series.decode")],
+                            ["prefill", t("overview.series.prefill")],
+                            ["memActive", t("overview.models.metalGb")],
+                          ] as const
+                        ).map(([key, header]) => ({
+                          id: key,
+                          header,
+                          align: "right" as const,
+                          width: "content" as const,
+                          sortable: true,
+                          sortValue: (p: (typeof points)[number]) => p[key],
+                          cell: (p: (typeof points)[number]) => number(p[key]),
+                        })),
+                      ]}
+                    />
+                  )}
+                </ChartCard>
+                <ChartCard
+                  data-testid="concurrency-panel"
+                  title={t("overview.concurrency.title")}
+                  description={t("overview.concurrency.desc")}
+                >
+                  <SeriesChart
+                    busy={busy}
+                    data={data}
+                    series={requestSeries()}
+                    height={110}
+                    ariaLabel={t("overview.concurrency.aria")}
+                    formatX={clock}
+                    formatY={formatCount}
+                    maxGap={rangeGapMs}
+                    liveWindowMs={longRange.active ? undefined : rangeMs}
+                    refreshing={longRange.loading}
+                    markers={perfMarks}
+                    tools={{ expand: true }}
+                    expandTitle={t("overview.concurrency.title")}
+                  />
+                </ChartCard>
+              </div>
               <ChartCard
                 data-testid="memory-panel"
                 title={t("overview.stats.metal")}
@@ -1298,12 +1254,9 @@ export function Dashboard({
                 }
               >
                 {!memory ? (
-                  <EmptyValue
-                    className="text-base font-semibold"
-                    label={<>{t("overview.health.checking")}</>}
-                  />
+                  <EmptyValue label={<>{t("overview.health.checking")}</>} />
                 ) : (
-                  <p className="text-2xl font-semibold tabular-nums">
+                  <p className="text-base font-medium tabular-nums">
                     <HugWidth>
                       <span className="tabular-nums">
                         {fixed(memory?.active_gb)}
@@ -1354,7 +1307,7 @@ export function Dashboard({
                     formatValue={(v) => `${number(v)} GB`}
                   />
                 </div>
-                <DetailList className="mt-4">
+                <DetailList className="mt-2">
                   <DetailRow
                     label={t("overview.memory.peak")}
                     value={
@@ -1386,7 +1339,7 @@ export function Dashboard({
                   className="mt-4"
                   data={data}
                   series={memorySeries()}
-                  height={120}
+                  height={190}
                   ariaLabel={t("overview.memory.aria")}
                   formatX={clock}
                   formatY={formatNumber}
@@ -1401,27 +1354,6 @@ export function Dashboard({
               </ChartCard>
             </div>
 
-            <ChartCard
-              data-testid="concurrency-panel"
-              title={t("overview.concurrency.title")}
-              description={t("overview.concurrency.desc")}
-            >
-              <SeriesChart
-                busy={busy}
-                data={data}
-                series={requestSeries()}
-                height={180}
-                ariaLabel={t("overview.concurrency.aria")}
-                formatX={clock}
-                formatY={formatCount}
-                maxGap={rangeGapMs}
-                liveWindowMs={longRange.active ? undefined : rangeMs}
-                refreshing={longRange.loading}
-                markers={perfMarks}
-                tools={{ expand: true }}
-                expandTitle={t("overview.concurrency.title")}
-              />
-            </ChartCard>
             <ModelsChart
               status={status}
               points={points}
@@ -1432,6 +1364,47 @@ export function Dashboard({
         </MetricChartGroup>
       </FoldSection>
       {!modelsFirst && modelsSection}
+      {hostShown && (
+        <FoldSection title={t("overview.host.title")}>
+          <HostPanel state={hostState} now={Date.now()} />
+        </FoldSection>
+      )}
+
+      <FoldSection title={t("overview.quick.title")}>
+        <section>
+          <GroupLabel
+            as="h2"
+            title={t("overview.quick.title")}
+            description={<span className="font-mono">{`${baseUrl}/v1`}</span>}
+            action={
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void quickCopy.copy(`${baseUrl}/v1`)}
+              >
+                {quickCopy.state === "copied" ? (
+                  <Check size={13} />
+                ) : (
+                  <Link2 size={13} />
+                )}
+                {quickCopy.state === "copied"
+                  ? t("overview.quick.url.copied")
+                  : t("overview.quick.url.title")}
+              </Button>
+            }
+          />
+          {chatLoaded.length > 1 && (
+            <ModelPicker
+              label={t("overview.quick.snippetModel")}
+              models={chatLoaded}
+              value={quickModel}
+              onChange={setQuickChoice}
+              className="mb-2 w-72 max-w-full"
+            />
+          )}
+          <CodeBlock code={curl} language="bash" filename="curl" />
+        </section>
+      </FoldSection>
     </DashboardPage>
   );
 }

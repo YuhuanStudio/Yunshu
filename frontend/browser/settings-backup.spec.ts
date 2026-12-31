@@ -5,7 +5,7 @@ test("backup previews additions and replacements and restores without keys", asy
   page,
 }) => {
   await waitingEngine(page);
-  await page.goto("/console/#/settings");
+  await page.goto("/console/#/settings/connection");
   await page.evaluate(async () => {
     const request = indexedDB.open("yunshu-playground", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("library");
@@ -45,24 +45,6 @@ test("backup previews additions and replacements and restores without keys", asy
       tx.onerror = () => reject(tx.error);
     });
     db.close();
-    localStorage.setItem(
-      `yunshu.console.playground:${location.origin}`,
-      JSON.stringify({
-        history: [],
-        presets: [
-          {
-            id: "legacy",
-            name: "Legacy preset",
-            system: "",
-            temperature: 0.7,
-            maxTokens: null,
-            thinking: "auto",
-            format: "text",
-            model: "m",
-          },
-        ],
-      }),
-    );
     localStorage.setItem("secret-test", "secret-value");
   });
   const backup = {
@@ -93,11 +75,14 @@ test("backup previews additions and replacements and restores without keys", asy
     ],
     modelDefaults: {},
   };
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "backup.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(backup)),
-  });
+  await page
+    .getByTestId("settings-dialog")
+    .locator('input[type="file"]')
+    .setInputFiles({
+      name: "backup.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(backup)),
+    });
   await expect(page.getByText("將新增 1 項，取代 1 項。")).toBeVisible();
   // each item stands in a row with what happens to it
   await expect(
@@ -115,10 +100,10 @@ test("backup previews additions and replacements and restores without keys", asy
   expect(text).toContain("Replacement");
   expect(text).toContain("New preset");
   expect(text).toContain("Other service");
-  expect(text).toContain("Legacy preset");
   expect(text).toContain("http://other.example");
   expect(text).not.toContain("secret-value");
   await page
+    .getByTestId("settings-dialog")
     .locator('input[type="file"]')
     .setInputFiles({
       name: "roundtrip.json",
@@ -126,5 +111,5 @@ test("backup previews additions and replacements and restores without keys", asy
       buffer: Buffer.from(text),
     });
   await expect(page.getByText(/Other service/)).toBeVisible();
-  await expect(page.getByText("將新增 0 項，取代 4 項。")).toBeVisible();
+  await expect(page.getByText("將新增 0 項，取代 3 項。")).toBeVisible();
 });

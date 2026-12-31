@@ -1,3 +1,4 @@
+import { DetailList, DetailRow, GroupLabel } from "@yuhuanowo/yunui/patterns";
 import { useEffect, useState } from "react";
 import { Card } from "@yuhuanowo/yunui";
 import type { Connection } from "./api";
@@ -71,13 +72,15 @@ export function CacheLifecyclePanel({
       </p>
     );
   return (
-    <div className="space-y-3" data-testid="cache-lifecycle">
-      <div>
-        <h2 className="heading-md">{t("cache.life.title")}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {t("cache.life.desc")}
-        </p>
-      </div>
+    <div
+      className="space-y-2 [&>:first-child]:mb-0"
+      data-testid="cache-lifecycle"
+    >
+      <GroupLabel
+        as="h2"
+        title={t("cache.life.title")}
+        description={t("cache.life.desc")}
+      />
       {data.map((m) => {
         const rate = requestHitRate(m);
         const bytes = [
@@ -106,65 +109,67 @@ export function CacheLifecyclePanel({
             t("cache.life.entries", { n: number(m.entries, 0) }),
         ].filter(Boolean);
         return (
-          <Card
-            key={m.model}
-            className="min-w-0 space-y-3 p-4"
-            data-model={m.model}
-          >
-            <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold" title={m.model}>
-                {t("cache.life.model", { model: modelLabel(m.model) })}
-              </h3>
-              {bytes.length > 0 && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {bytes.join(" · ")}
+          <Card key={m.model} className="min-w-0" data-model={m.model}>
+            <div className="space-y-3 p-4">
+              <div className="min-w-0">
+                <h3 className="truncate text-sm font-semibold" title={m.model}>
+                  {t("cache.life.model", { model: modelLabel(m.model) })}
+                </h3>
+                {bytes.length > 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {bytes.join(" · ")}
+                  </p>
+                )}
+              </div>
+              {m.counters.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("cache.life.empty")}
                 </p>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2 @min-[60rem]/page:grid-cols-4">
+                  {STAGES.map((stage) => {
+                    const rows = m.counters.filter((c) => c.stage === stage);
+                    if (rows.length === 0) return null;
+                    return (
+                      <section
+                        key={stage}
+                        data-stage={stage}
+                        className="min-w-0"
+                      >
+                        <h4 className="text-xs font-semibold text-muted-foreground">
+                          {/* i18n-keys: cache.life.stage. */}
+                          {tr(`cache.life.stage.${stage}`)}
+                        </h4>
+                        <DetailList
+                          className="mt-1"
+                          ariaLabel={tr(`cache.life.stage.${stage}`)}
+                        >
+                          {rows.map((c) => (
+                            <DetailRow
+                              key={c.id}
+                              // i18n-keys: cache.life.counter.
+                              label={tr(`cache.life.counter.${c.id}`)}
+                              value={
+                                <span data-counter={c.id}>
+                                  {number(c.value, 0)}
+                                </span>
+                              }
+                            />
+                          ))}
+                          {stage === "hits" && rate != null && (
+                            <div className="text-xs text-muted-foreground">
+                              {t("cache.life.hitRate", {
+                                pct: percent(rate, 1),
+                              })}
+                            </div>
+                          )}
+                        </DetailList>
+                      </section>
+                    );
+                  })}
+                </div>
               )}
             </div>
-            {m.counters.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {t("cache.life.empty")}
-              </p>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {STAGES.map((stage) => {
-                  const rows = m.counters.filter((c) => c.stage === stage);
-                  if (rows.length === 0) return null;
-                  return (
-                    <section key={stage} data-stage={stage} className="min-w-0">
-                      <h4 className="text-xs font-semibold text-muted-foreground">
-                        {/* i18n-keys: cache.life.stage. */}
-                        {tr(`cache.life.stage.${stage}`)}
-                      </h4>
-                      <dl className="mt-1 space-y-1 text-sm">
-                        {rows.map((c) => (
-                          <div
-                            key={c.id}
-                            className="flex items-baseline justify-between gap-3"
-                            data-counter={c.id}
-                          >
-                            <dt className="min-w-0 text-muted-foreground">
-                              {/* i18n-keys: cache.life.counter. */}
-                              {tr(`cache.life.counter.${c.id}`)}
-                            </dt>
-                            <dd className="shrink-0 tabular-nums">
-                              {number(c.value, 0)}
-                            </dd>
-                          </div>
-                        ))}
-                        {stage === "hits" && rate != null && (
-                          <div className="text-xs text-muted-foreground">
-                            {t("cache.life.hitRate", {
-                              pct: percent(rate, 1),
-                            })}
-                          </div>
-                        )}
-                      </dl>
-                    </section>
-                  );
-                })}
-              </div>
-            )}
           </Card>
         );
       })}

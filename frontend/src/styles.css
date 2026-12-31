@@ -29,12 +29,6 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans);
 }
-* {
-  box-sizing: border-box;
-}
-::selection {
-  background: var(--accent-muted);
-}
 
 /* Numbers in tables and definition lists never change width as values update. */
 td,
@@ -44,72 +38,50 @@ output {
   font-variant-numeric: tabular-nums;
 }
 
-/* The top bar's pills float over the page; the page pads past them with --bar-clear (safe area or 16 px, plus the pill row). */
+/* The window: YunUI's AppShell (sidebar and top bar), and in its page one panel, the same on every page. */
 .shell-column {
-  --bar-clear: calc(max(1rem, env(safe-area-inset-top)) + 2.5rem);
+  /* where the panel starts under the bar: the workbench opens at the same line */
+  --bar-h: 3.75rem;
+  /* the panel scrolls inside itself: a table's selection bar sticks to the panel's top, not under the shell's bar */
+  --yunui-dt-bar-top: 0px;
 }
-
-/* The top bar: the controls at its right are YunUI's capsule toolbar. The pills at its left (breadcrumb, title,
-   status) truncate and give way, which a capsule's wrapper cannot say, so they take the same surface here. One height
-   for all. */
-:root {
-  --bar-pill-h: 2.25rem;
-}
-.shell-bar .bar-pill {
-  height: var(--bar-pill-h);
-  min-height: var(--bar-pill-h);
-}
-.shell-bar .bar-pill-icon {
-  height: var(--bar-pill-h);
-  width: var(--bar-pill-h);
-  min-height: var(--bar-pill-h);
-  min-width: var(--bar-pill-h);
-  padding: 0;
-}
-.shell-bar .card {
-  background: var(--color-popover);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-raised);
-}
-
-/* Safe areas (viewport-fit=cover): nothing sits under the Dynamic Island or the home indicator. */
-.safe-top-4 {
-  padding-top: max(1rem, env(safe-area-inset-top));
-}
-.safe-top-5 {
-  padding-top: max(1.25rem, env(safe-area-inset-top));
-}
-.safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom);
-}
-.safe-x {
-  padding-left: max(1rem, env(safe-area-inset-left));
-  padding-right: max(1rem, env(safe-area-inset-right));
+.shell-panel {
+  background: var(--color-background);
 }
 @media (min-width: 1024px) {
-  .safe-x {
-    padding-left: max(1.5rem, env(safe-area-inset-left));
-    padding-right: max(1.5rem, env(safe-area-inset-right));
+  .shell-column {
+    padding-right: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+  .shell-panel {
+    border: 1px solid var(--border-subtle);
+    border-radius: 18px;
   }
 }
+/* A capsule of the top bar whose content a page has not put there yet. */
+[data-yunui="app-shell"] header div:has(> [data-bar-slot]:empty) {
+  display: none;
+}
+
+/* The status islands' outline: the edge a floating StatusPill draws is the theme's --border-default, set here for the
+   band to the colours the islands have had (YunUI 0.2.21's; the darker ones of 0.3.0 are not seen on an island). */
+:root {
+  --island-line: #e4e4e7;
+}
+.dark {
+  --island-line: #3f3f46;
+}
+.true-black {
+  --island-line: #333333;
+}
+[data-testid="status-band"] {
+  --border-default: var(--island-line);
+}
+
 /* A heading that receives focus after navigation is a landmark, not a control: no ring. */
 h1[tabindex="-1"]:focus,
 h1[tabindex="-1"]:focus-visible {
   outline: none;
-}
-
-/* A stat card's sub-line wraps (wrapSubtext). Two lines of room are kept, so a wrap moves nothing below it, and its
-   digits have one width. */
-[data-yunui-density="compact"] .yunui-stat-sub[data-wrap] {
-  min-height: 2lh;
-  text-overflow: clip;
-  font-variant-numeric: tabular-nums;
-}
-/* Phone: 2-up tiles carry the label and the number; the sub-lines live in the strip and on Requests. */
-@media (max-width: 639px) {
-  [data-stat-grid] .yunui-stat-sub {
-    display: none;
-  }
 }
 
 /* No pull-to-refresh and no rubber-band on the page itself: the console scrolls inside its own
@@ -174,7 +146,6 @@ body {
    opacity change (their offset and blur are zero by token), so presence is still readable. */
 @media (prefers-reduced-motion: reduce) {
   .live-appear,
-  .live-point-in,
   .live-row[data-leaving],
   .live-row[data-leaving] > .live-row-inner,
   .live-slot[data-leaving] > .live-row-inner {
@@ -321,43 +292,27 @@ body {
   overflow-wrap: break-word;
 }
 
-/* The status band floats over the page bottom: a veil of the window colour (blurred, fading upward) sits behind the capsules so page
-   text never shows through the gaps between them. Pages clear the same height with --island-clear. */
-[data-testid="status-band"]::before {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  height: calc(var(--island-clear, 3.75rem) + 0.75rem);
-  pointer-events: none;
-  z-index: -1;
-  background: linear-gradient(
-    to top,
-    var(--bg-window) 62%,
-    color-mix(in srgb, var(--bg-window) 0%, transparent)
-  );
-  backdrop-filter: blur(6px);
-  mask-image: linear-gradient(to top, #000 70%, transparent);
+/* Settings › Appearance › Motion. Subtle is what a reduced-motion system gets; off stands still. */
+:root[data-motion="calm"] {
+  --enter-offset: 0px;
+  --enter-blur: 0px;
+  --pop-scale: 1;
+  --dur-base: 100ms;
+  --dur-slow: 120ms;
+  --dur-spring: 120ms;
 }
-
-/* The top bar floats the same way: what scrolls under it (a page's tabs) is veiled, never read between the capsules. */
-/* A chat page is one surface to its edges and nothing of it scrolls under the bars: no veil of the window colour,
-   the capsules float on the chat itself. */
-[data-chat] .shell-bar::before,
-[data-chat] [data-testid="status-band"]::before {
+:root[data-motion="off"] {
+  --enter-offset: 0px;
+  --enter-blur: 0px;
+  --pop-scale: 1;
+  --dur-instant: 0ms;
+  --dur-fast: 0ms;
+  --dur-base: 0ms;
+  --dur-slow: 0ms;
+  --dur-spring: 0ms;
+  --dur-roll: 0ms;
+  --dur-settle: 0ms;
+}
+:root[data-stats="off"] [data-reply-stats] {
   display: none;
-}
-.shell-bar::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: calc(var(--bar-clear) + 0.75rem);
-  pointer-events: none;
-  z-index: -1;
-  background: linear-gradient(
-    to bottom,
-    var(--bg-window) 84%,
-    color-mix(in srgb, var(--bg-window) 0%, transparent)
-  );
-  backdrop-filter: blur(6px);
-  mask-image: linear-gradient(to bottom, #000 90%, transparent);
 }

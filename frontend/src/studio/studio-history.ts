@@ -3,13 +3,8 @@
  * browser's IndexedDB. Every call is wrapped: without storage (a private window, blocked site data) the
  * page still works and history lasts until the tab closes.
  */
-export type StudioKind =
-  | "image"
-  | "video"
-  | "speech"
-  | "transcribe"
-  | "read"
-  | "voice";
+const KINDS = ["image", "video", "speech", "transcribe", "read"] as const;
+export type StudioKind = (typeof KINDS)[number];
 
 export interface StudioEntry {
   id: string;
@@ -81,13 +76,17 @@ export function indexedDbBackend(idb: IDBFactory): HistoryBackend {
       } catch (error) {
         if (!e.blob) throw error;
         const { blob, ...rest } = e;
-        await write({ ...rest, bytes: await blob.arrayBuffer(), type: blob.type });
+        await write({
+          ...rest,
+          bytes: await blob.arrayBuffer(),
+          type: blob.type,
+        });
       }
     },
     all: async () =>
-      (
-        (await wrap((await store("readonly")).getAll())) as StoredEntry[]
-      ).map(restored),
+      ((await wrap((await store("readonly")).getAll())) as StoredEntry[]).map(
+        restored,
+      ),
     remove: async (id) =>
       void (await wrap((await store("readwrite")).delete(id))),
     clear: async (kind) => {
@@ -118,31 +117,53 @@ export function createHistory(primary: HistoryBackend | null) {
     }
     return mem(fallback);
   };
+  // several views read the same history at once (the create pages stay mounted beside "all works")
+  const listeners = new Set<() => void>();
+  const changed = async <T>(done: Promise<T>): Promise<T> => {
+    const value = await done;
+    listeners.forEach((l) => l());
+    return value;
+  };
   return {
     get persistent() {
       return persistent;
     },
+    /** Called after every write; returns the way to stop. */
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
     put: (e: StudioEntry) =>
-      use(
-        (b) => b.put(e),
-        (b) => b.put(e),
+      changed(
+        use(
+          (b) => b.put(e),
+          (b) => b.put(e),
+        ),
       ),
-    list: async (kind: StudioKind): Promise<StudioEntry[]> => {
+    list: async (kind?: StudioKind): Promise<StudioEntry[]> => {
       const all = await use(
         (b) => b.all(),
         (b) => b.all(),
       );
-      return all.filter((e) => e.kind === kind).sort((a, b) => b.createdAt - a.createdAt);
+      return all
+        .filter((e) =>
+          kind ? e.kind === kind : KINDS.includes(e.kind as StudioKind),
+        )
+        .sort((a, b) => b.createdAt - a.createdAt);
     },
     remove: (id: string) =>
-      use(
-        (b) => b.remove(id),
-        (b) => b.remove(id),
+      changed(
+        use(
+          (b) => b.remove(id),
+          (b) => b.remove(id),
+        ),
       ),
     clear: (kind?: StudioKind) =>
-      use(
-        (b) => b.clear(kind),
-        (b) => b.clear(kind),
+      changed(
+        use(
+          (b) => b.clear(kind),
+          (b) => b.clear(kind),
+        ),
       ),
   };
 }
@@ -153,7 +174,8 @@ export function studioHistory() {
   if (!shared) {
     let backend: HistoryBackend | null = null;
     try {
-      if (typeof indexedDB !== "undefined") backend = indexedDbBackend(indexedDB);
+      if (typeof indexedDB !== "undefined")
+        backend = indexedDbBackend(indexedDB);
     } catch {
       backend = null;
     }

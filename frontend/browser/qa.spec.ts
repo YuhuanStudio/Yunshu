@@ -104,6 +104,20 @@ test.describe("verification page", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a run with no recorded checks is not called passed", async ({
+    page,
+  }) => {
+    await mock(page);
+    await page.route("**/v1/yunshu/qa/runs/*/cells", (route) =>
+      json(route, { object: "list", data: [] }),
+    );
+    await page.goto(QA_URL);
+    await expect(page.getByTestId("qa-no-cells")).toContainText(
+      "沒有記錄任何項目",
+    );
+    await expect(page.getByTestId("qa-green")).toHaveCount(0);
+  });
+
   test("an engine without a result store shows the evaluations alone", async ({
     page,
   }) => {
@@ -115,11 +129,13 @@ test.describe("verification page", () => {
     expect(errors).toEqual([]);
   });
 
-  test("it is a tab of Diagnostics", async ({ page }) => {
+  test("it is one of the engine's tabs", async ({ page }) => {
     await mock(page);
     await page.goto(QA_URL);
     await expect(
-      page.getByTestId("page-tabs").getByRole("button", { name: "品質驗證" }),
-    ).toHaveAttribute("aria-current", "true");
+      page
+        .getByTestId("engine-side")
+        .getByRole("link", { name: "品質驗證", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
   });
 });

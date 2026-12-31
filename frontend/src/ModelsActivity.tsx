@@ -1,6 +1,7 @@
 import { FishAudioNotice } from "./FishAudioNotice";
 import { Button, Card, EmptyValue, StatusIndicator } from "@yuhuanowo/yunui";
 import { Play, Square } from "lucide-react";
+import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
 import { ModelName } from "./ModelName";
 import { useMemo, useState } from "react";
 import { ByteValue } from "./ByteValue";
@@ -70,7 +71,6 @@ function EmptyRate({
       <EmptyValue
         label={t("models.rate.emptyWindow", { s })}
         why={t("models.rate.whyWindow", { n: view.totalRequests, s })}
-        className="text-xs"
       />
     );
   }
@@ -81,7 +81,6 @@ function EmptyRate({
         known ? `models.rate.empty.${id}` : "models.rate.empty.generic",
       )}
       why={tr(known ? `models.rate.why.${id}` : "models.rate.why.generic")}
-      className="text-xs"
     />
   );
 }
@@ -98,23 +97,25 @@ export function RateList({
   modelId?: string;
 }) {
   return (
-    <dl
-      className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs"
-      data-testid={testId}
-    >
-      {view.rates.slice(0, max).map((r) => (
-        <div key={r.id} className="contents">
-          <dt className="text-muted-foreground">{rateLabel(r.id)}</dt>
-          <dd className="text-right tabular-nums" data-rate={r.id}>
-            {r.value == null ? (
-              <EmptyRate id={r.id} view={view} modelId={modelId} />
-            ) : (
-              rateText(r)
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div data-testid={testId}>
+      <DetailList>
+        {view.rates.slice(0, max).map((r) => (
+          <DetailRow
+            key={r.id}
+            label={rateLabel(r.id)}
+            value={
+              <span data-rate={r.id}>
+                {r.value == null ? (
+                  <EmptyRate id={r.id} view={view} modelId={modelId} />
+                ) : (
+                  rateText(r)
+                )}
+              </span>
+            }
+          />
+        ))}
+      </DetailList>
+    </div>
   );
 }
 
@@ -133,96 +134,101 @@ export function ModelCard({
   const memory = parseMemory(model);
   return (
     <Card
-      className="relative min-w-0 p-4 transition-colors hover:bg-muted/30"
+      className="relative min-w-0"
+      hover
       data-testid={`model-card-${model.id}`}
     >
-      <ModelName
-        id={model.id}
-        size="card"
-        link
-        stretch
-        modalities
-        meta={
-          <StatusIndicator
-            status={
-              model.loading ? "away" : model.loaded ? "online" : "neutral"
-            }
-          />
-        }
-      />
-      <FishAudioNotice model={model} />
-      <div>
-        <div className="mt-2 flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
-          <span>
-            {model.loaded && !model.loading
-              ? [
-                  model.expires_in_s != null
-                    ? t("overview.models.unloadIn", {
-                        t: elapsed(model.expires_in_s),
-                      })
-                    : model.pinned
-                      ? t("overview.models.pinned")
-                      : t("overview.models.loaded"),
-                  activity && activity.active > 0
-                    ? t("overview.models.inFlight", { n: activity.active })
-                    : t("overview.models.idle"),
-                ].join(" · ")
-              : model.loading
-                ? t("overview.models.loading")
-                : t("overview.models.notLoaded")}
-          </span>
-          <span className="tabular-nums" data-testid="model-memory">
-            {memory?.totalBytes != null ? (
-              <ByteValue bytes={memory.totalBytes} />
-            ) : (
-              sizeGb(model.size_gb)
-            )}
-            {memory?.weightsEstimated
-              ? ` ${t("overview.models.estimate")}`
-              : ""}
-          </span>
-        </div>
-        {model.loaded && activity && (
-          <div className="mt-2 border-t border-border/60 pt-2">
-            <RateList view={activity} modelId={model.id} />
-            <p className="mt-1 text-xs text-muted-foreground">
-              {activity.requests > 0
-                ? t("overview.models.windowRequests", {
-                    n: activity.requests,
-                    s: Math.round(activity.windowS),
-                  })
-                : t("overview.models.noRecent", {
-                    n: activity.totalRequests,
-                  })}
-            </p>
-          </div>
-        )}
-        {model.loaded && !activity && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t("overview.models.noActivity")}
-          </p>
-        )}
-        {onAct && (
-          <div className="relative z-10 mt-3 flex justify-end">
-            <Button
-              size="sm"
-              variant="secondary"
-              data-testid={`model-act-${model.loaded ? "unload" : "load"}`}
-              disabled={model.loading || (model.loaded && model.pinned)}
-              title={
-                model.loaded && model.pinned
-                  ? t("models.actions.pinnedReason")
-                  : undefined
+      <div className="p-4">
+        <ModelName
+          id={model.id}
+          size="card"
+          link
+          stretch
+          modalities
+          meta={
+            <StatusIndicator
+              status={
+                model.loading ? "away" : model.loaded ? "online" : "neutral"
               }
-              onClick={() => onAct(model.id, model.loaded ? "unload" : "load")}
-            >
-              {model.loaded ? <Square size={12} /> : <Play size={12} />}
-              {model.loaded
-                ? t("models.actions.unload")
-                : t("models.actions.load")}
-            </Button>
+            />
+          }
+        />
+        <FishAudioNotice model={model} />
+        <div>
+          <div className="mt-2 flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              {model.loaded && !model.loading
+                ? [
+                    model.expires_in_s != null
+                      ? t("overview.models.unloadIn", {
+                          t: elapsed(model.expires_in_s),
+                        })
+                      : model.pinned
+                        ? t("overview.models.pinned")
+                        : t("overview.models.loaded"),
+                    activity && activity.active > 0
+                      ? t("overview.models.inFlight", { n: activity.active })
+                      : t("overview.models.idle"),
+                  ].join(" · ")
+                : model.loading
+                  ? t("overview.models.loading")
+                  : t("overview.models.notLoaded")}
+            </span>
+            <span className="tabular-nums" data-testid="model-memory">
+              {memory?.totalBytes != null ? (
+                <ByteValue bytes={memory.totalBytes} />
+              ) : (
+                sizeGb(model.size_gb)
+              )}
+              {memory?.weightsEstimated
+                ? ` ${t("overview.models.estimate")}`
+                : ""}
+            </span>
           </div>
-        )}
+          {model.loaded && activity && (
+            <div className="mt-2 border-t border-border/60 pt-2">
+              <RateList view={activity} modelId={model.id} />
+              <p className="mt-1 text-xs text-muted-foreground">
+                {activity.requests > 0
+                  ? t("overview.models.windowRequests", {
+                      n: activity.requests,
+                      s: Math.round(activity.windowS),
+                    })
+                  : t("overview.models.noRecent", {
+                      n: activity.totalRequests,
+                    })}
+              </p>
+            </div>
+          )}
+          {model.loaded && !activity && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t("overview.models.noActivity")}
+            </p>
+          )}
+          {onAct && (
+            <div className="relative z-10 mt-3 flex justify-end">
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid={`model-act-${model.loaded ? "unload" : "load"}`}
+                disabled={model.loading || (model.loaded && model.pinned)}
+                title={
+                  model.loaded && model.pinned
+                    ? t("models.actions.pinnedReason")
+                    : undefined
+                }
+                onClick={() =>
+                  onAct(model.id, model.loaded ? "unload" : "load")
+                }
+              >
+                {model.loaded ? <Square size={12} /> : <Play size={12} />}
+                {model.loaded
+                  ? t("models.actions.unload")
+                  : t("models.actions.load")}
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
     </Card>
   );
@@ -284,79 +290,6 @@ export function ModelsActivity({
           <ModelCard key={m.id} model={m} onOpen={onOpen} onAct={onAct} />
         ))}
       </div>
-    </div>
-  );
-}
-
-/** The model detail page's activity block: every rate of its family, what it holds, how much it has done. */
-export function ModelActivityBlock({
-  model,
-  bare = false,
-}: {
-  model: EngineModelStatus;
-  /** The Live tab: no memory list (it has its own strip), and an idle window shows one line, not empty rates. */
-  bare?: boolean;
-}) {
-  const activity = parseActivity(model);
-  const memory = bare ? null : parseMemory(model);
-  if (!model.loaded) return null;
-  return (
-    <div className="space-y-3" data-testid="model-activity">
-      {activity ? (
-        <>
-          {(!bare || activity.requests > 0) && (
-            <RateList
-              view={activity}
-              max={6}
-              testId="model-activity-rates"
-              modelId={model.id}
-            />
-          )}
-          <p className="text-xs text-muted-foreground">
-            {activity.requests > 0
-              ? t("overview.models.windowRequests", {
-                  n: activity.requests,
-                  s: Math.round(activity.windowS),
-                })
-              : t("overview.models.noRecent", { n: activity.totalRequests })}
-            {activity.active > 0
-              ? ` · ${t("overview.models.inFlight", { n: activity.active })}`
-              : ""}
-          </p>
-        </>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {t("overview.models.noActivity")}
-        </p>
-      )}
-      {memory && (
-        <dl
-          className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-t border-border/60 pt-2 text-xs"
-          data-testid="model-memory-parts"
-        >
-          {(
-            [
-              ["weights", memory.weightsBytes],
-              ["apc", memory.apcBytes],
-              ["kv", memory.kvBytes],
-            ] as const
-          )
-            .filter(([part, bytes]) => part === "weights" || bytes != null)
-            .map(([part, bytes]) => (
-              <div key={part} className="contents">
-                <dt className="text-muted-foreground">
-                  {t(`models.detail.memory.part.${part}`)}
-                </dt>
-                <dd className="text-right tabular-nums">
-                  {bytes != null ? <ByteValue bytes={bytes} /> : "—"}
-                  {part === "weights" && memory.weightsEstimated
-                    ? ` ${t("overview.models.estimate")}`
-                    : ""}
-                </dd>
-              </div>
-            ))}
-        </dl>
-      )}
     </div>
   );
 }

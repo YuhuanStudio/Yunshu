@@ -112,5 +112,5 @@ test("image to text: disabled with the reason when no OCR or vision model is loa
   await page.getByRole("button", { name: "更多操作" }).click();
   const button = page.getByRole("menuitem", { name: "圖片辨識" });
   await expect(button).toBeDisabled();
-  await expect(button).toHaveAttribute("title", /沒有載入 OCR 或視覺模型/);
+  await expect(button).toContainText("需要先載入 OCR 或視覺模型");
 });

@@ -107,7 +107,7 @@ async function ask(page: Page, logprobs: boolean) {
     await page.getByRole("switch", { name: "Token 信心（logprobs）" }).click();
     await closeParams(page);
   }
-  await page.getByPlaceholder("輸入測試提示詞…").fill("hi");
+  await page.getByPlaceholder("輸入訊息…").fill("hi");
   await page.keyboard.press("Enter");
 }
 

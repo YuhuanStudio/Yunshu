@@ -7,6 +7,9 @@ import {
 import {
   Button,
   Card,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   IconButton,
   SegmentedTray,
   StatusIndicator,
@@ -23,10 +26,9 @@ import {
   type AgentCompareColumn,
   type AgentReplyProps,
 } from "@yuhuanowo/yunui/ai";
-import { ModelSelect } from "@yuhuanowo/yunui/pickers";
 import { ChevronDown, Plus, X } from "lucide-react";
 import type { EngineModelStatus } from "./api";
-import { selectModelOptions } from "./chat/model-items";
+import { ModelPicker } from "./ModelPicker";
 import { t } from "./i18n/index.ts";
 import type { Pair, Run } from "./Playground";
 import { compareOutputs, runStats } from "./playground-metrics";
@@ -70,36 +72,25 @@ function columnControls({
   pickModel,
 }: ColumnProps) {
   const model = colModels[0];
-  const modelOptions = selectModelOptions(models, loadingModels);
-  /** A compare column's model menu: YunUI's ModelSelect on the same rows as the composer's model menu. */
+  /** A compare column's model: the same control as everywhere a model is chosen. */
   const modelSelect = (
     value: string,
     onChange: (v: string) => void,
     label: string,
     fill = false,
   ) => (
-    <div
-      className={`${fill ? "w-full" : "max-sm:w-full"} ${loading ? "pointer-events-none opacity-60" : ""}`}
-      role="group"
-      aria-label={label}
-    >
-      <ModelSelect
-        options={modelOptions}
-        value={value}
-        onChange={(id) => {
-          onChange(id);
-          pickModel(id);
-        }}
-        align={fill ? "end" : "start"}
-        className={fill ? "w-full" : "w-60 max-sm:w-full"}
-        labels={{
-          placeholder: label,
-          search: t("models.picker.search"),
-          clearSearch: t("models.picker.clearSearch"),
-          noResults: t("models.picker.noResults"),
-        }}
-      />
-    </div>
+    <ModelPicker
+      label={label}
+      models={models.filter((m) => supportsChat(m))}
+      value={value}
+      disabled={loading}
+      onChange={(id) => {
+        onChange(id);
+        pickModel(id);
+      }}
+      align={fill ? "end" : "start"}
+      className={fill ? "w-full" : "w-60 max-sm:w-full"}
+    />
   );
   const addColumn = () => {
     if (colModels.length >= MAX_COLUMNS || loading) return;
@@ -177,38 +168,40 @@ export function CompareHeader(props: ColumnProps & { phone: boolean }) {
           className="flex w-full min-w-0 flex-col gap-2"
           data-testid="compare-columns"
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="min-w-0 flex-1 justify-start"
-              aria-expanded={colsOpen}
-              aria-label={t("playground.compare.editColumns")}
-              data-testid="compare-columns-toggle"
-              onClick={() => setColsOpen((o) => !o)}
-            >
-              <span className="min-w-0 flex-1 truncate">
-                {colModels
-                  .map(
-                    (id, i) =>
-                      `${columnLetter(i)} ${modelLabel(id)}${tempMode[i] === "greedy" ? " · T=0" : ""}`,
-                  )
-                  .join(" · ")}
-              </span>
-              <ChevronDown
-                size={14}
-                className={`shrink-0 transition-transform ${colsOpen ? "rotate-180" : ""}`}
-              />
-            </Button>
-            {addColumnButton}
-          </div>
-          {colsOpen && (
-            <div className="flex flex-col gap-2">
-              {modelSelect(model, setModel, t("playground.model.testModel"))}
-              {colModels.slice(1).map((_, k) => extraSelect(k + 1, false))}
-              <CompareSampling {...props} />
+          <Collapsible open={colsOpen} onOpenChange={setColsOpen}>
+            <div className="flex min-w-0 items-center gap-2">
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-w-0 flex-1 justify-start"
+                  aria-label={t("playground.compare.editColumns")}
+                  data-testid="compare-columns-toggle"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {colModels
+                      .map(
+                        (id, i) =>
+                          `${columnLetter(i)} ${modelLabel(id)}${tempMode[i] === "greedy" ? " · T=0" : ""}`,
+                      )
+                      .join(" · ")}
+                  </span>
+                  <ChevronDown
+                    size={14}
+                    className={`shrink-0 transition-transform ${colsOpen ? "rotate-180" : ""}`}
+                  />
+                </Button>
+              </CollapsibleTrigger>
+              {addColumnButton}
             </div>
-          )}
+            <CollapsibleContent>
+              <div className="flex flex-col gap-2 pt-2">
+                {modelSelect(model, setModel, t("playground.model.testModel"))}
+                {colModels.slice(1).map((_, k) => extraSelect(k + 1, false))}
+                <CompareSampling {...props} />
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         </div>
       )}
       {!phone && (
@@ -371,48 +364,45 @@ export function CompareTranscript({
       {prompt}
       <AgentCompare columns={compareColumns}>
         {colModels.length === 2 && (deltas || verdict) && (
-          <Card
-            className="flex flex-wrap items-center gap-2 p-3 tabular-nums"
-            data-testid="compare-delta"
-          >
-            <span className="text-xs text-muted-foreground">
-              {t("playground.compare.bVsA")}
-            </span>
-            {deltas?.tps !== undefined && (
+          <Card data-testid="compare-delta">
+            <div className="flex flex-wrap items-center gap-2 p-3 tabular-nums">
               <span className="text-xs text-muted-foreground">
-                Δ tok/s {signed(deltas.tps, 1)}
+                {t("playground.compare.bVsA")}
               </span>
-            )}
-            {deltas?.ttft !== undefined && (
-              <span className="text-xs text-muted-foreground">
-                {t("playground.compare.deltaTtft", {
-                  value: signed(deltas.ttft, 0),
-                })}
-              </span>
-            )}
-            {verdict?.kind === "identical" &&
-              (verdict.greedy ? (
-                <StatusIndicator
-                  status="online"
-                  className="gap-1.5 text-xs text-muted-foreground"
-                >
-                  {t("playground.compare.identical")}
-                </StatusIndicator>
-              ) : (
+              {deltas?.tps !== undefined && (
                 <span className="text-xs text-muted-foreground">
-                  {t("playground.compare.sameText")}
+                  Δ tok/s {signed(deltas.tps, 1)}
                 </span>
-              ))}
-            {verdict?.kind === "diverged" && (
-              <StatusIndicator
-                status="away"
-                className="gap-1.5 text-xs text-muted-foreground"
-              >
-                {t("playground.compare.diverged", {
-                  offset: number(verdict.offset, 0),
-                })}
-              </StatusIndicator>
-            )}
+              )}
+              {deltas?.ttft !== undefined && (
+                <span className="text-xs text-muted-foreground">
+                  {t("playground.compare.deltaTtft", {
+                    value: signed(deltas.ttft, 0),
+                  })}
+                </span>
+              )}
+              {verdict?.kind === "identical" &&
+                (verdict.greedy ? (
+                  <StatusIndicator status="online">
+                    <span className="text-xs text-muted-foreground">
+                      {t("playground.compare.identical")}
+                    </span>
+                  </StatusIndicator>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {t("playground.compare.sameText")}
+                  </span>
+                ))}
+              {verdict?.kind === "diverged" && (
+                <StatusIndicator status="away">
+                  <span className="text-xs text-muted-foreground">
+                    {t("playground.compare.diverged", {
+                      offset: number(verdict.offset, 0),
+                    })}
+                  </span>
+                </StatusIndicator>
+              )}
+            </div>
           </Card>
         )}
         {colModels.length > 2 &&
@@ -423,212 +413,133 @@ export function CompareTranscript({
               className="space-y-2 overflow-hidden p-0"
               data-testid="compare-table"
             >
-              {phone ? (
-                <div className="space-y-2 px-3 pt-3">
+              <Table
+                responsive
+                scrollLabel={t("playground.compare.tableAria")}
+                className={TABLE_CLASS}
+              >
+                <Thead>
+                  <Tr>
+                    <Th className="w-full">
+                      {t("playground.compare.col.run")}
+                    </Th>
+                    <Th className="w-[1%] whitespace-nowrap" align="right">
+                      {t("playground.compare.col.ttft")}
+                    </Th>
+                    <Th className="w-[1%] whitespace-nowrap" align="right">
+                      {t("playground.compare.col.tps")}
+                    </Th>
+                    <Th className="w-[1%] whitespace-nowrap" align="right">
+                      {t("playground.compare.col.tokens")}
+                    </Th>
+                    <Th className="w-[1%] whitespace-nowrap" align="right">
+                      {t("playground.compare.col.cached")}
+                    </Th>
+                    <Th className="text-center w-[1%] whitespace-nowrap">
+                      {t("playground.compare.col.finish")}
+                    </Th>
+                  </Tr>
+                </Thead>
+                <Tbody>
                   {pair.map((run, i) => {
                     const st = run?.timing ? runStats(run.timing, now) : null;
                     const first = pair[0]?.timing
                       ? runStats(pair[0].timing, now)
                       : null;
                     const delta = (v?: number, base?: number, d = 0) =>
-                      i > 0 && v !== undefined && base !== undefined ? (
-                        <span className="ml-1 text-xs text-muted-foreground">
-                          {signed(v - base, d)}
-                        </span>
-                      ) : null;
-                    const cell = (label: string, value: ReactNode) => (
-                      <div className="min-w-0">
-                        <dt className="text-xs text-muted-foreground">
-                          {label}
-                        </dt>
-                        <dd className="font-mono text-sm tabular-nums">
-                          {value}
-                        </dd>
-                      </div>
-                    );
+                      i > 0 && v !== undefined && base !== undefined
+                        ? signed(v - base, d)
+                        : undefined;
                     return (
-                      <Card
+                      <Tr
                         key={i}
-                        className="p-3"
                         data-testid={`compare-row-${columnLetter(i).toLowerCase()}`}
                       >
-                        <p className="mb-2 truncate text-sm">
-                          <span className="text-xs font-medium text-muted-foreground">
-                            {columnLetter(i)}
-                          </span>{" "}
-                          {modelLabel(colModels[i])}{" "}
-                          <span className="text-xs text-muted-foreground">
-                            {t("playground.compare.order", { n: i + 1 })}
+                        <Td
+                          label={t("playground.compare.col.run")}
+                          className={ENTITY_CELL}
+                        >
+                          <ModelEntity
+                            layout="inline"
+                            icon={
+                              <LocalModelIcon id={colModels[i]} size={28} />
+                            }
+                            name={modelLabel(colModels[i])}
+                            badges={
+                              <span className="shrink-0 whitespace-nowrap text-xs font-normal text-muted-foreground">
+                                {columnLetter(i)} ·{" "}
+                                {t("playground.compare.order", {
+                                  n: i + 1,
+                                })}
+                              </span>
+                            }
+                          />
+                        </Td>
+                        <Td
+                          label={t("playground.compare.col.ttft")}
+                          className={NUM_CELL}
+                        >
+                          <span>
+                            {st?.ttftMs !== undefined
+                              ? `${number(st.ttftMs, 0)} ms`
+                              : "—"}
+                            {delta(st?.ttftMs, first?.ttftMs) && (
+                              <span className="ml-1 text-xs text-muted-foreground">
+                                {delta(st?.ttftMs, first?.ttftMs)}
+                              </span>
+                            )}
                           </span>
-                        </p>
-                        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-                          {cell(
-                            t("playground.compare.col.ttft"),
-                            <>
-                              {st?.ttftMs !== undefined
-                                ? `${number(st.ttftMs, 0)} ms`
-                                : "—"}
-                              {delta(st?.ttftMs, first?.ttftMs)}
-                            </>,
-                          )}
-                          {cell(
-                            t("playground.compare.col.tps"),
-                            <>
-                              {st?.tokensPerSecond !== undefined
-                                ? number(st.tokensPerSecond, 1)
-                                : "—"}
-                              {delta(
-                                st?.tokensPerSecond,
-                                first?.tokensPerSecond,
-                                1,
-                              )}
-                            </>,
-                          )}
-                          {cell(
-                            t("playground.compare.col.tokens"),
-                            st ? number(st.tokens, 0) : "—",
-                          )}
-                          {cell(
-                            t("playground.compare.col.cached"),
-                            st?.cachedTokens !== undefined
-                              ? number(st.cachedTokens, 0)
-                              : "—",
-                          )}
-                          {cell(
-                            t("playground.compare.col.finish"),
-                            run?.finishReason ?? "—",
-                          )}
-                        </dl>
-                      </Card>
+                        </Td>
+                        <Td
+                          label={t("playground.compare.col.tps")}
+                          className={NUM_CELL}
+                        >
+                          <span>
+                            {st?.tokensPerSecond !== undefined
+                              ? number(st.tokensPerSecond, 1)
+                              : "—"}
+                            {delta(
+                              st?.tokensPerSecond,
+                              first?.tokensPerSecond,
+                              1,
+                            ) && (
+                              <span className="ml-1 text-xs text-muted-foreground">
+                                {delta(
+                                  st?.tokensPerSecond,
+                                  first?.tokensPerSecond,
+                                  1,
+                                )}
+                              </span>
+                            )}
+                          </span>
+                        </Td>
+                        <Td
+                          label={t("playground.compare.col.tokens")}
+                          className={NUM_CELL}
+                        >
+                          {st ? number(st.tokens, 0) : "—"}
+                        </Td>
+                        <Td
+                          label={t("playground.compare.col.cached")}
+                          className={NUM_CELL}
+                        >
+                          {st?.cachedTokens !== undefined
+                            ? number(st.cachedTokens, 0)
+                            : "—"}
+                        </Td>
+                        <Td
+                          label={t("playground.compare.col.finish")}
+                          className="whitespace-nowrap text-center"
+                        >
+                          <span className="text-xs text-muted-foreground">
+                            {run?.finishReason ?? "—"}
+                          </span>
+                        </Td>
+                      </Tr>
                     );
                   })}
-                </div>
-              ) : (
-                <Table
-                  scrollLabel={t("playground.compare.tableAria")}
-                  className={TABLE_CLASS}
-                >
-                  <Thead>
-                    <Tr>
-                      <Th className="w-full">
-                        {t("playground.compare.col.run")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("playground.compare.col.ttft")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("playground.compare.col.tps")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("playground.compare.col.tokens")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("playground.compare.col.cached")}
-                      </Th>
-                      <Th className="text-center w-[1%] whitespace-nowrap">
-                        {t("playground.compare.col.finish")}
-                      </Th>
-                    </Tr>
-                  </Thead>
-                  <Tbody>
-                    {pair.map((run, i) => {
-                      const st = run?.timing ? runStats(run.timing, now) : null;
-                      const first = pair[0]?.timing
-                        ? runStats(pair[0].timing, now)
-                        : null;
-                      const delta = (v?: number, base?: number, d = 0) =>
-                        i > 0 && v !== undefined && base !== undefined
-                          ? signed(v - base, d)
-                          : undefined;
-                      return (
-                        <Tr
-                          key={i}
-                          data-testid={`compare-row-${columnLetter(i).toLowerCase()}`}
-                        >
-                          <Td
-                            label={t("playground.compare.col.run")}
-                            className={ENTITY_CELL}
-                          >
-                            <ModelEntity
-                              layout="inline"
-                              icon={
-                                <LocalModelIcon id={colModels[i]} size={28} />
-                              }
-                              name={modelLabel(colModels[i])}
-                                                            badges={
-                                <span className="shrink-0 whitespace-nowrap text-xs font-normal text-muted-foreground">
-                                  {columnLetter(i)} ·{" "}
-                                  {t("playground.compare.order", {
-                                    n: i + 1,
-                                  })}
-                                </span>
-                              }
-                            />
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.ttft")}
-                            className={NUM_CELL}
-                          >
-                            <span>
-                              {st?.ttftMs !== undefined
-                                ? `${number(st.ttftMs, 0)} ms`
-                                : "—"}
-                              {delta(st?.ttftMs, first?.ttftMs) && (
-                                <span className="ml-1 text-xs text-muted-foreground">
-                                  {delta(st?.ttftMs, first?.ttftMs)}
-                                </span>
-                              )}
-                            </span>
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.tps")}
-                            className={NUM_CELL}
-                          >
-                            <span>
-                              {st?.tokensPerSecond !== undefined
-                                ? number(st.tokensPerSecond, 1)
-                                : "—"}
-                              {delta(
-                                st?.tokensPerSecond,
-                                first?.tokensPerSecond,
-                                1,
-                              ) && (
-                                <span className="ml-1 text-xs text-muted-foreground">
-                                  {delta(
-                                    st?.tokensPerSecond,
-                                    first?.tokensPerSecond,
-                                    1,
-                                  )}
-                                </span>
-                              )}
-                            </span>
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.tokens")}
-                            className={NUM_CELL}
-                          >
-                            {st ? number(st.tokens, 0) : "—"}
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.cached")}
-                            className={NUM_CELL}
-                          >
-                            {st?.cachedTokens !== undefined
-                              ? number(st.cachedTokens, 0)
-                              : "—"}
-                          </Td>
-                          <Td
-                            label={t("playground.compare.col.finish")}
-                            className="whitespace-nowrap text-center text-xs text-muted-foreground"
-                          >
-                            {run?.finishReason ?? "—"}
-                          </Td>
-                        </Tr>
-                      );
-                    })}
-                  </Tbody>
-                </Table>
-              )}
+                </Tbody>
+              </Table>
               <p
                 className="px-4 pb-3 text-xs text-muted-foreground"
                 data-testid="compare-honesty"

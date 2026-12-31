@@ -22,6 +22,16 @@ export interface ToolView {
   output?: string;
   diff?: string;
   file?: string;
+  media?: MediaItem[];
+}
+export interface MediaItem {
+  kind: "image" | "audio" | "video" | "file" | "link";
+  mime: string;
+  /** base64; absent when it was not carried (see ``note``). */
+  data?: string;
+  uri?: string;
+  name?: string;
+  note?: "too_large" | "outside";
 }
 export interface ApprovalView {
   id: string;
@@ -30,6 +40,7 @@ export interface ApprovalView {
   detail?: string;
   diff?: string;
   file?: string;
+  media?: MediaItem[];
   /** The tool call this approval is for, when the harness says (it folds into that row). */
   tool?: string;
   decision?: "once" | "always" | "reject";
@@ -37,6 +48,10 @@ export interface ApprovalView {
 export interface Turn {
   id: string;
   user: string;
+  /** Files sent with the message, and whether the agent got them inside it or as a link. */
+  attached?: { name: string; sent: "inline" | "link" }[];
+  /** Pictures, sound and links in the reply. */
+  media: MediaItem[];
   /** Text parts in the order they arrived. */
   text: string;
   reasoning: string;
@@ -52,6 +67,8 @@ export interface SessionView {
   state: string;
   error?: string;
   lastSeq: number;
+  /** The mode of the last message, from whichever device sent it. */
+  mode?: "build" | "plan";
 }
 
 export const initialView = (): SessionView => ({
@@ -72,6 +89,7 @@ const emptyTurn = (id: string, user: string): Turn => ({
   id,
   user,
   text: "",
+  media: [],
   reasoning: "",
   tools: [],
   approvals: [],
@@ -87,7 +105,11 @@ export function reduce(view: SessionView, ev: AgentEvent): SessionView {
     lastSeq: ev.seq,
   };
   if (ev.type === "user") {
-    next.turns.push(emptyTurn(`t${ev.seq}`, String(ev.text ?? "")));
+    next.turns.push({
+      ...emptyTurn(`t${ev.seq}`, String(ev.text ?? "")),
+      attached: ev.attachments as Turn["attached"],
+    });
+    if (ev.mode === "plan" || ev.mode === "build") next.mode = ev.mode;
     return next;
   }
   if (ev.type === "status") {
@@ -105,6 +127,9 @@ export function reduce(view: SessionView, ev: AgentEvent): SessionView {
     case "text":
       turn.text += String(ev.delta ?? "");
       break;
+    case "media":
+      turn.media = [...turn.media, ...((ev.items as MediaItem[]) ?? [])];
+      break;
     case "reasoning":
       turn.reasoning += String(ev.delta ?? "");
       break;
@@ -119,6 +144,7 @@ export function reduce(view: SessionView, ev: AgentEvent): SessionView {
         output: ev.output as string | undefined,
         diff: ev.diff as string | undefined,
         file: ev.file as string | undefined,
+        media: ev.media as MediaItem[] | undefined,
       };
       const at = turn.tools.findIndex((t) => t.id === id);
       if (at >= 0)
@@ -144,6 +170,7 @@ export function reduce(view: SessionView, ev: AgentEvent): SessionView {
           diff: ev.diff as string | undefined,
           file: ev.file as string | undefined,
           tool: ev.tool as string | undefined,
+          media: ev.media as MediaItem[] | undefined,
         });
         turn.order.push({ kind: "approval", id });
       }

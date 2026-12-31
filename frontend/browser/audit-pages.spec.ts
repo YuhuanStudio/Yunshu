@@ -122,6 +122,18 @@ const EXPECTED: { page?: string; check: string; match: string; why: string }[] =
       why: "YunUI CommandPalette: the search line is as tall as its bar, its close button is a 28 px IconButton in it",
     },
     {
+      page: "studio-image",
+      check: "overlap",
+      match: "studio-more > button.btn.btn-ghost x image-go",
+      why: "YunUI GenerationWorkspace keeps the action in view and the settings scroll under it; the test below holds that they scroll clear",
+    },
+    {
+      page: "studio-image",
+      check: "overlap",
+      match: "image-go > button.btn.btn-primary x studio > a.btn.btn-ghost",
+      why: "the same fixed action over the history's 所有作品 as it scrolls past; the test below holds that it scrolls clear",
+    },
+    {
       page: "requests",
       check: "entity-id",
       match: "request-identity",
@@ -219,4 +231,32 @@ for (const width of [1024, 1100, 1280, 1366, 1440])
       }),
     );
     expect(spill).toEqual([]);
+  });
+
+for (const width of [1024, 390])
+  test(`studio: what scrolls under the fixed action button scrolls clear of it @${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await installTables(page.context());
+    await page.goto("/console/#/studio/image");
+    const more = page.getByTestId("studio-more");
+    for (const one of [
+      page.getByRole("link", { name: "所有作品" }).last(),
+      more,
+    ]) {
+      await one.evaluate((e) => e.scrollIntoView({ block: "center" }));
+      await expect
+        .poll(() =>
+          one.evaluate((e) => {
+            const b = e.getBoundingClientRect();
+            return [b.top + 1, b.bottom - 1].every((y) =>
+              e.contains(document.elementFromPoint(b.left + b.width / 2, y)),
+            );
+          }),
+        )
+        .toBe(true);
+    }
+    await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
   });

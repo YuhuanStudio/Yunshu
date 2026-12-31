@@ -1,5 +1,5 @@
 import { lazyPart } from "./lazy-page";
-import { Suspense, type ComponentProps } from "react";
+import { memo, Suspense, type ComponentProps } from "react";
 
 // The highlighter (shiki core, ~57 KB gzip) loads only when a code block is shown,
 // not with every route that merely contains one.
@@ -8,7 +8,12 @@ const CodeBlockImpl = lazyPart(() =>
 );
 type Props = ComponentProps<typeof CodeBlockImpl>;
 
-export function CodeBlock(props: Props) {
+/**
+ * Drawn again only when what it is given changes. YunUI's block empties and refills its code on every redraw; on a page
+ * that follows the engine that is every second, and Safari, seeing the page shorter for a moment, pulls a reader at the
+ * end of it back up.
+ */
+export const CodeBlock = memo(function CodeBlock(props: Props) {
   return (
     <Suspense
       fallback={
@@ -22,4 +27,4 @@ export function CodeBlock(props: Props) {
       <CodeBlockImpl {...props} />
     </Suspense>
   );
-}
+});

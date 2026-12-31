@@ -88,7 +88,12 @@ async function lint(page: Page): Promise<string[]> {
     };
     // 1. no ellipsis in stat cards
     for (const el of document.querySelectorAll("[data-stat-grid] *"))
-      if (vis(el) && getComputedStyle(el).textOverflow === "ellipsis")
+      // inert where nothing is clipped: YunUI's wrapping sub-line keeps the property and lets the overflow show
+      if (
+        vis(el) &&
+        getComputedStyle(el).textOverflow === "ellipsis" &&
+        getComputedStyle(el).overflowX !== "visible"
+      )
         out.push(`ellipsis in a stat card: ${el.className}`);
     // 3. unavailable notices keep a readable measure
     for (const el of document.querySelectorAll(
@@ -142,9 +147,14 @@ async function lint(page: Page): Promise<string[]> {
           `hairline inside a card: ${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 4).join(".")}`,
         );
     }
+    // the settings are a window over the page you were on: a window has no page frame
+    if (document.querySelector('[data-testid="settings-dialog"]')) return out;
     // 5. standard frame and title
     // any of them: the Playground stays mounted, hidden, under the page shown
-    const h1 = [...document.querySelectorAll("h1")].find(vis);
+    // (laid out, of any size: a page the bar names keeps its h1 for screen readers only, 0 x 0 on a phone)
+    const h1 = [...document.querySelectorAll("h1")].find(
+      (e) => e.getClientRects().length > 0,
+    );
     if (!h1) out.push("page has no visible h1");
     else if (!h1.closest(".max-w-7xl"))
       out.push("h1 is outside the max-w-7xl frame");
@@ -152,12 +162,15 @@ async function lint(page: Page): Promise<string[]> {
   });
 }
 
+/** Pages that open in the settings window. */
+const WINDOWS = new Set(["settings", "keys", "api"]);
 for (const p of PAGES)
   test(`visual lint: ${p}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await install(page);
     await page.goto(`/console/#/${p}`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { level: 1 }).first().waitFor();
+    if (WINDOWS.has(p)) await page.getByTestId("settings-dialog").waitFor();
+    else await page.getByRole("heading", { level: 1 }).first().waitFor();
     await page.waitForTimeout(1500);
     expect(await lint(page)).toEqual([]);
   });
@@ -299,13 +312,16 @@ test("phone top bar is the hamburger, the title and the status pill; search and 
     await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
     const header = page.locator("header").first();
     await expect(page.getByTestId("mobile-title")).toBeVisible();
+    await expect(header.getByTestId("footer-compact")).toBeVisible();
     const controls = await header
       .locator("button:visible, a:visible, input:visible")
       .count();
     expect(controls).toBe(2); // the hamburger and the status pill
     await expect(header.getByTestId("footer-compact")).toBeVisible();
     await expect(header.getByTestId("live-phase")).toHaveCount(0);
-    await expect(header.locator('[data-testid="bell"] button > span')).toHaveCount(0);
+    await expect(
+      header.locator('[data-testid="bell"] button > span'),
+    ).toHaveCount(0);
     const over = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
@@ -341,7 +357,8 @@ test("status band: separate capsule pills, no full-width bar, no hairline, runni
     document.body.append(probe);
     const success = getComputedStyle(probe).color;
     probe.remove();
-    const pills = [...ul.querySelectorAll("li[data-tone]")].map((li) => {
+    // each capsule is StatusPill drawn as the button inside its list item
+    const pills = [...ul.querySelectorAll("li > [data-tone]")].map((li) => {
       const cs = getComputedStyle(li);
       const dot = li.querySelector("span[aria-hidden]") as HTMLElement | null;
       return {
@@ -423,6 +440,7 @@ test("phone lint: every page at 402px has no hairlines in cards and no stray rul
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 402, height: 874 });
   await install(page);
+  // A page the bar names keeps its h1 for screen readers only (0 x 0 on a phone): a hidden page's h1 has no box at all.
   // Every frame, from the first page on, has a page heading a screen reader can reach: the page's own, the hidden "Loading ..." one of
   // PageFallback while a chunk loads. A frame with none is a gap (the old page is hidden at 0 x 0 while the fallback shows).
   await page.addInitScript(() => {
@@ -430,10 +448,9 @@ test("phone lint: every page at 402px has no hairlines in cards and no stray rul
     w.__noH1 = 0;
     let seen = false;
     const tick = () => {
-      const has = [...document.querySelectorAll("main h1")].some((h) => {
-        const r = h.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      });
+      const has = [...document.querySelectorAll("main h1")].some(
+        (h) => h.getClientRects().length > 0,
+      );
       if (has) seen = true;
       else if (seen) w.__noH1++;
       requestAnimationFrame(tick);
@@ -450,10 +467,10 @@ test("phone lint: every page at 402px has no hairlines in cards and no stray rul
     previous = await (
       await page.waitForFunction((old) => {
         for (const h of document.querySelectorAll(
-          "main h1:not([data-loading])",
+          // the settings are a window: their pages have their heading in it
+          "main h1:not([data-loading]), [data-testid=settings-dialog] h1, [data-testid=settings-dialog] h2",
         )) {
-          const r = h.getBoundingClientRect();
-          if (r.width > 0 && r.height > 0 && h.textContent !== old)
+          if (h.getClientRects().length > 0 && h.textContent !== old)
             return h.textContent ?? "";
         }
         return null;

@@ -111,8 +111,8 @@ No source is vendored. Earlier versions before 1.8 are not used.
 
 ## Yunshu Console
 
-The console imports the published package `@yuhuanowo/yunui` (Apache-2.0); its version is in
-`frontend/package.json`, and it and all other frontend dependencies are locked with their checksums by
+The console imports the package `@yuhuanowo/yunui` (Apache-2.0), built from one commit of its public
+repository and kept in `frontend/vendor/` (the commit and the checksum are in its README). It and all other frontend dependencies are locked with their checksums by
 `frontend/pnpm-lock.yaml`. No oMLX dashboard source was copied into this
 frontend. YunUI includes MIT-licensed Beautiful UI adaptations.
 
@@ -120,6 +120,15 @@ The build ships YunUI's license, upstream notices and retained Beautiful UI MIT
 text under `console_static/licenses/yunui/`; Vite generates the bundled dependency
 license catalogue at `console_static/licenses/bundled-dependencies.md`. The local
 Geist and JetBrains Mono font assets carry their OFL texts under `console_static/fonts/`.
+
+Simplified Chinese is turned into Taiwan's wording in the browser with the unmodified package opencc-js 1.4.2
+(MIT and Apache-2.0; it carries OpenCC's dictionaries): https://github.com/nk2028/opencc-js .
+
+## Agent Client Protocol
+
+The console talks to coding agents with the unmodified Python dependency agent-client-protocol 1.2, licensed under
+Apache-2.0: https://github.com/agentclientprotocol/python-sdk . The agents and their connectors are not shipped;
+each person installs them.
 
 ## vLLM / SGLang — idea only (`python/yunshu_engine/gc_policy.py`)
 

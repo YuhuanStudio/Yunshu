@@ -1,3 +1,4 @@
+import { noticeOf } from "./support/notices";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -64,9 +65,12 @@ async function until<T>(
   throw new Error(`timed out waiting for ${what}${last ? `: ${last}` : ""}`);
 }
 
+/** Ten ports for this spec's two servers; a machine that keeps 18990-18999 for something else names others. */
+const PORT_BASE = Number(process.env.YUNSHU_TEST_PORT_BASE ?? 18990);
+
 async function freePort(not = 0, fromTop = false): Promise<number> {
   for (let i = 0; i < 10; i++) {
-    const port = fromTop ? 18999 - i : 18990 + i;
+    const port = fromTop ? PORT_BASE + 9 - i : PORT_BASE + i;
     if (port === not) continue;
     // A bind test alone is not enough: Node binds with SO_REUSEADDR, so 127.0.0.1 binds even when a server already
     // listens on 0.0.0.0 at that port (the resident console on 18999). Something that accepts a connection is in use.
@@ -83,7 +87,7 @@ async function freePort(not = 0, fromTop = false): Promise<number> {
     });
     if (free) return port;
   }
-  throw new Error("no free port in 18990-18999");
+  throw new Error(`no free port in ${PORT_BASE}-${PORT_BASE + 9}`);
 }
 
 const json = async (url: string, init?: RequestInit) =>
@@ -144,7 +148,7 @@ test.beforeAll(async ({}, info) => {
       stdio: ["ignore", "ignore", "inherit"],
     },
   );
-  // Server ports for agents are 18990-18999; other jobs use some of them, so take two that are free.
+  // Other jobs use some of the ten ports, so take two that are free.
   // The Chromium and the WebKit shard reach this file at the same moment: one looks from the top, the other from the
   // bottom, else both use one engine and see each other's requests. Chosen after the build: a port free before it may
   // be taken by the time it ends.
@@ -287,14 +291,12 @@ test("killing the engine mid-session: the console stays usable, says so, and kee
   await expect(banner).toContainText(/已離線 .+/);
   await expect(banner).toContainText(/下次重試|重試中/);
   // the exact time it went away is in the capsule's tooltip
-  await expect(page.getByTestId("connection-state")).toHaveAttribute(
-    "title",
-    /自 \d{1,2}:\d{2}:\d{2} 離線/,
-  );
-  await expect(page.getByTestId("connection-state")).toHaveAttribute(
-    "title",
-    /此頁需要引擎/,
-  );
+  await expect(
+    noticeOf(page, "connection-state").locator("[data-notice]"),
+  ).toHaveAttribute("title", /自 \d{1,2}:\d{2}:\d{2} 離線/);
+  await expect(
+    noticeOf(page, "connection-state").locator("[data-notice]"),
+  ).toHaveAttribute("title", /此頁需要引擎/);
 
   // everything that does not need the engine keeps working: the docs, the settings, the shell
   await page.evaluate(() => (location.hash = "#/docs/getting-started/install"));
@@ -304,10 +306,9 @@ test("killing the engine mid-session: the console stays usable, says so, and kee
   await page.evaluate(() => (location.hash = "#/settings"));
   await expect(page.getByTestId("settings")).toBeVisible();
   await page.evaluate(() => (location.hash = "#/models"));
-  await expect(page.getByTestId("connection-state")).toHaveAttribute(
-    "title",
-    /此頁需要引擎/,
-  );
+  await expect(
+    noticeOf(page, "connection-state").locator("[data-notice]"),
+  ).toHaveAttribute("title", /此頁需要引擎/);
   await page.evaluate(() => (location.hash = "#/overview"));
   await expect(page.getByTestId("overview-stats")).toBeVisible();
 
@@ -340,7 +341,7 @@ test("restarting the engine: the session reconnects, the data resumes and the ga
   await expect(page.getByTestId("offline-line")).toHaveCount(0, {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("connection-state")).toHaveCount(0);
+  await expect(noticeOf(page, "connection-state")).toHaveCount(0);
 
   const m = await until("the recorded history with its gap", async () => {
     const h = await json(
@@ -385,7 +386,7 @@ test("a model that failed to load shows its error and keeps load-another usable"
     }),
   });
   await open(page, "overview");
-  const banner = page.getByTestId("load-error");
+  const banner = noticeOf(page, "load-error");
   await expect(banner).toBeVisible({ timeout: 15_000 });
   await expect(banner).toContainText(
     "out of memory while loading org/big-model",

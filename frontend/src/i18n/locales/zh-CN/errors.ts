@@ -9,7 +9,8 @@ const errors: Shape<typeof zh> = {
   "status.missing": "引擎没有要求的模型或接口。",
   "status.413": "请求太大。请缩短内容或移除附件。",
   "status.503": "引擎目前无法受理这个请求，可以稍后重试。",
-  "status.507": "内存或存储空间不足以处理这个请求。请缩短内容，或卸载其他模型后重试。",
+  "status.507":
+    "内存或存储空间不足以处理这个请求。请缩短内容，或卸载其他模型后重试。",
   "status.retryAfter": "{s} 秒后可重试。",
   "status.409": "操作与引擎当前的状态冲突，请确认后再试。",
   "status.429": "请求过于频繁或引擎繁忙，请稍后再试。",
@@ -43,6 +44,8 @@ const errors: Shape<typeof zh> = {
   "address.protocol": "引擎地址必须使用 HTTP 或 HTTPS。",
   "address.credentials": "引擎地址不可包含账号或密码。",
   "address.query": "引擎地址不可包含查询参数或锚点。",
+  agentKeyRequired:
+    "云枢在代理服务器后面，无法确认你就在这台 Mac 前。请到“设置”输入管理员密钥，才能使用编程智能体。",
   "address.path": "无效的 API 路径。",
   "stream.interrupted": "生成中断，引擎报告了错误。",
   "stream.failed": "生成失败",

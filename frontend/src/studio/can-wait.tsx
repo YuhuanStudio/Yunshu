@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Switch,
-  Field,
-} from "@yuhuanowo/yunui";
+import { Switch, Field } from "@yuhuanowo/yunui";
 import { requestJson, setRequestClass, type Connection } from "../api";
 import { t } from "../i18n/index.ts";
 
 const POLL_MS = 2000;
 
 /** Whether the engine holds this request back for other ones right now; false when it does not know the request (yet). */
-export const standsStill = async (connection: Connection, id: string): Promise<boolean> => {
+export const standsStill = async (
+  connection: Connection,
+  id: string,
+): Promise<boolean> => {
   try {
-    const row = await requestJson<{ queue_reason?: string }>(connection, `/requests/${encodeURIComponent(id)}`);
+    const row = await requestJson<{ queue_reason?: string }>(
+      connection,
+      `/requests/${encodeURIComponent(id)}`,
+    );
     return row.queue_reason === "background";
   } catch {
     return false;
@@ -41,7 +44,11 @@ export function useCanWait(connection: Connection, busy: boolean) {
     now.current = next;
     // before the request is sent (its model still loads) there is nothing to change: it reads the choice when it goes
     if (busy && id.current)
-      setRequestClass(connection, id.current, next ? "background" : "interactive").catch(() => setError(true));
+      setRequestClass(
+        connection,
+        id.current,
+        next ? "background" : "interactive",
+      ).catch(() => setError(true));
   };
   useEffect(() => {
     if (!busy) id.current = null;
@@ -65,7 +72,11 @@ export function useCanWait(connection: Connection, busy: boolean) {
 }
 
 /** The switch above a section's button. */
-export function CanWaitSwitch({ wait }: { wait: ReturnType<typeof useCanWait> }) {
+export function CanWaitSwitch({
+  wait,
+}: {
+  wait: ReturnType<typeof useCanWait>;
+}) {
   return (
     <div data-testid="can-wait">
       <Field

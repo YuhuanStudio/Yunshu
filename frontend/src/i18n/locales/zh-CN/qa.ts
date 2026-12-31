@@ -29,6 +29,7 @@ const qa = {
   "runs.cells": "{green} / {total}",
   "cells.title": "没有通过的项目",
   "cells.description": "运行 {run}：没有通过的项目与原因。",
+  "cells.none": "这次运行没有记录任何项目。",
   "cells.allGreen": "{count} 个项目全部通过。",
   "coverage.title": "覆盖率",
   "coverage.description": "每个来源种类最近的结果（取自最近 {runs} 次运行）。",
@@ -77,8 +78,7 @@ const qa = {
   "chart.value": "值",
   "chart.noise": "噪声",
   "receipts.title": "所有项目",
-  "receipts.description":
-    "这次运行的每个项目与判定。",
+  "receipts.description": "这次运行的每个项目与判定。",
   "receipts.probes": "详细数据",
   "receipts.none": "这次运行没有项目。",
   "covTrend.title": "覆盖率随运行变化",

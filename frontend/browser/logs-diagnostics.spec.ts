@@ -89,7 +89,7 @@ async function mock(
 }
 
 test.describe("logs page", () => {
-  test("level and text filters go to the server; redaction is stated; mono is log text only", async ({
+  test("levels filter the lines held, search goes to the server; redaction is stated; mono is log text only", async ({
     page,
   }) => {
     const m = await mock(page);
@@ -97,14 +97,14 @@ test.describe("logs page", () => {
     const logs = page.getByTestId("logs");
     await expect(logs.getByText("model loaded org/qwen-mlx")).toBeVisible();
     await expect(logs.getByTestId("logs-redaction")).toContainText("伺服器端");
-    await logs.getByRole("tab", { name: "錯誤", exact: true }).click();
+    const levels = logs.getByRole("group", { name: "日誌等級" });
+    await levels.getByRole("button", { name: /^錯誤/ }).click();
     await expect(logs.getByText("request failed")).toBeVisible();
     await expect(logs.getByText("model loaded")).toHaveCount(0);
-    expect(
-      m.calls.some((c) => c.startsWith("logs") && c.includes("level=ERROR")),
-    ).toBe(true);
-    await logs.getByRole("tab", { name: "全部", exact: true }).click();
-    await logs.getByRole("textbox", { name: "搜尋日誌" }).fill("pressure");
+    await levels.getByRole("button", { name: /^錯誤/ }).click();
+    await logs
+      .getByRole("searchbox", { name: "搜尋訊息或模組" })
+      .fill("pressure");
     await expect(logs.getByText("memory pressure 0.91")).toBeVisible();
     await expect(logs.getByText("model loaded")).toHaveCount(0);
     expect(m.calls.some((c) => c.includes("q=pressure"))).toBe(true);
@@ -112,7 +112,9 @@ test.describe("logs page", () => {
       .getByText("memory pressure 0.91")
       .evaluate((e) => [
         getComputedStyle(e).fontFamily,
-        getComputedStyle(e.parentElement!.firstElementChild!).fontFamily,
+        getComputedStyle(
+          document.querySelector('[data-testid="logs-redaction"]')!,
+        ).fontFamily,
       ]);
     expect(fonts[0]).not.toEqual(fonts[1]);
     expect(m.pageErrors).toEqual([]);
@@ -132,11 +134,13 @@ test.describe("logs page", () => {
     m.queue.push(rec(64, "INFO", "live line A"));
     await expect(logs.getByText("live line A")).toBeVisible({ timeout: 8000 });
     // Scroll up: follow unlocks and the jump button appears with a new-record count.
-    await logs.getByTestId("logs-scroller").evaluate((e) => (e.scrollTop = 0));
+    await logs
+      .getByRole("region", { name: "日誌紀錄" })
+      .evaluate((e) => (e.scrollTop = 0));
     m.queue.push(rec(65, "INFO", "live line B"));
     const jump = logs.getByRole("button", { name: /跳到最新/ });
     await expect(jump).toBeVisible({ timeout: 8000 });
-    await expect(jump).toContainText("1 筆新紀錄");
+    await expect(jump).toHaveAccessibleName(/1 筆新紀錄/);
     await jump.click();
     await expect(logs.getByText("live line B")).toBeInViewport();
     await expect(jump).toHaveCount(0);
@@ -150,7 +154,7 @@ test.describe("logs page", () => {
     await expect(logs.getByText("while paused")).toBeVisible({ timeout: 8000 });
   });
 
-  test("a long log keeps only the newest rows in the page and reveals earlier ones on request", async ({
+  test("a long log draws only the rows near the view and copies every record", async ({
     page,
   }) => {
     const rows = Array.from({ length: 700 }, (_, i) =>
@@ -161,13 +165,12 @@ test.describe("logs page", () => {
     const logs = page.getByTestId("logs");
     await expect(logs.getByText("row 700", { exact: true })).toBeVisible();
     await expect(logs.getByText("row 1", { exact: true })).toHaveCount(0);
-    const scroller = logs.getByTestId("logs-scroller");
-    expect(await scroller.locator("> div").count()).toBeLessThan(320);
-    await logs.getByRole("button", { name: /顯示更早/ }).click();
-    await expect(logs.getByText("row 399", { exact: true })).toHaveCount(1);
-    await expect(logs.getByText("row 700", { exact: true })).toHaveCount(1);
+    const scroller = logs.getByRole("region", { name: "日誌紀錄" });
+    expect(await scroller.locator("[data-line]").count()).toBeLessThan(320);
+    await scroller.evaluate((e) => (e.scrollTop = 0));
+    await expect(logs.getByText("row 1", { exact: true })).toHaveCount(1);
     // copy still covers every record, not only the rendered ones
-    await logs.getByRole("button", { name: "複製可見行" }).click();
+    await page.getByRole("button", { name: "複製可見行" }).click();
     const copied = await page.evaluate(() =>
       (window as unknown as { __copied: string[] }).__copied.at(-1),
     );
@@ -198,12 +201,12 @@ test.describe("logs page", () => {
     await expect(logs.getByText("before restart")).toHaveCount(0);
     const previous = logs.getByTestId("logs-previous");
     await expect(previous).toBeVisible();
-    await previous.getByRole("button", { name: "顯示" }).click();
+    await previous.getByRole("button", { name: /前一個引擎行程/ }).click();
     await expect(
       previous.getByTestId("logs-previous-list").getByText("before restart"),
     ).toBeVisible();
     await expect(
-      logs.getByTestId("logs-scroller").getByText("before restart"),
+      logs.getByTestId("logs-viewer").getByText("before restart"),
     ).toHaveCount(0);
   });
 
@@ -212,21 +215,23 @@ test.describe("logs page", () => {
     await page.goto(LOGS_URL);
     const logs = page.getByTestId("logs");
     await expect(logs.getByText("memory pressure 0.91")).toBeVisible();
-    const row = logs.getByText("memory pressure 0.91").locator("..");
-    // Keyboard users reach the per-line copy button: it is in the tab order.
+    // the line's own copy comes with the pointer; the keyboard copies what is shown from the bar
+    const row = logs
+      .locator("[data-line]")
+      .filter({ hasText: "memory pressure 0.91" });
     const copyLine = row.getByRole("button", { name: "複製這一行" });
-    await expect(copyLine).not.toHaveAttribute("tabindex", "-1");
-    await copyLine.focus();
-    await expect(copyLine).toBeFocused();
+    await expect(
+      logs.getByRole("button", { name: "複製顯示中的行" }),
+    ).toBeEnabled();
     await row.hover();
     await copyLine.click();
     const copied = await page.evaluate(
       () => (window as unknown as { __copied: string[] }).__copied,
     );
-    expect(copied.at(-1)).toMatch(/WARNING .*memory pressure 0\.91$/);
+    expect(copied.at(-1)).toMatch(/警告 .*memory pressure 0\.91$/);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      logs.getByRole("button", { name: "下載可見行" }).click(),
+      page.getByRole("button", { name: "下載可見行" }).click(),
     ]);
     expect(download.suggestedFilename()).toMatch(/^yunshu-logs-.*\.log$/);
   });
@@ -416,6 +421,11 @@ test("phone profile (402x874): logs and diagnostics have no horizontal overflow"
   for (const name of ["暫停", "複製可見行"])
     await expect(page.getByRole("button", { name })).toBeInViewport();
   // the secondary action sits in the page's "..." menu on a phone
-  await page.getByTestId("page-more").click();
-  await expect(page.getByRole("menuitem", { name: "下載可見行" })).toBeInViewport();
+  await page
+    .getByRole("button", { name: "更多操作", exact: true })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("menuitem", { name: "下載可見行" }),
+  ).toBeInViewport();
 });

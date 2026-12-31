@@ -76,10 +76,6 @@ const FAMILY: Record<string, readonly (readonly [string, string, number])[]> = {
   ocr: [["pages_per_s", "pagesPerS", 2]],
 };
 
-export function familyRates(family: Modality): readonly string[] {
-  return (FAMILY[family] ?? []).map(([id]) => id);
-}
-
 export function parseMemory(model: EngineModelStatus): ModelMemoryView | null {
   const m = rec(model.memory);
   if (Object.keys(m).length === 0) return null;

@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
-import { Dialog, DialogContent, DialogTitle, Sheet } from "@yuhuanowo/yunui";
+import { Sheet } from "@yuhuanowo/yunui";
+import { ImageLightbox } from "@yuhuanowo/yunui/content";
 import { t } from "./i18n/index.ts";
+import type { Attached } from "./chat/attached.ts";
+import type { GeneratedImage } from "./chat/generated-image.ts";
 
 /** The settings panel off the wide layout. */
 export function PlaygroundSettingsSheet({
@@ -24,26 +27,41 @@ export function PlaygroundSettingsSheet({
   );
 }
 
-/** A sent picture at full size. */
+type Picture = { name: string; url: string };
+
+/** A picture at full size; one of the conversation steps through all of them. */
 export function PlaygroundPicture({
+  messages = [],
   picture,
+  onAt,
   onClose,
 }: {
-  picture: { name: string; url: string } | null;
+  messages?: readonly {
+    files?: readonly Attached[];
+    images?: readonly GeneratedImage[];
+  }[];
+  picture: Picture;
+  onAt?: (picture: Attached) => void;
   onClose: () => void;
 }) {
+  const all = new Map<string, Picture>();
+  for (const m of messages) {
+    for (const f of m.files ?? []) if (f.kind === "image") all.set(f.url, f);
+    for (const i of m.images ?? [])
+      if (i.url) all.set(i.url, { name: i.prompt ?? "", url: i.url });
+  }
+  // one still in the composer is not part of the conversation yet: it is shown alone
+  const list = all.has(picture.url) ? [...all.values()] : [picture];
+  const index = list.findIndex((p) => p.url === picture.url);
   return (
-    <Dialog open={!!picture} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent closeLabel={t("playground.params.close")}>
-        <DialogTitle className="truncate text-sm">{picture?.name}</DialogTitle>
-        {picture && (
-          <img
-            src={picture.url}
-            alt={picture.name}
-            className="max-h-[70vh] w-full object-contain"
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <ImageLightbox
+      isOpen
+      items={list.map((p) => ({ src: p.url, alt: p.name, caption: p.name }))}
+      index={index}
+      onIndexChange={(i) => onAt?.({ kind: "image", ...list[i]! })}
+      label={list[index]!.name}
+      onClose={onClose}
+      download
+    />
   );
 }

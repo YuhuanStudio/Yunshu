@@ -1,0 +1,26 @@
+/** The requests strings that stand outside the engine's pages too: loaded with the shell. The rest is requests.ts. */
+const requests = {
+  "outcome.completed": "完成",
+  "outcome.cancelled": "已取消",
+  "outcome.error": "錯誤",
+  "recent.loadFailed": "無法取得完成記錄",
+  "trace.prefillProgress": "預填進度",
+  "list.moreActions": "更多動作",
+  "finish.stop": "自然結束",
+  "finish.end_turn": "自然結束",
+  "finish.length": "達到長度上限",
+  "finish.max_tokens": "達到長度上限",
+  "finish.tool_calls": "呼叫工具",
+  "finish.tool_use": "呼叫工具",
+  "finish.function_call": "呼叫工具",
+  "finish.stop_sequence": "遇到停止序列",
+  "finish.content_filter": "內容過濾",
+  "finish.memory_limit": "記憶體上限",
+  "finish.cancel": "已取消",
+  "finish.cancelled": "已取消",
+  "finish.pause_turn": "回合暫停",
+  "finish.refusal": "模型拒絕",
+  "finish.error": "發生錯誤",
+  "finish.timeout": "逾時",
+};
+export default requests;

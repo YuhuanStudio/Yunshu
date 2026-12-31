@@ -13,7 +13,8 @@ const settingdesc = {
   YUNSHU_MODELS_DIR:
     "多模型模式的模型文件夹目录（文件夹名称即模型 id）；未设置时为 `~/.yunshu/models`，也是 `yunshu pull` 的下载位置。",
   YUNSHU_ICON_LOOKUP: "从公开网站获取缺少的模型和供应商图标，并缓存在本地。",
-  YUNSHU_HUB_LOOKUP: "到 Hugging Face Hub 查询本机模型：谁用什么方式做的，以及原模型的介绍、许可和语言。只发送公开的仓库名称。",
+  YUNSHU_HUB_LOOKUP:
+    "到 Hugging Face Hub 查询本机模型：谁用什么方式做的，以及原模型的介绍、许可和语言。只发送公开的仓库名称。",
   YUNSHU_HF_CACHE_MODELS:
     "多模型模式：同时提供 Hugging Face 缓存中已有的模型（名称冲突时以模型目录为准）；`yunshu serve -m org/name` 无论如何都会使用缓存副本。",
   YUNSHU_MODEL_TTL_SECONDS:
@@ -286,9 +287,12 @@ const settingdesc = {
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
     "Realtime：每个会话保留的对话条目数。",
   YUNSHU_DIFFUSION_SCHEDULER: "图像生成采样器覆盖（留空则使用管线自带的）。",
-  YUNSHU_IMAGE_QUANTIZE: "图片模型加载时量化成几位（0 = 按文件原样）。有损，所以默认关闭：8 能保持构图与颜色，4 画出的构图会不同。文件本身已量化的部分以文件为准。",
-  YUNSHU_IMAGE_METADATA: "把生成图片用的提示词、种子、步数、尺寸与模型名称写进图片本身。默认关闭：图片分享出去时，里面的提示词任何人都能看到。",
-  YUNSHU_MCP_CONFIG: "列出工具服务器的 MCP 客户端配置文件（JSON）。未设置时读取 `~/.yunshu/mcp.json`（如果存在）。",
+  YUNSHU_IMAGE_QUANTIZE:
+    "图片模型加载时量化成几位（0 = 按文件原样）。有损，所以默认关闭：8 能保持构图与颜色，4 画出的构图会不同。文件本身已量化的部分以文件为准。",
+  YUNSHU_IMAGE_METADATA:
+    "把生成图片用的提示词、种子、步数、尺寸与模型名称写进图片本身。默认关闭：图片分享出去时，里面的提示词任何人都能看到。",
+  YUNSHU_MCP_CONFIG:
+    "列出工具服务器的 MCP 客户端配置文件（JSON）。未设置时读取 `~/.yunshu/mcp.json`（如果存在）。",
   YUNSHU_MCP_SERVERS:
     "以 JSON 数组指定的 MCP 工具服务器（`YUNSHU_MCP_CONFIG` 的替代方式）。",
   YUNSHU_WEB_SEARCH_PROVIDER:

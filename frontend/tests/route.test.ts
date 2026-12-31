@@ -8,11 +8,19 @@ test("page, sub and query are separated", () => {
   assert.equal(r.sub, "org/Qwen-9B");
   assert.equal(r.query.get("action"), "load");
 });
-test("every new page routes; an unknown one falls back to overview", () => {
-  for (const p of ["downloads", "cache", "keys", "logs"])
+test("every new page routes; the app opens on the chat, and so does an unknown address", () => {
+  for (const p of [
+    "downloads",
+    "cache",
+    "keys",
+    "logs",
+    "projects",
+    "groups",
+    "notes",
+  ])
     assert.equal(parseRoute(`#/${p}`).page, p);
-  assert.equal(parseRoute("#/nope").page, "overview");
-  assert.equal(parseRoute("").page, "overview");
+  assert.equal(parseRoute("#/nope").page, "playground");
+  assert.equal(parseRoute("").page, "playground");
 });
 test("a query on a page without sub does not leak into the page name", () => {
   const r = parseRoute("#/logs?from=1&to=2");
@@ -52,12 +60,22 @@ test("one-shot intent keys are stripped, other keys and the sub-route stay", () 
 });
 
 import { PARENT, TABS, topPage } from "../src/route.ts";
-test("the QA page is a tab of Diagnostics and keeps its own address", () => {
+test("every engine page is behind the one engine entry and keeps its own address", () => {
   assert.equal(parseRoute("#/qa").page, "qa");
-  assert.equal(PARENT.qa, "diagnostics");
-  assert.equal(topPage("qa"), "diagnostics");
-  assert.ok(TABS.diagnostics?.includes("qa"));
-  assert.ok(PAGES.includes("qa"));
+  for (const p of [
+    "models",
+    "downloads",
+    "requests",
+    "diagnostics",
+    "logs",
+    "qa",
+    "cache",
+  ] as const) {
+    assert.equal(parseRoute(`#/${p}`).page, p);
+    assert.equal(PARENT[p], "overview");
+    assert.equal(topPage(p), "overview");
+    assert.ok(TABS.overview?.includes(p));
+  }
 });
 
 test("the Studio keeps its section as the sub-path", () => {

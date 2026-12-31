@@ -1,5 +1,5 @@
+import { IconButton } from "@yuhuanowo/yunui";
 import {
-  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -24,14 +24,12 @@ export default function RequestRowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          aria-label={t("requests.list.moreActions")}
-        >
-          <MoreHorizontal size={16} />
-        </Button>
+        <IconButton
+          size="sm"
+          tooltip={false}
+          label={t("requests.list.moreActions")}
+          icon={<MoreHorizontal size={16} />}
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {waits !== undefined && (

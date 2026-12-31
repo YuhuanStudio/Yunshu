@@ -1,3 +1,4 @@
+import { noticeOf } from "./support/notices";
 import { expect, test } from "@playwright/test";
 import { away } from "./support/away";
 import { status } from "./support/chat-fixture";
@@ -9,7 +10,7 @@ test("paused: the Overview status line says Paused, not Disconnected", async ({
 }) => {
   await away(page, PAUSE);
   await page.goto("/console/#/overview");
-  await expect(page.getByTestId("outage-calm")).toBeVisible({
+  await expect(noticeOf(page, "outage-calm")).toBeVisible({
     timeout: 25_000,
   });
   const overview = page.getByTestId("overview");
@@ -22,7 +23,7 @@ test("a restart: the Overview status line says reconnecting, not Disconnected", 
 }) => {
   await away(page, {});
   await page.goto("/console/#/overview");
-  await expect(page.getByTestId("outage-calm")).toBeVisible({
+  await expect(noticeOf(page, "outage-calm")).toBeVisible({
     timeout: 25_000,
   });
   await expect(page.getByTestId("overview")).not.toContainText("未連線");
@@ -31,7 +32,7 @@ test("a restart: the Overview status line says reconnecting, not Disconnected", 
 test("paused: no Requests tile shows a bare dash", async ({ page }) => {
   await away(page, PAUSE);
   await page.goto("/console/#/requests");
-  await expect(page.getByTestId("outage-calm")).toBeVisible({
+  await expect(noticeOf(page, "outage-calm")).toBeVisible({
     timeout: 25_000,
   });
   const tiles = page.getByTestId("request-stats");
@@ -50,7 +51,7 @@ test("an unknown model id with the engine online says Model not found and links 
   const models = page.getByTestId("models");
   await expect(models).toContainText("找不到這個模型");
   await expect(models).not.toContainText("等待模型清單");
-  await models.getByRole("button", { name: "返回模型庫" }).click();
+  await models.getByRole("link", { name: "返回模型庫" }).click();
   await expect(page).toHaveURL(/#\/models$/);
 });
 
@@ -59,13 +60,14 @@ test("paused with nothing saved: the Playground picker is disabled and says why"
 }) => {
   await away(page, PAUSE);
   await page.goto("/console/#/playground");
-  await expect(page.getByTestId("outage-calm")).toBeVisible({
+  await expect(noticeOf(page, "outage-calm")).toBeVisible({
     timeout: 25_000,
   });
-  // The composer's model menu (YunUI's ChatComposer) has no model to offer: opened, it says why.
-  await page.locator("[data-model-trigger]").click();
-  await expect(
-    page.getByRole("option").filter({ hasText: "因量測暫停" }),
-  ).toBeVisible();
+  // The composer's model list has nothing to offer: it is shut and says why in the place of a name.
+  const picker = page
+    .getByTestId("playground")
+    .getByTestId("picker-unavailable");
+  await expect(picker).toContainText("因量測暫停");
+  await expect(picker).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("playground")).not.toContainText("選擇模型");
 });

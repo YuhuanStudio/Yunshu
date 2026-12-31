@@ -1,31 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { copyLabels } from "./copy-labels.ts";
-import {
-  Button,
-  EmptyState,
-  ScrollFade,
-  Badge,
-  Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
-  CopyButton,
-} from "@yuhuanowo/yunui";
-import { ExternalLink, ListTree, Search } from "lucide-react";
+import { Button, Badge, CopyButton, SearchInput } from "@yuhuanowo/yunui";
+import { DataTable, GroupLabel } from "@yuhuanowo/yunui/patterns";
+import { ExternalLink } from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import { requestServerJson } from "./management-api";
 import { t } from "./i18n/index.ts";
-import { SectionCard } from "./ui";
-import { ErrorNote } from "./error-note";
-import { ENTITY_CELL, TABLE_CLASS } from "./table-parts";
+import { tableLabels } from "./data-table-labels";
+import { SmallSelect } from "./ui";
 type Operation = {
   method: string;
   path: string;
@@ -37,6 +19,7 @@ export function ApiCatalog({ connection }: { connection: Connection }) {
   const [operations, setOperations] = useState<Operation[]>([]),
     [error, setError] = useState<unknown>(null),
     [loading, setLoading] = useState(true),
+    [attempt, setAttempt] = useState(0),
     [query, setQuery] = useState(""),
     [tag, setTag] = useState("all");
   useEffect(() => {
@@ -82,7 +65,7 @@ export function ApiCatalog({ connection }: { connection: Connection }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token]);
+  }, [connection.baseUrl, connection.token, attempt]);
   const tags = useMemo(
     () => [...new Set(operations.map((item) => item.tag))].sort(),
     [operations],
@@ -96,147 +79,135 @@ export function ApiCatalog({ connection }: { connection: Connection }) {
   );
   const root = connection.baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
   return (
-    <SectionCard
-      icon={ListTree}
-      title={t("api.catalog.title")}
-      description={t("api.catalog.description", { count: operations.length })}
-      className="min-w-0 overflow-hidden"
-      bodyClassName="p-0"
-      data-testid="api-catalog"
-      action={
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() =>
-            window.open(root + "/docs", "_blank", "noopener,noreferrer")
-          }
-        >
-          <ExternalLink size={13} />
-          {t("api.catalog.docs")}
-        </Button>
-      }
-    >
-      <div className="space-y-4 px-5 pb-5">
-        <div className="flex flex-wrap gap-3">
-          <Input
-            className="sm:max-w-sm"
-            icon={<Search size={13} />}
-            aria-label={t("api.catalog.search.aria")}
-            placeholder={t("api.catalog.search.placeholder")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <Select value={tag} onValueChange={setTag}>
-            <SelectTrigger
-              aria-label={t("api.catalog.tag.aria")}
-              className="w-48"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("api.catalog.tag.all")}</SelectItem>
-              {tags.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {item}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {error != null && (
-          <ErrorNote
-            tone="warning"
-            message={
-              error instanceof ApiError
-                ? error.publicMessage
-                : t("api.catalog.error")
+    <div className="min-w-0 space-y-2" data-testid="api-catalog">
+      <GroupLabel
+        as="h2"
+        title={t("api.catalog.title")}
+        description={t("api.catalog.description", { count: operations.length })}
+        action={
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              window.open(root + "/docs", "_blank", "noopener,noreferrer")
             }
-            error={error}
-          />
-        )}
-      </div>
-      <ScrollFade className="max-h-[32rem] overflow-auto">
-        <Table
-          scrollLabel={t("api.catalog.table.aria")}
-          className={TABLE_CLASS}
-        >
-          <Thead>
-            <Tr>
-              <Th className="text-center w-[1%] whitespace-nowrap">
-                {t("api.catalog.table.method")}
-              </Th>
-              <Th className="w-full">{t("api.catalog.table.path")}</Th>
-              <Th className="hidden lg:table-cell">
-                {t("api.catalog.table.function")}
-              </Th>
-            </Tr>
-          </Thead>
-          <Tbody>
-            {rows.map((item) => (
-              <Tr key={item.method + item.path}>
-                <Td
-                  label={t("api.catalog.table.method")}
-                  className="text-center"
-                >
-                  <Badge
-                    variant={item.method === "GET" ? "secondary" : "info"}
-                    className="font-mono"
-                  >
-                    {item.method}
-                  </Badge>
-                </Td>
-                <Td label={t("api.catalog.table.path")} className={ENTITY_CELL}>
-                  <span className="flex min-w-0 items-center gap-1">
-                    <a
-                      className="truncate font-mono text-xs underline underline-offset-4"
-                      title={item.path}
-                      href={`${root}/docs#/${encodeURIComponent(item.tag)}/${encodeURIComponent(item.id)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {item.path}
-                    </a>
-                    <CopyButton
-                      iconOnly
-                      value={root + item.path}
-                      labels={copyLabels(
-                        t("api.catalog.copy", {
-                          method: item.method,
-                          path: item.path,
-                        }),
-                      )}
-                    />
-                  </span>
-                </Td>
-                <Td
-                  label={t("api.catalog.table.function")}
-                  className="hidden max-w-[22rem] lg:table-cell"
-                >
-                  <span
-                    className="block truncate text-xs text-muted-foreground"
-                    title={item.summary}
-                  >
-                    {item.summary}
-                  </span>
-                </Td>
-              </Tr>
-            ))}
-          </Tbody>
-        </Table>
-      </ScrollFade>
-      {!rows.length && (
-        <EmptyState
-          size="inline"
-          title={
-            loading
-              ? t("api.catalog.loading")
-              : error
-                ? t("api.catalog.unavailable")
-                : t("api.catalog.empty")
-          }
-          description={t("api.catalog.emptyNote")}
+          >
+            <ExternalLink size={13} />
+            {t("api.catalog.docs")}
+          </Button>
+        }
+      />
+      <div className="flex flex-wrap gap-3">
+        <SearchInput
+          size="sm"
+          className="sm:max-w-sm"
+          aria-label={t("api.catalog.search.aria")}
+          placeholder={t("api.catalog.search.placeholder")}
+          value={query}
+          onChange={setQuery}
         />
-      )}
-    </SectionCard>
+        <SmallSelect
+          className="w-48"
+          aria-label={t("api.catalog.tag.aria")}
+          value={tag}
+          onChange={setTag}
+          options={[
+            { value: "all", label: t("api.catalog.tag.all") },
+            ...tags.map((item) => ({ value: item, label: item })),
+          ]}
+        />
+      </div>
+      <DataTable
+        label={t("api.catalog.table.aria")}
+        labels={{
+          ...tableLabels(),
+          empty: t("api.catalog.empty"),
+          emptyDescription: t("api.catalog.emptyNote"),
+          noResults: t("api.catalog.empty"),
+          noResultsDescription: t("api.catalog.emptyNote"),
+          loading: t("api.catalog.loading"),
+        }}
+        columnMenu={false}
+        loading={loading}
+        error={
+          error == null ? undefined : (
+            <>
+              <span className="block">
+                {error instanceof ApiError
+                  ? error.publicMessage
+                  : t("api.catalog.error")}
+              </span>
+              <span className="block">{t("api.catalog.unavailable")}</span>
+            </>
+          )
+        }
+        onRetry={() => setAttempt((n) => n + 1)}
+        maxHeight={512}
+        filtered={query !== "" || tag !== "all"}
+        rows={rows}
+        rowId={(item) => item.method + item.path}
+        columns={[
+          {
+            id: "method",
+            header: t("api.catalog.table.method"),
+            width: "content",
+            align: "center",
+            sortable: true,
+            sortValue: (item) => item.method,
+            cell: (item) => (
+              <Badge
+                variant={item.method === "GET" ? "secondary" : "info"}
+                className="font-mono"
+              >
+                {item.method}
+              </Badge>
+            ),
+          },
+          {
+            id: "path",
+            header: t("api.catalog.table.path"),
+            sortable: true,
+            resizable: false,
+            minWidth: 160,
+            cell: (item) => (
+              <span className="flex min-w-0 items-center gap-1">
+                <a
+                  className="truncate font-mono text-xs underline underline-offset-4"
+                  title={item.path}
+                  href={`${root}/docs#/${encodeURIComponent(item.tag)}/${encodeURIComponent(item.id)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {item.path}
+                </a>
+                <CopyButton
+                  iconOnly
+                  value={root + item.path}
+                  labels={copyLabels(
+                    t("api.catalog.copy", {
+                      method: item.method,
+                      path: item.path,
+                    }),
+                  )}
+                />
+              </span>
+            ),
+          },
+          {
+            id: "summary",
+            header: t("api.catalog.table.function"),
+            hideBelow: 720,
+            cell: (item) => (
+              <span
+                className="block truncate text-xs text-muted-foreground"
+                title={item.summary}
+              >
+                {item.summary}
+              </span>
+            ),
+          },
+        ]}
+      />
+    </div>
   );
 }

@@ -23,9 +23,7 @@ export function LiveNumber({
       jumpKey={jumpKey}
       className={className}
       locale={locale}
-      format={
-        format ?? ((v) => (digits > 0 ? fixed(v, digits) : number(v, 0)))
-      }
+      format={format ?? ((v) => (digits > 0 ? fixed(v, digits) : number(v, 0)))}
     />
   );
 }

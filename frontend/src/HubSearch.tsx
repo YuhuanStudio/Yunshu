@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Input, ListItem, Field } from "@yuhuanowo/yunui";
+import { Card, Input, ListItem, Field, StateMessage } from "@yuhuanowo/yunui";
 import { Search } from "lucide-react";
 import { type Connection } from "./api";
 import { isUnsupported, searchHub, type HubResult } from "./admin-models-api";
@@ -62,40 +62,51 @@ export function HubSearch({
         />
       </Field>
       {error != null && (
-        <p className="text-xs text-error" role="status">
-          {detailText(error) || t("downloads.hub.failed")}
-        </p>
+        <StateMessage
+          size="line"
+          status="error"
+          role="status"
+          title={detailText(error) || t("downloads.hub.failed")}
+        />
       )}
       {results && results.length === 0 && (
-        <p className="text-xs text-muted-foreground" role="status">
-          {t("downloads.hub.none")}
-        </p>
+        <StateMessage
+          size="line"
+          role="status"
+          title={t("downloads.hub.none")}
+        />
       )}
       {results && results.length > 0 && (
-        <ul className="card max-h-64 overflow-y-auto p-1">
-          {results.map((r) => (
-            <li key={r.repo}>
-              <ListItem
-                type="button"
-                onClick={() => {
-                  onPick(r.repo);
-                  setText("");
-                }}
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
-              >
-                <span className="min-w-0 break-all font-medium">{r.repo}</span>
-                <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                  {r.downloads != null &&
-                    t("downloads.hub.downloads", {
-                      n: number(r.downloads, 0),
-                    })}
-                  {r.likes != null &&
-                    ` · ${t("downloads.hub.likes", { n: number(r.likes, 0) })}`}
-                </span>
-              </ListItem>
-            </li>
-          ))}
-        </ul>
+        <Card className="mt-1 max-h-64 overflow-y-auto">
+          <div className="p-1">
+            <ul>
+              {results.map((r) => (
+                <li key={r.repo}>
+                  <ListItem
+                    type="button"
+                    onClick={() => {
+                      onPick(r.repo);
+                      setText("");
+                    }}
+                    className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
+                  >
+                    <span className="min-w-0 break-all font-medium">
+                      {r.repo}
+                    </span>
+                    <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                      {r.downloads != null &&
+                        t("downloads.hub.downloads", {
+                          n: number(r.downloads, 0),
+                        })}
+                      {r.likes != null &&
+                        ` · ${t("downloads.hub.likes", { n: number(r.likes, 0) })}`}
+                    </span>
+                  </ListItem>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Card>
       )}
     </div>
   );

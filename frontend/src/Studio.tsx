@@ -1,8 +1,7 @@
 import { NavTabs } from "@yuhuanowo/yunui";
 import { memo, Suspense, useState } from "react";
-import { PageHead } from "./PageHead";
 import type { Connection } from "./api";
-import { t, useLocale } from "./i18n/index.ts";
+import { loadWorkMessages, t, useLocale } from "./i18n/index.ts";
 import { lazyPart } from "./lazy-page";
 import type { Engine } from "./ui";
 
@@ -10,16 +9,15 @@ const Speech = lazyPart(() =>
   import("./studio/SpeechSection").then((m) => ({ default: m.SpeechSection })),
 );
 const Transcribe = lazyPart(() =>
-  import("./studio/TranscribeSection").then((m) => ({ default: m.TranscribeSection })),
+  import("./studio/TranscribeSection").then((m) => ({
+    default: m.TranscribeSection,
+  })),
 );
 const Read = lazyPart(() =>
   import("./studio/ReadSection").then((m) => ({ default: m.ReadSection })),
 );
 const Video = lazyPart(() =>
   import("./studio/VideoSection").then((m) => ({ default: m.VideoSection })),
-);
-const Voice = lazyPart(() =>
-  import("./studio/VoiceSection").then((m) => ({ default: m.VoiceSection })),
 );
 const Search = lazyPart(() =>
   import("./studio/SearchSection").then((m) => ({ default: m.SearchSection })),
@@ -29,16 +27,32 @@ const Image = lazyPart(() =>
 );
 
 /** The Studio's sections, in order; each is one modality with its own full flow. */
-export const STUDIO_SECTIONS = ["image", "video", "speech", "transcribe", "read", "voice", "search"] as const;
+export const STUDIO_SECTIONS = [
+  "image",
+  "video",
+  "speech",
+  "transcribe",
+  "read",
+  "search",
+  "works",
+] as const;
 export type StudioSection = (typeof STUDIO_SECTIONS)[number];
 
+const Works = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./studio/WorksSection"),
+    loadWorkMessages("works"),
+  ]);
+  return { default: module.WorksSection };
+});
+
 const SECTIONS = {
+  works: Works,
   image: Image,
   video: Video,
   speech: Speech,
   transcribe: Transcribe,
   read: Read,
-  voice: Voice,
   search: Search,
 };
 
@@ -73,8 +87,9 @@ function StudioPage({
   const [seen] = useState(() => new Set<StudioSection>());
   seen.add(section);
   return (
-    <div data-testid="studio" className="space-y-4">
-      <PageHead title={t("shell.page.studio")} description={t("studio.page.desc")} />
+    <div data-testid="studio" className="@container/studio space-y-4">
+      {/* the title bar names the page; the heading is for a screen reader */}
+      <h1 className="sr-only">{t("shell.page.studio")}</h1>
       <NavTabs
         ariaLabel={t("studio.sections")}
         activeKey={section}
@@ -85,29 +100,25 @@ function StudioPage({
           label: t(`studio.section.${key}`),
         }))}
       />
-      {/* A section once opened stays mounted, so a run goes on while another tab is read. The voice call
-          is the exception: it holds the microphone, and leaving it hangs up. */}
-      {STUDIO_SECTIONS.filter(
-        (key) =>
-          key === "voice"
-            ? visible && key === section
-            : key === section || seen.has(key),
-      ).map((key) => {
-        const Section = SECTIONS[key];
-        return (
-          <div key={key} hidden={key !== section}>
-            <Suspense
-              fallback={<div className="min-h-[28rem]" aria-hidden="true" />}
-            >
-              <Section
-                connection={connection}
-                engine={engine}
-                visible={visible && key === section}
-              />
-            </Suspense>
-          </div>
-        );
-      })}
+      {/* A section once opened stays mounted, so a run goes on while another tab is read. */}
+      {STUDIO_SECTIONS.filter((key) => key === section || seen.has(key)).map(
+        (key) => {
+          const Section = SECTIONS[key];
+          return (
+            <div key={key} hidden={key !== section}>
+              <Suspense
+                fallback={<div className="min-h-[28rem]" aria-hidden="true" />}
+              >
+                <Section
+                  connection={connection}
+                  engine={engine}
+                  visible={visible && key === section}
+                />
+              </Suspense>
+            </div>
+          );
+        },
+      )}
     </div>
   );
 }

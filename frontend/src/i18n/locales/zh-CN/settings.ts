@@ -3,7 +3,6 @@ import type { Shape } from "../../types.ts";
 
 const settings: Shape<typeof zh> = {
   title: "设置",
-  description: "连接到本机服务，并调整控制台偏好。",
   "nav.connection": "引擎连接",
   "nav.appearance": "外观",
   "nav.models": "模型保留",
@@ -11,6 +10,14 @@ const settings: Shape<typeof zh> = {
   "nav.service": "服务",
   "nav.mcp": "MCP",
   "nav.network": "网络",
+  "nav.defaults": "默认模型",
+  "nav.live": "实时对话",
+  "nav.general": "通用",
+  "nav.features": "功能",
+  "nav.about": "关于",
+  "nav.connectors": "连接器",
+  "nav.skills": "Skills",
+  "search.disabledByEnv": "已由环境变量 YUNSHU_WEB_SEARCH_DISABLED 停用",
   "search.title": "搜索来源",
   "search.description":
     "请求要求联网搜索时，服务器使用哪些来源。免密钥的来源开箱即用；填入密钥可加入更多来源。密钥保存后不会再显示。",
@@ -60,18 +67,11 @@ const settings: Shape<typeof zh> = {
   "connection.invalid":
     "请使用不含账号密码、查询参数或锚点的 HTTP(S) 服务地址。",
   "connection.invalidShort": "服务地址无效",
-  "appearance.title": "外观",
-  "appearance.dark": "主题",
-  "appearance.darkHelp": "浅色、深色、纯黑或跟随系统。保存在此浏览器中。",
   "appearance.language": "语言",
   "appearance.languageHelp": "保存在此浏览器中；切换后立即生效。",
   "permissions.title": "模型操作权限",
   "permissions.description":
-    "加载与卸载需要服务允许的权限；若出现 401，请使用服务配置的 YUNSHU_AUTH_TOKEN。此页不会修改引擎启动参数或关闭验证。",
-  "shortcuts.title": "键盘快捷键",
-  "shortcuts.palette": "打开命令面板，快速切换页面与模型",
-  "shortcuts.send": "在测试台发送消息",
-  "shortcuts.close": "关闭对话框与菜单",
+    "加载与卸载需要服务允许的权限；若出现 401，请输入管理员密钥。此页不会修改引擎启动参数或关闭验证。",
   "admin.cancel": "取消",
   "admin.dismiss": "关闭",
   "admin.error.network": "连不上引擎，请确认服务仍在运行。",
@@ -113,7 +113,8 @@ const settings: Shape<typeof zh> = {
     "实验性设置是临时的，测量后可能被移除或改成默认，行为也未必稳定。确定要修改这些设置？",
   "config.experimentalConfirm": "确定修改",
   "config.sensitiveTitle": "更改涉及安全的设置",
-  "config.sensitiveBody": "这项设置决定控制台与客户端能碰到什么（例如内嵌编程代理可以工作的目录）。确定要更改吗？",
+  "config.sensitiveBody":
+    "这项设置决定控制台与客户端能碰到什么（例如内嵌编程代理可以工作的目录）。确定要更改吗？",
   "config.sensitiveConfirm": "确定更改",
   "config.sum.title": "已保存",
   "config.sum.previewTitle": "预览（尚未保存）",
@@ -127,8 +128,9 @@ const settings: Shape<typeof zh> = {
   "config.reloaded": "模型已重新加载",
   "config.reloadFailed": "重新加载失败，请到“模型库”手动卸载再加载。",
   "config.manualRestart": "手动重新启动的命令",
-  "backup.title": "Playground 备份",
-  "backup.help": "这个浏览器里所有服务的对话、预设与模型默认值。不含密钥与令牌。",
+  "backup.title": "对话备份",
+  "backup.help":
+    "这个浏览器里所有服务的对话、预设与模型默认值。不含密钥与令牌。",
   "backup.export": "下载备份",
   "backup.choose": "选择文件",
   "backup.added": "新增",
@@ -146,7 +148,8 @@ const settings: Shape<typeof zh> = {
   "backup.confirmTitle": "恢复这份备份？",
   "backup.untitled": "（无标题）",
   "config.unknownName": "{name} 不是 Yunshu 的设置，已忽略。",
-  "config.unknownNameHint": "{name} 不是 Yunshu 的设置，已忽略。你是不是要找 {names}？",
+  "config.unknownNameHint":
+    "{name} 不是 Yunshu 的设置，已忽略。你是不是要找 {names}？",
   "config.invalidFile": "有设置的值无效。",
 };
 export default settings;

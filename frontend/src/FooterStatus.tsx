@@ -1,26 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Button,
-  HeldText,
-  StatusIndicator,
-} from "@yuhuanowo/yunui";
+import { HeldText, Pressable } from "@yuhuanowo/yunui";
 import {
   StatusIsland,
   StatusPill,
   StatusPillBar,
 } from "@yuhuanowo/yunui/patterns";
 import type { Connection } from "./api";
-import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui";
+import { useMinWidth, type Engine } from "./ui";
 import { footerPills, gpuBusyFraction, type FooterPill } from "./footer-status";
 import { t } from "./i18n/index.ts";
 import { useSignals } from "./signals";
-import { idleDetail, liveDot, livePill, phaseLabels } from "./engineView";
+import { idleDetail, livePill, phaseLabels } from "./engineView";
 import type { IslandDot } from "./StatusIslandContent";
 
 type IslandContentComponent =
   typeof import("./StatusIslandContent").StatusIslandContent;
 
 import { LiveNumber } from "./LiveNumber";
+import { pillTone } from "./LivePill";
 import { useHostTelemetry } from "./host-hook";
 
 /** Width in em of the widest phase word of the current language (CJK counts 1 em, Latin 0.62 em, semibold). */
@@ -41,46 +38,26 @@ function phaseWordWidthEm(): number {
   return Math.ceil(Math.max(...words.map(width)) * 10) / 10;
 }
 
-const TONE_COLOR: Record<FooterPill["tone"], string> = {
-  neutral: "var(--text-primary)",
-  success: "var(--success)",
-  warning: "var(--warning)",
-  danger: "var(--error)",
-};
-
 /**
- * A pill's text: the label, then the value in YunUI's StatusPill value style (mono, medium, tabular;
- * the pill's own value slot cannot share a box with a label that changes, YunUI change proposed: a
- * `hug` prop on StatusPill). The pill is as wide as its text. Every number holds its own width
- * (HeldText, LiveNumber), so a digit count flickering at a boundary moves the pill by one digit,
- * never by the room of a whole sentence, and nothing animates its width.
+ * A pill's value: every number holds its own width (HeldText, LiveNumber), so a digit count flickering at a boundary
+ * moves the pill by one digit, and nothing animates its width.
  */
-function PillText({ pill: p }: { pill: FooterPill }) {
-  const value = p.tween ? (
-    <>
-      <LiveNumber value={p.tween.value} digits={p.tween.digits} />
-      {p.tween.suffix}
-    </>
-  ) : p.value != null && p.value !== "" ? (
-    p.plain ? (
-      p.value
-    ) : (
-      <HeldText text={p.value} />
-    )
-  ) : null;
-  // a model name is the one part with no bound: it is cut, so the band stays one row
-  const cut = p.plain ? "max-w-56 truncate align-bottom" : "";
+function pillValue(p: FooterPill) {
+  if (!p.tween && (p.value == null || p.value === "")) return undefined;
   return (
-    <span className="inline-block whitespace-nowrap">
-      {p.label}
-      {value != null ? (
-        <span
-          className={`ml-1.5 inline-block font-mono font-medium tabular-nums ${cut}`}
-          style={{ color: TONE_COLOR[p.tone] }}
-        >
-          {value}
-        </span>
-      ) : null}
+    <span
+      className={p.plain ? "inline-block max-w-56 truncate align-bottom" : ""}
+    >
+      {p.tween ? (
+        <>
+          <LiveNumber value={p.tween.value} digits={p.tween.digits} />
+          {p.tween.suffix}
+        </>
+      ) : p.plain ? (
+        p.value
+      ) : (
+        <HeldText text={p.value!} />
+      )}
     </span>
   );
 }
@@ -184,10 +161,7 @@ export function FooterStatus({
       label={t("shell.footer.sheetTitle")}
     >
       {IslandContent && (
-        <div
-          key={openKey ?? ""}
-          className="flex flex-col gap-2"
-        >
+        <div key={openKey ?? ""} className="flex flex-col gap-2">
           <IslandContent
             engine={engine}
             connection={connection}
@@ -211,7 +185,7 @@ export function FooterStatus({
   if (wide)
     return (
       <>
-        <div ref={bar} className="w-fit max-w-full px-4 pb-3 lg:px-6">
+        <div ref={bar} className="w-fit max-w-full px-4 pb-3 lg:px-[33px]">
           {/* Islands, like the iPhone's Dynamic Island: each reading is its own capsule floating over the
               page (no band behind them), its width following its content. Each capsule is its own trigger and the
               card grows out of the capsule that was tapped. */}
@@ -221,35 +195,34 @@ export function FooterStatus({
             className="flex-nowrap gap-2 px-0 pb-0 pt-0"
           >
             {pills.map((p, i) => (
-              <StatusPill
+              <li
                 key={p.key}
-                // each reading is a capsule of its own (YunUI's row draws them as one line of words): the capsule is
-                // the button the island grows from, and it floats over the page's text
-                flat={false}
-                label={
-                  <>
-                    <PillText pill={p} />
-                    <Button
-                      variant="ghost"
-                      data-island-capsule=""
-                      aria-haspopup="dialog"
-                      aria-expanded={open && openKey === p.key}
-                      aria-label={`${t("shell.island.trigger")}: ${p.label}`}
-                      data-testid={
-                        i === 0 ? "footer-trigger" : `footer-trigger-${p.key}`
-                      }
-                      className="absolute inset-0 h-auto min-h-0 w-auto rounded-full border-transparent bg-transparent p-0 hover:bg-foreground/[0.04]"
-                      onClick={(e: React.MouseEvent<HTMLButtonElement>) =>
-                        openFrom(p.key, e.currentTarget)
-                      }
-                    />
-                  </>
-                }
-                help={p.help}
-                tone={p.tone}
-                dot={p.dot}
-                className={`${NARROW_HIDES[p.key] ?? ""} ${ISLAND_CAPSULE} transition-[translate,box-shadow] duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-px hover:shadow-[0_10px_24px_-8px_rgb(0_0_0/0.4)] ${open && openKey === p.key ? "-translate-y-px" : ""}`}
-              />
+                data-tone={p.tone}
+                className={`flex ${NARROW_HIDES[p.key] ?? ""}`}
+              >
+                <StatusPill
+                  asChild
+                  // each reading floats over the page's text, its figure in the colour of its state
+                  surface="floating"
+                  toneValue
+                  label={p.label}
+                  value={pillValue(p)}
+                  help={p.help}
+                  tone={p.tone}
+                  dot={p.dot}
+                >
+                  <Pressable
+                    data-island-capsule=""
+                    aria-haspopup="dialog"
+                    aria-expanded={open && openKey === p.key}
+                    aria-label={`${t("shell.island.trigger")}: ${p.label}`}
+                    data-testid={
+                      i === 0 ? "footer-trigger" : `footer-trigger-${p.key}`
+                    }
+                    onClick={(e) => openFrom(p.key, e.currentTarget)}
+                  />
+                </StatusPill>
+              </li>
             ))}
           </StatusPillBar>
         </div>
@@ -264,33 +237,43 @@ export function FooterStatus({
     online && engine.status && live.phase === phaseLabels.idle
       ? idleDetail(engine.status, Date.now(), true)
       : null;
-  const detail = online ? (idleShort ?? live.detail) : "";
+  // the first figure alone: a phone's bar holds no more without cutting it
+  const detail = online ? (idleShort ?? live.detail).split(" · ")[0] : "";
   return (
-    <>
-      <Button
-        variant="ghost"
-        ref={pill}
-        data-island-capsule=""
-        className="card bar-pill min-w-0 max-w-full gap-2 rounded-full px-3 py-0 text-sm"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-testid="footer-compact"
-        onClick={toggle}
+    // (a box of its own, so that the top bar's capsule may be narrower than the words)
+    <div className="flex min-w-0">
+      <StatusPill
+        asChild
+        flat
+        tone={pillTone(live.tone)}
+        label={
+          // as wide as the widest phase word of this language, so a phase change does not resize the pill
+          <span
+            className="inline-block font-semibold text-foreground"
+            style={{ minWidth: `${phaseWordWidthEm()}em` }}
+          >
+            {live.phase}
+          </span>
+        }
+        value={
+          detail ? (
+            <span className="ml-1.5 block min-w-0 truncate">
+              <HeldText text={detail} />
+            </span>
+          ) : undefined
+        }
       >
-        <StatusIndicator status={liveDot(live.tone)} />
-        {/* As wide as the widest phase word of this language, so a phase change does not resize the pill;
-            every number in the detail holds its own width (HeldText), like the desktop pill. */}
-        <span
-          className="shrink-0 text-left font-semibold text-foreground"
-          style={{ minWidth: `${phaseWordWidthEm()}em` }}
-        >
-          {live.phase}
-        </span>
-        <span className="min-w-0 truncate tabular-nums text-muted-foreground">
-          <HeldText text={detail} />
-        </span>
-      </Button>
+        <Pressable
+          ref={pill}
+          data-island-capsule=""
+          className="min-w-0 max-w-full overflow-hidden"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          data-testid="footer-compact"
+          onClick={toggle}
+        />
+      </StatusPill>
       {island}
-    </>
+    </div>
   );
 }
