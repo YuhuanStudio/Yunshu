@@ -52,6 +52,15 @@ choice, history truncation policy and per-response overrides, return an error.
 After initialization the prompt, tools, sampling and voice are fixed; reconnect
 to change them. Rejected updates leave configuration intact.
 
+### When the model starts to speak
+
+After every second the model weighs listening against speaking. It starts a reply of its own when the probability of
+speaking is above a threshold, 0.3 by default. Each `x_yunshu.duplex.step` carries that second's `speak_probability`.
+Set `x_yunshu_speak_threshold` (0 to 1) in a `session.update`, before or during the talk: a lower value makes the
+model speak up more readily (reminders, remarks on what it sees), a higher one makes it wait, and `1` keeps it
+listening. A reply that is already being spoken goes on; use `response.cancel` to stop it. What to watch for, and when
+to act without speaking (by calling a tool), is said in `instructions`.
+
 ## Microphone, frames and backpressure
 
 Input audio is **16000 Hz, mono, signed little-endian PCM16**, base64 encoded in

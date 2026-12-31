@@ -467,3 +467,41 @@ async def test_blocked_socket_times_out_and_releases_row(session, monkeypatch):
     await asyncio.wait_for(s._duplex.task, 5)
     assert s._duplex.closed and engine.row.closed
     await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_the_listen_speak_threshold_changes_during_the_talk(session):
+    s, engine, socket = session
+    await s._handle_event(
+        {"type": "session.update", "session": {"x_yunshu_speak_threshold": 0.6}}
+    )
+    assert engine.row.speak_threshold is None  # no row yet: set when it opens
+    await s._handle_event({"type": "response.create"})
+    assert engine.row.speak_threshold == 0.6
+    await s._handle_event(
+        {"type": "session.update", "session": {"x_yunshu_speak_threshold": 1}}
+    )
+    assert engine.row.speak_threshold == 1.0
+    assert socket.sent[-1]["session"]["x_yunshu_duplex"]["speak_threshold"] == 1.0
+    await s._handle_event(
+        {"type": "session.update", "session": {"x_yunshu_speak_threshold": 2}}
+    )
+    assert socket.sent[-1]["type"] == "error" and engine.row.speak_threshold == 1.0
+    await s._duplex.close()
+
+
+def test_the_row_gives_the_threshold_to_the_model_before_the_next_second():
+    given = []
+
+    class Backend:
+        def set_speak_threshold(self, value):
+            given.append(value)
+
+        def second(self, sound, picture, emit):
+            yield
+
+    row = DuplexRow(lambda: None, lambda: None)
+    row.backend, row.initialized, row.speak_threshold = Backend(), True, 0.9
+    row.append(None)
+    row.advance()
+    assert given == [0.9]

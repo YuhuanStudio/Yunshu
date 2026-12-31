@@ -54,6 +54,7 @@ class DuplexRealtime:
         self.s = session
         self.engine = session._resolve_engine()
         self.row = None
+        self.threshold = None
         self.task = None
         self.pcm = bytearray()
         self.picture = None
@@ -93,6 +94,7 @@ class DuplexRealtime:
             except BaseException:
                 self.release_key()
                 raise
+            self.row.speak_threshold = self.threshold
             self.task = asyncio.create_task(self.read())
 
     async def read(self):
@@ -322,6 +324,18 @@ class DuplexRealtime:
         self.response_id = self.item = None
         self.output = []
 
+    def listen_speak(self, value):
+        """The one control that may change while the talk goes on: it touches no cache."""
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not 0 <= value <= 1
+        ):
+            raise ValueError("x_yunshu_speak_threshold must be a number from 0 to 1")
+        self.threshold = self.s.session.duplex_speak_threshold = float(value)
+        if self.row is not None:
+            self.row.speak_threshold = self.threshold
+
     async def cancel(self):
         if self.row is not None:
             self.row.interrupt()
@@ -450,6 +464,15 @@ async def handle(session, event):
         live = session._duplex = DuplexRealtime(session)
     kind = event.get("type")
     try:
+        words = event.get("session")
+        if (
+            kind == "session.update"
+            and isinstance(words, dict)
+            and "x_yunshu_speak_threshold" in words
+        ):
+            live.listen_speak(words["x_yunshu_speak_threshold"])
+            rest = {k: v for k, v in words.items() if k != "x_yunshu_speak_threshold"}
+            event = {**event, "session": rest}
         if session.dialect == "ga":
             if kind == "session.update" and isinstance(event.get("session"), dict):
                 audio = event["session"].get("audio") or {}

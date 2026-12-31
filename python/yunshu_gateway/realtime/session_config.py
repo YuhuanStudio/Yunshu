@@ -127,6 +127,7 @@ class SessionConfig:
         self.duplex = False
         self.duplex_voices: list[str] = []
         self.duplex_context_tokens = 32768
+        self.duplex_speak_threshold: float | None = None
         # auto / direct / transcript; None takes YUNSHU_REALTIME_AUDIO_INPUT
         self.input_audio_mode: str | None = None
         self.speed = 1.0  # spoken-reply speed, GA audio.output.speed
@@ -414,6 +415,7 @@ class SessionConfig:
                         "step_ms": 1000,
                         "context_tokens": self.duplex_context_tokens,
                         "voices": self.duplex_voices,
+                        "speak_threshold": self.duplex_speak_threshold,
                     }
                 }
                 if self.__dict__.get("duplex")

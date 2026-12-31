@@ -42,6 +42,7 @@ class DuplexRow:
         self.advancing = False
         self.end_reason = None
         self.start_bytes = 512 << 20
+        self.speak_threshold: float | None = None  # None: the model's own
 
     @property
     def ready(self):
@@ -142,6 +143,8 @@ class DuplexRow:
                         return
                     sound, picture = self.inputs.popleft()
                     results, self.results = self.results, deque()
+                if self.speak_threshold is not None:
+                    self.backend.set_speak_threshold(self.speak_threshold)
                 for call_id, result in results:
                     self.backend.tool_result(call_id, result)
                 self.work = self.backend.second(sound, picture, self.emit)

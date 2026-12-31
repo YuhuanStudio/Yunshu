@@ -85,11 +85,16 @@ class LiveBackend:
                     "input_audio_ms": 1000,
                     "elapsed_ms": (time.monotonic() - started) * 1000,
                     "speaking": step.speaking,
+                    "speak_probability": step.speak_probability,
                     "owned_tensor_bytes": self.nbytes,
                 },
                 None,
             )
         )
+
+    def set_speak_threshold(self, value):
+        """How sure the model must be before it starts a reply of its own; 1 keeps it listening."""
+        self.session.config.speak_threshold = value
 
     def interrupt(self):
         self.muted = True
