@@ -316,7 +316,8 @@ test("phone top bar is the hamburger, the title and the status pill; search and 
     const controls = await header
       .locator("button:visible, a:visible, input:visible")
       .count();
-    expect(controls).toBe(2); // the hamburger and the status pill
+    // the hamburger, the status pill, the page's main action and the menu of the others
+    expect(controls).toBe(4);
     await expect(header.getByTestId("footer-compact")).toBeVisible();
     await expect(header.getByTestId("live-phase")).toHaveCount(0);
     await expect(

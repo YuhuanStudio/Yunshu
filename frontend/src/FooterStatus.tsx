@@ -10,7 +10,7 @@ import { useMinWidth, type Engine } from "./ui";
 import { footerPills, gpuBusyFraction, type FooterPill } from "./footer-status";
 import { t } from "./i18n/index.ts";
 import { useSignals } from "./signals";
-import { idleDetail, livePill, phaseLabels } from "./engineView";
+import { livePill, phaseLabels } from "./engineView";
 import type { IslandDot } from "./StatusIslandContent";
 
 type IslandContentComponent =
@@ -232,13 +232,7 @@ export function FooterStatus({
   // The collapsed pill leads with the ENGINE state (same tone as the first pill
   // of the band), then the phase as secondary text: 「運作中 · 閒置」.
   const live = livePill(engine.phase, engine.status, engine.outage.kind);
-  // Narrow collapsed pill: the idle detail is the short form ("last 254 tok/s · 5s"), never cut off mid-word.
-  const idleShort =
-    online && engine.status && live.phase === phaseLabels.idle
-      ? idleDetail(engine.status, Date.now(), true)
-      : null;
-  // the first figure alone: a phone's bar holds no more without cutting it
-  const detail = online ? (idleShort ?? live.detail).split(" · ")[0] : "";
+  // the phase alone: a phone's bar also holds the page's name, whole, and its actions; the figures are a press away
   return (
     // (a box of its own, so that the top bar's capsule may be narrower than the words)
     <div className="flex min-w-0">
@@ -254,13 +248,6 @@ export function FooterStatus({
           >
             {live.phase}
           </span>
-        }
-        value={
-          detail ? (
-            <span className="ml-1.5 block min-w-0 truncate">
-              <HeldText text={detail} />
-            </span>
-          ) : undefined
         }
       >
         <Pressable

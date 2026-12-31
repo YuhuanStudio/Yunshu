@@ -610,9 +610,15 @@ export function chatSearchDelta(
     if (events.length) out.mcp = events[events.length - 1];
   }
   const ws = obj(obj(record.x_yunshu)?.web_search);
-  if (ws && (ws.status === "searching" || ws.status === "completed"))
+  if (
+    ws &&
+    (ws.status === "searching" ||
+      ws.status === "completed" ||
+      ws.status === "failed")
+  )
     out.search = {
       status: ws.status,
+      ...callId(ws.id),
       ...(typeof ws.query === "string" && ws.query ? { query: ws.query } : {}),
     };
   if (Array.isArray(delta?.annotations)) {
