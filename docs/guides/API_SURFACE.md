@@ -128,8 +128,9 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | POST | `/v1/audio/voice_consents` | OpenAI | spec | Custom voices and consent recordings |
 | DELETE | `/v1/audio/voice_consents/{consent_id}` | OpenAI | spec | Removes the consent and its recording |
 | DELETE | `/v1/audio/voices/{voice_id}` | OpenAI | spec | Removes the voice and its recording |
-| GET | `/v1/audio/voices` | OpenAI | spec | Custom voices and consent recordings |
+| GET | `/v1/audio/voices` | OpenAI | spec | Built-in voices with language and description, then custom ones; `?model=` |
 | POST | `/v1/audio/voices` | OpenAI | spec | Custom voices and consent recordings |
+| POST | `/v1/audio/voices/preview` | Yunshu | extension | A short sample of one voice |
 | GET | `/v1/batches` | OpenAI | spec | Batches over a loopback worker |
 | POST | `/v1/batches` | OpenAI | spec | Batches over a loopback worker |
 | GET | `/v1/batches/{batch_id}` | OpenAI | spec | Batches over a loopback worker |

@@ -908,8 +908,11 @@ _STOP_TOOLS = [
 _STOP_ARGS = {"command": "rm -rf /w/build/output", "timeout": 600}
 
 
+@pytest.mark.parametrize("limit", [False, True], ids=["own_stop", "cut"])
 @pytest.mark.parametrize("name", ALL)
-def test_a_call_the_model_stopped_writing_is_never_sent_with_other_arguments(name):
+def test_a_call_the_model_stopped_writing_is_never_sent_with_other_arguments(
+    name, limit
+):
     fmt, case = _format(name)
     formats = (fmt, *tf.fallback_formats())
     done = case.head + case.block(*FIRST) + case.sep
@@ -924,11 +927,44 @@ def test_a_call_the_model_stopped_writing_is_never_sent_with_other_arguments(nam
         outs = []
         for i in range(0, len(text), 3):
             outs += st.process_token(text[i : i + 3])
-        outs += st.flush(cut=False)
-        whole, _ = tf.parse_tool_output(text, formats, _STOP_TOOLS)
+        outs += st.flush(cut=limit)
+        lost: list = []
+        whole, rest = tf.parse_tool_output(
+            text, formats, _STOP_TOOLS, cut=limit, lost=lost
+        )
+        # what was left out is said: as text, or as the note that a call did not arrive
+        if len(_calls(outs)) == 1 and "rm -rf" in second[:cut]:
+            assert st.not_delivered or any(o.text for o in outs), second[:cut]
         for got in (
             _calls(outs),
             [(c["name"], json.loads(c["arguments"])) for c in whole],
         ):
             assert all(a in allowed for n, a in got if n == "Bash"), (second[:cut], got)
             assert got[:1] == [FIRST], (second[:cut], got)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"city": "Taipei", "degrees": 20}',
+        '{"name": "Ada", "role": "admin"}',
+        "[1, 2, 3]",
+        '[{"command": "ls"}]',
+        '```python\nrows = [run(x) for x in {"a": 1}]\n```',
+        '{"city": "Taipei"}\n{"city": ',
+        '{"name": "Bash", "parameters": {"command": "ls"}}\nThat call lists the folder.',
+    ],
+)
+@pytest.mark.parametrize("name", ["llama3_json", "json_message", "llama3_pythonic"])
+def test_an_answer_that_is_no_call_stays_an_answer(name, answer):
+    fmt, _ = _format(name)
+    formats = (fmt, *tf.fallback_formats())
+    st = ToolCallStreamer(formats, tools=_STOP_TOOLS)
+    outs = []
+    for i in range(0, len(answer), 3):
+        outs += st.process_token(answer[i : i + 3])
+    outs += st.flush(cut=False)
+    calls, rest = tf.parse_tool_output(answer, formats, _STOP_TOOLS)
+    assert not _calls(outs) and not calls, (calls, _calls(outs))
+    assert "".join(o.text or "" for o in outs).strip() == answer.strip()
+    assert rest.strip() == answer.strip()

@@ -26,9 +26,9 @@ def _cli(tmp_path, queue, *args):
     )
 
 
-def _submit(tmp_path, queue):
+def _submit(tmp_path, queue, label="x"):
     return _cli(
-        tmp_path, queue, "submit", "--label", "x", "--mem-gb", "0", "--", "true"
+        tmp_path, queue, "submit", "--label", label, "--mem-gb", "0", "--", "true"
     )
 
 
@@ -47,7 +47,8 @@ def test_a_second_queue_is_refused_and_leaves_no_job(tmp_path):
             "not a dry run" in second.stderr and str(first.resolve()) in second.stderr
         )
         assert not list((tmp_path / "second").glob("jobs/*.json"))
-        assert _submit(tmp_path, "first").returncode == 0  # the owner goes on
+        # the owner goes on; another label, the first job may still be running
+        assert _submit(tmp_path, "first", "y").returncode == 0
     finally:
         pid = (first / "daemon.lock").read_text().strip()
         if pid:

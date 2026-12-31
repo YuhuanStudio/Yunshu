@@ -36,6 +36,7 @@ def _job(name, priority=0, held_for=0.0):
 def _slice(jobs, held):
     """One slice over ``jobs``; the named ``held`` ones are held for memory. Returns the admitted names and the queue."""
     r = object.__new__(BatchRunner)
+    r.driver = None  # "has work" asks it whether a live talk has a step due
     r._lock = threading.Lock()
     r._pending = list(jobs)
     r._driver_jobs = {}

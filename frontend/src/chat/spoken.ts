@@ -2,7 +2,9 @@
  * Spoken answers in the chat (`modalities: ["text", "audio"]`): which models give them, in which voice, and the
  * player that sounds the reply while it is written. The engine streams 24 kHz mono PCM16.
  */
+import { getLocale } from "../i18n/index.ts";
 import type { ModelRow, ModelSays } from "../model-takes.ts";
+import { byPage, chosen, type Voice } from "../voice/voices.ts";
 
 export const RATE = 24000;
 const KEY = "yunshu.console.spoken";
@@ -41,9 +43,20 @@ export function writeSpoken(choice: SpokenChoice): void {
   }
 }
 
-/** The chosen voice when this model has it, else its first. */
-export const voiceFor = (voice: string, voices: readonly string[]): string =>
-  voices.includes(voice) ? voice : (voices[0] ?? "");
+/**
+ * The chosen voice when this model has it; where it has not, one of the page's language, else its first.
+ */
+export function voiceFor(
+  voice: string,
+  voices: readonly string[],
+  facts: readonly Voice[] = [],
+): string {
+  if (voices.includes(voice)) return voice;
+  const known = chosen(facts, voice)?.id;
+  if (known && voices.includes(known)) return known;
+  const first = byPage(facts, getLocale())[0]?.id;
+  return first && voices.includes(first) ? first : (voices[0] ?? "");
+}
 
 const bytesOf = (b64: string): Uint8Array =>
   Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));

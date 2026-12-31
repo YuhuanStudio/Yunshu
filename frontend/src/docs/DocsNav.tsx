@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { Node } from "fumadocs-core/page-tree";
 import { NavItem, type NavItemProps, Skeleton } from "@yuhuanowo/yunui";
@@ -67,8 +67,20 @@ export default function DocsNav({
       live = false;
     };
   }, [locale]);
+  // the open page's row is brought into view: the tree is longer than the sidebar
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const box = nav.current;
+    const row = box?.querySelector('[aria-current="page"]');
+    if (!box || !row) return;
+    const at = row.getBoundingClientRect();
+    const view = box.getBoundingClientRect();
+    if (at.top < view.top || at.bottom > view.bottom - view.height / 3)
+      box.scrollTop += at.top - view.top - view.height / 3;
+  }, [toc, slug]);
   return (
     <nav
+      ref={nav}
       aria-label={t("shell.page.docs")}
       data-testid="docs-nav"
       className="min-h-0 flex-1 overflow-y-auto px-3 py-3"

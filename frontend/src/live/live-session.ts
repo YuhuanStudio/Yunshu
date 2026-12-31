@@ -3,6 +3,7 @@
  * they are in. No React and no DOM of its own: the socket, the audio and the pictures are handed in.
  */
 import { floatToPcm16B64, pcm16ToFloat } from "../studio/studio-lib.ts";
+import { DuplexWire, isDuplex } from "./duplex-wire.ts";
 
 export type LiveState =
   | "connecting"
@@ -51,6 +52,10 @@ export interface LiveSnapshot {
   hearing: boolean;
   /** Stopped listening after a long silence. */
   idle: boolean;
+  /** The engine listens while it speaks: it takes the turns itself. */
+  duplex: boolean;
+  /** The person's words are not written down, and the view says so. */
+  wordless: boolean;
   /** The picture the model was last given. */
   seen: string | null;
   /** One word for the three, for the picture of the voice. */
@@ -90,6 +95,9 @@ export interface Speaker {
   now(): number;
   /** Lower (below 1) or restore the voice. */
   duck(gain: number): void;
+  /** Pause, keeping the queue; `now` stands still meanwhile. */
+  hold(): void;
+  release(): void;
   /** Drop everything queued. */
   flush(): void;
   level(): number;
@@ -142,6 +150,10 @@ export interface LiveConfig {
   /** The speech-recognition model; empty lets the engine choose (an omni model writes its own). */
   asr: string;
   voice: string;
+  /** The recognition model that writes the person's words in a full-duplex talk; empty: none. */
+  captions?: string;
+  /** The speech model that reads the answers out; the engine's first loaded one without it. */
+  speech?: string;
   instructions: string;
   hold: boolean;
   /** Earlier messages of a chat, given to the model before the first word. */
@@ -235,10 +247,13 @@ export class LiveSession {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private micRms = 0;
   private loudAt = 0;
+  private spoke = 0;
   private speechStartedMs = 0;
   private barge: ReturnType<typeof setTimeout> | null = null;
   private drain: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
+  /** Set when the engine says its session is full duplex: the turns are then the model's. */
+  private duplex: DuplexWire | null = null;
   /** What came in from beside the conversation, waiting for a quiet moment. */
   private news: { text: string; said?: () => void }[] = [];
   private newsTimer: ReturnType<typeof setTimeout> | null = null;
@@ -267,6 +282,11 @@ export class LiveSession {
 
   /** 0..1 of the person's voice and of the model's, each on its own: both may sound at once. */
   micLevel = () => (this.muted ? 0 : meterLevel(this.micRms));
+  /**
+   * How many times the person has said or typed something. Counted here: a call need not write down the person's words,
+   * so the captions cannot be counted.
+   */
+  spokenTimes = () => this.spoke;
   voiceLevel = () => this.speaker?.level() ?? 0;
 
   get stream(): unknown {
@@ -288,19 +308,23 @@ export class LiveSession {
   }
 
   private compute(): LiveSnapshot {
-    const playing = this.playing();
-    const activity: Activity = playing
-      ? "speaking"
-      : this.working
-        ? "tool"
-        : this.responseId || this.awaitingReply
-          ? "thinking"
-          : "listening";
+    const playing = this.duplex ? this.duplex.playing() : this.playing();
+    const activity: Activity = this.duplex
+      ? this.duplex.activity()
+      : playing
+        ? "speaking"
+        : this.working
+          ? "tool"
+          : this.responseId || this.awaitingReply
+            ? "thinking"
+            : "listening";
     return {
       mic: !this.mic || this.idle ? "off" : this.muted ? "muted" : "open",
       playing,
       activity,
       hearing: this.userSpeaking,
+      duplex: !!this.duplex,
+      wordless: !!this.duplex && !this.config.captions,
       idle: this.idle,
       seen: this.picture ? this.seen : null,
       state: this.mixed(activity),
@@ -325,6 +349,8 @@ export class LiveSession {
   /** Give the model something to say when nobody is talking; `said` once it has been handed over. */
   tell(text: string, said?: () => void): void {
     if (this.ended) return;
+    // the model finds its own moment to speak
+    if (this.duplex) return this.duplex.tell(text, said);
     if (!this.news.length) this.newsSince = this.now();
     this.news.push({ text, said });
     this.sayNewsSoon();
@@ -358,7 +384,9 @@ export class LiveSession {
   }
 
   private sayNewsSoon() {
-    if (this.newsTimer || !this.news.length || !this.ready) return;
+    // a full-duplex talk takes its news itself
+    if (this.duplex || this.newsTimer || !this.news.length || !this.ready)
+      return;
     this.newsTimer = setTimeout(() => {
       this.newsTimer = null;
       if (!this.quiet()) return this.sayNewsSoon();
@@ -402,7 +430,8 @@ export class LiveSession {
   /** Attach the picture as it is now; false when nothing is shared. */
   look(): boolean {
     if (!this.view?.grab()) return false;
-    this.sendPicture(true);
+    // a full-duplex talk is given the picture with each second
+    if (!this.duplex) this.sendPicture(true);
     return true;
   }
 
@@ -449,6 +478,16 @@ export class LiveSession {
   /** Words or pictures given by hand during the conversation; the reply is asked for at once. */
   type(text: string, images: readonly string[] = []): boolean {
     if (!this.ready || (!text.trim() && !images.length)) return false;
+    this.spoke++;
+    if (this.duplex) {
+      this.duplex.show(images);
+      this.duplex.type(text);
+      if (text.trim()) {
+        this.put(`item_typed_${++this.typed}`, "user", () => text.trim());
+        this.emit();
+      }
+      return true;
+    }
     this.cut();
     const frame = this.view?.grab();
     const id = `item_typed_${++this.typed}`;
@@ -510,7 +549,6 @@ export class LiveSession {
       return this.fail("connect");
     }
     this.socket = socket;
-    socket.onopen = () => this.configure();
     socket.onmessage = (m) => {
       let event: Json;
       try {
@@ -566,6 +604,7 @@ export class LiveSession {
     this.speaker?.close();
     this.speaker = null;
     this.reply = null;
+    this.duplex = null;
     const socket = this.socket;
     this.socket = null;
     if (socket) {
@@ -598,6 +637,9 @@ export class LiveSession {
       session: {
         type: "realtime",
         output_modalities: ["audio"],
+        ...(this.config.speech
+          ? { x_yunshu_speech_model: this.config.speech }
+          : {}),
         instructions: this.config.instructions,
         enable_thinking: false,
         // whether the model hears the turn itself or reads a recognition model's words
@@ -650,7 +692,16 @@ export class LiveSession {
 
   private onMic(samples: Float32Array) {
     this.micRms = this.muted ? 0 : rmsOf(samples);
-    if (this.micRms > LOUD) this.loudAt = this.now();
+    if (this.micRms > LOUD) {
+      // a voice after a quiet stretch is one more thing the person said
+      if (this.now() - this.loudAt >= QUIET_MS) this.spoke++;
+      this.loudAt = this.now();
+    }
+    // a muted microphone still sends its seconds: silence is what ends a turn
+    if (this.duplex)
+      return this.duplex.mic(
+        this.muted ? new Float32Array(samples.length) : samples,
+      );
     if (!this.ready || this.muted || (this.hold && !this.holding)) return;
     if (this.holding) this.heldMs += (samples.length / 24000) * 1000;
     this.send({
@@ -724,6 +775,10 @@ export class LiveSession {
   tap(): void {
     this.speaker?.resume();
     if (this.muted) return this.setMuted(false);
+    if (this.duplex) {
+      if (this.duplex.stop()) this.emit();
+      return;
+    }
     if (this.playing() || this.responseId) {
       this.cut();
       this.emit();
@@ -762,7 +817,8 @@ export class LiveSession {
   }
 
   private sendTurnDetectionIfOmni() {
-    if (this.config.omni && this.ready && !this.hold) this.sendTurnDetection();
+    if (!this.duplex && this.config.omni && this.ready && !this.hold)
+      this.sendTurnDetection();
   }
 
   private deletePicture() {
@@ -946,6 +1002,17 @@ export class LiveSession {
 
   private onEvent(e: Json) {
     const type = str(e.type);
+    // which contract the session speaks is the engine's word, given first
+    if (type === "session.created") {
+      if (isDuplex(e)) this.startDuplex();
+      else this.configure();
+      return;
+    }
+    // the person's captions are written down by the turn talk's own code
+    const caption = type.startsWith(
+      "conversation.item.input_audio_transcription.",
+    );
+    if (this.duplex && !caption) return this.onDuplex(e, type);
     switch (type) {
       case "session.updated": {
         const models = str(e.x_yunshu_models);
@@ -1115,6 +1182,76 @@ export class LiveSession {
         return;
     }
     this.emit();
+  }
+
+  // ── a full-duplex session ──
+
+  private startDuplex() {
+    this.hold = false;
+    const context = (this.config.context ?? [])
+      .map((m) => `${m.role}: ${m.text}`)
+      .join("\n");
+    this.duplex = new DuplexWire(
+      {
+        instructions: [
+          this.config.instructions,
+          context ? `Earlier in this chat:\n${context}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+        voice: this.config.voice,
+        captions: this.config.captions,
+        tools: (this.config.tools ?? []).map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        })),
+      },
+      {
+        send: (event) => this.send(event),
+        play: (samples) => this.speaker!.play(samples),
+        now: () => this.speaker?.now() ?? 0,
+        flush: () => this.speaker?.flush(),
+        duck: (gain) => this.speaker?.duck(gain),
+        hold: () => this.speaker?.hold(),
+        release: () => this.speaker?.release(),
+        caption: (id, delta) => this.put(id, "assistant", (t) => t + delta),
+        markCut: (id) => this.markCut(id),
+        frame: () => {
+          const frame = this.view?.grab() ?? null;
+          if (frame) this.seen = frame;
+          return frame;
+        },
+        runTool: (name, args, callId) => this.runTool({ callId, name, args }),
+        decode: pcm16ToFloat,
+        encode: floatToPcm16B64,
+        changed: () => this.emit(),
+        ended: (reason) => {
+          this.notice = { kind: "engine", detail: reason };
+          this.fail("lost");
+        },
+      },
+    );
+    this.duplex.configure();
+    // what came in before the engine said which talk this is
+    if (this.newsTimer) clearTimeout(this.newsTimer);
+    this.newsTimer = null;
+    for (const item of this.news.splice(0))
+      this.duplex.tell(item.text, item.said);
+    this.emit();
+  }
+
+  private onDuplex(e: Json, type: string) {
+    if (type === "error" && str(obj(e.error).code) !== "duplex_ended") {
+      if (this.onError(obj(e.error))) this.emit();
+      return;
+    }
+    // no idle stop here: the model may be watching the picture for something to say
+    if (type === "x_yunshu.duplex.ready" && !this.ready) {
+      this.ready = true;
+      this.startedAt = this.now();
+    }
+    this.duplex!.event(e);
   }
 
   /** False for an error that needs no word. */

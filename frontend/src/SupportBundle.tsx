@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useState } from "react";
@@ -20,6 +21,7 @@ function Contents({ rows }: { rows: [string, string][] }) {
           value={text}
           mono={false}
           maxLines={20}
+          labels={rowLabels()}
         />
       ))}
     </DetailList>

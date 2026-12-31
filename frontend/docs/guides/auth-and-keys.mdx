@@ -29,6 +29,8 @@ full load error (model path, exception text) is only given to a loopback caller 
 
 ## API keys with quotas
 
+From the first key on, every program needs one, also the commands and apps on the same Mac: `export YUNSHU_API_KEY=<key>` for the `yunshu` commands. The console goes on working.
+
 Besides the static token, the operator can create several keys. Each key has scopes (`infer`, `admin`), an optional expiry and quotas (`requests_per_day`, `tokens_per_day`, `max_concurrent`). Manage them on the console Keys page, with `yunshu keys list|create|revoke` in a terminal on this Mac (the way back when a key is lost), or through the API with admin scope.
 
 <Steps>

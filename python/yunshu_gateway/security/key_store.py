@@ -201,7 +201,13 @@ class KeyStore:
 
     def lookup(self, secret: str) -> KeyRecord | None:
         self._refresh()
-        return self._by_hash.get(hash_secret(secret))
+        rec = self._by_hash.get(hash_secret(secret))
+        if rec is None and self._stat() != self._mtime:
+            # another process (the command, the console) made it within the second since the last look
+            with self._lock:
+                self._load()
+            rec = self._by_hash.get(hash_secret(secret))
+        return rec
 
     # ── request path ───────────────────────────────────────────────────
     def authenticate(self, secret: str, now: float | None = None) -> Principal:

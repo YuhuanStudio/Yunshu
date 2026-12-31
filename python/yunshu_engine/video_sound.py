@@ -48,9 +48,10 @@ def _pictures(path: str, times: list[float]) -> list[bytes]:
         last = None
         for frame in container.decode(stream):
             last = frame
-            while (
-                len(out) < len(times) and (frame.time or 0.0) >= times[len(out)] - 1e-6
-            ):
+            at = frame.time
+            if at is None:  # a frame without a timestamp answers for no moment
+                continue
+            while len(out) < len(times) and at >= times[len(out)] - 1e-6:
                 out.append(_jpeg(frame))
             if len(out) == len(times):
                 return out

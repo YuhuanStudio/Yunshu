@@ -3,14 +3,16 @@ title: 实时对话
 description: /v1/realtime 上的全双工：边听边说的模型，可以看摄像头或屏幕画面，也能用工具。
 ---
 
-{/* when proved: move this page to docs/guides, list "../guides/live-talk" in docs/workbench/meta*.json, link it from the chat and MiniCPM-o pages */}
-
 全双工模型边说边听。它每次听一秒麦克风声音，可附一张摄像头或屏幕画面，自己决定要继续听还是开口。不需要语音活动检测、
 语音识别模型或另外的语音合成模型。MiniCPM-o 5.5 就是这种模型（见 [MiniCPM-o](/docs/guides/minicpm-o)）。
 
 `session.created.session` 里有 `x_yunshu_duplex` 的连接使用本页的协议；其他模型沿用一般的
 [Realtime](/docs/guides/transports) 行为。只有出现这个字段时才显示实时对话的界面。完整的事件清单与字段说明在
 [英文版](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/REALTIME_DUPLEX.md)。
+
+## 在控制台里
+
+在**设置 → 实时对话**里选主要模型，只列出它缺的：听不到就选语音识别模型，不会出声就选语音合成模型；像 MiniCPM-o 5.5 这种边听边说的模型两者都不需要。想看自己说的话可以再加一个识别模型做字幕。**后台任务**里选处理难题的帮手和项目文件夹。
 
 ## 试用
 

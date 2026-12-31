@@ -28,7 +28,7 @@ Underneath is an inference engine of its own, built for Apple Silicon. You can u
 
 ## Install
 
-A Mac with Apple Silicon, macOS 15 or later, and [uv](https://docs.astral.sh/uv/).
+A Mac with Apple Silicon, macOS 15 or later, and [uv](https://docs.astral.sh/uv/). An M5-class Mac needs macOS 26.2 or later for its NAX kernels.
 
 ```bash runnable
 uv tool install --python 3.13 "yunshu[vision]"     # or: brew install yuhuanstudio/tap/yunshu
@@ -36,7 +36,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve
 ```
 
-Open <http://127.0.0.1:8100/console/> and write your first message; if the console asks you to load the model, press **Load**. The model above suits a Mac with 16 GB or more. `yunshu doctor` checks your Mac, and `yunshu doctor -m <model>` says whether a model fits.
+Open <http://127.0.0.1:8100/console/> and write your first message, or press **Load** first. The model above suits a Mac with 16 GB or more. `yunshu doctor` checks your Mac, and `yunshu doctor -m <model>` says whether a model fits.
 
 Coming from 0.1.x? Read [what changes](frontend/docs/getting-started/upgrade.mdx) first: this is a new application, and conversations kept in the old console's browser storage are not moved.
 
@@ -48,11 +48,9 @@ Coming from 0.1.x? Read [what changes](frontend/docs/getting-started/upgrade.mdx
 
 Ask with pictures, documents, recordings and video, when the model takes them. Search the web and see the sources. Type `@` to say what to use for this message: a tool, a connected service, a note, a file, an agent. Edit, branch, and compare two models side by side.
 
-<!-- when proved: Answers can be spoken while they are written. -->
+Answers can be spoken while they are written.
 
-<!-- when proved (live talk):
 **Talk out loud.** A conversation without a button: it listens while it speaks, you can cut in, show it your camera or your screen, and it keeps talking while a tool works. With one model that hears, sees and speaks, or with three you choose: one that listens, one that thinks, one that speaks.
--->
 
 ### Give work to an agent
 
@@ -65,6 +63,8 @@ Claude Code, Codex, opencode and others start in a folder of yours, on a model r
 <!-- picture: studio, image -->
 
 Pictures from words, changes to pictures, video with sound, speech, transcripts and the text in photographs. Everything you made is in one collection ([pictures](docs/guides/IMAGE.md), [video](docs/guides/VIDEO.md)).
+
+Pictures need two more steps: install the `imagegen` extra, then run `yunshu install imagegen` ([how](docs/guides/IMAGE.md#install)).
 
 ### Keep it together
 

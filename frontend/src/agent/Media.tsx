@@ -1,3 +1,4 @@
+import { playerLabels } from "../copy-labels.ts";
 import { ChatAttachment, ChatAttachmentList } from "@yuhuanowo/yunui/chat";
 import { ContentImage } from "@yuhuanowo/yunui/content";
 import { AudioPlayer, VideoPlayer } from "@yuhuanowo/yunui/patterns";
@@ -25,9 +26,23 @@ export default function Media({ items }: { items: readonly MediaItem[] }) {
             />
           );
         if (url && item.kind === "audio")
-          return <AudioPlayer key={i} src={url} title={name} />;
+          return (
+            <AudioPlayer
+              key={i}
+              src={url}
+              title={name}
+              labels={playerLabels()}
+            />
+          );
         if (url && item.kind === "video")
-          return <VideoPlayer key={i} src={url} title={name} />;
+          return (
+            <VideoPlayer
+              key={i}
+              src={url}
+              title={name}
+              labels={playerLabels()}
+            />
+          );
         const web = item.kind === "link" && /^https?:/.test(item.uri ?? "");
         return (
           <ChatAttachmentList key={i} label={t("agent.media.files")}>

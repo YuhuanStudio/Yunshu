@@ -77,7 +77,7 @@ import { useComposerExtras } from "./use-composer-extras.ts";
 import { modelFor } from "./default-models.ts";
 import { sayGone } from "./default-gone.ts";
 import { startCall } from "./live/call.ts";
-import { currentCards } from "./model-takes.ts";
+import { useModelCards } from "./model-takes.ts";
 import { timelineEntries } from "./agent/timeline.ts";
 import { initialView, reduce, type SessionView } from "./agent/view.ts";
 import { ApiError, type Connection } from "./api";
@@ -135,13 +135,9 @@ export function Agent({
   const [autoEdits, setAutoEdits] = useState(false);
   const [picked, setModel] = useState("");
   const chatModels = models.filter((m) => supportsChat(m) && runsAlone(m));
+  const cards = useModelCards(connection, models);
   // what is shown is what is sent; the default for the agent unless another was chosen
-  const preset = modelFor(
-    connection.baseUrl,
-    "agent",
-    models ?? [],
-    currentCards(),
-  );
+  const preset = modelFor(connection.baseUrl, "agent", models ?? [], cards);
   const model = picked || preset.model?.id || "";
   useEffect(() => {
     if (!picked && preset.gone) sayGone(preset.gone);
@@ -226,8 +222,16 @@ export function Agent({
             ctl.signal,
           );
           if (ctl.signal.aborted) return;
-        } catch {
+        } catch (e) {
           if (ctl.signal.aborted) return;
+          // the console no longer knows the session (it was restarted): asking again cannot help
+          if (e instanceof ApiError && e.status === 404) {
+            dropSecret(sid);
+            setSessions((all) => all.filter((x) => x.id !== sid));
+            setView((v) => ({ ...v, state: "closed" }));
+            setProblem(t("agent.gone"));
+            return;
+          }
         }
         await new Promise((r) => setTimeout(r, 1000));
       }
@@ -577,6 +581,7 @@ export function Agent({
           </span>
         }
         subtitle={t("agent.empty.body")}
+        labels={{ suggestions: t("common.suggestions") }}
       />
     </div>
   );

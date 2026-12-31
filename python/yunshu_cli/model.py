@@ -21,8 +21,8 @@ from yunshu_engine import model_discovery as discovery
 from yunshu_engine import model_offer, paths
 from yunshu_engine.settings import mask_url_userinfo
 
-from ._client import http_kwargs
-from ._output import auth_headers, emit, fail, is_json
+from ._client import Gateway, GatewayError, unreachable
+from ._output import emit, fail, is_json
 
 console = Console()
 model_app = typer.Typer(help="Model management.", no_args_is_help=True)
@@ -64,19 +64,12 @@ def list_models(
     """List models on disk (models directory + Hugging Face cache), or on a server."""
     # If --url is supplied, query the live gateway. Otherwise scan the disk.
     if url:
-        import httpx
-
         try:
-            resp = httpx.get(
-                f"{url.rstrip('/')}/v1/models",
-                headers=auth_headers(url),
-                timeout=5,
-                **http_kwargs(url),
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            fail(f"Error querying {url}: {e}", code=1)
+            data = Gateway(url, timeout=5).get("/v1/models")
+        except GatewayError as e:
+            if e.connect:
+                unreachable(url)
+            fail(e.detail if e.status == 401 else f"Error querying {url}: {e}", code=1)
         models = data.get("data", []) if isinstance(data, dict) else (data or [])
 
         if is_json():
@@ -102,9 +95,7 @@ def list_models(
         return
 
     base = Path(models_dir).expanduser() if models_dir else _get_models_dir()
-    models = discovery.scan_models_dir(base) + (
-        discovery.scan_hf_cache() if hf_cache else []
-    )
+    models = discovery.scan_local(base, hf_cache=hf_cache)
 
     reasons: dict[str, str | None] = {
         m["name"]: model_offer.reason_left_out(m["path"], m["type"]) for m in models
@@ -344,7 +335,7 @@ def resolve_info_model(model: str) -> Path:
     exact = base / model
     if exact.is_dir() and discovery.is_model_dir(exact):
         return exact
-    models = discovery.scan_models_dir(base) + discovery.scan_hf_cache()
+    models = discovery.scan_local(base)
     # Full org/name IDs take precedence over fuzzy matches.
     matches = [m for m in models if m["name"] == model]
     if not matches:

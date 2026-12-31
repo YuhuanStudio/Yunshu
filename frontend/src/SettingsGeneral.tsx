@@ -32,11 +32,11 @@ const GLYPH = {
 function Features() {
   const { hidden } = useSyncExternalStore(subscribeLook, getLook);
   return (
-    <SettingsGroup title={t("work.features.title")}>
+    <SettingsGroup
+      title={t("work.features.title")}
+      footer={t("work.features.description")}
+    >
       <RecordList className="-mx-3 my-1">
-        <p className="m-0 border-b border-hairline py-3 text-xs text-muted-foreground">
-          {t("work.features.description")}
-        </p>
         {PLACE_IDS.map((id) => {
           const Glyph = GLYPH[id];
           return (

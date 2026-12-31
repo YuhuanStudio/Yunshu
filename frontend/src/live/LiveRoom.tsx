@@ -603,10 +603,11 @@ export function Call({
     >
       {beside && tasks.length > 0 && (
         // as wide as the tasks at the right while there is room: the orb stays over the middle of the window
-        <div aria-hidden="true" className="w-80 min-w-0 shrink-[99]" />
+        <div aria-hidden="true" className="w-86 min-w-0 shrink-[99]" />
       )}
       <LiveCallShell
-        className="min-w-0 flex-1 basis-144"
+        // no fill of its own: the call is one surface to the window's edges, and only cards lie on it
+        className="min-w-0 flex-1 basis-144 bg-transparent"
         label={t("studio.live.title")}
         header={header}
         orb={(small) => (
@@ -624,29 +625,40 @@ export function Call({
         status={words_}
         captions={
           captions ? (
-            <LiveCaptions
-              max={picture ? 1 : 2}
-              captions={turns.slice(-2).map((x, i, all) => ({
-                id: `${turns.length - all.length + i}:${x.id}`,
-                from: x.role === "user" ? "user" : "agent",
-                text: captionTail(
-                  (i === all.length - 1 ? last : prior) ||
-                    t("studio.live.spoken"),
-                  i === all.length - 1 ? room : 64,
-                ),
-                interrupted: x.cut,
-                live:
-                  i === all.length - 1 &&
-                  (x.role === "user"
-                    ? now.hearing
-                    : now.activity !== "listening"),
-              }))}
-              labels={{
-                user: t("studio.live.you"),
-                agent: modelLabel(model),
-                interrupted: t("studio.live.interrupted"),
-              }}
-            />
+            // the shell lays its words side by side: what is said of the captions stands over them
+            <div className="flex w-full flex-col items-center gap-2">
+              {now.wordless && (
+                <p
+                  className="text-muted-foreground text-center text-xs"
+                  data-testid="voice-duplex-captions"
+                >
+                  {t("studio.live.duplexCaptions")}
+                </p>
+              )}
+              <LiveCaptions
+                max={picture ? 1 : 2}
+                captions={turns.slice(-2).map((x, i, all) => ({
+                  id: `${turns.length - all.length + i}:${x.id}`,
+                  from: x.role === "user" ? "user" : "agent",
+                  text: captionTail(
+                    (i === all.length - 1 ? last : prior) ||
+                      t("studio.live.spoken"),
+                    i === all.length - 1 ? room : 64,
+                  ),
+                  interrupted: x.cut,
+                  live:
+                    i === all.length - 1 &&
+                    (x.role === "user"
+                      ? now.hearing
+                      : now.activity !== "listening"),
+                }))}
+                labels={{
+                  user: t("studio.live.you"),
+                  agent: modelLabel(model),
+                  interrupted: t("studio.live.interrupted"),
+                }}
+              />
+            </div>
           ) : undefined
         }
         picture={shown || undefined}
@@ -655,10 +667,11 @@ export function Call({
       />
       {beside && tasks.length > 0 && (
         <aside
-          className="w-80 shrink-0 overflow-y-auto py-4 pr-4"
+          // a card over the one surface of the call, as high as its tasks: not a second column
+          className="border-border bg-card shadow-raised m-3 max-h-[calc(100%-1.5rem)] w-80 shrink-0 self-start overflow-y-auto rounded-[18px] border px-1 py-4"
           aria-label={t("studio.live.task.title")}
         >
-          <h3 className="m-0 pb-3 text-sm font-semibold">
+          <h3 className="m-0 px-3 pb-2 text-sm font-semibold">
             {t("studio.live.task.title")}
           </h3>
           <LiveTasks bus={bus} tasks={tasks} />

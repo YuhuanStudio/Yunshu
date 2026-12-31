@@ -14,15 +14,14 @@ def _interactive() -> bool:
 
 def select_model() -> str:
     from yunshu_engine.model_discovery import (
-        scan_hf_cache,
-        scan_models_dir,
+        scan_local,
         weights_complete,
     )
     from yunshu_gateway.starters import starters_for
 
     from .model import _get_models_dir, pull
 
-    models = scan_models_dir(_get_models_dir()) + scan_hf_cache()
+    models = scan_local(_get_models_dir())
     models = list(
         {m["path"]: m for m in models if weights_complete(Path(m["path"]))[0]}.values()
     )

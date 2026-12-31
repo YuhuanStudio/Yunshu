@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { ModelPicker } from "./LazyModelPicker";
 import { PageHead } from "./PageHead";
@@ -1315,6 +1316,7 @@ export function Dashboard({
                         ? `${number(memory.peak_gb)} GB`
                         : t("overview.health.checking")
                     }
+                    labels={rowLabels()}
                   />
                   <DetailRow
                     label={t("overview.memory.weights")}
@@ -1332,6 +1334,7 @@ export function Dashboard({
                           ? "—"
                           : t("overview.health.checking")
                     }
+                    labels={rowLabels()}
                   />
                 </DetailList>
                 <SeriesChart

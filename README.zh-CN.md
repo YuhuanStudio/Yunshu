@@ -28,7 +28,7 @@
 
 ## 安装
 
-需要 Apple Silicon 的 Mac、macOS 15 或更高版本，以及 [uv](https://docs.astral.sh/uv/)。
+需要 Apple Silicon 的 Mac、macOS 15 或更高版本，以及 [uv](https://docs.astral.sh/uv/)。M5 系列需要 macOS 26.2 或更高版本才有 NAX kernel。
 
 ```bash runnable
 uv tool install --python 3.13 "yunshu[vision]"     # or: brew install yuhuanstudio/tap/yunshu
@@ -36,7 +36,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve
 ```
 
-打开 <http://127.0.0.1:8100/console/>，发出第一条消息；如果控制台让你加载模型，点**加载**。上面的模型适合 16 GB 及以上内存的 Mac。`yunshu doctor` 检查你的 Mac，`yunshu doctor -m <model>` 告诉你某个模型放不放得下。
+打开 <http://127.0.0.1:8100/console/>，发出第一条消息，或先点**加载**。上面的模型适合 16 GB 及以上内存的 Mac。`yunshu doctor` 检查你的 Mac，`yunshu doctor -m <model>` 告诉你某个模型放不放得下。
 
 从 0.1.x 升级？请先看[有哪些变化](frontend/docs/getting-started/upgrade.zh-CN.mdx)：这是一个全新的应用，旧控制台存在浏览器里的对话不会迁移过来。
 
@@ -48,11 +48,9 @@ yunshu serve
 
 附上图片、文档、录音和视频提问（模型支持时）。联网搜索并查看来源。输入 `@` 指定这条消息要用什么：工具、连接的服务、笔记、文件或代理。可以编辑、分支，也能让两个模型并排对比。
 
-<!-- when proved: 回答可以边生成边朗读。 -->
+回答可以边生成边朗读。
 
-<!-- when proved (live talk):
 **开口聊天。** 不用按按钮的对话：它边说边听，你可以插话，让它看摄像头或屏幕，工具在忙时它也继续聊。可以用一个能听、能看、能说的模型，也可以自己挑三个：一个负责听、一个负责想、一个负责说。
--->
 
 ### 把工作交给代理
 
@@ -65,6 +63,8 @@ Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，从�
 <!-- picture: studio, image -->
 
 用文字生成图片、修改图片、生成带声音的视频、语音、转录，以及识别照片里的文字。你做过的东西都收在一处（[图片](docs/guides/IMAGE.md)、[视频](docs/guides/VIDEO.md)）。
+
+图片功能要多两步：安装 `imagegen` 额外依赖，再运行 `yunshu install imagegen`（[做法](docs/guides/IMAGE.md#install)）。
 
 ### 整理到一起
 

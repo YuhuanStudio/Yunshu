@@ -523,3 +523,16 @@ async def test_a_model_is_unloaded_when_the_caches_are_not_enough(monkeypatch):
             return "old"
 
     assert await ledger.enforce(Evict()) == ["old"]
+
+
+def test_the_size_of_the_machine_is_asked_without_loading_the_model_library():
+    """The gateway's tick asked for it through apc_manager: mlx-vlm was imported in the middle of a start."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; from yunshu_engine import memory_ledger as m; assert m._physical_bytes() > 1 << 30; "
+        "print('mlx_vlm' in sys.modules, 'yunshu_engine.apc_manager' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.stdout.split() == ["False", "False"], out.stderr[-400:]

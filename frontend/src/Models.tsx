@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { lazyPart } from "./lazy-page";
 import { isCalm } from "./outage-view";
@@ -840,6 +841,7 @@ export function Models({
                               : String(row.phase),
                             elapsed: elapsed(row.elapsed_s),
                           })}
+                          labels={rowLabels()}
                         />
                       ))}
                     </DetailList>

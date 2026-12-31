@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Never
 
 import typer
 
-from ._output import auth_headers
+from ._output import auth_headers, refused_key
 
 if TYPE_CHECKING:  # httpx costs ~25 ms to import: `yunshu --help` must not pay it
     import httpx
@@ -158,6 +158,8 @@ class Gateway:
             raise GatewayError(f"request failed: {exc}", detail=str(exc)) from exc
         if resp.status_code >= 300:
             detail = _detail(resp)
+            if resp.status_code == 401:
+                detail = refused_key(self.url, self.api_key)
             raise GatewayError(
                 f"{method} {path}: {detail}", resp.status_code, detail=detail
             )

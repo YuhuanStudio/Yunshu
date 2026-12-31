@@ -116,6 +116,9 @@ def _image_parts(item: Any) -> list[dict]:
 class RealtimeSession:
     """Handles a single realtime WebSocket connection."""
 
+    # Sessions that talk now: a voice preview waits for them (routers/voice_preview.py)
+    live_talks = 0
+
     # Audio chunk duration for streaming: 20ms at 24kHz, 16-bit mono = 960 bytes
     _AUDIO_CHUNK_BYTES = 960
     # Bytes that left the front of the input buffer so far (class default: sessions built without __init__).
@@ -838,6 +841,14 @@ class RealtimeSession:
 
     async def run(self) -> None:
         """Main event loop for the WebSocket session."""
+        talks = self._secret_kind != "transcription"
+        RealtimeSession.live_talks += talks
+        try:
+            await self._run()
+        finally:
+            RealtimeSession.live_talks -= talks
+
+    async def _run(self) -> None:
         duplex.configure(self)
         # Send session.created
         await self.send_event(

@@ -25,6 +25,8 @@ token 是管理员凭证。`YUNSHU_AUTH_DISABLED=1` 会开放一切，只适用�
 
 ## 附配额的 API 密钥
 
+从创建第一个密钥开始，每个程序都需要密钥，同一台 Mac 上的命令和应用也一样：`yunshu` 命令请先执行 `export YUNSHU_API_KEY=<密钥>`。控制台不受影响。
+
 除了静态 token，操作者可以创建多把密钥。每把密钥有范围（`infer`、`admin`）、可选的到期时间，以及配额（`requests_per_day`、`tokens_per_day`、`max_concurrent`）。可在控制台的 Keys 页面管理、在这台 Mac 的终端里用 `yunshu keys list|create|revoke`（密钥丢失时的补救办法），或使用具 admin 范围的 API。
 
 <Steps>

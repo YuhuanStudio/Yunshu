@@ -1741,8 +1741,8 @@
         "tests/unit/test_asr_steps.py"
       ],
       "reviewed_commit": "09cfb8ac4518fc27a3a83ebf24091f46bcce2a76",
-      "review_reason": "2026-12-22 review at installed mlx-audio 0.6.10: upstream after it changes only the qwen3_asr README. KEEP.",
-      "reviewed_date": "2026-12-22"
+      "review_reason": "2026-12-31 review at installed mlx-audio 0.6.13: qwen3_asr.py is byte-identical to 0.6.10. KEEP.",
+      "reviewed_date": "2026-12-31"
     },
     {
       "kind": "derived",
@@ -1767,8 +1767,8 @@
         "tests/unit/test_stt_steps.py"
       ],
       "reviewed_commit": "09cfb8ac4518fc27a3a83ebf24091f46bcce2a76",
-      "review_reason": "2026-12-22 review at installed mlx-audio 0.6.10: the module rewrites the installed source and fails closed, so nothing changes until mlx-audio is upgraded. To take at that upgrade: the clip seek fix (seek = max(seek, seek_clip_start)), the cached-processor fallback and the streaming timestamp fixes.",
-      "reviewed_date": "2026-12-22"
+      "review_reason": "2026-12-31 review at installed mlx-audio 0.6.13: whisper.py adds a cached-processor fallback and the clip seek fix; the rewrite works on the installed source, every substitution still matches (test_stt_steps), so both are taken. decoding.py is unchanged.",
+      "reviewed_date": "2026-12-31"
     },
     {
       "kind": "derived",
@@ -1792,8 +1792,8 @@
         "tests/unit/test_stt_steps.py"
       ],
       "reviewed_commit": "09cfb8ac4518fc27a3a83ebf24091f46bcce2a76",
-      "review_reason": "2026-12-22 review at installed mlx-audio 0.6.10 (commit subjects only): upstream adds a numpy alignment driver and word-timing fixes; re-read the diff of cohere_asr_v2.py when mlx-audio is upgraded.",
-      "reviewed_date": "2026-12-22"
+      "review_reason": "2026-12-31 review at installed mlx-audio 0.6.13: word timestamps upstream moved to ReferenceAligner with long-clip chunking. Not taken: our pass keeps WordAligner, whose align() is unchanged, now given the checkpoint's alignment tokenizer and subsampling factor. Porting ReferenceAligner is open.",
+      "reviewed_date": "2026-12-31"
     },
     {
       "kind": "derived",
@@ -1816,8 +1816,8 @@
         "tests/unit/test_run_stepped.py"
       ],
       "reviewed_commit": "09cfb8ac4518fc27a3a83ebf24091f46bcce2a76",
-      "review_reason": "2026-12-22 review at installed mlx-audio 0.6.10: upstream after it adds validate_tts_request (400 for reference cloning on non-Base models), moves the reference-audio load after it and fixes the streaming final chunk; by the changed lines none of this touches the non-streaming loop this module follows. Re-diff when mlx-audio is upgraded.",
-      "reviewed_date": "2026-12-22"
+      "review_reason": "2026-12-31 review at installed mlx-audio 0.6.13: upstream adds validate_tts_request and fixes the streaming final chunk; the non-streaming _generate_with_instruct loop this module follows differs only in that chunk code. KEEP.",
+      "reviewed_date": "2026-12-31"
     },
     {
       "kind": "derived",
@@ -3135,7 +3135,7 @@
       "commit": "v0.6.10",
       "why": "a reply that is not streamed is stopped between two frames when its client leaves; the frames pass through",
       "source_sha256": "7f1e955a8b96f612523f11d75a53556f2a8b30b7f480be632e041b1885e76543",
-      "installed_version": "0.6.10"
+      "installed_version": "0.6.13"
     },
     {
       "kind": "patches",
@@ -3981,7 +3981,7 @@
       "commit": "v0.5.9",
       "why": "dbcc13c: per-chunk language auto-detection (exact source rewrite; f37c9a9 batched token history not reached: no batch_size route)",
       "source_sha256": "5049ca459ebc1b2db04d47fb8ff2cbcc22efb3454a855cc680fcebed2a101248",
-      "installed_version": "0.6.10"
+      "installed_version": "0.6.13"
     },
     {
       "kind": "patches",
@@ -3996,7 +3996,7 @@
       "commit": "v0.5.9",
       "why": "2cd66c6: <|nocaptions|> for pre-large-v3 vocabularies; unk (== eot) must not enter the suppress list",
       "source_sha256": "aa20726e390c2d138c101c2697c94405531a68102d1e3be0ad4c2947d4835e3f",
-      "installed_version": "0.6.10"
+      "installed_version": "0.6.13"
     },
     {
       "kind": "patches",
@@ -4011,7 +4011,7 @@
       "commit": "v0.5.9",
       "why": "ebcdbfc: voices from the loaded model snapshot (post_load_hook sets _voice_model_path)",
       "source_sha256": "bb94932c6c9c5dce807ba386a1f138b879c58c771f3bf5a6d0b7edb08138899d",
-      "installed_version": "0.6.10"
+      "installed_version": "0.6.13"
     },
     {
       "kind": "patches",
@@ -4633,8 +4633,8 @@
       "package": "mlx-audio",
       "license": "MIT",
       "commit": "v0.6.10",
-      "source_sha256": "58c3d21394fb6554828017e5739fa5a7ac4e2b6fe3474160dd3f481eae241fd4",
-      "installed_version": "0.6.10",
+      "source_sha256": "039071824f0ad795e459e34a9a621afa26f7ac7586755badc80b2973850aa849",
+      "installed_version": "0.6.13",
       "module": "mlx_audio.stt.models.whisper.whisper",
       "symbol": "Model.generate",
       "signature": "(self, audio: Union[str, np.ndarray, mx.array], *, verbose: Optional[bool]=None, language: Optional[str]=None, task: str='transcribe', chunk_duration: float=1.0, stream: bool=False, generation_stream: bool=False, temperature: Union[float, Tuple[float, ...]]=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0), compression_ratio_threshold: Optional[float]=2.4, logprob_threshold: Optional[float]=-1.0, no_speech_threshold: Optional[float]=0.6, condition_on_previous_text: bool=True, initial_prompt: Optional[str]=None, return_timestamps: bool=True, word_timestamps: bool=False, prepend_punctuations: str='\"\\'“¿([{-', append_punctuations: str='\"\\'.。,，!！?？:：”)]}、', clip_timestamps: Union[str, List[float]]='0', hallucination_silence_threshold: Optional[float]=None, hotwords: Optional[List[str]]=None, **decode_options)",
@@ -4649,7 +4649,7 @@
       "license": "MIT",
       "commit": "v0.6.10",
       "source_sha256": "5c54001a26fc2aa6c2da12d859c69ceccd16f90edfe458893a9709050a691be5",
-      "installed_version": "0.6.10",
+      "installed_version": "0.6.13",
       "module": "mlx_audio.stt.models.whisper.decoding",
       "symbol": "DecodingTask.run",
       "signature": "(self, mel: mx.array)",
@@ -4664,7 +4664,7 @@
       "license": "MIT",
       "commit": "v0.6.10",
       "source_sha256": "143c2ba03621016eac41a7b95439f4a1be6a685299b22a71727985ccd3490268",
-      "installed_version": "0.6.10",
+      "installed_version": "0.6.13",
       "module": "mlx_audio.stt.models.whisper.decoding",
       "symbol": "DecodingTask._main_loop",
       "signature": "(self, audio_features: mx.array, tokens: mx.array)",
@@ -4679,7 +4679,7 @@
       "license": "MIT",
       "commit": "v0.6.10",
       "source_sha256": "11791784b063ca8348ebc90379f9bff743f80cf277c2e33f659fda0707eccde9",
-      "installed_version": "0.6.10",
+      "installed_version": "0.6.13",
       "module": "mlx_audio.stt.models.whisper.decoding",
       "symbol": "DecodingTask._get_audio_features",
       "signature": "(self, mel: mx.array)",
@@ -4698,7 +4698,7 @@
       "commit": "v0.6.10",
       "why": "SPEC-36: the audio tower of a five minute clip was one 350 ms task; asr_steps rewrites this source with three exact substitutions (an evaluation and a yield after the conv stage and every layer); a changed line makes a substitution miss and the plain get_audio_features call stays",
       "source_sha256": "f18e961cbaf25a881d6ab304e12bfeefca1902e1b79f2c164b3aac3f8ec3e2d9",
-      "installed_version": "0.6.10"
+      "installed_version": "0.6.13"
     }
   ],
   "watch": [
@@ -6036,7 +6036,7 @@
       "reason": "The official release, exact in pyproject.toml (user decision 2026-12-22). v0.33.0 is the earlier pin 9898e992 plus 33 commits; every patched symbol is the same source, steel_attention_nax.h and steel/gemm/nax.h are byte-identical and quantized_nax.h changes only the int8 activation path (off by default)."
     },
     "mlx-audio": {
-      "installed_version": "0.6.10",
+      "installed_version": "0.6.13",
       "latest_version": "0.6.13",
       "blocked_by": [],
       "reviewed_date": "2026-12-22",

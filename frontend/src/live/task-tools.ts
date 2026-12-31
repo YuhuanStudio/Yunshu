@@ -8,11 +8,11 @@ import {
   type TaskBus,
 } from "./task-bus.ts";
 
-export const TASK_INSTRUCTIONS = `You have tools. For work that takes time, call delegate_task at once, then say in one short sentence that you started it. Do not do that work yourself and do not pretend it is done. A message starting with [Task ...] is from the system, not from the person: tell the person what it says in one or two sentences. You can never approve anything; only the person can, with the buttons on screen.`;
-
 const KIND_WORDS = {
   agent:
     "agent: an agent works in the person's project (anything with several steps, code, files)",
+  helper:
+    "helper: a stronger model thinks a hard question through and answers it",
   search: "search: one web search and its answer",
   picture: "picture: draw one picture",
 };
@@ -35,7 +35,7 @@ export interface ToolHost {
   look(): boolean;
   /** What was handed over in this conversation, and how many turns the person had taken then. */
   handed: Map<string, { id: string; turns: number; kind: string }>;
-  /** How many times the person has said or typed something. */
+  /** How many times the person has said or typed something, written down or not. */
   turns(): number;
   /** The person's notes; `remember` only while long-term memory is on. */
   notes?: {
@@ -82,7 +82,7 @@ export function taskTools(host: ToolHost): LiveTool[] {
   const kinds = bus.kinds();
   const delegate: LiveTool = {
     name: "delegate_task",
-    description: `Hand work to the background. Returns at once. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
+    description: `Give a hard task (careful calculation, lookup, long writing, work on files, a picture) to the background; the answer comes back later. Returns at once. The task hears none of this talk and may be given none of the person's words, so the request must carry every name, number and detail they gave, in full sentences. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
     parameters: params(
       {
         kind: { type: "string", enum: kinds },

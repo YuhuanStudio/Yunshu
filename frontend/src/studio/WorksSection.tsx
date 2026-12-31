@@ -1,3 +1,4 @@
+import { playerLabels } from "../copy-labels.ts";
 /** All works: every saved result of the Studio on one wall. */
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -504,6 +505,7 @@ export function WorksSection() {
                   title={open.title}
                   downloadName={`yunshu-${open.id}.${extension(open.blob)}`}
                   labels={{
+                    ...playerLabels(),
                     play: t("studio.play"),
                     pause: t("studio.pause"),
                     seek: t("studio.speech.wave"),

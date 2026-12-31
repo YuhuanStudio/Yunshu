@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
 import { Details } from "./Details";
 import { t } from "./i18n/index.ts";
@@ -37,6 +38,7 @@ export default function LeftOut({
                 }
                 mono={false}
                 maxLines={6}
+                labels={rowLabels()}
               />
             );
           })}

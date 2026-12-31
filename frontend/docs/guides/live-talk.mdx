@@ -3,14 +3,16 @@ title: Live talk
 description: "Full duplex over /v1/realtime: a model that listens while it speaks, with camera or screen pictures and tools."
 ---
 
-{/* when proved: move this page to docs/guides, list "../guides/live-talk" in docs/workbench/meta*.json, link it from the chat and MiniCPM-o pages */}
-
 A full-duplex model listens while it speaks. It hears one second of microphone audio at a time, with at most one camera
 or screen picture, and decides itself whether to listen or to talk. There is no voice activity detector, no
 transcription model and no separate voice model. MiniCPM-o 5.5 is such a model (see [MiniCPM-o](/docs/guides/minicpm-o)).
 
 A socket whose `session.created.session` contains `x_yunshu_duplex` speaks this contract; any other model keeps the
 ordinary [Realtime](/docs/guides/transports) behaviour. Offer a live-talk interface only when that field is there.
+
+## In the console
+
+Choose the main model in **Settings → Live conversation**. Only what it lacks is asked for: a recognition model if it cannot hear, a speech model if it cannot speak. A model that listens while it speaks, like MiniCPM-o 5.5, needs neither. A recognition model can be added for captions of your words. Under **Background tasks** choose a helper for hard questions and a project folder.
 
 ## Try it
 

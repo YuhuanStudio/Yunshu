@@ -10,13 +10,14 @@ import {
   loadChoice,
   missingRoles,
   modelsFor,
+  ownVoice,
   resolveChoice,
   goneFor,
   saveChoice,
   toUnload,
+  withCards,
   type LiveChoice,
   type LiveDefaults,
-  type LiveRole,
 } from "./live-models";
 import { modelFor, savedDefault, type Task } from "../default-models.ts";
 import { goneText } from "../default-gone.ts";
@@ -56,27 +57,26 @@ export function useLiveChoice(
   connection: Connection,
   prefer?: string,
 ) {
-  const models = engine.status?.models ?? NONE;
-  const [saved, setSaved] = useState<Partial<LiveChoice>>(() => {
-    const kept = loadChoice();
-    const is = (role: LiveRole) =>
-      modelsFor(models, role).some((m) => m.id === prefer);
-    if (prefer && is("omni")) return { ...kept, mode: "omni", omni: prefer };
-    if (kept.mode === "hear")
-      return prefer && is("hear") ? { ...kept, hear: prefer } : kept;
-    // the way chosen in settings stands: the chat's model only answers in it
-    if (prefer && is("think") && kept.mode !== "omni")
-      return { ...kept, mode: "combo", think: prefer };
-    return kept;
-  });
-  // what each model can do is read from its card: the choice is worked out again when the cards arrive
-  const cards = useModelCards(connection, models);
+  const rows = engine.status?.models ?? NONE;
+  // what each model can do is read from its card: all of it is worked out again when the cards arrive
+  const cards = useModelCards(connection, rows);
+  const models = useMemo(() => withCards(rows, cards), [rows, cards]);
+  const [saved, setSaved] = useState<Partial<LiveChoice>>(loadChoice);
+  /** The person has chosen the main model here: the chat's model no longer stands in for it. */
+  const [picked, setPicked] = useState(false);
   const { choice, defaults } = useMemo(() => {
-    const defaults = liveDefaults(connection.baseUrl, models, cards);
-    return { defaults, choice: resolveChoice(saved, models, defaults) };
-  }, [saved, models, cards, connection.baseUrl]);
-  const gone = goneFor(choice.mode, saved, models, defaults);
+    const defaults = liveDefaults(connection.baseUrl, rows, cards);
+    const own = ownVoice(models.find((m) => m.id === saved.main));
+    // the chat's model answers here too, unless a model that speaks for itself was chosen for calls
+    const asked =
+      !picked && !own && modelsFor(models, "main").some((m) => m.id === prefer)
+        ? { ...saved, main: prefer }
+        : saved;
+    return { defaults, choice: resolveChoice(asked, models, defaults) };
+  }, [saved, models, rows, cards, picked, prefer, connection.baseUrl]);
+  const gone = goneFor(saved, models, defaults);
   const change = (patch: Partial<LiveChoice>) => {
+    if (patch.main) setPicked(true);
     setSaved((was) => ({ ...was, ...patch }));
     saveChoice({ ...loadChoice(), ...patch });
   };
@@ -89,15 +89,13 @@ export function useLiveChoice(
       change({ harness: harness.value, project: project.value });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agents]);
-  // the roles no task default covers are named once, as the others are
+  // with no default for it either, the first model is named once, so that it does not change under the person
   useEffect(() => {
-    const kept = loadChoice();
-    if (!cards.size) return;
-    for (const role of ["hear", "omni"] as const)
-      if (!kept[role] && choice[role]) change({ [role]: choice[role] });
+    if (cards.size && !prefer && !loadChoice().main && choice.main)
+      change({ main: choice.main });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cards, choice.hear, choice.omni]);
-  const empty = missingRoles(choice);
+  }, [cards, choice.main]);
+  const empty = missingRoles(choice, models);
   // a role left empty because its model is gone is told as that, not as having none
   const missing = empty.filter((role) => !modelsFor(models, role).length);
   return {

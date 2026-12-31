@@ -50,6 +50,7 @@ const Defaults = lazyPart(async () => {
     import("./settings/Defaults"),
     loadWorkMessages("providers", "defaults"),
     loadPlaygroundMessages(),
+    loadStudioMessages(),
   ]);
   return module;
 });

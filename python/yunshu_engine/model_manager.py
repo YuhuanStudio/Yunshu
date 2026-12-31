@@ -27,7 +27,8 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable, Coroutine, Iterable
+from collections.abc import Callable, Coroutine, Iterable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
@@ -388,6 +389,27 @@ def _detect_model_type(model_path: str) -> ModelType:
 
     # Supported by mlx-lm or mlx-vlm, no vision indicators → standard LLM
     return ModelType.LLM
+
+
+_keep_loaded: ContextVar[bool] = ContextVar("keep_loaded", default=False)
+
+
+class WouldUnloadError(RuntimeError):
+    """A load that was to push nothing out would have had to unload ``names``."""
+
+    def __init__(self, model_id: str, names: list[str]):
+        super().__init__(f"loading '{model_id}' would unload {', '.join(names)}")
+        self.names = names
+
+
+@contextlib.contextmanager
+def keeping_loaded() -> Iterator[None]:
+    """Loads made in this context unload no model: one that would raises ``WouldUnloadError`` with nothing unloaded."""
+    token = _keep_loaded.set(True)
+    try:
+        yield
+    finally:
+        _keep_loaded.reset(token)
 
 
 @dataclass
@@ -1338,6 +1360,8 @@ class ModelManager:
         entry = self._entries.get(model_id)
         if entry is None or not entry.is_loaded:
             return False
+        if not force and _keep_loaded.get():
+            return False  # the pressure checks of such a load leave the others too
 
         # CRITICAL: re-check active requests at the single unload choke
         # point (under the lock), so NO caller can tear down an in-use model. The
@@ -1708,6 +1732,8 @@ class ModelManager:
                     wait.ours = wait.memory = True
                     return f"its first request needs {lacks / GIB:.2f} GiB more, which other models hold ({names})"
                 self._refuse_if_never(entry, idle + later)
+        if victims and _keep_loaded.get():
+            raise WouldUnloadError(entry.model_id, [e.model_id for e in victims])
         ending = [e for e in victims if e in paused]
         if ending:
             for e in ending:

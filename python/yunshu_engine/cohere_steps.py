@@ -305,7 +305,12 @@ def cohere_v2_steps(
             if word_timestamps:
                 yield  # the alignment pass is its own task
                 c = model.config
-                aligner = WordAligner(model._tokenizer)
+                aligner = WordAligner(
+                    model._tokenizer,
+                    subsampling_factor=c.encoder_config["subsampling_factor"],
+                    # a conversion that ships its own alignment tokenizer has its timestamp head sized for it
+                    alignment_tokenizer=getattr(model, "_alignment_tokenizer", None),
+                )
                 length = int(lengths[0].item())
                 ctc = model.word_timestamp_head[c.word_timestamp_layer](
                     states[c.word_timestamp_layer].astype(mx.float32)

@@ -798,9 +798,10 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
 
                 lm = getattr(engine._model, "language_model", engine._model)
                 import mlx.core as mx
+                from mlx_vlm.models.cache import make_prompt_cache
 
-                template = lm.make_cache()
-                cache = lm.make_cache()
+                template = make_prompt_cache(lm)
+                cache = make_prompt_cache(lm)
                 ids = list(range(1, 41))
                 lm(mx.array([ids]), cache=cache)
                 mx.eval(

@@ -45,3 +45,14 @@ def test_failed_save_changes_nothing(store, monkeypatch, op, exc):
     with pytest.raises(AuthFailureError):
         store.authenticate("sk-not-a-key")
     assert store.path.read_bytes() == before_file
+
+
+def test_a_key_made_by_another_process_works_at_once(tmp_path):
+    """`yunshu keys create` and then the first request: refused for up to a second before."""
+    server = key_store.KeyStore(tmp_path / "keys.json")
+    server.create("first", ["infer"])
+    assert server.has_keys()  # it has just looked at the file
+    _rec, secret = key_store.KeyStore(tmp_path / "keys.json").create(
+        "second", ["infer"]
+    )
+    assert server.authenticate(secret).name == "second"

@@ -31,6 +31,11 @@ _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _OUTPUT_FLAG = re.compile(
     r"out|log|save|dump|report|csv|jsonl|tee|cache", re.IGNORECASE
 )
+# These declare inputs even when their parent exists. Other missing paths are
+# ambiguous: a new result file in an existing directory is a valid output.
+_INPUT_FLAG = re.compile(
+    r"^--(?:model|drafter|draft-model|prompts?|prompt-file|corpus|input|input-file|data|dataset|config|checkpoint|weights)$"
+)
 _MODEL_ROOTS = tuple(r + "/" for r in host.MODEL_ROOTS)
 
 
@@ -141,7 +146,10 @@ def run_precheck(command: str, cwd: str, timeout_s: float = 1800) -> tuple[int, 
     return done.returncode, "\n".join(lines[-40:])
 
 
-NOTHING_RAN_CODES = (4, 5)  # pytest: 4 = usage error / file not found, 5 = no tests collected
+NOTHING_RAN_CODES = (
+    4,
+    5,
+)  # pytest: 4 = usage error / file not found, 5 = no tests collected
 
 
 def _is_pytest(rest: list[str]) -> bool:
@@ -149,7 +157,9 @@ def _is_pytest(rest: list[str]) -> bool:
         return False
     if os.path.basename(rest[0]) in ("pytest", "py.test"):
         return True
-    return any(rest[i] == "-m" and rest[i + 1] == "pytest" for i in range(len(rest) - 1))
+    return any(
+        rest[i] == "-m" and rest[i + 1] == "pytest" for i in range(len(rest) - 1)
+    )
 
 
 def pytest_problems(rest: list[str], cwd: str) -> list[str]:
@@ -159,20 +169,28 @@ def pytest_problems(rest: list[str], cwd: str) -> list[str]:
         return []
     problems = []
     for a in rest:
-        if a.startswith("-") or not (a.split("::")[0].endswith(".py") or a.startswith("tests/")):
+        if a.startswith("-") or not (
+            a.split("::")[0].endswith(".py") or a.startswith("tests/")
+        ):
             continue
         path = a.split("::")[0]
         if not os.path.exists(path if os.path.isabs(path) else os.path.join(cwd, path)):
-            problems.append(f"pytest path does not exist (pytest would exit 4, nothing ran): {path}")
+            problems.append(
+                f"pytest path does not exist (pytest would exit 4, nothing ran): {path}"
+            )
     return problems
 
 
 def nothing_ran(cmd: list[str], rc: int | None) -> bool:
     """pytest exit 4/5 (also inside a shell string): nothing ran, which is a failure and never a pass."""
-    return rc in NOTHING_RAN_CODES and (_is_pytest(cmd) or any("pytest" in a for a in cmd))
+    return rc in NOTHING_RAN_CODES and (
+        _is_pytest(cmd) or any("pytest" in a for a in cmd)
+    )
 
 
-def preflight(cmd: list[str], cwd: str, env: dict[str, str]) -> list[str]:
+def preflight(
+    cmd: list[str], cwd: str, env: dict[str, str], outputs: list[str] | None = None
+) -> list[str]:
     """Problems that make ``cmd`` certain to fail; empty when it may run. CPU only:
     compiles the job's script with the job's interpreter (no import, no GPU)."""
     problems: list[str] = []
@@ -182,6 +200,9 @@ def preflight(cmd: list[str], cwd: str, env: dict[str, str]) -> list[str]:
     if not rest:
         return ["empty command"]
     job_env = {**env, **prefix}
+    declared_outputs = {
+        str((Path(cwd) / Path(p).expanduser()).resolve()) for p in outputs or []
+    }
     problems += pytest_problems(rest, cwd)
     for i, a in enumerate(rest):
         path = None
@@ -201,8 +222,14 @@ def preflight(cmd: list[str], cwd: str, env: dict[str, str]) -> list[str]:
                 and not _OUTPUT_FLAG.search(flag)
                 and "{" not in value
                 and not os.path.exists(value)
+                and str(Path(value).resolve()) not in declared_outputs
+                and (_INPUT_FLAG.fullmatch(flag) or not Path(value).parent.is_dir())
             ):
-                problems.append(f"input path does not exist: {value}")
+                problems.append(
+                    f"input path does not exist: {value}; if this is an output, "
+                    "declare it with gpuq submit --out PATH -- <command>, or use "
+                    "the command's --out/--output flag"
+                )
     py, script, module = _python_target(rest)
     if py is None:
         exe = rest[0]
@@ -341,7 +368,11 @@ def program(cmd: list | None) -> str | None:
     for i, t in enumerate(toks):
         if t == "-m" and i + 1 < len(toks):
             nxt = toks[i + 2] if i + 2 < len(toks) else ""
-            sub = nxt if toks[i + 1] == "yunshu_verify" and not nxt.startswith("-") else ""
+            sub = (
+                nxt
+                if toks[i + 1] == "yunshu_verify" and not nxt.startswith("-")
+                else ""
+            )
             return f"{toks[i + 1]} {sub}".strip()
         if t.endswith((".py", ".sh")) and "=" not in t.split("/")[-1]:
             return os.path.basename(t)

@@ -35,6 +35,7 @@ from .tts_language import (
     set_language,
 )
 from .types import EngineConfig
+from .voice_catalog import OPENAI_VOICE_ALIASES, PRESET_VOICES, named_voices
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
 # to it; 0.6+ defaults ``max_tokens=None`` -> the checkpoint's generation_config.json, else
@@ -84,9 +85,7 @@ class SpeechWav(bytes):
 
 # ── Voice catalogue ───────────────────────────────────────────────────────────
 
-# Built-in voice names for VoiceDesign-style models.  When mlx-audio or a
-# loaded TTS model exposes its own voice list we return that instead.
-DEFAULT_VOICES: list[str] = ["alloy", "chelsie", "ethan", "aiden"]
+DEFAULT_VOICES: list[str] = list(PRESET_VOICES)
 
 
 def list_voices(engines: Iterable[Any] = ()) -> list[str]:
@@ -299,22 +298,7 @@ class TTSEngine(ModalityEngine):
     def _release(self) -> None:
         self._model = None
 
-    # OpenAI's stock voice names, mapped onto the closest Kokoro voice pack
-    OPENAI_VOICE_ALIASES = {
-        "alloy": "af_alloy",
-        "echo": "am_echo",
-        "fable": "bm_fable",
-        "onyx": "am_onyx",
-        "nova": "af_nova",
-        "shimmer": "af_sky",
-        "ash": "am_adam",
-        "ballad": "bf_emma",
-        "coral": "af_bella",
-        "sage": "af_sarah",
-        "verse": "am_michael",
-        "marin": "af_sky",
-        "cedar": "am_adam",
-    }
+    OPENAI_VOICE_ALIASES = OPENAI_VOICE_ALIASES
 
     def clone_blocker(self, ref_text: str | None) -> str | None:
         """Why this model cannot clone a voice from a reference recording right now, else None."""
@@ -893,6 +877,9 @@ class TTSEngine(ModalityEngine):
             model_voices = getattr(self._model, "voices", None)
             if isinstance(model_voices, (list, tuple)) and model_voices:
                 return list(model_voices)
+        named = named_voices(self._model_path) if self._model_path else None
+        if named is not None:
+            return named  # empty for a model whose speaker is sampled or cloned
         return self._speakers() or self._voice_packs() or list(DEFAULT_VOICES)
 
     def get_stats(self) -> dict:

@@ -13,6 +13,9 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.25.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
+- Voices can be chosen by ear: the Studio, default voice, live talk and chat open one sheet of voice cards with each voice's language, gender, character, pitch, the quality its maker states, and a button to hear it. `GET /v1/audio/voices` takes `?model=` and carries those facts; `POST /v1/audio/voices/preview` says a sentence in a voice. A model with no voices of its own (Fish S2 Pro, VoxCPM, Qwen3-TTS Base) no longer lists four that are not its own, and Orpheus lists its own.
+- Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.24.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
 - Hardening: a request a proxy passed on (a `Via`, `X-Forwarded-Proto` / `-Host`, CDN or `Forwarded` header) no longer counts as the person at this Mac. With a reverse proxy or tunnel in front, set the new `YUNSHU_BEHIND_PROXY=1`: keys, settings, model files and the console's coding agent then ask for the admin token or an admin key from everywhere. Do not put ports 8000 or 8100 behind a proxy or tunnel without the setting. `yunshu serve`, the console and `yunshu doctor` say who counts as the owner.
 
 - Hardening: a stdio MCP server no longer inherits the whole environment of `yunshu serve`. It gets `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations and its `env`; name anything else it needs (a proxy, its own token) in the new `env_vars` list of its entry.
@@ -118,6 +121,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- **Live talk in full duplex** with MiniCPM-o 5.5: it listens while it speaks, you can cut in, it sees your camera or screen second by second, uses tools and hands long work to an agent while the talk goes on. In the console and over `/v1/realtime` with an ordinary OpenAI client.
 - MiniCPM-o 5.5: chat with text, pictures and recordings, and spoken answers in Chinese and English. `/v1/chat/completions` with `modalities: ["text", "audio"]`, `/v1/omni/speech/stream` and the Realtime API speak while the answer is being written: the first sound comes 0.75 s after the request (median of 40 short answers on an M5 Max). Traditional Chinese is shown as written and spoken correctly. `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` prepare a checkpoint. Its live mode (listening while it talks) is not served yet.
 - `POST /v1/chat/completions` returns spoken answers of Qwen3-Omni and MiniCPM-o 5.5: WAV or PCM for a complete reply, PCM in the stream.
 - A model says where its build comes from: the engine looks a local folder up on the Hugging Face Hub (proved by the sizes of its weight files, not by its name) and the model page shows the repository, who quantized it and with what, and the original model with its introduction, licence and languages. New: `GET /v1/yunshu/models/{id}/hub`. `YUNSHU_HUB_LOOKUP` turns it off; only public repository names are sent.
@@ -203,6 +207,11 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- After the first API key of a server started without a token, the console on the same Mac goes on working; its chats were refused.
+- An API key works from the moment it is made; for up to a second a running server refused it.
+- After the first API key exists, a refused `yunshu` command says how to give the key instead of the bare HTTP error.
+- Fish Omni speech-to-text works on a fresh install again (mlx-audio 0.6.13 or later is required), and Qwen-Image-2.1 takes `enhance_prompt` for text-to-image (mflux 0.25.0, which `yunshu install imagegen` now adds).
+- A model that is both in the models directory and in the Hugging Face cache is listed once. It could disappear from `yunshu model list`, hidden as a copy of itself.
 - A fetched web page starts with what it is about: menus, navigation and side columns are left out when the page marks them, so a model no longer reads thousands of tokens of links first (on a Wikipedia article the text began at character 20,000, now at 4,000).
 - `/v1/omni/speech/stream` takes `repetition_penalty`, `frequency_penalty`, `presence_penalty` and `logit_bias`, and refuses a field it does not have (`stop`, `response_format`, ...) instead of dropping it.
 - A speech request with a `seed` gives the same audio also when other work runs between two of its steps (before, a second synthesis moved the random state it drew from).
@@ -211,9 +220,13 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The built-in `image_generation` tool could not change a picture: asked to, it drew an unrelated one and the model said it was done. It now changes the conversation's latest picture (`action`, `input_image_mask`; a model that only redraws says so to the chat model), loads a picture model when none is loaded, stops drawing when the request is cancelled, and a failed call carries the reason in `x_yunshu.error`.
 - Our MCP server (`/v1/mcp`) draws and speaks without a model loaded beforehand, and has three new tools: `edit_image`, `transcribe_audio` and `read_image_text`.
 - Realtime sessions take a speech model (`x_yunshu_speech_model`) and that model's own voices (`af_heart` was refused), and say in `session.updated` whether the answering model hears the call itself and can talk full duplex.
+- A model that cannot load for want of a package says which and how to install it on every route that loads it: `/v1/models/load` answered 500 "Model loading failed", and chat only pointed at the log.
+- The docs sidebar brings the open page into view; on a phone and a short window it could sit below the fold.
+- A transcription model without its tokenizer or processor files no longer loads and then answers nothing: the load fails and says what is missing. A file that can be fetched is fetched while loading, not on the GPU thread.
+- Picture models with no halfway decoder (FLUX.2 klein and others) no longer refuse streaming: `stream: true` on generations and edits, and the progress stream, answer with the finished picture; `partial_images` above 0 is accepted and none are sent.
 - A video sent to Responses (`input_video`) was left out and the model answered without it. It now reaches the model, as `input_video`, `video_url` or `video`, in Responses and Chat Completions. A content part of a type nothing reads is now a 400 that names it, in both, instead of being dropped. Histories with earlier thinking (`thinking`, `reasoning`, `reasoning_text`, `reasoning_content`) or Anthropic-style `tool_use` / `tool_result` parts are read as the reasoning, tool calls and tool results they mean.
 - A Gemini or Ollama stream whose client has gone away stops and releases what it held at once, not when Python later collects it.
-- A tool call the model stops writing half way, without any limit being reached, is no longer sent with made-up arguments: cut after the name it arrived as `{}`, and a number cut short (`600` as `6`) arrived as written so far. Calls whose arguments are complete are delivered as before.
+- A tool call the model stops writing half way, without any limit being reached, is no longer sent with made-up arguments: cut after the name it arrived as `{}`, and a number cut short (`600` as `6`) arrived as written so far. Calls whose arguments are complete are delivered as before, also when the reply then stops inside a further call: what is left of that one is never run. An answer that is JSON naming no declared tool stays an answer.
 - An agent turn that ended in a text answer lost its thinking when the client sent the conversation back without it (most OpenAI-compatible clients do): the model saw an empty think block where it had thought, and the prompt no longer matched what was generated. In conversations with tools the closing answer now gets its thinking back like the tool calls already did, on Chat, Messages and Responses.
 - Unloading a Qwen3.5 or Qwen3.8 model gives all of its memory back. In 0.1.9 about 14 GB of Qwen3.8-27B and 4 GB of Qwen3.5-9B stayed in memory with MTP drafting until the server was restarted.
 - Fish Audio's Realtime1 turn detector (published or converted) is a part of the realtime session that hears the call, not a chat model.

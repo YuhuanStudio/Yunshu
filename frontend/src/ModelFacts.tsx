@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import type { ReactNode } from "react";
 import {
   Badge,
@@ -44,7 +45,14 @@ const KEEP = ["5m", "15m", "1h", "-1"] as const;
 const heading = "text-xs text-muted-foreground font-medium";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return <DetailRow label={label} mono={false} value={children} />;
+  return (
+    <DetailRow
+      label={label}
+      mono={false}
+      value={children}
+      labels={rowLabels()}
+    />
+  );
 }
 
 const modalityLabel = (m: string) =>

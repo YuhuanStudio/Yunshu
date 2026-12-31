@@ -100,6 +100,10 @@ def _named_on_the_command_line() -> bool:
 @pytest.mark.slow
 @pytest.mark.timeout(3000)
 def test_every_text_family_loads_through_the_engine_loader(tmp_path):
+    # the sparse-MoE families take bf16 weights on Metal only
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Metal")
     verdicts: dict[str, dict] = {}
     for model_type in model_types():
         verdicts[model_type] = _judge(model_type, tmp_path / model_type)

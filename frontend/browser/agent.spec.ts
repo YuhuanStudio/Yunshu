@@ -256,6 +256,30 @@ for (const held of [false, true])
     await expect.poll(() => sent).toEqual(["kept-secret"]);
   });
 
+test("a session the console no longer knows is said to have ended, and is not asked for again", async ({
+  page,
+}) => {
+  await mockAgent(page, events, []);
+  let asked = 0;
+  await page.route("**/v1/yunshu/agent/sessions", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ data: [summary()] }),
+    }),
+  );
+  await page.route("**/v1/yunshu/agent/sessions/s1/events**", (route) => {
+    asked += 1;
+    return route.fulfill({ status: 404, body: "{}" });
+  });
+  await open(page);
+  await expect(page.getByRole("alert")).toContainText(
+    /已經結束|已经结束|has ended/,
+  );
+  await page.waitForTimeout(2500);
+  expect(asked).toBe(1);
+  await shot(page, "gone");
+});
+
 test("a harness that is not installed shows how to install it and cannot start", async ({
   page,
 }) => {
@@ -338,4 +362,40 @@ test("sessions stand in the left column; the permission is a composer mode; clos
     .first()
     .click();
   await expect(list.locator("[data-id]")).toHaveCount(0);
+});
+
+test("an agent default that the cards say cannot call tools is named once they arrive", async ({
+  page,
+}) => {
+  await mockAgent(page, events, []);
+  await page.route("**/v1/models", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: ["Qwen3.8-27B", "Qwen3.5-9B"].map((id) => ({
+          id,
+          yunshu: {
+            api: { endpoints: ["/v1/chat/completions"] },
+            tools: { supported: id !== "Qwen3.5-9B" },
+          },
+        })),
+      }),
+    }),
+  );
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      `yunshu.console.defaults:${location.origin}`,
+      JSON.stringify({ agent: "Qwen3.5-9B" }),
+    ),
+  );
+  await open(page);
+  // before the cards, the default stands
+  await expect(
+    page.getByRole("button", { name: /模型: Qwen3\.5-9B|Model: Qwen3\.5-9B/ }),
+  ).toBeVisible();
+  await expect(
+    page.locator("[data-sonner-toast], [role=status], [role=alert]", {
+      hasText: /9B/,
+    }),
+  ).toBeVisible({ timeout: 8000 });
 });

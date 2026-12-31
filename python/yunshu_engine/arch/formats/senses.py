@@ -105,6 +105,9 @@ def of(config: dict, *, clip_processor: bool = False) -> Senses:
         inputs=inputs,
         outputs=("text", "audio") if voice else ("text",),
         full_duplex=_has(config, _FULL_DUPLEX),
+        # the talk is spoken with the sound decoder and voices that lie beside the weights
+        served_full_duplex=_has(config, _FULL_DUPLEX)
+        and _has(config, ("yunshu_speech",)),
         served_inputs=tuple(
             m for m in inputs if m != "audio" or _has(config, _CLIP_SLOT)
         ),

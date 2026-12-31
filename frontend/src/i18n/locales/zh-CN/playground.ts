@@ -218,7 +218,6 @@ const playground: Shape<typeof zh> = {
   "speak.switch": "朗读回答",
   "speak.note": "回答边写边读出来，之后可以重播。",
   "speak.noTools": "用声音回答时不使用工具。",
-  "speak.voice": "声音：{name}",
   "speak.keep": "把声音收进作品",
   "speak.kept": "已收进作品。",
   "model.loadAction": "加载 {name}（{size}）",

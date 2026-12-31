@@ -175,6 +175,7 @@ import {
   nextStart,
   parseVoices,
   voiceLabel,
+  voiceName,
 } from "../src/studio/studio-lib.ts";
 
 test("streamed chunks queue back to back and recover from a gap", () => {
@@ -199,4 +200,12 @@ test("pcm16 round trip through base64", () => {
   assert.ok(
     Math.abs(f[0] - 0.5) < 1e-3 && Math.abs(f[1] + 0.5) < 1e-3 && f[2] > 0.99,
   );
+});
+
+test("a voice named by a language code is shown as the language, in the page's language", () => {
+  assert.equal(voiceName("zh", "en"), "Chinese");
+  assert.equal(voiceName("en", "zh-TW"), "英文");
+  assert.equal(voiceName("alloy", "en"), "alloy");
+  assert.equal(voiceName("af_heart", "en"), "af_heart");
+  assert.equal(voiceName("qq", "en"), "qq");
 });

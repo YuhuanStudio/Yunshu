@@ -68,15 +68,14 @@ class Credentials:
 
     def lent(self) -> str | None:
         """What a browser at this Mac and the agent get: never an admin key of a keyed engine."""
-        reader = self._keys()
-        if reader is None or not self.configured:
-            return self.configured
-        if not reader.has_scope(self.configured, "admin"):
-            return self.configured
+        reader, configured = self._keys(), self.configured
+        if reader is None or (configured and not reader.has_scope(configured, "admin")):
+            return configured
+        # no credential at all: a server started by hand whose first key was just made; its console must go on
         return self._browser_key(reader)
 
     def _browser_key(self, reader: KeyFileReader) -> str | None:
-        """An ``infer`` key of the console's own, for an install whose console key is admin-scope."""
+        """An ``infer`` key of the console's own, where it has none or only an admin one."""
         dest = reader.path.with_name(BROWSER_FILE)
         try:
             secret = dest.read_text().strip()

@@ -35,8 +35,8 @@ in `arch/formats/picture_families.py`. Their default model calls and quantizatio
 | Ming | generations: `prompt`, `size`, `seed`, steps, `guidance_scale` (default 1), `background: transparent` | reference edits, `mask`, `negative_prompt`, `softness`, ControlNet, LoRA, halfway previews, prompt enhancement, custom scheduler |
 
 All retain `n`, output format/compression and opt-in `embed_metadata`. `stream: true` on generations/edits can deliver a
-final picture for the native families; `partial_images` and the dedicated progress-stream endpoint require a preview
-decoder and are refused for those four. Unknown fields are refused even if mflux's command line accepts them.
+final picture for the native families. They have no halfway-picture decoder: `partial_images` above 0 is accepted and
+none are sent (OpenAI allows fewer than asked), and the progress stream sends the finished picture alone. Unknown fields are refused even if mflux's command line accepts them.
 LoRA is refused for these new declarations until its mapping and cleanup have their own tests; upstream support alone
 does not make it offered here. The full catalog distinguishes that from the two existing models' tested adapters.
 
@@ -114,9 +114,33 @@ canvas/mask preparation and seam tests; depth maps need another checkpoint and i
 
 `num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1, 8 for its Turbo.
 
+## Install
+
+```bash
+uv tool install --python 3.13 "yunshu[vision,imagegen]"   # or: pip install "yunshu[imagegen]"
+yunshu install imagegen
+```
+
+The second command adds mflux 0.25.0, the picture models' code, without its requirements: the released mflux asks for an
+older MLX than Yunshu runs, so a package extra cannot name it. Running it again changes nothing. From a source
+checkout, `uv sync --extra imagegen` is enough.
+
+An upgrade of Yunshu can remove what you added:
+
+- `uv tool`: `uv tool upgrade` removes mflux. `yunshu doctor` says so; run `yunshu install imagegen` again.
+- pip: `pip install -U yunshu` leaves mflux in place. `yunshu doctor` says when its version no longer fits.
+- Homebrew: the formula's environment has its own pip. Add the extra with it, then run the command. `brew upgrade`
+  builds a new environment without either, and `yunshu doctor` cannot know you had them, so run both lines again after
+  every `brew upgrade`:
+
+  ```bash
+  "$(brew --prefix)"/opt/yunshu/libexec/bin/pip install "yunshu[imagegen]"
+  yunshu install imagegen
+  ```
+
 ## Z-Image-Turbo
 
-The model code is mflux's (`uv sync --extra imagegen`); Yunshu puts the server around it: one engine task per part of a
+The model code is mflux's ([install](#install)); Yunshu puts the server around it: one engine task per part of a
 picture (text encoding, each denoise step, the VAE) so that a chat model keeps answering, cancellation between parts,
 files found in the models directory, and a bounded buffer cache. A checkpoint in the former `Z-Image-Turbo-MLX-4bit`
 packing is refused at load with the name to pull instead.
@@ -195,7 +219,7 @@ has no leaves to read and mflux reports no level either — nothing is claimed t
 ## Qwen-Image-2.1
 
 A 7.1B block-causal transformer with a 64-channel causal VAE and a Qwen3-VL text encoder: one model for generation and
-instruction editing. The model code is mflux's (`mflux.models.qwen21`, MIT): `uv sync --extra imagegen`. Yunshu adds the
+instruction editing. The model code is mflux's (`mflux.models.qwen21`, MIT; [install](#install)). Yunshu adds the
 stepping (one engine task per denoise step, so a decode round of the main LLM runs between two steps), cancellation at a
 step boundary, the engine lifecycle and the HTTP contract. See "Backend decision" below.
 
@@ -282,7 +306,7 @@ settings, or one another tool wrote as a bare `parameters` line, reads as `None`
 ## Every picture interface mflux has
 
 What a person can ask of a picture model, and what happens when they ask. Read from the mflux that is installed
-(`uv sync --extra imagegen`). The table is written by `python scripts/dev/mflux_surface.py --doc`, and a test
+([install](#install)). The table is written by `python scripts/dev/mflux_surface.py --doc`, and a test
 fails when an upgrade of mflux brings an option this table does not answer.
 
 | what you can ask for | mflux calls it | with us |
@@ -290,16 +314,16 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | what to draw | `--prompt` | yes — `prompt` |
 | the text read from a file | `--prompt-file` | no — the request carries the prompt; a server does not read a path a caller names |
 | what to keep out of the picture | `--negative-prompt` | yes for Qwen-Image-2.1; Z-Image-Turbo runs without guidance and answers `400` |
-| how strongly the text is followed | `--guidance`, `--cfg-end`, `--uncond-skip-layers`, `--image-guidance` | yes for Qwen-Image-2.1 as `guidance_scale`; Z-Image-Turbo answers `400` |
+| how strongly the text is followed | `--guidance`, `--image-guidance`, `--cfg-end`, `--uncond-skip-layers` | yes for Qwen-Image-2.1 as `guidance_scale`; Z-Image-Turbo answers `400` |
 | how many passes (quality against time) | `--steps` | yes — `num_inference_steps`: Z-Image Turbo 4, Qwen-Image-2.1 40/Turbo 8, Klein 4, Edit-2511 20, Ming 12; SeedVR2 is fixed at 1 |
 | the same picture again | `--seed` | yes — `seed` |
 | several pictures at once | `--auto-seeds` | yes — `n`, up to 10 |
 | the picture's width and height | `--height`, `--width`, `--output-resolution`, `--resolution` | yes — `size`; a side is at most 2048 px |
 | the noise schedule | `--scheduler` | not yet — the model's own schedule |
-| how far the result moves from a picture you send | `--image`, `--image-path`, `--image-strength`, `--strength`, `--input-image-path` | yes — `denoise_strength` on an edit (0 keeps your picture, 1 ignores it) |
+| how far the result moves from a picture you send | `--image`, `--image-path`, `--image-strength`, `--input-image-path`, `--strength` | yes — `denoise_strength` on an edit (0 keeps your picture, 1 ignores it) |
 | pictures an edit works from | `--image-paths`, `--reference-image` | yes for Qwen-Image-2.1 — up to 10 pictures on an edit |
 | several pictures mixed, each with its own weight | `--redux-image-paths`, `--redux-image-strengths` | not yet |
-| change only part of the picture | `--masked-image-path`, `--mask-image`, `--mask-path` | yes — `mask` on an edit; its transparent areas are painted anew |
+| change only part of the picture | `--mask-path`, `--masked-image-path`, `--mask-image` | yes — `mask` on an edit; its transparent areas are painted anew |
 | pick the area from words instead of drawing a mask | `--auto-mask` | not yet — you draw the mask yourself |
 | carry the picture past its edges | its Python call | not yet |
 | smooth the source before upscaling it | `--softness` | yes — `softness` on SeedVR2 edits, 0 to 1 (default 0); this is pre-downsampling, not outpainting |
@@ -314,7 +338,7 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | make a big picture in pieces | `--vae-tiling`, `--vae-tile-size` | yes, by itself above a megapixel, so a chat beside a big picture keeps answering |
 | the arithmetic precision | `--compute-precision`, `--vae-full-precision`, `--float32` | not yet — the checkpoint's own |
 | a smaller decoder or text encoder (loses detail) | `--small-text-encoder`, `--small-decoder`, `--text-encoder-quantize` | not yet — it loses detail |
-| a model rewrites your text first | `--instruction`, `--enhance-prompt`, `--expand-prompt`, `--instructions`, `--top-p`, `--temperature`, `--max-tokens` | yes — `enhance_prompt: true` on Qwen-Image-2.1 (plain/Turbo), using its loaded encoder; opt-in, not with `control_image`; other models refuse it by name |
+| a model rewrites your text first | `--expand-prompt`, `--instruction`, `--enhance-prompt`, `--top-p`, `--temperature`, `--max-tokens`, `--instructions` | yes — `enhance_prompt: true` on Qwen-Image-2.1 (plain/Turbo), using its loaded encoder; opt-in, not with `control_image`; other models refuse it by name |
 | a model checks the picture and tries again | `--verify`, `--verify-retries` | not yet |
 | text drawn inside the picture | `--text-images`, `--strict-caption-validation` | not yet |
 | a transparent background | `--matte-output`, `--flatten-alpha` | yes for Qwen-Image-2.1 — `background: transparent` |
@@ -322,13 +346,14 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | heatmaps of what the model looked at | `--concept`, `--heatmap-layer-indices`, `--heatmap-timesteps` | not yet |
 | trying clothes on a photo of you | `--person-image`, `--person-mask`, `--garment-image` | not yet |
 | a named set of settings | `--preset` | not yet |
-| which model file | `--model`, `--base-model`, `--path`, `--model-reference` | yes — `model` |
+| which model file | `--base-model`, `--model-reference`, `--model`, `--path` | yes — `model` |
 | shrink the model's weights as it loads | `--quantize` | yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a level the checkpoint's files already carry wins over it — nothing is refused, nothing on disk is rewritten, and the stats say what runs |
 | a limit on memory | `--low-ram`, `--mlx-cache-limit-gb` | no — the engine's memory ledger and the picture layer's cache limit do this for every model |
 | read the model's layers from the SSD as it runs | `--ssd-stream`, `--stream-lora` | not yet |
 | stop making pictures when the battery runs low | `--battery-percentage-stop-limit` | not yet |
-| write the picture to a file you name | `--output`, `--save-full-image`, `--format`, `--dir` | no — the reply carries the picture (b64_json or url); a server does not write to a path a caller names |
+| write the picture to a file you name | `--format`, `--dir`, `--output`, `--save-full-image` | no — the reply carries the picture (b64_json or url); a server does not write to a path a caller names |
 | the settings saved inside the picture | `--config-from-metadata`, `--no-metadata` | yes — `embed_metadata` on a picture request, or `YUNSHU_IMAGE_METADATA`; off unless asked, because a prompt inside a file somebody shares is told to everybody |
-| pictures of the halfway steps | `--stepwise-image-output-dir` | yes for Z-Image and Qwen-Image-2.1 (plain/Turbo): `preview_interval` on the progress stream, or `stream` with `partial_images` on generations; other declared models refuse halfway pictures by name |
-| mflux's own command-line tools | `--make-conf`, `--command`, `--fix`, `--hf-symlink`, `--config`, `--resume`, `--dry-run`, `--paths`, `--json`, `--print`, `--update`, `--check` | no — options of mflux's own commands (completions, checks, library, conversion, training) |
+| put the source back where an edit changed nothing | `--no-snapback` | not yet |
+| pictures of the halfway steps | `--stepwise-image-output-dir` | yes for Z-Image and Qwen-Image-2.1 (plain/Turbo): `preview_interval` on the progress stream, or `stream` with `partial_images` on generations; other declared models send no halfway picture, only the finished one |
+| mflux's own command-line tools | `--command`, `--fix`, `--print`, `--update`, `--check`, `--make-conf`, `--paths`, `--json`, `--hf-symlink`, `--config`, `--resume`, `--dry-run` | no — options of mflux's own commands (completions, checks, library, conversion, training) |
 <!-- END mflux-surface -->

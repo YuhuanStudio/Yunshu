@@ -359,9 +359,18 @@ export function ModelPerformance({
         ) : (
           <Card>
             <div className="p-4">
+              {/* one finished request is not none: a line needs two points */}
               <EmptyValue
-                label={t("models.detail.live.noRequests")}
-                why={t("models.detail.live.noRequestsWhy")}
+                label={t(
+                  speeds.length || ttfts.length
+                    ? "models.detail.live.oneRequest"
+                    : "models.detail.live.noRequests",
+                )}
+                why={t(
+                  speeds.length || ttfts.length
+                    ? "models.detail.live.oneRequestWhy"
+                    : "models.detail.live.noRequestsWhy",
+                )}
               />
             </div>
           </Card>

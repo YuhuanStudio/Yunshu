@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
-  ChoiceCard,
   Picker,
   SegmentedSelect,
   Switch,
@@ -15,12 +14,16 @@ import { ModelPicker } from "../LazyModelPicker";
 import { fitOf, type Fit } from "../live/live-fit";
 import {
   CASCADE_VOICES,
-  MODES,
   draws,
+  duplexes,
+  hears,
   modelsFor,
+  ownVoice,
+  canSee,
   resolveChoice,
-  rolesOf,
-  waysFor,
+  thinkers,
+  wantsCaptions,
+  type LiveModel,
   type LiveRole,
 } from "../live/live-models";
 import {
@@ -33,11 +36,12 @@ import {
   probeRealtime,
   type RealtimeProbe,
 } from "../realtime-probe";
-import { parseVoices, voiceLabel } from "../studio/studio-lib";
-import { getJson } from "../studio/studio-net";
 import { modelLabel, type Engine } from "../ui";
+import { VoiceField } from "../voice/VoiceField";
+import { useVoices } from "../voice/use-voices.ts";
+import { bare, ownVoices } from "../voice/voices.ts";
+import { voiceTitle } from "../voice/words.ts";
 
-const capital = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 const WIDE = "w-full @md:w-64";
 
 /** How a live conversation goes: what the call buttons start with. */
@@ -50,9 +54,9 @@ export default function Live({
 }) {
   const setup = useLiveChoice(engine, connection);
   const { saved, choice, change, models, unload } = setup;
-  const ways = waysFor(models);
   // what each model row and the voice fall back to when nothing is chosen here
   const base = resolveChoice({}, models, setup.defaults);
+  const main = models.find((m) => m.id === choice.main);
   const [probe, setProbe] = useState<RealtimeProbe>(IDLE_PROBE);
   useEffect(() => {
     let live = true;
@@ -65,7 +69,7 @@ export default function Live({
     (probe.state === "error" || probe.state === "closed") &&
     probe.firstEventMs == null;
 
-  const modelRow = (role: LiveRole) => {
+  const modelRow = (role: LiveRole, about?: string) => {
     const list = modelsFor(models, role);
     // i18n-keys: studio.live.role.
     const label = t(`studio.live.role.${role}`);
@@ -88,7 +92,11 @@ export default function Live({
               <span className="text-warning">
                 {goneText(modelLabel(want || (choice[role] ?? "")))}
               </span>
-            ) : undefined
+            ) : role === "main" && main && !canSee(main) ? (
+              t("studio.live.cannotSee")
+            ) : (
+              about
+            )
           }
           control={
             list.length ? (
@@ -118,82 +126,60 @@ export default function Live({
           </Alert>
         </div>
       )}
-      <SettingsGroup title={t("studio.live.way")}>
-        <div
-          role="group"
-          aria-label={t("studio.live.way")}
-          className="flex flex-col gap-2 py-3"
-        >
-          {MODES.map((mode) => {
-            const has = ways.includes(mode);
-            return (
-              <ChoiceCard
-                key={mode}
-                // i18n-keys: studio.live.way.
-                title={t(`studio.live.way.${mode}`)}
-                // i18n-keys: studio.live.wayAbout.
-                description={t(`studio.live.wayAbout.${mode}`)}
-                selected={choice.mode === mode}
-                onClick={() => change({ mode })}
-                data-testid={`voice-way-${mode}`}
-                disabledReason={
-                  // i18n-keys: studio.live.wayNeeds.
-                  has ? undefined : t(`studio.live.wayNeeds.${mode}`)
-                }
-                action={
-                  has ? null : (
-                    <Button asChild size="xs" variant="outline">
-                      <a href="#/downloads">{t("studio.live.download")}</a>
-                    </Button>
-                  )
-                }
-              />
-            );
-          })}
-        </div>
-      </SettingsGroup>
       <SettingsGroup title={t("studio.live.models")}>
-        {rolesOf(choice.mode).map(modelRow)}
-        {choice.mode === "hear" && (
+        {modelRow("main")}
+        {main && !hears(main) && modelRow("asr", t("studio.live.asrWhy"))}
+        {main && !ownVoice(main) && modelRow("tts", t("studio.live.ttsWhy"))}
+        <Voice
+          connection={connection}
+          setup={setup}
+          facts={probe.session}
+          main={main}
+        />
+        {wantsCaptions(main) && (
+          <div data-testid="live-captions">
+            <SettingRow
+              title={t("studio.live.captionsModel")}
+              description={t("studio.live.captionsWhy")}
+              control={
+                <Picker
+                  className={WIDE}
+                  aria-label={t("studio.live.captionsModel")}
+                  value={choice.captions}
+                  onChange={(v: string) =>
+                    change({ captions: v === base.captions ? undefined : v })
+                  }
+                  options={[
+                    { value: "", label: t("studio.live.captionsNone") },
+                    ...modelsFor(models, "asr").map((m) => ({
+                      value: m.id,
+                      label: modelLabel(m.id),
+                    })),
+                  ]}
+                />
+              }
+            />
+          </div>
+        )}
+      </SettingsGroup>
+      <SettingsGroup title={t("studio.live.turns")}>
+        {!duplexes(main) && (
           <SettingRow
-            title={t("studio.live.captionsModel")}
+            title={t("studio.live.turns")}
             control={
-              <Picker
-                className={WIDE}
-                aria-label={t("studio.live.captionsModel")}
-                value={choice.captions}
-                onChange={(v: string) =>
-                  change({ captions: v === base.captions ? undefined : v })
-                }
-                options={[
-                  { value: "", label: t("studio.live.captionsNone") },
-                  ...modelsFor(models, "asr").map((m) => ({
-                    value: m.id,
-                    label: modelLabel(m.id),
-                  })),
-                ]}
+              <SegmentedSelect
+                aria-label={t("studio.live.turns")}
+                value={choice.hold ? "hold" : "free"}
+                onChange={(v) => change({ hold: v === "hold" })}
+                options={(["free", "hold"] as const).map((value) => ({
+                  value,
+                  // i18n-keys: studio.live.turns.
+                  label: t(`studio.live.turns.${value}`),
+                }))}
               />
             }
           />
         )}
-        <Voice connection={connection} setup={setup} />
-      </SettingsGroup>
-      <SettingsGroup title={t("studio.live.turns")}>
-        <SettingRow
-          title={t("studio.live.turns")}
-          control={
-            <SegmentedSelect
-              aria-label={t("studio.live.turns")}
-              value={choice.hold ? "hold" : "free"}
-              onChange={(v) => change({ hold: v === "hold" })}
-              options={(["free", "hold"] as const).map((value) => ({
-                value,
-                // i18n-keys: studio.live.turns.
-                label: t(`studio.live.turns.${value}`),
-              }))}
-            />
-          }
-        />
         <SettingRow
           title={t("studio.live.memory.use")}
           description={
@@ -217,51 +203,65 @@ export default function Live({
   );
 }
 
+const names_ = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+
 function Voice({
   connection,
   setup,
+  facts,
+  main,
 }: {
   connection: Connection;
   setup: LiveSetupState;
+  /** What a Realtime session says of itself (`session.created`). */
+  facts: Record<string, unknown> | null;
+  main: LiveModel | undefined;
 }) {
-  const { saved, choice, change, models } = setup;
-  const omni = choice.mode === "omni";
-  const [voices, setVoices] = useState<ReturnType<typeof parseVoices>>([]);
-  useEffect(() => {
-    let live = true;
-    getJson<unknown>(connection, "/audio/voices").then(
-      (p) => live && setVoices(parseVoices(p)),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [connection]);
-  // an omni model has speakers of its own; a speech model takes the realtime socket's names
-  const names = omni
-    ? voices.filter((v) => !v.custom).map((v) => v.id)
-    : [...CASCADE_VOICES];
-  const offered = [
-    ...(names.length ? names : ["alloy"]).map((id) => ({
-      value: id,
-      label: capital(id),
-    })),
-    ...(omni ? [] : voices.filter((v) => v.custom)).map((v) => ({
-      value: v.id,
-      label: voiceLabel(v),
-    })),
-  ];
+  const { choice, change } = setup;
+  const own = ownVoice(main);
+  const listed = useVoices(connection, (own ? main?.id : choice.tts) ?? "");
+  // the engine's own list where it gives one: the model's card, else the chosen speech model's in the session
+  const said = own
+    ? [...(main?.card?.voices ?? [])]
+    : facts?.x_yunshu_speech_model === choice.tts
+      ? names_(facts?.x_yunshu_voices)
+      : [];
+  const known = (id: string) => listed?.find((v) => v.id === id) ?? bare(id);
+  const offers = own
+    ? ownVoices(listed, said)
+    : said.length
+      ? [
+          ...said.map(known),
+          ...(listed ?? []).filter((v) => v.custom && !said.includes(v.id)),
+        ]
+      : listed?.length
+        ? listed
+        : CASCADE_VOICES.map(bare);
+  const names = offers.map((v) => voiceTitle(v));
   return (
     <div data-testid="voice-voice">
       <SettingRow
+        stack
         title={t("studio.live.voice")}
+        description={
+          own && main && names.length ? (
+            <span data-testid="voice-own">
+              {t("studio.live.voiceOwn", {
+                model: modelLabel(main.id),
+                voices: new Intl.ListFormat(getLocale()).format(names),
+              })}
+            </span>
+          ) : undefined
+        }
         control={
-          <Picker
-            className={WIDE}
-            aria-label={t("studio.live.voice")}
+          <VoiceField
+            className="w-full @md:w-80"
+            connection={connection}
+            model={(own ? main?.id : choice.tts) ?? ""}
+            voices={offers}
             value={choice.voice}
-            onChange={(voice: string) => change({ voice })}
-            options={offered}
+            onChange={(voice) => change({ voice })}
+            label={t("studio.live.voice")}
           />
         }
       />
@@ -278,7 +278,10 @@ function Background({
   setup: LiveSetupState;
 }) {
   const { saved, choice, change, models, agents } = setup;
-  const list = modelsFor(models, "think");
+  const list = thinkers(models);
+  // local models are not offered until a run has shown one answering beside a talk (the page sends its request as one
+  // that can wait, and a call that is being spoken holds such a request back); one already chosen stays shown
+  const helpers = list.filter((m) => m.id === choice.helper);
   const image = models.find(draws);
   // whether the picture model fits now is said before anything is asked of it
   const [fit, setFit] = useState<Fit | null>(null);
@@ -303,8 +306,23 @@ function Background({
             ),
           })
         : null;
-  const none = { value: "", label: t("studio.live.task.noAgent") };
-  const ready = agents && agents.harnesses.length && agents.projects.length;
+  // an agent works in a project: without one it cannot be offered
+  const harnesses = agents?.projects.length ? agents.harnesses : [];
+  const picked = choice.helper
+    ? `model:${choice.helper}`
+    : choice.harness && harnesses.length
+      ? `agent:${choice.harness}`
+      : "";
+  const pickHelper = (v: string) => {
+    const agent = v.startsWith("agent:") ? v.slice(6) : "";
+    change({
+      harness: agent,
+      helper: v.startsWith("model:") ? v.slice(6) : "",
+      ...(agent && !choice.project
+        ? { project: agents?.projects[0]?.value ?? "" }
+        : {}),
+    });
+  };
   const lost = !!saved.task && !list.some((m) => m.id === saved.task);
   return (
     <div data-testid="voice-task-setup">
@@ -365,36 +383,47 @@ function Background({
             }
           />
         )}
-        {ready ? (
-          <>
+        {(harnesses.length > 0 || helpers.length > 0) && (
+          <div data-testid="voice-helper">
             <SettingRow
               title={t("studio.live.task.agent")}
               control={
                 <Picker
                   className={WIDE}
                   aria-label={t("studio.live.task.agent")}
-                  value={choice.harness}
-                  onChange={(harness: string) => change({ harness })}
-                  options={[none, ...agents.harnesses]}
+                  value={picked}
+                  onChange={pickHelper}
+                  options={[
+                    { value: "", label: t("studio.live.task.noAgent") },
+                    ...harnesses.map((h) => ({
+                      value: `agent:${h.value}`,
+                      label: h.label,
+                    })),
+                    ...helpers.map((m) => ({
+                      value: `model:${m.id}`,
+                      label: modelLabel(m.id),
+                    })),
+                  ]}
                 />
               }
             />
-            {choice.harness && (
-              <SettingRow
-                title={t("studio.live.task.project")}
-                control={
-                  <Picker
-                    className={WIDE}
-                    aria-label={t("studio.live.task.project")}
-                    value={choice.project}
-                    onChange={(project: string) => change({ project })}
-                    options={agents.projects}
-                  />
-                }
+          </div>
+        )}
+        {picked.startsWith("agent:") && agents && (
+          <SettingRow
+            title={t("studio.live.task.project")}
+            control={
+              <Picker
+                className={WIDE}
+                aria-label={t("studio.live.task.project")}
+                value={choice.project}
+                onChange={(project: string) => change({ project })}
+                options={agents.projects}
               />
-            )}
-          </>
-        ) : agents ? (
+            }
+          />
+        )}
+        {agents && !harnesses.length && (
           <p
             className="text-muted-foreground m-0 py-3 text-xs"
             data-testid="voice-no-agent"
@@ -408,7 +437,7 @@ function Background({
               {t("studio.live.task.agentOpen")}
             </a>
           </p>
-        ) : null}
+        )}
       </SettingsGroup>
     </div>
   );

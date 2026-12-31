@@ -4,8 +4,11 @@
  * back and carries the person's answer. No React and no network of its own.
  */
 
-/** "search" and "picture" are one engine request each; "agent" is an agent session through the console. */
-export type TaskKind = "search" | "picture" | "agent";
+/**
+ * "search", "picture" and "helper" (a local model thinks about a hard question) are one engine request each; "agent"
+ * is an agent session through the console.
+ */
+export type TaskKind = "search" | "picture" | "agent" | "helper";
 export type TaskState =
   | "queued"
   | "running"
@@ -163,7 +166,9 @@ export class TaskBus {
 
   /** What can be handed over now. */
   kinds(): TaskKind[] {
-    return (["agent", "search", "picture"] as const).filter((k) => this.has(k));
+    return (["agent", "helper", "search", "picture"] as const).filter((k) =>
+      this.has(k),
+    );
   }
 
   private emit() {

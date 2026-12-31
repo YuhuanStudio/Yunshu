@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_atd_reference_chunks_on_converted_checkpoint():
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Metal")
     if not CHECKPOINT.is_dir() or not FIXTURES.is_dir():
         pytest.skip("converted Fish ATD checkpoint and reference fixtures absent")
     result = subprocess.run(

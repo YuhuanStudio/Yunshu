@@ -30,6 +30,7 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+import os
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator
@@ -1290,9 +1291,8 @@ def _mlx_active() -> int:
 
 
 def _physical_bytes() -> int:
-    from .apc_manager import total_memory_bytes
-
-    return int(total_memory_bytes())
+    # not from apc_manager: that imports all of mlx-vlm, here on the gateway's tick while a model may be loading
+    return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
 
 
 _ledger: MemoryLedger | None = None

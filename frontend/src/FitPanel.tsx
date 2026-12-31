@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { useEffect, useState } from "react";
 import { StatusIndicator } from "@yuhuanowo/yunui";
 import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
@@ -48,7 +49,11 @@ export function FitPanel({ fit }: { fit: FitResult }) {
       ? fit.freeBytes - fit.neededBytes
       : null;
   const row = (label: string, bytes: number | null | undefined) => (
-    <DetailRow label={label} value={<ByteValue bytes={bytes} />} />
+    <DetailRow
+      label={label}
+      value={<ByteValue bytes={bytes} />}
+      labels={rowLabels()}
+    />
   );
   return (
     <div data-testid="fit-panel" data-verdict={fit.verdict}>
@@ -66,6 +71,7 @@ export function FitPanel({ fit }: { fit: FitResult }) {
                 {fit.wouldEvict.map(modelLabel).join(", ")}
               </span>
             }
+            labels={rowLabels()}
           />
         )}
       </DetailList>

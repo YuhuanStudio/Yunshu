@@ -12,7 +12,20 @@ Exit 1 on any failure, and also when nothing ran.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
+import base64
+import json
 import os
 import re
 import shlex
@@ -22,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -193,6 +207,156 @@ def run_block(
     return True, said.replace("\n", " ")[:120]
 
 
+# ── the blocks the plain run skips ────────────────────────────────────────────
+# single command lines, so that one unfit line does not hide the others of its block
+CLI_LINE = re.compile(
+    r"^yunshu (keys (create|list|revoke)|config( set| unset| path)?$|config (set|unset) |model (list|info)|cache (status|gc)\b|"
+    r"mcp (add|list|remove)|completion |diagnose bundle|service install .*--dry-run|launch \S+ .*--dry-run|doctor|--version|version)"
+)
+# which extra model answers a line
+KINDS = {
+    "speech": re.compile(r"^yunshu (speak|voices)\b"),
+    "listen": re.compile(r"^yunshu transcribe\b"),
+    "picture": re.compile(r"^(yunshu image\b|curl .*/v1/images/generations)"),
+    "ocr": re.compile(r"^yunshu ocr\b"),
+    "embed": re.compile(r"^yunshu embed\b"),
+    "rerank": re.compile(r"^yunshu rerank\b"),
+    "text": re.compile(r"^yunshu (complete|tokenize)\b"),
+}
+
+
+def lines_of(block: Block) -> list[str]:
+    """The command lines of a shell block, continuations and multi-line quotes joined."""
+    out, pending = [], ""
+    for line in block.text.replace("\\\n", " ").split("\n"):
+        pending = f"{pending}\n{line}" if pending else line
+        try:
+            words = shlex.split(pending, comments=True)
+        except ValueError:
+            continue
+        if words:
+            out.append(pending.strip())
+        pending = ""
+    return out
+
+
+def chosen(pattern: re.Pattern, every: list[Block]) -> list[tuple[str, str]]:
+    seen, out = set(), []
+    for b in every:
+        if b.lang != "bash":
+            continue
+        for line in lines_of(b):
+            plain = re.sub(r"\s+#[^'\"]*$", "", line)
+            if (
+                pattern.search(plain)
+                and plain not in seen
+                and not re.search(r"<[a-z]|org/name|[;&|`]|\$\(", plain)
+            ):
+                seen.add(plain)
+                out.append((b.where, plain))
+    return out
+
+
+def run_line(
+    where: str, line: str, model: str, port: int, env: dict, work: Path
+) -> bool:
+    line = re.sub(r"mlx-community/[\w.-]+", model, line)
+    line = re.sub(r"(127\.0\.0\.1|localhost):8000", rf"\1:{port}", line)
+    line = line.replace("/path/to/models", str(work / "models")).replace(
+        "/path/to/dir", str(work / "models")
+    )
+    if " launch " in line and "--url" not in line:
+        line += f" --url http://127.0.0.1:{port}"
+    if "/v1/images/" in line:
+        line = re.sub(
+            r'"model": "[^"]*"', f'"model": "{Path(model).name}"', line
+        ).replace("1024x1024", "512x512")
+        line = line.replace("curl ", "curl --fail-with-body -sS -o picture.json ", 1)
+    ok, said = run_block(Block(where, 0, "bash", line), port, env, work, model)
+    print(
+        f"{'PASS' if ok else 'FAIL'}  {where}  $ {line.split(chr(10))[0][:90]}  ->  {said[:100]}",
+        flush=True,
+    )
+    return ok
+
+
+def extra_runs(a, every: list[Block], env: dict, work: Path) -> tuple[int, int]:
+    """The command-line blocks and the blocks that need another kind of model. Returns (run, failed)."""
+    ran = failed = 0
+    cli_env = env | {"HOME": str(work / "cli-home")}
+    (work / "cli-home").mkdir()
+    (work / "models").mkdir()
+    for folder in (
+        ".zfunc",
+        ".config/fish/completions",
+    ):  # the folders the completion lines write into
+        (work / "cli-home" / folder).mkdir(parents=True)
+    picture = work / "page.png"
+    from PIL import Image, ImageDraw
+
+    page = Image.new(
+        "RGB", (640, 200), "white"
+    )  # something to read, also without a picture model
+    ImageDraw.Draw(page).text(
+        (40, 80), "Meeting moved to Thursday, room 12", fill="black", font_size=32
+    )
+    page.save(picture)
+    # the text server serves the lines that ask a running server (launch --dry-run, model list --url)
+    server = serve(a.model, a.port, env, work / "server.log")
+    try:
+        for where, line in chosen(CLI_LINE, every):
+            ran += 1
+            failed += not run_line(where, line, a.model, a.port, cli_env, work)
+        for where, line in chosen(KINDS["text"], every):
+            ran += 1
+            failed += not run_line(where, line, a.model, a.port, env, work)
+    finally:
+        stop(server)
+    # the key examples need a server that asks for a token
+    token = env | {
+        "HOME": str(work / "token-home"),
+        "YUNSHU_AUTH_TOKEN": "docs-examples-token-0123",
+    }
+    (work / "token-home").mkdir()
+    server = serve(a.model, a.port, token, work / "token.log")
+    try:
+        for b in every:
+            if why_skipped(b) == "needs a server with a token":
+                ran += 1
+                ok, said = run_block(b, a.port, token, work, a.model)
+                failed += not ok
+                print(
+                    f"{'PASS' if ok else 'FAIL'}  {b.where}  (with a token)  {said[:140]}",
+                    flush=True,
+                )
+    finally:
+        stop(server)
+    for kind in ("speech", "listen", "picture", "ocr", "embed", "rerank"):
+        model = getattr(a, kind)
+        if not model:
+            print(f"NOT RUN  no --{kind} model given", flush=True)
+            continue
+        try:
+            server = serve(model, a.port, env, work / f"{kind}.log")
+        except SystemExit as e:
+            ran += 1
+            failed += 1
+            print(f"FAIL  --{kind}: {e}", flush=True)
+            continue
+        try:
+            for where, line in chosen(KINDS[kind], every):
+                ran += 1
+                failed += not run_line(where, line, model, a.port, env, work)
+                if kind == "picture" and (work / "picture.json").exists():
+                    data = json.loads((work / "picture.json").read_text())["data"][0][
+                        "b64_json"
+                    ]
+                    (work / "picture.png").write_bytes(base64.b64decode(data))
+        finally:
+            stop(server)
+    return ran, failed
+
+
 def serve(model: str, port: int, env: dict, log: Path) -> subprocess.Popen:
     with log.open("w") as out:
         server = subprocess.Popen(
@@ -222,10 +386,30 @@ def serve(model: str, port: int, env: dict, log: Path) -> subprocess.Popen:
             ) as r:
                 if r.status == 200:
                     return server
+        except urllib.error.HTTPError as e:
+            # a load that has failed will not come right by waiting
+            if re.search(rb'"reason_code": ?"', e.read()):
+                break
+            time.sleep(2)
         except OSError:
             time.sleep(2)
+    said = ""
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/health/ready", timeout=5)
+    except urllib.error.HTTPError as e:
+        said = e.read().decode(errors="replace")[:600]
+    except OSError:
+        pass
     stop(server)
-    raise SystemExit(f"server not ready; log tail:\n{log.read_text()[-2000:]}")
+    faults = [
+        x
+        for x in log.read_text().splitlines()
+        if re.search(r"ERROR|FATAL|Error:|Traceback", x)
+    ]
+    raise SystemExit(
+        f"server not ready: {said}\n"
+        + "\n".join(faults[-12:] or log.read_text().splitlines()[-12:])
+    )
 
 
 def stop(server: subprocess.Popen) -> None:
@@ -245,6 +429,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--list", action="store_true", help="say what would run; start nothing"
     )
+    ap.add_argument(
+        "--extra",
+        action="store_true",
+        help="run the command-line lines and the other-model lines instead",
+    )
+    for kind in ("speech", "listen", "picture", "ocr", "embed", "rerank"):
+        ap.add_argument(
+            f"--{kind}",
+            help=f"with --extra: a local model directory for the {kind} lines",
+        )
     a = ap.parse_args(argv)
     every = blocks()
     plan = [(b, why_skipped(b)) for b in every]
@@ -270,11 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         (bin_dir / "yunshu").chmod(0o755)
         (work / "home").mkdir()
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith(("YUNSHU_", "OPENAI_", "ANTHROPIC_"))
-        }
+        env, _ = _hermetic.scrub(home=str(work / "home"))
         env |= {
             "HOME": str(work / "home"),
             "PATH": f"{bin_dir}:{env.get('PATH', '')}",
@@ -284,6 +474,10 @@ def main(argv: list[str] | None = None) -> int:
             "YUNSHU_PORT": str(a.port),
             "NO_PROXY": "127.0.0.1,localhost",
         }
+        if a.extra:
+            ran, failed = extra_runs(a, every, env, work)
+            print(f"{ran - failed} passed, {failed} failed", flush=True)
+            return 1 if failed or not ran else 0
         server = serve(a.model, a.port, env, work / "server.log")
         try:
             for b in runnable:

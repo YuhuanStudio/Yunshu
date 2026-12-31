@@ -7,6 +7,8 @@ import platform
 import sys
 from typing import Any, cast
 
+from yunshu_common.extras import AFTER_IMAGEGEN, MFLUX
+
 from .common import Check, _pkg, _sysctl, _vkey
 
 MIN_MACOS = (15, 0)
@@ -180,7 +182,7 @@ MIN_VERSIONS = {
     "mlx": "0.33.0",
     "mlx-lm": "0.32.2",
     "mlx-vlm": "0.8.6",
-    "mlx-audio": "0.6.10",
+    "mlx-audio": "0.6.13",
     "llguidance": "1.9.1",
 }
 
@@ -229,6 +231,19 @@ def check_extras(pkg=_pkg) -> list[Check]:
                 "ok" if have else "warn",
                 f"{name} {have}" if have else f"{name} not installed ({enables})",
                 "" if have else f"Install `yunshu[{extra}]`.",
+            )
+        )
+    # mflux is added by a command, not by the extra, so an upgrade or reinstall can drop it
+    mflux, wanted = pkg("mflux"), MFLUX.partition("==")[2]
+    if mflux != wanted and (mflux or pkg("opencv-python")):
+        out.append(
+            Check(
+                "pictures",
+                "warn",
+                f"mflux {mflux}, this release draws with {wanted}"
+                if mflux
+                else "mflux not installed (image generation)",
+                f"Run `{AFTER_IMAGEGEN}`.",
             )
         )
     llg = pkg("llguidance")

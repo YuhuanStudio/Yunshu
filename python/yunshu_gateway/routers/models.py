@@ -7,6 +7,10 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Request
 
+from yunshu_engine.exceptions import ModelLoadError
+
+from ..registry import load_reason
+
 logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel, model_validator
@@ -313,6 +317,12 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
                 # engines (e.g. quantize shape mismatches for 4-bit Omni)
                 # and the user needs the precise reason, not "Model loading
                 # failed".
+                if isinstance(e, (ModelLoadError, ImportError)):
+                    # written for the person: what is missing and how to get it
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"Model '{req.model}' failed to load{load_reason(e)}",
+                    ) from None
                 if isinstance(e, RuntimeError):
                     raise HTTPException(
                         status_code=400, detail=f"Model loading failed: {e}"

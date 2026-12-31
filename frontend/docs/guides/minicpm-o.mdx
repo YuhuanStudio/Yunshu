@@ -5,6 +5,8 @@ description: A model that reads text, pictures, video and speech, and answers in
 
 MiniCPM-o 5.5 is a 35B mixture-of-experts model. It reads text, pictures, video and speech, and answers in text or in speech (Chinese and English). Licence: Apache-2.0. It takes about 22 GB of memory loaded, about 24 GB while it speaks.
 
+It listens while it talks: see [Live talk](/docs/guides/live-talk).
+
 ## Get it
 
 Convert the release (73 GB of bf16 shards; one shard at a time is needed on disk) to the 4-bit checkpoint, then add the voice. Run this from a source checkout:
@@ -43,7 +45,7 @@ curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/jso
   "messages": [{"role": "user", "content": "Say hello and count to five."}]}'
 ```
 
-`voice` is `zh` or `en`. With `stream: true` the sound arrives as PCM16 at 24 kHz while the answer is being written. `/v1/omni/speech/stream` and the Realtime API answer in the same voices.
+`voice` is `zh` or `en`; the console lists them as the Chinese and English reference voices and plays a sample of each. With `stream: true` the sound arrives as PCM16 at 24 kHz while the answer is being written. `/v1/omni/speech/stream` and the Realtime API answer in the same voices.
 
 ## Tools and the prefix cache
 
@@ -51,7 +53,7 @@ curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/jso
 
 ## Limits
 
-- Listening while it talks (full duplex) is not served yet.
+- Speech is written down, not translated.
 - Only the two voices of the release; a voice of your own cannot be given.
 - One video gives at most eight frames; its sound is ignored.
 - Several independent conversations in one request are not offered: send the requests together and the server runs them side by side.

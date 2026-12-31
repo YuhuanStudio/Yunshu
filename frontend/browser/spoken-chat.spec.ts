@@ -83,8 +83,11 @@ test("a model that speaks: the reply is heard, kept with its words, in the chose
   await page.getByRole("menuitemcheckbox", { name: /朗讀回答/ }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await plus(page).click();
-  await page.getByRole("menuitem", { name: "聲音：default_male" }).click();
+  // the voice's button stands right behind the chip and opens the sheet
+  await composer(page).getByTestId("voice-change").click();
+  const sheet = page.getByTestId("voice-sheet");
+  await sheet.locator('[data-voice="default_male"]').click();
+  await page.getByRole("button", { name: "完成" }).click();
   await page.getByRole("textbox", { name: "訊息" }).fill("hello");
   await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(page.getByTestId("reply-sound")).toBeVisible();
@@ -133,7 +136,7 @@ test("the switch is there although the cards come after the status and the engin
     await new Promise((later) => setTimeout(later, 1500));
     await r.fulfill({ json: real.models });
   });
-  await quietFeed(page, real.status);
+  await quietFeed(page);
   await page.goto("/console/#/playground");
   await page.waitForTimeout(8000);
   await plus(page).click();
