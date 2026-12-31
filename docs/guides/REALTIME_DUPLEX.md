@@ -111,7 +111,7 @@ Before the audio append that completes a second, optionally send:
 ```
 
 There is at most **one picture per second**, from either camera or screen. The
-server accepts base64 image data URLs only: at most 1024 by 1024 pixels and a
+server accepts base64 image data URLs only: at most 4096 by 4096 pixels (larger than 1024 is shrunk to fit) and a
 1400000-character data URL (approximately 1 MiB encoded image). JPEG or PNG is
 recommended. No external image URL is fetched. A second pending picture is
 rejected. The frame belongs to the next complete input second and is then

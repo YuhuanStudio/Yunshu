@@ -566,9 +566,12 @@ def picture_of(url):
     try:
         raw = base64.b64decode(url.split(",", 1)[1], validate=True)
         with Image.open(io.BytesIO(raw)) as picture:
-            if max(picture.size) > 1024 or min(picture.size) < 1:
-                raise ValueError("Duplex pictures must be at most 1024 by 1024 pixels")
-            return picture.convert("RGB")
+            # the size is read from the header: a picture is refused before its pixels are decoded
+            if max(picture.size) > 4096 or min(picture.size) < 1:
+                raise ValueError("Duplex pictures must be at most 4096 by 4096 pixels")
+            shown = picture.convert("RGB")
+            shown.thumbnail((1024, 1024))  # what the model is shown
+            return shown
     except (OSError, binascii.Error) as exc:
         raise ValueError("Invalid duplex image") from exc
 

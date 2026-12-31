@@ -610,3 +610,14 @@ async def test_an_ordinary_client_can_connect_to_a_live_talk(session, dialect):
     await s._handle_event({"type": "session.update", "session": words})
     assert socket.sent[-1]["type"] == "session.updated", socket.sent[-1]
     await s._duplex.close()
+
+
+def test_a_picture_of_a_camera_or_screen_is_shrunk_to_what_the_model_sees():
+    def url(size):
+        raw = io.BytesIO()
+        Image.new("RGB", size).save(raw, "PNG")
+        return "data:image/png;base64," + base64.b64encode(raw.getvalue()).decode()
+
+    assert duplex.picture_of(url((1280, 720))).size == (1024, 576)
+    with pytest.raises(ValueError, match="4096"):
+        duplex.picture_of(url((5000, 8)))
