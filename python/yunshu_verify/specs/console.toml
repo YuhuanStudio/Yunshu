@@ -187,3 +187,27 @@ level = "L1"
 kind = "playwright"
 spec = "browser/docs-platform.spec.ts"
 project = "chromium"
+
+[cell.console_page_projects]
+tiers = ["quick", "merge", "release", "nightly"]
+covers = ["ui:page/projects"]
+level = "L1"
+kind = "playwright"
+spec = "browser/rooms.spec.ts"
+project = "chromium"
+
+[cell.console_page_groups]
+tiers = ["quick", "merge", "release", "nightly"]
+covers = ["ui:page/groups"]
+level = "L1"
+kind = "playwright"
+spec = "browser/groups-files.spec.ts"
+project = "chromium"
+
+[cell.console_page_notes]
+tiers = ["quick", "merge", "release", "nightly"]
+covers = ["ui:page/notes"]
+level = "L1"
+kind = "playwright"
+spec = "browser/notes.spec.ts"
+project = "chromium"
