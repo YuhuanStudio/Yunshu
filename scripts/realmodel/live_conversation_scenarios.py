@@ -118,6 +118,10 @@ def pause():
 
 
 # B2: "mm", "yes" while it speaks
+FORTY = ["forty", "四十", "40"]
+COUNTING = ("tw-en", "en-mmhmm")
+
+
 def backchannel():
     rows = [
         ("tw-en", TW, "請從一慢慢數到四十。", "嗯。", TW, 3.0, LONG, "zh"),
@@ -169,7 +173,12 @@ def backchannel():
                 person("ask", q, v, at=1.5),
                 person("mm", bc, bv, cue="speaks", delay=delay),
             ],
-            [("responds", "ask"), ("continues", "mm")],
+            [
+                ("responds", "ask"),
+                ("continues", "mm"),
+                # a count goes on only when it gets where it was asked to
+                *([("says", "ask", FORTY, 40)] if name in COUNTING else []),
+            ],
             instructions=ins,
             voice=ref,
             seconds=34,

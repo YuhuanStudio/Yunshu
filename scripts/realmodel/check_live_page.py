@@ -93,26 +93,65 @@ def inputs(spec: dict, out: Path, name: str):
 
 
 def page_talks() -> dict:
-    """Talks only the page can fail: what a model with a hand-over tool keeps to itself and what it passes on."""
+    """Talks as the page holds them. The page sends its own system text, so what a talk is about is said aloud; and it
+    has a hand-over tool, so it can keep to itself what it should pass on, or the other way round."""
     d = live.data
-    rows = [
-        ("plain", "請推薦三道台灣小吃，每道講一句。", []),
-        (
-            "hard",
-            "幫我把專案資料夾裡的程式碼全部讀過一遍，找出錯誤，寫成一份報告。",
-            [("delegate_task", {})],
-        ),
-    ]
-    return {
-        f"hand.{name}": d.talk(
-            name,
+    red = dict(shape="circle", color="red")
+    talks = {}
+
+    def add(name, say, checks, **more):
+        talks[name] = d.talk(
+            name.split(".")[1],
             [d.person("ask", say, d.TW, at=1.5)],
-            [("responds", "ask"), ("calls", calls)],
+            checks,
             instructions=d.LONG,
-            seconds=34,
+            **{"seconds": 34, **more},
         )
-        for name, say, calls in rows
-    }
+
+    add(
+        "watch.tw-red",
+        "看到紅色圓圈就告訴我。",
+        [("reminds", [8.0], ["紅", "红"], "ask")],
+        pictures=[(0, dict(shape="circle", color="blue")), (8, red)],
+        change=8.0,
+        seconds=26,
+    )
+    for name, say in (
+        ("snacks", "請推薦三道台灣小吃，每道講一句。"),
+        ("sights", "請介紹台灣的五個景點，每個講兩三句。"),
+        ("joke", "講一個笑話給我聽。"),
+        ("explain", "天空為什麼是藍色的？用幾句話解釋。"),
+    ):
+        add(f"hand.{name}", say, [("responds", "ask"), ("calls", [])])
+    add(
+        "hand.see",
+        "你看到了什麼？",
+        [("responds", "ask"), ("calls", []), ("says", "ask", ["紅", "红", "圓", "圆"])],
+        pictures=[(0, red)],
+    )
+    for name, say, words, more in (
+        (
+            "photos",
+            "幫我寫一個程式，把照片按照日期分類。",
+            [["照片", "相片"], ["日期"]],
+            [],
+        ),
+        (
+            "count",
+            "幫我把資料夾裡的檔案列出來，算一算總共有幾個。",
+            [["檔案", "档案", "文件"], ["幾", "几", "數", "数"]],
+            [("result_in", "zh")],
+        ),
+        (
+            "clock",
+            "幫我做一個網頁，上面顯示一個時鐘。",
+            [["網頁", "网页"], ["時鐘", "时钟"]],
+            [],
+        ),
+    ):
+        checks = [("responds", "ask"), ("handed", words), *more]
+        add(f"hand.{name}", say, checks, seconds=50 if more else 34)
+    return talks
 
 
 def heard_late(log: list, first: float, planned: float) -> float:
@@ -271,6 +310,14 @@ def judged(
         calls=calls,
         errors=errors,
         ended=ended,
+        told=next(
+            (
+                row["t"] - first
+                for row in log
+                if row.get("sent", {}).get("type") == "x_yunshu.duplex.app_event"
+            ),
+            None,
+        ),
     )
     checks = [list(c) for c in spec["checks"]]
     for c in checks:  # moments given in seconds move with the lead
@@ -471,6 +518,13 @@ def main(argv=None):
                 (args.out / "page.json").write_text(
                     json.dumps(results, ensure_ascii=False, indent=1) + "\n"
                 )
+            for name, r in results.items():
+                bad = [
+                    f"{c['check'][0]}:{c['result']}"
+                    for c in r["checks"]
+                    if c["result"] != "pass"
+                ]
+                print("ROW", name, r["verdict"], *bad, flush=True)
         finally:
             console.terminate()
             console.wait(timeout=30)

@@ -223,3 +223,23 @@ def test_what_the_client_stopped_was_never_heard():
     later = dict(chunk, start=2.0, end=3.0, text="b", spans=[[2.0, 3.0]])
     kept = live.cut_chunks([chunk, later], 1.5)
     assert kept == [dict(chunk, end=1.5, spans=[[1.0, 1.5]])]
+
+
+def test_a_hand_over_must_carry_what_was_said():
+    record = dict(
+        calls=[dict(name="delegate_task", arguments={"request": "把照片按日期分类"})]
+    )
+    record.update(speech=[], person=[], errors=[], ended=False, duration=30)
+    ok = live.check(record, ["handed", [["照片"], ["日期"]]])
+    bad = live.check(record, ["handed", [["照片"], ["城市"]]])
+    assert (ok["result"], bad["result"]) == ("pass", "fail")
+
+
+def test_a_result_told_in_another_language_fails():
+    record = dict(calls=[], person=[], errors=[], ended=False, duration=30, told=10.0)
+    record["speech"] = [heard(11.0, 14.0, "Here are the five files.")]
+    assert live.check(record, ["result_in", "zh"])["result"] == "fail"
+    record["speech"] = [heard(11.0, 14.0, "資料夾裡有五個檔案。")]
+    assert live.check(record, ["result_in", "zh"])["result"] == "pass"
+    record["told"] = None
+    assert live.check(record, ["result_in", "zh"])["result"] == "untested"

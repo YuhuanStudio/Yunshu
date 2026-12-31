@@ -417,6 +417,27 @@ def check(record: dict, spec) -> dict:
             ok = at <= calls[0]["t"] <= at + NOTICE_S
         out["check"] = [kind, [name for name, _ in expected]]
         return done(ok, got=calls, expected=expected)
+    if (
+        kind == "handed"
+    ):  # what was passed on says what the person said: one word of every group
+        sent = " ".join(
+            str(c["arguments"].get("request", ""))
+            for c in record["calls"]
+            if c["name"] == "delegate_task"
+        )
+        missing = [words for words in spec[1] if not holds(sent, words)]
+        out["check"] = [kind]
+        return done(bool(sent) and not missing, missing=missing, request=sent[:300])
+    if kind == "result_in":  # a task's result is told in the person's language
+        out["check"] = [kind, spec[1]]
+        if record.get("told") is None:
+            out.update(result="untested", why="no task result came back in the talk")
+            return out
+        text = "".join(s["text"] for s in speech if s["start"] >= record["told"])
+        if not text:
+            return done(False, why="the result was not told")
+        got = language_of(text)
+        return done(got.startswith(spec[1]), got=got, said=text[:200])
     if kind == "reminds":
         times, words = spec[1], spec[2]
         mine = turns(speech, pause=3.0)
@@ -601,6 +622,8 @@ POSITIVE = {
     "responds",
     "says",
     "calls",
+    "handed",
+    "result_in",
     "reminds",
     "seen",
     "reads",
@@ -1104,6 +1127,30 @@ def chosen(scenarios: str, variants: str | None, case_dir: Path | None = None):
                 yield f"{scenario}.{spec['name']}", spec
 
 
+def rows(out: Path) -> list[str]:
+    """One line per row of a run, for whoever reads the log."""
+    lines = []
+    for path in sorted(out.glob("*.json")):
+        result = json.loads(path.read_text())
+        if not isinstance(result, dict):
+            continue
+        if path.name.endswith(".result.json"):
+            told = bool(result.get("ended") or result.get("told"))
+            ok = told and not result.get("sound_after") and "failed" not in result
+            note = json.dumps(result, ensure_ascii=False)[:200]
+            lines.append(f"ROW {path.name[:-12]} {'pass' if ok else 'fail'} {note}")
+        elif "verdict" in result:
+            bad = [
+                f"{c['check'][0]}:{c['result']}"
+                for c in result["checks"]
+                if c["result"] != "pass"
+            ]
+            lines.append(
+                f"ROW {path.stem} {result['verdict']} {' '.join(bad)}".rstrip()
+            )
+    return lines
+
+
 def summary(out: Path) -> dict:
     table: dict = {}
     for path in sorted(out.glob("*.*.json")):
@@ -1442,12 +1489,8 @@ def main(argv=None):
                 record["memory"] = rows
                 return record
 
-            print(
-                keep(args.out, f"long.{args.long}", spec, asyncio.run(run()))[
-                    "verdict"
-                ],
-                flush=True,
-            )
+            keep(args.out, f"long.{args.long}", spec, asyncio.run(run()))
+            print(*rows(args.out), sep="\n", flush=True)
             return 0
         if args.together:
 
@@ -1464,6 +1507,7 @@ def main(argv=None):
                 await cut_off(url, model, args.out, "server-stop", stop_server)
 
             asyncio.run(both())
+            print(*rows(args.out), sep="\n", flush=True)
             return 0
         for stem, spec in chosen(args.scenarios, args.variants, args.example_case):
             if (args.out / f"{stem}.json").exists():
@@ -1481,6 +1525,7 @@ def main(argv=None):
                 if proc.poll() is not None:
                     raise
         print(json.dumps(summary(args.out), ensure_ascii=False), flush=True)
+        print(*rows(args.out), sep="\n", flush=True)
     return 0
 
 
