@@ -55,6 +55,8 @@ const errors: Shape<typeof zh> = {
   "address.credentials":
     "The engine address cannot contain a user name or password.",
   "address.query": "The engine address cannot contain a query or fragment.",
+  agentKeyRequired:
+    "Yunshu is behind a proxy, so it cannot tell that you are at this Mac. Enter an admin key in Settings to use the coding agent.",
   "address.path": "Invalid API path.",
   "stream.interrupted": "Generation stopped: the engine reported an error.",
   "stream.failed": "Generation failed",

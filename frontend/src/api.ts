@@ -370,9 +370,14 @@ async function requestOnce<T>(
       throw error;
     }
     if (!response.ok) {
-      const detail = backendDetail(payload);
+      // a refusal the server names by code is said in the reader's words, not the server's
+      const behindProxy =
+        isRecord(payload) && payload.code === "agent_key_required";
+      const detail = behindProxy ? undefined : backendDetail(payload);
       throw new ApiError(
-        publicHttpMessage(response.status, detail, response.statusText),
+        behindProxy
+          ? t("errors.agentKeyRequired")
+          : publicHttpMessage(response.status, detail, response.statusText),
         response.status,
         detail,
       );

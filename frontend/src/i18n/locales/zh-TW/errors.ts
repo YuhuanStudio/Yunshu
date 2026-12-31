@@ -41,6 +41,8 @@ const errors = {
   "address.protocol": "引擎位址必須使用 HTTP 或 HTTPS。",
   "address.credentials": "引擎位址不可包含帳號或密碼。",
   "address.query": "引擎位址不可包含查詢參數或錨點。",
+  agentKeyRequired:
+    "雲樞在代理伺服器後面，無法確認你就在這台 Mac 前。請到「設定」輸入管理員金鑰，才能使用程式代理。",
   "address.path": "無效的 API 路徑。",
   "stream.interrupted": "生成中斷，引擎回報了錯誤。",
   "stream.failed": "生成失敗",
