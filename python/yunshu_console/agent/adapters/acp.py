@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from acp import PROTOCOL_VERSION, RequestError, connect_to_agent
 from acp.schema import (
@@ -37,7 +37,7 @@ from acp.schema import (
     TextResourceContents,
 )
 
-from .. import events
+from .. import events, orphans
 from ..harness import (
     LINE_LIMIT,
     Adapter,
@@ -130,7 +130,16 @@ class AcpAgent:
 def private_home(spec: SessionSpec) -> Path:
     """One per project and model: an agent's config names them (trust, disabled plugins, instructions), so two sessions
     must not rewrite each other's."""
-    key = hashlib.sha256(f"{spec.project}\0{spec.model}".encode()).hexdigest()[:12]
+    told = (
+        spec.project,
+        spec.model,
+        spec.engine_tools,  # whether the folder is trusted hangs on it
+        spec.subagents,
+        spec.sandbox,
+        spec.max_steps,
+        spec.project_map,
+    )
+    key = hashlib.sha256("\0".join(map(str, told)).encode()).hexdigest()[:12]
     return spec.home / spec.harness / key
 
 
@@ -149,17 +158,40 @@ def agent_env(home: Path, extra: dict[str, str]) -> dict[str, str]:
 
 
 def diff_of(content: Any) -> tuple[str | None, str | None]:
-    """The unified diff and the file path of an ACP tool call's ``diff`` content item, if it has one."""
+    """The unified diff of every ``diff`` content item of an ACP tool call, and the first one's file path. The person
+    who is asked sees all that would change."""
+    diffs: list[str] = []
+    first: str | None = None
     for item in content or []:
         if isinstance(item, dict) and item.get("type") == "diff":
             path = str(item.get("path", ""))
             old, new = item.get("oldText"), str(item.get("newText", ""))
-            return (
+            diffs.append(
                 unified_replace(path, str(old), new)
                 if old
                 else unified_new_file(path, new)
-            ), path
-    return None, None
+            )
+            first = path if first is None else first
+    return ("".join(diffs), first) if diffs else (None, None)
+
+
+def files_of(call: dict[str, Any], args: dict[str, Any]) -> list[str]:
+    """Every file a call names, wherever it names it."""
+    found: list[Any] = [
+        item.get("path")
+        for item in call.get("content") or []
+        if isinstance(item, dict) and item.get("type") == "diff"
+    ]
+    found += [loc.get("path") for loc in call.get("locations") or []]
+    found += [args.get(k) for k in ("path", "file_path", "filePath", "notebook_path")]
+    changes = args.get("changes")
+    if isinstance(changes, dict):
+        found += list(changes)
+    elif isinstance(changes, list):
+        for change in changes:
+            if isinstance(change, dict):
+                found += [change.get("path"), change.get("move_path")]
+    return [str(p) for p in found if p]
 
 
 def text_of(content: Any) -> str:
@@ -262,6 +294,10 @@ class AcpProcess(HarnessProcess):
         self._mode: str | None = None  # the ACP mode the agent says it is in
         self._mode_option: str | None = None  # set when modes are a config option
         self._edits_allowed = False
+        # a request counts only while the person's message is being worked on
+        self._turn = False
+        self._cancelled = False
+        self._prompt: asyncio.Task[None] | None = None
         self._commands: set[str] = set()  # slash commands the agent advertises
         self._listed = asyncio.Event()
         self._hearing: list[str] | None = None  # text of a mode command's reply
@@ -277,9 +313,9 @@ class AcpProcess(HarnessProcess):
             )
 
     async def start(self) -> None:
-        self._check_project()
         home = private_home(self.spec)
         env = agent_env(home, self.agent.setup(self.spec, home))
+        self._check_project()  # after ``setup``: a check may compare with what it wrote
         try:
             self.proc = await asyncio.create_subprocess_exec(
                 *self.argv,
@@ -295,7 +331,13 @@ class AcpProcess(HarnessProcess):
         except OSError as e:
             raise HarnessError(f"{self.argv[0]} could not start: {e}") from e
         assert self.proc.stdin and self.proc.stdout and self.proc.stderr
-        self.conn = connect_to_agent(self, self.proc.stdin, self.proc.stdout)
+        # recorded now: a console killed while the agent starts must still find it at the next start
+        await asyncio.to_thread(orphans.record, self.proc.pid)
+        if self._closed:
+            await stop_tree(self.proc)
+            raise HarnessError("The session was closed while the agent was starting.")
+        # only the calls this class takes: the SDK answers the others (files, terminals) itself
+        self.conn = connect_to_agent(cast(Any, self), self.proc.stdin, self.proc.stdout)
         self._tasks.append(
             asyncio.create_task(
                 read_lines(self.proc.stderr, self._on_stderr), name="acp-stderr"
@@ -430,7 +472,7 @@ class AcpProcess(HarnessProcess):
         except RequestError as e:
             detail = (e.data or {}).get("details") if isinstance(e.data, dict) else None
             raise HarnessError(
-                f"{what} failed: {detail or e}\n{self._stderr}".strip()
+                f"{what} failed: {self._hidden(str(detail or e))}\n{self._stderr}".strip()
             ) from e
         except TimeoutError as e:
             raise HarnessError(
@@ -526,14 +568,21 @@ class AcpProcess(HarnessProcess):
             self._hearing = None
         self._mode = mode
 
+    def _hidden(self, text: str) -> str:
+        """An error's text without the engine credential the agent was given."""
+        key = self.spec.api_key
+        return text.replace(key, "[key]") if len(key) >= 8 else text
+
     def _on_stderr(self, line: str) -> None:
         if line.strip():
-            self._stderr = (self._stderr + "\n" + line.strip())[-600:]
+            self._stderr = (self._stderr + "\n" + self._hidden(line.strip()))[-600:]
 
     async def _watch_exit(self) -> None:
         assert self.proc is not None
         code = await self.proc.wait()
         if not self._closed:
+            self._turn = False
+            self._settle()
             self.emit(
                 events.error(
                     f"{self.argv[0]} exited unexpectedly (code {code}).\n{self._stderr}".strip()
@@ -552,11 +601,18 @@ class AcpProcess(HarnessProcess):
         command = self.agent.mode_command
         if command and text.lstrip().startswith(f"/{command}"):
             raise HarnessError("Use the Build / Plan control to change the mode.")
+        if self._prompt is not None and not self._prompt.done():
+            raise HarnessError("The agent is still stopping the last message.")
         self._check_project()  # it may have appeared since the last turn
+        self._cancelled = False
         # the agent may have changed its own mode since the last turn
         await self._enter(self.spec.mode)
 
         async def run() -> None:
+            if self._cancelled:  # stopped before the agent was given the message
+                self.emit(events.status("cancelled"))
+                return
+            self._turn = True
             try:
                 res = await self.conn.prompt(
                     session_id=self.session_id,
@@ -566,19 +622,39 @@ class AcpProcess(HarnessProcess):
                     ],
                 )
             except ConnectionError:
-                return  # the agent is gone; the exit watcher says so
+                proc = self.proc
+                assert proc is not None
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(asyncio.shield(proc.wait()), 2)
+                if proc.returncode is None and not self._closed:
+                    # still running but no longer heard: the exit watcher would never say so
+                    self._settle()
+                    self.emit(
+                        events.error(
+                            f"{self.agent.label} stopped answering.\n{self._stderr}".strip()
+                        )
+                    )
+                    self.emit(events.status("error"))
+                return
             except Exception as e:
+                self._settle()
                 data = getattr(e, "data", None)
                 detail = data.get("details") if isinstance(data, dict) else None
-                self.emit(events.error(str(detail or e) or "the agent failed"))
+                self.emit(
+                    events.error(self._hidden(str(detail or e)) or "the agent failed")
+                )
                 self.emit(events.status("idle"))
                 return
+            finally:
+                self._turn = False
+            self._settle()
             self._turn_usage((res.field_meta or {}).get("quota"))
             self.emit(
                 events.status("cancelled" if res.stop_reason == "cancelled" else "idle")
             )
 
-        self._tasks.append(asyncio.create_task(run(), name="acp-prompt"))
+        self._prompt = asyncio.create_task(run(), name="acp-prompt")
+        self._tasks.append(self._prompt)
 
     async def answer(self, approval_id: str, decision: str) -> None:
         waiting = self._permissions.pop(approval_id, None)
@@ -598,7 +674,15 @@ class AcpProcess(HarnessProcess):
                 answer.set_result(None)  # the outcome "cancelled"
         self._permissions.clear()
 
+    def _settle(self) -> None:
+        """The turn is over: a request still open is refused, and no device goes on offering it."""
+        left = list(self._permissions)
+        self._drop_permissions()
+        for aid in left:
+            self.emit(events.event(events.APPROVAL_DONE, id=aid, decision="reject"))
+
     async def cancel(self) -> None:
+        self._cancelled = True
         if self.proc is not None and self.proc.returncode is None and self.session_id:
             with contextlib.suppress(ConnectionError):
                 await self.conn.cancel(session_id=self.session_id)
@@ -644,6 +728,10 @@ class AcpProcess(HarnessProcess):
         self, call: dict[str, Any], options: list[tuple[str, str]]
     ) -> str | None:
         """The id of the option to answer with, once the console has decided; None is "cancelled"."""
+        if not self._turn or self._cancelled:
+            return (
+                None  # no message is being worked on: "cancelled", and nobody is asked
+            )
         if self.agent.describe:
             call = self.agent.describe(call)
         cid = str(call.get("toolCallId", ""))
@@ -656,7 +744,8 @@ class AcpProcess(HarnessProcess):
             kind == "edit"
             and str(known.get("kind")) not in ("delete", "move")
             and (self.spec.auto_approve_edits or self._edits_allowed)
-            and _plain_file(self.spec.project, path)
+            and (named := files_of(known, args))
+            and all(_plain_file(self.spec.project, p) for p in named)
         ):
             return _option(options, True)
         aid = uuid.uuid4().hex[:10]
@@ -828,15 +917,22 @@ _AGENT_SETTINGS = {"opencode.json", "opencode.jsonc"}
 def _plain_file(project: Path, path: str | None) -> bool:
     """Whether an edit may go without asking: a file inside the project, and not under a dot name (hooks, git and
     agent settings live there and can run commands)."""
-    if not path:
+    # ``~`` and ``@`` are prefixes some agents expand before they open the file; a URI is not a path
+    if not path or path.startswith(("~", "@", "file:")) or "\0" in path:
         return False
-    target = Path(os.path.normpath(os.path.join(project, path)))
-    with contextlib.suppress(ValueError, OSError):
-        inside = target.resolve().relative_to(project.resolve())
-        return inside.name not in _AGENT_SETTINGS and not any(
+    joined = os.path.join(project, path)
+    # ``..`` after a symlink means one place to the system and another to a program that tidies the text first
+    for target in (joined, os.path.normpath(joined)):
+        try:
+            inside = Path(target).resolve().relative_to(project.resolve())
+        except (ValueError, OSError):
+            return False
+        # the file system of a Mac does not tell names apart by case
+        if inside.name.lower() in _AGENT_SETTINGS or any(
             part.startswith(".") for part in inside.parts
-        )
-    return False
+        ):
+            return False
+    return True
 
 
 class AcpAdapter(Adapter):

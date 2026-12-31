@@ -34,6 +34,16 @@ SOUNDS = (
 VIDEOS = ("video/mp4", "video/webm", "video/quicktime")
 
 
+# a link's own word about its type is not enough to read a file: its name must say the same
+_SUFFIXES = {
+    **dict.fromkeys((".png", ".jpg", ".jpeg", ".gif", ".webp"), "image"),
+    **dict.fromkeys(
+        (".wav", ".mp3", ".m4a", ".ogg", ".oga", ".flac", ".aac", ".weba"), "audio"
+    ),
+    **dict.fromkeys((".mp4", ".webm", ".mov"), "video"),
+}
+
+
 def _kind(mime: str) -> str:
     if mime in PICTURES:
         return "image"
@@ -110,6 +120,12 @@ class Kept:
                 return {**item, "kind": "file", "note": "outside"}
             if item["kind"] == "file":
                 return item
+            # ``.mp4`` and ``.webm`` hold sound alone too
+            named = _SUFFIXES.get(path.suffix.lower())
+            if named != item["kind"] and not (
+                named == "video" and item["kind"] == "audio"
+            ):
+                return {**item, "kind": "file"}
             if path.stat().st_size > MAX_ITEM:
                 return {**item, "note": "too_large"}
             return self._data(item, base64.b64encode(path.read_bytes()).decode())
@@ -118,7 +134,11 @@ class Kept:
 
 def attachment(raw: dict[str, Any]) -> tuple[str, str, bytes]:
     """``(name, mime, bytes)`` of what the person attached; ValueError when it is not usable."""
-    name = Path(str(raw.get("name") or "file")).name[-120:] or "file"
+    name = Path(str(raw.get("name") or "file")).name
+    name = "".join(c for c in name if c.isprintable())
+    while len(name.encode()) > 200:  # a file system's limit is in bytes
+        name = name[1:]
+    name = name or "file"
     if name in (".", ".."):
         name = "file"
     mime = str(

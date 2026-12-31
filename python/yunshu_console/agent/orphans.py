@@ -58,7 +58,7 @@ def record(pid: int, path: Path | None = None) -> None:
     path = path or default_path()
     row = {"pid": pid, "started": _started(pid), "owner": os.getpid()}
     with _lock:
-        _write(path, [*_read(path), row])
+        _write(path, [*(r for r in _read(path) if r["pid"] != pid), row])
 
 
 def forget(pid: int, path: Path | None = None) -> None:
