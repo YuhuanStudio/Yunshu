@@ -885,3 +885,21 @@ def test_a_picture_takes_the_place_of_wired_weights_before_any_model_goes(
 
     assert asyncio.run(asyncio.wait_for(main(), 5)) == "ran"
     assert not held and asked == []
+
+
+def test_a_load_that_is_to_push_nothing_out_says_what_it_would_unload(pool):
+    """A voice preview loads a model only when nothing has to go for it, or after a yes."""
+    pool.add("chat", 60 * GB, loaded=True)
+    pool.add("speech", 60 * GB)
+
+    async def main():
+        with model_manager.keeping_loaded():
+            with pytest.raises(model_manager.WouldUnloadError) as err:
+                await pool.manager.get_engine("speech")
+        assert err.value.names == ["chat"] and pool.gone == []
+        assert not pool.manager._entries["speech"].is_loading
+        # asked again with the yes, it loads as any request does
+        return await asyncio.wait_for(pool.manager.get_engine("speech"), 2)
+
+    assert isinstance(asyncio.run(main()), Engine)
+    assert pool.gone == ["chat"]

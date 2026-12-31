@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 # The model's output limit (Qwen3.8 card Best Practices: 262,144 thinking / 131,072 answer);
 # also the cap applied when a request omits max_tokens (yunshu_engine.output_limits).
 from .output_limits import MODEL_MAX_OUTPUT_TOKENS as API_MAX_OUTPUT_TOKENS
+from .voice_catalog import voices_of
 
 # Sampling / control parameters accepted by the chat routes (names are ChatRequest fields;
 # OpenRouter's ``supported_parameters`` uses the same vocabulary).
@@ -860,11 +861,15 @@ def _audio(kind: str, model_path: Path, config: dict) -> dict | None:
         spk = spk or sorted(
             f.stem for f in (model_path / "voices").glob("*.safetensors")
         )
+        details = voices_of(model_path)
+        if details is not None and not spk:
+            spk = [v["id"] for v in details]
         return {
             "task": "speech_synthesis",
             "tts_model_type": config.get("tts_model_type"),
             "languages": langs,
             "voices": spk,
+            **({"voice_details": details} if details else {}),
             "voice_design": config.get("tts_model_type") == "voice_design",
         }
     # a chat model: the voices its spoken answers can be asked for, and whether it hears a video it is sent
@@ -880,6 +885,8 @@ def _audio(kind: str, model_path: Path, config: dict) -> dict | None:
                 "task": "spoken_answers",
                 "voices": sorted(str(n).lower() for n in names),
             }
+            if details := voices_of(model_path):
+                chat["voice_details"] = details
         if registry.traits(config.get("model_type")).video_with_sound:
             chat["video_sound"] = True
         return chat or None

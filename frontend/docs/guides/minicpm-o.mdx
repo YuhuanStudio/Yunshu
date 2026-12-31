@@ -45,7 +45,7 @@ curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/jso
   "messages": [{"role": "user", "content": "Say hello and count to five."}]}'
 ```
 
-`voice` is `zh` or `en`. With `stream: true` the sound arrives as PCM16 at 24 kHz while the answer is being written. `/v1/omni/speech/stream` and the Realtime API answer in the same voices.
+`voice` is `zh` or `en`; the console lists them as the Chinese and English reference voices and plays a sample of each. With `stream: true` the sound arrives as PCM16 at 24 kHz while the answer is being written. `/v1/omni/speech/stream` and the Realtime API answer in the same voices.
 
 ## Tools and the prefix cache
 

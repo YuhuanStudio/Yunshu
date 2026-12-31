@@ -78,7 +78,6 @@ import {
   Trash2,
   Wrench,
   X,
-  Check,
   Volume2,
 } from "lucide-react";
 import type {
@@ -164,7 +163,7 @@ import { formatTokens, usageLabels, usageOf } from "./usage.ts";
 import { openConversation } from "./open-chat.ts";
 import { useComposerExtras } from "./use-composer-extras.ts";
 import { microphoneAvailable } from "./secure-context.ts";
-import { t, tr, useLocale } from "./i18n/index.ts";
+import { t, tr, useLocale, loadStudioMessages } from "./i18n/index.ts";
 import type { LiveResult } from "./live/LiveCall";
 import { routeHref } from "./route.ts";
 import {
@@ -200,6 +199,13 @@ import { useRouteAction } from "./useRouteAction";
 import { randomId } from "./secure-context.ts";
 const Markdown = lazyPart(() => import("./chat/Answer"));
 const GeneratedPicture = lazyPart(() => import("./chat/GeneratedPicture"));
+const SpokenVoice = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./voice/SpokenVoice"),
+    loadStudioMessages(),
+  ]);
+  return module;
+});
 const omni = () => import("./chat/Omni");
 const OmniWork = lazyPart(() => omni().then((m) => ({ default: m.OmniWork })));
 const OmniPending = lazyPart(() =>
@@ -1322,7 +1328,11 @@ function PlaygroundPage({
   const voicesHere = cards.get(model)?.voices ?? [];
   const canSpeak = !compare && speaks(chosen, cards.get(model));
   const speaking = canSpeak && spoken.on;
-  const voice = voiceFor(spoken.voice, voicesHere);
+  const voice = voiceFor(
+    spoken.voice,
+    voicesHere,
+    cards.get(model)?.voiceFacts,
+  );
   /** The voice a reply of `id` is spoken in; undefined when it is only written. */
   const speakFor = (id: string, history: readonly Message[]) => {
     const card = cards.get(id);
@@ -1333,7 +1343,9 @@ function PlaygroundPage({
         models.find((m) => m.id === id),
         card,
       )
-      ? { voice: voiceFor(spoken.voice, card?.voices ?? []) }
+      ? {
+          voice: voiceFor(spoken.voice, card?.voices ?? [], card?.voiceFacts),
+        }
       : undefined;
   };
   // a page fetch is another format's tool: chosen, it stands for that message instead of drawing
@@ -2570,7 +2582,8 @@ function PlaygroundPage({
         tool.disabled = true;
         tool.description = t("playground.speak.noTools");
       });
-    composerTools.unshift({
+    // on, its chip is the last: the voice stands right behind it, as part of it
+    composerTools[speaking ? "push" : "unshift"]({
       id: "speak",
       label: t("playground.speak.switch"),
       description: t("playground.speak.note"),
@@ -2579,14 +2592,6 @@ function PlaygroundPage({
       onToggle: () => chooseSpoken({ ...spoken, on: !spoken.on }),
     });
   }
-  const voiceRows = speaking
-    ? voicesHere.map((v) => ({
-        id: `voice-${v}`,
-        label: t("playground.speak.voice", { name: v }),
-        icon: v === voice ? <Check size={14} /> : <Volume2 size={14} />,
-        onSelect: () => chooseSpoken({ on: true, voice: v }),
-      }))
-    : undefined;
   const tools: Array<ToolAction & { key: string }> = [
     {
       key: "library",
@@ -3418,6 +3423,18 @@ function PlaygroundPage({
         if (saved) applyPreset(saved, saved.name);
       }
     },
+    toolbar:
+      speaking && !compare ? (
+        <Suspense fallback={null}>
+          <SpokenVoice
+            connection={connection}
+            model={model}
+            names={voicesHere}
+            value={voice}
+            onChange={(v) => chooseSpoken({ on: true, voice: v })}
+          />
+        </Suspense>
+      ) : undefined,
     meter: (
       <>
         {/* on a phone the room is the model name's: the usage is in the title bar's menu there */}
@@ -3481,7 +3498,6 @@ function PlaygroundPage({
       if (last && !loading && canSend && !compare) setEditingId(last.id);
     },
     tools: composerTools,
-    addItems: voiceRows,
     connectors: compare ? undefined : mcp.connectors,
     // one picker for pictures and documents; a model that cannot see takes no pictures
     attach: compare

@@ -1,3 +1,4 @@
+import { parseVoices, type Voice } from "./voice/voices.ts";
 /**
  * What each model takes and gives, as the engine reports it: the status row's `input_modalities` / `output_modalities`
  * and the model card's `api.endpoints`, `tools.supported` and `request_parameters` (`GET /models`). Nothing is read
@@ -31,6 +32,8 @@ export interface ModelSays {
   previews?: boolean;
   /** The voices a model that speaks can be asked for. */
   voices?: readonly string[];
+  /** What the engine says of each of them. */
+  voiceFacts?: readonly Voice[];
   /** A video sent to the model reaches it with its sound. */
   videoSound?: boolean;
 }
@@ -75,6 +78,7 @@ export function readCards(body: unknown): Map<string, ModelSays> {
             ? !!y.request_parameters.partial_images
             : undefined,
           voices: list(y.audio?.voices),
+          voiceFacts: parseVoices({ data: y.audio?.voice_details }),
           videoSound: y.audio?.video_sound === true,
         },
       ];

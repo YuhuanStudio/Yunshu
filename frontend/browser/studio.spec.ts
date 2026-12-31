@@ -111,8 +111,12 @@ test("speech: the voice list shows engine and custom voices", async ({
 }) => {
   await installStudio(page);
   await open(page, "speech");
-  await page.getByTestId("speech-voice").getByRole("button").click();
-  await expect(page.getByRole("option", { name: /我的聲音/ })).toBeVisible();
+  await page.getByTestId("speech-voice").getByTestId("voice-change").click();
+  const list = page.getByTestId("voice-sheet");
+  await expect(list.locator('[data-voice="af_heart"]')).toBeVisible();
+  await expect(list.locator('[data-voice="voice_ab12"]')).toContainText(
+    "我的聲音",
+  );
 });
 
 test("transcribe: segments, click to seek, SRT export", async ({ page }) => {

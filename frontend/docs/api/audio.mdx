@@ -12,6 +12,7 @@ Audio models come from the optional `audio` extra (`pip install "yunshu[audio]"`
 <Endpoint method="POST" path="/v1/audio/speech" />
 <Endpoint method="POST" path="/v1/audio/speech/stream" />
 <Endpoint method="GET" path="/v1/audio/voices" />
+<Endpoint method="POST" path="/v1/audio/voices/preview" />
 <Endpoint method="POST" path="/v1/audio/voices" />
 <Endpoint method="POST" path="/v1/audio/voice_consents" />
 
@@ -90,7 +91,7 @@ The upstream API caps `input` at 4096 characters. Nothing here meters a request 
 | --- | --- | --- | --- | --- |
 | `model` | string | yes | TTS model id. | supported |
 | `input` | string | yes | Text to speak. Non-empty, at most 32768 characters. | supported |
-| `voice` | string or object | no | Voice name (default `alloy`), or `{"id": "voice_..."}` for a custom voice enrolled through `POST /v1/audio/voices`. Built-in names reported by `GET /v1/audio/voices`; the fallback list is `alloy`, `chelsie`, `ethan`, `aiden`. | supported |
+| `voice` | string or object | no | Voice name (default `alloy`), or `{"id": "voice_..."}` for a custom voice enrolled through `POST /v1/audio/voices`. Built-in names reported by `GET /v1/audio/voices`; a model that has none of its own lists none. | supported |
 | `response_format` | string | no | `mp3`, `opus`, `aac`, `flac`, `wav`, `pcm`. The default is `mp3`, as in the OpenAI API. `format` is accepted as an alias. | supported |
 | `speed` | number | no | 0.25 to 4.0, default 1.0. | supported |
 | `temperature` | number | no | 0 to 2. | supported |
@@ -138,6 +139,28 @@ Long input is split into segments of `segment_size` characters and synthesized o
 
 The stream ends with `data: [DONE]` after `done` or `error`. A `cancelled` event ends the stream without `[DONE]`.
 
+## Listing voices
+
+`GET /v1/audio/voices` returns `{"object": "list", "data": [...]}`: the voices of the loaded speech model, then your saved voices. `?model=NAME` lists one model's voices, also while it is not loaded, and the voices of a chat model that speaks its answers (MiniCPM-o, Qwen3-Omni). `id` and `object` are the OpenAI fields; the rest is added and left out when not known.
+
+| Field | Meaning |
+| --- | --- |
+| `model`, `name` | The model and a display name. |
+| `kind` | `builtin`, `reference` (speaks after a recording the model ships), `preset` (a description given to a VoiceDesign model) or `custom`. |
+| `aliases` | Other names the engine takes for this voice (OpenAI's, such as `alloy`). |
+| `languages`, `speaks` | BCP-47 tags: the voice's own language, and every language a many-tongued voice speaks. |
+| `gender`, `grade`, `dialect`, `description` | What the maker's documents say (`source` links them). `description` is `{"code", "text"}`. |
+| `pitch` | `{"band": "low" \| "medium" \| "high", "hz", "measured": true}`: measured from the sound. |
+| `preview` | Whether a sample can be made. |
+
+A model whose speaker is sampled or cloned (Fish S2 Pro, VoxCPM, Qwen3-TTS Base) lists no built-in voices.
+
+## Hearing a voice
+
+`POST /v1/audio/voices/preview` takes `{"model", "voice", "language"}` and answers a WAV file: the model says one fixed sentence in that voice and language. The sample is kept in memory, so the next request answers at once (`X-Yunshu-Preview: cached`).
+
+A model that is not loaded is loaded when it is small (up to 2 GiB with its working room) and nothing has to be unloaded. Otherwise the answer is `409` with `error.code: "preview_needs_load"` and `error.x_yunshu` (`needed_bytes`, `would_unload`); send `"load": true` to go ahead. While a Realtime talk is open the answer is `409 live_talk_running` for a sample not yet made. A saved voice is played through the model, by the key that owns it.
+
 ## Custom voices
 
 Custom voices are local. A recording is stored in the bounded Files store, so Files quota and expiry apply to it, see [Files](/docs/api/files). Enrollment records a consent recording; it does not verify who is speaking.
@@ -171,7 +194,6 @@ It returns `{"object": "audio.voice", "id": "voice_...", "name", "type": "audio_
 
 Using a custom voice requires a TTS model that supports reference audio. Otherwise the speech request returns `400`. Qwen3-TTS must be a Base model and needs a transcript, from `ref_text` at enrollment or in the speech request; CustomVoice and VoiceDesign variants are rejected.
 
-`GET /v1/audio/voices` returns `{"object": "list", "data": [{"id": "alloy", "object": "voice"}, ...]}` with the built-in names of the loaded TTS model followed by the enrolled custom voices (full voice objects).
 
 ## Examples
 

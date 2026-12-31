@@ -231,7 +231,6 @@ const playground: Shape<typeof zh> = {
   "speak.note":
     "The reply is heard while it is written, and can be played again.",
   "speak.noTools": "A spoken reply uses no tools.",
-  "speak.voice": "Voice: {name}",
   "speak.keep": "Keep the sound in Works",
   "speak.kept": "Kept in Works.",
   "model.loadAction": "Load {name} ({size})",
