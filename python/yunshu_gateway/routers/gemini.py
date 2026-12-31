@@ -9,6 +9,7 @@ encoded in Gemini's shape (``wire/encoders/gemini.py``). Errors use Google's ``e
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -18,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..large_body import LargeBodyRoute
-from ..streaming import fold_unless_disconnected
+from ..streaming import ClosingStreamingResponse, fold_unless_disconnected
 from ..wire.encoders import gemini as enc
 from ..wire.errors import ErrorInfo, classify, google_error
 from ..wire.fold import canonical
@@ -175,7 +176,7 @@ async def _hosted(
         finally:
             running.cancel()  # a client that left stops the run; a no-op once done
 
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         _kept_alive(gen(), request),
         media_type="text/event-stream" if sse else "application/json",
     )
@@ -191,16 +192,19 @@ async def _kept_alive(source, request: Request) -> AsyncIterator[bytes]:
     from ..streaming import with_sse_keepalive
 
     opening = True  # the wrapper's own first comment
-    async for chunk in with_sse_keepalive(
+    wrapped = with_sse_keepalive(
         source,
         http_request=request,
         interval=KEEPALIVE_SECONDS,
         keepalive=lambda: b"\r\n",
-    ):
-        if opening:
-            opening = False
-            continue
-        yield cast(bytes, chunk)
+    )
+    # closing this generator closes the wrapper, and through it ``source``
+    async with contextlib.aclosing(cast(Any, wrapped)) as chunks:
+        async for chunk in chunks:
+            if opening:
+                opening = False
+                continue
+            yield cast(bytes, chunk)
 
 
 def _stream_response(
@@ -233,7 +237,7 @@ def _stream_response(
             await events.aclose()
             await rnd.aclose()
 
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         _kept_alive(gen(), request),
         media_type="text/event-stream" if sse else "application/json",
     )
