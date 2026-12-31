@@ -69,6 +69,7 @@ const providers = {
   "general.effortFor": "記給 {name}",
   "general.effortNoModel": "引擎上還沒有可以對話的模型",
   "general.effort.off": "不思考",
+  "general.effort.on": "思考",
   "general.effort.auto": "自動",
   "general.notStored": "這個瀏覽器存不下，重新整理後會消失。",
   "skills.imported": "已加入 {count} 個 Skill",

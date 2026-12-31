@@ -77,3 +77,16 @@ test("the time a reply waits for a tool is neither thinking nor writing", async 
   assert.equal(thinkTime(run), 4000);
   assert.equal(runStats(run, 96_000).tokensPerSecond, 2);
 });
+
+test("a finished reply shows the engine's own speed, as the engine's pages do", () => {
+  const run: RunTiming = { start: 0, firstAt: 100, endAt: 10_100, chunks: 500 };
+  assert.equal(Math.round(runStats(run, 10_100).tokensPerSecond!), 50);
+  run.usage = {
+    completionTokens: 501,
+    decodeTokens: 500,
+    decodeMs: 4000,
+    ttftMs: 90,
+  };
+  assert.equal(runStats(run, 10_100).tokensPerSecond, 125);
+  assert.equal(runStats(run, 10_100).ttftMs, 90);
+});

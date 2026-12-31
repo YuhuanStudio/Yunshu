@@ -246,7 +246,7 @@ test("on a phone", async ({ page }) => {
     }),
   );
   await page.goto("/console/#/groups");
-  await page.getByText("網站小組").first().click();
+  await page.getByTestId("groups").getByText("網站小組").first().click();
   const room = page.getByTestId("group-room");
   await attach(page, [picture, notes]);
   await expect(room.getByTestId("group-file-pending")).toHaveCount(2);

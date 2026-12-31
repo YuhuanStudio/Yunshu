@@ -112,6 +112,9 @@ export interface CompletionUsage {
   completionTokens?: number;
   cachedTokens?: number;
   ttftMs?: number;
+  /** The engine's own clock of the writing alone, over every round of the reply. */
+  decodeMs?: number;
+  decodeTokens?: number;
   /** x_yunshu.speculative: speculative decoding as the engine ran it. */
   spec?: {
     mode: string;
@@ -214,6 +217,12 @@ export function parseUsage(
   if (completionTokens !== undefined) out.completionTokens = completionTokens;
   if (cachedTokens !== undefined) out.cachedTokens = cachedTokens;
   if (ttftMs !== undefined) out.ttftMs = ttftMs;
+  const decodeMs = finiteNumber(extra?.decode_ms),
+    decodeTokens = finiteNumber(extra?.decode_tokens);
+  if (decodeMs && decodeTokens) {
+    out.decodeMs = decodeMs;
+    out.decodeTokens = decodeTokens;
+  }
   const spec =
     extra?.speculative && typeof extra.speculative === "object"
       ? (extra.speculative as Record<string, unknown>)

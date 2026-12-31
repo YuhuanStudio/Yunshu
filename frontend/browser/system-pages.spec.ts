@@ -343,10 +343,16 @@ test("the engine's pages are the sidebar while one is open, and the way back lea
   await side.getByRole("link", { name: "返回", exact: true }).click();
   await expect(page).toHaveURL(/#\/notes$/);
   await expect(page.getByTestId("shell-places")).toBeVisible();
-  // where the sidebar is a drawer, the pages are listed over the page
+  // the drawer of a phone is the same sidebar
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/console/#/logs");
-  await expect(page.getByTestId("page-tabs")).toBeVisible();
+  const menu = page.getByRole("button", { name: "開啟導覽" });
+  await menu.click();
+  await expect(side.locator("[aria-current=page]")).toHaveText("日誌");
+  await expect(page.getByTestId("shell-places")).toHaveCount(0);
+  await side.getByRole("link", { name: "快取", exact: true }).click();
+  await expect(page).toHaveURL(/#\/cache$/);
+  await expect(side).toBeHidden();
 });
 
 test("nothing moves between pages: the bar, the panel and where the content starts are the same everywhere", async ({
@@ -418,4 +424,37 @@ test("the chosen tab keeps its underline under the pointer", async ({
     return [z(pill), z(el)];
   });
   expect(line).toBeGreaterThan(ground);
+});
+
+test("a phone's drawer lists the notes on the notes page and the groups on the groups page", async ({
+  page,
+}) => {
+  await installEngine(page);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "yunshu.notes",
+      JSON.stringify({
+        folders: [],
+        notes: [
+          {
+            id: "n1",
+            folder: null,
+            title: "台南行程",
+            body: "x",
+            tags: [],
+            updated: 1,
+          },
+        ],
+      }),
+    ),
+  );
+  await page.goto("/console/#/notes");
+  const menu = page.getByRole("button", { name: "開啟導覽" });
+  const list = page.getByTestId("shell-chats");
+  await menu.click();
+  await expect(list).toContainText("台南行程");
+  await page.goto("/console/#/groups");
+  if (!(await list.isVisible())) await menu.click();
+  await expect(list).toContainText("還沒有群組");
 });

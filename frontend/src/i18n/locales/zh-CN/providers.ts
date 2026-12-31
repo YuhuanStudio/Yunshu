@@ -72,6 +72,7 @@ const providers: Shape<typeof zh> = {
   "general.effortFor": "记给 {name}",
   "general.effortNoModel": "引擎上还没有可以对话的模型",
   "general.effort.off": "不思考",
+  "general.effort.on": "思考",
   "general.effort.auto": "自动",
   "general.notStored": "这个浏览器存不下，刷新后会消失。",
   "skills.imported": "已添加 {count} 个 Skill",

@@ -72,7 +72,6 @@ const shell: Shape<typeof zh> = {
   "nav.tools": "页面工具",
   "nav.skip": "跳到主要内容",
   "nav.back": "返回",
-  "nav.tabs": "分页",
   "nav.ariaLabel": "控制台导航",
   "nav.close": "关闭导航",
   "nav.open": "打开导航",

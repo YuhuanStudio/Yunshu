@@ -208,6 +208,8 @@ class RequestInfo:
     model: str | None = None
     structured_output: dict | None = None
     gen: Any = None  # ActiveGeneration, linked by RequestTracker.register()
+    # the generations before ``gen`` in the same reply: the rounds of a tool loop, or the other choices
+    earlier: list = field(default_factory=list, repr=False)
     # the record of a generation of the server's own that runs inside this request (a compaction's summary)
     hidden: RequestInfo | None = field(default=None, repr=False)
     engine_request_id: str | None = None
@@ -280,6 +282,20 @@ class RequestInfo:
     @property
     def stats(self):
         return self.gen.stats if self.gen is not None else None
+
+    @property
+    def rounds(self) -> list:
+        """The engine's record of every generation of this reply that produced a token, the first one first."""
+        found: list = []
+        for gen in (*self.earlier, self.gen):
+            st = gen.stats if gen is not None else None
+            if (
+                st is not None
+                and getattr(st, "t_first", 0.0)
+                and not any(st is had for had in found)
+            ):
+                found.append(st)
+        return sorted(found, key=lambda st: st.t_first)
 
     @property
     def actor(self) -> str | None:
@@ -657,6 +673,11 @@ def phase_offsets_ms(info: RequestInfo, t_first: float | None = None) -> dict:
     token, done. A phase not reached yet is None. One monotonic clock, so the lanes of a
     timeline line up exactly; ``t0_wall`` (epoch seconds) anchors them to the wall clock."""
     st = info.stats
+    rounds = info.rounds
+    # up to the first token it is the first round's story, from there to the last token the last one's
+    head = rounds[0] if len(rounds) > 1 else st
+    if head is not st:
+        t_first = head.t_first
     t0 = info.arrived
 
     def off(t: float | None) -> float | None:
@@ -671,8 +692,8 @@ def phase_offsets_ms(info: RequestInfo, t_first: float | None = None) -> dict:
         "arrive": 0.0,
         # ``admit``: the engine admitted it; ``prefill_start``: its own first prefill atom began (queue wait
         # and prefill time are measured from here, so concurrent requests do not count peers' prefill as theirs).
-        "admit": off(getattr(st, "t_admit", 0.0) or None),
-        "prefill_start": off(prefill_began(st) or None),
+        "admit": off(getattr(head, "t_admit", 0.0) or None),
+        "prefill_start": off(prefill_began(head) or None),
         "first_token": off(t_first),
         "last_token": off(getattr(st, "t_last", None) if st_first else None),
         "done": off(info.t_done),
@@ -761,10 +782,17 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
     t_first = st.t_first if st is not None and st.t_first else None
     if t_first is None and info.t_first_chunk is not None:
         t_first = info.t_first_chunk
-    ttft = (t_first - info.arrived) if t_first is not None else None
+    rounds = info.rounds
+    # what the caller waited for is the first round's first token
+    head = rounds[0] if len(rounds) > 1 else st
+    t_heard = head.t_first if len(rounds) > 1 else t_first
+    ttft = (t_heard - info.arrived) if t_heard is not None else None
     began = prefill_began(st) if st is not None else 0.0
+    head_began = prefill_began(head) if head is not None else 0.0
     queue_wait = (
-        (began - st.t_submit) if st is not None and began and st.t_submit else None
+        (head_began - head.t_submit)
+        if head is not None and head_began and head.t_submit
+        else None
     )
     prepare_wait = 0.0
     if queue_wait is not None:
@@ -780,6 +808,9 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         else None
     )
     fresh = (prompt_tokens - cached) if prompt_tokens is not None else None
+    if len(rounds) > 1:
+        prefill_s = sum(max(0.0, r.t_first - prefill_began(r)) for r in rounds)
+        fresh = sum(max(0, r.prompt_tokens - r.cached_tokens) for r in rounds)
     prefill_tps = (
         round(fresh / prefill_s, 1)
         if (prefill_s and prefill_s > 0 and fresh and fresh > 0)
@@ -794,9 +825,18 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
     )
     # An adopted orphan replays tokens decoded before this request arrived; they are no speed.
     live_tokens = (completion_tokens or 0) - int(getattr(st, "replayed", 0) or 0)
+    decoded = live_tokens - 1
+    if len(rounds) > 1:
+        # ``completion_tokens`` counts every round: over the last round's time alone, a reply that searched four times
+        # was given 263 tok/s for a model that writes 140 (12-31)
+        decode_s = sum(r.decode_s for r in rounds)
+        decoded = sum(
+            max(0, r.generated - int(getattr(r, "replayed", 0) or 0) - 1)
+            for r in rounds
+        )
     decode_tps = (
-        round((live_tokens - 1) / decode_s, 1)
-        if (decode_s and decode_s > 0 and live_tokens > 1)
+        round(decoded / decode_s, 1)
+        if (decode_s and decode_s > 0 and decoded > 0)
         else None
     )
     spec = None
@@ -875,8 +915,8 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         # tier (the engine's own number, the measurement ``cache.reload_ms`` reports, inside the
         # queue wait). ``paused_ms`` is inside the gateway part. None when not observed.
         "gateway_ms": (
-            _ms(st.t_submit - info.arrived - prepare_wait)
-            if st is not None and st.t_submit
+            _ms(head.t_submit - info.arrived - prepare_wait)
+            if head is not None and head.t_submit
             else None
         ),
         "wait_ms": _ms(getattr(st, "wait_s", 0.0)) if st is not None else None,
@@ -913,7 +953,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         "prefill_tps": prefill_tps,
         "completion_tokens": completion_tokens,
         "decode_ms": _ms(decode_s),
-        "decode_tokens": live_tokens - 1 if decode_tps is not None else None,
+        "decode_tokens": decoded if decode_tps is not None else None,
         "decode_tps": decode_tps,
         "total_ms": _ms(end - info.arrived),
         "t0_wall": round(info.arrived_wall, 3),

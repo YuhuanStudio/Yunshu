@@ -72,7 +72,6 @@ import { rememberedToken, rememberIfApplied } from "./token-store";
 import {
   CHORDS,
   PAGES,
-  TABS,
   topPage,
   HOME,
   isTypingTarget,
@@ -365,32 +364,6 @@ const DIM_PAGES = new Set<string>([
 ]);
 
 /** The tab strip of a page that has tabs (models, diagnostics, settings and the pages that live in them). */
-function PageTabs({
-  page,
-  navigate,
-}: {
-  page: Page;
-  navigate: (page: string, id?: string | null) => void;
-}) {
-  useLocale();
-  const tabs = TABS[topPage(page)];
-  if (!tabs) return null;
-  return (
-    <div className="mb-4" data-testid="page-tabs">
-      <NavTabs
-        ariaLabel={t("shell.nav.tabs")}
-        activeKey={page}
-        onChange={navigate}
-        tabs={tabs.map((id) => ({
-          key: id,
-          // i18n-keys: shell.page.
-          label: tr(`shell.page.${id}`),
-        }))}
-      />
-    </div>
-  );
-}
-
 import { useTheme } from "next-themes";
 import { THEME_COLOR } from "./theme-color";
 import { setCalm } from "./calm-state.ts";
@@ -476,6 +449,11 @@ export default function App() {
   const desk = useMinWidth(1024);
   // under it, or narrowed to its icons, a page keeps its own list
   const listSlot = desk && !collapsed ? sideSlot : null;
+  // and the drawer of a narrow screen holds that list as well
+  const inDrawer = {
+    drawer: desk ? null : sideSlot,
+    onNavigate: () => setMenu(false),
+  };
   const [engineSlot, setEngineSlot] = useState<HTMLElement | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const [askSeed, setAskSeed] = useState("");
@@ -816,7 +794,7 @@ export default function App() {
                     phase={engine.phase}
                     status={engine.status}
                     outage={engine.outage.kind}
-                    listed={engineArea && desk}
+                    listed={engineArea}
                     onNavigate={() => setMenu(false)}
                   />
                 }
@@ -844,7 +822,7 @@ export default function App() {
                       phase={engine.phase}
                       status={engine.status}
                       outage={engine.outage.kind}
-                      listed={engineArea && desk}
+                      listed={engineArea}
                       onNavigate={() => setMenu(false)}
                     />
                   </div>
@@ -858,9 +836,13 @@ export default function App() {
                       onNavigate={() => setMenu(false)}
                     />
                   </Suspense>
-                ) : engineArea && desk ? (
+                ) : engineArea ? (
                   <Suspense fallback={null}>
-                    <EngineSide page={page} back={cameFrom.current} />
+                    <EngineSide
+                      page={page}
+                      back={cameFrom.current}
+                      onNavigate={() => setMenu(false)}
+                    />
                   </Suspense>
                 ) : (
                   <ShellNav
@@ -1137,9 +1119,10 @@ export default function App() {
                                     connection={connection}
                                     models={engine.status?.models}
                                     slot={listSlot}
+                                    {...inDrawer}
                                   />
                                 ) : page === "notes" ? (
-                                  <Notes slot={listSlot} />
+                                  <Notes slot={listSlot} {...inDrawer} />
                                 ) : page === "playground" ||
                                   page === "studio" ? null : (
                                   <ScrollFade
@@ -1179,19 +1162,9 @@ export default function App() {
                                             <div className="mb-6 h-9" />
                                           }
                                         >
-                                          <EngineNav
-                                            page={page}
-                                            navigate={navigate}
-                                            tabs={!desk}
-                                            onSlot={setEngineSlot}
-                                          />
+                                          <EngineNav onSlot={setEngineSlot} />
                                         </Suspense>
-                                      ) : (
-                                        <PageTabs
-                                          page={page}
-                                          navigate={navigate}
-                                        />
-                                      )}
+                                      ) : null}
                                       {page === "projects" && <Projects />}
                                       {page === "diagnostics" && (
                                         <Diagnostics

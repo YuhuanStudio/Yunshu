@@ -4,16 +4,6 @@ import { installEngine, status } from "./support/chat-fixture";
 /** Phone width: what a reader sees without scrolling sideways or finding things on top of each other. */
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-for (const [hash, label] of [["cache", "快取"]])
-  test(`the active tab of ${hash} is in view`, async ({ page }) => {
-    await installEngine(page);
-    await page.goto(`/console/#/${hash}`);
-    const tab = page.locator("nav .nav-tab.active").filter({ hasText: label });
-    await expect(tab).toBeInViewport({
-      ratio: 0.99,
-    }); /* NavTabs centres the tab: a sub-pixel may stay outside */
-  });
-
 test("the send button sits at the composer's right edge", async ({ page }) => {
   await installEngine(page);
   // a long name makes the toolbar wrap, which is when the button moved

@@ -20,7 +20,8 @@ import { getLocale, t, tr, useLocale } from "../i18n/index.ts";
 import { ModelPicker } from "../LazyModelPicker";
 import { useModelCards } from "../model-takes.ts";
 import { readDefault, writeDefault } from "../playground-defaults.ts";
-import { THINKING, thinkingOf } from "../playground-library.ts";
+import { useThinkingLevels } from "../model-capabilities.ts";
+import { thinkingIn, thinkingOf } from "../playground-library.ts";
 import { modelLabel, type Engine } from "../ui";
 import { useVoices } from "../voice/use-voices.ts";
 import { VoiceField } from "../voice/VoiceField";
@@ -159,7 +160,8 @@ function Effort({
   onChange: () => void;
 }) {
   const saved = model ? readDefault(base, model) : null;
-  const effort = thinkingOf(saved?.thinking);
+  const levels = useThinkingLevels(model ?? "");
+  const effort = thinkingIn(thinkingOf(saved?.thinking), levels);
   return (
     <SettingRow
       title={t("work.general.default.effort")}
@@ -170,8 +172,8 @@ function Effort({
       }
       control={
         <Select
-          value={effort === "on" ? "auto" : effort}
-          disabled={!model}
+          value={effort}
+          disabled={!model || !levels.length}
           onValueChange={(next) => {
             writeDefault(base, model!, {
               temperature: saved?.temperature ?? 0.7,
@@ -189,7 +191,7 @@ function Effort({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {THINKING.map((id) => (
+            {(levels.length ? levels : (["auto"] as const)).map((id) => (
               <SelectItem key={id} value={id}>
                 {/* i18n-keys: providers.general.effort. */}
                 {tr(`providers.general.effort.${id}`)}

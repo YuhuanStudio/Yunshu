@@ -42,10 +42,15 @@ export default function Groups({
   connection,
   models = [],
   slot,
+  drawer,
+  onNavigate,
 }: {
   connection: Connection;
   /** The sidebar, where the groups are listed while it stands open beside the page. */
   slot?: HTMLElement | null;
+  /** The open drawer of a narrow screen: the same list, beside the one the page keeps. */
+  drawer?: HTMLElement | null;
+  onNavigate?: () => void;
   /** The engine's models, for each member's model choice. */
   models?: readonly Model[];
 }) {
@@ -100,16 +105,20 @@ export default function Groups({
     setSheet(false);
   };
 
-  const list = (
+  const list = (side = !!slot) => (
     <GroupList
       groups={groups}
       active={creating || !twoColumns ? undefined : group?.id}
       onOpen={(id) => {
         setCreating(false);
         open(id);
+        onNavigate?.();
       }}
-      onNew={() => setCreating(true)}
-      side={!!slot}
+      onNew={() => {
+        setCreating(true);
+        onNavigate?.();
+      }}
+      side={side}
     />
   );
   let body;
@@ -163,7 +172,7 @@ export default function Groups({
     body = twoColumns ? (
       <>
         {!slot && (
-          <div className="w-64 shrink-0 border-r border-border">{list}</div>
+          <div className="w-64 shrink-0 border-r border-border">{list()}</div>
         )}
         {room}
         {group && threeColumns && panel && (
@@ -175,7 +184,7 @@ export default function Groups({
         )}
       </>
     ) : (
-      (room ?? <div className="min-w-0 flex-1">{list}</div>)
+      (room ?? <div className="min-w-0 flex-1">{list()}</div>)
     );
   }
   return (
@@ -185,7 +194,8 @@ export default function Groups({
         className="flex min-h-0 min-w-0 flex-1 text-left"
         data-testid="groups"
       >
-        {slot && createPortal(list, slot)}
+        {slot && createPortal(list(), slot)}
+        {drawer && createPortal(list(true), drawer)}
         {body}
         {group && !threeColumns && !creating && (
           <Sheet

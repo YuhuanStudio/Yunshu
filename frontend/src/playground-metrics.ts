@@ -50,11 +50,14 @@ export function runStats(t: RunTiming, now: number): RunStats {
   const tokens = t.usage?.completionTokens ?? t.chunks;
   const waited = t.toolMs ?? 0;
   const ttftMs =
-    // with a tool in between, the engine's figure is that of the last round
-    (waited ? undefined : t.usage?.ttftMs) ??
+    t.usage?.ttftMs ??
     (t.firstAt === undefined ? undefined : Math.max(0, t.firstAt - t.start));
   let tokensPerSecond: number | undefined;
-  if (t.firstAt !== undefined && tokens > 1 && end - waited > t.firstAt)
+  const { decodeMs, decodeTokens } = t.usage ?? {};
+  // the engine's figure, the one its own pages show; this page's clock only until the reply is done
+  if (decodeMs && decodeTokens)
+    tokensPerSecond = (decodeTokens * 1000) / decodeMs;
+  else if (t.firstAt !== undefined && tokens > 1 && end - waited > t.firstAt)
     tokensPerSecond = ((tokens - 1) * 1000) / (end - t.firstAt - waited);
   else if (tokens > 0 && latencyMs > 0)
     tokensPerSecond = (tokens * 1000) / latencyMs;

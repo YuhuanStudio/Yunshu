@@ -208,6 +208,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- The decode speed and the time to the first token of a reply made in several rounds (a search between them) count every round; they were those of the last one.
+- `reasoning_effort` switches thinking on for a model that has a switch and no efforts.
 - After the first API key of a server started without a token, the console on the same Mac goes on working; its chats were refused.
 - An API key works from the moment it is made; for up to a second a running server refused it.
 - After the first API key exists, a refused `yunshu` command says how to give the key instead of the bare HTTP error.

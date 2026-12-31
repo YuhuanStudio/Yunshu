@@ -596,7 +596,7 @@ class PromptMixin:
                 else ()
             )  # a template the regexes do not read: the probed rungs
         if not supported:
-            return None
+            return None  # its switch, if it has one: _effort_as_switch
         kwargs.pop("reasoning_effort", None)
         # The template rejects levels it does not list (Qwen3.8 has no "high"): map the
         # OpenAI ladder onto the template's own.
@@ -607,6 +607,24 @@ class PromptMixin:
                 str(effort), getattr(self, "_template_effort_levels", [])
             )
         }
+
+    def _effort_as_switch(
+        self, enable_thinking: bool | None, kwargs: dict
+    ) -> bool | None:
+        """An effort asks for reasoning: where the template has a switch and no efforts, and would stay off by itself
+        (MiniCPM-o 5.5), it is the switch. It was ignored there, and the model answered without a thought. Called after
+        ``_request_template_extra``, which takes the effort away from a template that has them."""
+        effort = kwargs.get("reasoning_effort")
+        if effort is None and isinstance(kwargs.get("chat_template_kwargs"), dict):
+            effort = kwargs["chat_template_kwargs"].get("reasoning_effort")
+        if (
+            enable_thinking is not None
+            or effort is None
+            or getattr(self, "_template_has_effort", False)
+            or self._default_enable_thinking(None) is not False
+        ):
+            return enable_thinking
+        return True
 
     def _thinking_off_effort(
         self, enable_thinking: bool | None, template_extra: dict | None = None

@@ -43,9 +43,14 @@ const wideNow = (el: HTMLElement | null) => (el?.clientWidth ?? 0) >= 896;
 /** Notes: linked Markdown notes kept in this browser. */
 export default function Notes({
   slot,
+  drawer,
+  onNavigate,
 }: {
   /** The sidebar, where the notes are listed while it stands open beside the page. */
   slot?: HTMLElement | null;
+  /** The open drawer of a narrow screen: the same list, beside the one the page keeps. */
+  drawer?: HTMLElement | null;
+  onNavigate?: () => void;
 }) {
   useLocale();
   const book = useLocalStore(noteStore);
@@ -154,17 +159,23 @@ export default function Notes({
     />
   );
 
-  const list = (className: string) => (
+  const list = (className: string, side = !!slot) => (
     <NoteList
       // a tag that was pressed starts the list's search afresh
       key={tag.at}
       query={tag.tag && `#${tag.tag}`}
       book={book}
       desk={desk}
-      onOpen={() => setReading(true)}
-      onQuickOpen={() => setQuick(true)}
+      onOpen={() => {
+        setReading(true);
+        onNavigate?.();
+      }}
+      onQuickOpen={() => {
+        setQuick(true);
+        onNavigate?.();
+      }}
       className={className}
-      side={!!slot}
+      side={side}
     />
   );
   return (
@@ -173,6 +184,8 @@ export default function Notes({
       className="@container/notes flex min-h-0 flex-1 text-left"
       data-testid="notes"
     >
+      {drawer &&
+        createPortal(list("flex h-full min-h-0 flex-col", true), drawer)}
       {slot
         ? createPortal(list("flex h-full min-h-0 flex-col"), slot)
         : list(

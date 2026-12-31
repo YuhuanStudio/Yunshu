@@ -7,20 +7,33 @@ import type { Attached, Mention } from "./chat/attached.ts";
 import { parseSampling, type Sampling } from "./playground-sampling.ts";
 import type { GeneratedImage } from "./chat/generated-image.ts";
 
-/** How much a model thinks first: its own choice, not at all, or an effort. "on" is what was kept before there were levels. */
+/** How much a model thinks first: its own choice, not at all, or an effort; "on" for a model that has a switch and no efforts. */
 export const THINKING = ["off", "auto", "low", "medium", "high"] as const;
+/** The choices of a model that can think or not, and has no efforts. */
+export const THINKING_SWITCH = ["off", "auto", "on"] as const;
 export type Thinking = (typeof THINKING)[number] | "on";
 export const thinkingOf = (v: unknown): Thinking =>
   v === "on" || (THINKING as readonly unknown[]).includes(v)
     ? (v as Thinking)
     : "auto";
+/** The choice as this model has it: an effort is "on" where there is only a switch, and "on" is the middle effort. */
+export function thinkingIn(v: Thinking, levels: readonly Thinking[]): Thinking {
+  if (levels.includes(v)) return v;
+  if (v === "on" && levels.includes("medium")) return "medium";
+  return levels.includes("on") ? "on" : "auto";
+}
 /** The request's fields for it. */
-export const thinkingFields = (v: Thinking) =>
-  v === "auto"
+export const thinkingFields = (
+  v: Thinking,
+  levels: readonly Thinking[] = THINKING,
+) => {
+  const as = v === "on" ? v : thinkingIn(v, levels);
+  return as === "auto"
     ? {}
-    : v === "on" || v === "off"
-      ? { enable_thinking: v === "on" }
-      : { reasoning_effort: v };
+    : as === "on" || as === "off"
+      ? { enable_thinking: as === "on" }
+      : { reasoning_effort: as };
+};
 
 export interface Preset {
   id: string;

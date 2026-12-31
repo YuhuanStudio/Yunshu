@@ -46,24 +46,7 @@ export const SETTINGS_SECTIONS = [
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/**
- * The app opens on the chat. Everything about the engine sits behind one entry (the overview and its tabs);
- * a tab keeps its own address, so `#/downloads`, `#/logs`, `#/keys` ... still open (the old links keep working) and show their
- * parent's tab strip with the right tab selected.
- */
-export const TABS: Partial<Record<Page, readonly Page[]>> = {
-  overview: [
-    "overview",
-    "models",
-    "downloads",
-    "requests",
-    "diagnostics",
-    "logs",
-    "qa",
-    "cache",
-  ],
-  settings: ["settings", "keys", "api"],
-};
+/** Everything about the engine sits behind one entry: its pages are listed in the sidebar while one of them is open. */
 export const PARENT: Partial<Record<Page, Page>> = {
   models: "overview",
   downloads: "overview",
