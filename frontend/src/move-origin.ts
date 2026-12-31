@@ -5,8 +5,7 @@
  * it was opened from, on the same host, and takes only what it does not have yet.
  */
 import { useEffect, useState } from "react";
-import { readStoredLibrary, copyMissingLibrary } from "./library-store.ts";
-import { parseLibraryData, type Library } from "./playground-library.ts";
+import type { Library } from "./playground-library.ts";
 
 const ASK = "yunshu-bring",
   GIVE = "yunshu-brought",
@@ -85,6 +84,7 @@ export function settled(
 }
 
 async function carried(): Promise<Carried> {
+  const { readStoredLibrary } = await import("./library-store.ts");
   const settings: Record<string, string> = {};
   try {
     for (let i = 0; i < localStorage.length; i++) {
@@ -180,6 +180,10 @@ export async function bringOver(waitMs = 4000): Promise<void> {
       /* Full or blocked. */
     }
   }
+  const [{ copyMissingLibrary }, { parseLibraryData }] = await Promise.all([
+    import("./library-store.ts"),
+    import("./playground-library.ts"),
+  ]);
   await copyMissingLibrary(location.origin, parseLibraryData(data.library));
 }
 
