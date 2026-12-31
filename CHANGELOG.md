@@ -5,7 +5,7 @@ All notable changes to Yunshu are documented here. The format is based on
 (0.1.1, 0.1.2, …) for fixes and improvements, a minor (0.2.0) only for a real capability jump.
 Release steps: [RELEASING.md](RELEASING.md).
 
-## [0.2.0] - 2027-01-02
+## [0.2.0] - 2027-01-01
 
 One place on the Mac to talk, work, draw and speak with local models. The console is new, agents work in your project
 folders, and one more model sees, hears and speaks. Under it, long conversations are reused and restored much faster,
@@ -215,6 +215,11 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- In Safari no letter is lost any more while the page follows the engine: about one in a hundred was, when a letter and news of the engine came in the same instant.
+- A message waiting for one agent session is sent to that session only, not to another one opened meanwhile, and Stop works while a session is being started.
+- Stop in a group, and cancelling a film right after it was ordered, stop the work in the engine too. A film that was stopped or deleted does not come back.
+- A text model asked to answer in speech is refused and leaves the voice of the other models alone; a spoken answer with web search is refused instead of coming back silent; a loaded upscaler no longer hides a loaded picture model.
+- A page the search tool opened is shown with its address, not as a search for nothing.
 - The decode speed and the time to the first token of a reply made in several rounds (a search between them) count every round; they were those of the last one.
 - `reasoning_effort` switches thinking on for a model that has a switch and no efforts.
 - After the first API key of a server started without a token, the console on the same Mac goes on working; its chats were refused.
