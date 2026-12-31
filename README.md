@@ -48,6 +48,8 @@ yunshu serve
 
 Open <http://127.0.0.1:8100/console/> and write your first message, or press **Load** first. The model above suits a Mac with 16 GB or more. `yunshu doctor` checks your Mac, and `yunshu doctor -m <model>` says whether a model fits.
 
+Speech, video with sound and voices need one more part: install `"yunshu[vision,audio]"` instead, and add `embeddings` for embeddings. Homebrew brings the part for chat and pictures you send. [All parts](frontend/docs/getting-started/install.mdx)
+
 Coming from 0.1.x? Read [what changes](frontend/docs/getting-started/upgrade.mdx) first: this is a new application, and conversations kept in the old console's browser storage are not moved.
 
 ## What you can do
@@ -173,7 +175,7 @@ Speed compared with others, with method and date, also where we are slower: [Ben
 | Stronger chat and agents | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
 | Long agent work | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
 | The largest we tune | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen community licence |
-| Hears, sees and speaks ([converted on your Mac](frontend/docs/guides/minicpm-o.mdx)) | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
+| Hears, sees and speaks ([converted on your Mac](frontend/docs/guides/minicpm-o.mdx)) | `openbmb/MiniCPM-o-5_5` | 73 GB | 64 GB | Apache-2.0 |
 | Makes pictures | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
 | Makes video with sound | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | see the [guide](docs/guides/VIDEO.md) | MiniMax H3: not for the EU, UK, South Korea or US |
 | Writes down speech | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |
@@ -200,7 +202,7 @@ To run from source:
 
 ```bash runnable
 git clone https://github.com/YuhuanStudio/Yunshu.git && cd Yunshu
-uv sync --extra vision
+uv sync --extra vision --extra audio
 uv run yunshu serve -m <model>
 ```
 

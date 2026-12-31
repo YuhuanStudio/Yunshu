@@ -17,6 +17,7 @@ const WORDS = {
   "zh-TW": {
     agent: "在 todo.py 加上 done 指令，可以把一項標成完成，並更新 README。", allow: "允許", edits: "本次允許編輯",
     ask: "第一張黑洞照片是怎麼拍到的？查一下，用三點簡單說明。",
+    small: "陽台只有早上有太陽，適合種什麼？推薦三種，各一句話。",
     notes: [["台南三日", "爸媽同行，每天最多三個點。[[想吃的店]] [[老屋散步]] [[行李清單]] #旅行"], ["想吃的店", "牛肉湯要早起。[[台南三日]] #旅行"], ["老屋散步", "神農街、信義街。[[台南三日]] [[拍照筆記]] #旅行"], ["行李清單", "好走的鞋、外套。[[台南三日]]"], ["拍照筆記", "黃昏的光最好。[[老屋散步]] [[相簿整理]]"], ["相簿整理", "每次旅行挑三十張。[[拍照筆記]] [[家庭網站]]"], ["家庭網站", "首頁放最新的旅行。[[相簿整理]] [[部署步驟]] #專案"], ["部署步驟", "先在本機測過。[[家庭網站]] #專案"], ["讀書清單", "這一季讀三本。[[台灣建築史]]"], ["台灣建築史", "日治時期的街屋。[[讀書清單]] [[老屋散步]]"]],
     group: ["週末企劃", "幫社區規劃一場半天的二手市集。每個人只說兩句話。", [["企劃", "統整大家的意見，排出步驟"], ["財務", "只看預算和風險"], ["設計", "負責現場氣氛和海報"]]],
     picture: "清晨的台南老街，暖色陽光斜照在紅磚與木窗上，一隻橘貓坐在門口，底片質感",
@@ -112,6 +113,28 @@ if (["chat", "notes", "groups", "engine", "voices", "studio"].some(wants)) {
   if (wants("engine")) { await go(page, "overview", 9000); await shoot(page, "engine"); }
   await browser.close();
 }
+// every page of the guide, on an engine that has just answered: names as docs/CONSOLE.md uses them
+if (wants("guide")) {
+  const { browser, page } = await open(chromium, desktop);
+  await go(page, "playground", 4000); await go(page, talkTo(CHAT), 3000); await ask(page, WORDS.agent); await shoot(page, "playground");
+  for (const [hash, name, wait] of [["overview", "overview", 9000], ["models", "models"], ["requests", "requests"], ["cache", "cache"], ["downloads", "downloads"], ["logs", "logs"], ["diagnostics", "diagnostics", 6000], ["settings", "settings"], ["keys", "keys"], ["api", "api"], ["studio/image", "studio", 5000], ["agent", "agent", 6000]]) {
+    if (process.env.PAGES && !process.env.PAGES.split(",").includes(name)) continue;
+    await go(page, hash, wait ?? 4000);
+    // the folder a person has, not this run's
+    await page.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode()); ) if (/readme-shots-/.test(n.data)) n.data = n.data.replace(/\/\S*readme-shots-[^/]+/, "~/.yunshu"); });
+    await shoot(page, name);
+  }
+  await go(page, "overview", 5000);
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme }); await page.waitForTimeout(700);
+    await page.getByTestId("status-band").screenshot({ path: `${out}/island-${scheme}.png` });
+  }
+  await browser.close();
+  const phone = await open(webkit, { ...devices["iPhone 15 Pro"], colorScheme: "dark" });
+  await go(phone.page, "overview", 6000); await phone.page.screenshot({ path: `${out}/mobile-overview-dark.png` });
+  await go(phone.page, "requests", 5000); await phone.page.screenshot({ path: `${out}/mobile-requests-dark.png` });
+  await phone.browser.close();
+}
 if (wants("agent")) {
   const { browser, page } = await open(chromium, desktop);
   await go(page, "agent", 6000);
@@ -139,7 +162,7 @@ if (wants("live")) {
 }
 if (wants("phone")) {
   const { browser, page } = await open(webkit, { ...devices["iPhone 15 Pro"], colorScheme: "light" });
-  await go(page, "playground", 5000); await go(page, talkTo(CHAT), 3000); await ask(page, WORDS.ask); await shoot(page, "phone-chat");
+  await go(page, "playground", 5000); await go(page, talkTo(CHAT), 3000); await ask(page, WORDS.small ?? WORDS.ask); await shoot(page, "phone-chat");
   await go(page, "overview", 6000); await shoot(page, "phone-engine");
   await browser.close();
 }
