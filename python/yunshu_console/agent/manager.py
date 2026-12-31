@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
+import shutil
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -172,14 +173,24 @@ class AgentManager:
             raise HarnessError(
                 f"At most {MAX_SESSIONS} agent sessions run at once; close one first."
             )
-        spec = SessionSpec(
-            **{**spec_args, "project": resolve_project(str(spec_args["project"]))}
-        )
-        session = Session(id=uuid.uuid4().hex[:12], spec=spec)
+        sid = uuid.uuid4().hex[:12]
+        project = resolve_project(str(spec_args["project"]))
+        spec = SessionSpec(**{**spec_args, "project": project, "session": sid})
+        session = Session(id=sid, spec=spec)
+        ending: set[asyncio.Task[None]] = set()
+
+        def emit(ev: dict[str, Any]) -> None:
+            session.emit(ev)
+            if ev["type"] == events.STATUS and ev["state"] == "error":
+                # no further message is taken: the agent and its files need not wait for the session to be closed
+                task = asyncio.create_task(self._discard(session))
+                ending.add(task)
+                task.add_done_callback(ending.discard)
+
         self.sessions[session.id] = session
         session.emit(events.status("starting"))
         try:
-            session.process = adapter.create(spec, session.emit)
+            session.process = adapter.create(spec, emit)
             await session.process.start()
             if session.id not in self.sessions or session.state == "closed":
                 raise HarnessError(
@@ -265,12 +276,19 @@ class AgentManager:
         await self._finish(session)
         self.sessions.pop(session.id, None)
 
-    async def _finish(self, session: Session) -> None:
+    async def _discard(self, session: Session) -> None:
+        """End the session's agent and remove its folder."""
         if session.process is not None:
             with contextlib.suppress(Exception):
                 await session.process.close()
             if proc := getattr(session.process, "proc", None):
                 await asyncio.to_thread(orphans.forget, proc.pid)
+        await asyncio.to_thread(
+            shutil.rmtree, session.spec.private_home, ignore_errors=True
+        )
+
+    async def _finish(self, session: Session) -> None:
+        await self._discard(session)
         session.emit(events.status("closed"))
         for q in list(session.subscribers):
             q.put_nowait(None)

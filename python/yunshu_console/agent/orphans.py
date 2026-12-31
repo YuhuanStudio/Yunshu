@@ -10,6 +10,8 @@ import contextlib
 import json
 import logging
 import os
+import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -69,6 +71,16 @@ def forget(pid: int, path: Path | None = None) -> None:
             _write(path, [r for r in rows if r["pid"] != pid])
 
 
+def _sweep_homes(root: Path) -> None:
+    """Remove the session folders (``<harness>/<console pid>-<session>``) of consoles that are gone."""
+    for folder in root.glob("*/*-*"):
+        made = re.fullmatch(r"(\d+)-[0-9a-f]{12}", folder.name)
+        if made and folder.is_dir() and not folder.is_symlink():
+            owner = int(made[1])
+            if owner == os.getpid() or not _started(owner):
+                shutil.rmtree(folder, ignore_errors=True)
+
+
 def sweep(path: Path | None = None) -> int:
     """End the recorded groups whose console is gone; returns how many were ended."""
     path = path or default_path()
@@ -82,6 +94,7 @@ def sweep(path: Path | None = None) -> int:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(pid, signal.SIGKILL)
                 ended += 1
+    _sweep_homes(path.parent)
     if path.exists():
         _write(path, keep)
     if ended:
