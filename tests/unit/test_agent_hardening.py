@@ -10,6 +10,8 @@ from dataclasses import replace
 import pytest
 
 from tests.unit.test_agent_acp import asks, make, said, turn, until  # noqa: F401
+from yunshu_console.agent import workspace
+from yunshu_console.agent.adapters import media
 from yunshu_console.agent.adapters.acp import _plain_file, private_home
 from yunshu_console.agent.adapters.acp_agents import goose, goose_plugins
 from yunshu_console.agent.harness import HarnessError, SessionSpec, search_path
@@ -161,3 +163,27 @@ def test_sessions_with_other_settings_do_not_share_a_config_folder(tmp_path):
     plain = SessionSpec("qwen", tmp_path, "m", "http://127.0.0.1:1", home=tmp_path)
     for change in ({"engine_tools": True}, {"sandbox": True}, {"subagents": False}):
         assert private_home(replace(plain, **change)) != private_home(plain), change
+
+
+def test_a_file_is_read_only_when_its_name_says_what_the_link_says(tmp_path):
+    (tmp_path / "secrets.env").write_text("KEY=1")
+    (tmp_path / "shot.png").write_bytes(b"png")
+    kept = media.Kept((tmp_path,))
+
+    def link(name):
+        uri = (tmp_path / name).as_uri()
+        return kept.item(
+            {"type": "resource_link", "uri": uri, "mimeType": "image/png", "name": name}
+        )
+
+    assert "data" not in link("secrets.env") and link("secrets.env")["kind"] == "file"
+    assert link("shot.png")["data"]
+
+
+def test_odd_names_are_refused_or_tidied_without_an_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("YUNSHU_AGENT_ROOTS", str(tmp_path))
+    with pytest.raises(workspace.WorkspaceError):
+        workspace.resolve_project("a\0b")
+    for name in ("a\0b.txt", "é" * 200 + ".txt"):
+        kept = media.attachment({"name": name, "data": ""})[0]
+        assert media.place(tmp_path, kept, b"x").read_bytes() == b"x"
