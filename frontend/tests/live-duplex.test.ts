@@ -235,4 +235,5 @@ test("typed words and app events go on the wire only when ready", () => {
   assert.equal(r.sent.at(-1).item.content[0].type, "input_text");
   assert.equal(r.wire.tell("done"), true);
   assert.equal(r.sent.at(-1).type, "x_yunshu.duplex.app_event");
+  assert.equal(r.sent.at(-1).kind, "task");
 });

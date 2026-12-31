@@ -225,7 +225,11 @@ export class DuplexWire {
   /** Something from beside the talk that is no tool result, such as a background task that finished. */
   tell(text: string): boolean {
     if (!this.ready || this.dead || !text.trim()) return false;
-    this.host.send({ type: "x_yunshu.duplex.app_event", text: text.trim() });
+    this.host.send({
+      type: "x_yunshu.duplex.app_event",
+      kind: "task",
+      text: text.trim(),
+    });
     return true;
   }
 
