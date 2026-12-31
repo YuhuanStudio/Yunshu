@@ -296,10 +296,11 @@ class ImageGenEngine(ModalityEngine):
     ) -> None:
         super().__init__(model_path)
         from .arch.formats.picture_families import Z_BASE, Z_TURBO, family_for_path
+        from .model_discovery import folder_name
 
         family = family_for_path(model_path)
         self._family = family or (
-            Z_TURBO if "turbo" in Path(model_path).name.lower() else Z_BASE
+            Z_TURBO if "turbo" in folder_name(model_path).lower() else Z_BASE
         )
         self.turbo = self._family is Z_TURBO
         #: bits the weights are quantized to as they load (None/0: the checkpoint's own). LOSSY, off by default

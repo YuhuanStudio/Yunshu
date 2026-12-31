@@ -88,6 +88,31 @@ class ChunkedAudioModel(AudioModel):
         states: mx.array = self.layer_norm(x)[0]
         return states
 
+    def stream(self, mel, cache, left=0, right=1):
+        """One second, with convolution overlap but without future attention.
+
+        The streaming mel carries two frames on either side. Encoder positions and
+        attention keys advance by the 50 real frames only; the overlap is never
+        inserted twice. The caller starts a fresh encoder cache every 30 seconds.
+        """
+        x = mel.transpose(0, 2, 1).astype(self.conv1.weight.dtype)
+        x = nn.gelu(self.conv2(nn.gelu(self.conv1(x))))
+        x = x[:, left : x.shape[1] - right if right else None]
+        offset = cache[0].offset
+        x = x + self.embed_positions.weight[offset : offset + x.shape[1]]
+        for layer, past in zip(self.layers, cache, strict=True):
+            attn, y = layer.self_attn, layer.self_attn_layer_norm(x)
+            q, k, v = (
+                p(y).reshape(1, x.shape[1], attn.num_heads, -1).transpose(0, 2, 1, 3)
+                for p in (attn.q_proj, attn.k_proj, attn.v_proj)
+            )
+            k, v = past.update_and_fetch(k, v)
+            y = mx.fast.scaled_dot_product_attention(q, k, v, scale=attn.scale)
+            x = x + attn.out_proj(y.transpose(0, 2, 1, 3).reshape(x.shape))
+            y = layer.final_layer_norm(x)
+            x = x + layer.fc2(nn.gelu(layer.fc1(y)))
+        return self.layer_norm(x)
+
 
 class Model(MiniCPMVModel):
     def __init__(self, config: ModelConfig):

@@ -280,6 +280,7 @@ class TTSEngine(ModalityEngine):
                 f"mlx-audio is required for TTS. Install it with: {install_hint('audio')}"
             ) from e
 
+        from .asr_engine import mlx_audio_names
         from .audio_patches import install_tts
 
         install_tts()  # mlx-audio fixes after the 0.5.9 pin (Kokoro local voices)
@@ -289,7 +290,9 @@ class TTSEngine(ModalityEngine):
         from .checkpoint_keys import lenient_extras_load
 
         with lenient_extras_load():
-            self._model = load_model(self._model_path, strict=True)
+            self._model = load_model(
+                self._model_path, strict=True, **mlx_audio_names(self._model_path)
+            )
 
         logger.info(f"TTS engine loaded: {self._model_path}")
 

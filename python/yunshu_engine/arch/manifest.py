@@ -174,6 +174,9 @@ class Traits:
     frame_time_pattern: str = "{mm:02d}:{ss:02d} "  # how a family says when one of a clip's frames was, in its processor's own words
     frame_time_after: bool = False  # the family writes that wording after the frame's picture, not before (GLM-5)
     video_as_frames: bool = False
+    video_with_sound: bool = (
+        False  # the model hears a video's sound, second by second beside its pictures
+    )
 
 
 class LoadHooks:

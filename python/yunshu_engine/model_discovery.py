@@ -296,7 +296,7 @@ def discover_models(model_dir: Path) -> dict[str, DiscoveredModel]:
 def hf_cache_snapshots() -> list[tuple[str, Path, int]]:
     """Model repos in the Hugging Face cache that can load without a download:
     ``(repo_id, snapshot_path, size_on_disk)``, newest complete revision per
-    repo (a ``config.json`` and ``*.safetensors`` weights)."""
+    repo (a ``config.json`` with weights, or a whole picture folder)."""
     try:
         from huggingface_hub import scan_cache_dir
 
@@ -311,10 +311,15 @@ def hf_cache_snapshots() -> list[tuple[str, Path, int]]:
         picked = False
         for rev in sorted(repo.revisions, key=lambda r: r.last_modified, reverse=True):
             names = {f.file_name for f in rev.files}
-            if "config.json" in names and any(
-                n.endswith(".safetensors") for n in names
+            weights = any(
+                n.endswith(".safetensors") or n == "weights.npz" for n in names
+            )
+            snap = Path(rev.snapshot_path)
+            # a picture model saved by mflux has nothing at its root: the folder rule of the models dir decides
+            if weights and (
+                "config.json" in names
+                or (_is_picture_folder(snap) and _picture_folder_complete(snap)[0])
             ):
-                snap = Path(rev.snapshot_path)
                 if not snap.is_dir():
                     logger.log(
                         logging.INFO if "DFlash" in repo.repo_id else logging.DEBUG,
@@ -330,7 +335,7 @@ def hf_cache_snapshots() -> list[tuple[str, Path, int]]:
         if not picked:
             logger.log(
                 logging.INFO if "DFlash" in repo.repo_id else logging.DEBUG,
-                "Hugging Face cache: %s skipped, no complete revision (config.json and *.safetensors in a snapshot directory)",
+                "Hugging Face cache: %s skipped, no complete revision (config.json with weights, or a whole picture folder)",
                 repo.repo_id,
             )
     return out
@@ -347,6 +352,13 @@ def hf_repo_id_for(path: str | Path | None) -> str | None:
             org, sep, name = part[len("models--") :].partition("--")
             return f"{org}/{name}" if sep and org and name else None
     return None
+
+
+def folder_name(path: str | Path) -> str:
+    """The model's name as its folder says it: a Hugging Face snapshot folder is named by a commit hash, so there it
+    is the repository's name."""
+    repo = hf_repo_id_for(path)
+    return repo.split("/", 1)[1] if repo else Path(path).name
 
 
 def discover_hf_cache_models(

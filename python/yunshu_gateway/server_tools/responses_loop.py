@@ -380,9 +380,12 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
         prompt = item.get("revised_prompt")
         if not prompt:
             return []
+        asked = {"prompt": prompt}
+        if item.get("action") == "edit":
+            asked["edit"] = True
         return pair(
             "image_generation",
-            json.dumps({"prompt": prompt}, ensure_ascii=False),
+            json.dumps(asked, ensure_ascii=False),
             texts.get(iid) or "Image generated and shown to the user.",
         )
     if ty == "mcp_call":
@@ -2010,7 +2013,15 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                             revised_prompt=oc.revised_prompt,
                             size=oc.size,
                             output_format="png",
+                            action="edit" if oc.edited else "generate",
                         )
+                    else:
+                        item["x_yunshu"] = {
+                            "error": {
+                                "code": oc.error_code,
+                                "message": oc.error_message,
+                            }
+                        }
                     run.output[idx] = item
                     run.tool_texts[item["id"]] = oc.text
                     yield run.ev(

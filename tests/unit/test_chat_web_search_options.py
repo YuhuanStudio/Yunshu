@@ -196,10 +196,12 @@ def test_extra_fields_are_forwarded_and_unsupported_parts_refused():
     from fastapi import HTTPException
 
     with pytest.raises(HTTPException) as e:
-        messages_to_input(
-            [{"role": "user", "content": [{"type": "video_url", "video_url": {}}]}]
-        )
+        messages_to_input([{"role": "user", "content": [{"type": "hologram"}]}])
     assert e.value.status_code == 400
+    clip = {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAA"}}
+    assert messages_to_input([{"role": "user", "content": [clip]}])[0]["content"] == [
+        clip
+    ]
 
 
 def test_web_search_options_leaves_the_choice_to_the_model():

@@ -21,8 +21,11 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from yunshu_engine.version import yunshu_version
+from yunshu_gateway import mcp_media
 from yunshu_gateway import mcp_protocol as protocol
+from yunshu_gateway.media_service import PictureError, draw
 from yunshu_gateway.middleware.host_guard import origin_ok
+from yunshu_gateway.routers._api_common import load_media_engine
 from yunshu_gateway.streaming import run_with_disconnect_guard
 
 if TYPE_CHECKING:
@@ -303,6 +306,7 @@ async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> d
             },
         },
     ]
+    tools += [{**t, "annotations": _ANNOTATIONS} for t in mcp_media.TOOLS]
 
     return _rpc_response({"tools": tools}, req_id)
 
@@ -329,6 +333,28 @@ async def _handle_tools_call(
         return await _tool_synthesize_speech(registry, arguments, req_id)
     elif tool_name == "generate_image":
         return await _tool_generate_image(registry, arguments, req_id)
+    elif tool_name in mcp_media.HANDLERS:
+        try:
+            content = await mcp_media.HANDLERS[tool_name](registry, arguments)
+        except mcp_media.ArgumentError as e:
+            return _rpc_error(JSONRPCError.INVALID_PARAMS, str(e), req_id)
+        except mcp_media.ToolError as e:
+            return _rpc_response(
+                {"content": [{"type": "text", "text": str(e)}], "isError": True},
+                req_id,
+            )
+        for block in content:
+            if block.get("data") and len(block["data"]) > _MAX_MEDIA_BYTES * 4 // 3:
+                return _rpc_response(
+                    {
+                        "content": [
+                            {"type": "text", "text": "the result is too large"}
+                        ],
+                        "isError": True,
+                    },
+                    req_id,
+                )
+        return _rpc_response({"content": content, "isError": False}, req_id)
     else:
         return _rpc_error(
             JSONRPCError.INVALID_PARAMS, f"Unknown tool: {tool_name}", req_id
@@ -473,6 +499,9 @@ async def _tool_synthesize_speech(
                 tts_engine = entry.engine
                 break
 
+        if tts_engine is None and (name := mcp_media.model_of_kind(registry, "TTS")):
+            loaded = await load_media_engine(manager, name)
+            tts_engine = loaded if isinstance(loaded, TTSEngine) else None
         if tts_engine is None:
             return _rpc_response(
                 {
@@ -523,43 +552,7 @@ async def _tool_generate_image(
             JSONRPCError.INVALID_PARAMS, "Missing 'prompt' parameter", req_id
         )
 
-    manager = registry.model_manager
-    if manager is None:
-        return _rpc_response(
-            {
-                "content": [
-                    {
-                        "type": "text",
-                        "text": "No model manager available for image generation",
-                    }
-                ],
-                "isError": True,
-            },
-            req_id,
-        )
-
     try:
-        from yunshu_engine.image_engine import ImageGenEngine
-
-        img_engine = None
-        for entry in manager.list_entries():
-            if entry.is_loaded and isinstance(
-                getattr(entry, "engine", None), ImageGenEngine
-            ):
-                img_engine = entry.engine
-                break
-
-        if img_engine is None:
-            return _rpc_response(
-                {
-                    "content": [
-                        {"type": "text", "text": "No image generation engine loaded"}
-                    ],
-                    "isError": True,
-                },
-                req_id,
-            )
-
         # honor the ADVERTISED width/height integer params (the inputSchema
         # declares width/height, default 512). The tool previously read an unadvertised
         # `size` "WxH" string and IGNORED width/height entirely, so a spec-conformant
@@ -583,13 +576,23 @@ async def _tool_generate_image(
         except (ValueError, TypeError):
             width, height = 512, 512
 
-        png_bytes = await img_engine.generate_image(
-            prompt=prompt,
-            width=width,
-            height=height,
-            num_inference_steps=args.get("num_inference_steps", 4),
-            seed=args.get("seed"),
-        )
+        try:
+            png_bytes = (
+                await draw(
+                    registry,
+                    prompt=prompt,
+                    width=width,
+                    height=height,
+                    model=args.get("model"),
+                    steps=args.get("num_inference_steps"),
+                    seed=args.get("seed"),
+                )
+            ).png
+        except PictureError as e:
+            return _rpc_response(
+                {"content": [{"type": "text", "text": e.message}], "isError": True},
+                req_id,
+            )
 
         import base64
 
@@ -1132,6 +1135,17 @@ async def _mcp_message(request: Request, stream_to: tuple | None = None):
     # a tools/call generation stops when the client goes away: the engine's decode loop only polls its cancel event
     cancel = threading.Event()
     context = _cancel_event.set(cancel)
+    # a media tool asks the server's own routes, as this caller
+    caller = mcp_media.CALLER.set(
+        (
+            getattr(request, "scope", {}).get("app"),
+            {
+                k: v
+                for k, v in headers.items()
+                if k.lower() in ("authorization", "x-api-key")
+            },
+        )
+    )
     try:
         call = (
             handler(registry, req.params, req.id)
@@ -1141,6 +1155,7 @@ async def _mcp_message(request: Request, stream_to: tuple | None = None):
         task = asyncio.create_task(call)  # carries the cancel event with it
     finally:
         _cancel_event.reset(context)
+        mcp_media.CALLER.reset(caller)
     if not is_notification:
         _IN_FLIGHT.add(owner, session, req.id, task, cancel)
 
