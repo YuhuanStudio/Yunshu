@@ -27,7 +27,6 @@ REFUSED = {
     "bailing_moe_v3",
     "gear",
     "gptj",
-    "nanbeige",
     "olmo_hybrid",
     "plamo3",
     "talkie",

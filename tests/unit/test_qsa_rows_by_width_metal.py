@@ -51,8 +51,6 @@ def served(request):
     modules = (qsa_decode_strided, qsa_fused_select, qsa_index_capacity)
     if "epilogue" in request.param:
         modules += (qwen4_attn_epilogue,)
-    for module in modules:
-        module.install()
     config = language.TextConfig(
         model_type="qwen4_exp",
         hidden_size=HIDDEN,
@@ -78,6 +76,13 @@ def served(request):
     attention.set_dtype(mx.bfloat16)
     nn.quantize(attention, group_size=64, bits=4)
     mx.eval(attention.parameters())
+    # as the family's hooks do: two patch the model's own objects, two the upstream class
+    takes = {
+        qsa_fused_select: (attention,),
+        qwen4_attn_epilogue: (language._QWEN4_BATCH_INVARIANT_FORWARD,),
+    }
+    for module in modules:
+        module.install(*takes.get(module, ()))
     yield attention
     for module in reversed(modules):
         module.uninstall()

@@ -197,9 +197,9 @@ def test_text_hybrid_checkpoint_survives_a_restart_through_the_ssd_tier(monkeypa
     first = engine()
     cold = chat(first, messages)
     assert cold["cached_tokens"] == 0
-    first._apc_backend.disk.flush()
-    assert list(disk_dir.rglob("*.safetensors")), "no checkpoint reached the SSD tier"
+    # a prompt this short waits in RAM and is written when the engine ends
     asyncio.run(first.stop())
+    assert list(disk_dir.rglob("*.safetensors")), "no checkpoint reached the SSD tier"
 
     second = engine()  # a new manager: nothing in RAM
     again = chat(second, messages)
