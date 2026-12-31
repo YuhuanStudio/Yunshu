@@ -219,6 +219,13 @@ const studio: Shape<typeof zh> = {
   "image.refsHint":
     "Drop or paste pictures; several references are used together.",
   "image.dropHint": "PNG, JPG, WebP; pasting works too",
+  "image.upscale": "Upscale",
+  "image.runUpscale": "Upscale",
+  "image.source": "Picture",
+  "image.factor": "Times as large",
+  "image.softness": "Softness {x}",
+  "image.softnessHint": "0 keeps every detail sharp; higher is smoother.",
+  "image.upscaled": "Upscaled to {size}",
   "image.runEdit": "Edit image",
   "image.run": "Generate",
   "image.empty": "Write a prompt and press Generate; the result appears here.",

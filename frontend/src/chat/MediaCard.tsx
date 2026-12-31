@@ -15,6 +15,9 @@ export interface Reach {
   hears: boolean;
   /** It takes pictures, so a video's frames reach it. */
   sees: boolean;
+  /** It takes a video itself; `videoSound`: with its sound. */
+  watches?: boolean;
+  videoSound?: boolean;
 }
 
 const playerLabels = () => ({
@@ -24,7 +27,10 @@ const playerLabels = () => ({
   error: t("playground.media.playError"),
 });
 
-function reachLine(file: Attached, { hears, sees }: Reach) {
+function reachLine(
+  file: Attached,
+  { hears, sees, watches, videoSound }: Reach,
+) {
   if (file.kind === "audio") {
     if (file.transcript !== undefined && !file.noWords)
       return t("playground.media.sendsWords");
@@ -32,6 +38,12 @@ function reachLine(file: Attached, { hears, sees }: Reach) {
       ? t("playground.media.sendsSound")
       : "";
   }
+  if (watches)
+    return videoSound
+      ? t("playground.media.sendsVideo")
+      : file.transcript?.trim()
+        ? t("playground.media.sendsVideoWords")
+        : t("playground.media.sendsVideoSilent");
   const n = sees ? (file.frames?.length ?? 0) : 0;
   const words = !!file.transcript?.trim();
   if (n)
