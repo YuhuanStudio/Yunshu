@@ -134,3 +134,11 @@ async def test_a_session_closed_while_its_agent_starts_leaves_nothing_running(
         await make()
     await until(lambda: started[0].returncode is not None)
     assert not managers[0].sessions
+
+
+async def test_an_agent_that_stops_answering_ends_the_session(make):
+    mgr, s = await make()
+    await mgr.send(s, "hang-up")
+    await until(lambda: s.state == "error")
+    assert "stopped answering" in s.error
+    await mgr.shutdown()

@@ -607,7 +607,20 @@ class AcpProcess(HarnessProcess):
                     ],
                 )
             except ConnectionError:
-                return  # the agent is gone; the exit watcher says so
+                proc = self.proc
+                assert proc is not None
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(asyncio.shield(proc.wait()), 2)
+                if proc.returncode is None and not self._closed:
+                    # still running but no longer heard: the exit watcher would never say so
+                    self._settle()
+                    self.emit(
+                        events.error(
+                            f"{self.agent.label} stopped answering.\n{self._stderr}".strip()
+                        )
+                    )
+                    self.emit(events.status("error"))
+                return
             except Exception as e:
                 self._settle()
                 data = getattr(e, "data", None)

@@ -4,6 +4,7 @@ to the file in ``FAKE_ACP_LOG``, one JSON message per line."""
 import json
 import os
 import sys
+import time
 
 MODES = os.environ.get("FAKE_ACP_MODES", "default,plan,auto").split(",")
 # how modes are offered: ACP session modes, a config option, or a slash command of an extension
@@ -248,6 +249,9 @@ def prompt(rid, text):
             },
         )
         deaf.append(rid)
+    elif word == "hang-up":  # stops talking and stays alive
+        os.close(1)
+        time.sleep(60)
     elif word == "switch":
         update({"sessionUpdate": "current_mode_update", "currentModeId": rest})
         say("switched")
