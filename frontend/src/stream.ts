@@ -595,6 +595,14 @@ export function citationSource(value: unknown): WebSource | undefined {
   };
 }
 
+/** What one use of the search tool is about: the words searched for, or the page it opened. */
+const searchedFor = (query: unknown, url: unknown) =>
+  typeof query === "string" && query
+    ? { query }
+    : typeof url === "string" && url
+      ? { query: url, kind: "fetch" as const }
+      : {};
+
 /** The web search progress a chat chunk carries (`x_yunshu.web_search`) and the sources of its `annotations`. */
 export function chatSearchDelta(
   record: Record<string, unknown>,
@@ -619,7 +627,7 @@ export function chatSearchDelta(
     out.search = {
       status: ws.status,
       ...callId(ws.id),
-      ...(typeof ws.query === "string" && ws.query ? { query: ws.query } : {}),
+      ...searchedFor(ws.query, ws.url),
     };
   if (Array.isArray(delta?.annotations)) {
     const sources = delta.annotations.flatMap((a) => {
@@ -697,7 +705,7 @@ function handleResponsesEvent(
         },
       });
     if (item?.type === "web_search_call") {
-      const query = obj(item.action)?.query;
+      const action = obj(item.action);
       onDelta({
         search: {
           status:
@@ -706,7 +714,7 @@ function handleResponsesEvent(
               : item.status === "failed"
                 ? "failed"
                 : "searching",
-          ...(typeof query === "string" && query ? { query } : {}),
+          ...searchedFor(action?.query, action?.url),
           ...callId(item.id),
         },
       });

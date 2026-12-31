@@ -43,6 +43,12 @@ test("plural and interpolation (ICU-lite)", () => {
   assert.equal(interpolate("a {x} b {y}", { x: 1 }, "en"), "a 1 b ");
 });
 
+test("a number that was already written out keeps its commas in a plural", () => {
+  const msg = "{n, plural, one {{n} token} other {{n} tokens}}";
+  assert.equal(interpolate(msg, { n: "1" }, "en"), "1 token");
+  assert.equal(interpolate(msg, { n: "1,234" }, "en"), "1,234 tokens");
+});
+
 test("switching locale changes t() and formatting without a reload", async () => {
   assert.equal(getLocale(), "zh-TW");
   assert.equal(t("common.retry"), "重試");

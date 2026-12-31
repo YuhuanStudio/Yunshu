@@ -623,7 +623,7 @@ function replyProps(
         : q.kind === "fetch"
           ? ("globe" as const)
           : ("search" as const),
-    ...(q.kind !== "code" &&
+    ...((q.kind ?? "search") === "search" &&
     q.status !== "searching" &&
     (q.count ?? run.sources?.length)
       ? {

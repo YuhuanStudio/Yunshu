@@ -202,7 +202,7 @@ const studio: Shape<typeof zh> = {
   "rec.recorded": "Recording",
   "drop.wrongType": "This kind of file is not taken",
   "drop.tooLarge": "Over {limit}",
-  "drop.tooMany": "At most {n} files",
+  "drop.tooMany": "At most {n, plural, one {{n} file} other {{n} files}}",
   "drop.dismiss": "Dismiss {name}",
   "drop.chosen": "Chosen",
   "drop.remove": "Remove {name}",

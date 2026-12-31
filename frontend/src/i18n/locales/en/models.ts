@@ -427,7 +427,8 @@ const models: Shape<typeof zh> = {
   "rate.whyWindow":
     "This model has served {n} requests, none finished in the last {s} s; rates count only requests that finished in the window.",
   "rate.lastKnown": "{value}, {age}",
-  "rate.shortReply": "short reply, {n} tokens",
+  "rate.shortReply":
+    "short reply, {n, plural, one {{n} token} other {{n} tokens}}",
   "rate.whyLast":
     "Shown from the last finished request of this model: none finished in the last {s} s (a long request finishes after the window it spent running).",
   "detail.live.prefillOnly": "prefill only",
