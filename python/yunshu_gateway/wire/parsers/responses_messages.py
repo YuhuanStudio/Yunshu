@@ -12,6 +12,7 @@ from yunshu_engine.serving.lease_scope import clear_with_request
 
 from ...reasoning_token import reasoning_text_of
 from ..request import RequestError
+from .history_parts import fold_history_parts
 from .openai_messages import video_url_of
 
 if TYPE_CHECKING:
@@ -374,9 +375,10 @@ def convert_to_messages(req: ResponsesRequest) -> list[dict]:
             role = _get("role", "user") or "user"
             if role == "developer":
                 role = "system"
-            content = _get("content", "")
-            messages.append(
-                _take_reasoning({"role": role, "content": extract_input_text(content)})
-            )
+            for folded in fold_history_parts(
+                {"role": role, "content": _get("content", "")}
+            ):
+                folded["content"] = extract_input_text(folded["content"])
+                messages.append(_take_reasoning(folded))
 
     return coalesce_assistant_turns(messages)
