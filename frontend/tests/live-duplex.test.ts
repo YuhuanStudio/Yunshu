@@ -85,7 +85,7 @@ test("no sound before ready; no voice detection; at most two seconds ahead", () 
   assert.equal(r.wire.behind, false);
 });
 
-test("a picture at most once a second and only when it changed", () => {
+test("a picture goes with every second, also when nothing changed: a second without one is not seen", () => {
   const r = rig(["a", "a", "b"]);
   r.go();
   for (let i = 0; i < 75; i++) r.wire.mic(new Float32Array(960)); // three seconds
@@ -94,7 +94,7 @@ test("a picture at most once a second and only when it changed", () => {
   );
   assert.deepEqual(
     pictures.map((p) => p.item.content[0].image_url),
-    ["a", "b"],
+    ["a", "a", "b"],
   );
 });
 
