@@ -83,6 +83,46 @@ export function settled(
     .filter(([key]) => !has(key));
 }
 
+/** A notebook already here keeps its edits, but not at the expense of unrelated incoming notes. */
+function missingNotes(here: string | null, incoming: string): string {
+  if (here === null) return incoming;
+  try {
+    const current = JSON.parse(here),
+      other = JSON.parse(incoming);
+    const book = (v: typeof current) =>
+      Array.isArray(v?.notes) &&
+      Array.isArray(v?.folders) &&
+      v.notes.every(
+        (n: Record<string, unknown>) =>
+          n &&
+          typeof n.id === "string" &&
+          typeof n.title === "string" &&
+          typeof n.body === "string" &&
+          Array.isArray(n.tags) &&
+          n.tags.every((t: unknown) => typeof t === "string"),
+      ) &&
+      v.folders.every(
+        (f: Record<string, unknown>) =>
+          f && typeof f.id === "string" && typeof f.name === "string",
+      );
+    if (!book(current) || !book(other)) return here;
+    const append = (kept: { id: string }[], added: { id: string }[]) => {
+      const ids = new Set(kept.map((x) => x.id));
+      return [
+        ...kept,
+        ...added.filter((x) => !ids.has(x.id) && !!ids.add(x.id)),
+      ];
+    };
+    return JSON.stringify({
+      ...current,
+      notes: append(current.notes, other.notes),
+      folders: append(current.folders, other.folders),
+    });
+  } catch {
+    return here;
+  }
+}
+
 async function carried(): Promise<Carried> {
   const { readStoredLibrary } = await import("./library-store.ts");
   const settings: Record<string, string> = {};
@@ -167,6 +207,7 @@ export async function bringOver(waitMs = 4000): Promise<void> {
     from,
     location.origin,
     (k) => {
+      if (k === "yunshu.notes") return false;
       try {
         return localStorage.getItem(k) !== null;
       } catch {
@@ -175,7 +216,12 @@ export async function bringOver(waitMs = 4000): Promise<void> {
     },
   )) {
     try {
-      localStorage.setItem(key, value);
+      localStorage.setItem(
+        key,
+        key === "yunshu.notes"
+          ? missingNotes(localStorage.getItem(key), value)
+          : value,
+      );
     } catch {
       /* Full or blocked. */
     }

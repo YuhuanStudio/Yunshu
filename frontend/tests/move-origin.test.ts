@@ -93,6 +93,7 @@ function browser(href: string) {
     Object.defineProperty(globalThis, key, { configurable: true, value });
   return {
     child,
+    storage,
     replies,
     listeners,
     win,
@@ -315,6 +316,111 @@ test("the standard HTTPS port is compared as a canonical message origin", async 
     b.send(b.child, "https://a:443", { type: "yunshu-bring" });
     await diskSettled();
     assert.equal(received, 1);
+  } finally {
+    b.restore();
+  }
+});
+
+test("a pre-existing HTTPS notebook still receives missing notes, preserving colliding edits", async () => {
+  const b = browser("https://a:2/console/?from=http%3A%2F%2Fa%3A1");
+  const note = (id: string, body: string) => ({
+    id,
+    title: id,
+    body,
+    tags: [],
+    folder: null,
+    updated: 1,
+  });
+  b.storage.set(
+    "yunshu.notes",
+    JSON.stringify({ folders: [], notes: [note("same", "HTTPS edit")] }),
+  );
+  try {
+    for (let i = 0; i < 2; i++) {
+      const pending = bringOver(100);
+      b.send(b.child, "http://a:1", {
+        type: "yunshu-brought",
+        data: {
+          settings: {
+            "yunshu.notes": JSON.stringify({
+              folders: [{ id: "f", name: "From HTTP" }],
+              notes: [
+                note("same", "HTTP edit"),
+                note("missing", "another note"),
+              ],
+            }),
+          },
+          library: { history: [], presets: [] },
+        },
+      });
+      await pending;
+    }
+    const book = JSON.parse(b.storage.get("yunshu.notes")!);
+    assert.equal(book.notes.length, 2);
+    assert.equal(
+      book.notes.find((n: { id: string }) => n.id === "same").body,
+      "HTTPS edit",
+    );
+    assert.equal(
+      book.notes.find((n: { id: string }) => n.id === "missing").body,
+      "another note",
+    );
+    assert.equal(book.folders.length, 1);
+  } finally {
+    b.restore();
+  }
+});
+
+test("an interrupted full-disk handoff can be retried with picture bytes intact", async () => {
+  installStorage();
+  const entry = {
+    ...chat("picture"),
+    messages: [
+      {
+        role: "assistant",
+        content: "",
+        images: [
+          {
+            id: "i",
+            status: "done",
+            url: "data:image/png;base64," + "A".repeat(6_000_000),
+          },
+        ],
+      },
+    ],
+  };
+  disk.full = true;
+  await receiveLibrary({ history: [entry], presets: [preset] });
+  assert.equal(disk.records.size, 0);
+  disk.full = false;
+  await receiveLibrary({ history: [entry], presets: [preset] });
+  const kept = await readStoredLibrary("https://a:2");
+  assert.equal(
+    kept?.history[0].messages[0].images?.[0].url,
+    entry.messages[0].images[0].url,
+  );
+  assert.equal(kept?.presets.length, 1);
+});
+
+test("the sender still carries IndexedDB chats when localStorage is blocked", async () => {
+  installStorage();
+  disk.records.set("http://a:1\nh\nchat", chat("chat"));
+  const b = browser("http://a:1/console/");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() {
+      throw new Error("denied");
+    },
+  });
+  try {
+    openSecure(2);
+    b.send(b.child, "https://a:2", { type: "yunshu-bring" });
+    await diskSettled();
+    const payload = b.replies[0][0] as {
+      data: { settings: object; library: { history: { id: string }[] } };
+    };
+    assert.deepEqual(payload.data.settings, {});
+    assert.equal(payload.data.library.history[0].id, "chat");
   } finally {
     b.restore();
   }
