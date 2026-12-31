@@ -162,7 +162,9 @@ for (const [width, height] of [
   [1280, 720],
   [390, 844],
 ] as const)
-  test(`the lines take the height of the window at ${width}x${height}`, async ({ page }) => {
+  test(`the lines take the height of the window at ${width}x${height}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height });
     await mock(page);
     await page.goto(LOGS_URL);
