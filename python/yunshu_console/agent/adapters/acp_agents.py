@@ -687,6 +687,7 @@ AGENTS = (
         checked="1.64.0",
         honours=("steps", "engine_tools"),
         refuses=goose_plugins,
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "claude",
@@ -713,6 +714,7 @@ AGENTS = (
         ask_mode="default",
         checked="2.11.1",
         honours=("steps", "subagents", "engine_tools"),
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "vibe",
@@ -724,6 +726,7 @@ AGENTS = (
         ask_mode="ask",
         checked="3.2.8",
         honours=("engine_tools",),
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "dsh",

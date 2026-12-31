@@ -11,12 +11,10 @@ console shows its work and asks you when the agent asks.
 | [pi](https://github.com/badlogic/pi-mono) | `pi-acp`, with a small approval extension | yes |
 | Qwen Code | `qwen --acp` | yes |
 | Gemini CLI | `gemini --acp` | yes |
-| Goose | `goose acp` | no |
 | Claude Code | `claude-agent-acp` | no |
-| Kimi Code | `kimi acp` | no |
-| Mistral Vibe | `vibe-acp` | no |
 
-DeepSeek Harness is not offered: it runs commands without asking.
+Only agents that have been tried are offered. Goose, Kimi Code and Mistral Vibe are not yet: each is to run once against a
+local engine first. DeepSeek Harness is not offered: it runs commands without asking.
 
 ## Using it
 
@@ -26,7 +24,15 @@ DeepSeek Harness is not offered: it runs commands without asking.
 3. A file change or a command shows what it will do, with **Allow**, **Allow edits this session** (file edits only) and
    **Deny**. Commands always ask. An edit goes without asking only after you allowed edits, and only when every file of it
    is inside the project and none is a settings or dot file. **Cancel** stops the turn; **End** closes the session.
-4. Open the page on another device: the running session replays and follows live, and any device can answer a request.
+4. Open the page on another device: the running session replays and follows live.
+
+## Who may say yes
+
+The page that starts a session is given a secret for it, once, and keeps it in the browser. Answering a request, **Allow
+edits this session** and leaving plan mode need that secret: an agent's own commands run on the same Mac and must not be
+able to approve themselves. A second tab of the same browser has it; another browser on the Mac does not, and can watch or
+stop the session, then start a new one. From another machine (with `YUNSHU_AGENT_FROM_LAN=1`) the admin credential is
+enough. Scripts send the `approval_secret` of the create answer as `X-Yunshu-Approval-Secret`.
 
 ## Access
 
@@ -38,9 +44,12 @@ DeepSeek Harness is not offered: it runs commands without asking.
 
 - The project folder is where an agent **starts**, not a wall around it. The agent is an ordinary program of your user: it
   can read other files without asking, and a command you allow can change anything you can. The console serves it no file
-  or terminal access of its own.
+  or terminal access of its own. Where an agent has a sandbox of its own (Qwen Code and Claude Code take the sandbox
+  setting; Codex plans in a read-only one), that is the only wall, and it is the agent's.
 - What asks before it acts is the agent's own behaviour. Review what you allow.
-- The agent is given the console's engine credential, in its environment or its private config under `~/.yunshu/agent/`.
+- The agent is given the console's engine credential, in its environment or its private config. That config is in the
+  session's own folder under `~/.yunshu/agent/` and is removed with the session. On an engine protected by a single token
+  (`YUNSHU_AUTH_TOKEN`), or a remote engine reached with an admin token, what the agent holds can manage the engine.
 - A project's own agent settings, plugins, hooks and MCP servers are not loaded; where an agent cannot be told not to load
   them, the console refuses to start it in that project and says why. Instruction files (`AGENTS.md`, `CLAUDE.md`) are read.
 
@@ -50,6 +59,12 @@ DeepSeek Harness is not offered: it runs commands without asking.
 `GET|POST sessions`, `GET|DELETE sessions/{id}`, `GET sessions/{id}/events` (SSE, `?after=<seq>` or `Last-Event-ID`),
 `POST sessions/{id}/messages`, `POST sessions/{id}/approvals/{approval}` (`{"decision": "once" | "always" | "reject"}`),
 `POST sessions/{id}/cancel`. The events are listed in `python/yunshu_console/agent/events.py`.
+
+## Known limits
+
+- Token counts show only for agents that report them in their replies; others show none.
+- A project's own MCP servers, custom commands and agent settings are not used.
+- opencode runs without subagents, and only the project's root instruction file is handed to opencode and Codex.
 
 At most 8 sessions run at once. Sessions live in the console process: a restart ends them.
 
