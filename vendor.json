@@ -2203,18 +2203,16 @@
     {
       "kind": "derived",
       "path": "python/yunshu_engine/arch/minicpm_o/duplex.py",
-      "repo": "https://huggingface.co/openbmb/MiniCPM-o-5_5",
-      "clone": "reference/minicpm-o55-live",
+      "repo": "https://github.com/BurntToastGPT/mlx-vlm",
+      "clone": "reference/minicpm-o55-fork",
       "upstream_paths": [
-        "cap_duplex.py",
-        "cap_fc_duplex.py",
-        "fc_protocol.py"
+        "mlx_vlm/models/minicpmo5_5/duplex.py"
       ],
-      "commit": "e2f38d975dd3",
-      "license": "Apache-2.0 AND MIT",
+      "commit": "97ff1fe4b9ccf42844f908bbf515016285be01cb",
+      "license": "MIT AND Apache-2.0",
       "status": "rewritten",
-      "status_reason": "Lead-authored MLX reference port adapted to bounded round-driver continuations; not an upstream whole-file sync.",
-      "source_reference": "minicpm-o55-live/fork_duplex.py",
+      "status_reason": "Taken from the fork's branch minicpm-o-5.5-live (MIT, a port of OpenBMB's Apache-2.0 cap_duplex / cap_fc_duplex / fc_protocol) and reshaped into continuations of the round driver; not a whole-file sync.",
+      "source_reference": "minicpm-o55-fork/mlx_vlm/models/minicpmo5_5/duplex.py",
       "source_sha256": "738e88c3647718836c38d28889c6cbdc9ae996b153ed63bfff03eaf55b590df1",
       "local_changes": [
         "Each text/speech forward yields to the existing round driver; checkpoint-local streaming audio and voice assets; finite preallocated live context with explicit refusal instead of silent truncation."
@@ -5394,8 +5392,18 @@
       "commit": "02b4d0c8ede8543d2cb2b6208e8fd64c1b4ee872"
     },
     {
+      "repo": "https://github.com/BurntToastGPT/mlx-vlm",
+      "clone": "reference/minicpm-o55-fork",
+      "globs": [
+        "mlx_vlm/models/minicpmo5_5/*.py"
+      ],
+      "why": "the MLX live-talk session of MiniCPM-o 5.5 is taken from this fork's branch minicpm-o-5.5-live",
+      "commit": "97ff1fe4b9ccf42844f908bbf515016285be01cb",
+      "reviewed_date": "2026-12-31"
+    },
+    {
       "repo": "https://huggingface.co/openbmb/MiniCPM-o-5_5",
-      "clone": "reference/minicpm-o55-live",
+      "clone": "reference/minicpm-o55-openbmb",
       "globs": [
         "cap_duplex.py",
         "cap_fc_duplex.py",
@@ -5403,7 +5411,7 @@
       ],
       "commit": "e2f38d975dd3",
       "reviewed_date": "2026-12-31",
-      "why": "SPEC-210: release slot/tool protocol underlying the local fork_duplex.py reference. The local source is a text snapshot, not a git clone; the rewritten derived entry pins its exact SHA256 and requires manual review."
+      "why": "the release's slot and tool protocol that live talk follows (read as text, never run)"
     }
   ],
   "packages": [

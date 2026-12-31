@@ -1,6 +1,6 @@
-# Upstream (derived): MiniCPM-o 5.5 cap_duplex/cap_fc_duplex (Apache-2.0),
-# lead MLX fork_duplex.py (MIT); pinned in vendor.json.
-# Copyright 2026 The OpenBMB Team. Apache License, Version 2.0.
+# Upstream (derived): github.com/BurntToastGPT/mlx-vlm, branch minicpm-o-5.5-live, mlx_vlm/models/minicpmo5_5/duplex.py
+# (MIT, Copyright (c) 2025 Prince Canuma), a port of OpenBMB's MiniCPM-o 5.5 cap_duplex / cap_fc_duplex
+# (Apache-2.0, Copyright 2026 The OpenBMB Team). Commit pinned in vendor.json.
 """Live conversation with MiniCPM-o 5.5: it listens while it speaks.
 
 The session takes one second of sound at a time, and with it a picture if there is a

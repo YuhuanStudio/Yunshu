@@ -5,6 +5,8 @@ from pathlib import Path
 
 VENDOR = Path(__file__).resolve().parents[2] / "vendor.json"
 OFFICIAL_MLX_VLM = "https://github.com/Blaizzy/mlx-vlm"
+# code that exists only in a fork is credited to that fork, by name
+OWN_CODE_OF_A_FORK = {"https://github.com/BurntToastGPT/mlx-vlm"}
 
 
 def _urls(node):
@@ -22,7 +24,9 @@ def test_mlx_vlm_entries_point_at_the_official_repo():
     manifest = json.loads(VENDOR.read_text())
     mlx_vlm = [e for e in _urls(manifest) if "/mlx-vlm" in e]
     assert mlx_vlm, "expected mlx-vlm references in vendor.json"
-    assert all(u.startswith(OFFICIAL_MLX_VLM) for u in mlx_vlm), mlx_vlm
+    assert all(
+        u.startswith(OFFICIAL_MLX_VLM) or u in OWN_CODE_OF_A_FORK for u in mlx_vlm
+    ), mlx_vlm
 
 
 def test_no_neywa_mirror_in_upstream_urls():
