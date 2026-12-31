@@ -110,6 +110,7 @@ function rig(options: Partial<LiveConfig> = {}, fail?: string) {
     async open() {
       await session.start();
       socket.onopen?.();
+      say({ type: "session.created", session: {} });
       say({ type: "session.updated", session: {} });
     },
     /** A reply that has sent `seconds` of sound and, unless `over`, is still being made. */
@@ -584,4 +585,41 @@ test("news cut before it sounded is said again; once it sounds it is delivered",
   } finally {
     mock.timers.reset();
   }
+});
+
+test("a session the engine calls full duplex is configured as one, with no voice detection, and no hold", async () => {
+  const r = rig({ hold: true, context: [{ role: "user", text: "earlier" }] });
+  await r.session.start();
+  r.socket().onopen?.();
+  assert.equal(r.sent.length, 0); // nothing before the engine has said which contract it speaks
+  r.say({ type: "session.created", session: { x_yunshu_duplex: {} } });
+  const update = r.sent[0] as {
+    session: { instructions: string; audio: { input: Event } };
+  };
+  assert.equal(update.session.audio.input.turn_detection, null);
+  assert.match(update.session.instructions, /earlier/);
+  r.say({ type: "session.updated", session: {} });
+  r.say({ type: "x_yunshu.duplex.ready" });
+  const now = r.session.getSnapshot();
+  assert.deepEqual(
+    [now.duplex, now.hold, now.state, now.mic],
+    [true, false, "listening", "open"],
+  );
+  r.session.setMuted(true);
+  r.mic(true); // a muted microphone still sends its seconds, silent
+  const sent = r.of("input_audio_buffer.append").at(-1) as { audio: string };
+  assert.ok(Buffer.from(sent.audio, "base64").every((b) => b === 0));
+  r.session.setMuted(false);
+  r.reply(2);
+  assert.equal(r.session.getSnapshot().activity, "speaking");
+  r.session.tap();
+  assert.equal(r.of("response.cancel").length, 1);
+  r.say({
+    type: "error",
+    error: { code: "duplex_ended", message: "context is full" },
+  });
+  const ended = r.session.getSnapshot();
+  assert.equal(ended.state, "error");
+  assert.equal(ended.problem, "lost");
+  assert.deepEqual(ended.notice, { kind: "engine", detail: "context is full" });
 });

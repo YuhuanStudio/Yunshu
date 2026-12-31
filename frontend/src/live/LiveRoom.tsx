@@ -624,29 +624,39 @@ export function Call({
         status={words_}
         captions={
           captions ? (
-            <LiveCaptions
-              max={picture ? 1 : 2}
-              captions={turns.slice(-2).map((x, i, all) => ({
-                id: `${turns.length - all.length + i}:${x.id}`,
-                from: x.role === "user" ? "user" : "agent",
-                text: captionTail(
-                  (i === all.length - 1 ? last : prior) ||
-                    t("studio.live.spoken"),
-                  i === all.length - 1 ? room : 64,
-                ),
-                interrupted: x.cut,
-                live:
-                  i === all.length - 1 &&
-                  (x.role === "user"
-                    ? now.hearing
-                    : now.activity !== "listening"),
-              }))}
-              labels={{
-                user: t("studio.live.you"),
-                agent: modelLabel(model),
-                interrupted: t("studio.live.interrupted"),
-              }}
-            />
+            <>
+              {now.duplex && (
+                <p
+                  className="text-muted-foreground text-center text-xs"
+                  data-testid="voice-duplex-captions"
+                >
+                  {t("studio.live.duplexCaptions")}
+                </p>
+              )}
+              <LiveCaptions
+                max={picture ? 1 : 2}
+                captions={turns.slice(-2).map((x, i, all) => ({
+                  id: `${turns.length - all.length + i}:${x.id}`,
+                  from: x.role === "user" ? "user" : "agent",
+                  text: captionTail(
+                    (i === all.length - 1 ? last : prior) ||
+                      t("studio.live.spoken"),
+                    i === all.length - 1 ? room : 64,
+                  ),
+                  interrupted: x.cut,
+                  live:
+                    i === all.length - 1 &&
+                    (x.role === "user"
+                      ? now.hearing
+                      : now.activity !== "listening"),
+                }))}
+                labels={{
+                  user: t("studio.live.you"),
+                  agent: modelLabel(model),
+                  interrupted: t("studio.live.interrupted"),
+                }}
+              />
+            </>
           ) : undefined
         }
         picture={shown || undefined}

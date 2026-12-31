@@ -388,6 +388,7 @@ const studio = {
   "live.wayNeeds.omni": "還沒有全模態模型。",
   "live.task.about": "要花時間的事會在背景做，你可以繼續聊。",
   "live.cannotSee": "這個模型看不到畫面",
+  "live.duplexCaptions": "全雙工對話只記下模型說的話。",
   "live.noShare": "這個瀏覽器不能分享螢幕",
   "live.more": "更多",
   "live.transcript.open": "逐字稿",

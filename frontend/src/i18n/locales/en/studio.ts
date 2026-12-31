@@ -418,6 +418,7 @@ const studio: Shape<typeof zh> = {
   "live.task.about":
     "Things that take a while are done in the background while you keep talking.",
   "live.cannotSee": "this model cannot see pictures",
+  "live.duplexCaptions": "A live talk writes down only what the model says.",
   "live.noShare": "this browser cannot share the screen",
   "live.more": "More",
   "live.transcript.open": "Transcript",
