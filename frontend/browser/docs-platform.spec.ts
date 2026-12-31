@@ -167,7 +167,9 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
         .locator(".mermaid-container svg")
         .first();
       const initial = await svg.innerHTML();
-      await page.locator("[data-yunui=app-shell] > header [data-theme-toggle] button").click();
+      await page
+        .locator("[data-yunui=app-shell] > header [data-theme-toggle] button")
+        .click();
       await page.locator(".dropdown-item").nth(1).click();
       await expect.poll(() => svg.innerHTML()).not.toBe(initial);
     }

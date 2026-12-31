@@ -34,11 +34,11 @@ const defaults: Shape<typeof zh> = {
   "use.rerank": "工作室的搜索排序。",
   "task.search": "后台搜索",
   "use.search": "实时对话交到后台的搜索。",
-  "none": "没有能做这件事的模型。",
-  "download": "下载模型",
-  "load": "{use}尚未载入。",
-  "gone": "{model} 已经不在了，请另选一个。",
-  "voice": "声音",
-  "voiceUse": "朗读和实时对话用的声音。",
+  none: "没有能做这件事的模型。",
+  download: "下载模型",
+  load: "{use}尚未载入。",
+  gone: "{model} 已经不在了，请另选一个。",
+  voice: "声音",
+  voiceUse: "朗读和实时对话用的声音。",
 };
 export default defaults;

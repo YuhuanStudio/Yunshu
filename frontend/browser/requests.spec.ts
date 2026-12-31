@@ -410,7 +410,9 @@ test.describe("requests page finished-request ring", () => {
     await expect(timeline).toContainText("預填");
     await expect(timeline).toContainText("解碼");
     // the only tabs are the timeline's chart / table switch (YunUI draws it as tabs): no invented text tabs
-    await expect(panel.getByRole("tab", { name: /提示|輸出|回覆|文字/ })).toHaveCount(0);
+    await expect(
+      panel.getByRole("tab", { name: /提示|輸出|回覆|文字/ }),
+    ).toHaveCount(0);
     await expect(panel.getByText(/引擎不保存 prompt 與輸出文字/)).toBeVisible();
     expect(pageErrors).toEqual([]);
   });

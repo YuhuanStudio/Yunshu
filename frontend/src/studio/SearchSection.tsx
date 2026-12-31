@@ -61,8 +61,16 @@ export function SearchSection({
 }) {
   const embedModels = useServing(connection, engine, "embed");
   const rerankModels = useServing(connection, engine, "rerank");
-  const [embedModel, setEmbedModel] = useChosenModel(embedModels, connection.baseUrl, "embed");
-  const [rerankModel, setRerankModel] = useChosenModel(rerankModels, connection.baseUrl, "rerank");
+  const [embedModel, setEmbedModel] = useChosenModel(
+    embedModels,
+    connection.baseUrl,
+    "embed",
+  );
+  const [rerankModel, setRerankModel] = useChosenModel(
+    rerankModels,
+    connection.baseUrl,
+    "rerank",
+  );
   const [query, setQuery] = useState("");
   const [docs, setDocs] = useState("");
   const [embedRows, setEmbedRows] = useState<Row[] | null>(null);
