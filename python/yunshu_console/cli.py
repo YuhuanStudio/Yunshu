@@ -189,8 +189,35 @@ def run(args: argparse.Namespace) -> None:
     class Beside(uvicorn.Server):
         """The HTTPS port: starts and ends with the first server, which alone hears signals."""
 
+        renewal: asyncio.Task[None] | None = None
+
         def capture_signals(self) -> Any:
             return contextlib.nullcontext()
+
+        async def startup(self, *a: Any, **kw: Any) -> None:
+            await super().startup(*a, **kw)
+            if self.started and self.config.ssl is not None:
+                self.renewal = asyncio.create_task(
+                    https.renew(self.config.ssl, paths.home())
+                )
+
+        async def serve(self, *a: Any, **kw: Any) -> None:
+            try:
+                await super().serve(*a, **kw)
+            except (OSError, SystemExit) as exc:
+                # Uvicorn exits on a bind failure. A port check cannot reserve the port,
+                # and an optional listener must not take the HTTP server down with it.
+                print(
+                    f"Warning: no HTTPS for the console: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            finally:
+                if self.renewal is not None:
+                    self.renewal.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await self.renewal
+                app.state.https = None
 
     class Server(uvicorn.Server):
         beside: asyncio.Task[None] | None = None

@@ -16,7 +16,6 @@ _hermetic_sys.path.insert(
 from yunshu_verify import hermetic as _hermetic  # noqa: E402
 
 _hermetic_sys.path.pop(0)
-_hermetic.scrub(in_place=True)
 
 import argparse
 import gc
@@ -74,10 +73,9 @@ def ask(client, name: str, body: dict) -> None:
     raise SystemExit(f"{name}: no sound came")
 
 
-def voice_parts() -> list:
+def voice_parts(app) -> list:
     """Weak references to what the voice path and the model manager hold while the model is loaded."""
-    from yunshu_gateway.main import app
-    from yunshu_gateway.routers import omni
+    omni = sys.modules["yunshu_gateway.routers.omni"]  # the app has it
 
     held = []
     for entry in app.state.registry.model_manager._entries.values():
@@ -99,6 +97,7 @@ def main(argv: list[str]) -> None:
     p.add_argument("out", type=Path)
     p.add_argument("--loads", type=int, default=3)
     args = p.parse_args(argv)
+    _hermetic.scrub(in_place=True)
     home = Path(tempfile.mkdtemp(prefix="unload-spoken-", dir=args.out.parent))
     (home / "models").mkdir()
     (home / "models" / args.model.name).symlink_to(args.model.resolve())
@@ -148,7 +147,7 @@ def main(argv: list[str]) -> None:
                 ask(client, kind, body)
                 time.sleep(1)
                 steps[kind] = round(mx.get_active_memory() / 2**30, 2)
-            refs = voice_parts()
+            refs = voice_parts(app)
             time.sleep(2)  # the cancelled turn ends
             response = client.post(f"/v1/models/unload/{name}")
             refused(response)

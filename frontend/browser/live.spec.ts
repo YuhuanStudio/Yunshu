@@ -899,8 +899,7 @@ test("a picture that was not made is a failed task, with the reason, and is not 
     .poll(
       () =>
         items(mock).some(
-          (x) =>
-            x.includes("failed") && x.includes("Do not hand it over again"),
+          (x) => x.includes("失敗了") && x.includes("沒要求就不要再交出去"),
         ),
       { timeout: 8000 },
     )
@@ -1139,5 +1138,24 @@ test("the chat's voice button says why there is no microphone and leads to HTTPS
   await expect(page.locator("html")).toHaveAttribute(
     "data-opened",
     /^https:\/\/[^/]+:19443\/console\//,
+  );
+});
+
+test("on a page in Traditional Chinese what is spoken is written so, whatever the model wrote", async ({
+  page,
+}) => {
+  const mock = await live(page);
+  await start(page);
+  mock.say({ type: "input_audio_buffer.committed", item_id: "u1" });
+  mock.say({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "u1",
+    // i18n-ignore
+    transcript: "\u8ddf\u6211\u8bf4\u8bf4\u53f0\u5357\u7684\u7f8e\u98df", // Simplified, as a recognition model writes it
+  });
+  await expect(captions(page)).toContainText("跟我說說台南的美食");
+  await page.getByTestId("voice-transcript-open").click();
+  await expect(page.getByTestId("voice-transcript")).toContainText(
+    "跟我說說台南的美食",
   );
 });

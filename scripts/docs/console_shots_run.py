@@ -115,6 +115,12 @@ def main(model: str) -> int:
     _, key2 = store.create("playground", ["infer"])
     _, key3 = store.create("ci-runner", ["infer"], quotas={})
     procs: list[subprocess.Popen] = []
+
+    def interrupted(sig, _frame):
+        raise SystemExit(128 + sig)
+
+    # gpuq stops jobs with SIGTERM; detached engine/console groups still need the finally block.
+    previous = signal.signal(signal.SIGTERM, interrupted)
     try:
         # Phase A: keys enforced, so per-key usage is recorded; the engine restarts for the capture.
         env_a = {k: v for k, v in env.items() if k != "YUNSHU_AUTH_DISABLED"}
@@ -245,6 +251,9 @@ def main(model: str) -> int:
         for p in procs:
             with contextlib.suppress(OSError):
                 os.killpg(p.pid, signal.SIGKILL)
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                p.wait(timeout=5)
+        signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == "__main__":

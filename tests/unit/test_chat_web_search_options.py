@@ -284,3 +284,52 @@ def test_logprobs_come_back(make, monkeypatch, stream):
     else:
         got = r.json()["choices"][0]["logprobs"]["content"]
     assert got == [entry]
+
+
+def test_interleaved_search_events_keep_call_ids_queries_and_failure_states():
+    from yunshu_gateway.server_tools.chat_bridge import _ChunkWriter
+
+    writer = _ChunkWriter("m", False)
+    for index, query in enumerate(("first question", "second question")):
+        assert (
+            writer.feed(
+                {
+                    "type": "response.output_item.added",
+                    "output_index": index,
+                    "item": {
+                        "type": "web_search_call",
+                        "id": f"ws_{index}",
+                        "action": {"query": query},
+                    },
+                }
+            )
+            == []
+        )
+    observed = []
+    for event in (
+        {"type": "response.web_search_call.searching", "output_index": 1},
+        {"type": "response.web_search_call.in_progress", "output_index": 0},
+        {"type": "response.web_search_call.completed", "output_index": 1},
+        {
+            "type": "response.output_item.done",
+            "output_index": 0,
+            "item": {
+                "type": "web_search_call",
+                "id": "ws_0",
+                "action": {"query": "first question"},
+                "status": "failed",
+            },
+        },
+    ):
+        for chunk in writer.feed(event):
+            observed.append(
+                json.loads(chunk.decode().removeprefix("data: "))["x_yunshu"][
+                    "web_search"
+                ]
+            )
+    assert observed == [
+        {"id": "ws_1", "status": "searching", "query": "second question"},
+        {"id": "ws_0", "status": "searching", "query": "first question"},
+        {"id": "ws_1", "status": "completed", "query": "second question"},
+        {"id": "ws_0", "status": "failed", "query": "first question"},
+    ]

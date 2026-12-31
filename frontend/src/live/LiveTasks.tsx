@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import {
   Button,
   Dialog,
@@ -12,6 +12,7 @@ import {
 import { ToolCall } from "@yuhuanowo/yunui/ai";
 import { Maximize2, Square, X } from "lucide-react";
 import { t } from "../i18n/index.ts";
+import { speechInTaiwan, useTaiwan } from "../zh-tw.ts";
 import { isActive, type Task, type TaskBus, type TaskKind } from "./task-bus";
 
 const STATUS = {
@@ -48,6 +49,26 @@ const SETTLE_MS = 700;
 const failure = (task: Task) =>
   task.error === "reload" ? t("studio.live.task.reload") : task.error;
 
+/** A task's words were spoken or written by a model: shown in the page's script. What is asked stays as it is. */
+function InPageScript({
+  task,
+  children,
+}: {
+  task: Task;
+  children: (task: Task) => ReactNode;
+}) {
+  const on = speechInTaiwan();
+  const title = useTaiwan(task.title, on);
+  const line = useTaiwan(task.progress.at(-1) ?? "", on);
+  const result = useTaiwan(task.result ?? "", on);
+  return children({
+    ...task,
+    title,
+    progress: line ? [line] : task.progress,
+    ...(task.result ? { result } : {}),
+  });
+}
+
 /** The tasks handed over, newest first: what each is doing, a question to answer, stop and open. */
 export function LiveTasks({
   bus,
@@ -69,79 +90,89 @@ export function LiveTasks({
         className="m-0 flex list-none flex-col gap-3 p-0"
         data-testid="voice-tasks"
       >
-        {[...tasks].reverse().map((task) => (
-          <li key={task.id} data-testid="voice-task" data-state={task.state}>
-            <ToolCall
-              // what is asked is the card's title: it is shown whole, and the card cannot be folded while it waits
-              title={task.question?.title ?? task.title}
-              status={STATUS[task.state]}
-              // i18n-keys: studio.live.task.state.
-              summary={
-                task.question
-                  ? task.question.title.includes(task.title)
-                    ? undefined
-                    : task.title
-                  : ((task.state === "running"
-                      ? task.progress.at(-1)
-                      : undefined) ??
-                    // the card says the other states by itself
-                    (task.state === "queued" || task.state === "cancelling"
-                      ? t(`studio.live.task.state.${task.state}`)
-                      : undefined))
-              }
-              reason={failure(task)}
-              input={task.question?.detail}
-              output={task.result}
-              key={`${task.id}:${task.state}`}
-              onApprove={task.question ? () => answer(task, true) : undefined}
-              onDeny={task.question ? () => answer(task, false) : undefined}
-              labels={labels()}
-            />
-            {/* what was made is the point of the task: as wide as the card, a press shows it whole */}
-            {task.images?.map((src, i) => (
-              <Pressable
-                key={i}
-                className="mx-3 mt-2 block w-[calc(100%-1.5rem)] overflow-hidden rounded-xl"
-                aria-label={t("studio.live.task.open")}
-                onClick={() => setShown(task.id)}
+        {[...tasks].reverse().map((asked) => (
+          <InPageScript key={asked.id} task={asked}>
+            {(task) => (
+              <li
+                key={task.id}
+                data-testid="voice-task"
+                data-state={task.state}
               >
-                <img
-                  src={src}
-                  alt={task.title}
-                  className="block max-h-72 w-full object-cover"
+                <ToolCall
+                  // what is asked is the card's title: it is shown whole, and the card cannot be folded while it waits
+                  title={task.question?.title ?? task.title}
+                  status={STATUS[task.state]}
+                  // i18n-keys: studio.live.task.state.
+                  summary={
+                    task.question
+                      ? task.question.title.includes(task.title)
+                        ? undefined
+                        : task.title
+                      : ((task.state === "running"
+                          ? task.progress.at(-1)
+                          : undefined) ??
+                        // the card says the other states by itself
+                        (task.state === "queued" || task.state === "cancelling"
+                          ? t(`studio.live.task.state.${task.state}`)
+                          : undefined))
+                  }
+                  reason={failure(task)}
+                  input={task.question?.detail}
+                  output={task.result}
+                  key={`${task.id}:${task.state}`}
+                  onApprove={
+                    task.question ? () => answer(task, true) : undefined
+                  }
+                  onDeny={task.question ? () => answer(task, false) : undefined}
+                  labels={labels()}
                 />
-              </Pressable>
-            ))}
-            <div className="flex items-center justify-end gap-1 px-3 pt-1">
-              {(task.result || task.images?.length) && (
-                <IconButton
-                  size="sm"
-                  label={t("studio.live.task.open")}
-                  icon={<Maximize2 />}
-                  onClick={() => setShown(task.id)}
-                />
-              )}
-              {isActive(task) ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={task.state === "cancelling"}
-                  onClick={() => bus.cancel(task.id)}
-                  data-testid="voice-task-stop"
-                >
-                  <Square className="size-3.5" />
-                  {t("studio.live.task.stop")}
-                </Button>
-              ) : (
-                <IconButton
-                  size="sm"
-                  label={t("studio.live.task.remove")}
-                  icon={<X />}
-                  onClick={() => bus.remove(task.id)}
-                />
-              )}
-            </div>
-          </li>
+                {/* what was made is the point of the task: as wide as the card, a press shows it whole */}
+                {task.images?.map((src, i) => (
+                  <Pressable
+                    key={i}
+                    className="mx-3 mt-2 block w-[calc(100%-1.5rem)] overflow-hidden rounded-xl"
+                    aria-label={t("studio.live.task.open")}
+                    onClick={() => setShown(task.id)}
+                  >
+                    <img
+                      src={src}
+                      alt={task.title}
+                      className="block max-h-72 w-full object-cover"
+                    />
+                  </Pressable>
+                ))}
+                <div className="flex items-center justify-end gap-1 px-3 pt-1">
+                  {(task.result || task.images?.length) && (
+                    <IconButton
+                      size="sm"
+                      label={t("studio.live.task.open")}
+                      icon={<Maximize2 />}
+                      onClick={() => setShown(task.id)}
+                    />
+                  )}
+                  {isActive(task) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={task.state === "cancelling"}
+                      onClick={() => bus.cancel(task.id)}
+                      data-testid="voice-task-stop"
+                    >
+                      <Square className="size-3.5" />
+                      {t("studio.live.task.stop")}
+                    </Button>
+                  ) : (
+                    <IconButton
+                      size="sm"
+                      label={t("studio.live.task.remove")}
+                      icon={<X />}
+                      onClick={() => bus.remove(task.id)}
+                    />
+                  )}
+                </div>
+              </li>
+            )}
+          </InPageScript>
         ))}
       </ul>
       {open && (

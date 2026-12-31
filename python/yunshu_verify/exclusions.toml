@@ -5525,6 +5525,34 @@ owner = "lead-duplex"
 expires = 2027-03-31
 
 [[exclude]]
+id = "legacy:realmodel.check_live_beside"
+kind = "legacy-exempt"
+reason = "Live talks on the real model with voices made by macOS say: whole conversations, long talks, the console's own page in a browser, a second model beside a talk. Needs local converted speech assets; run by the lead before a release, judged by its own rules (tests/unit/test_check_live_conversation.py)."
+owner = "lead-duplex"
+expires = 2027-03-31
+
+[[exclude]]
+id = "legacy:realmodel.check_live_conversation"
+kind = "legacy-exempt"
+reason = "Live talks on the real model with voices made by macOS say: whole conversations, long talks, the console's own page in a browser, a second model beside a talk. Needs local converted speech assets; run by the lead before a release, judged by its own rules (tests/unit/test_check_live_conversation.py)."
+owner = "lead-duplex"
+expires = 2027-03-31
+
+[[exclude]]
+id = "legacy:realmodel.check_live_page"
+kind = "legacy-exempt"
+reason = "Live talks on the real model with voices made by macOS say: whole conversations, long talks, the console's own page in a browser, a second model beside a talk. Needs local converted speech assets; run by the lead before a release, judged by its own rules (tests/unit/test_check_live_conversation.py)."
+owner = "lead-duplex"
+expires = 2027-03-31
+
+[[exclude]]
+id = "legacy:realmodel.live_conversation_scenarios"
+kind = "legacy-exempt"
+reason = "Live talks on the real model with voices made by macOS say: whole conversations, long talks, the console's own page in a browser, a second model beside a talk. Needs local converted speech assets; run by the lead before a release, judged by its own rules (tests/unit/test_check_live_conversation.py)."
+owner = "lead-duplex"
+expires = 2027-03-31
+
+[[exclude]]
 id = "legacy:realmodel.check_duplex_features"
 kind = "legacy-exempt"
 reason = "What a live talk can do on the real model through /v1/realtime: a tool called by voice, camera and screen pictures, a silent action, the listen/speak control and the English voice. Needs local converted speech assets and macOS say; the cases are read by a person, nothing is promoted."
