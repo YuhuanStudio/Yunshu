@@ -32,8 +32,7 @@ export function nextAxis(
   dataMax: number,
   now: number,
 ): AxisState {
-  if (dataMax > state.max)
-    return { max: niceCeil(dataMax), lowSince: null };
+  if (dataMax > state.max) return { max: niceCeil(dataMax), lowSince: null };
   const target = niceCeil(dataMax);
   if (target < state.max && dataMax < state.max * SHRINK_BELOW) {
     const since = state.lowSince ?? now;

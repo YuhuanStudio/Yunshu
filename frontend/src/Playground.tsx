@@ -1092,8 +1092,7 @@ function PlaygroundPage({
     }
   });
   useEffect(() => {
-    if (!model && models.length)
-    {
+    if (!model && models.length) {
       const { model: start, gone } = modelFor(
         connection.baseUrl,
         "chat",
@@ -1107,7 +1106,8 @@ function PlaygroundPage({
   }, [model, models]);
   /** The model chosen for new chats; "" leaves the chat's model as it is. */
   const chosenForNew = () =>
-    modelFor(connection.baseUrl, "chat", models, currentCards()).model?.id ?? "";
+    modelFor(connection.baseUrl, "chat", models, currentCards()).model?.id ??
+    "";
   const followChosen = useRef(() => {});
   followChosen.current = () => {
     const next = !messages.length && !loading && !compare && chosenForNew();
@@ -1430,12 +1430,7 @@ function PlaygroundPage({
     const chat = conversationId.current,
       ctl = (titling.current = new AbortController());
     const { askTitle } = await import("./chat-title.ts");
-    const named = modelFor(
-      connection.baseUrl,
-      "title",
-      models,
-      currentCards(),
-    );
+    const named = modelFor(connection.baseUrl, "title", models, currentCards());
     if (named.gone) return sayGone(named.gone);
     const title = await askTitle(
       connection,

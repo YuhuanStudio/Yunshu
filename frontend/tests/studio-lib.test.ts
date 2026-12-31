@@ -27,10 +27,18 @@ test("parseSse keeps an unfinished event for the next chunk", () => {
 });
 
 test("imageStreamStep", () => {
-  assert.deepEqual(imageStreamStep({ type: "cancelled" }), { kind: "cancelled" });
-  assert.equal(imageStreamStep({ step: 2, total_steps: 4, image: "x" }).kind, "progress");
+  assert.deepEqual(imageStreamStep({ type: "cancelled" }), {
+    kind: "cancelled",
+  });
+  assert.equal(
+    imageStreamStep({ step: 2, total_steps: 4, image: "x" }).kind,
+    "progress",
+  );
   assert.equal(imageStreamStep({ is_final: true, image: "x" }).kind, "final");
-  assert.deepEqual(imageStreamStep({ error: { message: "oom" } }), { kind: "error", message: "oom" });
+  assert.deepEqual(imageStreamStep({ error: { message: "oom" } }), {
+    kind: "error",
+    message: "oom",
+  });
 });
 
 test("pcm16 and wav", () => {
@@ -50,13 +58,27 @@ test("subtitles", () => {
   assert.ok(toVtt(segs).startsWith("WEBVTT\n\n00:00:00.000 --> 00:00:01.500"));
   assert.equal(segmentAt(segs, 1), 0);
   assert.equal(segmentAt(segs, 2), -1);
-  const p = parseTranscript({ text: "hi", language: "en", segments: [{ start: 0, end: 1, text: " hi " }] });
+  const p = parseTranscript({
+    text: "hi",
+    language: "en",
+    segments: [{ start: 0, end: 1, text: " hi " }],
+  });
   assert.equal(p.segments[0].text, "hi");
-  assert.equal(parseTranscript({ words: [{ word: " a ", start: 1, end: 2 }] }).words[0].text, "a");
+  assert.equal(
+    parseTranscript({ words: [{ word: " a ", start: 1, end: 2 }] }).words[0]
+      .text,
+    "a",
+  );
 });
 
 test("video job and eta", () => {
-  const j = parseVideoJob({ id: "v", status: "in_progress", progress: 40, created_at: 5, error: null });
+  const j = parseVideoJob({
+    id: "v",
+    status: "in_progress",
+    progress: 40,
+    created_at: 5,
+    error: null,
+  });
   assert.equal(j.progress, 40);
   assert.equal(etaSeconds(40, 40), 60);
   assert.equal(etaSeconds(0, 0), null);
@@ -64,7 +86,15 @@ test("video job and eta", () => {
 });
 
 test("rerank and cosine", () => {
-  const r = parseRerank({ results: [{ index: 1, relevance_score: 0.9 }, { index: 0, relevance_score: 0.1 }] }, ["a", "b"]);
+  const r = parseRerank(
+    {
+      results: [
+        { index: 1, relevance_score: 0.9 },
+        { index: 0, relevance_score: 0.1 },
+      ],
+    },
+    ["a", "b"],
+  );
   assert.equal(r[0].text, "b");
   assert.equal(cosine([1, 0], [1, 0]), 1);
   assert.equal(cosine([], [1]), 0);
@@ -76,29 +106,76 @@ test("pngHasAlpha reads colour type", () => {
   assert.equal(pngHasAlpha(btoa(String.fromCharCode(...hdr))), true);
 });
 
-import { createHistory, memoryBackend, type HistoryBackend } from "../src/studio/studio-history.ts";
+import {
+  createHistory,
+  memoryBackend,
+  type HistoryBackend,
+} from "../src/studio/studio-history.ts";
 
 test("history lists one kind newest first and survives a broken backend", async () => {
   const h = createHistory(memoryBackend());
-  await h.put({ id: "a", kind: "image", createdAt: 1, title: "a", model: "m", meta: {} });
-  await h.put({ id: "b", kind: "image", createdAt: 2, title: "b", model: "m", meta: {} });
-  await h.put({ id: "c", kind: "video", createdAt: 3, title: "c", model: "m", meta: {} });
-  assert.deepEqual((await h.list("image")).map((e) => e.id), ["b", "a"]);
+  await h.put({
+    id: "a",
+    kind: "image",
+    createdAt: 1,
+    title: "a",
+    model: "m",
+    meta: {},
+  });
+  await h.put({
+    id: "b",
+    kind: "image",
+    createdAt: 2,
+    title: "b",
+    model: "m",
+    meta: {},
+  });
+  await h.put({
+    id: "c",
+    kind: "video",
+    createdAt: 3,
+    title: "c",
+    model: "m",
+    meta: {},
+  });
+  assert.deepEqual(
+    (await h.list("image")).map((e) => e.id),
+    ["b", "a"],
+  );
   await h.clear("image");
   assert.equal((await h.list("image")).length, 0);
   const broken: HistoryBackend = {
-    put: async () => { throw new Error("blocked"); },
-    all: async () => { throw new Error("blocked"); },
-    remove: async () => { throw new Error("blocked"); },
-    clear: async () => { throw new Error("blocked"); },
+    put: async () => {
+      throw new Error("blocked");
+    },
+    all: async () => {
+      throw new Error("blocked");
+    },
+    remove: async () => {
+      throw new Error("blocked");
+    },
+    clear: async () => {
+      throw new Error("blocked");
+    },
   };
   const g = createHistory(broken);
-  await g.put({ id: "x", kind: "read", createdAt: 1, title: "x", model: "m", meta: {} });
+  await g.put({
+    id: "x",
+    kind: "read",
+    createdAt: 1,
+    title: "x",
+    model: "m",
+    meta: {},
+  });
   assert.equal(g.persistent, false);
   assert.equal((await g.list("read")).length, 1);
 });
 
-import { nextStart, parseVoices, voiceLabel } from "../src/studio/studio-lib.ts";
+import {
+  nextStart,
+  parseVoices,
+  voiceLabel,
+} from "../src/studio/studio-lib.ts";
 
 test("streamed chunks queue back to back and recover from a gap", () => {
   assert.equal(nextStart(1, 3), 3);
@@ -106,7 +183,9 @@ test("streamed chunks queue back to back and recover from a gap", () => {
 });
 
 test("voices: engine ids and named custom voices", () => {
-  const v = parseVoices({ data: [{ id: "alloy" }, { id: "voice_ab", name: "Me" }, { nope: 1 }] });
+  const v = parseVoices({
+    data: [{ id: "alloy" }, { id: "voice_ab", name: "Me" }, { nope: 1 }],
+  });
   assert.equal(v.length, 2);
   assert.equal(v[1].custom, true);
   assert.equal(voiceLabel(v[1]), "Me");
@@ -117,5 +196,7 @@ import { floatToPcm16B64 } from "../src/studio/studio-lib.ts";
 
 test("pcm16 round trip through base64", () => {
   const f = pcm16ToFloat(floatToPcm16B64(new Float32Array([0.5, -0.5, 1])));
-  assert.ok(Math.abs(f[0] - 0.5) < 1e-3 && Math.abs(f[1] + 0.5) < 1e-3 && f[2] > 0.99);
+  assert.ok(
+    Math.abs(f[0] - 0.5) < 1e-3 && Math.abs(f[1] + 0.5) < 1e-3 && f[2] > 0.99,
+  );
 });

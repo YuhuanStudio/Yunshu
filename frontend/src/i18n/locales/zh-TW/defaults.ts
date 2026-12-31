@@ -31,11 +31,11 @@ const defaults = {
   "use.rerank": "工作室的搜尋排序。",
   "task.search": "背景搜尋",
   "use.search": "即時對話交到背景的搜尋。",
-  "none": "沒有能做這件事的模型。",
-  "download": "下載模型",
-  "load": "{use}尚未載入。",
-  "gone": "{model} 已經不在了，請另選一個。",
-  "voice": "聲音",
-  "voiceUse": "朗讀和即時對話用的聲音。",
+  none: "沒有能做這件事的模型。",
+  download: "下載模型",
+  load: "{use}尚未載入。",
+  gone: "{model} 已經不在了，請另選一個。",
+  voice: "聲音",
+  voiceUse: "朗讀和即時對話用的聲音。",
 };
 export default defaults;
