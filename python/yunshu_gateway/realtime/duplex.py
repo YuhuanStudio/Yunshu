@@ -25,7 +25,9 @@ from yunshu_engine.duplex_session import close_session, context_tokens
 from yunshu_engine.round_driver.duplex import DuplexClosedError
 
 from . import audio_codec, events, response_text, wire_ga
+from . import voice as voices
 from .conversation import ConversationItem
+from .session_config import _is_valid_realtime_voice
 
 MODEL_RATE = 16000  # what the model hears
 INPUT_RATES = (8000, 16000, 24000, 44100, 48000)
@@ -68,6 +70,39 @@ class Hearing:
             x = np.convolve(joined, self.taps, "valid").astype(np.float32)
         out = self.resample(x)
         return bytes(np.clip(out, -32768, 32767).astype("<i2").tobytes())
+
+
+# What ordinary Realtime clients set in their first message and a live talk decides by itself: taken, and
+# ``session.updated`` states what holds (no turn detector, no transcription model, speed 1).
+_DECIDED_HERE = frozenset(
+    {
+        "turn_detection",
+        "input_audio_transcription",
+        "input_audio_noise_reduction",
+        "speed",
+        "max_response_output_tokens",
+        "truncation",
+        "include",
+        "tracing",
+        "prompt",
+    }
+)
+
+
+def effective(session, data: dict) -> dict:
+    """``data`` of a session.update as far as a live talk takes it."""
+    data = {k: v for k, v in data.items() if k not in _DECIDED_HERE}
+    modalities = data.get("modalities")
+    if isinstance(modalities, list) and "audio" in modalities:
+        data["modalities"] = ["audio"]  # words always come with the sound
+    voice = voices.voice_id(data.get("voice"))
+    if (
+        isinstance(voice, str)
+        and voice.lower() not in session.session.duplex_voices
+        and _is_valid_realtime_voice(voice)
+    ):
+        data["voice"] = "alloy"  # an OpenAI voice name stands for the default voice
+    return data
 
 
 def declared_input(session, words: dict, ga: bool) -> tuple[str | None, int | None]:
@@ -563,6 +598,7 @@ async def handle(session, event):
             data = event.get("session") or {}
             if not isinstance(data, dict):
                 raise ValueError("session must be an object")
+            data = effective(session, data)
             allowed = {
                 "instructions",
                 "voice",
@@ -570,8 +606,6 @@ async def handle(session, event):
                 "tools",
                 "tool_choice",
                 "modalities",
-                "turn_detection",
-                "input_audio_transcription",
                 "input_audio_format",
                 "output_audio_format",
                 "type",
@@ -604,10 +638,6 @@ async def handle(session, event):
                         "Live configuration is fixed after audio starts; reconnect to change it"
                     )
                 cfg.duplex_input_rate = rate
-            if cfg.turn_detection or cfg.input_audio_transcription:
-                raise ValueError(
-                    "Duplex needs turn_detection and input_audio_transcription set to null"
-                )
             if cfg.tool_choice not in ("auto", "none"):
                 raise ValueError("Duplex tool_choice supports auto or none")
             if cfg.modalities != ["audio"]:

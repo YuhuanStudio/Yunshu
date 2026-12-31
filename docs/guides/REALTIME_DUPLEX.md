@@ -41,14 +41,17 @@ can take longer than a second; it is excluded from steady-state step timing.
 audio append can also open the row, but explicit initialization avoids startup
 input backpressure.
 
-Supported session settings are `instructions`, `voice`, `temperature`, `tools`,
-`tool_choice` (`auto` or `none`), audio formats, `turn_detection: null`,
-`input_audio_transcription: null`, and audio output modality. Beta uses the flat
-`input_audio_format: "pcm16"`, `output_audio_format: "pcm16"`, `modalities:
-["audio"]` and `voice` fields. `alloy` selects the first local voice in sorted
-order. Other names must occur in the advertised `voices` list. Tools use the
-standard Realtime function schema. Other settings, including speed, forced tool
-choice, history truncation policy and per-response overrides, return an error.
+Session settings that shape the talk are `instructions`, `voice`, `temperature`, `tools`,
+`tool_choice` (`auto` or `none`), the audio formats and `x_yunshu_speak_threshold`. A standard
+Realtime client can connect unchanged: `turn_detection`, `input_audio_transcription`, noise
+reduction, `speed`, the output length, `truncation`, `include`, `tracing` and `prompt` are taken,
+and `session.updated` states what holds (`turn_detection: null`, no transcription, speed 1): the
+model decides the turns itself, and no user transcript is sent. `modalities` containing `audio`
+means `["audio"]` (the words always come with the sound). An OpenAI voice name (`alloy`,
+`marin`, ...) is the checkpoint's default voice, the first of the advertised local voices in
+sorted order (the English one here: name `zh` for a Chinese talk). Other voice names must occur
+in the advertised `voices` list. Tools use the standard Realtime function schema. A forced tool
+choice, text-only output and per-response overrides return an error.
 After initialization the prompt, tools, sampling and voice are fixed; reconnect
 to change them. Rejected updates leave configuration intact.
 

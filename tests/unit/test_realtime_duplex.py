@@ -280,7 +280,7 @@ async def test_send_failure_and_pressure_are_terminal_and_visible(session):
 @pytest.mark.parametrize(
     "update",
     [
-        {"turn_detection": {"type": "server_vad"}},
+        {"modalities": ["text"]},
         {"output_audio_format": "g711_ulaw"},
         {"tool_choice": "required"},
     ],
@@ -423,7 +423,6 @@ async def test_truncate_rejects_a_picture_and_duplicate_item_does_not_queue_it(s
     "event",
     [
         {"type": "session.update", "session": {"modalities": ["text"]}},
-        {"type": "session.update", "session": {"speed": 1.2}},
         {"type": "session.update", "session": {"type": "transcription"}},
         {"type": "transcription_session.update"},
         {"type": "conversation.item.delete", "item_id": "unknown"},
@@ -562,4 +561,51 @@ async def test_telephone_sound_is_decoded_and_resampled(session):
     await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
     [(sound, _)] = engine.row.inputs
     assert sound.shape == (16000,) and np.abs(sound).max() < 1e-3
+    await s._duplex.close()
+
+
+FIRST_MESSAGE = {  # what an ordinary Realtime client sends when it connects
+    "modalities": ["text", "audio"],
+    "voice": "marin",
+    "instructions": "Be brief.",
+    "input_audio_format": "pcm16",
+    "output_audio_format": "pcm16",
+    "input_audio_transcription": {"model": "whisper-1"},
+    "turn_detection": {"type": "server_vad", "threshold": 0.5},
+    "tool_choice": "auto",
+    "temperature": 0.8,
+    "max_response_output_tokens": "inf",
+}
+
+
+@pytest.mark.parametrize("dialect", ["beta", "ga"])
+@pytest.mark.asyncio
+async def test_an_ordinary_client_can_connect_to_a_live_talk(session, dialect):
+    s, engine, socket = session
+    s.dialect = dialect
+    words = FIRST_MESSAGE
+    if dialect == "ga":
+        words = {
+            "type": "realtime",
+            "output_modalities": ["audio"],
+            "instructions": "Be brief.",
+            "audio": {
+                "input": {
+                    "format": {"type": "audio/pcm", "rate": 24000},
+                    "transcription": {"model": "gpt-4o-transcribe"},
+                    "turn_detection": {"type": "semantic_vad"},
+                    "noise_reduction": {"type": "near_field"},
+                },
+                "output": {"voice": "marin", "speed": 1.1},
+            },
+        }
+    await s._handle_event({"type": "session.update", "session": words})
+    assert socket.sent[-1]["type"] == "session.updated", socket.sent[-1]
+    assert s.session.turn_detection is None
+    assert s.session.input_audio_transcription is None
+    assert s.session.modalities == ["audio"] and s.session.voice == "alloy"
+    await s._handle_event({"type": "response.create"})
+    # sent again while the talk goes on, as some clients do: nothing that holds has changed
+    await s._handle_event({"type": "session.update", "session": words})
+    assert socket.sent[-1]["type"] == "session.updated", socket.sent[-1]
     await s._duplex.close()
