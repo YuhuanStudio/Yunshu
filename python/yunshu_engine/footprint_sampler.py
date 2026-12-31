@@ -10,10 +10,15 @@ Enabled by ``YUNSHU_FOOTPRINT_SAMPLE_MS`` (0 = off).
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import sys
 import threading
 from collections.abc import Callable
+
+from yunshu_common.background import FailedTicks
+
+logger = logging.getLogger(__name__)
 
 
 class _RusageV2(ctypes.Structure):
@@ -131,8 +136,12 @@ class FootprintSampler:
         return v
 
     def _run(self) -> None:
+        failed = FailedTicks(logger, "a footprint sample")
         while not self._stop.is_set():
-            self.sample_once()
+            try:
+                self.sample_once()
+            except Exception:  # noqa: BLE001 - one bad reading does not end the peak watch
+                failed()
             self._stop.wait(self.interval_s)
 
     def start(self) -> FootprintSampler:

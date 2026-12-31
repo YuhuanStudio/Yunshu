@@ -43,6 +43,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from yunshu_common.background import FailedTicks
 from yunshu_common.stats import finite_number
 
 logger = logging.getLogger(__name__)
@@ -606,8 +607,12 @@ class HistoryStore:
         self._thread.start()
 
     def _run(self) -> None:
+        failed = FailedTicks(logger, "writing the console's history")
         while not self._stop.wait(self.flush_s):
-            self.flush()
+            try:
+                self.flush()
+            except Exception:  # noqa: BLE001 - the recorder outlives one bad row
+                failed()
 
     def close(self) -> None:
         self._stop.set()

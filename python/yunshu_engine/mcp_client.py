@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from yunshu_common import process_group
+from yunshu_common.background import FailedTicks
 
 from . import settings
 from .mcp_connection import (
@@ -303,8 +304,16 @@ class MCPServerConnection:
             self._keeper = asyncio.create_task(self._keep())
 
     async def _keep(self) -> None:
+        failed = FailedTicks(
+            logger, f"reconnecting MCP server {self.config.server_id!r}"
+        )
         delay = _RETRY_S
-        while not await self._connect_once():
+        while True:
+            try:
+                if await self._connect_once():
+                    return
+            except Exception:  # noqa: BLE001 - tried again after the delay
+                failed()
             self._wake.clear()
             while self.state == "auth_required" and not self._wake.is_set():
                 # only a sign-in helps; it may be done by the yunshu command, in another process
@@ -926,20 +935,24 @@ class MCPClientManager:
             return (str(path),)
 
     async def _watch_file(self) -> None:
+        failed = FailedTicks(logger, "watching the MCP configuration")
         while not self._stop_watching.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stop_watching.wait(), _SIGN_IN_LOOK_S)
             if self._stop_watching.is_set():
                 break
-            signature = self._file_signature()
-            if signature != self._signature:
-                self._signature = signature
-                try:
-                    await self.reload()
-                except (OSError, ValueError):
-                    logger.warning(
-                        "The changed MCP configuration is not readable JSON; keeping the last valid servers"
-                    )
+            try:
+                signature = self._file_signature()
+                if signature != self._signature:
+                    self._signature = signature
+                    try:
+                        await self.reload()
+                    except (OSError, ValueError):
+                        logger.warning(
+                            "The changed MCP configuration is not readable JSON; keeping the last valid servers"
+                        )
+            except Exception:  # noqa: BLE001 - later changes are still picked up
+                failed()
 
     async def reload(self) -> None:
         """Re-read the file, retaining unchanged connections and retiring changed/removed handles."""

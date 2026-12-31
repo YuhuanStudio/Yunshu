@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from yunshu_common.background import FailedTicks
 from yunshu_engine import paths
 from yunshu_engine.external_jobs import ExternalJobs, Host
 from yunshu_engine.memory_admission import HostAdmission
@@ -88,6 +89,10 @@ class LeaseLoop:
         self._wake: asyncio.Event | None = None
         self._due = False
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._tick_failed = FailedTicks(logger, "a job-lease tick")
+        self._step_failed = FailedTicks(logger, "the job-lease step")
+        self._report_failed = FailedTicks(logger, "the report of long waits")
+        self._give_way_failed = FailedTicks(logger, "making job leases give way")
 
     def start(self) -> asyncio.Task:
         self._loop, self._wake = asyncio.get_running_loop(), asyncio.Event()
@@ -181,41 +186,48 @@ class LeaseLoop:
         assert self._wake is not None
         looked = time.monotonic()
         while True:
-            quick = PRESENCE.memory_wanted() and self.jobs.holding()
-            left = looked + (
-                REVOKE_TICK_S
-                if quick
-                else min(TICK_S, GROW_TICK_S)
-                if self.jobs.growing()
-                else TICK_S
-            )
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(
-                    self._wake.wait(), max(0.0, left - time.monotonic())
-                )
-            self._wake.clear()
             try:
-                self.report()
-            except Exception:  # noqa: BLE001 - the report must not end the loop
-                logger.warning("long waits not reported", exc_info=True)
-            if not self.jobs.active():
-                self.jobs.note(*self.served())
-                self._protect()
-                looked = time.monotonic()
-                continue
-            due, self._due = self._due, False
-            if time.monotonic() < left and not due and not PRESENCE.memory_wanted():
-                # a request came or went: the jobs give way at once; they were measured a moment ago
-                try:
-                    await asyncio.to_thread(self.jobs.give_way, self.look())
-                except Exception:  # noqa: BLE001
-                    logger.warning("job leases did not give way", exc_info=True)
-                continue
-            looked = time.monotonic()
+                looked = await self._tick(looked)
+            except Exception:  # noqa: BLE001 - whatever a tick met, the leases live as long as the server
+                self._tick_failed()
+                await asyncio.sleep(TICK_S)
+
+    async def _tick(self, looked: float) -> float:
+        """One wait and one look; returns when the last look was."""
+        assert self._wake is not None
+        quick = PRESENCE.memory_wanted() and self.jobs.holding()
+        left = looked + (
+            REVOKE_TICK_S
+            if quick
+            else min(TICK_S, GROW_TICK_S)
+            if self.jobs.growing()
+            else TICK_S
+        )
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._wake.wait(), max(0.0, left - time.monotonic()))
+        self._wake.clear()
+        try:
+            self.report()
+        except Exception:  # noqa: BLE001 - the report must not keep the jobs from their look
+            self._report_failed()
+        if not self.jobs.active():
+            self.jobs.note(*self.served())
+            self._protect()
+            return time.monotonic()
+        due, self._due = self._due, False
+        if time.monotonic() < left and not due and not PRESENCE.memory_wanted():
+            # a request came or went: the jobs give way at once; they were measured a moment ago
             try:
-                await asyncio.to_thread(self.step)
-            except Exception:  # noqa: BLE001 - a failed look must not end the loop: jobs would stay stopped
-                logger.warning("job lease step failed", exc_info=True)
+                await asyncio.to_thread(self.jobs.give_way, self.look())
+            except Exception:  # noqa: BLE001
+                self._give_way_failed()
+            return looked
+        looked = time.monotonic()
+        try:
+            await asyncio.to_thread(self.step)
+        except Exception:  # noqa: BLE001 - jobs would stay stopped
+            self._step_failed()
+        return looked
 
     def stop(self) -> None:
         """No job may stay stopped without a server to continue it."""
