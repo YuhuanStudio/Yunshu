@@ -45,7 +45,7 @@ Memory values below are **unmeasured planning estimates**, computed separately a
 
 `the user must accept it` marks a HF gate **or** a separate custom agreement; converted community copies do not remove original conditions. No account was used, no gate accepted. Licence descriptions are short summaries; follow the linked text. Custom terms that metadata does not establish remain unknown.
 
-Steps come from each revision's `cli/defaults/defaults.py:MODEL_INFERENCE_STEPS` (SeedVR2's fixed single step comes from its generate method). Yunshu preserves its existing Z-Image defaults (Turbo 4 / base 28), rather than silently adopting the CLI's 9 / 50.
+Steps come from `MODEL_INFERENCE_STEPS` in each mflux revision's CLI defaults (SeedVR2's fixed single step comes from its generate method). Yunshu preserves its existing Z-Image defaults (Turbo 4 / base 28), rather than silently adopting the CLI's 9 / 50.
 
 | Family / variant | 4 bit on disk | 8 bit on disk | Memory plan, 4 / 8 GB | CLI steps | Licence tag and text | Gate / agreement | Downloads of original |
 |---|---|---|---|---|---|---|---|

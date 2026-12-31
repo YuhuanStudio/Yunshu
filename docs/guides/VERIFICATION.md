@@ -1229,7 +1229,7 @@ between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becom
 * every `not judged` change. A name the candidate no longer has is written `module:name`, and the test must mention the module.
 
 The candidate can carry these tests in `python/yunshu_verify/quality_coverage.json`, keyed by exact
-`package/file.py:qualified_function` with a list of pytest node-ids. The gate runs the selected tests on CPU with a fresh
+`<package>/<file>.py:<qualified_function>` with a list of pytest node-ids. The gate runs the selected tests on CPU with a fresh
 `HOME`; only passing tests that execute the changed block count. Skips, xfails, collection failures, and a test that merely
 mentions a function leave the block uncovered. Constants need an executed reader. The result stores the tests and their executed
 lines. Changed gateway and console functions also need this evidence when captures do not reach them; idle engagement counters remain

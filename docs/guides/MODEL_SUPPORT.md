@@ -270,7 +270,7 @@ each checkpoint's own chat template.
   think block unless `enable_thinking` arrives explicitly false, 4.6's template sets the variable to false, and
   MiniCPM5-2B's emits nothing. That spread is the documented rule (`sampling_defaults.request_mode`): a model whose
   template opens a think block thinks unless asked not to, as vLLM does, so no engine-wide `enable_thinking=false` is
-  added for this family. Stock mlx-vlm fills `False` into the template kwargs itself (`prompt_utils.py:972-975` of
+  added for this family. Stock mlx-vlm fills `False` into the template kwargs itself (lines 972-975 of the `prompt_utils` module of
   0.8.0), so a caller that compares the two servers must send the flag explicitly to **both**, or the two render
   different prompts and 4.7 spends its whole budget on reasoning. `scripts/research/s179_speed.py` does exactly that
   (both spellings on every cell, 512 tokens on the thinking cell). A per-checkpoint override is still available in
