@@ -6,6 +6,7 @@ import {
   offered,
   ownVoices,
   parseVoices,
+  qualityStep,
   sampleLanguage,
 } from "../src/voice/voices.ts";
 
@@ -59,4 +60,22 @@ test("a speaking model's voices are its card's, described by the engine's list",
     ],
   );
   assert.equal(ownVoices(listed, []).length, 5);
+});
+
+test("a letter grade is one of four steps, and the better voice of a language is first", () => {
+  assert.deepEqual(
+    ["A", "A-", "B-", "C+", "D-", "F+", undefined].map(qualityStep),
+    [1, 1, 2, 3, 4, 4, 0],
+  );
+  const rows = parseVoices({
+    data: ["C", "A-", undefined, "A", "C+"].map((grade, i) => ({
+      id: `v${i}`,
+      languages: ["en"],
+      grade,
+    })),
+  });
+  assert.deepEqual(
+    grouped(rows, "en")[0]!.voices.map((v) => v.id),
+    ["v3", "v1", "v4", "v0", "v2"],
+  );
 });

@@ -40,6 +40,10 @@ OPENAI_VOICE_ALIASES = {
     "cedar": "am_adam",
 }
 
+# a median pitch outside this band says which gender a recording is; inside it, nothing is said
+CLEAR_MALE_HZ = 125
+CLEAR_FEMALE_HZ = 200
+
 # model types whose speaker is whatever they sample unless given a recording
 _SAMPLED = ("fish_qwen3_omni", "fish_drama3", "voxcpm", "voxcpm2")
 
@@ -155,13 +159,17 @@ def _reference_voices(path: Path, config: dict[str, Any]) -> list[dict[str, Any]
         # the maker names each reference recording after its language
         if voice in ("zh", "en"):
             entry["languages"] = [voice]
-            entry["speaks"] = ["zh", "en"]
         file = next(
             (path / n for k, n in recordings.items() if k.lower() == voice), None
         )
         if file is not None and file.is_file():
-            if pitch := _pitch(_recorded_pitch(str(file), file.stat().st_mtime)):
+            hz = _recorded_pitch(str(file), file.stat().st_mtime)
+            if pitch := _pitch(hz):
                 entry["pitch"] = pitch
+            # the maker names no gender; it is said only where the recording leaves no doubt
+            if hz and not CLEAR_MALE_HZ < hz < CLEAR_FEMALE_HZ:
+                entry["gender"] = "female" if hz >= CLEAR_FEMALE_HZ else "male"
+                entry["gender_measured"] = True
         out.append(entry)
     if out:
         out.insert(

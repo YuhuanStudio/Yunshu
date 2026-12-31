@@ -1,23 +1,30 @@
 /**
  * The one list a voice is chosen from: name, a line of what it is, and a button that plays it. Built of YunUI's popover,
- * search, select, list row and icon button: its `Picker` has no place for a second control on a row.
+ * menu search, menu, list row and icon button: its `Picker` has no place for a second control on a row.
  */
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSearch,
+  DropdownMenuTrigger,
   IconButton,
   ListItem,
   Popover,
   PopoverContent,
   PopoverTrigger,
-  SearchInput,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Spinner,
 } from "@yuhuanowo/yunui";
-import { Check, ChevronDown, Play, Square } from "lucide-react";
+import {
+  AudioLines,
+  Check,
+  ChevronDown,
+  ListFilter,
+  Play,
+  Square,
+} from "lucide-react";
 import {
   useEffect,
   useId,
@@ -51,7 +58,7 @@ import {
   sampleLanguage,
   type Voice,
 } from "./voices.ts";
-import { voiceLine, voiceTitle } from "./words.ts";
+import { voiceEssence, voiceLine, voiceNote, voiceTitle } from "./words.ts";
 
 /** The voices of a speech model (of the loaded one when none is named); null while asking. */
 export function useVoices(
@@ -87,8 +94,7 @@ export function VoicePicker({
   onChange,
   label,
   className = "w-full",
-  variant = "outline",
-  size,
+  chip,
   align = "start",
 }: {
   connection: Connection;
@@ -100,8 +106,8 @@ export function VoicePicker({
   /** Accessible name of the control. */
   label: string;
   className?: string;
-  variant?: "outline" | "ghost";
-  size?: "sm";
+  /** Beside a composer's tool chip, as part of it: the voice icon with the name, or the icon alone. */
+  chip?: "name" | "icon";
   /** Which edge of the control the list lines up with. */
   align?: "start" | "end";
 }) {
@@ -120,6 +126,8 @@ export function VoicePicker({
   const title = current
     ? voiceTitle(current)
     : value.slice(0, 1).toUpperCase() + value.slice(1);
+  const essence = current ? voiceEssence(current, locale) : "";
+  const name = [`${label}: ${title}`, essence].filter(Boolean).join(" · ");
   const long = all.length > LONG;
   const groups = grouped(all, locale);
   const headed = long && groups.length > 1;
@@ -218,7 +226,7 @@ export function VoicePicker({
               {line && (
                 <span
                   className="text-muted-foreground text-2xs block truncate"
-                  title={line}
+                  title={voiceNote(v, locale)}
                 >
                   {line}
                 </span>
@@ -229,6 +237,8 @@ export function VoicePicker({
           {model && v.preview && (
             <IconButton
               size="sm"
+              // a round button one can see, filled while it sounds
+              className={`shrink-0 rounded-full ${sounding ? "bg-foreground! text-background!" : "bg-muted"}`}
               data-play={v.id}
               pressed={sounding}
               aria-describedby={what}
@@ -296,19 +306,40 @@ export function VoicePicker({
       {/* the box a settings row and a form size, as they size the other fields */}
       <div className={className}>
         <PopoverTrigger asChild>
-          <Button
-            variant={variant}
-            size={size}
-            // a field beside the console's other fields, not a button
-            className={`w-full justify-between gap-2 ${variant === "outline" ? "bg-card text-sm font-medium" : ""}`}
-            aria-label={title ? `${label}: ${title}` : label}
-            data-testid="voice-picker"
-          >
-            <span className="min-w-0 truncate">
-              {title || t("common.voice.none")}
-            </span>
-            <ChevronDown size={14} aria-hidden className="shrink-0" />
-          </Button>
+          {chip ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={`bg-selected text-foreground h-8 min-w-0 gap-1.5 rounded-full ${chip === "icon" ? "w-8 px-0" : "px-2.5"}`}
+              aria-label={name}
+              title={name}
+              data-testid="voice-picker"
+            >
+              <AudioLines size={14} aria-hidden className="shrink-0" />
+              {chip === "name" && (
+                <span className="min-w-0 truncate">{title}</span>
+              )}
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              // a field beside the console's other fields, not a button
+              className="bg-card w-full justify-between gap-2 text-sm font-medium"
+              aria-label={name}
+              data-testid="voice-picker"
+            >
+              <span className="min-w-0 flex-1 truncate text-left">
+                {title || t("common.voice.none")}
+                {essence && (
+                  <span className="text-muted-foreground font-normal">
+                    {" · "}
+                    {essence}
+                  </span>
+                )}
+              </span>
+              <ChevronDown size={14} aria-hidden className="shrink-0" />
+            </Button>
+          )}
         </PopoverTrigger>
       </div>
       <PopoverContent
@@ -319,34 +350,46 @@ export function VoicePicker({
         aria-label={label}
       >
         {long && (
-          <div className="flex flex-col gap-2">
-            <SearchInput
-              size="sm"
+          <div className="flex items-center gap-1">
+            <DropdownMenuSearch
+              className="m-0 min-w-0 flex-1"
               value={query}
-              onChange={setQuery}
-              clearLabel={t("common.voice.clearSearch")}
-              placeholder={t("common.voice.search")}
-              aria-label={t("common.voice.search")}
+              onValueChange={setQuery}
+              labels={{
+                search: t("common.voice.search"),
+                clear: t("common.voice.clearSearch"),
+              }}
             />
             {groups.length > 1 && (
-              <Select
-                value={language || "all"}
-                onValueChange={(v) => setLanguage(v === "all" ? "" : v)}
-              >
-                <SelectTrigger aria-label={t("common.voice.language")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">
-                    {t("common.voice.allLanguages")}
-                  </SelectItem>
-                  {groups.map((g) => (
-                    <SelectItem key={g.key} value={g.key}>
-                      {heading(g.key)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton
+                    size="sm"
+                    pressed={!!language}
+                    label={
+                      language
+                        ? `${t("common.voice.language")}: ${heading(language)}`
+                        : t("common.voice.language")
+                    }
+                    icon={<ListFilter />}
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuRadioGroup
+                    value={language || "all"}
+                    onValueChange={(v) => setLanguage(v === "all" ? "" : v)}
+                  >
+                    <DropdownMenuRadioItem value="all">
+                      {t("common.voice.allLanguages")}
+                    </DropdownMenuRadioItem>
+                    {groups.map((g) => (
+                      <DropdownMenuRadioItem key={g.key} value={g.key}>
+                        {heading(g.key)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </div>
         )}
@@ -372,17 +415,6 @@ export function VoicePicker({
         {talking && (
           <p className="text-muted-foreground text-2xs m-0 px-2">
             {t("common.voice.live")}
-          </p>
-        )}
-        {all.some((v) => v.pitch || v.grade || v.description) && (
-          <p className="text-muted-foreground text-2xs m-0 px-2">
-            {[
-              all.some((v) => v.pitch) && t("common.voice.measured"),
-              all.some((v) => v.grade || v.description) &&
-                t("common.voice.sources"),
-            ]
-              .filter(Boolean)
-              .join(t("common.sentenceGap"))}
           </p>
         )}
       </PopoverContent>

@@ -83,6 +83,10 @@ test("a model that speaks: the reply is heard, kept with its words, in the chose
   await page.getByRole("menuitemcheckbox", { name: /朗讀回答/ }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
+  // the voice stands right behind the chip, and only while answers are spoken
+  await expect(composer(page).getByTestId("voice-picker")).toHaveText(
+    "Default_female",
+  );
   await composer(page).getByTestId("voice-picker").click();
   await page
     .getByTestId("voice-list")

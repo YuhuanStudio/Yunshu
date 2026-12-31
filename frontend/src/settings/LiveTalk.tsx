@@ -37,7 +37,8 @@ import {
   type RealtimeProbe,
 } from "../realtime-probe";
 import { modelLabel, type Engine } from "../ui";
-import { useVoices, VoicePicker } from "../voice/VoicePicker";
+import { VoiceField } from "../voice/VoiceField";
+import { useVoices } from "../voice/VoicePicker";
 import { bare, offered, ownVoices } from "../voice/voices.ts";
 import { voiceTitle } from "../voice/words.ts";
 
@@ -253,9 +254,8 @@ function Voice({
           ) : undefined
         }
         control={
-          <VoicePicker
-            align="end"
-            className={WIDE}
+          <VoiceField
+            className="w-full @md:w-80"
             connection={connection}
             model={(own ? main?.id : choice.tts) ?? ""}
             voices={offers}

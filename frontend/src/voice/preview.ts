@@ -1,3 +1,4 @@
+import { audioPeaks } from "@yuhuanowo/yunui/patterns";
 /** The one sample that sounds: starting another stops it. No React; the picker reads it as an external store. */
 import { buildUrl, type Connection } from "../api.ts";
 
@@ -9,7 +10,14 @@ export interface SampleRequest {
 
 export type Sample =
   | { key: ""; status: "idle" }
-  | { key: string; status: "loading" | "playing" }
+  | { key: string; status: "loading" }
+  | {
+      key: string;
+      status: "playing";
+      /** The loudness along the sound, and how much of it has sounded (0..1). */
+      peaks?: number[];
+      progress: number;
+    }
   | {
       key: string;
       /** The model is not loaded and loading it is something to agree to. */
@@ -19,6 +27,8 @@ export type Sample =
     }
   | { key: string; status: "failed"; code: string; reason: string };
 
+/** Bars of a sample's drawing. */
+export const BARS = 36;
 const IDLE: Sample = { key: "", status: "idle" };
 let now: Sample = IDLE;
 let abort: AbortController | null = null;
@@ -93,13 +103,19 @@ export async function playSample(
         });
       return fail(error?.code ?? "", error?.message ?? `HTTP ${r.status}`);
     }
-    const url = URL.createObjectURL(await r.blob());
-    if (abort !== control) return URL.revokeObjectURL(url);
+    const blob = await r.blob();
+    const peaks = await audioPeaks(blob, BARS).catch(() => undefined);
+    if (abort !== control) return;
+    const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     sound = { audio, url };
     audio.onended = () => sound?.audio === audio && stopSample();
+    const heard = (progress: number) =>
+      abort === control && set({ key, status: "playing", peaks, progress });
+    audio.ontimeupdate = () =>
+      heard(audio.duration ? audio.currentTime / audio.duration : 0);
     await audio.play();
-    if (abort === control) set({ key, status: "playing" });
+    heard(0);
   } catch (e) {
     if (!control.signal.aborted)
       fail("", e instanceof Error ? e.message : String(e));

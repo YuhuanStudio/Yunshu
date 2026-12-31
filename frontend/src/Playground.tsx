@@ -2570,7 +2570,8 @@ function PlaygroundPage({
         tool.disabled = true;
         tool.description = t("playground.speak.noTools");
       });
-    composerTools.unshift({
+    // on, its chip is the last: the voice stands right behind it, as part of it
+    composerTools[speaking ? "push" : "unshift"]({
       id: "speak",
       label: t("playground.speak.switch"),
       description: t("playground.speak.note"),
@@ -3410,19 +3411,21 @@ function PlaygroundPage({
         if (saved) applyPreset(saved, saved.name);
       }
     },
+    toolbar:
+      speaking && !compare ? (
+        <Suspense fallback={null}>
+          <SpokenVoice
+            connection={connection}
+            model={model}
+            names={voicesHere}
+            value={voice}
+            compact={phone}
+            onChange={(v) => chooseSpoken({ on: true, voice: v })}
+          />
+        </Suspense>
+      ) : undefined,
     meter: (
       <>
-        {speaking && !compare && (
-          <Suspense fallback={null}>
-            <SpokenVoice
-              connection={connection}
-              model={model}
-              names={voicesHere}
-              value={voice}
-              onChange={(v) => chooseSpoken({ on: true, voice: v })}
-            />
-          </Suspense>
-        )}
         {/* on a phone the room is the model name's: the usage is in the title bar's menu there */}
         {!phone && context.used > 0 && (
           <Suspense fallback={null}>

@@ -10,6 +10,7 @@ export default function SpokenVoice({
   names,
   value,
   onChange,
+  compact,
 }: {
   connection: Connection;
   model: string;
@@ -17,13 +18,13 @@ export default function SpokenVoice({
   names: readonly string[];
   value: string;
   onChange: (id: string) => void;
+  /** A phone: the icon alone. */
+  compact: boolean;
 }) {
   const listed = useVoices(connection, model);
   return (
     <VoicePicker
-      variant="ghost"
-      align="end"
-      size="sm"
+      chip={compact ? "icon" : "name"}
       className="max-w-40"
       connection={connection}
       model={model}

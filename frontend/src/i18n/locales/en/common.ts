@@ -65,7 +65,6 @@ const common: Shape<typeof zh> = {
   "outage.pausedWhy":
     "It sends nothing to any engine meanwhile ({reason}); data resumes by itself.",
   "voice.custom": "Your recording",
-  "voice.reference": "Speaks after a recording",
   "voice.female": "Female",
   "voice.male": "Male",
   "voice.dialect.beijing": "Beijing accent",
@@ -73,7 +72,6 @@ const common: Shape<typeof zh> = {
   "voice.pitch.low": "Low pitch",
   "voice.pitch.medium": "Medium pitch",
   "voice.pitch.high": "High pitch",
-  "voice.grade": "Maker's grade {grade}",
   "voice.speaks": "Speaks {languages}",
   "voice.yours": "Your voices",
   "voice.multi": "Several languages",
@@ -95,7 +93,6 @@ const common: Shape<typeof zh> = {
   "voice.askUnload": "This unloads {models}.",
   "voice.load": "Load and play",
   "voice.measured": "Pitch is measured from the sound.",
-  "voice.sources": "Descriptions and grades are the maker's.",
   "voice.said.qwen3_omni.chelsie":
     "A honeyed, velvety voice that carries a gentle warmth and luminous clarity.",
   "voice.said.qwen3_omni.ethan":
@@ -122,5 +119,20 @@ const common: Shape<typeof zh> = {
     "Described to the model as a calm young male voice with warm tone",
   "voice.said.preset.aiden":
     "Described to the model as a neutral young voice with moderate pace",
+  "voice.builtIn": "Built-in {language} voice",
+  "voice.builtInWith": "Built-in {language} voice, {gender}",
+  "voice.essence": "{language}, {gender}",
+  "voice.quality.1": "Very good quality",
+  "voice.quality.2": "Good quality",
+  "voice.quality.3": "Fair quality",
+  "voice.quality.4": "Rougher quality",
+  "voice.gradeNote": "Maker's grade {grade} (the model's VOICES.md)",
+  "voice.choose": "Choose a voice",
+  "voice.change": "Change",
+  "voice.done": "Done",
+  "voice.close": "Close",
+  "voice.playShort": "Listen",
+  "voice.stopShort": "Stop",
+  "voice.makingShort": "Making",
 };
 export default common;

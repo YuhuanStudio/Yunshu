@@ -19,8 +19,8 @@ const voice = (
   ...extra,
 });
 const MANY = [
+  voice("af_bella", "Bella", "en-US", "female", { grade: "C" }),
   voice("af_heart", "Heart", "en-US", "female", { grade: "A" }),
-  voice("af_bella", "Bella", "en-US", "female"),
   voice("am_adam", "Adam", "en-US", "male", {
     pitch: { band: "low", hz: 110, measured: true },
   }),
@@ -78,18 +78,30 @@ test("a long list: the person's own, then the page's language, said by name, sea
   await expect(headings.first()).toHaveText("你的聲音");
   await expect(headings.nth(1)).toHaveText("中文");
   await expect(entry(page, "am_adam")).toContainText("男聲 · 音高偏低");
-  await expect(entry(page, "af_heart")).toContainText("女聲 · 原廠評級 A");
+  await expect(entry(page, "af_heart")).toContainText("女聲 · 音質很好");
+  // the maker's own letter is in the tooltip, not in the list
+  await expect(entry(page, "af_heart")).not.toContainText("評級");
+  await expect(entry(page, "af_heart").getByTitle(/原廠評級 A/)).toBeVisible();
   // no control inside a control
   expect(await list(page).locator("button button").count()).toBe(0);
-  await list(page).getByRole("searchbox", { name: "搜尋聲音" }).fill("siwis");
+  // within a language the better ones first
+  const american = list(page).locator('section[aria-label="英文（美國）"]');
+  await expect(american.locator("[data-voice]").first()).toHaveAttribute(
+    "data-voice",
+    "af_heart",
+  );
+  await list(page).getByRole("textbox", { name: "搜尋聲音" }).fill("siwis");
   await expect(list(page).locator("[data-voice]")).toHaveCount(1);
-  await list(page).getByRole("searchbox", { name: "搜尋聲音" }).fill("");
-  await list(page).getByRole("combobox", { name: "語言" }).click();
-  await page.getByRole("option", { name: "日文" }).click();
+  await list(page).getByRole("textbox", { name: "搜尋聲音" }).fill("");
+  await list(page).getByRole("button", { name: "語言" }).click();
+  await page.getByRole("menuitemradio", { name: "日文" }).click();
   await expect(list(page).locator("[data-voice]")).toHaveCount(1);
   await entry(page, "jf_alpha").click();
   await expect(list(page)).toHaveCount(0);
-  await expect(page.getByTestId("speech-voice")).toContainText("Alpha");
+  // closed, it says whose language and which gender beside the name
+  await expect(page.getByTestId("speech-voice")).toContainText(
+    "Alpha · 日文女聲",
+  );
 });
 
 test("one sample sounds at a time, the same button stops it, and leaving the list does", async ({
@@ -186,8 +198,8 @@ test("two voices are a short list without search or filter, in the other languag
     voice("am_adam", "Adam", "en-US", "male"),
   ]);
   await expect(list(page).locator("[data-voice]")).toHaveCount(2);
-  await expect(list(page).getByRole("searchbox")).toHaveCount(0);
-  await expect(list(page).getByRole("combobox")).toHaveCount(0);
+  await expect(list(page).getByRole("textbox")).toHaveCount(0);
+  await expect(list(page).getByRole("button", { name: "語言" })).toHaveCount(0);
   await expect(entry(page, "chelsie")).toContainText(
     "A honeyed, velvety voice",
   );

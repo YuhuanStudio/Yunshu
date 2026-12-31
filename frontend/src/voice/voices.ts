@@ -97,6 +97,27 @@ export interface VoiceGroup {
   voices: Voice[];
 }
 
+/** A maker's letter grade as one of four steps, 1 the best; 0 where there is none. */
+export function qualityStep(grade: string | undefined): 0 | 1 | 2 | 3 | 4 {
+  const letter = grade?.[0];
+  return letter === "A"
+    ? 1
+    : letter === "B"
+      ? 2
+      : letter === "C"
+        ? 3
+        : letter === "D" || letter === "F"
+          ? 4
+          : 0;
+}
+
+/** Higher is better; a voice without a grade stands behind the graded ones. */
+const gradeValue = (grade: string | undefined): number =>
+  grade
+    ? "FDCBA".indexOf(grade[0]!) * 3 +
+      (grade[1] === "+" ? 1 : grade[1] === "-" ? -1 : 0)
+    : -2;
+
 /** The person's own first, then the page's language, then the others by name; unnamed languages last. */
 export function grouped(
   voices: readonly Voice[],
@@ -120,7 +141,10 @@ export function grouped(
             ? 1
             : 2;
   return [...groups]
-    .map(([key, rows]) => ({ key, voices: rows }))
+    .map(([key, rows]) => ({
+      key,
+      voices: rows.sort((a, b) => gradeValue(b.grade) - gradeValue(a.grade)),
+    }))
     .sort(
       (a, b) =>
         rank(a.key) - rank(b.key) ||

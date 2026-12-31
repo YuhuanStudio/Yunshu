@@ -99,7 +99,29 @@ def test_a_reference_voice_is_named_by_its_language_and_alloy_stands_for_the_fir
     )
     alias, en, zh = voices_of(root)
     assert alias["id"] == "alloy" and alias["alias_of"] == "en"
-    assert en["languages"] == ["en"] and zh["speaks"] == ["zh", "en"]
+    assert en["languages"] == ["en"] and zh["languages"] == ["zh"]
+    assert "gender" not in en  # no recording, nothing to measure
+
+
+@pytest.mark.parametrize(
+    ("hz", "gender"), [(100, "male"), (165, None), (240, "female")]
+)
+def test_a_recording_says_the_gender_only_when_its_pitch_leaves_no_doubt(
+    tmp_path, monkeypatch, hz, gender
+):
+    root = _folder(
+        tmp_path,
+        "o",
+        {
+            "yunshu_speech": {
+                "voices": {"zh": "a"},
+                "reference_voices": {"zh": "zh.wav"},
+            }
+        },
+    )
+    (root / "zh.wav").write_bytes(_wav())
+    monkeypatch.setattr(voice_catalog, "_recorded_pitch", lambda *_a: hz)
+    assert voices_of(root)[1].get("gender") == gender
 
 
 def test_pitch_is_the_fundamental_of_the_sound():
