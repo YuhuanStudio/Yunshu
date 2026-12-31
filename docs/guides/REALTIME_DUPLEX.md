@@ -67,7 +67,9 @@ Input audio is **16000 Hz, mono, signed little-endian PCM16**, base64 encoded in
 `input_audio_buffer.append.audio`. There is no WAV header. The client resamples its
 capture rate before sending. Each model step consumes exactly 16000 samples
 (32000 bytes). Short appends accumulate until a complete second is available.
-Send microphone silence too: silence lets the model answer and finish turns.
+Send microphone silence too: silence lets the model answer and finish turns. A second of digital silence (every
+sample zero, as a muted microphone gives) is heard with the noise of a quiet room added at -60 dB: the model was
+trained on recordings and talked unasked at exact zeros.
 `input_audio_buffer.commit` is optional; it acknowledges complete input and rejects
 an unfinished second. It does not trigger VAD or create an ASR transcript.
 
@@ -185,7 +187,8 @@ The source and tiny CPU tests do not establish real-model latency or speech
 quality. Run the committed harness via gpuq with `--priority -3 --quiet`, declaring
 the measured peak plus 5 GB. Supply an existing local MiniCPM-o 5.5 conversion
 including speech assets, and a **human-recorded Traditional Chinese question** as
-mono PCM16 16 kHz WAV. Mark the question's actual end inside the recording:
+mono PCM16 16 kHz WAV (a question, not the checkpoint's voice sample). Mark the question's actual end inside the
+recording:
 
 ```bash
 scripts/dev/gpuq submit --priority -3 --quiet --label duplex-check --mem-gb PEAK_PLUS_5 -- \
