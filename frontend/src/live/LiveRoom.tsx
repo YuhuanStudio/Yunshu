@@ -47,7 +47,7 @@ import { openSecure, useHttpsPort } from "../move-origin.ts";
 import type { Written } from "./live-memory";
 import { chatPrefs } from "../chat-prefs.ts";
 import { useLocalStore } from "../local-store.ts";
-import { useTaiwan } from "../zh-tw.ts";
+import { speechInTaiwan, useTaiwan } from "../zh-tw.ts";
 import { captionTail, orbStateOf } from "./live-orb";
 import type { LiveSession, LiveTurn } from "./live-session";
 import { HandOver, LiveTasks } from "./LiveTasks";
@@ -145,6 +145,12 @@ export function useCall(
   return { now, state, words, level, orb };
 }
 
+/** What was said, in the page's script. */
+function Spoken({ text }: { text: string }) {
+  const on = !!useLocalStore(chatPrefs).taiwan || speechInTaiwan();
+  return useTaiwan(text, on) || t("studio.live.spoken");
+}
+
 /** Everything that was said, by who said it. */
 function Transcript({
   turns,
@@ -163,7 +169,7 @@ function Transcript({
           avatar={x.role === "user" ? undefined : <BrandMark size={20} />}
           badges={x.cut ? <Badge>{t("studio.live.interrupted")}</Badge> : null}
         >
-          {x.text || t("studio.live.spoken")}
+          <Spoken text={x.text} />
         </ChatMessage>
       ))}
     </div>
@@ -220,7 +226,7 @@ export function Call({
   const picked = useRef(false);
   const turns = [...earlier, ...now.turns].filter((x) => x.text || x.spoken);
   // the two lines under the orb, in Taiwan's words when that is chosen
-  const taiwan = !!useLocalStore(chatPrefs).taiwan;
+  const taiwan = !!useLocalStore(chatPrefs).taiwan || speechInTaiwan();
   const last = useTaiwan(turns.at(-1)?.text ?? "", taiwan);
   const prior = useTaiwan(turns.at(-2)?.text ?? "", taiwan);
   const stopped = now.state === "error";

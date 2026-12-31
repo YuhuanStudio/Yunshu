@@ -42,6 +42,7 @@ import {
 import { LiveAsk, useLiveChoice } from "./LiveSetup";
 import { registerCall } from "./call.ts";
 import { isActive, type News, type Task } from "./task-bus";
+import { spokenAsShown } from "../zh-tw.ts";
 import { callsWith, taskBus } from "./task-shared";
 import { newsText, taskTools } from "./task-tools";
 
@@ -287,10 +288,9 @@ export default function LiveCall({
   function finish() {
     attempt.current++;
     const live = current.current;
-    const turns = [
-      ...before.current,
-      ...(live?.getSnapshot().turns ?? []),
-    ].filter((x) => x.text);
+    const turns = [...before.current, ...(live?.getSnapshot().turns ?? [])]
+      .filter((x) => x.text)
+      .map((x) => ({ ...x, text: spokenAsShown(x.text) }));
     live?.end();
     current.current = null;
     before.current = [];
