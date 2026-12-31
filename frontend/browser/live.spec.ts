@@ -331,6 +331,7 @@ test("screen sharing: a sign, the newest frame with each turn, one press to stop
 
 test("a model that cannot see keeps camera and screen off and says why", async ({
   page,
+  browserName,
 }) => {
   await live(page);
   await start(page);
@@ -341,7 +342,8 @@ test("a model that cannot see keeps camera and screen off and says why", async (
   const camera = press(page, "開啟相機");
   await expect(camera).toHaveAccessibleDescription(/這個模型看不到畫面/);
   await press(page, "靜音").focus();
-  await page.keyboard.press("Tab");
+  // Safari's Tab goes past buttons unless Option is held
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
   await expect(camera).toBeFocused();
   await expect(page.getByText("這個模型看不到畫面").last()).toBeVisible();
 });
@@ -784,6 +786,10 @@ for (const width of [1440, 1100, 390])
     const words = await left(task.getByText("a red fox").first());
     const picture = await left(task.locator("img").first());
     expect(Math.abs(words - picture)).toBeLessThanOrEqual(1);
+    // the picture is what was asked for: it is shown to be looked at, not as a stamp
+    expect(
+      (await task.locator("img").first().boundingBox())!.width,
+    ).toBeGreaterThan(240);
     const panel = page.locator("aside").filter({ has: task });
     if (await panel.count()) {
       // where its words begin, not its box
@@ -797,6 +803,17 @@ for (const width of [1440, 1100, 390])
         );
       expect(Math.abs(heading - words)).toBeLessThanOrEqual(1);
       expect(heading - (await left(panel))).toBeGreaterThanOrEqual(12);
+      // one surface: the call has no fill of its own beside the window's, and the orb stays over the middle
+      const call = page.locator('[data-yunui="live-call"]');
+      expect(
+        await call.evaluate((e) => getComputedStyle(e).backgroundColor),
+      ).toBe("rgba(0, 0, 0, 0)");
+      if (width === 1440) {
+        const box = (await call.boundingBox())!;
+        expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(
+          1,
+        );
+      }
     }
   });
 

@@ -121,6 +121,62 @@ TREE_PATHS = (
     "pyproject.toml",
 )
 
+# Quality captures run the arm's serving packages, but use the submitting
+# tool's capture hooks. Judge, queue and report commits are not engine changes.
+CAPTURE_TREE_PATHS = (
+    "python/yunshu_engine",
+    "python/yunshu_kv",  # older arms may still ship this package
+    "python/yunshu_gateway",
+    "python/yunshu_cli",
+    "python/yunshu_common",
+    "uv.lock",
+    "pyproject.toml",
+)
+
+
+def capture_tree_id(tree: str | Path) -> str | None:
+    """Serving source content, including relevant dirty edits and untracked files.
+
+    Unlike an arm's commit id, a report-only commit or dirty judge leaves this
+    unchanged. Never cache by commit: a working-tree engine edit matters too.
+    Missing/non-git or unreadable trees fall back to the caller's arm identity.
+    """
+    root = Path(tree)
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                *CAPTURE_TREE_PATHS,
+            ],
+            capture_output=True,
+            timeout=30,
+        )
+        if (
+            result.returncode
+            or not result.stdout
+            or not (root / "python/yunshu_engine").is_dir()
+        ):
+            return None
+        h = hashlib.sha256()
+        for name in sorted(set(result.stdout.split(b"\0")) - {b""}):
+            path = root / os.fsdecode(name)
+            h.update(name + b"\0")
+            if not path.exists() and not path.is_symlink():
+                h.update(b"deleted\0")
+            else:
+                h.update(hashlib.sha256(path.read_bytes()).digest())
+        return "capture-tree:" + h.hexdigest()[:20]
+    except (OSError, subprocess.SubprocessError):
+        return None
+
 
 def tree_id(tree: str | Path) -> str | None:
     """Identity of what a clean checkout serves and measures with: the git hashes of the engine, kv and verify sources and the lock files.

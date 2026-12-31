@@ -147,7 +147,7 @@ class Gpuq:
             "--label",
             label,
             "--timeout",
-            str(timeout_min),
+            f"{timeout_min}m",
             "--stall",
             str(stall_min),
             "--mem-gb",
@@ -155,6 +155,9 @@ class Gpuq:
             "--priority",
             str(priority),
         ]
+        # Durations here are computed by the tool in minutes, not typed by somebody who may have taken the unit
+        # for seconds: confirmed, so one that the queue raises from its history past 4 hours is not refused.
+        cmd.append("--long")
         if timeout_min <= 10:
             # Preserve the declared short lane even when learned_timeout would
             # otherwise inflate this wrapper beyond ten minutes. gpuq --short

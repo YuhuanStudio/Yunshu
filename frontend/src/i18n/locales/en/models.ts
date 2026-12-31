@@ -396,6 +396,9 @@ const models: Shape<typeof zh> = {
   "detail.live.sparkSpeed": "Speed, last {n} requests",
   "detail.live.sparkTtft": "Time to first token, last {n} requests",
   "detail.live.recentTitle": "Recent requests",
+  "detail.live.oneRequest": "A trend needs two requests",
+  "detail.live.oneRequestWhy":
+    "One has finished; the line is drawn from the second on.",
   "detail.live.noRequests": "No finished requests yet",
   "detail.live.noRequestsWhy":
     "The engine's request log holds no finished request for this model since it started; requests appear here as soon as one completes.",

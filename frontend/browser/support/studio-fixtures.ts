@@ -1,3 +1,4 @@
+import { quietFeed } from "./quiet-feed";
 import { deflateSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 
@@ -112,6 +113,7 @@ export interface StudioMock {
 
 /** Routes for every Studio endpoint, answering with the wire shapes the engine uses. */
 export async function installStudio(page: Page): Promise<StudioMock> {
+  await quietFeed(page);
   const mock: StudioMock = {
     hangImages: false,
     videoPolls: 0,

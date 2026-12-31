@@ -394,3 +394,17 @@ test("structured output tester tells JSON from schema violations", async ({
   await expect(result).toContainText("不符合 schema");
   await expect(result).toContainText("$.temperature_c type");
 });
+
+test("one finished request is not called none: the trend says it needs two", async ({
+  page,
+}) => {
+  await install(page, {
+    "/v1/yunshu/requests/recent": list([ring({ request_id: "only" })]),
+  });
+  await page.goto("/console/#/models/Qwen3.5-9B", {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(page.getByTestId("model-trend")).toContainText(
+    "趨勢要兩個請求才畫得出來",
+  );
+});

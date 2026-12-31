@@ -57,6 +57,19 @@ def test_a_requeued_copy_is_the_same_job(q):
     assert copy["requeue_of"] == jid and copy["state"] == "pending"
 
 
+def test_submit_declared_output_is_not_refused_as_a_missing_input(q, tmp_path):
+    output = tmp_path / "future" / "now.json"
+    jid = q.submit(
+        [sys.executable, "-c", "pass", "--result", str(output)],
+        "new-result",
+        5,
+        -3,
+        outputs=[str(output)],
+    )
+    assert read(q, jid)["outputs"] == [str(output)]
+    assert not output.exists()
+
+
 def test_a_job_that_hangs_gets_one_raise(q):
     pf = q.gpuq_preflight
     now, history, limits = 1_000_000.0, [], []

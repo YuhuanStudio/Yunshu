@@ -381,7 +381,7 @@ WITH_US: dict[str, str] = {
     "alpha": "yes for Qwen-Image-2.1 — `background: transparent`",
     "model": "yes — `model`",
     "vae_tiling": "yes, by itself above a megapixel, so a chat beside a big picture keeps answering",
-    "preview": "yes for Z-Image and Qwen-Image-2.1 (plain/Turbo): `preview_interval` on the progress stream, or `stream` with `partial_images` on generations; other declared models refuse halfway pictures by name",
+    "preview": "yes for Z-Image and Qwen-Image-2.1 (plain/Turbo): `preview_interval` on the progress stream, or `stream` with `partial_images` on generations; other declared models send no halfway picture, only the finished one",
     "scheduler": "not yet — the model's own schedule",
     "references_redux": "not yet",
     "auto_mask": "not yet — you draw the mask yourself",

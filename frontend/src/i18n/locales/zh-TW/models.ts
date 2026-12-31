@@ -367,6 +367,8 @@ const models = {
   "detail.live.sparkSpeed": "速度，最近 {n} 個請求",
   "detail.live.sparkTtft": "首字延遲，最近 {n} 個請求",
   "detail.live.recentTitle": "最近的請求",
+  "detail.live.oneRequest": "趨勢要兩個請求才畫得出來",
+  "detail.live.oneRequestWhy": "已完成 1 個，第 2 個起畫線。",
   "detail.live.noRequests": "尚無已完成的請求",
   "detail.live.noRequestsWhy":
     "自引擎啟動以來，請求紀錄中沒有此模型的已完成請求；請求一完成就會出現在這裡。",

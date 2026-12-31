@@ -15,7 +15,7 @@ frozen the instant user traffic arrives.
 | Preemption | A request appears: `SIGSTOP` to the job's own process group (the queue starts each job in its own session; nothing else is ever signalled, never the server). |
 | Resume | `SIGCONT` after the servers have been idle for `idle_resume_s` (default 30 s). |
 | Pause record | Each interval is stored in the job JSON (`pauses: [[t0, t1], ...]`, wall-clock) and in the file named by `$GPUQ_PAUSE_FILE`. |
-| Timeouts | `--timeout` and `--stall` count active time only; paused time is excluded. |
+| Timeouts | `--timeout` accepts minutes (bare numbers), `90m` or `2h`; above 240 minutes requires `--long`. It echoes hours at submit. `--timeout` and `--stall` count active time only; paused time is excluded. |
 | Memory admission | A job declares `--mem-gb` (default 24, 0 with `--serving-ok`). It starts only if `free - mem_gb >= reserve_gb` (default 16, free = `psutil` available or `vm_stat` free + inactive + speculative + purgeable). |
 | Bypass | `--serving-ok` skips the idle gate and serving pauses (CPU-only jobs). Priority preemption still applies. |
 | Priority preemption (Q01) | Pending p>=0 work can `SIGSTOP` a running p<=-1 job when memory admits both resident jobs; no job is killed to reclaim memory. High-priority jobs run serially, then the low-priority job resumes when no uncancelled p>=0 job remains pending and the serving resume gate permits it. |
@@ -47,6 +47,17 @@ scripts/dev/gpuq submit --label eval --mem-gb 30 -- python bench.py     # gated,
 scripts/dev/gpuq submit --label lint --serving-ok -- python cpu_job.py  # bypasses the gate
 scripts/dev/gpuq submit --label x-smoke --timeout 5 -- python smoke.py  # short lane (see below)
 ```
+
+For a new result file, use the command's `--out` / `--output` flag or declare it before the separator:
+`gpuq submit --out RESULT.json -- python -m your_tool --result RESULT.json`.
+Preflight also accepts an ambiguous new path when its parent directory exists. Known inputs such as
+`--prompts`, `--corpus` and `--model` must exist; a missing path error explains the explicit output marker.
+
+`scripts/dev/gpu_guard_candidate.py` is the proposed execution-aware Bash hook for the lead to install;
+`gpu_guard.py` and the user's Claude settings remain unchanged. It checks executable scripts, modules,
+Python code/stdin and shell substitutions. File arguments, URLs, quoted prose and passive heredocs are
+data. GPU queue/M3 wrappers, serial tests and help remain allowed. Both scripts run the original block/pass
+tests; the candidate also tests misleading argument names, executable heredocs, pipelines and substitutions.
 
 Submit-time refusals (nothing is queued): a label containing whitespace; an argv element with whitespace that looks
 like several arguments (one part starts with `-` or `/`, a part is purely numeric, or every part is an existing path),

@@ -1,3 +1,4 @@
+import { quietFeed } from "./quiet-feed";
 import type { BrowserContext } from "@playwright/test";
 // Fixture rows for every console table page (copied from the hover-affordance audit fixtures), shared by the table-alignment spec.
 const GB = 2 ** 30;
@@ -225,6 +226,7 @@ export async function installTables(
   opts: { real?: { model: string } } = {},
 ) {
   real = opts.real ?? null;
+  if (!real) await quietFeed(context);
   await context.addInitScript(() => {
     localStorage.setItem("yunshu.console.url", location.origin);
   });
