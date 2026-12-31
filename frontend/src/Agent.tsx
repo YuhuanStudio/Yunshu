@@ -437,8 +437,8 @@ export function Agent({
             reasoning: turn.reasoning.trim()
               ? {
                   content: turn.reasoning,
-                  streaming: last && running && !turn.text,
-                  doneLabel: turn.text ? t("agent.thought") : undefined,
+                  streaming: last && running && !!turn.thinking,
+                  doneLabel: turn.thinking ? undefined : t("agent.thought"),
                   labels: { title: t("agent.thinking") },
                 }
               : undefined,
