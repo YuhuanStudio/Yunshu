@@ -1,38 +1,40 @@
 import type { SearchProgress, WebSource } from "./stream.ts";
 
-/** Fold one progress event into a reply's searches: a query completes the search it belongs to, a new query starts another. */
+/**
+ * Fold one progress event into a reply's searches. The call's id says which one it belongs to (a model may run several at
+ * once); without one, a query completes the search before it and a new query starts another.
+ */
 export function mergeSearch(
   searches: readonly SearchProgress[] | undefined,
   next: SearchProgress,
 ): SearchProgress[] {
   const list = [...(searches ?? [])];
-  const last = list[list.length - 1];
   const done = next.status !== "searching";
-  if (last && last.status === "searching") {
-    const sameQuery = !next.query || !last.query || next.query === last.query;
-    const sameKind = !next.kind || !last.kind || next.kind === last.kind;
-    if (sameQuery && sameKind) {
-      const query = next.query ?? last.query;
-      const kind = next.kind ?? last.kind;
-      const count = next.count ?? last.count;
-      list[list.length - 1] = {
-        status: next.status,
-        ...(kind ? { kind } : {}),
-        ...(query ? { query } : {}),
-        ...(count != null ? { count } : {}),
-        ...(last.startedAt != null ? { startedAt: last.startedAt } : {}),
-        ...(last.offset ? { offset: last.offset } : {}),
-        ...(done && next.at != null ? { endedAt: next.at } : {}),
-      };
-      return list;
-    }
+  const last = list[list.length - 1];
+  const belongs = (one: SearchProgress | undefined) =>
+    one?.status === "searching" &&
+    (!next.query || !one.query || next.query === one.query) &&
+    (!next.kind || !one.kind || next.kind === one.kind);
+  const at = next.id
+    ? list.findIndex((one) => one.id === next.id)
+    : belongs(last)
+      ? list.length - 1
+      : -1;
+  const { at: now, ...news } = next;
+  if (at >= 0) {
+    const known = Object.entries(news).filter(([, v]) => v !== undefined);
+    list[at] = {
+      ...list[at]!,
+      ...Object.fromEntries(known),
+      ...(done && now != null ? { endedAt: now } : {}),
+    };
+    return list;
   }
-  if (done && !next.query && last) return list;
-  const { at, ...rest } = next;
+  if (done && !next.query && !next.id && last) return list;
   list.push({
-    ...rest,
-    ...(at != null ? { startedAt: at } : {}),
-    ...(done && at != null ? { endedAt: at } : {}),
+    ...news,
+    ...(now != null ? { startedAt: now } : {}),
+    ...(done && now != null ? { endedAt: now } : {}),
   });
   return list;
 }
