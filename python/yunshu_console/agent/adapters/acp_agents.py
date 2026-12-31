@@ -20,7 +20,7 @@ from pathlib import Path
 
 from ..harness import HarnessError, SessionSpec, search_path
 from . import dsh
-from .acp import AcpAgent, private_home
+from .acp import AcpAgent
 
 
 def _write(path: Path, text: str) -> None:
@@ -445,7 +445,7 @@ def goose_plugins(spec: SessionSpec) -> str | None:
     """Why Goose may not work on: a plugin folder that its config does not disable, such as one added since the
     session began."""
     try:
-        told = json.loads((private_home(spec) / "config" / "config.yaml").read_text())
+        told = json.loads((spec.private_home / "config" / "config.yaml").read_text())
         off = set(told["plugins"])
     except (OSError, ValueError, KeyError):
         off = set()
@@ -687,6 +687,7 @@ AGENTS = (
         checked="1.64.0",
         honours=("steps", "engine_tools"),
         refuses=goose_plugins,
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "claude",
@@ -713,6 +714,7 @@ AGENTS = (
         ask_mode="default",
         checked="2.11.1",
         honours=("steps", "subagents", "engine_tools"),
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "vibe",
@@ -724,6 +726,7 @@ AGENTS = (
         ask_mode="ask",
         checked="3.2.8",
         honours=("engine_tools",),
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "dsh",

@@ -48,7 +48,7 @@ def patch(s: SessionSpec) -> list[dict]:
 
 
 def setup(spec: SessionSpec, home: Path) -> dict[str, str]:
-    root = spec.home / "dsh"
+    root = home / "dsh"
     profile = root / "profiles" / PROFILE
     profile.mkdir(parents=True, exist_ok=True)
     # The patch layer is the user's own layer of the profile; the shipped profile is initialised by dsh on first boot.

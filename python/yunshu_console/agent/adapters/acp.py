@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import hashlib
 import json
 import logging
 import os
@@ -125,22 +124,6 @@ class AcpAgent:
     def modes(self) -> tuple[str, ...]:
         both = self.plan_mode or self.mode_command
         return ("build", "plan") if both else ("build",)
-
-
-def private_home(spec: SessionSpec) -> Path:
-    """One per project and model: an agent's config names them (trust, disabled plugins, instructions), so two sessions
-    must not rewrite each other's."""
-    told = (
-        spec.project,
-        spec.model,
-        spec.engine_tools,  # whether the folder is trusted hangs on it
-        spec.subagents,
-        spec.sandbox,
-        spec.max_steps,
-        spec.project_map,
-    )
-    key = hashlib.sha256("\0".join(map(str, told)).encode()).hexdigest()[:12]
-    return spec.home / spec.harness / key
 
 
 def agent_env(home: Path, extra: dict[str, str]) -> dict[str, str]:
@@ -302,7 +285,7 @@ class AcpProcess(HarnessProcess):
         self._listed = asyncio.Event()
         self._hearing: list[str] | None = None  # text of a mode command's reply
         self._takes: Any = None  # the agent's prompt capabilities
-        self._kept = media.Kept((spec.project, private_home(spec)))
+        self._kept = media.Kept((spec.project, spec.private_home))
 
     # ── lifecycle ───────────────────────────────────────────────────────────
     def _check_project(self) -> None:
@@ -313,7 +296,7 @@ class AcpProcess(HarnessProcess):
             )
 
     async def start(self) -> None:
-        home = private_home(self.spec)
+        home = self.spec.private_home
         env = agent_env(home, self.agent.setup(self.spec, home))
         self._check_project()  # after ``setup``: a check may compare with what it wrote
         try:
@@ -452,7 +435,7 @@ class AcpProcess(HarnessProcess):
                 )
             else:
                 way = "link"
-                path = media.place(private_home(self.spec), name, data)
+                path = media.place(self.spec.private_home, name, data)
                 blocks.append(
                     ResourceContentBlock(
                         type="resource_link",

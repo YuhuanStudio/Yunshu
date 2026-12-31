@@ -442,8 +442,10 @@ async def test_codex_asks_before_the_engines_tools_and_its_picture_is_read(tmp_p
 def test_the_table_offers_plan_mode_only_where_the_agent_enforces_it():
     planning = ["opencode", "codex", "pi", "qwen", "gemini"]
     assert [n for n, a in TABLE.items() if "plan" in a.modes] == planning
-    assert set(registry()) == set(TABLE) - {"dsh"}
-    assert TABLE["dsh"].withheld and all(a.checked for a in AGENTS)
+    # offered: those that have run against a local engine and ask before they act
+    withheld = {"dsh", "goose", "kimi", "vibe"}
+    assert set(registry()) == set(TABLE) - withheld
+    assert all(TABLE[n].withheld for n in withheld) and all(a.checked for a in AGENTS)
 
 
 @pytest.mark.parametrize("name", list(TABLE))
