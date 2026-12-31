@@ -426,7 +426,11 @@ def install(
     models_dir: str | None = typer.Option(
         None, "--models-dir", "-d", help="Serve every model in this directory."
     ),
-    host: str = typer.Option("127.0.0.1", "--host", help="Bind host."),
+    host: str | None = typer.Option(
+        None,
+        "--host",
+        help="Bind host. Default: YUNSHU_HOST of the settings file, else 127.0.0.1.",
+    ),
     port: int = typer.Option(8000, "--port", "-p", help="Bind port."),
     config: str | None = typer.Option(
         None, "--config", "-c", help="TOML settings file the service reads."
@@ -508,6 +512,7 @@ def install(
     for item in set_:
         key, _, value = item.partition("=")
         values[settings._normalize_key(key)] = value
+    host = host or values.get("YUNSHU_HOST") or "127.0.0.1"
     on = ("1", "true", "yes", "on")
     served = model or values.get("YUNSHU_MODEL")
     if served:
@@ -731,6 +736,30 @@ def outdated_agents() -> list[str]:
     ]
 
 
+def renew(dest: Path) -> bool:
+    """Bring a definition an older version wrote up to this one, with every option it was installed with.
+
+    Two things age: the time a stop may take, and the interpreter, which a Homebrew upgrade removes with
+    the old version's directory. True when the file changed (launchd reads it only when the job is loaded)."""
+    try:
+        plist = plistlib.loads(dest.read_bytes())
+        program = plist["ProgramArguments"]
+        gone = not os.path.exists(program[0])
+    except (OSError, plistlib.InvalidFileException, KeyError, IndexError, TypeError):
+        return False
+    # another install's interpreter that still works is not ours to replace
+    moved = program[0] != _python() and (gone or "/Cellar/" in program[0])
+    if stop_budget.stale_exit_timeout(dest) is None and not moved:
+        return False
+    if moved:
+        plist["ProgramArguments"] = [_python(), *program[1:]]
+    plist["ExitTimeOut"] = max(
+        plist.get("ExitTimeOut") or 0, stop_budget.exit_timeout_seconds()
+    )
+    write_private(dest, plistlib.dumps(plist))
+    return True
+
+
 def _done(key: str, text: str) -> None:
     stale = outdated_agents()
 
@@ -750,7 +779,10 @@ def start():
         fail("Not installed. Run `yunshu service install --model <model>` first.")
     console_dest = _console_plist()
     if console_dest.exists() and not _console_loaded():
+        renew(console_dest)
         _launchctl("bootstrap", _domain(), str(console_dest))
+    if not _loaded():
+        renew(dest)
     r = (
         _launchctl("kickstart", _target())
         if _loaded()
@@ -782,9 +814,15 @@ def restart(
     """Restart the engine and the console, e.g. after an upgrade or after changing the config file."""
     if not _loaded():
         fail("The service is not running. Use `yunshu service start`.")
-    targets = [] if engine_only or not _console_loaded() else [_console_target()]
-    for target in [*targets, _target()]:
-        r = _launchctl("kickstart", "-k", target)
+    jobs = [(_target(), _plist())]
+    if not engine_only and _console_loaded():
+        jobs.insert(0, (_console_target(), _console_plist()))
+    for target, dest in jobs:
+        if renew(dest):
+            _bootout(target)
+            r = _launchctl("bootstrap", _domain(), str(dest))
+        else:
+            r = _launchctl("kickstart", "-k", target)
         if r.returncode != 0:
             fail(f"launchctl: {r.stderr.strip()}")
     _done("restarted", "Restarted")

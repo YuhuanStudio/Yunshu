@@ -13,7 +13,7 @@ description: What to do, and what behaves differently, when you move to 0.2.0.
 ```bash
 uv tool upgrade yunshu      # or: brew upgrade yunshu
 yunshu doctor               # names what is missing or too old
-yunshu service restart      # only if you installed the login service
+yunshu service restart      # only if you installed the login service; keeps its options
 ```
 
 ## Afterwards
@@ -25,8 +25,10 @@ yunshu service restart      # only if you installed the login service
 | Coding agents are driven through the Agent Client Protocol. Codex, Claude Code and pi each need a connector; DeepSeek Harness is no longer offered. | The Agent page names the connector and its install command. See [Agents](/docs/guides/agents). |
 | Four settings are gone: `YUNSHU_ALLOW_AUTO_LOAD`, `YUNSHU_AUXILIARY_SCHEDULING`, `YUNSHU_DIFFUSION_SCHEDULER`, `YUNSHU_SHARED_PREFIX`. | A configuration that still names one starts; the log says so. Remove it. |
 | `GET /v1/models` carries only the fields other servers define. | Read `loaded`, sizes and request parameters under `yunshu`. See [Models API](/docs/api/models). |
-| Z-Image needs the `imagegen` extra and a new model folder. | `uv tool install "yunshu[vision,imagegen]" --python 3.13`, `yunshu install imagegen`, then `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`. |
+| Z-Image needs the `imagegen` extra and a new model folder. | `uv tool install "yunshu[vision,imagegen]" --python 3.13` (name every part you use, such as `audio`: uv replaces the earlier choice), `yunshu install imagegen`, then `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`. |
 | `/v1/audio/speech` answers MP3 when you give no `response_format`. | Send `"response_format": "wav"` if you need WAV. |
+| With API keys, changing keys, settings, MCP servers and downloads in the console asks for an admin key, on this Mac too. | `yunshu keys create me --scope admin` makes one; it is shown once. |
+| `brew upgrade` makes a new environment: parts you added by hand are gone. | `"$(brew --prefix yunshu)/libexec/bin/pip" install "yunshu[audio]"` adds one again. |
 | `yunshu serve` without a model serves every model you have pulled. | Name a model to serve only that one. |
 
 The full list of changes is in the [changelog](https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md).

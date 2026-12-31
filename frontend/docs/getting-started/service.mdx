@@ -52,7 +52,7 @@ yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit --dry-run   # review
 
 ### Settings for the service
 
-Settings that you `export` in your shell are not copied into the service. Put them in a config file passed with `--config`, or fix them with `--set`. The environment variables `HF_HOME`, `HF_HUB_CACHE`, `HF_ENDPOINT` and `HF_HUB_OFFLINE` are the exception: they are copied, so the service finds the same Hugging Face cache. Without `--config`, the service still reads the per-user file `~/.yunshu/config.toml` that `yunshu config set` writes. The service's `PATH` is fixed to `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
+`yunshu service install` saves the `YUNSHU_*` settings your shell has into the settings file (`~/.yunshu/config.toml`, or the one passed with `--config`) and names them. Secrets and settings that lower protection are left out: put those in the file yourself, or use `--set` for one that is no secret. The environment variables `HF_HOME`, `HF_HUB_CACHE`, `HF_ENDPOINT` and `HF_HUB_OFFLINE` are copied into the service itself, so the service finds the same Hugging Face cache. Without `--config`, the service still reads the per-user file `~/.yunshu/config.toml` that `yunshu config set` writes. The service's `PATH` is fixed to `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
 
 A config file is flat `KEY = value` TOML:
 

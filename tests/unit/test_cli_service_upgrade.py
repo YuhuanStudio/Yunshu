@@ -131,3 +131,39 @@ def test_a_job_that_never_lets_go_is_reported_and_not_replaced(instance, monkeyp
     r = install(18991, "--force")
     assert r.exit_code != 0 and "still loaded" in r.output
     assert _port(_engine(launchd)) == "18990"
+
+
+def test_a_restart_brings_a_0_1_9_agent_up_to_date_and_keeps_its_options(
+    instance, tmp_path
+):
+    """`brew upgrade` removes the interpreter the old file names, and the old file cuts a stop short."""
+    launchd, run, install = instance
+    assert install(18993, "--host", "0.0.0.0", "--allow-unauthenticated").exit_code == 0
+    for file in (tmp_path / "dev").glob("*.plist"):
+        plist = plistlib.loads(file.read_bytes())
+        plist["ProgramArguments"][0] = "/gone/Cellar/yunshu/0.1.9/libexec/bin/python"
+        del plist["ExitTimeOut"]
+        file.write_bytes(plistlib.dumps(plist))
+        launchd.jobs[plist["Label"]] = [plist, None]
+    before = _engine(launchd)["ProgramArguments"]
+    result = run("restart")
+    assert result.exit_code == 0, result.output
+    assert "Outdated" not in result.output
+    now = _engine(launchd)
+    assert now["ProgramArguments"][0] == service._python()
+    assert now["ProgramArguments"][1:] == before[1:]
+    assert "0.0.0.0" in now["ProgramArguments"] and now["ExitTimeOut"] > 5
+    calls = len(launchd.kicked)
+    assert run("restart").exit_code == 0
+    assert len(launchd.kicked) == calls + 2  # up to date: only started again
+
+
+def test_the_host_comes_from_the_settings_file(instance, tmp_path):
+    _, _, install = instance
+    file = tmp_path / "own.toml"
+    file.write_text('YUNSHU_HOST = "0.0.0.0"\n')
+    result = install(
+        18993, "--config", str(file), "--dry-run", "--allow-unauthenticated"
+    )
+    assert result.exit_code == 0, result.output
+    assert "<string>0.0.0.0</string>" in result.output

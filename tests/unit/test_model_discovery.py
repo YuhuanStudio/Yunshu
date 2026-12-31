@@ -189,3 +189,14 @@ class TestDiscoverModels:
     def test_nonexistent_dir_raises(self):
         with pytest.raises(ValueError):
             discover_models(Path("/nonexistent/path"))
+
+
+def test_an_interrupted_diffusers_download_is_not_complete(tmp_path):
+    from yunshu_engine.model_discovery import weights_complete
+
+    (tmp_path / "model_index.json").write_text("{}")
+    assert weights_complete(tmp_path)[0]
+    part = tmp_path / ".cache" / "huggingface" / "download"
+    part.mkdir(parents=True)
+    (part / "unet.incomplete").write_text("")
+    assert weights_complete(tmp_path) == (False, "interrupted download")

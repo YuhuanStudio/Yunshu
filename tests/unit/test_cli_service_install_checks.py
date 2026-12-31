@@ -137,10 +137,13 @@ def test_a_setting_that_lowers_protection_needs_an_explicit_set(mac, monkeypatch
     assert name not in paths.launch_agent_plist().read_text()
     saved = settings.user_config_path()
     assert not saved.exists() or name not in saved.read_text()
+    # a host named with --set is the host: open to others, it wants a key or this word
+    value = "0.0.0.0" if name == "YUNSHU_HOST" else "1"
     r = _install(
-        "--models-dir", str(root), "--no-start", "--force", "--set", f"{name}=1"
+        *("--models-dir", str(root), "--no-start", "--force"),
+        *("--allow-unauthenticated", "--set", f"{name}={value}"),
     )
-    assert f"{name}=1" in _engine_plist()["ProgramArguments"]
+    assert f"{name}={value}" in _engine_plist()["ProgramArguments"]
 
 
 def test_dry_run_and_an_instance_write_no_config(mac, monkeypatch):

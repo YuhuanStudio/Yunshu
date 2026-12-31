@@ -205,6 +205,9 @@ def weights_complete(path: Path) -> tuple[bool, str]:
     if declared is not None and declared.driver == "native":
         return declared.complete(path)
     if (path / "model_index.json").exists():
+        partial = path / ".cache" / "huggingface" / "download"
+        if partial.is_dir() and any(partial.rglob("*.incomplete")):
+            return False, "interrupted download"
         return True, "diffusers pipeline"
     if _is_picture_folder(path):
         return _picture_folder_complete(path)

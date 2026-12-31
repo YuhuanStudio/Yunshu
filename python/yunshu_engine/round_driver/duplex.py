@@ -18,6 +18,8 @@ BACKLOG_PIECES = (
     8  # pieces of sound, about a second each, that may wait for a slow client
 )
 BACKLOG_STEPS = 32  # step reports that may wait
+# a talk is ended for want of memory only when it is short for this long
+SHORT_SECONDS = 5.0
 STUCK = 1024  # events a client that reads nothing may leave before the session ends
 INPUT_SECONDS = 2  # how far a client may run ahead of real time while its sound waits
 WAITING_SECONDS = 30  # and how much may wait when it is the model that is late
@@ -56,6 +58,7 @@ class DuplexRow:
         self.queued_ms = 0.0
         self.epoch = 0
         self.admit = lambda: True
+        self.short_since: float | None = None  # since when memory was refused
         self.advancing = False
         self.end_reason = None
         self.start_bytes = 512 << 20
@@ -199,10 +202,17 @@ class DuplexRow:
             return
         try:
             if not self.admit():
-                self.close(
-                    "Duplex step refused: insufficient memory; start a new session"
-                )
+                # often another program's moment: the talk waits a little for it, as other requests do
+                now = time.monotonic()
+                self.short_since = self.short_since or now
+                if now - self.short_since >= SHORT_SECONDS:
+                    self.close(
+                        "Duplex step refused: insufficient memory; start a new session"
+                    )
+                else:
+                    time.sleep(0.02)  # asked again at once, it would only spin
                 return
+            self.short_since = None
             if self.backend is None:
                 self.backend = self.make()
                 self.make = None

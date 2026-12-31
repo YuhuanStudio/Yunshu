@@ -397,6 +397,14 @@ def test_pressure_refusal_drops_owned_state_and_reserves_terminal(live):
     assert held > 0
     row.admit = lambda: False
     row.advance()
+    assert row.closed is None and row.nbytes == held  # a moment's shortage: it waits
+    row.admit = lambda: True
+    row.advance()
+    assert row.closed is None and row.short_since is None
+    row.admit = lambda: False
+    row.advance()
+    row.short_since -= 60
+    row.advance()
     assert "insufficient memory" in row.closed
     assert row.nbytes == 0 and row.backend is None
     _, value = row.output.get_nowait()

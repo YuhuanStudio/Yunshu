@@ -52,7 +52,7 @@ yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit --dry-run   # 先檢
 
 ### 服務使用的設定
 
-你在 shell 中 `export` 的設定不會被複製到服務。請把它們寫進以 `--config` 傳入的設定檔，或用 `--set` 固定。環境變數 `HF_HOME`、`HF_HUB_CACHE`、`HF_ENDPOINT` 與 `HF_HUB_OFFLINE` 是例外：它們會被複製，讓服務找到同一個 Hugging Face 快取。未指定 `--config` 時，服務仍會讀取 `yunshu config set` 寫入的使用者層級檔案 `~/.yunshu/config.toml`。服務的 `PATH` 固定為 `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`。
+`yunshu service install` 會把 shell 裡的 `YUNSHU_*` 設定存進設定檔（`~/.yunshu/config.toml`，或以 `--config` 傳入的檔案），並列出名稱。機密和會降低保護的設定不會存：請自己寫進檔案，不是機密的也可以用 `--set`。環境變數 `HF_HOME`、`HF_HUB_CACHE`、`HF_ENDPOINT` 與 `HF_HUB_OFFLINE` 會直接複製到服務，讓服務找到同一個 Hugging Face 快取。未指定 `--config` 時，服務仍會讀取 `yunshu config set` 寫入的使用者層級檔案 `~/.yunshu/config.toml`。服務的 `PATH` 固定為 `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`。
 
 設定檔是扁平的 `KEY = value` TOML：
 

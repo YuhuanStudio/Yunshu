@@ -7,9 +7,9 @@ AFTER_IMAGEGEN = "yunshu install imagegen"
 
 
 def install_hint(extra: str) -> str:
-    """The commands for the three ways Yunshu is installed."""
+    """The commands for the ways Yunshu is installed. uv replaces the parts chosen before, so they are named again."""
     then = f", then `{AFTER_IMAGEGEN}`" if extra == "imagegen" else ""
     return (
-        f'uv tool install --reinstall --python 3.13 "yunshu[vision,{extra}]"{then} '
+        f'uv tool install --reinstall --python 3.13 "yunshu[vision,{extra}]"{then}, with every other part you use '
         f'(pip: pip install "yunshu[{extra}]"{then}; source checkout: uv sync --extra {extra})'
     )

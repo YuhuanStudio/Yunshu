@@ -220,6 +220,10 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Stop in a group, and cancelling a film right after it was ordered, stop the work in the engine too. A film that was stopped or deleted does not come back.
 - A text model asked to answer in speech is refused and leaves the voice of the other models alone; a spoken answer with web search is refused instead of coming back silent; a loaded upscaler no longer hides a loaded picture model.
 - A page the search tool opened is shown with its address, not as a search for nothing.
+- `yunshu service restart` brings a login service that an older version installed up to date and keeps its options: after `brew upgrade` it named a Python that was gone, and it cut a stop short.
+- `yunshu service install` takes the host from the settings file when `--host` is not given.
+- A live talk waits up to five seconds for memory that another program holds for a moment, where it ended at once.
+- A picture model whose download was interrupted is no longer taken for complete.
 - The decode speed and the time to the first token of a reply made in several rounds (a search between them) count every round; they were those of the last one.
 - `reasoning_effort` switches thinking on for a model that has a switch and no efforts.
 - After the first API key of a server started without a token, the console on the same Mac goes on working; its chats were refused.

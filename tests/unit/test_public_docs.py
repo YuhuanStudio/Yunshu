@@ -75,8 +75,9 @@ def test_readme_settings_and_install_extras_exist(path):
     for name in re.findall(r"YUNSHU_[A-Z][A-Z_0-9]+", text):
         assert name in settings.REGISTRY, f"{path.name}: removed setting {name}"
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    for extra in re.findall(r"yunshu\[([^\]]+)\]", text):
-        assert extra in project["optional-dependencies"]
+    for extras in re.findall(r"yunshu\[([^\]]+)\]", text):
+        for extra in extras.split(","):
+            assert extra in project["optional-dependencies"]
 
 
 def test_unreleased_changelog_has_release_notes_structure():

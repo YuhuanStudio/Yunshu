@@ -13,7 +13,7 @@ description: 升到 0.2.0 時要做什麼，以及哪些行為不一樣了。
 ```bash
 uv tool upgrade yunshu      # 或：brew upgrade yunshu
 yunshu doctor               # 指出缺少或太舊的部分
-yunshu service restart      # 只有裝過登入服務才需要
+yunshu service restart      # 只有裝過登入服務才需要；原本的選項會保留
 ```
 
 ## 升級後
@@ -25,8 +25,10 @@ yunshu service restart      # 只有裝過登入服務才需要
 | 程式代理改用 Agent Client Protocol。Codex、Claude Code 和 pi 各需要一個轉接程式；不再提供 DeepSeek Harness。 | 代理頁面會寫出轉接程式與安裝指令。見[代理](/docs/guides/agents)。 |
 | 移除四個設定：`YUNSHU_ALLOW_AUTO_LOAD`、`YUNSHU_AUXILIARY_SCHEDULING`、`YUNSHU_DIFFUSION_SCHEDULER`、`YUNSHU_SHARED_PREFIX`。 | 設定檔裡仍寫著也能啟動，日誌會提醒。請刪掉。 |
 | `GET /v1/models` 只回其他伺服器有定義的欄位。 | `loaded`、大小和請求參數移到 `yunshu` 底下。見[模型 API](/docs/api/models)。 |
-| Z-Image 需要 `imagegen` 額外套件和新的模型資料夾。 | `uv tool install "yunshu[vision,imagegen]" --python 3.13`、`yunshu install imagegen`，再 `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`。 |
+| Z-Image 需要 `imagegen` 額外套件和新的模型資料夾。 | `uv tool install "yunshu[vision,imagegen]" --python 3.13`（你用到的部分都要寫上，例如 `audio`：uv 會取代先前的選擇）、`yunshu install imagegen`，再 `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`。 |
 | `/v1/audio/speech` 沒給 `response_format` 時回 MP3。 | 需要 WAV 就送 `"response_format": "wav"`。 |
+| 有 API 金鑰時，在主控台更改金鑰、設定、MCP 伺服器和下載，會要求管理員金鑰，在這台 Mac 上也一樣。 | 用 `yunshu keys create me --scope admin` 建立一把，只會顯示一次。 |
+| `brew upgrade` 會建立新的環境，你自己加裝的部分會不見。 | 用 `"$(brew --prefix yunshu)/libexec/bin/pip" install "yunshu[audio]"` 重新加裝。 |
 | 沒指定模型的 `yunshu serve` 會提供所有已下載的模型。 | 只要一個就指定它。 |
 
 完整的變更列表在[更新日誌](https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md)。

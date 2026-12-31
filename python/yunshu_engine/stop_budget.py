@@ -50,7 +50,7 @@ def stale_exit_timeout(dest: Path) -> str | None:
         return None
     return (
         f"{dest.name} has ExitTimeOut {have or 'unset (launchd default, 5 s)'}, below the {want} s "
-        "a stop may take; run `yunshu service install` again."
+        "a stop may take; run `yunshu service restart`."
     )
 
 

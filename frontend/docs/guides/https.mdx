@@ -5,7 +5,7 @@ description: "HTTPS for a phone or a laptop on the home network: the console bri
 
 ## HTTPS from the console itself
 
-A console that listens on your network (`--host 0.0.0.0`) also answers in HTTPS, on the port after its own: 8101 beside 8100. Browsers of other devices give the microphone, the camera and notifications only to a page from HTTPS, so a live talk from a phone or a laptop needs it. In **Settings → Network**, *Open over HTTPS* changes over and takes the chats, notes and settings of this browser along.
+A console that listens on your network (`--host 0.0.0.0`) also answers in HTTPS, on the port after its own: 8101 beside 8100. Browsers of other devices give the microphone, the camera and notifications only to a page from HTTPS, so a live talk from a phone or a laptop needs it. In **Settings → Network**, *Open over HTTPS* changes over and takes the chats, notes and settings of this browser along. Works of the studio and files sent in groups stay at the old address.
 
 The certificate is made by this Mac. The first visit shows a warning: continue, or install the certificate from the same page (on iOS and iPadOS also turn on full trust in *Settings → General → About → Certificate Trust Settings*). It is valid only for `.local` names and private addresses, and its key stays in `~/.yunshu/https`. `YUNSHU_CONSOLE_HTTPS_PORT` names another port, `0` turns it off.
 
