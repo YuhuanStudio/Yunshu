@@ -697,7 +697,7 @@ async def handle(session, event):
         elif kind == "conversation.item.create":
             await live.create_item(event)
         elif kind == "x_yunshu.duplex.app_event":
-            name = event.get("kind")
+            name = event.get("kind", "event")
             if not isinstance(name, str) or not EVENT_KIND.fullmatch(name):
                 raise ValueError("kind must be 1 to 32 letters, digits, _ . or -")
             text = checked_words(event.get("text"))

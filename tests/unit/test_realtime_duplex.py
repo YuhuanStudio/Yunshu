@@ -641,6 +641,8 @@ async def test_typed_words_and_an_app_event_go_to_the_row(session, dialect):
         ("type_text", ("现在几点?",)),
         ("app_event", ("timer", "Time is up")),
     ]
+    await s._handle_event({"type": "x_yunshu.duplex.app_event", "text": "done"})
+    assert engine.row.results.pop() == ("app_event", ("event", "done"))
     for bad in (
         {**event, "kind": "no spaces"},
         {**event, "text": "x" * 2001},

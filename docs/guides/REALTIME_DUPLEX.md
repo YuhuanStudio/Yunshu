@@ -174,7 +174,7 @@ An app event (a timer, a sensor, a finished background task) is Yunshu's:
 {"type":"x_yunshu.duplex.app_event","kind":"timer","text":"The ten minute timer is up."}
 ```
 
-`kind` is 1 to 32 letters, digits, `_`, `.` or `-`; `text`, like typed words, 1 to 2000 characters. The server answers
+`kind` is optional (`event`) and 1 to 32 letters, digits, `_`, `.` or `-`; `text`, like typed words, 1 to 2000 characters. The server answers
 `x_yunshu.duplex.app_event.added`. Special marks written inside either have no effect. At most 32 tool results, typed
 words and events may wait for the next second. Whether and when the model says something about an event is its own
 decision; say in `instructions` what it should do on which event.
