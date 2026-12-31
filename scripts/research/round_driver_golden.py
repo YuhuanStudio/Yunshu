@@ -30,7 +30,6 @@ GLOBAL_STATES = (
     "dflash_apc_window._STATS",
     "replay._STATS",
     "attn_prefill._STATE",
-    "ple_parallel._STATE",
     "qwen4_gdn._STATE",
     "omlx.verify_qmm.group_sums",
     "omlx_q4.verify_qmm.group_sums",
@@ -76,7 +75,6 @@ def digest(payload):
 
 
 def global_state():
-    from yunshu_engine.arch.qwen4 import ple_parallel
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn, tf_hc_forward
     from yunshu_engine.arch.qwen35 import mtp_lane
     from yunshu_engine.blocks import kv as ragged_kv
@@ -126,11 +124,6 @@ def global_state():
         "attn_prefill._STATE": {
             "installed": attn_prefill._STATE["installed"],
             "enabled": attn_prefill._STATE["enabled"],
-        },
-        "ple_parallel._STATE": {
-            "installed": ple_parallel._STATE["installed"],
-            "threads": ple_parallel._STATE["threads"],
-            "original_set": ple_parallel._STATE["original"] is not None,
         },
         "qwen4_gdn._STATE": sorted(qwen4_gdn._STATE),
         # the verify group-sum table is thread-local and cleared per step; only its size is pinned
