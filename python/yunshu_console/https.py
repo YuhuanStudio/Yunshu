@@ -10,6 +10,7 @@ else. macOS brings the ``openssl`` that makes them.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import ipaddress
 import json
 import logging
@@ -115,9 +116,19 @@ def certificate(
     folder: Path, names: list[str], addresses: list[str], now: float | None = None
 ) -> tuple[Path, Path, Path]:
     """(certificate, key, authority) for these names, made anew when they changed or it runs out soon."""
-    now = time.time() if now is None else now
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
+    # Both processes and threads can start consoles together. Keep one authority and one leaf pair.
+    fd = os.open(folder / ".lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _certificate(folder, names, addresses, now)
+
+
+def _certificate(
+    folder: Path, names: list[str], addresses: list[str], now: float | None
+) -> tuple[Path, Path, Path]:
+    now = time.time() if now is None else now
     ca, ca_key = _authority(folder)
     cert, key, facts = folder / "console.crt", folder / "console.key", folder / "facts"
     wanted = {"names": sorted(names), "addresses": sorted(addresses)}

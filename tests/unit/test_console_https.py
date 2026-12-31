@@ -96,3 +96,46 @@ def test_private_key_is_private_during_creation_even_if_it_already_exists(
     )
     https._key(key)
     assert modes == [0]
+
+
+def test_two_consoles_do_not_create_the_authority_at_once(tmp_path, monkeypatch):
+    import concurrent.futures
+    import threading
+
+    first_inside, release, second_inside = (threading.Event() for _ in range(3))
+    original = https._key
+    entered = 0
+    guard = threading.Lock()
+
+    def key(path):
+        nonlocal entered
+        if path.name == "authority.key":
+            with guard:
+                entered += 1
+                number = entered
+            if number == 1:
+                first_inside.set()
+                assert release.wait(5)
+            else:
+                second_inside.set()
+        original(path)
+
+    monkeypatch.setattr(https, "_key", key)
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        first = pool.submit(https.prepare, tmp_path)
+        assert first_inside.wait(5)
+        second = pool.submit(https.prepare, tmp_path)
+        try:
+            assert not second_inside.wait(0.2), (
+                "two writers can replace the trusted authority"
+            )
+        finally:
+            release.set()
+        for future in (first, second):
+            made = future.result(timeout=10)
+            assert made is not None
+            cert, key_path, ca = made
+            import ssl
+
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, key_path)
+            assert ": OK" in _verify(ca, cert)
