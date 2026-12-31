@@ -1827,6 +1827,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_patch_set.py::test_patch_set_restores_values_and_removes_added_attributes", "tests/unit/test_patch_set.py::test_sdpa_chunk_uninstall_restores_every_rebound_module"]
 
 [[exclude]]
+id = "kernel:model_bindings"
+kind = "unit-tested"
+reason = "infrastructure without arithmetic: a language model's own verifier and helper namespace; tests/unit/test_instance_model_bindings.py runs two loaded models beside each other"
+owner = "line-modv2"
+expires = 2027-01-31
+tests = ["tests/unit/test_patch_set.py::test_patch_set_restores_values_and_removes_added_attributes", "tests/unit/test_patch_set.py::test_sdpa_chunk_uninstall_restores_every_rebound_module"]
+
+[[exclude]]
 id = "kernel:install_registry"
 kind = "unit-tested"
 reason = "install order, dependency order and restore_all over every PatchSet module; it holds no arithmetic, so the registry tests cover it"
