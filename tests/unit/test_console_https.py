@@ -218,3 +218,17 @@ async def test_running_tls_context_refreshes_without_restarting(
         worker.cancel()
         with pytest.raises(asyncio.CancelledError):
             await worker
+
+
+def test_a_cached_leaf_is_reissued_when_the_certificate_profile_changes(tmp_path):
+    import json
+
+    folder = tmp_path / "h"
+    cert, key, ca = https.certificate(folder, ["localhost"], ["127.0.0.1"])
+    before, authority, private = cert.read_bytes(), ca.read_bytes(), key.read_bytes()
+    facts = json.loads((folder / "facts").read_text())
+    facts.pop("profile")
+    (folder / "facts").write_text(json.dumps(facts))
+    https.certificate(folder, ["localhost"], ["127.0.0.1"])
+    assert cert.read_bytes() != before
+    assert ca.read_bytes() == authority and key.read_bytes() == private

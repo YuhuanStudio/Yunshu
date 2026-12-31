@@ -143,7 +143,7 @@ def _certificate(
     now = time.time() if now is None else now
     ca, ca_key = _authority(folder)
     cert, key, facts = folder / "console.crt", folder / "console.key", folder / "facts"
-    wanted = {"names": sorted(names), "addresses": sorted(addresses)}
+    wanted = {"names": sorted(names), "addresses": sorted(addresses), "profile": 2}
     with contextlib.suppress(OSError, ValueError):
         had: dict[str, Any] = json.loads(facts.read_text())
         if (
@@ -161,6 +161,7 @@ def _certificate(
         sans = [f"DNS:{n}" for n in names] + [f"IP:{a}" for a in addresses]
         (at / "ext").write_text(
             "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+            "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n"
             f"extendedKeyUsage=serverAuth\nsubjectAltName={','.join(sans)}\n"
         )
         (at / "req").write_text(
