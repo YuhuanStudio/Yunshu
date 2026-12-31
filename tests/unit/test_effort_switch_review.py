@@ -12,7 +12,7 @@ OFF = "{% if enable_thinking is defined and enable_thinking %}<think>{% else %}<
 ON = "{% if enable_thinking is undefined or enable_thinking %}<think>{% else %}<think></think>{% endif %}"
 
 
-class Prepared(Exception):
+class PreparedError(Exception):
     pass
 
 
@@ -35,7 +35,7 @@ async def prepare(monkeypatch, template=OFF, family="qwen3_5", **kw):
 
     async def stop(items, thinking, extra, **unused):
         got.update(thinking=thinking, extra=extra)
-        raise Prepared
+        raise PreparedError
 
     monkeypatch.setattr(engine, "_newest_image_only", lambda items: items)
     monkeypatch.setattr(engine, "_with_video_sound", messages)
@@ -44,7 +44,7 @@ async def prepare(monkeypatch, template=OFF, family="qwen3_5", **kw):
     monkeypatch.setattr(engine, "_check_request_supported", lambda *args: None)
     monkeypatch.setattr(engine, "_cleanup_temp_files", lambda *args: None)
     monkeypatch.setattr(engine, "_settle_rehearsal_early", stop)
-    with pytest.raises(Prepared):
+    with pytest.raises(PreparedError):
         await anext(
             engine._generate_stream_impl(
                 prompt=[{"role": "user", "content": "hi"}], **kw

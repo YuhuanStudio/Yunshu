@@ -196,7 +196,7 @@ def run(args: argparse.Namespace) -> None:
 
         async def startup(self, *a: Any, **kw: Any) -> None:
             await super().startup(*a, **kw)
-            if self.started:
+            if self.started and self.config.ssl is not None:
                 self.renewal = asyncio.create_task(
                     https.renew(self.config.ssl, paths.home())
                 )

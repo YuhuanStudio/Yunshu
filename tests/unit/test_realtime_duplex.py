@@ -826,7 +826,7 @@ async def test_disabling_captions_discards_the_partial_utterance(session):
 
 @pytest.mark.asyncio
 async def test_caption_close_releases_all_queued_audio(session):
-    from yunshu_gateway.realtime.duplex_captions import Captions, WAITING
+    from yunshu_gateway.realtime.duplex_captions import WAITING, Captions
 
     s, engine, _ = session
     live = duplex.DuplexRealtime(s)
@@ -942,7 +942,7 @@ async def test_an_empty_caption_still_finishes_the_created_item(session):
 @pytest.mark.asyncio
 async def test_hours_of_queued_captions_keep_bounded_audio_and_history(session):
     from yunshu_engine import settings
-    from yunshu_gateway.realtime.duplex_captions import Captions, LONGEST, WAITING
+    from yunshu_gateway.realtime.duplex_captions import LONGEST, WAITING, Captions
 
     settings.set_override("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", 5)
     s, engine, _ = session

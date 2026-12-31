@@ -1,5 +1,6 @@
 """A docs capture stopped by gpuq must terminate its detached server group."""
 
+import contextlib
 import os
 import select
 import signal
@@ -73,7 +74,5 @@ shots.main('unused-model')
             proc.kill()
             proc.wait(timeout=5)
         if child is not None:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(child, signal.SIGKILL)
-            except ProcessLookupError:
-                pass

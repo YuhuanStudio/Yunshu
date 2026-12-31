@@ -105,13 +105,13 @@ def test_reading_rounds_during_registration_and_release_at_request_end():
     finished = threading.Event()
     refs = []
 
-    def read():
+    def read(record):
         while not finished.is_set():
-            rounds = info.rounds
+            rounds = record.rounds
             assert len({id(st) for st in rounds}) == len(rounds)
 
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
-        reader = pool.submit(read)
+        reader = pool.submit(read, info)
         try:
             for i in range(100):
                 gen = linked(info, tracker, str(i), round_at(100 + i * 2))

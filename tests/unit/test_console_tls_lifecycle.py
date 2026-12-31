@@ -91,9 +91,11 @@ from yunshu_console import app, cli
 record = Path(sys.argv[3])
 @asynccontextmanager
 async def lifespan(application):
-    record.write_text('started')
+    with record.open('a') as output:
+        output.write('started,')
     yield
-    record.write_text(record.read_text() + ',stopped')
+    with record.open('a') as output:
+        output.write('stopped,')
 application = FastAPI(lifespan=lifespan)
 application.state.poller = SimpleNamespace()
 application.state.discovery = False
@@ -144,7 +146,7 @@ cli.main(['--host', '127.0.0.1', '--port', sys.argv[1], '--https-port', sys.argv
             proc.terminate()
             await asyncio.to_thread(proc.wait, timeout=5)
             assert proc.returncode in (0, -signal.SIGTERM)
-            assert record.read_text() == "started,stopped"
+            assert record.read_bytes() == b"started,stopped,"
         finally:
             await plain.close()
             await secure.close()
