@@ -90,8 +90,6 @@ def options(req: Any, engine: Any, model: str) -> Options:
         raise _refuse("partial_images", "0 to 3")
     if partial and not req.stream:
         raise _refuse("partial_images", "only with stream=true")
-    if partial and not getattr(engine, "supports_streaming", False):
-        raise _refuse("partial_images", f"{model} has no halfway-picture decoder")
     if req.stream and req.n != 1:
         raise _refuse("n", "one picture per stream")
     return Options(
