@@ -182,6 +182,7 @@ const groups: Shape<typeof zh> = {
   "tools.running": "执行中",
   "tools.done": "完成",
   "tools.failed": "失败",
+  "tools.stopped": "已停止",
   "stat.in": "输入",
   "stat.out": "输出",
   "stat.ttft": "首字",

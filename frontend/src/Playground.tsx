@@ -579,6 +579,10 @@ function replyParts(
           running: t("playground.web.statusRunning"),
           completed: t("playground.web.statusDone"),
           error: t("playground.web.statusFailed"),
+          cancelled: t("playground.web.statusStopped"),
+          waiting: t("playground.web.statusWaiting"),
+          approved: t("playground.web.statusAllowed"),
+          rejected: t("playground.web.statusDenied"),
         },
       });
     if (after) parts.push(after);

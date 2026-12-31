@@ -574,6 +574,8 @@ async function installHelpers(page: Page) {
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) return false;
       if (el.closest("[aria-hidden=true],[hidden],[inert]")) return false;
+      // behind an open menu the page takes no pointer, and WebKit says so with the cursor too
+      if (getComputedStyle(el).pointerEvents === "none") return false;
       for (let e: Element | null = el; e; e = e.parentElement) {
         const cs = getComputedStyle(e);
         if (cs.display === "none" || cs.visibility === "hidden") return false;

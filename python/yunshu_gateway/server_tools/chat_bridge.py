@@ -365,6 +365,20 @@ class _ChunkWriter:
             obj["x_yunshu"] = extra
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n".encode()
 
+    def _search(self, item: dict | None, status: str) -> Any:
+        """The state of one web search, by its call: a model may run several at once."""
+        item = item or {}
+        return self._delta(
+            {},
+            extra={
+                "web_search": {
+                    "id": item.get("id"),
+                    "status": status,
+                    "query": (item.get("action") or {}).get("query"),
+                }
+            },
+        )
+
     def _delta(self, delta: dict, **kw) -> bytes:
         if not self.role_sent:
             delta = {"role": "assistant", **delta}
@@ -436,23 +450,15 @@ class _ChunkWriter:
             "response.web_search_call.in_progress",
             "response.web_search_call.searching",
         ):
-            q = ((self.items.get(oi) or {}).get("action") or {}).get("query")
-            out.append(
-                self._delta(
-                    {}, extra={"web_search": {"status": "searching", "query": q}}
-                )
-            )
+            out.append(self._search(self.items.get(oi), "searching"))
         elif t == "response.web_search_call.completed":
-            q = ((self.items.get(oi) or {}).get("action") or {}).get("query")
-            out.append(
-                self._delta(
-                    {}, extra={"web_search": {"status": "completed", "query": q}}
-                )
-            )
+            out.append(self._search(self.items.get(oi), "completed"))
         elif t == "response.output_item.done":
             it = ev.get("item") or {}
             if it.get("type") == "web_search_call":
                 self.items[oi] = it
+                if it.get("status") == "failed":
+                    out.append(self._search(it, "failed"))
             elif it.get("type") in ("mcp_call", "mcp_list_tools"):
                 out.append(self._delta({}, extra={"mcp": [it]}))
         elif t == "response.in_progress":

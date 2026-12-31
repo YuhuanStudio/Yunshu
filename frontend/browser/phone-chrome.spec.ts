@@ -33,7 +33,7 @@ test("the status pill is in the top bar and opens the detail card", async ({
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("page actions are one row: the primary stays, the rest are in the more menu", async ({
+test("page actions stand in the top bar: the primary stays, the rest are in the more menu", async ({
   page,
 }) => {
   await open(page, "overview");
@@ -42,16 +42,14 @@ test("page actions are one row: the primary stays, the rest are in the more menu
     .getByRole("button", { name: "更多操作", exact: true })
     .first();
   await expect(more).toBeVisible();
-  const tops = await page
-    .getByTestId("overview")
-    .locator("button:visible")
-    .evaluateAll((els) =>
-      els.slice(0, 2).map((e) => {
-        const r = e.getBoundingClientRect();
-        return Math.round(r.top + r.height / 2);
-      }),
-    );
-  expect(Math.abs(tops[0] - tops[1])).toBeLessThanOrEqual(2);
+  const start = page.locator("header").getByRole("button", {
+    name: "開始對話",
+  });
+  await expect(start).toBeVisible();
+  // none of them in the page, and the bar still names it whole
+  await expect(
+    page.getByTestId("overview").getByRole("button", { name: "開始對話" }),
+  ).toHaveCount(0);
   // the menu itself is fetched after the button is drawn
   await expect(async () => {
     await more.click();

@@ -194,6 +194,7 @@ const groups: Shape<typeof zh> = {
   "tools.running": "Running",
   "tools.done": "Done",
   "tools.failed": "Failed",
+  "tools.stopped": "Stopped",
   "stat.in": "In",
   "stat.out": "Out",
   "stat.ttft": "First token",
