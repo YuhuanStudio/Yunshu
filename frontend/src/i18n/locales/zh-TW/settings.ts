@@ -67,7 +67,7 @@ const settings = {
   "appearance.languageHelp": "儲存於此瀏覽器；切換後立即生效。",
   "permissions.title": "模型操作權限",
   "permissions.description":
-    "載入與卸載需要服務允許的權限；若出現 401，請使用服務設定的 YUNSHU_AUTH_TOKEN。此頁不會修改引擎啟動參數或關閉驗證。",
+    "載入與卸載需要服務允許的權限；若出現 401，請輸入管理員金鑰。此頁不會修改引擎啟動參數或關閉驗證。",
   "admin.cancel": "取消",
   "admin.dismiss": "關閉",
   "admin.error.network": "連不到引擎，請確認服務仍在運行。",
