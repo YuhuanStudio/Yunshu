@@ -36,7 +36,7 @@ import {
   probeRealtime,
   type RealtimeProbe,
 } from "../realtime-probe";
-import { parseVoices, voiceLabel } from "../studio/studio-lib";
+import { parseVoices, voiceLabel, voiceName } from "../studio/studio-lib";
 import { getJson } from "../studio/studio-net";
 import { modelLabel, type Engine } from "../ui";
 
@@ -243,7 +243,7 @@ function Voice({
   const offered = [
     ...(names.length ? names : ["alloy"]).map((id) => ({
       value: id,
-      label: capital(id),
+      label: voiceName(id) === id ? capital(id) : voiceName(id),
     })),
     ...(own ? [] : voices.filter((v) => v.custom)).map((v) => ({
       value: v.id,

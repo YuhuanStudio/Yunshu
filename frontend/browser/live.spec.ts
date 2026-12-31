@@ -485,7 +485,7 @@ test("on a quiet engine the voices follow the model's card when it arrives", asy
     });
   });
   await settings(page);
-  await expect(page.getByTestId("voice-voice")).toContainText("En");
+  await expect(page.getByTestId("voice-voice")).toContainText("英文");
   await expect(page.getByTestId("live-role-tts")).toHaveCount(0);
 });
 

@@ -1,4 +1,5 @@
 /** Pure helpers behind the Studio page: wire parsing, formats and estimates. No DOM, no network. */
+import { getLocale } from "../i18n/index.ts";
 
 /** Sizes offered for images: multiples of 64 between 64 and 2048, the limits the route enforces. */
 export const IMAGE_SIZES = [
@@ -312,7 +313,20 @@ export function nextStart(now: number, cursor: number, lead = 0.05): number {
 
 /** What the voice list shows for one entry: a custom voice has a name, an engine voice only an id. */
 export function voiceLabel(v: { id: string; name?: string }): string {
-  return v.name?.trim() || v.id;
+  return v.name?.trim() || voiceName(v.id);
+}
+
+/**
+ * A voice named by nothing but a language code (a model's "en", "zh") is shown as that language, in the page's
+ * language; any other name as it is.
+ */
+export function voiceName(id: string, locale: string = getLocale()): string {
+  if (!/^[a-z]{2}([-_][A-Z]{2})?$/.test(id)) return id;
+  const names = new Intl.DisplayNames(locale, {
+    type: "language",
+    fallback: "none",
+  });
+  return names.of(id.replace("_", "-")) ?? id;
 }
 
 export function parseVoices(

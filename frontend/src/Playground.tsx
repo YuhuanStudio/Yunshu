@@ -1,3 +1,4 @@
+import { voiceName } from "./studio/studio-lib";
 import { NEW_CHAT_ASKED } from "./new-chat.ts";
 import { flushSync } from "react-dom";
 import { createPortal } from "react-dom";
@@ -2582,7 +2583,7 @@ function PlaygroundPage({
   const voiceRows = speaking
     ? voicesHere.map((v) => ({
         id: `voice-${v}`,
-        label: t("playground.speak.voice", { name: v }),
+        label: t("playground.speak.voice", { name: voiceName(v) }),
         icon: v === voice ? <Check size={14} /> : <Volume2 size={14} />,
         onSelect: () => chooseSpoken({ on: true, voice: v }),
       }))
