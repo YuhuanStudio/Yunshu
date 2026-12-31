@@ -960,18 +960,24 @@ async def hold(url: str, model: str, spec: dict, out: Path, stem: str) -> dict:
             )
 
         # speech first, so that noise can be set against its loudness
-        said = [
-            say(i["say"], i["voice"], rate, work)
-            for i in spec["play"]
-            if "noise" not in i and "wav" not in i
-        ]
+        # (in a thread: dozens of sentences take longer than the server waits for this client's answer to a ping)
+        said = await asyncio.to_thread(
+            lambda: [
+                say(i["say"], i["voice"], rate, work)
+                for i in spec["play"]
+                if "noise" not in i and "wav" not in i
+            ]
+        )
         if said:
             speech_rms = float(np.mean([rms(x) for x in said]))
         # every sound is made before the clock starts: `say` in the middle of a talk held the microphone and the
         # reading of the socket for a second, and that second stayed in the playback for the rest of the reply
-        made = {
-            i["label"]: sound_of(i, rate, speech_rms, work, rng) for i in spec["play"]
-        }
+        made = await asyncio.to_thread(
+            lambda: {
+                i["label"]: sound_of(i, rate, speech_rms, work, rng)
+                for i in spec["play"]
+            }
+        )
         for item in spec["play"]:
             if "at" in item:
                 place(item, item["at"])
