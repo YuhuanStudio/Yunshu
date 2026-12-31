@@ -3658,9 +3658,8 @@ function PlaygroundPage({
             }
           />
         )}
-      {/* one line per model that has to be loaded first */}
-      {!canSend &&
-        engine.phase === "online" &&
+      {/* one line per model that is not loaded; with one model, sending loads it too */}
+      {engine.phase === "online" &&
         toLoad.map((m) => {
           const busy = loadingModels.has(m.id) || !!m.loading;
           return (
