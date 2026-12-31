@@ -16,8 +16,7 @@ _hermetic_sys.path.insert(
 from yunshu_verify import hermetic as _hermetic  # noqa: E402
 
 _hermetic_sys.path.pop(0)
-if __name__ == "__main__":
-    _hermetic.scrub(in_place=True)
+_hermetic.scrub(in_place=True)
 
 import argparse
 import gc

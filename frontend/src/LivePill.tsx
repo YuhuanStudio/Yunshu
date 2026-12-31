@@ -41,8 +41,9 @@ export function LivePill({
       label={pill.phase}
       value={
         pill.detail ? (
-          <span className="hidden xl:inline">
-            <HeldText text={pill.detail} />
+          // the first figure alone, and only where a long title leaves it whole: the bar cut the rest off mid-word
+          <span className="hidden whitespace-nowrap min-[1440px]:inline">
+            <HeldText text={pill.detail.split(" · ")[0]!} />
           </span>
         ) : undefined
       }
