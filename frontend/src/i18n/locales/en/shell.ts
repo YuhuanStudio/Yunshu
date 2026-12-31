@@ -3,6 +3,9 @@ import type { Shape } from "../../types.ts";
 
 const shell: Shape<typeof zh> = {
   "brand.name": "Yunshu",
+  "engine.gate.title": "The engine's pages need an admin key",
+  "engine.gate.body":
+    "Enter it once and all of them open: overview, models, downloads, requests, diagnostics, logs, quality checks and cache.",
   "engine.phase.idle": "Idle",
   "engine.phase.queued": "Queued",
   "engine.phase.prefill": "Prefill",

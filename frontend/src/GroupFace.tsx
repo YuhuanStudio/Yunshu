@@ -1,5 +1,5 @@
 import { AgentAvatar, AgentAvatarGroup } from "@yuhuanowo/yunui/ai";
-import { groupIcon } from "./group-icons.ts";
+import { ChosenMark, hasMark } from "./ChosenMark.tsx";
 import type { Group, GroupMember } from "./group-store.ts";
 
 const ink = (m: GroupMember) => `var(--scheme-${m.color}-600)`;
@@ -38,33 +38,8 @@ export function GroupFace({
   /** The member answering now. */
   working?: string;
 }) {
-  if (group.picture?.startsWith("data:image/"))
-    return (
-      <img
-        src={group.picture}
-        alt=""
-        draggable={false}
-        data-testid="group-picture-face"
-        className="shrink-0 rounded-xl object-cover"
-        style={{ width: size, height: size }}
-      />
-    );
-  const Icon = groupIcon(group.icon);
-  if (Icon)
-    return (
-      <span
-        aria-hidden
-        data-testid="group-icon-face"
-        className="flex shrink-0 items-center justify-center rounded-xl bg-muted-soft"
-        style={{
-          width: size,
-          height: size,
-          color: `var(--scheme-${group.color ?? "blue"}-600)`,
-        }}
-      >
-        <Icon size={Math.round(size * 0.5)} />
-      </span>
-    );
+  if (hasMark(group))
+    return <ChosenMark mark={group} size={size} testId="group" />;
   if (!group.members.length)
     return <AgentAvatar seed={group.id} tone="color" size={size as 36} />;
   return (

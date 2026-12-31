@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { createElement, useEffect, useState } from "react";
 import type { ChatComposerProps } from "@yuhuanowo/yunui/chat";
 import type { Connection } from "./api";
 import { t } from "./i18n/index.ts";
 import type { McpServer } from "./mcp-api";
+import ServerIcon from "./ServerIcon";
 
 const KEY = "yunshu.console.playground.mcp";
 const read = (): string[] => {
@@ -58,6 +59,7 @@ export function useMcpConnectors(connection: Connection, active: boolean) {
         items: offered.map((s) => ({
           id: s.name,
           label: s.name,
+          icon: createElement(ServerIcon, { server: s, size: 20 }),
           description: t("playground.mcp.tools", { count: s.tools }),
           status:
             s.state === "connected"

@@ -3,6 +3,9 @@ import type { Shape } from "../../types.ts";
 
 const shell: Shape<typeof zh> = {
   "brand.name": "云枢",
+  "engine.gate.title": "引擎页面需要管理员密钥",
+  "engine.gate.body":
+    "输入一次，总览、模型、下载、请求、诊断、日志、质量验证和缓存就会一起打开。",
   "engine.phase.idle": "空闲",
   "engine.phase.queued": "排队",
   "engine.phase.prefill": "预填充",

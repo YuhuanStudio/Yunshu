@@ -11,6 +11,9 @@ const mcp: Shape<typeof zh> = {
   local: "引擎所在电脑上的程序",
   stdioReadOnly:
     "这是引擎所在电脑上的程序，这里只能查看。要在这里修改，请在那台电脑设置 YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true。",
+  icon: "更换图标",
+  iconTitle: "{name} 的图标",
+  iconOwn: "服务自己的图标",
   toolCount: "{count} 个工具",
   autoCount: "{count} 个自动允许",
   "state.connected": "已连接",

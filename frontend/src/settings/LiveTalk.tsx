@@ -7,8 +7,10 @@ import {
   Switch,
 } from "@yuhuanowo/yunui";
 import { SettingRow, SettingsGroup } from "@yuhuanowo/yunui/patterns";
+import { Ban, CaptionsOff } from "lucide-react";
 import type { Connection } from "../api";
 import { getLocale, t } from "../i18n/index.ts";
+import HarnessIcon from "../HarnessIcon";
 import { goneText } from "../default-gone.ts";
 import { ModelPicker } from "../LazyModelPicker";
 import { fitOf, type Fit } from "../live/live-fit";
@@ -36,7 +38,7 @@ import {
   probeRealtime,
   type RealtimeProbe,
 } from "../realtime-probe";
-import { modelLabel, type Engine } from "../ui";
+import { LocalModelIcon, modelLabel, type Engine } from "../ui";
 import { VoiceField } from "../voice/VoiceField";
 import { useVoices } from "../voice/use-voices.ts";
 import { bare, ownVoices } from "../voice/voices.ts";
@@ -150,10 +152,15 @@ export default function Live({
                     change({ captions: v === base.captions ? undefined : v })
                   }
                   options={[
-                    { value: "", label: t("studio.live.captionsNone") },
+                    {
+                      value: "",
+                      label: t("studio.live.captionsNone"),
+                      icon: <CaptionsOff size={16} />,
+                    },
                     ...modelsFor(models, "asr").map((m) => ({
                       value: m.id,
                       label: modelLabel(m.id),
+                      icon: <LocalModelIcon id={m.id} size={20} />,
                     })),
                   ]}
                 />
@@ -394,14 +401,20 @@ function Background({
                   value={picked}
                   onChange={pickHelper}
                   options={[
-                    { value: "", label: t("studio.live.task.noAgent") },
+                    {
+                      value: "",
+                      label: t("studio.live.task.noAgent"),
+                      icon: <Ban size={16} />,
+                    },
                     ...harnesses.map((h) => ({
                       value: `agent:${h.value}`,
                       label: h.label,
+                      icon: <HarnessIcon id={h.value} />,
                     })),
                     ...helpers.map((m) => ({
                       value: `model:${m.id}`,
                       label: modelLabel(m.id),
+                      icon: <LocalModelIcon id={m.id} size={20} />,
                     })),
                   ]}
                 />

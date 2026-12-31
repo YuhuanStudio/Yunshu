@@ -51,7 +51,7 @@ const logs = {
   "state.missingBody":
     "需要較新的引擎版本；在此之前請從終端機或服務的日誌檔查看。",
   "state.deniedTitle": "需要管理權限",
-  "state.deniedBody": "這裡需要管理員權限。請用下方按鈕輸入管理員金鑰。",
+  "state.deniedBody": "這裡需要管理員權限。請輸入管理員金鑰。",
   "state.errorTitle": "暫時無法讀取日誌",
   "state.errorBody": "引擎沒有回應；連線恢復後會自動重試，或調整篩選再試一次。",
   "state.emptyTitle": "沒有日誌",

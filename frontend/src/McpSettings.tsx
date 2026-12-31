@@ -25,15 +25,17 @@ import {
   LogIn,
   LogOut,
   Pencil,
-  Plug,
   Plus,
   RefreshCw,
   Server,
+  Shapes,
   Wrench,
 } from "lucide-react";
 import { PageTitle, RowMenu } from "./settings/shared";
 import { Unread } from "./settings/unread";
 import type { Connection } from "./api";
+import ServerIcon from "./ServerIcon";
+import ServerIconDialog from "./ServerIconDialog";
 import { AdminError } from "./admin-settings-api";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { copyLabels } from "./copy-labels.ts";
@@ -89,6 +91,7 @@ export default function McpSettings({
     [busy, setBusy] = useState(""),
     [editing, setEditing] = useState<McpServer | "new" | null>(null),
     [toolsOf, setToolsOf] = useState<McpServer | null>(null),
+    [iconOf, setIconOf] = useState<McpServer | null>(null),
     [signingIn, setSigningIn] = useState<string | null>(null);
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
@@ -206,6 +209,7 @@ export default function McpSettings({
                 }
                 onEdit={() => setEditing(s)}
                 onTools={() => setToolsOf(s)}
+                onIcon={() => setIconOf(s)}
                 onRemove={() => void askRemove(s)}
               />
             ))}
@@ -241,6 +245,9 @@ export default function McpSettings({
           }}
         />
       )}
+      {iconOf && (
+        <ServerIconDialog server={iconOf} onClose={() => setIconOf(null)} />
+      )}
       {signingIn && (
         <SignInDialog
           name={signingIn}
@@ -264,6 +271,7 @@ function ServerRow({
   onSignOut,
   onEdit,
   onTools,
+  onIcon,
   onRemove,
 }: {
   s: McpServer;
@@ -274,6 +282,7 @@ function ServerRow({
   onSignOut: () => void;
   onEdit: () => void;
   onTools: () => void;
+  onIcon: () => void;
   onRemove: () => void;
 }) {
   const remote = s.transport !== "stdio";
@@ -286,7 +295,7 @@ function ServerRow({
     <RecordRow
       data-testid={`mcp-server-${s.name}`}
       data-state={s.state}
-      icon={remote ? <Plug /> : <Server />}
+      icon={<ServerIcon server={s} size={28} />}
       title={s.name}
       badges={
         <StatusIndicator status={stateTone(s.state)}>
@@ -325,6 +334,11 @@ function ServerRow({
                 label: t("mcp.tools.open"),
                 icon: <Wrench size={14} />,
                 onSelect: onTools,
+              },
+              {
+                label: t("mcp.icon"),
+                icon: <Shapes size={14} />,
+                onSelect: onIcon,
               },
               {
                 label: t("mcp.reconnect"),
