@@ -238,12 +238,31 @@ def run_watched(cmd, tunnel, timeout, **kw):
     return p.returncode, "".join(out)
 
 
-def server_identity_ready(identity: str) -> bool:
+def served_here() -> bool:
+    """AGENTCOMPAT_LOCAL=1: the serve jobs run on this Mac's gpuq lane and there is no second machine to reach."""
+    return os.environ.get("AGENTCOMPAT_LOCAL") == "1"
+
+
+class _NoTunnel:
+    """Stands where the ssh forward stands: nothing to drop, nothing to stop."""
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        pass
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        pass
+
+
+def server_identity_ready(identity: str, port: int = LOCAL_CONTROL_PORT) -> bool:
     """The control socket must belong to this queued job, not another lane server."""
     try:
-        with socket.create_connection(
-            ("127.0.0.1", LOCAL_CONTROL_PORT), timeout=2
-        ) as c:
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as c:
             c.sendall(f"ready {identity}\n".encode())
             return c.recv(256).decode().strip() == f"ready {identity}"
     except OSError:
@@ -300,7 +319,13 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
     sha = run(
         ["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True
     ).stdout.strip()
-    for p in (LOCAL_SERVER_PORT, LOCAL_CONTROL_PORT):
+    local = served_here()
+    server_port, control_port = (
+        (SERVER_PORT, CONTROL_PORT)
+        if local
+        else (LOCAL_SERVER_PORT, LOCAL_CONTROL_PORT)
+    )
+    for p in (server_port, control_port):
         # the previous job's ssh forward may still be closing (release 0.1.7: the agents job
         # found 18997 busy seconds after the replay job ended)
         deadline = time.monotonic() + PORT_WAIT_S
@@ -322,7 +347,7 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
             "--priority",
             str(PRIORITY),
             "--device",
-            "m3",
+            "m5" if local else "m3",
             "--label",
             f"{LABEL_PREFIX}-{tag}-{sha}-{int(time.time()) % 100000}",
             "--mem-gb",
@@ -330,9 +355,9 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
             "--timeout",
             # the laptop's m3run.lock queue (other workers' suites) comes first: up to 3 h of waiting,
             # which a daemon without the lock heartbeat counts as stall and as run time
-            str(int(minutes) + 8 + LOCK_QUEUE_MIN),
+            str(int(minutes) + 8 + (0 if local else LOCK_QUEUE_MIN)),
             "--stall",
-            str(LOCK_QUEUE_MIN),
+            "15" if local else str(LOCK_QUEUE_MIN),
             "--out",
             str(receipt),
             "--expect-complete",
@@ -369,25 +394,29 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
             + ((sub.stdout or "") + (sub.stderr or ""))[-1800:],
         )
     print(f"m3 job {job} ({tag}, commit {sha})", flush=True)
-    tunnel = subprocess.Popen(
-        [
-            *SSH,
-            "-o",
-            "ServerAliveInterval=15",
-            "-o",
-            "ServerAliveCountMax=3",
-            "-N",
-            "-L",
-            f"{LOCAL_SERVER_PORT}:127.0.0.1:{SERVER_PORT}",
-            "-L",
-            f"{LOCAL_CONTROL_PORT}:127.0.0.1:{CONTROL_PORT}",
-            M3_HOST,
-        ],
-        stdin=subprocess.DEVNULL,
+    tunnel = (
+        _NoTunnel()
+        if local
+        else subprocess.Popen(
+            [
+                *SSH,
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ServerAliveCountMax=3",
+                "-N",
+                "-L",
+                f"{LOCAL_SERVER_PORT}:127.0.0.1:{SERVER_PORT}",
+                "-L",
+                f"{LOCAL_CONTROL_PORT}:127.0.0.1:{CONTROL_PORT}",
+                M3_HOST,
+            ],
+            stdin=subprocess.DEVNULL,
+        )
     )
     res: dict = dict(job=job, commit=sha, tag=tag)
     try:
-        url = f"http://127.0.0.1:{LOCAL_SERVER_PORT}"
+        url = f"http://127.0.0.1:{server_port}"
         t0 = time.time()
         ready = False
         while time.time() - t0 < (LOCK_QUEUE_MIN + 30) * 60:
@@ -407,7 +436,7 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
                 )
             with contextlib.suppress(Exception):
                 if (
-                    server_identity_ready(identity)
+                    server_identity_ready(identity, control_port)
                     and urllib.request.urlopen(url + "/v1/models", timeout=3).status
                     == 200
                 ):
@@ -426,7 +455,7 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
         if ready:
             with contextlib.suppress(Exception):
                 with socket.create_connection(
-                    ("127.0.0.1", LOCAL_CONTROL_PORT), timeout=5
+                    ("127.0.0.1", control_port), timeout=5
                 ) as c:
                     c.sendall(f"stop {identity}\n".encode())
         done = run(
@@ -444,7 +473,8 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
         res["ok"] = False
         res["why"] = (
             res.get("why", "")
-            + f"; M3 job did not finish cleanly (rc={res.get('job_rc')}); check the laptop before using the lane again"
+            + f"; serve job did not finish cleanly (rc={res.get('job_rc')})"
+            + ("" if local else "; check the laptop before using the lane again")
         ).strip("; ")
     return res
 
