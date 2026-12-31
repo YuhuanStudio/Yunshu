@@ -22,11 +22,12 @@ from __future__ import annotations
 import contextlib
 import inspect
 import logging
+import weakref
 from collections.abc import Iterator
 from typing import Any
 
 from .. import module_cache
-from ..blocks.owned import ClassSwaps
+from ..blocks.owned import ClassSwaps, derived_class
 from ..blocks.rows import Rows
 from . import install_registry
 
@@ -37,8 +38,7 @@ ROW_ARGS = frozenset(
     {"mask", "cache", "shared_kv", "offset", "position_ids", "position_embeddings"}
 )  # the arguments the bound attention splits per row
 _SWAPS = ClassSwaps()
-_CLASSES: dict[type, type] = {}
-_SIGNATURES: dict[type, Any] = {}
+_SIGNATURES: weakref.WeakKeyDictionary[type, Any] = weakref.WeakKeyDictionary()
 _CAP = "_yunshu_row_cap"  # on the layer (``module_cache``)
 STATS = {"calls": 0, "rows": 0, "stock": 0, "declined": 0}
 _cell: Any = None
@@ -288,14 +288,7 @@ def _swap(module: Any) -> bool:
     cls = type(module)
     if issubclass(cls, _LayerPark):
         return False
-    swapped = _CLASSES.get(cls)
-    if swapped is None:
-        swapped = _CLASSES[cls] = type(
-            cls.__name__,
-            (_LayerPark, cls),
-            {"__module__": cls.__module__, "__qualname__": cls.__qualname__},
-        )
-    _SWAPS.swap(module, swapped)
+    _SWAPS.swap(module, derived_class(cls, _LayerPark))
     install_registry.touched("kernels.layer_rows")
     return True
 

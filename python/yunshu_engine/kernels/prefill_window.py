@@ -25,7 +25,7 @@ from mlx.utils import tree_flatten
 
 from .. import engagement, stall_reporter
 from ..blocks.decoder import decoder_layers
-from ..blocks.owned import ClassSwaps
+from ..blocks.owned import ClassSwaps, derived_class
 from . import install_registry
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,6 @@ logger = logging.getLogger(__name__)
 MIN_ROWS = 256  # token rows (batch x length) of a layer call from which it is a prompt span; decode and verify windows are below
 _SWAPS = ClassSwaps()
 _cell = engagement.cheap("prefill_window")  # layer calls that joined the window
-_CLASSES: dict[type, type] = {}
 
 
 def _arrays(tree: Any) -> list[mx.array]:
@@ -126,17 +125,9 @@ def install(language_model: Any, covered: int | None = None) -> int:
         cls = type(layer)
         if issubclass(cls, _Bounded) or not callable(layer):
             continue
-        swapped = _CLASSES.get(cls)
-        if swapped is None:
-            swapped = _CLASSES[cls] = type(
-                cls.__name__,
-                (_Bounded, cls),
-                {
-                    "__module__": cls.__module__,
-                    "__qualname__": cls.__qualname__,
-                    "__call__": _bounded_call(cls),
-                },
-            )
+        swapped = derived_class(
+            cls, _Bounded, namespace={"__call__": _bounded_call(cls)}
+        )
         _SWAPS.swap(layer, swapped)
         layer._yunshu_prefill_window = window
         layer._yunshu_first_layer = i == 0
