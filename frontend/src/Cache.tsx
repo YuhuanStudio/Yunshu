@@ -1,3 +1,7 @@
+import { IconButton } from "@yuhuanowo/yunui";
+import { Reasoned } from "./Reasoned";
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import { SectionCard, GroupLabel } from "@yuhuanowo/yunui/patterns";
 import { identityOf } from "./model-directory";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHead } from "./PageHead";
@@ -40,7 +44,6 @@ import {
 import { useCache } from "./admin-hooks";
 import { bytesText } from "./byte-format";
 import { ByteValue } from "./ByteValue";
-import { Reasoned } from "./Reasoned";
 import { useSignals } from "./signals";
 import { familyOfKind, shownKind } from "./model-activity";
 import { useRouteAction } from "./useRouteAction";
@@ -49,14 +52,7 @@ import { CacheLifecyclePanel } from "./CacheLifecyclePanel";
 import { number, percent, relative } from "./i18n/format";
 import { ModelInline } from "./ModelName";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import {
-  SectionCard,
-  UnavailableNotice,
-  modelLabel,
-  type Engine,
-  Tile,
-  TileGrid,
-} from "./ui";
+import { UnavailableNotice, modelLabel, type Engine, TileGrid } from "./ui";
 
 export function tierLabel(name: string): string {
   if (name === "ram") return t("cache.tier.ram");
@@ -111,7 +107,7 @@ function EntriesTable({
         columnMenu={false}
         labels={tableLabels()}
         emptyState={
-          <StateMessage size="line" title={t("cache.entries.none")} />
+          <StateMessage size="panel" title={t("cache.entries.none")} />
         }
         footer={
           entries.length ? (
@@ -274,7 +270,7 @@ function tierColumns(
             </div>
             {pct != null && (
               <Progress
-                className="absolute left-0 right-0 top-full mt-1 h-1.5"
+                className="absolute left-0 right-0 top-full mt-1"
                 value={pct}
                 label={t("cache.tiers.usageAria", {
                   tier: tierLabel(tier.name),
@@ -319,17 +315,15 @@ function tierColumns(
                 : null;
         return (
           <Reasoned reason={reason}>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8"
+            <IconButton
+              size="sm"
+              tooltip={false}
               disabled={!!reason}
-              aria-label={`${t("cache.clear.button")} ${tierLabel(tier.name)}`}
+              label={`${t("cache.clear.button")} ${tierLabel(tier.name)}`}
               title={t("cache.clear.button")}
               onClick={() => onClear({ model, tier })}
-            >
-              <Trash2 size={14} />
-            </Button>
+              icon={<Trash2 size={14} />}
+            />
           </Reasoned>
         );
       },
@@ -350,18 +344,17 @@ function ModelCacheCard({
 }) {
   const rate = hitRate(cache);
   return (
-    <SectionCard
-      bare
-      icon={Database}
-      title={<ModelInline id={cache.model} />}
-      description={
-        // the id only where the title is not already it
-        identityOf(cache.model).name === cache.model ? undefined : (
-          <span className="font-mono">{cache.model}</span>
-        )
-      }
-      data-testid="cache-model"
-    >
+    <section data-testid="cache-model">
+      <GroupLabel
+        as="h2"
+        title={<ModelInline id={cache.model} />}
+        description={
+          // the id only where the title is not already it
+          identityOf(cache.model).name === cache.model ? undefined : (
+            <span className="font-mono">{cache.model}</span>
+          )
+        }
+      />
       {cache.error ? (
         <StateMessage
           size="line"
@@ -414,7 +407,7 @@ function ModelCacheCard({
           </div>
         </div>
       )}
-    </SectionCard>
+    </section>
   );
 }
 
@@ -527,7 +520,7 @@ export default function Cache({
     <DashboardPage data-testid="cache">
       {header}
       {!data ? (
-        <Card className="p-2">
+        <Card>
           {polled.error ? (
             <StateMessage
               size="panel"
@@ -546,7 +539,7 @@ export default function Cache({
           )}
         </Card>
       ) : !data.enabled ? (
-        <Card className="p-2" data-testid="cache-disabled">
+        <Card data-testid="cache-disabled">
           <StateMessage
             size="panel"
             icon={<Database />}
@@ -557,14 +550,18 @@ export default function Cache({
       ) : (
         <>
           <TileGrid data-stat-grid="">
-            <Tile
-              wrapSubtext
+            <StatCard
+              compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Database}
               label={t("cache.stat.total")}
               value={<ByteValue bytes={totalBytes} />}
             />
-            <Tile
-              wrapSubtext
+            <StatCard
+              compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Gauge}
               label={t("cache.stat.hitRate")}
               value={
@@ -576,8 +573,10 @@ export default function Cache({
                   : t("cache.stat.noLookups")
               }
             />
-            <Tile
-              wrapSubtext
+            <StatCard
+              compact
+              wrapSubtext={2}
+              className="h-full"
               icon={MemoryStick}
               label={t("cache.stat.share")}
               value={share == null ? "—" : percent(share, 1)}
@@ -587,8 +586,10 @@ export default function Cache({
                   : t("cache.stat.shareOf", { gb: number(apcGb, 1) })
               }
             />
-            <Tile
-              wrapSubtext
+            <StatCard
+              compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Layers}
               label={t("cache.stat.models")}
               value={number(caches.length, 0)}
@@ -613,7 +614,7 @@ export default function Cache({
           ))}
           {noCache.some((m) => !caches.some((c) => c.model === m.id)) && (
             <SectionCard
-              icon={Info}
+              icon={<Info />}
               title={t("cache.noPrefix.title")}
               description={t("cache.noPrefix.description")}
               data-testid="cache-no-prefix"

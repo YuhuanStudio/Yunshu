@@ -24,7 +24,6 @@ const overview: Shape<typeof zh> = {
   "phase.decode": "解码",
   "phase.running": "运行",
   "phase.idle": "空闲",
-  "activity.rowActive": "活动请求",
   "lane.cancel": "取消",
   "lane.cancelFailed": "无法取消请求。",
   "lane.waiting": "等待轮到预填 · 前面还有 {ahead} 个",

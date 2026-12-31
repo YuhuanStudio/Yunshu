@@ -10,13 +10,13 @@ const settings: Shape<typeof zh> = {
   "nav.service": "Service",
   "nav.mcp": "MCP",
   "nav.network": "Network",
-  "nav.cloud": "Cloud models",
+  "nav.defaults": "Default models",
+  "nav.live": "Live conversation",
   "nav.general": "General",
   "nav.features": "Features",
   "nav.about": "About",
   "nav.connectors": "Connectors",
   "nav.skills": "Skills",
-  "nav.hosts": "SSH hosts",
   "search.disabledByEnv": "Turned off by YUNSHU_WEB_SEARCH_DISABLED",
   "search.title": "Search providers",
   "search.description":
@@ -73,10 +73,6 @@ const settings: Shape<typeof zh> = {
   "permissions.title": "Model action permissions",
   "permissions.description":
     "Loading and unloading need permission from the server. On a 401, use the YUNSHU_AUTH_TOKEN the server was started with. This page does not change engine launch options or turn authentication off.",
-  "shortcuts.title": "Keyboard shortcuts",
-  "shortcuts.palette": "Open the command palette to jump to a page or model",
-  "shortcuts.send": "Send a message in the playground",
-  "shortcuts.close": "Close dialogs and menus",
   "admin.cancel": "Cancel",
   "admin.dismiss": "Dismiss",
   "admin.error.network":

@@ -1,10 +1,4 @@
-import type { ComponentProps } from "react";
-import {
-  Figure,
-  GroupLabel,
-  StatCard,
-  SettingsGroup,
-} from "@yuhuanowo/yunui/patterns";
+import { Figure, StatCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { cleanKey } from "./key-text.ts";
 import { lazyPart } from "./lazy-page";
@@ -12,20 +6,14 @@ import { nameOf } from "./model-directory";
 import {
   Alert,
   Button,
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   HugWidth,
-  IconTile,
   Input,
   PasswordInput,
   Switch,
   Field,
   Picker,
-  UnitValue,
 } from "@yuhuanowo/yunui";
-import { Check, Copy, type LucideIcon } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import {
   Suspense,
   useEffect,
@@ -141,10 +129,6 @@ export function TokenPrompt({
 }
 
 /** The status band's capsule box (YunUI StatusPill + this padding and shadow): every capsule on the island row uses it. */
-// the outline is YunUI 0.2.21's, in the colour it had there (--island-line): a pill of 0.3.0 has none, and is lost over a page
-export const ISLAND_CAPSULE =
-  "relative border border-(--island-line) px-3 py-1.5 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.35)]";
-
 /** 「資料停在 HH:MM」: shown over panels whose numbers are no longer being refreshed. */
 export function StaleStamp({ engine }: { engine: Engine }) {
   if (engine.phase === "online" && engine.retrying)
@@ -183,90 +167,8 @@ export function staleText(engine: Engine): string | null {
     { time: clockShort(engine.updatedAt) },
   );
 }
-/** A card with a Yunxin-style header: icon chip, title, description and a trailing action. */
-/** Inside the settings window a section is a quiet label over its card, as YunUI's SettingsGroup draws it. */
+/** Inside the settings window a section is a quiet label over its card (YunUI's SettingsGroup). */
 export const InSettings = createContext<boolean | "window">(false);
-export function SectionCard({
-  icon: Icon,
-  title,
-  description,
-  action,
-  children,
-  className,
-  bodyClassName = "px-4 pb-4",
-  bare = false,
-  ...props
-}: {
-  icon: LucideIcon;
-  bodyClassName?: string;
-  /** The content brings its own frames (a table): no card around it where the label stands outside. */
-  bare?: boolean;
-  title: ReactNode;
-  description?: ReactNode;
-  action?: ReactNode;
-  children?: ReactNode;
-  className?: string;
-} & Omit<HTMLAttributes<HTMLDivElement>, "title">) {
-  const grouped = useContext(InSettings);
-  // in the settings window a section is YunUI's own group, as the others there are
-  if (grouped === "window")
-    return (
-      <SettingsGroup
-        className={className}
-        title={title}
-        action={
-          action ??
-          (description && (
-            <span className="min-w-0 text-right text-xs text-muted-foreground">
-              {description}
-            </span>
-          ))
-        }
-        footer={action ? description : undefined}
-      >
-        <div
-          // the group has its own sides
-          className={`${bodyClassName.replace(/\bp[xb]-\S+/g, "")} py-3 [&:empty]:hidden`}
-          {...props}
-        >
-          {children}
-        </div>
-      </SettingsGroup>
-    );
-  if (grouped)
-    return (
-      <section className={className} {...props}>
-        <GroupLabel
-          as="h2"
-          title={title}
-          description={description}
-          action={action}
-        />
-        {bare ? (
-          children
-        ) : (
-          <Card className="py-3 has-[>div:empty]:hidden">
-            <div className={bodyClassName}>{children}</div>
-          </Card>
-        )}
-      </section>
-    );
-  return (
-    <Card className={className} {...props}>
-      <CardHeader className="flex-row flex-wrap items-center gap-3 space-y-0 pb-3">
-        <IconTile>
-          <Icon size={17} strokeWidth={1.75} />
-        </IconTile>
-        <div className="min-w-40 flex-1">
-          <CardTitle className="truncate">{title}</CardTitle>
-          {description && <CardDescription>{description}</CardDescription>}
-        </div>
-        {action}
-      </CardHeader>
-      <div className={bodyClassName}>{children}</div>
-    </Card>
-  );
-}
 export const supportsChat = (model: Pick<Model, "kind"> | undefined) =>
   !!model && /llm|vlm|batched|omni/i.test(model.kind);
 /** A drafter or an encoder is part of another model: it is never loaded or picked on its own. */
@@ -305,36 +207,6 @@ export const phaseDot = (phase: string): "online" | "away" | "neutral" =>
       ? "away"
       : "neutral";
 
-/** A label + value pair with tabular numerals: the console's basic readout. */
-export function Readout({
-  label,
-  value,
-  unit,
-  hint,
-}: {
-  label: string;
-  value: ReactNode;
-  unit?: string;
-  hint?: string;
-}) {
-  return (
-    <div className="min-w-0">
-      <Figure label={label} value={value} unit={unit} />
-      {/* one line kept, so a hint that arrives moves nothing */}
-      <p className="mt-0.5 min-h-[1.125rem] truncate text-xs text-muted-foreground">
-        {hint}
-      </p>
-    </div>
-  );
-}
-
-/** One figure of a page: YunUI's stat card in its dense size, as tall as its neighbours. */
-export const Tile = ({
-  className = "",
-  ...props
-}: ComponentProps<typeof StatCard>) => (
-  <StatCard compact wrapSubtext className={`h-full ${className}`} {...props} />
-);
 /** The figures of a page side by side, laid out by the page's own width. */
 export const TileGrid = ({
   className = "@min-[42rem]/page:grid-cols-4",
@@ -481,24 +353,24 @@ export function UnavailableNotice({
 }
 
 /**
- * A stat value with its unit: the unit sits right after the number, smaller and muted,
- * on the same baseline. A percent sign stays glued to the number at full size.
- * `text` may carry the unit itself ("344 ms"), the way the duration formatter prints it.
+ * What a stat card is given for a figure: `value` and, apart from it, its `unit`. `text` may carry the unit itself
+ * ("344 ms"), the way the duration formatter prints it; a percent sign stays on the number. The number is a box that
+ * keeps its width (no rolling digits: a live figure that rolls on every sample reads as jumping).
  */
-export function StatValue({ text, unit }: { text: string; unit?: string }) {
+export function statFigure(text: string, unit?: string) {
   const m = unit ? null : /^(-?[\d.,]+)\s+(\S+)$/.exec(text);
   const value = m ? m[1] : text;
   const u = unit ?? m?.[2];
-  // Tabular digits, no reserved width: the unit sits right after the number. The number and its unit
-  // share one HugWidth box, so a changing digit count never opens a gap before the unit and a figure that
-  // flickers around a digit boundary does not resize. No rolling digits: a live figure that rolls on every
-  // sample reads as jumping (live numbers are paced readouts, see LiveNumber).
-  const figure = <span className="tabular-nums">{value}</span>;
-  if (!u || value === "—") return <HugWidth>{figure}</HugWidth>;
-  if (u === "%") return <HugWidth>{figure}%</HugWidth>;
-  return (
-    <HugWidth>
-      <UnitValue value={figure} unit={u} />
-    </HugWidth>
-  );
+  const percent = u === "%" && value !== "—";
+  return {
+    value: (
+      <HugWidth>
+        <span className="tabular-nums">
+          {value}
+          {percent && "%"}
+        </span>
+      </HugWidth>
+    ),
+    unit: value === "—" || percent ? undefined : u,
+  };
 }

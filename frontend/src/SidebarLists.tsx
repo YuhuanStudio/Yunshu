@@ -5,11 +5,16 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
+  EmptyState,
   IconButton,
   NavItem,
   toast,
 } from "@yuhuanowo/yunui";
-import { IconTile } from "@yuhuanowo/yunui/patterns";
+import {
+  IconTile,
+  SidebarSection,
+  SidebarSelectBar,
+} from "@yuhuanowo/yunui/patterns";
 import {
   AudioLines,
   ChevronDown,
@@ -56,10 +61,7 @@ import {
   ChatMenu,
   ChatMore,
   ChatRows,
-  Empty,
-  Head,
   SelectAll,
-  SelectBar,
   type RowTools,
 } from "./SidebarRows";
 import { studioHistory, type StudioEntry } from "./studio/studio-history.ts";
@@ -158,7 +160,11 @@ function ProjectRow({
           itemsFooter={
             <div className="flex flex-col gap-0.5 pt-0.5">
               {tools.chosen && <ChatRows chats={shown} tools={tools} />}
-              {!chats.length && <Empty depth>{t("projects.noChats")}</Empty>}
+              {!chats.length && (
+                <div className="pl-11">
+                  <EmptyState size="line" title={t("projects.noChats")} />
+                </div>
+              )}
               {chats.length > PREVIEW && (
                 <Button
                   variant="ghost"
@@ -261,7 +267,7 @@ export default function SidebarLists({
     if (actions) return;
     let live = true;
     readStoredLibrary(baseUrl).then(
-      (found) => live && chatNames.set(found?.library.history ?? []),
+      (found) => live && chatNames.set(found?.history ?? []),
       () => {},
     );
     return () => {
@@ -343,152 +349,142 @@ export default function SidebarLists({
   );
   const runs = datedChats(loose);
   const projectList = (
-    <section>
-      <Head
-        title={t("work.side.projects")}
-        action={
-          <>
-            {names.length > own.length && choose}
-            <IconButton
-              size="sm"
-              label={t("work.side.addProject")}
-              icon={<Plus />}
-              onClick={() => {
-                location.hash = "#/projects?action=new";
-                onNavigate();
-              }}
-            />
-          </>
-        }
-      />
-      {projects.length ? (
-        <div className="flex flex-col gap-0.5">
-          {sortProjects(projects, "recent", locale).map((p) => (
-            <ProjectRow
-              key={p.id}
-              project={p}
-              chats={names
-                .filter((c) => homeOf(c) === p.id)
-                .sort(
-                  (a, b) =>
-                    Number(!!b.pinned) - Number(!!a.pinned) || b.at - a.at,
-                )}
-              tools={tools}
-              current={currentProject === p.id}
-              open={unfolded.includes(p.id)}
-              onNavigate={onNavigate}
-            />
-          ))}
-        </div>
-      ) : (
-        <Empty>{t("work.side.noProjects")}</Empty>
-      )}
-    </section>
+    <SidebarSection
+      title={t("work.side.projects")}
+      empty={t("work.side.noProjects")}
+      action={
+        <>
+          {names.length > own.length && choose}
+          <IconButton
+            size="sm"
+            label={t("work.side.addProject")}
+            icon={<Plus />}
+            onClick={() => {
+              location.hash = "#/projects?action=new";
+              onNavigate();
+            }}
+          />
+        </>
+      }
+    >
+      {sortProjects(projects, "recent", locale).map((p) => (
+        <ProjectRow
+          key={p.id}
+          project={p}
+          chats={names
+            .filter((c) => homeOf(c) === p.id)
+            .sort(
+              (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.at - a.at,
+            )}
+          tools={tools}
+          current={currentProject === p.id}
+          open={unfolded.includes(p.id)}
+          onNavigate={onNavigate}
+        />
+      ))}
+    </SidebarSection>
   );
   const chatList = (
     <>
       {pinned.length > 0 && (
-        <section data-testid="sidebar-pinned">
-          <Head
+        <div data-testid="sidebar-pinned">
+          <SidebarSection
             title={t("work.side.pinned")}
-            action={chosen ? <SelectAll chats={pinned} tools={tools} /> : null}
-          />
-          <ChatRows chats={pinned} tools={tools} />
-        </section>
+            action={chosen && <SelectAll chats={pinned} tools={tools} />}
+          >
+            <ChatRows chats={pinned} tools={tools} />
+          </SidebarSection>
+        </div>
       )}
-      <section data-testid="history-list">
+      <div data-testid="history-list">
         {runs.map((g, i) => (
-          <div key={g.span}>
-            <Head
-              // i18n-keys: work.side.
-              title={tr(`work.side.${g.span}`)}
-              action={
-                chosen ? (
-                  <SelectAll chats={g.rows} tools={tools} />
-                ) : (
-                  i === 0 && choose
-                )
-              }
-            />
+          <SidebarSection
+            key={g.span}
+            // i18n-keys: work.side.
+            title={tr(`work.side.${g.span}`)}
+            action={
+              chosen ? (
+                <SelectAll chats={g.rows} tools={tools} />
+              ) : (
+                i === 0 && choose
+              )
+            }
+          >
             <ChatRows chats={g.rows} tools={tools} />
-          </div>
+          </SidebarSection>
         ))}
         {!runs.length && (
-          <>
-            <Head
-              title={t("work.side.chats")}
-              action={pinned.length > 0 && choose}
-            />
-            {!pinned.length && <Empty>{t("work.side.noChats")}</Empty>}
-          </>
+          <SidebarSection
+            title={t("work.side.chats")}
+            action={pinned.length > 0 && choose}
+            empty={pinned.length ? undefined : t("work.side.noChats")}
+          />
         )}
-      </section>
+      </div>
     </>
   );
   const workRuns = datedChats(works.map((w) => ({ at: w.createdAt, work: w })));
   const workList = (
-    <section data-testid="sidebar-works">
+    <div data-testid="sidebar-works">
       {workRuns.map((g, i) => (
-        <div key={g.span}>
-          <Head
-            // i18n-keys: work.side.
-            title={tr(`work.side.${g.span}`)}
-            action={
-              i === 0 && (
-                <Button
-                  variant="ghost"
-                  size="xs"
+        <SidebarSection
+          key={g.span}
+          // i18n-keys: work.side.
+          title={tr(`work.side.${g.span}`)}
+          action={
+            i === 0 && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => {
+                  location.hash = "#/studio/works";
+                  onNavigate();
+                }}
+              >
+                {t("work.side.allWorks")}
+              </Button>
+            )
+          }
+        >
+          {g.rows.map(({ work: w }) => (
+            <NavItem
+              key={w.id}
+              href={`/studio/works?open=${encodeURIComponent(w.id)}`}
+              icon={<WorkMark work={w} />}
+              label={w.title}
+              title={w.title}
+              onClick={onNavigate}
+              action={
+                <IconButton
+                  size="sm"
+                  label={t("work.side.delete")}
+                  icon={<Trash2 />}
                   onClick={() => {
-                    location.hash = "#/studio/works";
-                    onNavigate();
-                  }}
-                >
-                  {t("work.side.allWorks")}
-                </Button>
-              )
-            }
-          />
-          <div className="flex flex-col gap-0.5">
-            {g.rows.map(({ work: w }) => (
-              <NavItem
-                key={w.id}
-                href={`/studio/works?open=${encodeURIComponent(w.id)}`}
-                icon={<WorkMark work={w} />}
-                label={w.title}
-                title={w.title}
-                onClick={onNavigate}
-                action={
-                  <IconButton
-                    size="sm"
-                    label={t("work.side.delete")}
-                    icon={<Trash2 />}
-                    onClick={() => {
-                      void studioHistory().remove(w.id);
-                      toast.info(
-                        t("work.side.workDeleted", { name: w.title }),
-                        undefined,
-                        {
-                          action: {
-                            label: t("work.side.undo"),
-                            onClick: () => void studioHistory().put(w),
-                          },
+                    void studioHistory().remove(w.id);
+                    toast.info(
+                      t("work.side.workDeleted", { name: w.title }),
+                      undefined,
+                      {
+                        action: {
+                          label: t("work.side.undo"),
+                          onClick: () => void studioHistory().put(w),
                         },
-                      );
-                    }}
-                  />
-                }
-              />
-            ))}
-          </div>
-        </div>
+                      },
+                    );
+                  }}
+                />
+              }
+            />
+          ))}
+        </SidebarSection>
       ))}
       {!works.length && (
-        <>
-          <Head title={t("work.side.works")} />
-          <Empty>{t("work.side.noWorks")}</Empty>
-        </>
+        <SidebarSection
+          title={t("work.side.works")}
+          empty={t("work.side.noWorks")}
+        />
       )}
-    </section>
+    </div>
   );
   // pin, rename, export and the like are the chat page's: it is brought in when someone reaches for the list
   const reach = actions
@@ -503,7 +499,28 @@ export default function SidebarLists({
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {place === "projects" ? projectList : studio ? workList : chatList}
       </div>
-      {chosen && <SelectBar tools={tools} />}
+      {chosen && (
+        <div className="shrink-0 border-t border-hairline py-2">
+          <SidebarSelectBar
+            count={chosen.size}
+            onDone={() => chooseChats(null)}
+            onDelete={
+              actions
+                ? () => {
+                    actions.remove([...chosen]);
+                    chooseChats(null);
+                  }
+                : undefined
+            }
+            labels={{
+              selected: (n) => t("work.side.selected", { n }),
+              delete: t("work.side.delete"),
+              done: t("work.side.done"),
+              bar: t("work.side.pickChats"),
+            }}
+          />
+        </div>
+      )}
       {renaming && actions && (
         <Suspense fallback={null}>
           <ChatRename

@@ -13,10 +13,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   IconButton,
-  IconTile,
   confirm,
 } from "@yuhuanowo/yunui";
-import { SettingRow } from "@yuhuanowo/yunui/patterns";
 import { Ellipsis, Trash2 } from "lucide-react";
 import { t } from "../i18n/index.ts";
 
@@ -212,49 +210,3 @@ export const GroupNote = ({ children }: { children: ReactNode }) => (
     {children}
   </span>
 );
-
-/** One thing in a list of them (a server, a host, a skill, a source): YunUI's setting row, its picture by its name. */
-export function EntityRow({
-  icon,
-  name,
-  line,
-  control,
-  stack,
-  children,
-  ...props
-}: {
-  icon: ReactNode;
-  name: ReactNode;
-  /** What is said of it, under its name. */
-  line?: ReactNode;
-  control?: ReactNode;
-  stack?: boolean;
-  /** Under the row, inside its rule (a key field, a note). */
-  children?: ReactNode;
-} & { [data: `data-${string}`]: string | undefined }) {
-  return (
-    <div {...props} className="border-b border-hairline last:border-b-0">
-      <SettingRow
-        divider={false}
-        stack={stack}
-        title={
-          <span className="flex items-center gap-3">
-            <IconTile size="sm" aria-hidden="true">
-              {icon}
-            </IconTile>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="min-w-0 break-words">{name}</span>
-              {line != null && (
-                <span className="min-w-0 text-xs font-normal break-words text-muted-foreground">
-                  {line}
-                </span>
-              )}
-            </span>
-          </span>
-        }
-        control={control}
-      />
-      {children}
-    </div>
-  );
-}

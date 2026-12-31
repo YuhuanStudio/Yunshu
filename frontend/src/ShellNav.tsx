@@ -1,13 +1,13 @@
 import { HOME } from "./route.ts";
 import { Fragment, useState, type ReactNode } from "react";
 import {
+  Button,
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-  Button,
   IconButton,
   Kbd,
   NavItem,
@@ -18,7 +18,6 @@ import {
   Bot,
   Folder,
   Gauge,
-  Menu,
   MessagesSquare,
   NotebookText,
   Settings,
@@ -67,11 +66,6 @@ export function ShellNav({
       <div
         className="flex shrink-0 flex-col gap-0.5 pb-2"
         data-testid="shell-places"
-        // NavItem gives a link no onClick: the press is heard here
-        onClick={(e) => {
-          const row = (e.target as Element).closest("a");
-          if (row?.getAttribute("href") === "#/playground") setInProject(false);
-        }}
       >
         <NavItem
           href="/playground?action=new"
@@ -88,7 +82,10 @@ export function ShellNav({
             // i18n-keys: shell.page.
             label={tr(`shell.page.${id}`)}
             active={at === id}
-            onClick={onNavigate}
+            onClick={() => {
+              if (id === "playground") setInProject(false);
+              onNavigate();
+            }}
           />
         ))}
         {/* wide screens have the docs in the title bar */}
@@ -167,18 +164,21 @@ export function ShellFoot({
         />
       </div>
     );
-  // Settings opens over the page: something to press, not a place to be in, so it is a button and has no line.
+  // the engine and the settings are something to press, not a place in the list above: buttons, without its line
   const row =
     "w-full justify-start gap-2.5 rounded-xl px-[calc(var(--row-x)-1px)] text-ui text-foreground";
   return (
     <div className="-mx-1 -mb-3 flex flex-col gap-0.5 border-t border-hairline py-2">
-      <NavItem
-        href="/overview"
-        icon={<Gauge size={16} className="shrink-0" />}
-        label={t("shell.nav.engine")}
-        active={at === "overview" && !listed}
-        onClick={onNavigate}
-        chevron={
+      <Button variant="ghost" className={row} asChild>
+        <a
+          href="#/overview"
+          aria-current={at === "overview" && !listed ? "page" : undefined}
+          onClick={onNavigate}
+        >
+          <Gauge size={16} className="text-(--text-tertiary)" />
+          <span className="min-w-0 flex-1 truncate text-left">
+            {t("shell.nav.engine")}
+          </span>
           <span
             className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground"
             data-testid="shell-engine"
@@ -189,8 +189,8 @@ export function ShellFoot({
             />
             {said}
           </span>
-        }
-      />
+        </a>
+      </Button>
       <Button
         variant="ghost"
         className={row}
@@ -202,62 +202,12 @@ export function ShellFoot({
         }}
       >
         <Settings size={16} className="text-(--text-tertiary)" />
-        <span className="yunui-rail-full min-w-0 flex-1 truncate text-left">
+        <span className="min-w-0 flex-1 truncate text-left">
           {t("shell.page.settings")}
         </span>
-        <Kbd className="yunui-rail-full max-lg:hidden">⌘,</Kbd>
+        <Kbd className="max-lg:hidden">⌘,</Kbd>
       </Button>
     </div>
-  );
-}
-
-/** The top bar, as YunUI draws it: capsules on the window. Where you are and what the engine does at the left, the tools at the right. */
-export function ShellBar({
-  title,
-  collapsed,
-  unread,
-  onMenu,
-  status,
-  actions,
-  children,
-}: {
-  title: ReactNode;
-  collapsed: boolean;
-  unread: boolean;
-  onMenu: () => void;
-  /** What the engine is doing, beside the breadcrumb. */
-  status?: ReactNode;
-  /** The page's own controls, before the tools. */
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <header
-      className={`shell-bar safe-top-3 safe-x absolute inset-x-0 top-0 lg:right-2 z-30 flex items-center gap-2 transition-[left] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:left-[4.25rem]" : "lg:left-64"}`}
-      data-testid="shell-bar"
-    >
-      <span className="relative inline-flex lg:hidden">
-        <IconButton
-          className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
-          icon={<Menu size={18} />}
-          label={t("shell.nav.open")}
-          onClick={onMenu}
-        />
-        {unread && (
-          <span
-            aria-hidden="true"
-            data-testid="menu-unread-dot"
-            className="pointer-events-none absolute right-1.5 top-1.5 size-2 rounded-full bg-(--error)"
-          />
-        )}
-      </span>
-      {title}
-      {status}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
-        {actions}
-        {children}
-      </div>
-    </header>
   );
 }
 
@@ -274,7 +224,7 @@ export function Crumbs({
   if (!wide)
     return (
       <span
-        className="card bar-pill inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-3 text-sm font-semibold"
+        className="truncate text-sm font-semibold"
         data-testid="mobile-title"
       >
         {title}
@@ -283,7 +233,7 @@ export function Crumbs({
   return (
     <Breadcrumb
       aria-label={t("shell.nav.breadcrumb")}
-      className="card bar-pill flex w-fit min-w-0 items-center overflow-hidden whitespace-nowrap rounded-full px-3"
+      className="flex min-w-0 items-center overflow-hidden"
     >
       <BreadcrumbList className="flex-nowrap gap-2 overflow-hidden sm:gap-2">
         <BreadcrumbItem className="shrink-0">

@@ -19,14 +19,16 @@ export function ModelBulkBar({
   ids,
   actions,
   clear,
+  total,
   all,
   phone,
 }: {
   ids: string[];
   actions: BulkAction[];
   clear: () => void;
-  /** Ticks every model on the page; absent when they all are. */
-  all?: () => void;
+  /** Models on the page, and what ticks them all. */
+  total: number;
+  all: () => void;
   phone: boolean;
 }) {
   // a phone has room for the one thing that can be done; the rest is in the menu
@@ -41,18 +43,20 @@ export function ModelBulkBar({
       <ActionBar
         className="pointer-events-auto max-w-full"
         ariaLabel={t("models.table.more")}
+        selection={{
+          count: ids.length,
+          total,
+          onSelectAll: all,
+          onClear: clear,
+          labels: {
+            selected: (n) => t("models.table.selected", { n }),
+            selectAll: t("models.table.selectAll"),
+            clear: t("models.table.clear"),
+          },
+        }}
         announcement={t("models.table.selected", { n: ids.length })}
         actions={
           <>
-            {" "}
-            {all && (
-              <Button size="sm" variant="ghost" onClick={all}>
-                {t("models.table.selectAll")}
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={clear}>
-              {t("models.table.clear")}
-            </Button>
             {shown.map((a, i) => (
               <Button
                 key={a.id}
@@ -93,9 +97,7 @@ export function ModelBulkBar({
             )}
           </>
         }
-      >
-        {t("models.table.selected", { n: ids.length })}
-      </ActionBar>
+      />
     </div>
   );
 }

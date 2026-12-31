@@ -23,7 +23,7 @@ export type BulkAction = NonNullable<
 
 /** What is wrong with a model's files, under its name. */
 export const DiskProblem = ({ text }: { text: string }) => (
-  <StatusIndicator status="away" className="text-xs">
+  <StatusIndicator status="away">
     <span className="break-words text-muted-foreground">{text}</span>
   </StatusIndicator>
 );
@@ -58,7 +58,7 @@ function State({ model }: { model: Model }) {
           </span>
           <Progress
             indeterminate
-            className="absolute inset-x-0 top-full mt-1 h-1.5"
+            className="absolute inset-x-0 top-full mt-1"
             label={t("models.list.loadingAria", { name: modelLabel(model.id) })}
           />
         </>
@@ -70,6 +70,7 @@ function State({ model }: { model: Model }) {
 /** One of the library's lists. */
 export function ModelTable({
   label,
+  heading,
   items,
   pinned,
   selected,
@@ -78,6 +79,8 @@ export function ModelTable({
   freeGb,
 }: {
   label: string;
+  /** The list's title: in the table's toolbar, so that on a narrow screen it shares the line with "choose all". */
+  heading: ReactNode;
   items: Model[];
   pinned: ReadonlySet<string>;
   selected: string[];
@@ -89,6 +92,7 @@ export function ModelTable({
   return (
     <DataTable
       label={label}
+      toolbar={heading}
       labels={tableLabels()}
       rows={items}
       rowId={(m) => m.id}
@@ -98,7 +102,7 @@ export function ModelTable({
       columnMenu={false}
       responsive
       // the page has one bar for the ticks of both lists (ModelBulkBar)
-      className="[&>:not(.yunui-dt-frame)]:hidden"
+      bulkBar="none"
       selectable
       selected={selected}
       onSelectedChange={onSelected}
@@ -110,6 +114,7 @@ export function ModelTable({
           cell: (m) => (
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-2">
+                {/* truncate="id" leaves a long unbroken name pushing its cell wider: styles.css releases the name alone */}
                 <ModelName id={m.id} link modalities className="wrap-name" />
                 {pinned.has(m.id) && (
                   <Pin

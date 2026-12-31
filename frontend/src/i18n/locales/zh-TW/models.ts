@@ -1,5 +1,9 @@
 const models = {
-  memoryTaken: "這個模型的記憶體已讓給 {by}，下一次首次回答可能較慢。",
+  memoryTaken: "這個模型的記憶體已讓出，下一次首次回答可能較慢。",
+  memoryTakenRequest:
+    "這個模型的記憶體已讓給一個請求，下一次首次回答可能較慢。",
+  memoryTakenLoading:
+    "這個模型的記憶體已讓給正在載入的 {model}，下一次首次回答可能較慢。",
   "state.failed": "載入失敗",
   "state.loading": "載入中",
   "state.loaded": "已載入",

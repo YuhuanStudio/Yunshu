@@ -16,14 +16,13 @@ import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import type { Engine } from "../ui";
 import {
-  KINDS,
   ResultSlot,
   StudioLayout,
   StudioModelField,
   ensureLoaded,
   useChosenModel,
   useRun,
-  useStudioModels,
+  useServing,
 } from "./studio-parts";
 import { cosine, parseRerank } from "./studio-lib";
 import { postJson } from "./studio-net";
@@ -60,10 +59,10 @@ export function SearchSection({
   connection: Connection;
   engine: Engine;
 }) {
-  const embedModels = useStudioModels(engine, KINDS.embedding);
-  const rerankModels = useStudioModels(engine, KINDS.rerank);
-  const [embedModel, setEmbedModel] = useChosenModel(embedModels);
-  const [rerankModel, setRerankModel] = useChosenModel(rerankModels);
+  const embedModels = useServing(connection, engine, "embed");
+  const rerankModels = useServing(connection, engine, "rerank");
+  const [embedModel, setEmbedModel] = useChosenModel(embedModels, connection.baseUrl, "embed");
+  const [rerankModel, setRerankModel] = useChosenModel(rerankModels, connection.baseUrl, "rerank");
   const [query, setQuery] = useState("");
   const [docs, setDocs] = useState("");
   const [embedRows, setEmbedRows] = useState<Row[] | null>(null);
@@ -111,6 +110,27 @@ export function SearchSection({
       setRerankRows(parseRerank(r, lines));
     }, t("studio.search.failed"));
 
+  const action = (
+    <>
+      <Button
+        className="w-full"
+        disabled={!ready || !rerankModel || rerankRun.busy}
+        onClick={() => void rerank()}
+        data-testid="search-rerank"
+      >
+        {t("studio.search.rerank")}
+      </Button>
+      <Button
+        className="w-full"
+        variant="outline"
+        disabled={!ready || !embedModel || embedRun.busy}
+        onClick={() => void embed()}
+        data-testid="search-embed"
+      >
+        {t("studio.search.embed")}
+      </Button>
+    </>
+  );
   const controls = (
     <>
       <Field label={t("studio.search.query")}>
@@ -140,34 +160,27 @@ export function SearchSection({
         onChange={setEmbedModel}
         label={t("studio.search.embedModel")}
       />
-      <Button
-        className="w-full"
-        variant="outline"
-        disabled={!ready || !embedModel || embedRun.busy}
-        onClick={() => void embed()}
-        data-testid="search-embed"
-      >
-        {t("studio.search.embed")}
-      </Button>
       <StudioModelField
         models={rerankModels}
         value={rerankModel}
         onChange={setRerankModel}
         label={t("studio.search.rerankModel")}
       />
-      <Button
-        className="w-full"
-        disabled={!ready || !rerankModel || rerankRun.busy}
-        onClick={() => void rerank()}
-        data-testid="search-rerank"
-      >
-        {t("studio.search.rerank")}
-      </Button>
     </>
   );
 
   return (
-    <StudioLayout controls={controls}>
+    <StudioLayout
+      controls={controls}
+      action={action}
+      empty={
+        [embedRun, rerankRun].every(
+          (r) => !r.busy && !r.error && !r.cancelled,
+        ) &&
+        !embedRows &&
+        !rerankRows
+      }
+    >
       <div className="grid gap-4 @min-[80rem]/studio:grid-cols-2">
         <Card>
           <CardHeader>

@@ -1,25 +1,15 @@
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
-import { copyLabels } from "./copy-labels.ts";
-import { FRESH_ROW, useFreshIds } from "./fresh-rows";
 import { PageHead } from "./PageHead";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Card, StateMessage } from "@yuhuanowo/yunui";
 import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import {
-  Button,
-  Card,
-  SegmentedTray,
-  StateMessage,
-  CopyButton,
-  SearchInput,
-} from "@yuhuanowo/yunui";
-import { DashboardPage } from "@yuhuanowo/yunui/patterns";
-import { ArrowDownToLine, Copy, Download, Pause, Play } from "lucide-react";
+  DashboardPage,
+  LogViewer,
+  type LogLine,
+  type LogViewerLabels,
+  SectionCard,
+} from "@yuhuanowo/yunui/patterns";
+import { Copy, Download, History } from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import {
   cursorStale,
@@ -34,17 +24,13 @@ import { has, t, tr } from "./i18n/index.ts";
 import { UnavailableNotice, clock, dateTime, number, SmallSelect } from "./ui";
 import { copyText } from "./secure-context.ts";
 
+/** Lines held in the browser; trimmed in steps, so that the viewer's blocks are not redrawn on every new line. */
 const CLIENT_CAP = 4000;
-/** Rows in the DOM: the newest ones. "Show earlier" reveals more; copy and download still take every record. */
-const WINDOW_ROWS = 300;
+const CAP_SLACK = 500;
 const RING_LIMIT = 2000;
-/** A following window that has grown past this many rows is trimmed back to WINDOW_ROWS in one step. */
-const TRIM_ROWS = WINDOW_ROWS * 3;
 /** Earlier engine processes whose lines stay readable after a restart (newest blocks win). */
 const MAX_PREVIOUS = 3;
 type PreviousBlock = { endedAt: number; records: LogRecord[] };
-const LEVELS = ["all", "INFO", "WARNING", "ERROR"] as const;
-type LevelChoice = (typeof LEVELS)[number];
 
 function parseRange(hash: string): { from: number; to: number } | null {
   const m = /^#\/logs\/range\/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(hash);
@@ -72,50 +58,51 @@ function useHashRange() {
 
 const levelName = (level: string) =>
   has(`logs.level.${level}`) ? tr(`logs.level.${level}`) : level;
-const levelTone = (level: string) =>
-  level === "ERROR" || level === "CRITICAL"
-    ? "text-error"
-    : level === "WARNING" || level === "WARN"
-      ? "text-warning"
-      : "text-muted-foreground";
 const stamp = (r: LogRecord) =>
   `${clock(r.t * 1000)}.${String(Math.floor((r.t % 1) * 1000)).padStart(3, "0")}`;
 
-const LogRow = memo(function LogRow({
-  r,
-  isFresh,
-}: {
-  r: LogRecord;
-  isFresh: boolean;
-}) {
-  return (
-    <div
-      data-row-actions
-      className={`group flex flex-wrap items-center gap-x-3 px-4 py-1 text-xs hover:bg-muted/40 ${isFresh ? FRESH_ROW : ""}`}
-    >
-      <span className="w-[6.75rem] shrink-0 tabular-nums text-muted-foreground">
-        {stamp(r)}
-      </span>
-      <span className={`w-14 shrink-0 ${levelTone(r.level)}`}>
-        {levelName(r.level)}
-      </span>
-      <span
-        title={r.logger}
-        className="hidden max-w-40 shrink-0 truncate text-muted-foreground @min-[42rem]/page:inline"
-      >
-        {r.logger}
-      </span>
-      <CopyButton
-        iconOnly
-        value={formatLine(r)}
-        labels={copyLabels(t("logs.action.copyLine"))}
-        className="order-2 ml-auto h-5 w-5 min-h-0 min-w-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 max-sm:w-8 @min-[42rem]/page:order-last [@media(hover:none)]:opacity-60"
-      />
-      <span className="order-3 min-w-0 basis-full break-words font-mono @min-[42rem]/page:order-none @min-[42rem]/page:basis-0 @min-[42rem]/page:flex-1">
-        {r.msg}
-      </span>
-    </div>
-  );
+/** One object per record: the viewer redraws a row only when its line is another object. */
+const lineCache = new WeakMap<LogRecord, LogLine>();
+function lineOf(r: LogRecord): LogLine {
+  let line = lineCache.get(r);
+  if (!line) {
+    line = {
+      id: r.id,
+      time: stamp(r),
+      level: r.level,
+      source: r.logger,
+      text: r.msg,
+    };
+    lineCache.set(r, line);
+  }
+  return line;
+}
+
+const logLabels = (): LogViewerLabels => ({
+  region: t("logs.list.aria"),
+  levels: t("logs.level.aria"),
+  level: levelName,
+  search: t("logs.search.placeholder"),
+  clearSearch: t("logs.search.clear"),
+  previous: t("logs.search.previous"),
+  next: t("logs.search.next"),
+  matches: (at, total) => t("logs.search.matches", { at, total }),
+  noMatches: t("logs.search.none"),
+  pause: t("logs.action.pause"),
+  resume: t("logs.action.resume"),
+  waiting: (count) => t("logs.live.waiting", { count }),
+  wrap: t("logs.action.wrap"),
+  copyShown: t("logs.action.copyShown"),
+  copyLine: t("logs.action.copyLine"),
+  copied: t("logs.action.copied"),
+  copyFailed: t("logs.copyFailed"),
+  showData: t("logs.action.showData"),
+  hideData: t("logs.action.hideData"),
+  jump: t("logs.action.jump"),
+  newLines: (count) => t("logs.action.jumpNew", { count: number(count, 0) }),
+  loading: t("logs.state.loading"),
+  empty: t("logs.state.emptyTitle"),
+  filtered: t("logs.state.emptyFiltered"),
 });
 
 type Load = "loading" | "ready" | "missing" | "denied" | "error";
@@ -123,7 +110,7 @@ type Live = "off" | "connecting" | "live" | "polling" | "reconnecting";
 
 export default function Logs({ connection }: { connection: Connection }) {
   const range = useHashRange();
-  const [level, setLevel] = useState<LevelChoice>("all"),
+  const [levels, setLevels] = useState<string[]>([]),
     [text, setText] = useState(""),
     [query, setQuery] = useState(""),
     [span, setSpan] = useState("all"),
@@ -133,16 +120,9 @@ export default function Logs({ connection }: { connection: Connection }) {
     [load, setLoad] = useState<Load>("loading"),
     [live, setLive] = useState<Live>("off"),
     [dropped, setDropped] = useState(0),
-    [unseen, setUnseen] = useState(0),
-    [shown, setShown] = useState(WINDOW_ROWS),
     [previous, setPrevious] = useState<PreviousBlock[]>([]),
-    [showPrevious, setShowPrevious] = useState(false),
-    [note, setNote] = useState<string | null>(null),
     [attempt, setAttempt] = useState(0);
-  const cursor = useRef(0),
-    scroller = useRef<HTMLDivElement | null>(null),
-    followRef = useRef(true);
-  followRef.current = follow;
+  const cursor = useRef(0);
   const windowed = range != null;
 
   useEffect(() => {
@@ -150,25 +130,18 @@ export default function Logs({ connection }: { connection: Connection }) {
     return () => clearTimeout(id);
   }, [text]);
 
-  // The latest list lives in a ref too, so the unseen counter is bumped once per batch:
-  // a side effect inside a state updater would run twice under StrictMode.
+  // The latest list lives in a ref too: batches arrive faster than state settles.
   const recordsRef = useRef<LogRecord[]>([]);
   recordsRef.current = records;
-  const fresh = useFreshIds(records.map((r) => String(r.id)));
   const append = useCallback((incoming: LogRecord[]) => {
     if (!incoming.length) return;
     const prev = recordsRef.current;
     const seen = new Set(prev.slice(-incoming.length - 50).map((r) => r.id));
     const fresh = incoming.filter((r) => !seen.has(r.id));
     if (!fresh.length) return;
-    if (!followRef.current) setUnseen((n) => n + fresh.length);
-    // The window is the newest `shown` rows: grow it by what was appended, following or not. A window of fixed size
-    // drops the oldest row per appended row, which slides every visible row up by one row height (a layout shift);
-    // the window is trimmed in one step instead (see TRIM_ROWS), anchored at the bottom, where nothing visible moves.
-    setShown((n) => n + fresh.length);
     const next = prev.concat(fresh);
     recordsRef.current =
-      next.length > CLIENT_CAP ? next.slice(-CLIENT_CAP) : next;
+      next.length > CLIENT_CAP + CAP_SLACK ? next.slice(-CLIENT_CAP) : next;
     setRecords(recordsRef.current);
   }, []);
 
@@ -183,7 +156,6 @@ export default function Logs({ connection }: { connection: Connection }) {
     cursor.current = 0;
     recordsRef.current = [];
     setRecords([]);
-    setUnseen(0);
   }, []);
 
   const sinceFor = useCallback(
@@ -203,12 +175,10 @@ export default function Logs({ connection }: { connection: Connection }) {
   useEffect(() => {
     const controller = new AbortController();
     setLoad("loading");
-    setUnseen(0);
     setPrevious([]);
     fetchLogs(
       connection,
       {
-        level: level === "all" ? undefined : level,
         q: query || undefined,
         since: sinceFor(),
         limit: RING_LIMIT,
@@ -223,7 +193,6 @@ export default function Logs({ connection }: { connection: Connection }) {
         setDropped(page.dropped);
         setLoad("ready");
         setFollow(!range);
-        setShown(WINDOW_ROWS);
       })
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
@@ -240,7 +209,6 @@ export default function Logs({ connection }: { connection: Connection }) {
   }, [
     connection.baseUrl,
     connection.token,
-    level,
     query,
     sinceFor,
     range,
@@ -249,17 +217,15 @@ export default function Logs({ connection }: { connection: Connection }) {
   ]);
 
   // Live tail: SSE with the bearer header; polls the same cursor when streaming is not offered.
-  const streaming = load === "ready" && !paused && !windowed;
+  // Pause holds the view (the viewer counts what waits): the stream goes on, so no line is lost to the ring.
+  const streaming = load === "ready" && !windowed;
   useEffect(() => {
     if (!streaming) {
       setLive("off");
       return;
     }
     const controller = new AbortController();
-    const filters = {
-      level: level === "all" ? undefined : level,
-      q: query || undefined,
-    };
+    const filters = { q: query || undefined };
     const sleep = (ms: number) =>
       new Promise<void>((done) => {
         const id = setTimeout(done, ms);
@@ -337,80 +303,31 @@ export default function Logs({ connection }: { connection: Connection }) {
     streaming,
     connection.baseUrl,
     connection.token,
-    level,
     query,
     append,
     restarted,
   ]);
 
-  // Following, a window that has outgrown TRIM_ROWS is cut back to WINDOW_ROWS in one step (the newest rows stay).
-  useLayoutEffect(() => {
-    if (follow && shown > TRIM_ROWS) setShown(WINDOW_ROWS);
-  }, [follow, shown]);
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && follow) el.scrollTop = el.scrollHeight;
-  }, [records, follow, load, shown]);
-
-  const onScroll = () => {
-    const el = scroller.current;
-    if (!el) return;
-    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-    setFollow(atEnd);
-    if (atEnd) setUnseen(0);
-  };
-  const jump = () => {
-    setFollow(true);
-    setUnseen(0);
-    const el = scroller.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-    // The list may sit partly below the page's fold: after the newest rows render, scroll the page so
-    // the list's bottom (its newest line) is on screen too. Done by hand: WebKit's scrollIntoView on
-    // a row moved only the list, not the page around it.
-    requestAnimationFrame(() => {
-      el.scrollTop = el.scrollHeight;
-      let page = el.parentElement;
-      while (page && !/auto|scroll/.test(getComputedStyle(page).overflowY))
-        page = page.parentElement;
-      if (!page) return;
-      // the page's bottom padding is the room the floating status islands take
-      const below =
-        el.getBoundingClientRect().bottom -
-        (page.getBoundingClientRect().bottom -
-          parseFloat(getComputedStyle(page).paddingBottom || "0"));
-      if (below > 0) page.scrollTop += below;
-    });
-  };
+  const [note, say] = useState<string | null>(null);
   const copy = useCallback((value: string, message: string) => {
     const show = (m: string) => {
-      setNote(m);
-      setTimeout(() => setNote((n) => (n === m ? null : n)), 2200);
+      say(m);
+      setTimeout(() => say((n) => (n === m ? null : n)), 2200);
     };
     void copyText(value)
       .then(() => show(message))
       .catch(() => show(t("logs.copyFailed")));
   }, []);
-  const hidden = Math.max(0, records.length - shown);
-  const visible = hidden ? records.slice(-shown) : records;
-  // Revealing earlier rows grows the list above the viewport: keep what the reader was looking at in place.
-  const anchor = useRef<number | null>(null);
-  const showEarlier = () => {
-    anchor.current = scroller.current?.scrollHeight ?? null;
-    setShown((n) => n + WINDOW_ROWS);
-  };
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && anchor.current !== null) {
-      el.scrollTop += el.scrollHeight - anchor.current;
-      anchor.current = null;
-    }
-  }, [shown]);
-  const lines = () => records.map(formatLine).join("\n");
+  const lines = useMemo(() => records.map(lineOf), [records]);
+  /** What the level filters leave: the same records the viewer shows. */
+  const chosen = () =>
+    levels.length ? records.filter((r) => levels.includes(r.level)) : records;
+  const shownCount = chosen().length;
+  const asText = () => chosen().map(formatLine).join("\n");
   const download = () =>
     saveBlob(
       `yunshu-logs-${new Date().toISOString().replace(/[:.]/g, "-")}.log`,
-      new Blob([lines() + "\n"], { type: "text/plain;charset=utf-8" }),
+      new Blob([asText() + "\n"], { type: "text/plain;charset=utf-8" }),
     );
 
   const liveText =
@@ -424,9 +341,8 @@ export default function Logs({ connection }: { connection: Connection }) {
             ? t("logs.live.connecting")
             : windowed
               ? t("logs.live.window")
-              : paused
-                ? t("logs.live.paused")
-                : "";
+              : "";
+  const statusText = paused && !windowed ? t("logs.live.paused") : liveText;
 
   if (load === "error")
     return (
@@ -435,7 +351,7 @@ export default function Logs({ connection }: { connection: Connection }) {
           title={t("logs.page.title")}
           description={t("logs.page.description")}
         />
-        <Card className="p-2">
+        <Card>
           <StateMessage
             size="panel"
             status="error"
@@ -478,200 +394,126 @@ export default function Logs({ connection }: { connection: Connection }) {
             primary: true,
             icon: <Copy size={13} />,
             label: t("logs.action.copyVisible"),
-            disabled: !records.length,
+            disabled: !shownCount,
             onSelect: () =>
-              copy(lines(), t("logs.copiedAll", { count: records.length })),
+              copy(asText(), t("logs.copiedAll", { count: shownCount })),
           },
           {
             key: "download",
             icon: <Download size={13} />,
             label: t("logs.action.download"),
-            disabled: !records.length,
+            disabled: !shownCount,
             onSelect: download,
           },
         ]}
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchInput
-            size="sm"
-            className="w-64 max-w-full"
-            aria-label={t("logs.search.aria")}
-            placeholder={t("logs.search.placeholder")}
-            value={text}
-            onChange={setText}
-          />
-          <SegmentedTray<LevelChoice>
-            aria-label={t("logs.level.aria")}
-            value={level}
-            onChange={setLevel}
-            options={LEVELS.map((v) => ({
-              value: v,
-              label: v === "all" ? t("logs.level.all") : levelName(v),
-            }))}
-          />
-          <SmallSelect
-            className="w-40"
-            value={windowed ? "window" : span}
-            onChange={(v) => {
-              if (v === "window") return;
-              if (windowed) location.hash = "#/logs";
-              setSpan(v);
-            }}
-            options={[
-              { value: "all", label: t("logs.span.all") },
-              { value: "5m", label: t("logs.span.5m") },
-              { value: "1h", label: t("logs.span.1h") },
-              ...(range
-                ? [
-                    {
-                      value: "window",
-                      label: t("logs.span.window", {
-                        from: clock(range.from * 1000),
-                        to: clock(range.to * 1000),
-                      }),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <span
-            role="status"
-            data-testid="logs-live"
-            className="order-last min-w-24 text-xs text-muted-foreground"
-          >
-            {liveText}
-          </span>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={windowed}
-            title={windowed ? t("logs.pause.windowWhy") : undefined}
-            onClick={() => setPaused((p) => !p)}
-          >
-            {paused ? <Play size={13} /> : <Pause size={13} />}
-            {paused ? t("logs.action.resume") : t("logs.action.pause")}
-          </Button>
-        </div>
-      </div>
-      <Card className="relative overflow-hidden p-0">
-        {load === "ready" && previous.length > 0 && (
-          <div
-            className="border-b border-border bg-muted/20"
-            data-testid="logs-previous"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-muted-foreground">
-              <span>
-                {t("logs.previous.title", {
-                  count: number(
-                    previous.reduce((n, b) => n + b.records.length, 0),
-                    0,
-                  ),
-                })}
-              </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-expanded={showPrevious}
-                onClick={() => setShowPrevious((v) => !v)}
-              >
-                {showPrevious
-                  ? t("logs.previous.hide")
-                  : t("logs.previous.show")}
-              </Button>
-            </div>
-            {showPrevious && (
-              <div
-                tabIndex={0}
-                aria-label={t("logs.previous.aria")}
-                data-testid="logs-previous-list"
-                className="max-h-72 overflow-y-auto py-1 opacity-75"
-              >
-                {previous.map((block, i) => (
-                  <div key={`${block.endedAt}-${i}`}>
-                    <div className="flex items-center justify-between gap-2 px-4 py-1 text-xs text-muted-foreground">
-                      <span>
-                        {t("logs.previous.ended", {
-                          at: dateTime(block.endedAt),
-                          count: number(block.records.length, 0),
-                        })}
-                      </span>
-                      <CopyButton
-                        value={block.records.map(formatLine).join("\n")}
-                        labels={copyLabels(t("logs.previous.copy"))}
-                      />
-                    </div>
-                    {block.records.slice(-WINDOW_ROWS).map((r) => (
-                      <LogRow key={`p${i}-${r.id}`} r={r} isFresh={false} />
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {load === "ready" && records.length > 0 ? (
-          <div
-            ref={scroller}
-            onScroll={onScroll}
-            data-testid="logs-scroller"
-            tabIndex={0}
-            aria-label={t("logs.list.aria")}
-            className="h-[60dvh] min-h-80 overflow-y-auto py-1"
-          >
-            {hidden > 0 && (
-              <div className="px-4 py-1">
-                <Button size="sm" variant="secondary" onClick={showEarlier}>
-                  {t("logs.action.showEarlier", {
-                    count: number(Math.min(hidden, WINDOW_ROWS), 0),
-                    hidden: number(hidden, 0),
+      {load === "ready" && previous.length > 0 && (
+        <SectionCard
+          collapsible
+          defaultOpen={false}
+          icon={<History />}
+          data-testid="logs-previous"
+          title={t("logs.previous.title", {
+            count: number(
+              previous.reduce((n, b) => n + b.records.length, 0),
+              0,
+            ),
+          })}
+        >
+          <div className="space-y-3" data-testid="logs-previous-list">
+            {previous.map((block) => (
+              <div key={block.endedAt}>
+                <p className="mb-1 text-xs text-muted-foreground">
+                  {t("logs.previous.ended", {
+                    at: dateTime(block.endedAt),
+                    count: number(block.records.length, 0),
                   })}
-                </Button>
+                </p>
+                <LogViewer
+                  aria-label={t("logs.previous.aria")}
+                  lines={block.records.map(lineOf)}
+                  heightClass="h-56"
+                  defaultFollowing={false}
+                  labels={{
+                    ...logLabels(),
+                    region: t("logs.previous.aria"),
+                    copyShown: t("logs.previous.copy"),
+                  }}
+                />
               </div>
-            )}
-            {visible.map((r) => (
-              <LogRow key={r.id} r={r} isFresh={fresh(String(r.id))} />
             ))}
           </div>
-        ) : (
-          <div className="min-h-80 py-8">
-            {load === "loading" ? (
-              <StateMessage
-                size="panel"
-                status="loading"
-                title={t("logs.state.loading")}
-              />
-            ) : (
-              <StateMessage
-                size="panel"
-                title={t("logs.state.emptyTitle")}
-                description={
-                  query || level !== "all" || span !== "all" || windowed
-                    ? t("logs.state.emptyFiltered")
-                    : t("logs.state.emptyBody")
-                }
-              />
-            )}
-          </div>
-        )}
-        {!follow && load === "ready" && records.length > 0 && (
-          <Button
-            size="sm"
-            className="absolute bottom-12 right-4 shadow-md"
-            onClick={jump}
-          >
-            <ArrowDownToLine size={13} />
-            {unseen > 0
-              ? t("logs.action.jumpNew", { count: number(unseen, 0) })
-              : t("logs.action.jump")}
-          </Button>
-        )}
-        <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+        </SectionCard>
+      )}
+      <LogViewer
+        data-testid="logs-viewer"
+        lines={lines}
+        heightClass="h-[60dvh] min-h-80"
+        query={text}
+        onQueryChange={setText}
+        levelFilter={levels}
+        onLevelFilterChange={setLevels}
+        following={follow}
+        onFollowingChange={setFollow}
+        paused={paused}
+        onPausedChange={setPaused}
+        loading={load === "loading"}
+        labels={logLabels()}
+        empty={
+          <StateMessage
+            size="panel"
+            title={t("logs.state.emptyTitle")}
+            description={
+              query || span !== "all" || windowed
+                ? t("logs.state.emptyFiltered")
+                : t("logs.state.emptyBody")
+            }
+          />
+        }
+        toolbar={
+          <>
+            <SmallSelect
+              aria-label={t("logs.span.aria")}
+              className="w-40"
+              value={windowed ? "window" : span}
+              onChange={(v) => {
+                if (v === "window") return;
+                if (windowed) location.hash = "#/logs";
+                setSpan(v);
+              }}
+              options={[
+                { value: "all", label: t("logs.span.all") },
+                { value: "5m", label: t("logs.span.5m") },
+                { value: "1h", label: t("logs.span.1h") },
+                ...(range
+                  ? [
+                      {
+                        value: "window",
+                        label: t("logs.span.window", {
+                          from: clock(range.from * 1000),
+                          to: clock(range.to * 1000),
+                        }),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            <span
+              role="status"
+              data-testid="logs-live"
+              className="ms-2 min-w-24 text-xs text-muted-foreground"
+              title={windowed ? t("logs.pause.windowWhy") : undefined}
+            >
+              {statusText}
+            </span>
+          </>
+        }
+      />
+      <div className="text-xs text-muted-foreground">
+        <p className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <span className="tabular-nums">
             {t("logs.footer.counts", {
-              count: number(records.length, 0),
+              count: number(shownCount, 0),
               capacity: number(RING_LIMIT, 0),
             })}
             {dropped > 0
@@ -684,14 +526,11 @@ export default function Logs({ connection }: { connection: Connection }) {
               : ""}
           </span>
           <span role="status">{note ?? ""}</span>
-        </div>
-        <p
-          className="px-4 py-2 text-xs text-muted-foreground"
-          data-testid="logs-redaction"
-        >
+        </p>
+        <p className="mt-1" data-testid="logs-redaction">
           {t("logs.note.redaction", { capacity: number(RING_LIMIT, 0) })}
         </p>
-      </Card>
+      </div>
     </DashboardPage>
   );
 }

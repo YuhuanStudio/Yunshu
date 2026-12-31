@@ -1,3 +1,4 @@
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useState } from "react";
 import { Button, CopyButton } from "@yuhuanowo/yunui";
@@ -7,7 +8,6 @@ import { ApiError, type Connection } from "./api";
 import { downloadBundle } from "./admin-logs-api";
 import { copyText } from "./secure-context.ts";
 import { t, useLocale } from "./i18n/index.ts";
-import { SectionCard } from "./ui";
 
 /** What an export holds, what is masked in it and what is never there. */
 function Contents({ rows }: { rows: [string, string][] }) {
@@ -67,10 +67,9 @@ export function SupportBundle({
   }
   return (
     <SectionCard
-      icon={LifeBuoy}
+      icon={<LifeBuoy />}
       title={t("diagnostics.preview.title")}
       description={t("diagnostics.preview.desc")}
-      bodyClassName="px-4 pb-1"
       data-testid="bundle-preview"
       action={
         <Button

@@ -117,109 +117,115 @@ export function ObservePanel({
     first: t("requests.debug.col.first"),
   } as const;
   return (
-    <Card data-testid="observe-panel" className="space-y-3 px-4 py-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Bug size={16} aria-hidden />
-          <h2 className="text-ui font-medium">{t("requests.debug.title")}</h2>
-          {observe && (
-            <Badge variant="outline" data-testid="observe-badge">
-              {t("requests.debug.observe")}
-            </Badge>
-          )}
-          {quiet && (
-            <span className="text-xs text-muted-foreground max-sm:sr-only">
-              {t("requests.debug.emptyTitle")}
-            </span>
-          )}
+    <Card data-testid="observe-panel">
+      <div className="space-y-3 px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Bug size={16} aria-hidden />
+            <h2 className="text-ui font-medium">{t("requests.debug.title")}</h2>
+            {observe && (
+              <Badge variant="outline" data-testid="observe-badge">
+                {t("requests.debug.observe")}
+              </Badge>
+            )}
+            {quiet && (
+              <span className="text-xs text-muted-foreground max-sm:sr-only">
+                {t("requests.debug.emptyTitle")}
+              </span>
+            )}
+          </div>
+          <Field
+            layout="check"
+            label={t("requests.debug.toggle")}
+            className="w-auto"
+          >
+            <Switch
+              checked={open}
+              onCheckedChange={toggle}
+              data-testid="observe-toggle"
+            />
+          </Field>
         </div>
-        <Field
-          layout="check"
-          label={t("requests.debug.toggle")}
-          className="w-auto"
-        >
-          <Switch
-            checked={open}
-            onCheckedChange={toggle}
-            data-testid="observe-toggle"
-          />
-        </Field>
-      </div>
-      <Presence show={open && !quiet}>
-        <p className="mb-2 text-xs text-muted-foreground">
-          {t("requests.debug.help")}
-        </p>
-        {error ? (
-          <StateMessage
-            size="line"
-            status="error"
-            role="status"
-            title={error}
-          />
-        ) : (
-          <DataTable
-            responsive
-            label={t("requests.debug.title")}
-            labels={tableLabels()}
-            columnMenu={false}
-            rows={live.map((row) => ({
-              id: row.id,
-              cells: compareRequest(row, byId.get(row.id), skewS),
-            }))}
-            rowId={(r) => r.id}
-            rowProps={(r) => ({
-              "data-testid": "observe-row",
-              "data-differs": anyDiffers(r.cells) ? "true" : "false",
-            })}
-            columns={[
-              {
-                id: "id",
-                header: t("requests.debug.col.id"),
-                minWidth: 96,
-                cell: (r) => (
-                  <div className="w-0 min-w-full" title={r.id}>
-                    <IDBadge text={r.id} truncate />
-                  </div>
+        <Presence show={open && !quiet}>
+          <p className="mb-2 text-xs text-muted-foreground">
+            {t("requests.debug.help")}
+          </p>
+          {error ? (
+            <StateMessage
+              size="line"
+              status="error"
+              role="status"
+              title={error}
+            />
+          ) : (
+            <DataTable
+              responsive
+              label={t("requests.debug.title")}
+              labels={tableLabels()}
+              columnMenu={false}
+              rows={live.map((row) => ({
+                id: row.id,
+                cells: compareRequest(row, byId.get(row.id), skewS),
+              }))}
+              rowId={(r) => r.id}
+              rowProps={(r) => ({
+                "data-testid": "observe-row",
+                "data-differs": anyDiffers(r.cells) ? "true" : "false",
+              })}
+              columns={[
+                {
+                  id: "id",
+                  header: t("requests.debug.col.id"),
+                  minWidth: 96,
+                  cell: (r) => (
+                    <div className="w-0 min-w-full" title={r.id}>
+                      <IDBadge text={r.id} truncate />
+                    </div>
+                  ),
+                },
+                ...(Object.keys(labels) as (keyof typeof labels)[]).map(
+                  (key) => ({
+                    id: key,
+                    header: labels[key],
+                    align: "right" as const,
+                    width: "content" as const,
+                    hideBelow:
+                      key === "phase"
+                        ? undefined
+                        : key === "tokens"
+                          ? 420
+                          : 760,
+                    cell: (r: { cells: ReturnType<typeof compareRequest> }) => {
+                      const c = r.cells.find((x) => x.key === key);
+                      if (!c) return null;
+                      return (
+                        <span
+                          data-state={c.state}
+                          className={`text-xs ${c.state === "differs" ? "text-destructive" : c.state === "missing" ? "text-muted-foreground" : ""}`}
+                          title={`${t("requests.debug.ui")} / ${t("requests.debug.engine")}`}
+                        >
+                          {emptyValue(c.ui) && emptyValue(c.debug) ? (
+                            // nothing on either side: one dash, the console's empty-cell convention
+                            <span className="text-muted-foreground">—</span>
+                          ) : (
+                            <>
+                              {emptyValue(c.ui) ? "—" : c.ui}
+                              <span className="text-muted-foreground">
+                                {" / "}
+                                {emptyValue(c.debug) ? "—" : c.debug}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      );
+                    },
+                  }),
                 ),
-              },
-              ...(Object.keys(labels) as (keyof typeof labels)[]).map(
-                (key) => ({
-                  id: key,
-                  header: labels[key],
-                  align: "right" as const,
-                  width: "content" as const,
-                  hideBelow:
-                    key === "phase" ? undefined : key === "tokens" ? 420 : 760,
-                  cell: (r: { cells: ReturnType<typeof compareRequest> }) => {
-                    const c = r.cells.find((x) => x.key === key);
-                    if (!c) return null;
-                    return (
-                      <span
-                        data-state={c.state}
-                        className={`text-xs ${c.state === "differs" ? "text-destructive" : c.state === "missing" ? "text-muted-foreground" : ""}`}
-                        title={`${t("requests.debug.ui")} / ${t("requests.debug.engine")}`}
-                      >
-                        {emptyValue(c.ui) && emptyValue(c.debug) ? (
-                          // nothing on either side: one dash, the console's empty-cell convention
-                          <span className="text-muted-foreground">—</span>
-                        ) : (
-                          <>
-                            {emptyValue(c.ui) ? "—" : c.ui}
-                            <span className="text-muted-foreground">
-                              {" / "}
-                              {emptyValue(c.debug) ? "—" : c.debug}
-                            </span>
-                          </>
-                        )}
-                      </span>
-                    );
-                  },
-                }),
-              ),
-            ]}
-          />
-        )}
-      </Presence>
+              ]}
+            />
+          )}
+        </Presence>
+      </div>
     </Card>
   );
 }

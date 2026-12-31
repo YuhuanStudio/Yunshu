@@ -1,53 +1,28 @@
 import { useContext, useState } from "react";
 import {
   Button,
-  ChoiceCard,
   IconButton,
   Input,
   NumberInput,
   Picker,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Switch,
   Textarea,
 } from "@yuhuanowo/yunui";
-import {
-  GroupLabel,
-  SettingRow,
-  SettingsGroup,
-} from "@yuhuanowo/yunui/patterns";
-import {
-  Hammer,
-  ListChecks,
-  Plus,
-  Server,
-  ShieldAlert,
-  ShieldCheck,
-  Trash2,
-  Zap,
-} from "lucide-react";
+import { SettingRow, SettingsGroup } from "@yuhuanowo/yunui/patterns";
+import { Hammer, ListChecks, Plus, Trash2 } from "lucide-react";
 import { t, tr, useLocale } from "../i18n/index.ts";
 import { useLocalStore } from "../local-store.ts";
-import { ModelPicker } from "../LazyModelPicker";
-import { readDefault, writeDefault } from "../playground-defaults.ts";
-import { THINKING, thinkingOf, type Preset } from "../playground-library.ts";
-import { supportsChat } from "../ui";
-import { notYet } from "../not-yet.ts";
-import { providers, serviceOf } from "./catalog";
+import { agentSettings, chatPrefs } from "../chat-prefs.ts";
+import {
+  askNotifyPermission,
+  mayNotify,
+  type NotifyRefusal,
+} from "../system-notify.ts";
+import { type Preset } from "../playground-library.ts";
 import { askRemove, GroupNote } from "./shared";
 import { SettingsEngine } from "./live";
 import { useTemplates } from "./templates.ts";
 
-const POLICIES = [
-  ["ask", ShieldCheck, "text-success"],
-  ["risky", ShieldAlert, "text-warning"],
-  ["auto", Zap, "text-error"],
-] as const;
-
-// only one choice each until a chat can take a default; anything else says so
 const pickerWords = () => ({
   placeholder: t("providers.general.choose"),
   search: t("providers.general.search"),
@@ -57,8 +32,14 @@ const pickerWords = () => ({
 
 export default function General() {
   useLocale();
-  const services = useLocalStore(providers);
-  const row = (id: string) => (
+  const prefs = useLocalStore(chatPrefs);
+  const agent = agentSettings(prefs);
+  // what the agent page sends when a session starts; each help text names the agents that act on it
+  const agentRow = (
+    id: "sandbox" | "subagents" | "map",
+    checked: boolean,
+    key: "sandbox" | "subagents" | "projectMap",
+  ) => (
     <SettingRow
       key={id}
       // i18n-keys: work.general.
@@ -67,57 +48,36 @@ export default function General() {
       control={
         <Switch
           label={tr(`work.general.${id}`)}
-          checked={false}
-          onCheckedChange={notYet}
+          checked={checked}
+          onCheckedChange={(on) => chatPrefs.set((p) => ({ ...p, [key]: on }))}
         />
       }
     />
   );
-  const change = (v: string) => v !== "0" && notYet();
+  const [refused, setRefused] = useState<NotifyRefusal | null>(null);
+  const notify = async (on: boolean) => {
+    const no = on ? await askNotifyPermission() : null;
+    setRefused(no);
+    chatPrefs.set((p) => ({ ...p, notify: on && !no }));
+  };
   return (
     <div className="space-y-7">
-      <SettingsGroup title={t("work.general.defaults")}>
-        <SettingRow
-          title={t("providers.general.source")}
-          description={t("providers.general.sourceHelp")}
-          control={
-            <Picker
-              className="w-full @md:w-64"
-              aria-label={t("providers.general.source")}
-              value="0"
-              searchable={services.length > 7}
-              panelWidth="anchor"
-              labels={pickerWords()}
-              options={[
-                t("providers.general.thisMac"),
-                ...services.map(
-                  (p) => p.name || serviceOf(p.service).name || p.url,
-                ),
-              ].map((label, i) => ({
-                value: String(i),
-                label,
-                icon: <Server size={14} />,
-              }))}
-              onChange={change}
-            />
-          }
-        />
-        <ModelRows />
+      <SettingsGroup title={t("work.general.work")}>
         <SettingRow
           title={t("work.general.default.mode")}
           control={
             <Picker
               className="w-full @md:w-64"
               aria-label={t("work.general.default.mode")}
-              value="0"
+              value={prefs.agentMode}
               searchable={false}
               tooltip
               panelWidth="anchor"
               labels={pickerWords()}
               options={[
                 {
-                  value: "0",
-                  label: t("work.general.default.modeNow"),
+                  value: "build",
+                  label: t("work.mode.build"),
                   description: t("providers.general.modeBuildHelp"),
                   icon: <Hammer size={14} />,
                 },
@@ -128,19 +88,27 @@ export default function General() {
                   icon: <ListChecks size={14} />,
                 },
               ]}
-              onChange={change}
+              onChange={(v) =>
+                chatPrefs.set((p) => ({
+                  ...p,
+                  agentMode: v === "plan" ? "plan" : "build",
+                }))
+              }
             />
           }
         />
         <SettingRow
           title={t("work.general.default.steps")}
+          description={t("work.general.default.stepsHelp")}
           control={
             <NumberInput
-              value={50}
+              value={agent.max_steps}
               min={1}
               max={500}
               aria-label={t("work.general.default.steps")}
-              onChange={notYet}
+              onChange={(maxSteps) =>
+                maxSteps && chatPrefs.set((p) => ({ ...p, maxSteps }))
+              }
             />
           }
         />
@@ -153,48 +121,58 @@ export default function General() {
           control={<WebSearchSwitch />}
         />
       </SettingsGroup>
-      <section>
-        <GroupLabel
-          title={t("work.general.policy")}
-          description={t("work.general.policyHelp")}
-        />
-        <div className="grid gap-2 sm:grid-cols-3">
-          {POLICIES.map(([id, Icon, tone]) => (
-            <ChoiceCard
-              key={id}
-              selected={id === "ask"}
-              title={
-                <span className="flex items-center gap-2">
-                  <Icon size={18} aria-hidden className={tone} />
-                  {tr(`work.general.policy.${id}`)}
-                </span>
-              }
-              description={tr(`work.general.policy.${id}Help`)}
-              onClick={id === "ask" ? undefined : notYet}
-            />
-          ))}
-        </div>
-      </section>
       <SettingsGroup title={t("work.general.agent")}>
-        {row("checkpoints")}
-        <SettingRow
-          title={t("providers.general.space")}
-          description={t("providers.general.spaceNone")}
-          control={
-            <span className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={notYet}>
-                {t("providers.general.clean")}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={notYet}>
-                {t("providers.general.clearAll")}
-              </Button>
-            </span>
-          }
-        />
-        {["sandbox", "subagents", "map"].map(row)}
+        {agentRow("sandbox", agent.sandbox, "sandbox")}
+        {agentRow("subagents", agent.subagents, "subagents")}
+        {agentRow("map", agent.project_map, "projectMap")}
       </SettingsGroup>
       <SettingsGroup title={t("work.general.chat")}>
-        {["titles", "taiwan", "notify"].map(row)}
+        <SettingRow
+          title={t("work.general.titles")}
+          description={t("work.general.titlesHelp")}
+          control={
+            <Switch
+              label={t("work.general.titles")}
+              checked={prefs.titles}
+              onCheckedChange={(titles) =>
+                chatPrefs.set((p) => ({ ...p, titles }))
+              }
+            />
+          }
+        />
+        <SettingRow
+          title={t("work.general.taiwan")}
+          description={t("work.general.taiwanHelp")}
+          control={
+            <Switch
+              label={t("work.general.taiwan")}
+              checked={!!prefs.taiwan}
+              onCheckedChange={(taiwan) =>
+                chatPrefs.set((p) => ({ ...p, taiwan }))
+              }
+            />
+          }
+        />
+        <SettingRow
+          title={t("work.general.notify")}
+          description={
+            refused ? (
+              <span role="alert" className="text-error">
+                {/* i18n-keys: work.notify.refused. */}
+                {tr(`work.notify.refused.${refused}`)}
+              </span>
+            ) : (
+              t("work.general.notifyHelp")
+            )
+          }
+          control={
+            <Switch
+              label={t("work.general.notify")}
+              checked={prefs.notify && mayNotify()}
+              onCheckedChange={(on) => void notify(on)}
+            />
+          }
+        />
       </SettingsGroup>
     </div>
   );
@@ -226,72 +204,6 @@ function WebSearchSwitch() {
         }
       }}
     />
-  );
-}
-
-/** The model a new chat answers with, and how hard it thinks: the effort is kept per model. */
-function ModelRows() {
-  const live = useContext(SettingsEngine);
-  const models = (live?.engine.status?.models ?? []).filter(supportsChat);
-  const model = (models.find((m) => m.loaded) ?? models[0])?.id ?? "";
-  const base = live?.connection.baseUrl ?? "";
-  const [, setRead] = useState(0);
-  const saved = model ? readDefault(base, model) : null;
-  const effort = thinkingOf(saved?.thinking);
-  return (
-    <>
-      <SettingRow
-        title={t("work.general.default.model")}
-        control={
-          <ModelPicker
-            className="w-full @md:w-64"
-            models={models}
-            value={model}
-            onChange={(next) => next !== model && notYet()}
-            label={t("work.general.default.model")}
-            align="end"
-          />
-        }
-      />
-      <SettingRow
-        title={t("work.general.default.effort")}
-        description={
-          model
-            ? t("providers.general.effortFor", { name: model })
-            : t("providers.general.effortNoModel")
-        }
-        control={
-          <Select
-            value={effort === "on" ? "auto" : effort}
-            disabled={!model}
-            onValueChange={(next) => {
-              writeDefault(base, model, {
-                temperature: saved?.temperature ?? 0.7,
-                maxTokens: saved?.maxTokens ?? null,
-                ...(saved?.sampling ? { sampling: saved.sampling } : {}),
-                thinking: thinkingOf(next),
-              });
-              setRead((n) => n + 1);
-            }}
-          >
-            <SelectTrigger
-              className="w-full @md:w-64"
-              aria-label={t("work.general.default.effort")}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {THINKING.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {/* i18n-keys: providers.general.effort. */}
-                  {tr(`providers.general.effort.${id}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        }
-      />
-    </>
   );
 }
 

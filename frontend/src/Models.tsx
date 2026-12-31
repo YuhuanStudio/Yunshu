@@ -415,22 +415,25 @@ export function Models({
   /** What is in memory, and what is not. Ticks reach over both, so what can be done with them stands once, above. */
   const group = (id: string, title: string, items: Model[]) => {
     const here = new Set(items.map((m) => m.id));
+    const heading = (
+      <GroupLabel
+        as="h2"
+        title={
+          <span className="flex items-center gap-2">
+            {title}
+            <span className="tabular-nums text-muted-foreground">
+              {items.length}
+            </span>
+          </span>
+        }
+      />
+    );
     return (
       <div
         className="space-y-2 [&>:first-child]:mb-0"
         data-testid={`models-${id}`}
       >
-        <GroupLabel
-          as="h2"
-          title={
-            <span className="flex items-center gap-2">
-              {title}
-              <span className="tabular-nums text-muted-foreground">
-                {items.length}
-              </span>
-            </span>
-          }
-        />
+        {view === "cards" && heading}
         {view === "cards" ? (
           <Suspense
             fallback={
@@ -446,6 +449,7 @@ export function Models({
         ) : (
           <ModelTable
             label={title}
+            heading={heading}
             items={items}
             pinned={pinned}
             selected={ticked.filter((x) => here.has(x))}
@@ -560,30 +564,36 @@ export function Models({
             title={t("models.list.title")}
             description={t("models.list.description")}
             actions={[
-              {
-                key: "import",
-                primary: true,
-                node: (
-                  <ModelManagement
-                    connection={connection}
-                    disabled={!online || !!busy}
-                    disabledReason={
-                      !online
-                        ? t("models.list.offlineReason")
-                        : busy
-                          ? t("models.list.busyReason")
-                          : undefined
-                    }
-                    perform={perform}
-                  />
-                ),
-                label: null,
-              },
+              // the downloads page does this with progress, pause and cancel; an engine without it can only import
+              ...(downloads.unsupported
+                ? [
+                    {
+                      key: "import",
+                      primary: true,
+                      node: (
+                        <ModelManagement
+                          connection={connection}
+                          disabled={!online || !!busy}
+                          disabledReason={
+                            !online
+                              ? t("models.list.offlineReason")
+                              : busy
+                                ? t("models.list.busyReason")
+                                : undefined
+                          }
+                          perform={perform}
+                        />
+                      ),
+                      label: null,
+                    },
+                  ]
+                : []),
               ...(downloads.unsupported
                 ? []
                 : [
                     {
                       key: "download",
+                      primary: true,
                       icon: <Download size={14} />,
                       label: t("models.list.download"),
                       onSelect: () => {
@@ -661,62 +671,66 @@ export function Models({
           )}
           {engine.status && <StaleStamp engine={engine} />}
           {memTotal != null && memTotal > 0 && (
-            <Card
-              className="flex flex-col items-stretch gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-x-6"
-              data-testid="memory-summary"
-            >
-              <MetricBar
-                className="w-full min-w-0 sm:flex-1"
-                icon={false}
-                label={t("models.list.memoryUsage")}
-                value={memoryPairText(memActive ?? 0, memTotal)}
-                valueWidth={15}
-                percentage={((memActive ?? 0) / memTotal) * 100}
-              />
-              <p
-                className="text-left text-xs tabular-nums text-muted-foreground sm:w-48 sm:shrink-0 sm:text-right"
-                data-testid="memory-free"
-                data-source={memFree.source}
-                title={
-                  memFree.source === "system"
-                    ? t("models.list.freeTip")
-                    : t("models.list.freeTipMetal")
-                }
+            <Card>
+              <div
+                data-testid="memory-summary"
+                className="flex flex-col items-stretch gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-x-6"
               >
-                {t(
-                  memFree.source === "system"
-                    ? "models.list.memorySummary"
-                    : "models.list.memorySummaryMetal",
-                  {
-                    loaded: loadedRows.filter((m) => m.loaded && !m.loading)
-                      .length,
-                    free: fixed(memFree.gb),
-                  },
-                )}
-              </p>
+                <MetricBar
+                  className="w-full min-w-0 sm:flex-1"
+                  icon={false}
+                  label={t("models.list.memoryUsage")}
+                  value={memoryPairText(memActive ?? 0, memTotal)}
+                  valueWidth={15}
+                  percentage={((memActive ?? 0) / memTotal) * 100}
+                />
+                <p
+                  className="text-left text-xs tabular-nums text-muted-foreground sm:w-48 sm:shrink-0 sm:text-right"
+                  data-testid="memory-free"
+                  data-source={memFree.source}
+                  title={
+                    memFree.source === "system"
+                      ? t("models.list.freeTip")
+                      : t("models.list.freeTipMetal")
+                  }
+                >
+                  {t(
+                    memFree.source === "system"
+                      ? "models.list.memorySummary"
+                      : "models.list.memorySummaryMetal",
+                    {
+                      loaded: loadedRows.filter((m) => m.loaded && !m.loading)
+                        .length,
+                      free: fixed(memFree.gb),
+                    },
+                  )}
+                </p>
+              </div>
             </Card>
           )}
           {engine.status && !engine.status.models.some(runsAlone) && (
             <StarterModels connection={connection} />
           )}
           {!rows.length ? (
-            <Card className="p-2">
-              <EmptyState
-                size="inline"
-                icon={<Box size={22} />}
-                title={
-                  engine.status
-                    ? t("models.list.emptyTitle")
-                    : t("models.detail.waitingTitle")
-                }
-                description={
-                  engine.status
-                    ? t("models.list.emptyDescription")
-                    : isCalm(engine.outage.kind)
-                      ? t("models.detail.waitingCalm")
-                      : t("models.detail.waitingDescription")
-                }
-              />
+            <Card>
+              <div className="p-2">
+                <EmptyState
+                  size="inline"
+                  icon={<Box size={22} />}
+                  title={
+                    engine.status
+                      ? t("models.list.emptyTitle")
+                      : t("models.detail.waitingTitle")
+                  }
+                  description={
+                    engine.status
+                      ? t("models.list.emptyDescription")
+                      : isCalm(engine.outage.kind)
+                        ? t("models.detail.waitingCalm")
+                        : t("models.detail.waitingDescription")
+                  }
+                />
+              </div>
             </Card>
           ) : (
             <>
@@ -774,11 +788,8 @@ export function Models({
               ids={chosen.map((m) => m.id)}
               actions={bulk}
               clear={() => setTicked([])}
-              all={
-                chosen.length < rows.length
-                  ? () => setTicked(rows.map((m) => m.id))
-                  : undefined
-              }
+              total={rows.length}
+              all={() => setTicked(rows.map((m) => m.id))}
               phone={phone}
             />
           )}

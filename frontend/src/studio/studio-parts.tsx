@@ -8,23 +8,38 @@ import {
 } from "react";
 import {
   Button,
-  Card,
-  CardContent,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Field,
   IconButton,
   NumberInput,
   StateMessage,
 } from "@yuhuanowo/yunui";
-import { Dices, FolderOpen, History, Hourglass, Trash2, X } from "lucide-react";
+import {
+  Dices,
+  FolderOpen,
+  History,
+  Hourglass,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { ApiError, loadModel, type Connection } from "../api";
 import { ModelPicker } from "../LazyModelPicker";
 import {
+  GenerationWorkspace,
   MediaEmptyState,
   MediaGallery,
+  ResultStage,
   type MediaResult,
 } from "@yuhuanowo/yunui/patterns";
 import { getLocale, t } from "../i18n/index.ts";
 import type { Engine } from "../ui";
+import { serving, useModelCards, type Role } from "../model-takes.ts";
+import { sayGone } from "../default-gone.ts";
+import { modelFor, type Task } from "../default-models.ts";
+import { currentCards, type ModelRow } from "../model-takes.ts";
 import {
   newId,
   studioHistory,
@@ -32,39 +47,26 @@ import {
   type StudioKind,
 } from "./studio-history";
 
-/** The model kinds each section serves (engine `kind` values). */
-export const KINDS: Record<string, readonly string[]> = {
-  image: ["image_gen"],
-  video: ["video"],
-  speech: ["tts"],
-  transcribe: ["asr"],
-  read: ["ocr", "vlm"],
-  voice: ["omni", "llm", "vlm"],
-  embedding: ["embedding"],
-  rerank: ["reranker"],
-};
-
-/** Models of the given kinds, loaded first; an unloaded one is loaded through the usual flow when a run needs it. */
-export function useStudioModels(engine: Engine, kinds: readonly string[]) {
+/** Models the engine serves this work with (their cards' endpoints), loaded first. */
+export function useServing(connection: Connection, engine: Engine, role: Role) {
   const all = engine.status?.models;
-  return useMemo(
-    () =>
-      (all ?? [])
-        .filter((m) => kinds.includes(m.kind.toLowerCase()))
-        .sort((a, b) => Number(b.loaded) - Number(a.loaded)),
-    [all, kinds],
-  );
+  const cards = useModelCards(connection, all);
+  return useMemo(() => serving(all ?? [], role, cards), [all, role, cards]);
 }
 
-/** Keeps a chosen model that still exists, else the first loaded one. */
+/** Keeps a chosen model that still exists, else the task's default (default-models.ts). */
 export function useChosenModel(
-  models: readonly { id: string; loaded: boolean }[],
+  models: readonly ModelRow[],
+  baseUrl: string,
+  task: Task,
 ) {
   const [model, setModel] = useState("");
   useEffect(() => {
-    if (!models.some((m) => m.id === model))
-      setModel((models.find((m) => m.loaded) ?? models[0])?.id ?? "");
-  }, [models, model]);
+    if (models.some((m) => m.id === model)) return;
+    const preset = modelFor(baseUrl, task, models, currentCards());
+    if (preset.gone) sayGone(preset.gone);
+    setModel(preset.model?.id ?? "");
+  }, [models, model, baseUrl, task]);
   return [model, setModel] as const;
 }
 
@@ -191,21 +193,94 @@ export function StudioModelField({
   );
 }
 
-/** Controls on a card, then results: side by side where the page has room, else one column. */
+/**
+ * The controls, what they make and what was made before, on YunUI's generation workspace. The action stays in sight; where the
+ * room is narrow the part puts the stage first, so a stage with nothing in it (`empty`) is not shown there.
+ */
 export function StudioLayout({
   controls,
+  action,
+  empty = false,
+  history,
+  historyActions,
   children,
 }: {
   controls: ReactNode;
+  action: ReactNode;
+  /** Nothing made, running or failed: the stage holds its placeholder only. */
+  empty?: boolean;
+  history?: ReactNode;
+  historyActions?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] gap-6 @min-[52rem]/studio:max-w-none @min-[52rem]/studio:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-      <Card className="@min-[52rem]/studio:self-start">
-        <CardContent className="space-y-4 p-4">{controls}</CardContent>
-      </Card>
-      <div className="min-w-0 space-y-6">{children}</div>
-    </div>
+    <GenerationWorkspace
+      resizable
+      controls={controls}
+      primaryAction={action}
+      stage={
+        <div
+          className={`min-w-0 space-y-6 ${empty ? "hidden @3xl:block" : ""}`}
+        >
+          {children}
+        </div>
+      }
+      history={history}
+      historyTitle={history ? t("studio.history") : undefined}
+      historyActions={history ? historyActions : undefined}
+      labels={{ controls: t("studio.controls"), resize: t("studio.resize") }}
+    />
+  );
+}
+
+/** What is set rarely is one press away, so that the main choices and the button stay in sight. */
+export function MoreSettings({
+  children,
+  testId = "studio-more",
+}: {
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger asChild>
+        <Button size="sm" variant="ghost" data-testid={testId}>
+          <SlidersHorizontal className="size-4" />
+          {t("studio.more")}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="space-y-4 pt-3">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** The buttons over a history: clear it, and whatever else the section has. */
+export function HistoryActions({
+  count,
+  onClear,
+  children,
+}: {
+  count: number;
+  onClear: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      {count > 0 && (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={onClear}
+          data-testid="studio-clear"
+        >
+          <Trash2 className="size-4" />
+          {t("studio.clearHistory")}
+        </Button>
+      )}
+      {children}
+    </>
   );
 }
 
@@ -235,53 +310,36 @@ export function RunState({
   onRetry?: () => void;
   children?: ReactNode;
 }) {
-  if (busy)
-    return (
-      <StateMessage
-        size="panel"
-        status={held ? "empty" : "loading"}
-        icon={held ? <Hourglass aria-hidden /> : undefined}
-        title={status}
-        description={ask}
-        action={
-          onCancel && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onCancel}
-              data-testid="studio-cancel"
-            >
-              <X className="size-4" />
-              {t("studio.cancel")}
-            </Button>
-          )
-        }
-      >
-        {children}
-      </StateMessage>
-    );
-  if (error)
-    return (
-      <StateMessage
-        size="panel"
-        status="error"
-        title={error.message}
-        description={error.detail}
-        onRetry={onRetry}
-        retryLabel={t("studio.retry")}
-      />
-    );
-  if (cancelled)
-    return (
-      <StateMessage
-        size="panel"
-        title={t("studio.cancelled")}
-        description={ask}
-        onRetry={onRetry}
-        retryLabel={t("studio.retry")}
-      />
-    );
-  return null;
+  const state = busy
+    ? held
+      ? "waiting"
+      : "running"
+    : error
+      ? "failed"
+      : cancelled
+        ? "cancelled"
+        : null;
+  if (!state) return null;
+  return (
+    <ResultStage
+      state={state}
+      minHeight="14rem"
+      preview={busy ? children : undefined}
+      onCancel={onCancel}
+      onRetry={onRetry}
+      icon={held ? <Hourglass aria-hidden /> : undefined}
+      error={error?.message}
+      details={error?.detail}
+      labels={{
+        running: { title: status, description: ask },
+        waiting: { title: status, description: ask },
+        failed: { title: t("studio.failed") },
+        cancelled: { title: t("studio.cancelled"), description: ask },
+        cancel: t("studio.cancel"),
+        retry: t("studio.retry"),
+      }}
+    />
+  );
 }
 
 /**
@@ -466,7 +524,6 @@ export function MediaHistory({
   entries,
   onOpen,
   onRemove,
-  onClear,
   onDownload,
   meta,
   grid = false,
@@ -476,7 +533,6 @@ export function MediaHistory({
   /** Put an entry back into the page. */
   onOpen?: (e: StudioEntry) => void;
   onRemove: (id: string) => void;
-  onClear: () => void;
   onDownload?: (e: StudioEntry) => void;
   meta?: (e: StudioEntry) => ReactNode;
 }) {
@@ -488,7 +544,10 @@ export function MediaHistory({
   const items: MediaResult[] = entries.map((e) => ({
     id: e.id,
     url: "",
-    kind: kindOf(e),
+    // a record that kept words only is a written result
+    ...(!e.blob && typeof e.meta.text === "string"
+      ? { kind: "text" as const, text: e.meta.text }
+      : { kind: kindOf(e) }),
     prompt: e.title,
     model: e.model,
     meta: meta?.(e),
@@ -518,9 +577,8 @@ export function MediaHistory({
         }
       : undefined;
   return (
-    <div className="space-y-2" data-testid="studio-history">
+    <div data-testid="studio-history">
       <MediaGallery
-        title={t("studio.history")}
         items={items}
         loadSrc={loadSrc}
         {...(grid ? {} : { viewMode: "list" as const, viewToggle: false })}
@@ -560,17 +618,6 @@ export function MediaHistory({
         }
         labels={galleryLabels()}
       />
-      {entries.length > 0 && (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onClear}
-          data-testid="studio-clear"
-        >
-          <Trash2 className="size-4" />
-          {t("studio.clearHistory")}
-        </Button>
-      )}
     </div>
   );
 }

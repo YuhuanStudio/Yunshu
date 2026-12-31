@@ -20,6 +20,7 @@ import {
 import {
   MediaEmptyState,
   MediaGallery,
+  ImagePreview,
   MediaInspector,
 } from "@yuhuanowo/yunui/patterns";
 import {
@@ -40,7 +41,6 @@ import { parseRoute } from "../route.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {
-  KINDS,
   MediaHistory,
   ResultSlot,
   SeedField,
@@ -55,8 +55,12 @@ import {
   useChosenModel,
   useRun,
   useStudioHistory,
-  useStudioModels,
+  useServing,
+  MoreSettings,
+  HistoryActions,
 } from "./studio-parts";
+import ContinueMenu from "../chat/ContinueMenu";
+import { useHandoff } from "../handoff.ts";
 import { CanWaitSwitch, useCanWait } from "./can-wait";
 import { newId, type StudioEntry } from "./studio-history";
 import { IMAGE_SIZES, imageStreamStep, pngHasAlpha } from "./studio-lib";
@@ -128,8 +132,8 @@ export function ImageSection({
   engine: Engine;
   visible?: boolean;
 }) {
-  const models = useStudioModels(engine, KINDS.image);
-  const [model, setModel] = useChosenModel(models);
+  const models = useServing(connection, engine, "draw");
+  const [model, setModel] = useChosenModel(models, connection.baseUrl, "draw");
   const takes = useTakes(connection, model);
   const [mode, setMode] = useState<"generate" | "edit">("generate");
   const [prompt, setPrompt] = useState("");
@@ -365,6 +369,8 @@ export function ImageSection({
     setGuidance(typeof m.guidance === "number" ? String(m.guidance) : "");
     setNegative(typeof m.negative === "string" ? m.negative : "");
   };
+  // a picture handed over from elsewhere is the source of the next one
+  useHandoff("image", (h) => addRefs([h.file]));
   // the chat hands over a picture (`?work=`): it and its settings open here, and the address forgets it
   useEffect(() => {
     const ask = () => {
@@ -416,6 +422,27 @@ export function ImageSection({
       .join(" · ");
   };
 
+  const action = (
+    <Button
+      className="w-full"
+      disabled={!canGo || run.busy}
+      disabledReason={
+        run.busy
+          ? undefined
+          : !model
+            ? t("studio.noModel")
+            : !prompt.trim()
+              ? t("studio.why.prompt")
+              : editing && !refs.length
+                ? t("studio.why.file")
+                : undefined
+      }
+      onClick={() => void go()}
+      data-testid="image-go"
+    >
+      {editing ? t("studio.image.runEdit") : t("studio.image.run")}
+    </Button>
+  );
   const controls = (
     <>
       <SegmentedTray
@@ -433,10 +460,7 @@ export function ImageSection({
         onChange={setModel}
         label={t("studio.model")}
       />
-      <Field
-        label={t("studio.image.prompt")}
-        hint={takes?.lora ? t("studio.image.loraHint") : undefined}
-      >
+      <Field label={t("studio.image.prompt")}>
         <Textarea
           autoGrow
           maxRows={16}
@@ -477,20 +501,6 @@ export function ImageSection({
           }}
         />
       </Field>
-      {guided && (
-        <Field
-          label={t("studio.image.negative")}
-          hint={takes ? undefined : t("studio.image.guidedOnly")}
-        >
-          <Textarea
-            autoGrow
-            maxRows={8}
-            rows={2}
-            value={negative}
-            onChange={(e) => setNegative(e.target.value)}
-          />
-        </Field>
-      )}
       {editing && (
         <>
           <Field
@@ -512,45 +522,6 @@ export function ImageSection({
               />
             </div>
           </Field>
-          {takes?.mask && (
-            <Field
-              label={t("studio.image.mask")}
-              hint={t("studio.image.maskHint")}
-            >
-              <FileDropzone
-                accept="image/png,image/webp"
-                labels={dropLabels()}
-                label={t("studio.image.drop")}
-                items={mask ? [listed(mask, "mask")] : []}
-                onFiles={(f) => one(setMask, f[0] ?? null)}
-                onRemove={() => one(setMask, null)}
-              />
-            </Field>
-          )}
-          {takes?.denoise_strength && (
-            <Field
-              label={t("studio.image.strength", {
-                x:
-                  strength === null
-                    ? t("studio.engineDefault")
-                    : strength.toFixed(2),
-              })}
-              hint={t("studio.image.strengthHint")}
-            >
-              <Slider
-                min={0}
-                max={1}
-                step={0.05}
-                value={[
-                  strength ?? Number(takes.denoise_strength.default ?? 0.6),
-                ]}
-                onValueChange={(v) => setStrength(v[0] ?? null)}
-                label={t("studio.image.strength", {
-                  x: (strength ?? 0).toFixed(2),
-                })}
-              />
-            </Field>
-          )}
         </>
       )}
       <Field label={t("studio.image.size")}>
@@ -578,291 +549,378 @@ export function ImageSection({
           }))}
         />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label={t("studio.steps")}>
-          <NumberInput
-            allowEmpty
-            steppers={false}
-            min={1}
-            max={100}
-            value={steps === "" ? undefined : Number(steps)}
-            onChange={(v) => setSteps(v === undefined ? "" : String(v))}
-            placeholder={String(
-              takes?.num_inference_steps?.default ?? t("studio.engineDefault"),
-            )}
-          />
-        </Field>
+      <MoreSettings>
+        {takes?.lora && (
+          <p className="m-0 text-xs text-muted-foreground">
+            {t("studio.image.loraHint")}
+          </p>
+        )}
         {guided && (
-          <Field label={t("studio.image.guidance")}>
-            <NumberInput
-              allowEmpty
-              steppers={false}
-              min={0}
-              max={30}
-              step={0.5}
-              value={guidance === "" ? undefined : Number(guidance)}
-              onChange={(v) => setGuidance(v === undefined ? "" : String(v))}
-              placeholder={t("studio.engineDefault")}
+          <Field
+            label={t("studio.image.negative")}
+            hint={takes ? undefined : t("studio.image.guidedOnly")}
+          >
+            <Textarea
+              autoGrow
+              maxRows={8}
+              rows={2}
+              value={negative}
+              onChange={(e) => setNegative(e.target.value)}
             />
           </Field>
         )}
-      </div>
-      <Field label={t("studio.seed")}>
-        <SeedField value={seed} onChange={setSeed} />
-      </Field>
-      {!editing && takes?.control_image && (
-        <Field
-          label={t("studio.image.control")}
-          hint={t("studio.image.controlHint")}
-        >
-          <FileDropzone
-            accept="image/png,image/jpeg,image/webp"
-            labels={dropLabels()}
-            label={t("studio.image.drop")}
-            items={control ? [listed(control, "control")] : []}
-            onFiles={(f) => one(setControl, f[0] ?? null)}
-            onRemove={() => one(setControl, null)}
-          />
+        {editing && (
+          <>
+            {takes?.mask && (
+              <Field
+                label={t("studio.image.mask")}
+                hint={t("studio.image.maskHint")}
+              >
+                <FileDropzone
+                  accept="image/png,image/webp"
+                  labels={dropLabels()}
+                  label={t("studio.image.drop")}
+                  items={mask ? [listed(mask, "mask")] : []}
+                  onFiles={(f) => one(setMask, f[0] ?? null)}
+                  onRemove={() => one(setMask, null)}
+                />
+              </Field>
+            )}
+            {takes?.denoise_strength && (
+              <Field
+                label={t("studio.image.strength", {
+                  x:
+                    strength === null
+                      ? t("studio.engineDefault")
+                      : strength.toFixed(2),
+                })}
+                hint={t("studio.image.strengthHint")}
+              >
+                <Slider
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={[
+                    strength ?? Number(takes.denoise_strength.default ?? 0.6),
+                  ]}
+                  onValueChange={(v) => setStrength(v[0] ?? null)}
+                  label={t("studio.image.strength", {
+                    x: (strength ?? 0).toFixed(2),
+                  })}
+                />
+              </Field>
+            )}
+          </>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t("studio.steps")}>
+            <NumberInput
+              allowEmpty
+              steppers={false}
+              min={1}
+              max={100}
+              value={steps === "" ? undefined : Number(steps)}
+              onChange={(v) => setSteps(v === undefined ? "" : String(v))}
+              placeholder={String(
+                takes?.num_inference_steps?.default ??
+                  t("studio.engineDefault"),
+              )}
+            />
+          </Field>
+          {guided && (
+            <Field label={t("studio.image.guidance")}>
+              <NumberInput
+                allowEmpty
+                steppers={false}
+                min={0}
+                max={30}
+                step={0.5}
+                value={guidance === "" ? undefined : Number(guidance)}
+                onChange={(v) => setGuidance(v === undefined ? "" : String(v))}
+                placeholder={t("studio.engineDefault")}
+              />
+            </Field>
+          )}
+        </div>
+        <Field label={t("studio.seed")}>
+          <SeedField value={seed} onChange={setSeed} />
         </Field>
-      )}
-      {!editing && takes?.control_image && control && (
-        <Field
-          label={t("studio.image.controlScale", {
-            x:
-              controlScale === null
-                ? t("studio.engineDefault")
-                : controlScale.toFixed(2),
-          })}
-        >
-          <Slider
-            min={0}
-            max={2}
-            step={0.05}
-            value={[controlScale ?? 1]}
-            onValueChange={(v) => setControlScale(v[0] ?? null)}
+        {!editing && takes?.control_image && (
+          <Field
+            label={t("studio.image.control")}
+            hint={t("studio.image.controlHint")}
+          >
+            <FileDropzone
+              accept="image/png,image/jpeg,image/webp"
+              labels={dropLabels()}
+              label={t("studio.image.drop")}
+              items={control ? [listed(control, "control")] : []}
+              onFiles={(f) => one(setControl, f[0] ?? null)}
+              onRemove={() => one(setControl, null)}
+            />
+          </Field>
+        )}
+        {!editing && takes?.control_image && control && (
+          <Field
             label={t("studio.image.controlScale", {
-              x: (controlScale ?? 1).toFixed(2),
+              x:
+                controlScale === null
+                  ? t("studio.engineDefault")
+                  : controlScale.toFixed(2),
             })}
-          />
+          >
+            <Slider
+              min={0}
+              max={2}
+              step={0.05}
+              value={[controlScale ?? 1]}
+              onValueChange={(v) => setControlScale(v[0] ?? null)}
+              label={t("studio.image.controlScale", {
+                x: (controlScale ?? 1).toFixed(2),
+              })}
+            />
+          </Field>
+        )}
+        <Field
+          layout="row"
+          label={t("studio.image.transparent")}
+          hint={t("studio.image.transparentHint")}
+        >
+          <Switch checked={transparent} onCheckedChange={setTransparent} />
         </Field>
-      )}
-      <Field
-        layout="row"
-        label={t("studio.image.transparent")}
-        hint={t("studio.image.transparentHint")}
-      >
-        <Switch checked={transparent} onCheckedChange={setTransparent} />
-      </Field>
-      <Field
-        layout="row"
-        label={t("studio.image.metadata")}
-        hint={t("studio.image.metadataHint")}
-      >
-        <Switch checked={metadata} onCheckedChange={setMetadata} />
-      </Field>
-      <CanWaitSwitch wait={wait} />
-      <Button
-        className="w-full"
-        disabled={!canGo || run.busy}
-        onClick={() => void go()}
-        data-testid="image-go"
-      >
-        {editing ? t("studio.image.runEdit") : t("studio.image.run")}
-      </Button>
+        <Field
+          layout="row"
+          label={t("studio.image.metadata")}
+          hint={t("studio.image.metadataHint")}
+        >
+          <Switch checked={metadata} onCheckedChange={setMetadata} />
+        </Field>
+        <CanWaitSwitch wait={wait} />
+      </MoreSettings>
     </>
   );
 
   return (
-    <StudioLayout controls={controls}>
-      <ResultSlot
-        testId="image-result"
-        minH="min-h-[28rem]"
-        busy={run.busy}
-        held={wait.paused}
-        filled={!!current}
-        onCancel={run.cancel}
-        onRetry={() => void go(last.current)}
-        error={run.error}
-        cancelled={run.cancelled}
-        status={
-          wait.paused
-            ? t("studio.canWaitPaused")
-            : progress && progress.total
-              ? t("studio.image.step", {
-                  step: progress.step,
-                  total: progress.total,
-                })
-              : models.find((m) => m.id === model)?.loaded === false
-                ? t("studio.loadingModel")
-                : t("studio.working")
+    <>
+      <StudioLayout
+        controls={controls}
+        action={action}
+        empty={!run.busy && !current && !run.error && !run.cancelled}
+        history={
+          <MediaHistory
+            grid
+            entries={history.entries}
+            onOpen={(e) => {
+              setPrompt(e.title);
+              setShown([e.id]);
+              setPicked(e.id);
+            }}
+            onRemove={(id) => void drop(id)}
+            onDownload={download}
+            meta={(e) => String(e.meta.size ?? "").replace("x", " × ")}
+          />
         }
-        progress={
-          <div className="flex w-full flex-col items-center gap-3">
-            <Progress
-              className="w-full max-w-xs"
-              value={percent ?? (wait.paused ? 0 : undefined)}
-              indeterminate={percent === undefined && !wait.paused}
-              label={t("studio.progress")}
-            />
-            {preview && (
-              <img
-                src={preview}
-                alt={t("studio.image.previewAlt")}
-                className="max-h-80 rounded-xl object-contain opacity-80"
-              />
-            )}
-          </div>
+        historyActions={
+          <HistoryActions
+            count={history.entries.length}
+            onClear={() => void history.clear()}
+          >
+            <Button size="xs" variant="ghost" asChild>
+              <a href="#/studio/works">
+                <LayoutGrid className="size-4" />
+                {t("studio.section.works")}
+              </a>
+            </Button>
+          </HistoryActions>
         }
       >
-        {!run.busy && current ? (
-          <div className="space-y-3">
-            {results.length > 1 && (
-              <MediaGallery
-                viewToggle={false}
-                labels={galleryLabels()}
-                items={results.map((e, i) => ({
-                  id: e.id,
-                  url: urls[e.id] ?? "",
-                  prompt: `${i + 1}`,
-                }))}
-                onPreview={(item) => setPicked(item.id)}
+        <ResultSlot
+          testId="image-result"
+          minH="min-h-[28rem]"
+          busy={run.busy}
+          held={wait.paused}
+          filled={!!current}
+          onCancel={run.cancel}
+          onRetry={() => void go(last.current)}
+          error={run.error}
+          cancelled={run.cancelled}
+          status={
+            wait.paused
+              ? t("studio.canWaitPaused")
+              : progress && progress.total
+                ? t("studio.image.step", {
+                    step: progress.step,
+                    total: progress.total,
+                  })
+                : models.find((m) => m.id === model)?.loaded === false
+                  ? t("studio.loadingModel")
+                  : t("studio.working")
+          }
+          progress={
+            <div className="flex w-full flex-col items-center gap-3">
+              <Progress
+                className="w-full max-w-xs"
+                value={percent ?? (wait.paused ? 0 : undefined)}
+                indeterminate={percent === undefined && !wait.paused}
+                label={t("studio.progress")}
               />
-            )}
-            <div data-testid="image-shown">
-              <MediaInspector
-                src={urls[current.id] ?? ""}
-                alt={current.title}
-                labels={{
-                  preview: t("studio.image.result"),
-                  result: t("studio.image.info"),
-                }}
-                caption={info(current)}
-                result={
-                  <div className="space-y-3">
-                    <p className="m-0 whitespace-pre-wrap">{current.title}</p>
-                    {typeof current.meta.negative === "string" && (
-                      <p className="m-0 text-muted-foreground">
-                        {t("studio.image.negative")}: {current.meta.negative}
-                      </p>
-                    )}
-                    <p className="m-0 text-muted-foreground">{current.model}</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setViewing(true)}
-                      >
-                        <Maximize2 className="size-4" />
-                        {t("studio.view")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={refs.length >= maxRefs}
-                        onClick={() => current.blob && addRefs([current.blob])}
-                      >
-                        <ImagePlus className="size-4" />
-                        {t("studio.image.useRef")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!model}
-                        onClick={() => void go(current)}
-                      >
-                        <Shuffle className="size-4" />
-                        {t("studio.image.variation")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => reuse(current)}
-                      >
-                        <RotateCcw className="size-4" />
-                        {t("studio.reuse")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => download(current)}
-                      >
-                        <Download className="size-4" />
-                        {t("studio.download")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        aria-pressed={current.meta.favorite === true}
-                        onClick={() =>
-                          void history.update({
-                            ...current,
-                            meta: {
-                              ...current.meta,
-                              favorite: current.meta.favorite !== true,
-                            },
-                          })
-                        }
-                      >
-                        <Heart
-                          className={
-                            current.meta.favorite
-                              ? "size-4 fill-current"
-                              : "size-4"
-                          }
-                        />
-                        {t(
-                          current.meta.favorite
-                            ? "studio.unfavorite"
-                            : "studio.favorite",
-                        )}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void drop(current.id)}
-                      >
-                        <Trash2 className="size-4" />
-                        {t("studio.delete")}
-                      </Button>
-                    </div>
-                  </div>
-                }
-              />
+              {preview && (
+                <div className="w-full opacity-80">
+                  <ImagePreview
+                    src={preview}
+                    alt={t("studio.image.previewAlt")}
+                    maxHeight="20rem"
+                  />
+                </div>
+              )}
             </div>
-          </div>
-        ) : (
-          !run.busy &&
-          !run.error &&
-          !run.cancelled && (
-            <MediaEmptyState
-              icon={ImageIcon}
-              title={t("studio.image.emptyTitle")}
-              description={t("studio.image.empty")}
-            />
-          )
-        )}
-      </ResultSlot>
-      <div className="space-y-2">
-        <MediaHistory
-          grid
-          entries={history.entries}
-          onOpen={(e) => {
-            setPrompt(e.title);
-            setShown([e.id]);
-            setPicked(e.id);
-          }}
-          onRemove={(id) => void drop(id)}
-          onClear={() => void history.clear()}
-          onDownload={download}
-          meta={(e) => String(e.meta.size ?? "").replace("x", " × ")}
-        />
-        <Button size="sm" variant="ghost" asChild>
-          <a href="#/studio/works">
-            <LayoutGrid className="size-4" />
-            {t("studio.section.works")}
-          </a>
-        </Button>
-      </div>
+          }
+        >
+          {!run.busy && current ? (
+            <div className="space-y-3">
+              {results.length > 1 && (
+                <MediaGallery
+                  viewToggle={false}
+                  labels={galleryLabels()}
+                  items={results.map((e, i) => ({
+                    id: e.id,
+                    url: urls[e.id] ?? "",
+                    prompt: `${i + 1}`,
+                  }))}
+                  onPreview={(item) => setPicked(item.id)}
+                />
+              )}
+              <div data-testid="image-shown">
+                <MediaInspector
+                  src={urls[current.id] ?? ""}
+                  alt={current.title}
+                  labels={{
+                    preview: t("studio.image.result"),
+                    result: t("studio.image.info"),
+                  }}
+                  caption={info(current)}
+                  result={
+                    <div className="space-y-3">
+                      <p className="m-0 whitespace-pre-wrap">{current.title}</p>
+                      {typeof current.meta.negative === "string" && (
+                        <p className="m-0 text-muted-foreground">
+                          {t("studio.image.negative")}: {current.meta.negative}
+                        </p>
+                      )}
+                      <p className="m-0 text-muted-foreground">
+                        {current.model}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setViewing(true)}
+                        >
+                          <Maximize2 className="size-4" />
+                          {t("studio.view")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={refs.length >= maxRefs}
+                          onClick={() =>
+                            current.blob && addRefs([current.blob])
+                          }
+                        >
+                          <ImagePlus className="size-4" />
+                          {t("studio.image.useRef")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!model}
+                          onClick={() => void go(current)}
+                        >
+                          <Shuffle className="size-4" />
+                          {t("studio.image.variation")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => reuse(current)}
+                        >
+                          <RotateCcw className="size-4" />
+                          {t("studio.reuse")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => download(current)}
+                        >
+                          <Download className="size-4" />
+                          {t("studio.download")}
+                        </Button>
+                        {urls[current.id] && (
+                          <ContinueMenu
+                            connection={connection}
+                            engine={engine}
+                            here="image"
+                            subject={{
+                              kind: "image",
+                              url: urls[current.id],
+                              name: `${current.id}.png`,
+                            }}
+                          />
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-pressed={current.meta.favorite === true}
+                          onClick={() =>
+                            void history.update({
+                              ...current,
+                              meta: {
+                                ...current.meta,
+                                favorite: current.meta.favorite !== true,
+                              },
+                            })
+                          }
+                        >
+                          <Heart
+                            className={
+                              current.meta.favorite
+                                ? "size-4 fill-current"
+                                : "size-4"
+                            }
+                          />
+                          {t(
+                            current.meta.favorite
+                              ? "studio.unfavorite"
+                              : "studio.favorite",
+                          )}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void drop(current.id)}
+                        >
+                          <Trash2 className="size-4" />
+                          {t("studio.delete")}
+                        </Button>
+                      </div>
+                    </div>
+                  }
+                />
+              </div>
+            </div>
+          ) : (
+            !run.busy &&
+            !run.error &&
+            !run.cancelled && (
+              <MediaEmptyState
+                icon={ImageIcon}
+                title={t("studio.image.emptyTitle")}
+                description={t("studio.image.empty")}
+              />
+            )
+          )}
+        </ResultSlot>
+      </StudioLayout>
       {viewing && current && (
         <Suspense fallback={null}>
           <Lightbox
@@ -872,9 +930,10 @@ export function ImageSection({
             caption={current.title}
             onClose={() => setViewing(false)}
             download={() => download(current)}
+            downloadName={`yunshu-${current.id}.png`}
           />
         </Suspense>
       )}
-    </StudioLayout>
+    </>
   );
 }

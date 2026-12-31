@@ -1,5 +1,6 @@
 import parts from "./parts.ts";
 import core from "./core.ts";
+import models from "./models.ts";
 import overview from "./overview.ts";
 import requests from "./requests.ts";
 import diagnostics from "./diagnostics.ts";
@@ -21,10 +22,12 @@ import notes from "./notes.ts";
 import bench from "./bench.ts";
 import providers from "./providers.ts";
 import works from "./works.ts";
+import defaults from "./defaults.ts";
 
 // Complete dictionary for key types and the locale/registry validation gate.
 export default {
   ...core,
+  models,
   overview: { ...core.overview, ...overview },
   requests: { ...core.requests, ...requests },
   diagnostics,
@@ -47,4 +50,5 @@ export default {
   bench,
   providers,
   works,
+  defaults,
 };

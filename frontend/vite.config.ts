@@ -1,6 +1,6 @@
 import { create, insertMultiple, save } from "@orama/orama";
 import { tokenizeDocs } from "./src/docs/orama-tokenizer";
-import { defineConfig } from "vite";
+import { defineConfig, type HttpProxy } from "vite";
 import react from "@vitejs/plugin-react";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { remarkMermaid } from "./scripts/remark-mermaid.mjs";
@@ -96,7 +96,21 @@ const proxy = Object.fromEntries(
     "/debug",
     "/openapi.json",
     "/docs",
-  ].map((path) => [path, { target: engine, changeOrigin: false }]),
+  ].map((path) => [
+    path,
+    {
+      target: engine,
+      changeOrigin: false,
+      // realtime voice is a WebSocket under /v1
+      ws: path === "/v1",
+      // a stream's headers go out at once: they waited for its first event, so the live log stayed on "connecting"
+      configure: (server: HttpProxy.ProxyServer) => {
+        server.on("proxyRes", (_from, _req, res) => {
+          setImmediate(() => !res.headersSent && res.flushHeaders());
+        });
+      },
+    },
+  ]),
 );
 export default defineConfig({
   plugins: [

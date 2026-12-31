@@ -1,3 +1,6 @@
+import { detailText } from "./errors.ts";
+import { routeQuery } from "./route.ts";
+import { detailsLabels } from "./copy-labels.ts";
 import {
   useEffect,
   useLayoutEffect,
@@ -75,7 +78,6 @@ import {
 } from "./config-view";
 import { has, t, tr } from "./i18n/index.ts";
 import { Details } from "./Details";
-import { ErrorNote } from "./error-note";
 import { RestartControl } from "./Service";
 import { useMinWidth } from "./ui";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
@@ -141,7 +143,7 @@ export function ConfigView({
       "loading",
     ),
     [failure, setFailure] = useState<unknown>(null),
-    [query, setQuery] = useState(""),
+    [query, setQuery] = useState(() => routeQuery().get("q") ?? ""),
     [changedOnly, setChangedOnly] = useState(false),
     [all, setAll] = useState(false),
     [version, setVersion] = useState(0),
@@ -305,14 +307,17 @@ export function ConfigView({
       )}
       {state === "error" && !denied && (
         <div className="py-3">
-          <ErrorNote
-            tone="warning"
-            message={
+          <StateMessage
+            size="line"
+            role="status"
+            status="error"
+            title={
               failure instanceof ApiError
                 ? failure.publicMessage
                 : t("diagnostics.config.error")
             }
-            error={failure}
+            details={detailText(failure)}
+            detailsLabels={detailsLabels()}
           />
           <Button
             size="sm"
@@ -404,39 +409,41 @@ export function ConfigView({
               </Alert>
             </div>
           )}
-          <ScrollFade className="max-h-[40rem] overflow-auto max-md:px-3">
-            <Table
-              scrollLabel={t("diagnostics.config.table.aria")}
-              // stacked on a phone it is a list: as a table it took the width of its widest field and was cut
-              className={`max-md:block max-md:[&>tbody]:block ${TABLE_CLASS}`}
-              responsive
-            >
-              <Thead>
-                <Tr>
-                  <Th className="w-full">
-                    {t("diagnostics.config.table.name")}
-                  </Th>
-                  <Th>{t("diagnostics.config.table.value")}</Th>
-                  <Th className="text-center w-[1%] whitespace-nowrap">
-                    {t("settings.config.applies")}
-                  </Th>
-                  <Th className="hidden text-center sm:table-cell w-[1%] whitespace-nowrap">
-                    {t("diagnostics.config.table.source")}
-                  </Th>
-                </Tr>
-              </Thead>
-              <Tbody>
-                {rows.map((row) => (
-                  <ConfigRowView
-                    key={row.name}
-                    row={row}
-                    drafts={drafts}
-                    error={errors[row.name]}
-                    onEdit={(v) => edit(row, v)}
-                  />
-                ))}
-              </Tbody>
-            </Table>
+          <ScrollFade className="max-h-[40rem] overflow-auto">
+            <div className="max-md:px-3">
+              <Table
+                scrollLabel={t("diagnostics.config.table.aria")}
+                // stacked on a phone it is a list: as a table it took the width of its widest field and was cut
+                className={`max-md:block max-md:[&>tbody]:block ${TABLE_CLASS}`}
+                responsive
+              >
+                <Thead>
+                  <Tr>
+                    <Th className="w-full">
+                      {t("diagnostics.config.table.name")}
+                    </Th>
+                    <Th>{t("diagnostics.config.table.value")}</Th>
+                    <Th className="text-center w-[1%] whitespace-nowrap">
+                      {t("settings.config.applies")}
+                    </Th>
+                    <Th className="hidden text-center sm:table-cell w-[1%] whitespace-nowrap">
+                      {t("diagnostics.config.table.source")}
+                    </Th>
+                  </Tr>
+                </Thead>
+                <Tbody>
+                  {rows.map((row) => (
+                    <ConfigRowView
+                      key={row.name}
+                      row={row}
+                      drafts={drafts}
+                      error={errors[row.name]}
+                      onEdit={(v) => edit(row, v)}
+                    />
+                  ))}
+                </Tbody>
+              </Table>
+            </div>
           </ScrollFade>
           {!rows.length && (
             <EmptyState size="inline" title={t("diagnostics.config.empty")} />
@@ -607,10 +614,7 @@ function ConfigRowView({
           </ClampedText>
         </div>
       </Td>
-      <Td
-        label={t("diagnostics.config.table.value")}
-        className="py-5 sm:min-w-56"
-      >
+      <Td label={t("diagnostics.config.table.value")} className="sm:min-w-56">
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <RowControl row={row} drafts={drafts} onEdit={onEdit} />
@@ -762,7 +766,7 @@ function RowControl({
   return (
     <Input
       aria-label={label}
-      className="font-mono text-xs"
+      className="font-mono"
       value={fieldText(value)}
       placeholder={t("diagnostics.config.value.unset")}
       onChange={(e) => onEdit(e.target.value)}

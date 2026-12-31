@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Dialog,
   DialogContent,
@@ -8,9 +8,9 @@ import {
 } from "@yuhuanowo/yunui";
 import { SettingsShell } from "@yuhuanowo/yunui/patterns";
 import {
+  AudioLines,
   Blocks,
   Boxes,
-  Cloud,
   Code2,
   ExternalLink,
   Hammer,
@@ -22,29 +22,35 @@ import {
   Network,
   Palette,
   Plug,
-  Server,
   ServerCog,
   SlidersHorizontal,
+  Sparkles,
   WandSparkles,
 } from "lucide-react";
 import { SETTINGS_SECTIONS, type Page } from "./route";
-import { t, tr, useLocale } from "./i18n/index.ts";
+import {
+  loadStudioMessages,
+  loadWorkMessages,
+  t,
+  tr,
+  useLocale,
+} from "./i18n/index.ts";
+import { TASKS } from "./default-models.ts";
 import { InSettings, useMinWidth } from "./ui";
-import { SettingsPane } from "./settings/pane";
 
 const GROUPS = [
   [
     ["general", SlidersHorizontal],
+    ["defaults", Sparkles],
+    ["live", AudioLines],
     ["appearance", Palette],
     ["features", Blocks],
     ["shortcuts", Keyboard],
   ],
   [
-    ["cloud", Cloud],
     ["connectors", Link2],
     ["mcp", Hammer],
     ["skills", WandSparkles],
-    ["hosts", Server],
   ],
   [
     ["connection", Plug],
@@ -59,6 +65,29 @@ const GROUPS = [
 ] as const;
 const isSection = (key: string) =>
   (SETTINGS_SECTIONS as readonly string[]).includes(key);
+
+/** The rows of a page the search looks into, beside its name. */
+const rowsOf = (key: string): string[] => {
+  if (key === "defaults")
+    return [
+      // i18n-keys: defaults.task.
+      ...TASKS.map((task) => tr(`defaults.task.${task}`)),
+      t("defaults.voice"),
+    ];
+  if (key === "live")
+    return [
+      t("studio.live.way"),
+      t("studio.live.voice"),
+      t("studio.live.turns"),
+      t("studio.live.captionsModel"),
+      t("studio.live.memory.use"),
+      t("studio.live.task.web"),
+      t("studio.live.task.draw"),
+      t("studio.live.task.model"),
+      t("studio.live.task.agent"),
+    ];
+  return [];
+};
 
 /** Settings stand over the page you came from; the sections at the left, one at a time at the right. */
 export default function SettingsDialog({
@@ -78,15 +107,21 @@ export default function SettingsDialog({
   // the shortcuts list is for a keyboard: not offered on a phone
   const keyboard = useMinWidth(640);
   const [query, setQuery] = useState("");
-  const [pane, setPane] = useState<HTMLElement | null>(null);
   const value =
     page === "settings" ? (sub && isSection(sub) ? sub : "general") : page;
-  // cloud models is a page of three parts: it takes the whole content area, not the reading column
-  const whole = value === "cloud";
   const label = (key: string) =>
     // i18n-keys: settings.nav.
     isSection(key) ? tr(`settings.nav.${key}`) : tr(`shell.page.${key}`);
   const q = query.trim().toLowerCase();
+  // the two pages' row names come with their own words, asked for when a search begins
+  const [worded, setWorded] = useState(false);
+  useEffect(() => {
+    if (q && !worded)
+      void Promise.all([
+        loadWorkMessages("defaults"),
+        loadStudioMessages(),
+      ]).then(() => setWorded(true));
+  }, [q, worded]);
   const groups = GROUPS.map((items, i) => ({
     key: `g${i}`,
     label: (i === 2 ? t("shell.nav.engine") : undefined) as ReactNode,
@@ -94,7 +129,11 @@ export default function SettingsDialog({
       .filter(
         ([key]) =>
           (key !== "shortcuts" || keyboard || value === key) &&
-          (!q || `${label(key)} ${key}`.toLowerCase().includes(q)),
+          (!q ||
+            [label(key), key, ...(worded ? rowsOf(key) : [])]
+              .join("\n")
+              .toLowerCase()
+              .includes(q)),
       )
       .map(([key, icon]) => ({ key: key as string, icon, label: label(key) })),
   })).filter((g) => g.items.length);
@@ -111,12 +150,12 @@ export default function SettingsDialog({
       >
         <SettingsShell
           className="min-h-0 flex-1"
-          // the lane scrolls, and is what the whole-area page is laid over
+          // the lane scrolls
           contentClassName="relative overflow-y-auto"
           navigationLabel={t("shell.page.settings")}
           header={
             <div className="flex flex-col gap-3">
-              <DialogTitle className="m-0 text-base font-semibold">
+              <DialogTitle className="m-0">
                 {t("shell.page.settings")}
               </DialogTitle>
               <SearchInput
@@ -154,18 +193,9 @@ export default function SettingsDialog({
           }
         >
           <InSettings.Provider value="window">
-            <SettingsPane.Provider value={pane}>
-              {whole && <div ref={setPane} className="absolute inset-0" />}
-              <div
-                className={
-                  whole
-                    ? "hidden"
-                    : "mx-auto w-full max-w-[808px] px-6 py-10 max-sm:px-4 max-sm:py-4"
-                }
-              >
-                {children}
-              </div>
-            </SettingsPane.Provider>
+            <div className="mx-auto w-full max-w-[808px] px-6 py-10 max-sm:px-4 max-sm:py-4">
+              {children}
+            </div>
           </InSettings.Provider>
         </SettingsShell>
       </DialogContent>

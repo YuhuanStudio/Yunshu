@@ -1,4 +1,3 @@
-import { Tile } from "./ui";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { pairText } from "./pair-text.ts";
 import {
@@ -7,7 +6,7 @@ import {
   StateMessage,
   StatusIndicator,
 } from "@yuhuanowo/yunui";
-import { DataTable } from "@yuhuanowo/yunui/patterns";
+import { DataTable, StatCard } from "@yuhuanowo/yunui/patterns";
 import type { BarMark, BarSegment, SegmentTone } from "@yuhuanowo/yunui";
 import { bytesText } from "./byte-format.ts";
 import { dateTime, gb, number } from "./i18n/format.ts";
@@ -103,15 +102,15 @@ function Stat({
   title?: string;
 }) {
   return (
-    <div className="min-w-0" title={title}>
-      <Tile
-        compact
-        className="h-full"
-        label={label}
-        tone={tone}
-        value={<span data-testid={testid}>{value}</span>}
-      />
-    </div>
+    <StatCard
+      compact
+      wrapSubtext={2}
+      className="h-full"
+      title={title}
+      label={label}
+      tone={tone}
+      value={<span data-testid={testid}>{value}</span>}
+    />
   );
 }
 
@@ -273,7 +272,7 @@ export function MemoryLedgerView({
             {tone === "error" && (
               <StatusIndicator
                 status="offline"
-                className="ml-2 gap-1.5 text-xs text-muted-foreground"
+                className="ml-2 text-muted-foreground"
               >
                 {t("overview.ledger.nearLimit")}
               </StatusIndicator>

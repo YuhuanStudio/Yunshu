@@ -167,28 +167,25 @@ export function ModelActions({
               }}
             />
           ) : (
-            <Reasoned
-              reason={
+            <Button
+              disabledReason={
                 review?.verdict === "wont_fit"
                   ? t("models.fit.wontReason")
-                  : null
+                  : undefined
               }
+              size="sm"
+              disabled={review?.verdict === "wont_fit"}
+              onClick={() => {
+                setReview(null);
+                load();
+              }}
             >
-              <Button
-                size="sm"
-                disabled={review?.verdict === "wont_fit"}
-                onClick={() => {
-                  setReview(null);
-                  load();
-                }}
-              >
-                {t(
-                  review?.verdict === "fits"
-                    ? "models.actions.load"
-                    : "models.fit.loadAnyway",
-                )}
-              </Button>
-            </Reasoned>
+              {t(
+                review?.verdict === "fits"
+                  ? "models.actions.load"
+                  : "models.fit.loadAnyway",
+              )}
+            </Button>
           )}
         </div>
       </DialogContent>

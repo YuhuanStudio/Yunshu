@@ -109,7 +109,7 @@ export default function ProjectDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="max-w-full font-mono font-normal"
+                  className="max-w-full font-mono"
                   title={folder}
                   onClick={() => setPath(folder)}
                 >

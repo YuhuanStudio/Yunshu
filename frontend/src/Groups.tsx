@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, EmptyState, PageLoader, Sheet } from "@yuhuanowo/yunui";
 import { Plus, Users } from "lucide-react";
@@ -5,7 +6,10 @@ import { loadPlaygroundMessages, t, useLocale } from "./i18n/index.ts";
 import { GroupCreate } from "./GroupCreate.tsx";
 import { GroupList } from "./GroupList.tsx";
 import { lazyPart } from "./lazy-page.ts";
-import { groupStore, touchedAt } from "./group-store.ts";
+import { groupStore, touchedAt, type GroupMember } from "./group-store.ts";
+import { MemberDefault } from "./GroupModelPicker.tsx";
+import { modelFor } from "./default-models.ts";
+import { useModelCards } from "./model-takes.ts";
 import { useLocalStore } from "./local-store.ts";
 import type { Connection } from "./api.ts";
 import { useRouteAction } from "./useRouteAction.ts";
@@ -37,8 +41,11 @@ function useWidth() {
 export default function Groups({
   connection,
   models = [],
+  slot,
 }: {
   connection: Connection;
+  /** The sidebar, where the groups are listed while it stands open beside the page. */
+  slot?: HTMLElement | null;
   /** The engine's models, for each member's model choice. */
   models?: readonly Model[];
 }) {
@@ -47,6 +54,29 @@ export default function Groups({
   const [, worded] = useState(false);
   useEffect(() => void loadPlaygroundMessages().then(() => worded(true)), []);
   const groups = useLocalStore(groupStore);
+  const cards = useModelCards(connection, models);
+  const memberDefault = (kind?: "chat" | "image") =>
+    models?.length
+      ? (modelFor(
+          connection.baseUrl,
+          kind === "image" ? "draw" : "chat",
+          models,
+          cards,
+        ).model?.id ?? "")
+      : "";
+  // a member always names a model: one read without it is given the default
+  useEffect(() => {
+    const lacks = (m: GroupMember) => !m.model && !!memberDefault(m.kind);
+    if (!cards.size || !groups.some((g) => g.members.some(lacks))) return;
+    groupStore.set((all) =>
+      all.map((g) => ({
+        ...g,
+        members: g.members.map((m) =>
+          lacks(m) ? { ...m, model: memberDefault(m.kind) } : m,
+        ),
+      })),
+    );
+  }, [groups, models, cards]);
   const [picked, setPicked] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -58,7 +88,7 @@ export default function Groups({
   });
   // 16rem of list, 18.75rem of panel, and a room that stays readable between them.
   const twoColumns = width >= 640;
-  const threeColumns = width >= 944;
+  const threeColumns = width >= (slot ? 688 : 944);
   // With room for both, a room is always open; a phone shows the list until one is chosen.
   const group =
     groups.find((g) => g.id === picked) ??
@@ -70,6 +100,18 @@ export default function Groups({
     setSheet(false);
   };
 
+  const list = (
+    <GroupList
+      groups={groups}
+      active={creating || !twoColumns ? undefined : group?.id}
+      onOpen={(id) => {
+        setCreating(false);
+        open(id);
+      }}
+      onNew={() => setCreating(true)}
+      side={!!slot}
+    />
+  );
   let body;
   if (creating)
     body = (
@@ -99,14 +141,6 @@ export default function Groups({
       />
     );
   else {
-    const list = (
-      <GroupList
-        groups={groups}
-        active={twoColumns ? group?.id : undefined}
-        onOpen={open}
-        onNew={() => setCreating(true)}
-      />
-    );
     const room = group && (
       <Suspense
         fallback={
@@ -128,7 +162,9 @@ export default function Groups({
     );
     body = twoColumns ? (
       <>
-        <div className="w-64 shrink-0 border-r border-border">{list}</div>
+        {!slot && (
+          <div className="w-64 shrink-0 border-r border-border">{list}</div>
+        )}
         {room}
         {group && threeColumns && panel && (
           <aside className="w-[18.75rem] shrink-0 overflow-y-auto border-l border-border">
@@ -143,29 +179,32 @@ export default function Groups({
     );
   }
   return (
-    <div
-      ref={root}
-      className="flex min-h-0 min-w-0 flex-1 text-left"
-      data-testid="groups"
-    >
-      {body}
-      {group && !threeColumns && !creating && (
-        <Sheet
-          open={sheet}
-          onClose={() => setSheet(false)}
-          title={t("work.groups.settings")}
-          closeLabel={t("groups.close")}
-        >
-          <Suspense fallback={null}>
-            <GroupRail
-              key={group.id}
-              group={group}
-              models={models}
-              className="p-0"
-            />
-          </Suspense>
-        </Sheet>
-      )}
-    </div>
+    <MemberDefault.Provider value={memberDefault}>
+      <div
+        ref={root}
+        className="flex min-h-0 min-w-0 flex-1 text-left"
+        data-testid="groups"
+      >
+        {slot && createPortal(list, slot)}
+        {body}
+        {group && !threeColumns && !creating && (
+          <Sheet
+            open={sheet}
+            onClose={() => setSheet(false)}
+            title={t("work.groups.settings")}
+            closeLabel={t("groups.close")}
+          >
+            <Suspense fallback={null}>
+              <GroupRail
+                key={group.id}
+                group={group}
+                models={models}
+                className="p-0"
+              />
+            </Suspense>
+          </Sheet>
+        )}
+      </div>
+    </MemberDefault.Provider>
   );
 }

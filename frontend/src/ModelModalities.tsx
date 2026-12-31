@@ -53,19 +53,9 @@ export function ModelModalities({
     >
       <span className="inline-flex items-center gap-0.5">{glyphs(inputs)}</span>
       <ArrowRight size={11} aria-hidden="true" />
-      <span className="inline-flex items-center gap-0.5">{glyphs(outputs)}</span>
+      <span className="inline-flex items-center gap-0.5">
+        {glyphs(outputs)}
+      </span>
     </span>
   );
-}
-
-/** The modalities as words ("Text, Image, Audio → Text"), for places that need text. */
-export function modalitySummary(
-  identity: Pick<ModelIdentity, "inputs" | "outputs" | "kind">,
-): string {
-  const { inputs, outputs } = modalitiesOf(identity);
-  if (!inputs.length && !outputs.length) return "";
-  return t("models.modality.summary", {
-    inputs: inputs.map(label).join(", "),
-    outputs: outputs.map(label).join(", "),
-  });
 }

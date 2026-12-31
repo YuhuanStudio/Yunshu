@@ -1,3 +1,4 @@
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { useSignals } from "./signals.tsx";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
@@ -12,7 +13,7 @@ import type { FitResult } from "./admin-models-api";
 import { t } from "./i18n/index.ts";
 import { detailLabels } from "./data-table-labels";
 import { ByteValue } from "./ByteValue";
-import { SectionCard, number } from "./ui";
+import { number } from "./ui";
 import {
   engineOptions,
   parseProfile,
@@ -214,7 +215,7 @@ export function ModelProfile({
           : t("models.profile.fit.fits");
   return (
     <SectionCard
-      icon={Cpu}
+      icon={<Cpu />}
       title={t("models.profile.title")}
       description={t("models.profile.description")}
       data-testid="model-profile"
@@ -454,7 +455,7 @@ export function EngineOptionsCard({ options }: { options: OptionsState }) {
   const { address } = useSignals();
   return (
     <SectionCard
-      icon={SlidersHorizontal}
+      icon={<SlidersHorizontal />}
       title={t("models.options.title")}
       description={t("models.options.description")}
       data-testid="engine-options"

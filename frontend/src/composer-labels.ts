@@ -30,6 +30,10 @@ export const composerLabels = (): ChatComposerLabels => ({
   voice: t("work.box.voice"),
   recording: t("work.box.recording"),
   stopShortcut: "Esc",
+  attach: t("work.box.attach"),
+  drop: t("work.box.drop"),
+  more: t("work.box.more"),
+  tools: t("work.box.tools"),
 });
 /** The transcript's own words. */
 export const chatListLabels = () => ({

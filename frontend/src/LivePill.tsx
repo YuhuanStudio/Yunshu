@@ -35,6 +35,8 @@ export function LivePill({
   return (
     <StatusPill
       asChild
+      // the shell's top bar gives it its capsule
+      flat
       tone={pillTone(pill.tone)}
       label={pill.phase}
       value={
@@ -45,11 +47,7 @@ export function LivePill({
         ) : undefined
       }
     >
-      <span
-        className="card bar-pill px-3 text-xs"
-        data-testid="live-phase"
-        data-phase={pill.phase}
-      />
+      <span data-testid="live-phase" data-phase={pill.phase} />
     </StatusPill>
   );
 }

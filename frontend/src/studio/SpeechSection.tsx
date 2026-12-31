@@ -1,3 +1,4 @@
+import { defaultVoice } from "../default-models.ts";
 import { useEffect, useRef, useState } from "react";
 import {
   AudioPlayer,
@@ -8,9 +9,6 @@ import {
   Button,
   IconButton,
   Picker,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   Input,
   SegmentedTray,
   Slider,
@@ -18,13 +16,12 @@ import {
   Textarea,
   Field,
 } from "@yuhuanowo/yunui";
-import { AudioLines, Plus, SlidersHorizontal, Volume2 } from "lucide-react";
+import { AudioLines, Plus, Volume2 } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {
-  KINDS,
   MediaHistory,
   SeedField,
   ResultSlot,
@@ -34,8 +31,12 @@ import {
   useChosenModel,
   useRun,
   useStudioHistory,
-  useStudioModels,
+  useServing,
+  MoreSettings,
+  HistoryActions,
 } from "./studio-parts";
+import ContinueMenu from "../chat/ContinueMenu";
+import { useHandoff } from "../handoff.ts";
 import { CanWaitSwitch, useCanWait } from "./can-wait";
 import { StreamPlayer, blobPeaks } from "./studio-audio";
 import {
@@ -57,8 +58,8 @@ export function SpeechSection({
   connection: Connection;
   engine: Engine;
 }) {
-  const models = useStudioModels(engine, KINDS.speech);
-  const [model, setModel] = useChosenModel(models);
+  const models = useServing(connection, engine, "speak");
+  const [model, setModel] = useChosenModel(models, connection.baseUrl, "speak");
   const [text, setText] = useState("");
   const [voices, setVoices] = useState<ReturnType<typeof parseVoices>>([]);
   const [voice, setVoice] = useState("");
@@ -84,13 +85,17 @@ export function SpeechSection({
   const resultRef = useRef(result);
   resultRef.current = result;
 
+  useHandoff("speech", (h) => setText(h.text));
+
   const loadVoices = () =>
     getJson<unknown>(connection, "/audio/voices")
       .then((p) => {
         const v = parseVoices(p);
         setVoices(v);
-        setVoice((cur) =>
-          v.some((x) => x.id === cur) ? cur : (v[0]?.id ?? ""),
+        const kept = defaultVoice(connection.baseUrl, v).voice;
+        setVoice(
+          (cur) =>
+            v.some((x) => x.id === cur) ? cur : (kept ?? ""),
         );
       })
       .catch(() => setVoices([]));
@@ -230,6 +235,25 @@ export function SpeechSection({
     }, t("studio.speech.failed"));
   }
 
+  const action = (
+    <Button
+      className="w-full"
+      disabled={!model || !text.trim() || run.busy}
+      disabledReason={
+        run.busy
+          ? undefined
+          : !model
+            ? t("studio.noModel")
+            : !text.trim()
+              ? t("studio.why.text")
+              : undefined
+      }
+      onClick={() => void go()}
+      data-testid="speech-go"
+    >
+      {t("studio.speech.run")}
+    </Button>
+  );
   const controls = (
     <>
       <StudioModelField
@@ -297,170 +321,176 @@ export function SpeechSection({
           label={t("studio.speech.speed", { x: speed.toFixed(2) })}
         />
       </Field>
-      {/* what is set rarely is one press away, so that the button stays in sight on a low window */}
-      <Collapsible>
-        <CollapsibleTrigger asChild>
-          <Button size="sm" variant="ghost" data-testid="speech-advanced">
-            <SlidersHorizontal className="size-4" />
-            {t("studio.more")}
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="space-y-4 pt-3">
-            <Field
-              label={t("studio.speech.instruct")}
-              hint={t("studio.speech.instructHint")}
-            >
-              <Input
-                value={instruct}
-                onChange={(e) => setInstruct(e.target.value)}
-              />
-            </Field>
-            <div>
-              <Field label={t("studio.speech.language")}>
-                <Input
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  placeholder={t("studio.engineDefault")}
-                />
-              </Field>
-            </div>
-            <Field label={t("studio.seed")}>
-              <SeedField value={seed} onChange={setSeed} />
-            </Field>
-            <Field
-              layout="row"
-              label={t("studio.speech.stream")}
-              hint={t("studio.speech.streamHint")}
-            >
-              <Switch checked={stream} onCheckedChange={setStream} />
-            </Field>
-            {!stream && (
-              <Field label={t("studio.speech.format")}>
-                <SegmentedTray
-                  aria-label={t("studio.speech.format")}
-                  value={format}
-                  onChange={setFormat}
-                  options={[
-                    { value: "wav", label: "WAV" },
-                    { value: "mp3", label: "MP3" },
-                  ]}
-                />
-              </Field>
-            )}
-            <CanWaitSwitch wait={wait} />
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-      <Button
-        className="w-full"
-        disabled={!model || !text.trim() || run.busy}
-        onClick={() => void go()}
-        data-testid="speech-go"
-      >
-        {t("studio.speech.run")}
-      </Button>
+      <MoreSettings testId="speech-advanced">
+        <Field
+          label={t("studio.speech.instruct")}
+          hint={t("studio.speech.instructHint")}
+        >
+          <Input
+            value={instruct}
+            onChange={(e) => setInstruct(e.target.value)}
+          />
+        </Field>
+        <div>
+          <Field label={t("studio.speech.language")}>
+            <Input
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              placeholder={t("studio.engineDefault")}
+            />
+          </Field>
+        </div>
+        <Field label={t("studio.seed")}>
+          <SeedField value={seed} onChange={setSeed} />
+        </Field>
+        <Field
+          layout="row"
+          label={t("studio.speech.stream")}
+          hint={t("studio.speech.streamHint")}
+        >
+          <Switch checked={stream} onCheckedChange={setStream} />
+        </Field>
+        {!stream && (
+          <Field label={t("studio.speech.format")}>
+            <SegmentedTray
+              aria-label={t("studio.speech.format")}
+              value={format}
+              onChange={setFormat}
+              options={[
+                { value: "wav", label: "WAV" },
+                { value: "mp3", label: "MP3" },
+              ]}
+            />
+          </Field>
+        )}
+        <CanWaitSwitch wait={wait} />
+      </MoreSettings>
     </>
   );
 
   return (
-    <StudioLayout controls={controls}>
-      <ResultSlot
-        testId="speech-result"
-        minH="min-h-64"
-        busy={run.busy}
-        held={wait.paused}
-        filled={!!result}
-        onCancel={() => {
-          player.current?.stop();
-          run.cancel();
-        }}
-        onRetry={() => void go()}
-        error={run.error}
-        cancelled={run.cancelled}
-        status={
-          wait.paused
-            ? t("studio.canWaitPaused")
-            : models.find((m) => m.id === model)?.loaded === false
-              ? t("studio.loadingModel")
-              : stream
-                ? t("studio.speech.streaming")
-                : t("studio.working")
+    <>
+      <StudioLayout
+        controls={controls}
+        action={action}
+        empty={!run.busy && !result && !run.error && !run.cancelled}
+        history={
+          <MediaHistory
+            entries={history.entries}
+            onOpen={(e) => {
+              setText(e.title);
+              if (typeof e.meta.speed === "number") setSpeed(e.meta.speed);
+              const v = e.meta.voice;
+              if (typeof v === "string" && voices.some((x) => x.id === v))
+                setVoice(v);
+            }}
+            onRemove={(id) => void history.remove(id)}
+            onDownload={(e) =>
+              e.blob &&
+              saveBlob(
+                `yunshu-${e.id}.${e.blob.type.includes("mpeg") ? "mp3" : "wav"}`,
+                e.blob,
+              )
+            }
+            meta={(e) => {
+              const v = voices.find((x) => x.id === e.meta.voice);
+              return [
+                v ? voiceLabel(v) : String(e.meta.voice ?? ""),
+                typeof e.meta.speed === "number" ? `${e.meta.speed}×` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+            }}
+          />
         }
-        progress={
-          livePeaks.length ? (
-            <Waveform
-              className="w-full"
-              peaks={livePeaks}
-              progress={1}
-              label={t("studio.speech.wave")}
-            />
-          ) : null
+        historyActions={
+          <HistoryActions
+            count={history.entries.length}
+            onClear={() => void history.clear()}
+          />
         }
       >
-        {!run.busy &&
-          (result ? (
-            <AudioPlayer
-              src={result.url}
-              title={result.title.slice(0, 80)}
-              // the loudest moment is full height, as in the live waveform
-              peaks={result.peaks.map(
-                (p) => p / Math.max(...result.peaks, 1e-6),
-              )}
-              downloadName={`yunshu-speech.${result.blob.type.includes("mpeg") ? "mp3" : "wav"}`}
-              labels={{
-                play: t("studio.play"),
-                pause: t("studio.pause"),
-                seek: t("studio.speech.wave"),
-                download: t("studio.download"),
-                error: t("studio.failed"),
-              }}
-            />
-          ) : (
-            !run.error &&
-            !run.cancelled && (
-              <MediaEmptyState
-                icon={AudioLines}
-                title={t("studio.speech.emptyTitle")}
-                description={t("studio.speech.empty")}
+        <ResultSlot
+          testId="speech-result"
+          minH="min-h-64"
+          busy={run.busy}
+          held={wait.paused}
+          filled={!!result}
+          onCancel={() => {
+            player.current?.stop();
+            run.cancel();
+          }}
+          onRetry={() => void go()}
+          error={run.error}
+          cancelled={run.cancelled}
+          status={
+            wait.paused
+              ? t("studio.canWaitPaused")
+              : models.find((m) => m.id === model)?.loaded === false
+                ? t("studio.loadingModel")
+                : stream
+                  ? t("studio.speech.streaming")
+                  : t("studio.working")
+          }
+          progress={
+            livePeaks.length ? (
+              <Waveform
+                className="w-full"
+                peaks={livePeaks}
+                progress={1}
+                label={t("studio.speech.wave")}
               />
-            )
-          ))}
-      </ResultSlot>
-      <MediaHistory
-        entries={history.entries}
-        onOpen={(e) => {
-          setText(e.title);
-          if (typeof e.meta.speed === "number") setSpeed(e.meta.speed);
-          const v = e.meta.voice;
-          if (typeof v === "string" && voices.some((x) => x.id === v))
-            setVoice(v);
-        }}
-        onRemove={(id) => void history.remove(id)}
-        onClear={() => void history.clear()}
-        onDownload={(e) =>
-          e.blob &&
-          saveBlob(
-            `yunshu-${e.id}.${e.blob.type.includes("mpeg") ? "mp3" : "wav"}`,
-            e.blob,
-          )
-        }
-        meta={(e) => {
-          const v = voices.find((x) => x.id === e.meta.voice);
-          return [
-            v ? voiceLabel(v) : String(e.meta.voice ?? ""),
-            typeof e.meta.speed === "number" ? `${e.meta.speed}×` : "",
-          ]
-            .filter(Boolean)
-            .join(" · ");
-        }}
-      />
+            ) : null
+          }
+        >
+          {!run.busy &&
+            (result ? (
+              <div className="w-full space-y-2">
+                <AudioPlayer
+                  src={result.url}
+                  title={result.title.slice(0, 80)}
+                  // the loudest moment is full height, as in the live waveform
+                  peaks={result.peaks.map(
+                    (p) => p / Math.max(...result.peaks, 1e-6),
+                  )}
+                  downloadName={`yunshu-speech.${result.blob.type.includes("mpeg") ? "mp3" : "wav"}`}
+                  labels={{
+                    play: t("studio.play"),
+                    pause: t("studio.pause"),
+                    seek: t("studio.speech.wave"),
+                    download: t("studio.download"),
+                    error: t("studio.failed"),
+                  }}
+                />
+                <ContinueMenu
+                  connection={connection}
+                  engine={engine}
+                  here="speech"
+                  subject={{
+                    kind: "audio",
+                    url: result.url,
+                    name: `yunshu-speech.${result.blob.type.includes("mpeg") ? "mp3" : "wav"}`,
+                  }}
+                />
+              </div>
+            ) : (
+              !run.error &&
+              !run.cancelled && (
+                <MediaEmptyState
+                  icon={AudioLines}
+                  title={t("studio.speech.emptyTitle")}
+                  description={t("studio.speech.empty")}
+                />
+              )
+            ))}
+        </ResultSlot>
+      </StudioLayout>
       <VoiceCloneDialog
         open={clone}
         onClose={() => setClone(false)}
         connection={connection}
         onCreated={(id) => void loadVoices().then(() => setVoice(id))}
       />
-    </StudioLayout>
+    </>
   );
 }

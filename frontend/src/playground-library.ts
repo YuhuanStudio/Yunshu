@@ -3,6 +3,7 @@
  * connection identity (the service address; the token is never stored), every storage call is
  * wrapped, and nothing depends on it: when storage is unavailable the lists are simply empty.
  */
+import type { Attached, Mention } from "./chat/attached.ts";
 import { parseSampling, type Sampling } from "./playground-sampling.ts";
 import type { GeneratedImage } from "./chat/generated-image.ts";
 
@@ -44,6 +45,10 @@ export interface HistoryMessage {
   incomplete?: boolean;
   /** Images and documents sent with a prompt (data URLs). */
   files?: HistoryFile[];
+  /** What the person named with "@". */
+  mentions?: Mention[];
+  /** A reply that is sound, as a data URL. */
+  sound?: string;
   /** Pictures a reply drew, kept with the conversation. */
   images?: GeneratedImage[];
   /** A prompt: when it was sent (epoch ms), for the day line. */
@@ -51,11 +56,7 @@ export interface HistoryMessage {
   /** A reply: the model that wrote it, for the "model changed" line. */
   model?: string;
 }
-export interface HistoryFile {
-  kind: "image" | "doc";
-  name: string;
-  url: string;
-}
+export type HistoryFile = Attached;
 /** The system prompt and sampling a conversation was run with. */
 export type HistorySettings = Pick<
   Preset,
@@ -119,8 +120,6 @@ export const MAX_HISTORY = 500;
 export const MAX_HISTORY_CHARS = 200_000_000;
 
 export const emptyLibrary = (): Library => ({ presets: [], history: [] });
-export const libraryKey = (baseUrl: string) =>
-  `yunshu.console.playground:${baseUrl}`;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -149,13 +148,47 @@ function parsePreset(v: unknown): Preset | null {
     model: str(v.model, 200),
   };
 }
+/** What was made of a sound or a video when it was sent. */
+function mediaOf(f: Record<string, unknown>): Partial<Attached> {
+  const words = (k: "transcript" | "spoken" | "transcriber" | "noWords") =>
+    typeof f[k] === "string" ? { [k]: f[k] } : {};
+  return {
+    ...words("transcript"),
+    ...words("spoken"),
+    ...words("transcriber"),
+    ...words("noWords"),
+    ...(Array.isArray(f.frames)
+      ? {
+          frames: f.frames.filter(
+            (x): x is string =>
+              typeof x === "string" && x.startsWith("data:image/"),
+          ),
+        }
+      : {}),
+    ...(Array.isArray(f.times)
+      ? { times: f.times.filter((x): x is number => typeof x === "number") }
+      : {}),
+    ...(typeof f.seconds === "number" ? { seconds: f.seconds } : {}),
+  };
+}
 function parseFiles(v: unknown): { files?: HistoryFile[] } {
   const files = (Array.isArray(v) ? v : []).flatMap((f): HistoryFile[] =>
     isRecord(f) &&
-    (f.kind === "image" || f.kind === "doc") &&
+    (f.kind === "image" ||
+      f.kind === "doc" ||
+      f.kind === "audio" ||
+      f.kind === "video") &&
     typeof f.url === "string" &&
     f.url.startsWith("data:")
-      ? [{ kind: f.kind, name: str(f.name, 200), url: f.url }]
+      ? [
+          {
+            kind: f.kind,
+            name: str(f.name, 200),
+            url: f.url,
+            ...(f.source === true ? { source: true } : {}),
+            ...(f.kind === "audio" || f.kind === "video" ? mediaOf(f) : {}),
+          },
+        ]
       : [],
   );
   return files.length ? { files } : {};
@@ -178,13 +211,18 @@ function parseImages(v: unknown): { images?: GeneratedImage[] } {
   const images = (Array.isArray(v) ? v : []).flatMap((i): GeneratedImage[] =>
     isRecord(i) &&
     typeof i.id === "string" &&
-    typeof i.url === "string" &&
-    i.url.startsWith("data:image/")
+    (i.status === "failed" ||
+      (typeof i.url === "string" && i.url.startsWith("data:image/")))
       ? [
           {
             id: str(i.id, 80),
-            status: "done",
-            url: i.url,
+            ...(typeof i.url === "string" && i.url.startsWith("data:image/")
+              ? { status: "done" as const, url: i.url }
+              : { status: "failed" as const }),
+            ...(typeof i.reason === "string"
+              ? { reason: str(i.reason, 500) }
+              : {}),
+            ...(i.by === "edit" || i.by === "retry" ? { by: i.by } : {}),
             ...(typeof i.prompt === "string" ? { prompt: i.prompt } : {}),
             ...(typeof i.size === "string" ? { size: str(i.size, 20) } : {}),
             ...(isRecord(i.offset) &&
@@ -203,6 +241,24 @@ function parseImages(v: unknown): { images?: GeneratedImage[] } {
   );
   return images.length ? { images } : {};
 }
+function parseNamed(m: Record<string, unknown>) {
+  const mentions = (Array.isArray(m.mentions) ? m.mentions : []).flatMap(
+    (x): Mention[] =>
+      isRecord(x) &&
+      typeof x.id === "string" &&
+      typeof x.kind === "string" &&
+      typeof x.ref === "string" &&
+      typeof x.label === "string"
+        ? [x as unknown as Mention]
+        : [],
+  );
+  return {
+    ...(mentions.length ? { mentions } : {}),
+    ...(typeof m.sound === "string" && m.sound.startsWith("data:audio/")
+      ? { sound: m.sound }
+      : {}),
+  };
+}
 function parseMessages(list: unknown): HistoryMessage[] {
   return (Array.isArray(list) ? list : []).flatMap((m): HistoryMessage[] =>
     isRecord(m) &&
@@ -215,6 +271,7 @@ function parseMessages(list: unknown): HistoryMessage[] {
             content: m.content,
             ...(m.incomplete === true ? { incomplete: true } : {}),
             ...parseFiles(m.files),
+            ...parseNamed(m),
             ...parseImages(m.images),
             ...(typeof m.at === "number" ? { at: m.at } : {}),
             ...(typeof m.model === "string"
@@ -360,20 +417,6 @@ export function trimHistory(history: HistoryEntry[]): HistoryEntry[] {
   }
   return out;
 }
-/** Entries whose title or any message contains every word of the query (case-insensitive). */
-export function searchHistory(
-  history: readonly HistoryEntry[],
-  query: string,
-): HistoryEntry[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return [...history];
-  return history.filter((h) => {
-    const hay =
-      `${h.title}\n${h.messages.map((m) => m.content).join("\n")}`.toLowerCase();
-    return words.every((w) => hay.includes(w));
-  });
-}
-
 export const newId = () =>
   `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 

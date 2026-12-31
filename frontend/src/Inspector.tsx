@@ -61,15 +61,16 @@ export default function Inspector({
                   title={label}
                   aria-label={label}
                   data-testid={`insp-tab-${id}`}
-                  className="gap-1"
                 >
-                  <Icon aria-hidden size={14} />
-                  {id === tab && <span>{label}</span>}
-                  {counts[id] > 0 && (
-                    <span className="tabular-nums text-muted-foreground">
-                      {counts[id]}
-                    </span>
-                  )}
+                  <span className="flex items-center gap-1">
+                    <Icon aria-hidden size={14} />
+                    {id === tab && <span>{label}</span>}
+                    {counts[id] > 0 && (
+                      <span className="tabular-nums text-muted-foreground">
+                        {counts[id]}
+                      </span>
+                    )}
+                  </span>
                 </TabsTrigger>
               );
             })}

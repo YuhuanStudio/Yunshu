@@ -8,6 +8,10 @@ export interface RunTiming {
   /** First reasoning delta and the first answer delta after it: the client-measured think time. */
   thinkStart?: number;
   thinkEnd?: number;
+  /** Time the reply stood waiting for a tool (a search, a picture): neither thinking nor writing. */
+  toolMs?: number;
+  /** A tool is at work since. */
+  toolAt?: number;
   /** Number of content/reasoning deltas received (a token estimate). */
   chunks: number;
   usage?: CompletionUsage;
@@ -24,17 +28,34 @@ export interface RunStats {
   promptTokens?: number;
 }
 
+/** Something arrived at `t`: a tool's wait begins with its call and ends with the next words. */
+export function noteTool(t: RunTiming, now: number, tool: boolean) {
+  if (tool) t.toolAt ??= now;
+  else if (t.toolAt !== undefined) {
+    t.toolMs = (t.toolMs ?? 0) + now - t.toolAt;
+    t.toolAt = undefined;
+  }
+}
+
+/** How long it thought, without the tools it waited for. */
+export const thinkTime = (t: RunTiming | undefined): number | undefined =>
+  t?.thinkStart == null || t.thinkEnd == null
+    ? undefined
+    : Math.max(0, t.thinkEnd - t.thinkStart - (t.toolMs ?? 0));
+
 /** Compute stats at `now`; decode rate excludes the wait for the first token. */
 export function runStats(t: RunTiming, now: number): RunStats {
   const end = t.endAt ?? now;
   const latencyMs = Math.max(0, end - t.start);
   const tokens = t.usage?.completionTokens ?? t.chunks;
+  const waited = t.toolMs ?? 0;
   const ttftMs =
-    t.usage?.ttftMs ??
+    // with a tool in between, the engine's figure is that of the last round
+    (waited ? undefined : t.usage?.ttftMs) ??
     (t.firstAt === undefined ? undefined : Math.max(0, t.firstAt - t.start));
   let tokensPerSecond: number | undefined;
-  if (t.firstAt !== undefined && tokens > 1 && end > t.firstAt)
-    tokensPerSecond = ((tokens - 1) * 1000) / (end - t.firstAt);
+  if (t.firstAt !== undefined && tokens > 1 && end - waited > t.firstAt)
+    tokensPerSecond = ((tokens - 1) * 1000) / (end - t.firstAt - waited);
   else if (tokens > 0 && latencyMs > 0)
     tokensPerSecond = (tokens * 1000) / latencyMs;
   return {

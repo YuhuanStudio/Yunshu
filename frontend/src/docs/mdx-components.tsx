@@ -71,12 +71,16 @@ function Endpoint({
   children?: ReactNode;
 }) {
   return (
-    <Card className="my-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-      <Badge variant={method === "GET" ? "secondary" : "info"}>{method}</Badge>
-      <code className="break-all font-mono text-sm">{path}</code>
-      {children ? (
-        <span className="text-sm text-muted-foreground">{children}</span>
-      ) : null}
+    <Card className="my-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+        <Badge variant={method === "GET" ? "secondary" : "info"}>
+          {method}
+        </Badge>
+        <code className="break-all font-mono text-sm">{path}</code>
+        {children ? (
+          <span className="text-sm text-muted-foreground">{children}</span>
+        ) : null}
+      </div>
     </Card>
   );
 }

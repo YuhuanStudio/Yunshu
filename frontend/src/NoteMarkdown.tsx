@@ -25,7 +25,7 @@ export default function NoteMarkdown({
         return (
           <Button
             variant="link"
-            className={`h-auto p-0 align-baseline text-[length:inherit] underline underline-offset-4 ${there ? "" : "text-muted-foreground decoration-dashed"}`}
+            className={`align-baseline underline underline-offset-4 ${there ? "" : "text-muted-foreground decoration-dashed"}`}
             title={there ? undefined : t("notes.createFromLink", { title })}
             onClick={() => onLink?.(title, heading)}
           >

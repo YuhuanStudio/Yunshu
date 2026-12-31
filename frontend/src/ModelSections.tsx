@@ -1,3 +1,4 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
 import {
   MetricBar,
   GroupLabel,
@@ -53,7 +54,7 @@ import { UnitRateText, UnitsText } from "./RequestParts";
 import { unitLabel } from "./unit-label";
 import type { Row } from "./RequestTrace";
 import { useSignals } from "./signals";
-import { number, useNow, Tile } from "./ui";
+import { number, useNow } from "./ui";
 import { tableLabels } from "./data-table-labels";
 
 /** A section of a page: YunUI's SectionRow with a one-line hint under it. */
@@ -105,26 +106,16 @@ function MetricCard({
 }) {
   return (
     <div {...props}>
-      <Tile
+      <StatCard
         compact
+        wrapSubtext={2}
         className="h-full"
         icon={Icon}
         label={label}
         tone={tone === "accent" ? "accent" : undefined}
-        value={
-          unit ? (
-            <>
-              {value}
-              <span className="ml-1 text-xs font-normal text-muted-foreground">
-                {unit}
-              </span>
-            </>
-          ) : (
-            value
-          )
-        }
+        value={<>{value}</>}
+        unit={unit}
         subtext={sub}
-        wrapSubtext
       />
     </div>
   );
@@ -144,7 +135,6 @@ function NotMeasuredValue({ id }: { id: string }) {
           ? tr(`models.rate.why.${id}`)
           : t("models.detail.perf.notMeasuredWhy")
       }
-      className="text-sm font-normal"
     />
   );
 }
@@ -327,48 +317,53 @@ export function ModelPerformance({
         {speeds.length > 1 || ttfts.length > 1 ? (
           <div className="grid gap-3 sm:grid-cols-2">
             {speeds.length > 1 && (
-              <Card className="overflow-hidden p-4" data-testid="model-spark">
-                <div className="mb-2 text-xs font-medium text-muted-foreground">
-                  {t("models.detail.live.sparkSpeed", { n: speeds.length })}
+              <Card className="overflow-hidden" data-testid="model-spark">
+                <div className="p-4">
+                  <div className="mb-2 text-xs font-medium text-muted-foreground">
+                    {t("models.detail.live.sparkSpeed", { n: speeds.length })}
+                  </div>
+                  <AreaChart
+                    data={speeds.map(({ r, s }) => point(r, s.value))}
+                    height={110}
+                    showXAxis
+                    formatValue={(v: number) =>
+                      `${number(v, speeds[0].s.digits)} ${unitLabel(speeds[0].s.unit)}`
+                    }
+                    ariaLabel={t("models.detail.live.sparkSpeed", {
+                      n: speeds.length,
+                    })}
+                  />
                 </div>
-                <AreaChart
-                  data={speeds.map(({ r, s }) => point(r, s.value))}
-                  height={110}
-                  showXAxis
-                  formatValue={(v: number) =>
-                    `${number(v, speeds[0].s.digits)} ${unitLabel(speeds[0].s.unit)}`
-                  }
-                  ariaLabel={t("models.detail.live.sparkSpeed", {
-                    n: speeds.length,
-                  })}
-                />
               </Card>
             )}
             {ttfts.length > 1 && (
-              <Card className="overflow-hidden p-4" data-testid="model-spark">
-                <div className="mb-2 text-xs font-medium text-muted-foreground">
-                  {t("models.detail.live.sparkTtft", { n: ttfts.length })}
+              <Card className="overflow-hidden" data-testid="model-spark">
+                <div className="p-4">
+                  <div className="mb-2 text-xs font-medium text-muted-foreground">
+                    {t("models.detail.live.sparkTtft", { n: ttfts.length })}
+                  </div>
+                  <AreaChart
+                    data={ttfts.map(({ r, v }) => point(r, v))}
+                    tone="success"
+                    height={110}
+                    showXAxis
+                    formatValue={(v: number) => formatMs(v)}
+                    ariaLabel={t("models.detail.live.sparkTtft", {
+                      n: ttfts.length,
+                    })}
+                  />
                 </div>
-                <AreaChart
-                  data={ttfts.map(({ r, v }) => point(r, v))}
-                  tone="success"
-                  height={110}
-                  showXAxis
-                  formatValue={(v: number) => formatMs(v)}
-                  ariaLabel={t("models.detail.live.sparkTtft", {
-                    n: ttfts.length,
-                  })}
-                />
               </Card>
             )}
           </div>
         ) : (
-          <Card className="p-4">
-            <EmptyValue
-              label={t("models.detail.live.noRequests")}
-              why={t("models.detail.live.noRequestsWhy")}
-              className="text-sm"
-            />
+          <Card>
+            <div className="p-4">
+              <EmptyValue
+                label={t("models.detail.live.noRequests")}
+                why={t("models.detail.live.noRequestsWhy")}
+              />
+            </div>
           </Card>
         )}
       </Section>
@@ -438,32 +433,36 @@ export function ModelMemory({
       data-testid="model-memory-section"
     >
       {parts.length === 0 ? (
-        <Card className="p-4">
-          <p className="text-sm text-muted-foreground">
-            {t("models.detail.memory.unknown")}
-          </p>
+        <Card>
+          <div className="p-4">
+            <p className="text-sm text-muted-foreground">
+              {t("models.detail.memory.unknown")}
+            </p>
+          </div>
         </Card>
       ) : (
-        <Card className="space-y-3 p-4" data-testid="model-memory-parts">
-          {parts.map((p) => (
-            <MemoryRow
-              key={p.key}
-              icon={p.icon}
-              label={p.label}
-              bytes={p.bytes}
-              total={total}
-              testId={`mem-${p.key}`}
-            />
-          ))}
-          {unified != null && total > 0 && (
-            <MemoryRow
-              icon={MemoryStick}
-              label={t("models.detail.mem.unified")}
-              bytes={total}
-              total={unified}
-              percent
-            />
-          )}
+        <Card data-testid="model-memory-parts">
+          <div className="space-y-3 p-4">
+            {parts.map((p) => (
+              <MemoryRow
+                key={p.key}
+                icon={p.icon}
+                label={p.label}
+                bytes={p.bytes}
+                total={total}
+                testId={`mem-${p.key}`}
+              />
+            ))}
+            {unified != null && total > 0 && (
+              <MemoryRow
+                icon={MemoryStick}
+                label={t("models.detail.mem.unified")}
+                bytes={total}
+                total={unified}
+                percent
+              />
+            )}
+          </div>
         </Card>
       )}
       {children && <div className="mt-3">{children}</div>}
@@ -518,7 +517,6 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
     <EmptyValue
       label={t("models.detail.live.notMeasured")}
       why={t("models.detail.live.notMeasuredWhy")}
-      className="text-xs"
     />
   );
   const figure = (
@@ -618,12 +616,13 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
       data-testid="model-recent-section"
     >
       {rows.length === 0 ? (
-        <Card className="p-4">
-          <EmptyValue
-            label={t("models.detail.live.noRequests")}
-            why={t("models.detail.live.noRequestsWhy")}
-            className="text-sm"
-          />
+        <Card>
+          <div className="p-4">
+            <EmptyValue
+              label={t("models.detail.live.noRequests")}
+              why={t("models.detail.live.noRequestsWhy")}
+            />
+          </div>
         </Card>
       ) : (
         <div data-testid="model-live">

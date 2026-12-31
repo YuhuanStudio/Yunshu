@@ -29,7 +29,6 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { t } from "../i18n/index.ts";
-import { notYet } from "../not-yet.ts";
 
 export interface InspectorPlan {
   id: string;
@@ -49,7 +48,6 @@ export interface InspectorCheckpoint {
   id: string;
   title: string;
   time: string;
-  onRestore?: () => void;
 }
 export interface InspectorUsage {
   used: number;
@@ -57,7 +55,6 @@ export interface InspectorUsage {
   segments: ContextSegment[];
   /** Rows under the picture, already worded and formatted by the caller. */
   rows?: { label: string; value: string }[];
-  onCompact?: () => void;
 }
 export interface InspectorData {
   plans?: readonly InspectorPlan[];
@@ -103,6 +100,7 @@ export function PlanPanel({ plans }: { plans: readonly InspectorPlan[] }) {
               key={f}
               value={f}
               disabled={f !== "all" && !of(f).length}
+              // the panel is narrow: less room at each side, so the four stand in one row
               className="flex-1 gap-1 px-1"
             >
               {/* i18n-keys: bench.plan. */}
@@ -117,28 +115,30 @@ export function PlanPanel({ plans }: { plans: readonly InspectorPlan[] }) {
       {shown.length ? (
         <div className="mt-3 flex flex-col gap-2">
           {shown.map((plan) => (
-            <Card key={plan.id} className="py-1 pr-1">
-              <AgentPlan
-                items={plan.items}
-                status={plan.status}
-                collapseWhenDone={false}
-                labels={{
-                  title: plan.title,
-                  count: (done, total) => `${done}/${total}`,
-                  pending: t("bench.status.pending"),
-                  active: t("bench.status.running"),
-                  done: t("bench.status.done"),
-                  failed: t("bench.status.failed"),
-                  stoppedAfter: (done, total) =>
-                    t("bench.stoppedAfter", { done, total }),
-                  finished: () => t("bench.status.done"),
-                  status: {
-                    running: t("bench.status.running"),
-                    stopped: t("bench.status.stopped"),
+            <Card key={plan.id}>
+              <div className="py-1 pr-1">
+                <AgentPlan
+                  items={plan.items}
+                  status={plan.status}
+                  collapseWhenDone={false}
+                  labels={{
+                    title: plan.title,
+                    count: (done, total) => `${done}/${total}`,
+                    pending: t("bench.status.pending"),
+                    active: t("bench.status.running"),
                     done: t("bench.status.done"),
-                  },
-                }}
-              />
+                    failed: t("bench.status.failed"),
+                    stoppedAfter: (done, total) =>
+                      t("bench.stoppedAfter", { done, total }),
+                    finished: () => t("bench.status.done"),
+                    status: {
+                      running: t("bench.status.running"),
+                      stopped: t("bench.status.stopped"),
+                      done: t("bench.status.done"),
+                    },
+                  }}
+                />
+              </div>
             </Card>
           ))}
         </div>
@@ -206,20 +206,7 @@ export function CheckpointPanel({
   return (
     <RowList aria-label={t("work.inspect.checkpoints")}>
       {checkpoints.map((point) => (
-        <SessionItem
-          key={point.id}
-          name={point.title}
-          time={point.time}
-          actions={
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={point.onRestore ?? notYet}
-            >
-              {t("bench.restoreCheckpoint")}
-            </Button>
-          }
-        />
+        <SessionItem key={point.id} name={point.title} time={point.time} />
       ))}
     </RowList>
   );
@@ -248,14 +235,6 @@ export function UsagePanel({ usage }: { usage?: InspectorUsage }) {
           ))}
         </DetailList>
       )}
-      <Button
-        size="sm"
-        variant="outline"
-        className="w-full"
-        onClick={usage.onCompact ?? notYet}
-      >
-        {t("bench.usage.compact")}
-      </Button>
     </div>
   );
 }

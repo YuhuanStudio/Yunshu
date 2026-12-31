@@ -11,11 +11,14 @@ import {
   type EngineSpecCounters,
 } from "./speculation";
 import { requestServerJson } from "./management-api";
-import type { Connection } from "./api";
+import { ApiError, type Connection } from "./api";
 import { number } from "./ui";
 import { ModelName } from "./ModelName";
 import { tableLabels } from "./data-table-labels";
 import { DepthBars } from "./SpeculationDetail";
+
+/** Engines whose debug routes are off (404): asked once, not again with every finished request, which filled their log. */
+const noCounters = new Set<string>();
 
 /**
  * What speculation actually did for the engine's recent finished requests: the mode each request
@@ -33,10 +36,15 @@ export function SpeculationPanel({
   const [counters, setCounters] = useState<EngineSpecCounters[] | null>(null);
   const finishedCount = rows.length;
   useEffect(() => {
+    if (!finishedCount || noCounters.has(connection.baseUrl)) return;
     const c = new AbortController();
     requestServerJson(connection, "/debug/spec-decode", { signal: c.signal })
       .then((raw) => !c.signal.aborted && setCounters(parseSpecCounters(raw)))
-      .catch(() => !c.signal.aborted && setCounters([]));
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404)
+          noCounters.add(connection.baseUrl);
+        if (!c.signal.aborted) setCounters([]);
+      });
     return () => c.abort();
     // finishedCount: re-read the totals when a request finishes.
   }, [connection.baseUrl, connection.token, finishedCount]);

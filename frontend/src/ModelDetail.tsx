@@ -1,3 +1,5 @@
+import { detailsLabels } from "./copy-labels.ts";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { isCalm } from "./outage-view";
 import { ModelFacts } from "./ModelFacts";
@@ -31,7 +33,7 @@ import { BackLink, DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
 import { Box, ChevronDown, Gauge as GaugeIcon, Timer } from "lucide-react";
 import { getModel, type Connection } from "./api";
 import { ModelActions, type Perform } from "./ModelActions";
-import { LoadFailure } from "./LoadFailure";
+import { loadFailure } from "./load-failure.ts";
 import { FitPanel, FitVerdict, useFit } from "./FitPanel";
 import { PreparePanel } from "./PreparePanel";
 import {
@@ -42,7 +44,7 @@ import {
 import { LoadingElapsed } from "./loading-clock";
 import { localFacts } from "./local-models";
 import type { LocalModel } from "./admin-models-api";
-import { SectionCard, type Engine, type Model } from "./ui";
+import { type Engine, type Model } from "./ui";
 
 type SamplingSet = Record<string, { value: number; source: string }>;
 
@@ -58,7 +60,7 @@ function SamplingDefaults({ card }: { card: unknown }) {
   const fields = ["temperature", "top_p", "top_k", "presence_penalty"];
   return (
     <SectionCard
-      icon={GaugeIcon}
+      icon={<GaugeIcon />}
       title={t("models.detail.sampling.title")}
       description={t("models.detail.sampling.description")}
       data-testid="sampling-defaults"
@@ -261,7 +263,7 @@ export function ModelDetail({
           className="mt-8"
           role="status"
           variant="warning"
-          icon={<Spinner className="size-4" />}
+          icon={<Spinner size="sm" />}
         >
           {t("models.detail.banner.loading")} <LoadingElapsed id={model.id} />
         </Alert>
@@ -272,8 +274,15 @@ export function ModelDetail({
         </Alert>
       )}
       {model.error && (
-        <Alert className="mt-8" role="alert" variant="error">
-          <LoadFailure raw={model.error} />
+        <Alert
+          className="mt-8"
+          role="alert"
+          variant="error"
+          data-testid="load-failure"
+          details={model.error}
+          detailsLabels={detailsLabels()}
+        >
+          {loadFailure(model.error)}
         </Alert>
       )}
       <div className="mt-5 grid grid-cols-1 items-start gap-5 @min-[52rem]/page:grid-cols-[minmax(0,1fr)_16rem]">
@@ -316,12 +325,14 @@ export function ModelDetail({
                 data-testid="model-capabilities"
               >
                 <div className="space-y-3">
-                  <Card className="p-4">
-                    <ModelChips chips={chips} />
+                  <Card>
+                    <div className="p-4">
+                      <ModelChips chips={chips} />
+                    </div>
                   </Card>
                   {!model.loaded && !model.loading && !fitState.unsupported && (
                     <SectionCard
-                      icon={GaugeIcon}
+                      icon={<GaugeIcon />}
                       title={t("models.fit.title")}
                       description={t("models.fit.description")}
                       data-testid="fit-card"

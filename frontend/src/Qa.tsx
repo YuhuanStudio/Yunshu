@@ -1,3 +1,5 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { CodeBlock } from "./LazyCodeBlock";
 import Quality from "./Quality";
 import { pairText } from "./pair-text.ts";
@@ -41,7 +43,7 @@ import { dateTime, number, percent } from "./i18n/format";
 import { has, t, tr } from "./i18n/index.ts";
 import QaLine from "./QaLine";
 import { nameOf } from "./model-directory";
-import { SectionCard, SmallSelect, Tile, TileGrid } from "./ui";
+import { SmallSelect, TileGrid } from "./ui";
 import { tableLabels } from "./data-table-labels";
 import { Details } from "./Details";
 import { StatusDot } from "./StatusDot";
@@ -205,7 +207,7 @@ function AbSection({
   return (
     <div data-testid="qa-ab">
       <SectionCard
-        icon={Layers}
+        icon={<Layers />}
         title={t("qa.ab.title")}
         description={t("qa.ab.description")}
       >
@@ -342,12 +344,12 @@ function AbSection({
 /** Every cell of the run with its verdict and reasons; the raw probe summary is collapsed under each cell. */
 function Receipts({ cells }: { cells: QaCell[] }) {
   return (
-    <SectionCard
-      bare
-      icon={ClipboardCheck}
-      title={t("qa.receipts.title")}
-      description={t("qa.receipts.description")}
-    >
+    <section>
+      <GroupLabel
+        as="h2"
+        title={t("qa.receipts.title")}
+        description={t("qa.receipts.description")}
+      />
       {cells.length === 0 ? (
         <StateMessage size="line" title={t("qa.receipts.none")} />
       ) : (
@@ -362,7 +364,7 @@ function Receipts({ cells }: { cells: QaCell[] }) {
           ))}
         </div>
       )}
-    </SectionCard>
+    </section>
   );
 }
 
@@ -403,7 +405,7 @@ function TrendChart({
   const last = points[points.length - 1];
   return (
     <SectionCard
-      icon={Timer}
+      icon={<Timer />}
       title={t("qa.chart.title")}
       description={t("qa.chart.description")}
     >
@@ -509,14 +511,14 @@ function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
   const label = (r: QaCoverageRun) =>
     `${short(r.commit, r.runId)} · ${r.startedAt == null ? "—" : dateTime(r.startedAt * 1000)} · ${percent(greenShare(r.counts), 0)}`;
   return (
-    <SectionCard
-      bare
-      icon={Layers}
-      title={t("qa.covTrend.title")}
-      description={t("qa.covTrend.description", {
-        runs: number(runs.length, 0),
-      })}
-    >
+    <section>
+      <GroupLabel
+        as="h2"
+        title={t("qa.covTrend.title")}
+        description={t("qa.covTrend.description", {
+          runs: number(runs.length, 0),
+        })}
+      />
       <div className="space-y-3" data-testid="qa-coverage-trend">
         <QaLine
           values={runs.map((r) => greenShare(r.counts))}
@@ -546,7 +548,7 @@ function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
           ]}
         />
       </div>
-    </SectionCard>
+    </section>
   );
 }
 
@@ -566,7 +568,7 @@ function Verification({ connection }: { connection: Connection }) {
   // Only a developer's engine keeps these results: without them (or before they are read) there is nothing to say.
   if (!runs.data)
     return !runs.error || runs.unsupported ? null : (
-      <Card className="p-2">
+      <Card>
         <StateMessage
           status="error"
           size="panel"
@@ -585,21 +587,27 @@ function Verification({ connection }: { connection: Connection }) {
       <GroupLabel as="h2" title={t("qa.engine")} />
       {latest && (
         <TileGrid>
-          <Tile
-            wrapSubtext
+          <StatCard
+            compact
+            wrapSubtext={2}
+            className="h-full"
             icon={ClipboardCheck}
             label={t("qa.stat.latest")}
             value={statusText(latest.verdict)}
             subtext={latest.tier ?? undefined}
           />
-          <Tile
-            wrapSubtext
+          <StatCard
+            compact
+            wrapSubtext={2}
+            className="h-full"
             icon={Layers}
             label={t("qa.stat.runs")}
             value={number(list.length, 0)}
           />
-          <Tile
-            wrapSubtext
+          <StatCard
+            compact
+            wrapSubtext={2}
+            className="h-full"
             icon={ListChecks}
             label={t("qa.stat.coverage")}
             value={coverage.data ? percent(greenShare(totals), 1) : "—"}
@@ -609,8 +617,10 @@ function Verification({ connection }: { connection: Connection }) {
                 : undefined
             }
           />
-          <Tile
-            wrapSubtext
+          <StatCard
+            compact
+            wrapSubtext={2}
+            className="h-full"
             icon={Timer}
             label={t("qa.stat.wall")}
             value={
@@ -621,12 +631,12 @@ function Verification({ connection }: { connection: Connection }) {
           />
         </TileGrid>
       )}
-      <SectionCard
-        bare
-        icon={ClipboardCheck}
-        title={t("qa.runs.title")}
-        description={t("qa.runs.description")}
-      >
+      <section>
+        <GroupLabel
+          as="h2"
+          title={t("qa.runs.title")}
+          description={t("qa.runs.description")}
+        />
         <DataTable
           label={t("qa.runs.title")}
           labels={tableLabels()}
@@ -673,17 +683,17 @@ function Verification({ connection }: { connection: Connection }) {
             ),
           ]}
         />
-      </SectionCard>
+      </section>
       {selectedRun?.tier === "ab" && (
         <AbSection connection={connection} runId={selected} />
       )}
       {selected && (
-        <SectionCard
-          bare
-          icon={ListChecks}
-          title={t("qa.cells.title")}
-          description={t("qa.cells.description", { run: selected })}
-        >
+        <section>
+          <GroupLabel
+            as="h2"
+            title={t("qa.cells.title")}
+            description={t("qa.cells.description", { run: selected })}
+          />
           {cells.data == null ? (
             <Loading />
           ) : failing.length === 0 ? (
@@ -702,19 +712,19 @@ function Verification({ connection }: { connection: Connection }) {
               ))}
             </div>
           )}
-        </SectionCard>
+        </section>
       )}
       {cells.data && selected && <Receipts cells={cells.data} />}
       {trends.data && trends.data.length > 0 && (
         <TrendChart connection={connection} series={trends.data} />
       )}
       {trends.data && trends.data.length > 0 && (
-        <SectionCard
-          bare
-          icon={Timer}
-          title={t("qa.trends.title")}
-          description={t("qa.trends.description")}
-        >
+        <section>
+          <GroupLabel
+            as="h2"
+            title={t("qa.trends.title")}
+            description={t("qa.trends.description")}
+          />
           <DataTable
             label={t("qa.trends.title")}
             labels={tableLabels()}
@@ -752,17 +762,17 @@ function Verification({ connection }: { connection: Connection }) {
               ),
             ]}
           />
-        </SectionCard>
+        </section>
       )}
       {coverage.data && Object.keys(coverage.data.byKind).length > 0 && (
-        <SectionCard
-          bare
-          icon={Layers}
-          title={t("qa.coverage.title")}
-          description={t("qa.coverage.description", {
-            runs: number(coverage.data.runs, 0),
-          })}
-        >
+        <section>
+          <GroupLabel
+            as="h2"
+            title={t("qa.coverage.title")}
+            description={t("qa.coverage.description", {
+              runs: number(coverage.data.runs, 0),
+            })}
+          />
           <DataTable
             label={t("qa.coverage.title")}
             labels={tableLabels()}
@@ -792,7 +802,7 @@ function Verification({ connection }: { connection: Connection }) {
               },
             ]}
           />
-        </SectionCard>
+        </section>
       )}
       {coverageTrend.data && coverageTrend.data.length > 0 && (
         <CoverageTrend runs={coverageTrend.data} />

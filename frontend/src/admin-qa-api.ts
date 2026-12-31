@@ -392,27 +392,6 @@ export function parseCoverageTrend(raw: unknown): QaCoverageRun[] {
   });
 }
 
-/** Points of a line chart as SVG coordinates in a w x h box (padding p); a flat or single series sits mid-height. */
-export function linePath(
-  values: number[],
-  w: number,
-  h: number,
-  p = 8,
-): { d: string; xy: [number, number][]; min: number; max: number } {
-  if (values.length === 0) return { d: "", xy: [], min: 0, max: 0 };
-  const min = Math.min(...values),
-    max = Math.max(...values);
-  const span = max - min;
-  const xy = values.map((v, i): [number, number] => [
-    values.length === 1 ? w / 2 : p + (i * (w - 2 * p)) / (values.length - 1),
-    span === 0 ? h / 2 : p + ((max - v) * (h - 2 * p)) / span,
-  ]);
-  const d = xy
-    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`)
-    .join(" ");
-  return { d, xy, min, max };
-}
-
 /** The status columns of a coverage-over-runs table: every status seen, in verdict order, unknown ones last. */
 export function coverageStatuses(runs: QaCoverageRun[]): string[] {
   const seen = new Set(runs.flatMap((r) => Object.keys(r.counts)));

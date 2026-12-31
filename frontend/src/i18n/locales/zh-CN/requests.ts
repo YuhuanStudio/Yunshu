@@ -34,7 +34,6 @@ const requests: Shape<typeof zh> = {
   "timeline.prefillDetailReload":
     "命中 {cached} token · 新增 {fresh} token · 前缀加载 {ms}（{tier}）",
   "timeline.decodeDetail": "输出 {tokens} token · {tps} tok/s",
-  "timeline.label": "请求 {id} 时间轴",
   "timeline.track": "请求",
   "timeline.firstToken": "首 token",
   "timeline.view": "视图",
@@ -77,6 +76,9 @@ const requests: Shape<typeof zh> = {
   "tile.hitPage": "加权 · 本页 {count} 条",
   "tile.hitLatest": " · 最近 {value}%",
   "tile.hitName": "前缀命中率趋势",
+  "detail.tokens": "Token 组成",
+  "detail.cache": "前缀缓存",
+  "detail.pace": "输出节奏",
   "detail.title": "请求详情",
   "detail.close": "关闭",
   "detail.closeSheet": "关闭请求详情",
@@ -85,16 +87,11 @@ const requests: Shape<typeof zh> = {
   "detail.idMismatch": "服务返回了不同的请求 ID",
   "detail.ended": "此请求已结束或已不在活动列表；下方保留最近采样。",
   "detail.loadFailed": "无法获取请求详情",
-  "detail.copyId": "复制请求 ID",
-  "detail.copy": "复制",
   "detail.liveUpdated": "实时更新 {time}",
-  "detail.breakdownLabel": "耗时分解",
   "detail.timelineNote":
     "时间轴按服务器测得的阶段时间点等比例绘制。引擎不保存 prompt 与输出文本，因此没有输入/输出/推理标签页，只显示统计。",
-  "detail.stagesLabel": "阶段与 token 组成",
   "detail.queuePosition": "队列位置",
   "detail.queueWait": "预计等待（服务端估计）",
-  "detail.model": "模型",
   "detail.notReported": "未上报",
   "detail.elapsed": "已用时间",
   "detail.inputTokens": "输入 token",
@@ -179,7 +176,6 @@ const requests: Shape<typeof zh> = {
   "cause.decodeLong":
     "主要时间花在解码：输出 {tokens} token，共 {time}（速度正常）。",
   "cause.balanced": "没有单一阶段占一半以上，总计 {total}。",
-  "detail.cause": "时间花在哪里",
   "detail.logs": "查看这段时间的日志",
   "detail.tryPlayground": "在对话中试用此模型",
   "detail.tryPlaygroundWhy":

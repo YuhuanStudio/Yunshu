@@ -2,8 +2,6 @@ import type zh from "../zh-TW/work.ts";
 import type { Shape } from "../../types.ts";
 
 const work: Shape<typeof zh> = {
-  notYet: "This is not connected yet",
-  notYetHelp: "The screen is here first; it will work in a later version.",
   optional: "Optional",
   cancel: "Cancel",
   "projects.sort": "Sort by",
@@ -34,12 +32,6 @@ const work: Shape<typeof zh> = {
   "groups.answers": "Who answers",
   "groups.answersAuto": "Automatic",
   "groups.answersAll": "Everyone",
-  "groups.approval": "Approvals",
-  "groups.approvalRisky": "Risky only",
-  "groups.approvalAlways": "Always ask",
-  "groups.keep": "Keep working",
-  "groups.keepNeeded": "When needed",
-  "groups.keepOff": "Off",
   "notes.new": "New note",
   "notes.newFolder": "New folder",
   "notes.search": "Search notes",
@@ -82,19 +74,10 @@ const work: Shape<typeof zh> = {
   "bench.output": "Output",
   "bench.outputEmpty": "Nothing is running",
   "bench.outputHelp": "What a program run by the agent prints appears here.",
-  "settings.cloud.title": "Cloud models",
-  "settings.cloud.description":
-    "Use a cloud service for models this Mac cannot run.",
-  "settings.cloud.yunxin": "One key for the models of many providers.",
-  "settings.cloud.connect": "Connect",
-  "settings.cloud.custom": "Another compatible service",
-  "settings.cloud.customHelp":
-    "Enter an address and a key for any OpenAI-compatible service.",
-  "settings.cloud.add": "Add a service",
+  "settings.connectors.connect": "Connect",
   "settings.connectors.title": "Connectors",
   "settings.connectors.description":
     "Sign in to services you use, so the model can use them in a conversation.",
-  "settings.connectors.off": "Not connected",
   "settings.connectors.connectTo": "Connect {name}",
   "settings.skills.title": "Skills",
   "settings.skills.description":
@@ -102,19 +85,6 @@ const work: Shape<typeof zh> = {
   "settings.skills.none": "No skills yet",
   "settings.skills.noneHelp": "Write one, or add one from a folder or a .zip.",
   "settings.skills.add": "Add a skill",
-  "settings.skills.auto": "Use automatically",
-  "settings.skills.autoHelp": "The model loads one when a task matches it.",
-  "settings.hosts.title": "SSH hosts",
-  "settings.hosts.description":
-    "Let the agent work on remote computers you allow.",
-  "settings.hosts.none": "No hosts yet",
-  "settings.hosts.noneHelp":
-    "Each host can be read-only, ask every time, or trusted.",
-  "settings.hosts.add": "Add a host",
-  "settings.hosts.found": "Add from your SSH config",
-  "settings.hosts.foundHelp":
-    "Finds the hosts already set up in ~/.ssh/config.",
-  "settings.hosts.look": "Look",
   "look.palette.gray": "Gray",
   "look.palette.sand": "Sand",
   "look.palette.slate": "Slate",
@@ -186,6 +156,13 @@ const work: Shape<typeof zh> = {
   "inspect.usageEmpty": "No usage yet",
   "inspect.usageHelp": "Tokens and cost of this conversation appear here.",
   "inspect.hide": "Close the inspector",
+  "notify.reply": "A reply is ready.",
+  "notify.approval": "The agent is waiting for your approval.",
+  "notify.refused.denied":
+    "The browser blocks notifications for this page. Allow them in its site settings.",
+  "notify.refused.insecure":
+    "Notifications need HTTPS or this computer's own address.",
+  "notify.refused.unsupported": "This browser has no notifications.",
   "general.policy": "Approval level",
   "general.policyHelp": "Whether writing files and running commands asks first",
   "general.policy.ask": "Always ask",
@@ -195,18 +172,15 @@ const work: Shape<typeof zh> = {
   "general.policy.auto": "Full auto",
   "general.policy.autoHelp": "Never asks; still kept to the work folder",
   "general.agent": "Agent",
-  "general.checkpoints": "Checkpoint before changes",
-  "general.checkpointsHelp":
-    "Keeps a copy of the work folder before the agent changes files.",
   "general.sandbox": "Run commands in a sandbox",
   "general.sandboxHelp":
-    "Commands write only to the work folder and temporary files.",
+    "Commands write only to the project and temporary files. Works with Claude Code and Qwen Code; other agents have no switch for it.",
   "general.subagents": "Subagents",
   "general.subagentsHelp":
-    "The agent can hand work to others that run beside it.",
+    "The agent can hand work to others. Turning this off works with Codex, Claude Code, Qwen Code and Kimi Code; opencode and Gemini CLI never use them here.",
   "general.map": "Repo map",
   "general.mapHelp":
-    "An outline of the project, so the model finds files sooner.",
+    "A list of the project’s folders in the first request. Gemini CLI only.",
   "general.chat": "Conversations",
   "general.titles": "Name conversations",
   "general.titlesHelp": "The model names a conversation after its first reply.",
@@ -256,6 +230,10 @@ const work: Shape<typeof zh> = {
   "box.removeQuote": "Remove quote",
   "box.voice": "Voice input",
   "box.recording": "Listening",
+  "box.attach": "Add files",
+  "box.drop": "Drop files to attach",
+  "box.more": "Add files and tools",
+  "box.tools": "Tools",
   "box.previousTurn": "Previous question",
   "box.nextTurn": "Next question",
   "box.newMessages": "{n} new messages",
@@ -305,14 +283,12 @@ const work: Shape<typeof zh> = {
   "settings.none": "No matching settings",
   "groups.icon": "Change the group icon",
   "groups.addAbout": "Add a description",
-  "general.defaults": "Defaults",
-  "general.default.model": "Model",
-  "general.default.modelNow": "The loaded model",
+  "general.work": "Defaults",
   "general.default.effort": "Reasoning effort",
-  "general.default.effortNow": "Automatic",
   "general.default.mode": "Mode",
-  "general.default.modeNow": "Build",
   "general.default.steps": "Step limit for one task",
+  "general.default.stepsHelp":
+    "Works with Gemini CLI, Qwen Code, Goose, Claude Code and Kimi Code.",
   "mode.label": "Mode",
   "mode.build": "Build",
   "mode.plan": "Plan",

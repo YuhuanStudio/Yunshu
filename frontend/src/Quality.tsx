@@ -1,3 +1,5 @@
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
+import { SectionCard, GroupLabel } from "@yuhuanowo/yunui/patterns";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
@@ -38,7 +40,6 @@ import {
 } from "./quality-api.ts";
 import { StatusDot, type StatusTone } from "./StatusDot";
 import { tableLabels } from "./data-table-labels";
-import { SectionCard } from "./ui";
 
 const TONES: Record<string, StatusTone> = {
   queued: "queued",
@@ -271,7 +272,7 @@ function Results({
     wrong = items?.filter((i) => i.status !== "pass");
   return (
     <SectionCard
-      icon={ListChecks}
+      icon={<ListChecks />}
       title={t("qa.eval.results")}
       description={run.name || run.id}
       data-testid="quality-results"
@@ -298,36 +299,36 @@ function Results({
           <StateMessage status="loading" size="line" title={t("qa.loading")} />
         )
       ) : (
-        <ul className="mt-2 divide-y divide-border">
+        <RecordList className="-mx-3 mt-2">
           {wrong.map((i) => {
             const sample = (i.sample ?? {}) as Record<string, unknown>,
               row = (i.datasource_item ?? {}) as Record<string, unknown>;
             return (
-              <li
+              <RecordRow
                 key={i.id}
-                className="gap-4 space-y-2 py-4 text-sm last:pb-0 sm:flex sm:space-y-0"
-              >
-                <div className="sm:w-20">
-                  <Status status={i.status} />
-                </div>
-                <DetailList className="min-w-0 flex-1">
-                  <Part
-                    label={t("qa.eval.input")}
-                    value={sample.input ?? row.input ?? row.question}
-                  />
-                  <Part
-                    label={t("qa.eval.expected")}
-                    value={row.expected ?? row.reference ?? row.answer}
-                  />
-                  <Part
-                    label={t("qa.eval.got")}
-                    value={sample.output ?? sample.error}
-                  />
-                </DetailList>
-              </li>
+                title={<span className="font-mono">{i.id}</span>}
+                badges={<Status status={i.status} />}
+                defaultOpen
+                detail={
+                  <DetailList className="min-w-0">
+                    <Part
+                      label={t("qa.eval.input")}
+                      value={sample.input ?? row.input ?? row.question}
+                    />
+                    <Part
+                      label={t("qa.eval.expected")}
+                      value={row.expected ?? row.reference ?? row.answer}
+                    />
+                    <Part
+                      label={t("qa.eval.got")}
+                      value={sample.output ?? sample.error}
+                    />
+                  </DetailList>
+                }
+              />
             );
           })}
-        </ul>
+        </RecordList>
       )}
     </SectionCard>
   );
@@ -449,41 +450,43 @@ export default function Quality({ connection }: { connection: Connection }) {
           }}
         />
       )}
-      <SectionCard
-        bare
-        icon={FlaskConical}
-        title={
-          selected ? current?.name || t("qa.eval.unnamed") : t("qa.eval.title")
-        }
-        description={
-          selected ? <IDBadge text={selected} /> : t("qa.eval.description")
-        }
-        action={
-          <div className="flex items-center gap-2">
-            {selected && (
-              <Button
+      <section>
+        <GroupLabel
+          as="h2"
+          title={
+            selected
+              ? current?.name || t("qa.eval.unnamed")
+              : t("qa.eval.title")
+          }
+          description={
+            selected ? <IDBadge text={selected} /> : t("qa.eval.description")
+          }
+          action={
+            <div className="flex items-center gap-2">
+              {selected && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setSelected(null);
+                    setRun(null);
+                  }}
+                >
+                  <ArrowLeft size={14} />
+                  {t("qa.eval.back")}
+                </Button>
+              )}
+              <IconButton
                 size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setSelected(null);
-                  setRun(null);
-                }}
-              >
-                <ArrowLeft size={14} />
-                {t("qa.eval.back")}
-              </Button>
-            )}
-            <IconButton
-              size="sm"
-              label={t("diagnostics.action.refresh")}
-              icon={<RefreshCw />}
-              disabled={loading}
-              onClick={refresh}
-            />
-            {!empty && add}
-          </div>
-        }
-      >
+                label={t("diagnostics.action.refresh")}
+                icon={<RefreshCw />}
+                disabled={loading}
+                onClick={refresh}
+              />
+              {!empty && add}
+            </div>
+          }
+        />
         {error ? (
           <Alert variant="error">{error}</Alert>
         ) : empty ? (
@@ -553,7 +556,7 @@ export default function Quality({ connection }: { connection: Connection }) {
             )}
           />
         )}
-      </SectionCard>
+      </section>
       {shownRun && <Results run={shownRun} items={items} failed={!!error} />}
     </div>
   );

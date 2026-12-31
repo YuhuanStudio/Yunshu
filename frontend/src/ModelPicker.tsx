@@ -134,7 +134,7 @@ export function ModelPicker({
   models,
   value,
   onChange,
-  className = "w-60",
+  className: asked,
   rules,
   label,
   align,
@@ -163,6 +163,8 @@ export function ModelPicker({
   const options = modelOptions(models, rules);
   const filters = useMemo(() => pickerFilters(models), [models]);
   const pins = useModelPins();
+  // a field has one width; in a row of buttons (ghost) it is as wide as its words
+  const className = asked ?? (variant === "ghost" ? "max-w-60" : "w-60");
   return (
     <div
       role="group"

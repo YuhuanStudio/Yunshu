@@ -2,6 +2,18 @@ import type zh from "../zh-TW/logs.ts";
 import type { Shape } from "../../types.ts";
 
 const logs: Shape<typeof zh> = {
+  "search.clear": "Clear search",
+  "search.previous": "Previous match",
+  "search.next": "Next match",
+  "search.matches": "{at} of {total}",
+  "search.none": "No matches",
+  "live.waiting": "{count} waiting",
+  "action.wrap": "Wrap lines",
+  "action.copyShown": "Copy shown lines",
+  "action.copied": "Copied",
+  "action.showData": "Show data",
+  "action.hideData": "Hide data",
+  "span.aria": "Time range",
   "page.title": "Logs",
   "page.description":
     "Recent engine logs, with live tail, search and download.",
@@ -11,22 +23,17 @@ const logs: Shape<typeof zh> = {
   "action.resume": "Resume",
   "action.copyLine": "Copy this line",
   "action.jump": "Jump to latest",
-  "action.jumpNew": "Jump to latest ({count} new)",
-  "action.showEarlier": "Show {count} earlier lines ({hidden} not shown)",
+  "action.jumpNew": "{count} new",
   copiedAll: "Copied {count, plural, one {# line} other {# lines}}",
   "previous.title":
     "{count, plural, one {# line} other {# lines}} from a previous engine process",
-  "previous.show": "Show",
-  "previous.hide": "Hide",
   "previous.aria": "Log lines from a previous engine process",
   "previous.ended":
     "Process ended {at} ({count, plural, one {# line} other {# lines}})",
   "previous.copy": "Copy these lines",
   copyFailed: "Could not write to the clipboard",
-  "search.aria": "Search logs",
   "search.placeholder": "Search message or module",
   "level.aria": "Log level",
-  "level.all": "All",
   "level.DEBUG": "Debug",
   "level.INFO": "Info",
   "level.WARNING": "Warning",

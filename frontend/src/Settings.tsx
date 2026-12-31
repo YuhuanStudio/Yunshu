@@ -1,3 +1,4 @@
+import { shortcutGroups } from "./shortcut-list";
 import { DocLink } from "./docs/DocLink";
 import { cleanKey } from "./key-text.ts";
 import { useState } from "react";
@@ -16,7 +17,14 @@ import {
   DashboardPage,
 } from "@yuhuanowo/yunui/patterns";
 import { ShieldCheck } from "lucide-react";
-import { loadWorkMessages, t, useLocale } from "./i18n/index.ts";
+import {
+  loadWorkMessages,
+  t,
+  useLocale,
+  loadPlaygroundMessages,
+  loadStudioMessages,
+  loadModelMessages,
+} from "./i18n/index.ts";
 import { ConfigView } from "./ConfigView";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./route";
 import { CorsSection, NetworkSection, ServiceSection } from "./Service";
@@ -34,6 +42,23 @@ const SettingsPlanned = lazyPart(async () => {
   const [module] = await Promise.all([
     import("./SettingsPlanned"),
     loadWorkMessages("providers", "mcp"),
+  ]);
+  return module;
+});
+const Defaults = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./settings/Defaults"),
+    loadWorkMessages("providers", "defaults"),
+    loadPlaygroundMessages(),
+  ]);
+  return module;
+});
+const Live = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./settings/LiveTalk"),
+    loadStudioMessages(),
+    loadPlaygroundMessages(),
+    loadModelMessages(),
   ]);
   return module;
 });
@@ -106,14 +131,6 @@ export function Settings({
   ).includes(requested ?? "")
     ? (requested as SettingsSection)
     : "general";
-  const mac =
-    typeof navigator !== "undefined" &&
-    /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
-  const shortcuts: [string, string][] = [
-    [mac ? "⌘K" : "Ctrl K", t("settings.shortcuts.palette")],
-    ["Enter", t("settings.shortcuts.send")],
-    ["Esc", t("settings.shortcuts.close")],
-  ];
   return (
     <DashboardPage data-testid="settings">
       <h1 className="sr-only">{t("settings.title")}</h1>
@@ -200,6 +217,15 @@ export function Settings({
               <Appearance />
             </Suspense>
           )}
+          {(section === "defaults" || section === "live") && (
+            <Suspense fallback={null}>
+              {section === "defaults" ? (
+                <Defaults connection={connection} engine={engine} />
+              ) : (
+                <Live connection={connection} engine={engine} />
+              )}
+            </Suspense>
+          )}
           <SettingsEngine.Provider value={{ connection, engine }}>
             {(section === "general" ||
               section === "features" ||
@@ -257,10 +283,7 @@ export function Settings({
             </div>
           )}
           <SettingsEngine.Provider value={{ connection, engine }}>
-            {(section === "cloud" ||
-              section === "connectors" ||
-              section === "skills" ||
-              section === "hosts") && (
+            {(section === "connectors" || section === "skills") && (
               <Suspense fallback={null}>
                 <SettingsPlanned section={section} />
               </Suspense>
@@ -268,18 +291,26 @@ export function Settings({
           </SettingsEngine.Provider>
           {section === "shortcuts" ? (
             <div id="settings-shortcuts" className="scroll-mt-4">
-              <SettingsGroup title={t("settings.shortcuts.title")}>
-                <div data-testid="shortcut-list">
-                  {shortcuts.map(([keys, text]) => (
-                    <SettingRow
-                      key={keys}
-                      title={text}
-                      stack={false}
-                      control={<Kbd>{keys}</Kbd>}
-                    />
-                  ))}
-                </div>
-              </SettingsGroup>
+              <div data-testid="shortcut-list" className="space-y-8">
+                {shortcutGroups().map((group) => (
+                  <SettingsGroup key={group.title} title={group.title}>
+                    {group.items.map(({ label, keys }) => (
+                      <SettingRow
+                        key={label}
+                        title={label}
+                        stack={false}
+                        control={
+                          <span className="flex gap-1">
+                            {keys.map((key) => (
+                              <Kbd key={key}>{key}</Kbd>
+                            ))}
+                          </span>
+                        }
+                      />
+                    ))}
+                  </SettingsGroup>
+                ))}
+              </div>
             </div>
           ) : null}
         </div>

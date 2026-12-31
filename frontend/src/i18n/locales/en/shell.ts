@@ -11,7 +11,6 @@ const shell: Shape<typeof zh> = {
   "engine.speed.live": "Live total",
   "engine.speed.last": "Latest request",
   "engine.speed.window": "{seconds}s average",
-  "engine.window.label": "Last {seconds}s",
   "engine.headline.decoding":
     "{count, plural, one {# request decoding} other {# requests decoding}}",
   "engine.headline.prefilling":
@@ -165,6 +164,8 @@ const shell: Shape<typeof zh> = {
   "notif.unread": "unread",
   "notif.empty": "No notifications yet",
   "notif.clear": "Clear all",
+  "alert.region": "Notices",
+  "alert.less": "Show fewer",
   "alert.more":
     "{n, plural, one {Show # more alert} other {Show # more alerts}}",
   "alert.watch.errors.action": "See failed requests",
@@ -214,6 +215,7 @@ const shell: Shape<typeof zh> = {
   "keys.item.stop": "Stop generating (chat)",
   "keys.item.send": "Send the prompt (chat)",
   "keys.item.newline": "New line in the prompt (chat)",
+  "keys.item.openNote": "Open a note by name (notes)",
   "keys.item.editLast": "Edit the last prompt, in an empty composer (chat)",
   "keys.item.saveEdit": "Save an edited prompt and resend (chat)",
   "engine.live.loading": "Loading",

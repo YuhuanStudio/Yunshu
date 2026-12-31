@@ -1,66 +1,9 @@
 import { number } from "./i18n/format.ts";
-import { t, tr } from "./i18n/index.ts";
-import type { EngineHistoryPoint } from "./useEngine";
-import type { SeriesPoint } from "./series";
-import type { EngineLastRequest, EngineStatus } from "./api";
+import type { EngineLastRequest } from "./api";
 
 export interface ObservedRequest extends EngineLastRequest {
   firstObservedAt: number;
 }
-export interface LatencyBucket {
-  id: string;
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-}
-const PHASE_IDS = ["queued", "starting", "prefill", "decode"];
-export const phaseName = (id: string) =>
-  PHASE_IDS.includes(id) ? tr(`overview.phase.${id}`) : id;
-export const phaseTones = {
-  queued: "warning",
-  starting: "neutral",
-  prefill: "info",
-  decode: "success",
-} as const;
-
-/** A sampled last-request field is not a full request log. Deduplicate before any aggregation. */
-export function observedRequests(
-  history: readonly EngineHistoryPoint[],
-): ObservedRequest[] {
-  const records = new Map<string, ObservedRequest>();
-  for (const sample of history) {
-    const last = sample.status.last;
-    if (last && !records.has(last.request_id))
-      records.set(last.request_id, { ...last, firstObservedAt: sample.at });
-  }
-  return [...records.values()].sort(
-    (a, b) => a.firstObservedAt - b.firstObservedAt,
-  );
-}
-
-export function latencyDistribution(
-  records: readonly ObservedRequest[],
-): LatencyBucket[] {
-  const limits = [0, 250, 500, 1000, 2000, 5000, Infinity];
-  const labels = ["<250", "250–500", "500–1k", "1–2k", "2–5k", "≥5k"];
-  const values = records.flatMap((r) =>
-    typeof r.ttft_ms === "number" &&
-    Number.isFinite(r.ttft_ms) &&
-    r.ttft_ms >= 0
-      ? [r.ttft_ms]
-      : [],
-  );
-  if (!values.length) return [];
-  return labels.map((label, i) => ({
-    id: `latency-${i}`,
-    label,
-    value: values.filter((v) => v >= limits[i] && v < limits[i + 1]).length,
-    min: limits[i],
-    max: limits[i + 1],
-  }));
-}
-
 /** Nearest-rank percentile of finite, nonnegative samples; unknown stays null. */
 export function percentile(
   values: readonly (number | null | undefined)[],
@@ -79,97 +22,6 @@ export function percentile(
 
 /** Percentiles from fewer samples than this are noise; show the single value instead. */
 export const MIN_PERCENTILE_SAMPLES = 20;
-
-/** `percentile`, or null while there are fewer than `MIN_PERCENTILE_SAMPLES` samples. */
-export function percentileWhenEnough(
-  values: readonly (number | null | undefined)[],
-  p: number,
-): number | null {
-  const n = values.filter(
-    (v) => typeof v === "number" && Number.isFinite(v) && v >= 0,
-  ).length;
-  return n >= MIN_PERCENTILE_SAMPLES ? percentile(values, p) : null;
-}
-
-const PHASE_ORDER = ["queued", "starting", "prefill", "decode"];
-
-/**
- * `steady` keeps one entry for each of queued / prefill / decode (at 0 when none) as soon as any
- * request is active, so a legend never loses a line above the others while counts change.
- */
-export function phaseDistribution(
-  status: EngineStatus | null,
-  { steady = false }: { steady?: boolean } = {},
-) {
-  if (!status) return [];
-  const counts = new Map<string, number>();
-  if (steady && status.requests.items.length)
-    for (const id of ["queued", "prefill", "decode"]) counts.set(id, 0);
-  for (const item of status.requests.items)
-    counts.set(item.phase, (counts.get(item.phase) ?? 0) + 1);
-  // A fixed order (the pipeline's own), so a legend entry keeps its place while the counts change.
-  const rank = (id: string) => {
-    const i = PHASE_ORDER.indexOf(id);
-    return i < 0 ? PHASE_ORDER.length : i;
-  };
-  return [...counts]
-    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-    .map(([id, value]) => ({
-      id,
-      value,
-      label: phaseName(id),
-      tone: Object.hasOwn(phaseTones, id)
-        ? phaseTones[id as keyof typeof phaseTones]
-        : ("neutral" as const),
-    }));
-}
-
-/** Per-bucket peak of actual samples, not requests-per-period or interpolated traffic. */
-export function activityHeatmap(
-  history: readonly SeriesPoint[],
-  start: number,
-  end: number,
-  columns = 12,
-) {
-  const count = Math.max(1, Math.floor(columns)),
-    span = Math.max(1, end - start),
-    step = span / count;
-  const rows = [
-    t("overview.activity.rowActive"),
-    t("overview.phase.queued"),
-    t("overview.phase.prefill"),
-    t("overview.phase.decode"),
-  ];
-  const data: (number | null)[][] = rows.map(() =>
-    Array.from({ length: count }, () => null),
-  );
-  const coverage = Array.from({ length: count }, () => 0);
-  for (const point of history) {
-    const at = point.at;
-    if (point.gap || at < start || at > end) continue;
-    const index = Math.min(count - 1, Math.floor((at - start) / step));
-    coverage[index]++;
-    [
-      point.active,
-      point.queued,
-      point.prefillRequests,
-      point.decodeRequests,
-    ].forEach((value, row) => {
-      if (value != null && Number.isFinite(value) && value >= 0)
-        data[row][index] =
-          data[row][index] === null
-            ? value
-            : Math.max(data[row][index]!, value);
-    });
-  }
-  return {
-    rows,
-    data,
-    coverage,
-    starts: Array.from({ length: count }, (_, i) => start + i * step),
-    ends: Array.from({ length: count }, (_, i) => start + (i + 1) * step),
-  };
-}
 
 export interface TrendDelta {
   /** Signed percent change of the recent half against the earlier half. */

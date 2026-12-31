@@ -6,13 +6,13 @@ import {
   useState,
   type ComponentType,
 } from "react";
-import { Button, Card, StateMessage } from "@yuhuanowo/yunui";
-import { LinkRow, PageHeader } from "@yuhuanowo/yunui/patterns";
+import { Button, StateMessage } from "@yuhuanowo/yunui";
+import { PageHeader, PageTurn } from "@yuhuanowo/yunui/patterns";
 import { DocsBody, PageLastUpdate } from "fumadocs-ui/layouts/docs/page";
 import { DocsProvider } from "./docs/provider";
 import { PageActions } from "./docs/PageActions";
 import "./docs/fumadocs.css";
-import { t, useLocale, type Locale } from "./i18n/index.ts";
+import { t, useLocale, type Locale, loadModelMessages } from "./i18n/index.ts";
 import { routeQuery } from "./route";
 import { setDocTitle } from "./docs/title-store.ts";
 import { docHref, loadToc, pageLoader, slugOf } from "./docs/data.ts";
@@ -21,7 +21,12 @@ import { TocAside, TocCompact } from "./docs/DocsToc";
 import type { Node } from "fumadocs-core/page-tree";
 import type { DocsToc } from "./docs/types.ts";
 
-const ApiReference = lazyPart(() => import("./docs/ApiReference"));
+const ApiReference = lazyPart(
+  async () =>
+    (
+      await Promise.all([import("./docs/ApiReference"), loadModelMessages()])
+    )[0],
+);
 
 type Loaded = {
   slug: string;
@@ -203,35 +208,15 @@ function DocsContent({ sub }: { sub: string | null }) {
             {info?.lastUpdated && (
               <PageLastUpdate date={new Date(info.lastUpdated)} />
             )}
-            {(prev || next) && (
-              <nav
-                aria-label={t("docs.pager")}
-                className="grid grid-cols-2 gap-3 border-t border-border pt-4"
-              >
-                {prev ? (
-                  <Card className="min-w-0 p-1">
-                    <LinkRow
-                      href={docHref(prev.slug)}
-                      title={prev.title}
-                      description={t("docs.prev")}
-                    />
-                  </Card>
-                ) : (
-                  <span />
-                )}
-                {next ? (
-                  <Card className="min-w-0 p-1">
-                    <LinkRow
-                      href={docHref(next.slug)}
-                      title={next.title}
-                      description={t("docs.next")}
-                    />
-                  </Card>
-                ) : (
-                  <span />
-                )}
-              </nav>
-            )}
+            <PageTurn
+              previous={prev && { href: docHref(prev.slug), title: prev.title }}
+              next={next && { href: docHref(next.slug), title: next.title }}
+              labels={{
+                previous: t("docs.prev"),
+                next: t("docs.next"),
+                nav: t("docs.pager"),
+              }}
+            />
           </>
         )}
       </article>

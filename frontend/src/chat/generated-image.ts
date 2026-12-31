@@ -8,6 +8,10 @@ export interface GeneratedImage {
   size?: string;
   /** The picture itself, as a data URL. */
   url?: string;
+  /** Why it was not drawn, in the engine's words; absent when it gave none. */
+  reason?: string;
+  /** Drawn by the console asking the picture model itself, not by the chat model's tool. */
+  by?: "edit" | "retry";
   /** How much reasoning and answer had arrived when the call started: the reply is drawn in that order. */
   offset?: { reasoning: number; content: number };
 }

@@ -3,7 +3,7 @@ import { prefillSplit } from "./prefill-split";
 import { SegmentedBar } from "@yuhuanowo/yunui";
 import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
-import { number, Readout } from "./ui";
+import { number } from "./ui";
 import {
   cacheStory,
   itlStory,
@@ -163,10 +163,7 @@ export function TurnStages({ row }: { row: Row }) {
     );
   return (
     <div className="space-y-1" data-testid="turn-stages">
-      <p className="text-xs text-muted-foreground">
-        {t("requests.stage.title")}
-      </p>
-      <DetailList className="gap-1">
+      <DetailList>
         {s.rows.map((r) => (
           <DetailRow
             key={r.name}
@@ -211,18 +208,5 @@ export function PrefillMeter({ row }: { row: Row }) {
       </div>
       <PrefillBar row={row} caption />
     </div>
-  );
-}
-
-/** The live and finished-request meters of the inspector, loaded with the first request that is opened. */
-export default function RequestTraceViews({ row }: { row: Row }) {
-  return (
-    <>
-      <PrefillMeter row={row} />
-      <TokenTrace row={row} />
-      <CacheRead row={row} />
-      <StreamPace row={row} />
-      <TurnStages row={row} />
-    </>
   );
 }

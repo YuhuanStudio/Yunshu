@@ -128,161 +128,163 @@ export function ModelFacts({
       data-testid="model-facts"
     >
       {/* a gap, not space-y: DetailList clears the margin that would keep the next block off it */}
-      <Card className="flex flex-col gap-4 p-5">
-        <h2 className={heading}>{t("models.detail.facts.title")}</h2>
-        <DetailList ariaLabel={t("models.detail.facts.title")}>
-          <Fact label={t("models.detail.facts.state")}>
-            <StatusIndicator status={state.status}>
-              {state.text}
-            </StatusIndicator>
-          </Fact>
-          <Fact label={t("models.detail.facts.type")}>{kindLabel(kind)}</Fact>
-          {params && (
-            <Fact label={t("models.detail.facts.parameters")}>
-              <span className="font-mono">{params}</span>
+      <Card>
+        <div className="flex flex-col gap-4 p-5">
+          <h2 className={heading}>{t("models.detail.facts.title")}</h2>
+          <DetailList ariaLabel={t("models.detail.facts.title")}>
+            <Fact label={t("models.detail.facts.state")}>
+              <StatusIndicator status={state.status}>
+                {state.text}
+              </StatusIndicator>
             </Fact>
-          )}
-          {bits != null && (
-            <Fact label={t("models.detail.facts.quant")}>
+            <Fact label={t("models.detail.facts.type")}>{kindLabel(kind)}</Fact>
+            {params && (
+              <Fact label={t("models.detail.facts.parameters")}>
+                <span className="font-mono">{params}</span>
+              </Fact>
+            )}
+            {bits != null && (
+              <Fact label={t("models.detail.facts.quant")}>
+                <span className="font-mono">
+                  {t("models.detail.facts.bits", { bits })}
+                </span>
+              </Fact>
+            )}
+            {context != null && (
+              <Fact label={t("models.detail.facts.context")}>
+                <span className="font-mono tabular-nums">
+                  {number(context, 0)}
+                </span>
+              </Fact>
+            )}
+            <Fact label={t("models.detail.facts.disk")}>
               <span className="font-mono">
-                {t("models.detail.facts.bits", { bits })}
-              </span>
-            </Fact>
-          )}
-          {context != null && (
-            <Fact label={t("models.detail.facts.context")}>
-              <span className="font-mono tabular-nums">
-                {number(context, 0)}
-              </span>
-            </Fact>
-          )}
-          <Fact label={t("models.detail.facts.disk")}>
-            <span className="font-mono">
-              {local?.sizeBytes != null ? (
-                <ByteValue bytes={local.sizeBytes} />
-              ) : model.size_gb != null && model.size_gb > 0 ? (
-                <ByteValue bytes={model.size_gb * 2 ** 30} />
-              ) : (
-                <ModelSize gb={model.size_gb} />
-              )}
-            </span>
-          </Fact>
-          {memory?.totalBytes != null && (
-            <Fact label={t("models.detail.facts.memory")}>
-              <span className="font-mono">
-                <ByteValue bytes={memory.totalBytes} />
-              </span>
-            </Fact>
-          )}
-          {local && (
-            <Fact label={t("models.detail.facts.files")}>
-              <span className={local.complete ? "" : "text-warning"}>
-                {local.complete
-                  ? t("models.detail.facts.complete")
-                  : t("models.detail.facts.incomplete")}
-              </span>
-            </Fact>
-          )}
-          {model.loaded && model.idle_s != null && (
-            <Fact label={t("models.detail.facts.idle")}>
-              <span className="font-mono tabular-nums">
-                {elapsed(model.idle_s)}
-              </span>
-            </Fact>
-          )}
-          {model.loaded && model.pinned && (
-            <Fact label={t("models.detail.facts.keep")}>
-              {t("models.retention.pinned")}
-            </Fact>
-          )}
-        </DetailList>
-        {model.loaded && !model.pinned && (
-          <Field label={t("models.detail.facts.keep")}>
-            <CustomSelect
-              aria-label={t("models.detail.facts.keepAria")}
-              value={keepValue}
-              placeholder={t("models.retention.serverDefault")}
-              disabled={!online || !!busy}
-              onChange={(v) =>
-                void perform(`warmup:${model.id}`, () =>
-                  warmupModel(connection, {
-                    model: model.id,
-                    keep_alive: v === "-1" ? -1 : v,
-                    max_tokens: 1,
-                  }),
-                )
-              }
-              options={KEEP.map((k) => ({
-                value: k,
-                label: t(`models.lease.${k === "-1" ? "forever" : k}`),
-              }))}
-            />
-          </Field>
-        )}
-        {model.loaded && !model.pinned && model.expires_in_s != null && (
-          <p className="text-xs text-muted-foreground">
-            {t("models.retention.releaseIn", {
-              time: elapsed(model.expires_in_s),
-            })}
-          </p>
-        )}
-        {(inputs.length > 0 || outputs.length > 0) && (
-          <div className="pt-1">
-            <h3 className={`${heading} mb-2`}>
-              {t("models.detail.facts.modalities")}
-            </h3>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className="contents"
-                role="group"
-                aria-label={t("models.detail.facts.in")}
-              >
-                {inputs.map((m) => (
-                  <Badge key={`in-${m}`} variant="secondary">
-                    {modalityLabel(m)}
-                  </Badge>
-                ))}
-              </span>
-              <span className="text-sm text-muted-foreground" aria-hidden>
-                →
-              </span>
-              <span
-                className="contents"
-                role="group"
-                aria-label={t("models.detail.facts.out")}
-              >
-                {outputs.map((m) => (
-                  <Badge key={`out-${m}`} variant="secondary">
-                    {modalityLabel(m)}
-                  </Badge>
-                ))}
-              </span>
-            </div>
-          </div>
-        )}
-        {caps.length > 0 && (
-          <div className="pt-1">
-            <h3 className={`${heading} mb-2`}>
-              {t("models.detail.facts.capabilities")}
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {caps.map((c) => {
-                const [key] = yunuiCapabilities([c]);
-                const Icon = CAP_ICON[c];
-                return key ? (
-                  <CapabilityBadge key={c} capability={key} />
+                {local?.sizeBytes != null ? (
+                  <ByteValue bytes={local.sizeBytes} />
+                ) : model.size_gb != null && model.size_gb > 0 ? (
+                  <ByteValue bytes={model.size_gb * 2 ** 30} />
                 ) : (
-                  <Badge
-                    key={c}
-                    icon={<Icon className="text-muted-foreground" />}
-                  >
-                    {tr(`models.detail.cap.${c}`)}
-                  </Badge>
-                );
+                  <ModelSize gb={model.size_gb} />
+                )}
+              </span>
+            </Fact>
+            {memory?.totalBytes != null && (
+              <Fact label={t("models.detail.facts.memory")}>
+                <span className="font-mono">
+                  <ByteValue bytes={memory.totalBytes} />
+                </span>
+              </Fact>
+            )}
+            {local && (
+              <Fact label={t("models.detail.facts.files")}>
+                <span className={local.complete ? "" : "text-warning"}>
+                  {local.complete
+                    ? t("models.detail.facts.complete")
+                    : t("models.detail.facts.incomplete")}
+                </span>
+              </Fact>
+            )}
+            {model.loaded && model.idle_s != null && (
+              <Fact label={t("models.detail.facts.idle")}>
+                <span className="font-mono tabular-nums">
+                  {elapsed(model.idle_s)}
+                </span>
+              </Fact>
+            )}
+            {model.loaded && model.pinned && (
+              <Fact label={t("models.detail.facts.keep")}>
+                {t("models.retention.pinned")}
+              </Fact>
+            )}
+          </DetailList>
+          {model.loaded && !model.pinned && (
+            <Field label={t("models.detail.facts.keep")}>
+              <CustomSelect
+                aria-label={t("models.detail.facts.keepAria")}
+                value={keepValue}
+                placeholder={t("models.retention.serverDefault")}
+                disabled={!online || !!busy}
+                onChange={(v) =>
+                  void perform(`warmup:${model.id}`, () =>
+                    warmupModel(connection, {
+                      model: model.id,
+                      keep_alive: v === "-1" ? -1 : v,
+                      max_tokens: 1,
+                    }),
+                  )
+                }
+                options={KEEP.map((k) => ({
+                  value: k,
+                  label: t(`models.lease.${k === "-1" ? "forever" : k}`),
+                }))}
+              />
+            </Field>
+          )}
+          {model.loaded && !model.pinned && model.expires_in_s != null && (
+            <p className="text-xs text-muted-foreground">
+              {t("models.retention.releaseIn", {
+                time: elapsed(model.expires_in_s),
               })}
+            </p>
+          )}
+          {(inputs.length > 0 || outputs.length > 0) && (
+            <div className="pt-1">
+              <h3 className={`${heading} mb-2`}>
+                {t("models.detail.facts.modalities")}
+              </h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className="contents"
+                  role="group"
+                  aria-label={t("models.detail.facts.in")}
+                >
+                  {inputs.map((m) => (
+                    <Badge key={`in-${m}`} variant="secondary">
+                      {modalityLabel(m)}
+                    </Badge>
+                  ))}
+                </span>
+                <span className="text-sm text-muted-foreground" aria-hidden>
+                  →
+                </span>
+                <span
+                  className="contents"
+                  role="group"
+                  aria-label={t("models.detail.facts.out")}
+                >
+                  {outputs.map((m) => (
+                    <Badge key={`out-${m}`} variant="secondary">
+                      {modalityLabel(m)}
+                    </Badge>
+                  ))}
+                </span>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+          {caps.length > 0 && (
+            <div className="pt-1">
+              <h3 className={`${heading} mb-2`}>
+                {t("models.detail.facts.capabilities")}
+              </h3>
+              <div className="flex flex-wrap gap-1.5">
+                {caps.map((c) => {
+                  const [key] = yunuiCapabilities([c]);
+                  const Icon = CAP_ICON[c];
+                  return key ? (
+                    <CapabilityBadge key={c} capability={key} />
+                  ) : (
+                    <Badge
+                      key={c}
+                      icon={<Icon className="text-muted-foreground" />}
+                    >
+                      {tr(`models.detail.cap.${c}`)}
+                    </Badge>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </Card>
     </aside>
   );

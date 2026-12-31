@@ -364,48 +364,45 @@ export function CompareTranscript({
       {prompt}
       <AgentCompare columns={compareColumns}>
         {colModels.length === 2 && (deltas || verdict) && (
-          <Card
-            className="flex flex-wrap items-center gap-2 p-3 tabular-nums"
-            data-testid="compare-delta"
-          >
-            <span className="text-xs text-muted-foreground">
-              {t("playground.compare.bVsA")}
-            </span>
-            {deltas?.tps !== undefined && (
+          <Card data-testid="compare-delta">
+            <div className="flex flex-wrap items-center gap-2 p-3 tabular-nums">
               <span className="text-xs text-muted-foreground">
-                Δ tok/s {signed(deltas.tps, 1)}
+                {t("playground.compare.bVsA")}
               </span>
-            )}
-            {deltas?.ttft !== undefined && (
-              <span className="text-xs text-muted-foreground">
-                {t("playground.compare.deltaTtft", {
-                  value: signed(deltas.ttft, 0),
-                })}
-              </span>
-            )}
-            {verdict?.kind === "identical" &&
-              (verdict.greedy ? (
-                <StatusIndicator
-                  status="online"
-                  className="gap-1.5 text-xs text-muted-foreground"
-                >
-                  {t("playground.compare.identical")}
-                </StatusIndicator>
-              ) : (
+              {deltas?.tps !== undefined && (
                 <span className="text-xs text-muted-foreground">
-                  {t("playground.compare.sameText")}
+                  Δ tok/s {signed(deltas.tps, 1)}
                 </span>
-              ))}
-            {verdict?.kind === "diverged" && (
-              <StatusIndicator
-                status="away"
-                className="gap-1.5 text-xs text-muted-foreground"
-              >
-                {t("playground.compare.diverged", {
-                  offset: number(verdict.offset, 0),
-                })}
-              </StatusIndicator>
-            )}
+              )}
+              {deltas?.ttft !== undefined && (
+                <span className="text-xs text-muted-foreground">
+                  {t("playground.compare.deltaTtft", {
+                    value: signed(deltas.ttft, 0),
+                  })}
+                </span>
+              )}
+              {verdict?.kind === "identical" &&
+                (verdict.greedy ? (
+                  <StatusIndicator status="online">
+                    <span className="text-xs text-muted-foreground">
+                      {t("playground.compare.identical")}
+                    </span>
+                  </StatusIndicator>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {t("playground.compare.sameText")}
+                  </span>
+                ))}
+              {verdict?.kind === "diverged" && (
+                <StatusIndicator status="away">
+                  <span className="text-xs text-muted-foreground">
+                    {t("playground.compare.diverged", {
+                      offset: number(verdict.offset, 0),
+                    })}
+                  </span>
+                </StatusIndicator>
+              )}
+            </div>
           </Card>
         )}
         {colModels.length > 2 &&
@@ -532,9 +529,11 @@ export function CompareTranscript({
                         </Td>
                         <Td
                           label={t("playground.compare.col.finish")}
-                          className="whitespace-nowrap text-center text-xs text-muted-foreground"
+                          className="whitespace-nowrap text-center"
                         >
-                          {run?.finishReason ?? "—"}
+                          <span className="text-xs text-muted-foreground">
+                            {run?.finishReason ?? "—"}
+                          </span>
                         </Td>
                       </Tr>
                     );

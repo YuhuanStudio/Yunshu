@@ -135,8 +135,6 @@ export function useModelDirectory(): number {
   );
 }
 
-export const MODALITIES = ["text", "image", "audio", "video"] as const;
-
 /** Inputs and outputs to draw: the engine's own modality lists, else the kind's fixed shape. */
 export function modalitiesOf(
   i: Pick<ModelIdentity, "inputs" | "outputs" | "kind">,

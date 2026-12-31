@@ -1,3 +1,7 @@
+import { detailText } from "./errors.ts";
+import { StateMessage } from "@yuhuanowo/yunui";
+import { detailsLabels } from "./copy-labels.ts";
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
 import { DocLink } from "./docs/DocLink";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { copyLabels } from "./copy-labels.ts";
@@ -83,7 +87,6 @@ import {
 } from "./admin-keys-api";
 import { keepMadeKey } from "./admin-key.ts";
 import { Unread } from "./settings/unread";
-import { ErrorNote } from "./error-note";
 import { t, useLocale } from "./i18n/index.ts";
 import {
   dateOnly,
@@ -281,10 +284,7 @@ export default function Keys({
             ) : !wide ? (
               // a phone keeps its own cards: the name and switch, the two quotas side by side, the actions in words
               <SettingsGroup>
-                <ul
-                  className="-mx-4 divide-y divide-border/60"
-                  data-testid="keys-cards"
-                >
+                <RecordList className="-mx-3 my-1" data-testid="keys-cards">
                   {keys.map((k) => (
                     <KeyCard
                       key={k.id}
@@ -302,7 +302,7 @@ export default function Keys({
                       onDelete={() => void askDelete(k)}
                     />
                   ))}
-                </ul>
+                </RecordList>
               </SettingsGroup>
             ) : (
               <KeyTable
@@ -413,7 +413,7 @@ function QuotaCell({
       </div>
       {fill != null && (
         <Progress
-          className="mt-1 h-1.5"
+          className="mt-1"
           value={Math.min(100, fill * 100)}
           label={label}
         />
@@ -436,72 +436,74 @@ function KeyCard({
   onDelete: () => void;
 }) {
   return (
-    <li data-key-id={k.id} className="space-y-3 px-4 py-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="block text-sm font-medium">{k.name}</span>
-          <span className="font-mono text-xs text-muted-foreground">
-            {k.prefix}…
-          </span>
-        </div>
+    <RecordRow
+      data-key-id={k.id}
+      title={k.name}
+      description={<span className="font-mono">{k.prefix}…</span>}
+      actions={
         <Switch
           label={t("keys.toggleAria", { name: k.name })}
           checked={k.enabled}
           onCheckedChange={onToggle}
         />
+      }
+    >
+      <div className="space-y-3 px-3 pb-3">
+        <span className="flex flex-wrap gap-1">
+          {k.scopes.map((s) => (
+            <Tag key={s} className="whitespace-nowrap">
+              {t(`keys.scope.${s}`)}
+            </Tag>
+          ))}
+          {k.requestClass === "background" && (
+            <Tag className="whitespace-nowrap">
+              {t("keys.class.background")}
+            </Tag>
+          )}
+          {k.quotas.max_concurrent != null && (
+            <Tag className="whitespace-nowrap">
+              {t("keys.table.concurrent", { n: k.quotas.max_concurrent })}
+            </Tag>
+          )}
+        </span>
+        <div className="grid grid-cols-2 gap-4">
+          <QuotaCell
+            used={k.window.requests}
+            quota={k.quotas.requests_per_day}
+            label={t("keys.table.requests")}
+          />
+          <QuotaCell
+            used={k.window.tokens}
+            quota={k.quotas.tokens_per_day}
+            label={t("keys.table.tokens")}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t("keys.table.lastUsed")}{" "}
+          {k.lastUsed == null
+            ? "—"
+            : relative(Math.max(0, Date.now() / 1000 - k.lastUsed))}
+          {" · "}
+          {t("keys.table.expires")}{" "}
+          {k.expires == null
+            ? t("keys.never")
+            : k.expired
+              ? t("keys.expired")
+              : dateTime(k.expires * 1000)}
+        </p>
+        <span className="-ml-2 flex gap-1">
+          <Button size="sm" variant="ghost" onClick={onEdit}>
+            {t("keys.edit")}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onRotate}>
+            {t("keys.rotate.button")}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onDelete}>
+            {t("keys.delete.button")}
+          </Button>
+        </span>
       </div>
-      <span className="flex flex-wrap gap-1">
-        {k.scopes.map((s) => (
-          <Tag key={s} className="whitespace-nowrap">
-            {t(`keys.scope.${s}`)}
-          </Tag>
-        ))}
-        {k.requestClass === "background" && (
-          <Tag className="whitespace-nowrap">{t("keys.class.background")}</Tag>
-        )}
-        {k.quotas.max_concurrent != null && (
-          <Tag className="whitespace-nowrap">
-            {t("keys.table.concurrent", { n: k.quotas.max_concurrent })}
-          </Tag>
-        )}
-      </span>
-      <div className="grid grid-cols-2 gap-4">
-        <QuotaCell
-          used={k.window.requests}
-          quota={k.quotas.requests_per_day}
-          label={t("keys.table.requests")}
-        />
-        <QuotaCell
-          used={k.window.tokens}
-          quota={k.quotas.tokens_per_day}
-          label={t("keys.table.tokens")}
-        />
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {t("keys.table.lastUsed")}{" "}
-        {k.lastUsed == null
-          ? "—"
-          : relative(Math.max(0, Date.now() / 1000 - k.lastUsed))}
-        {" · "}
-        {t("keys.table.expires")}{" "}
-        {k.expires == null
-          ? t("keys.never")
-          : k.expired
-            ? t("keys.expired")
-            : dateTime(k.expires * 1000)}
-      </p>
-      <span className="-ml-2 flex gap-1">
-        <Button size="sm" variant="ghost" onClick={onEdit}>
-          {t("keys.edit")}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onRotate}>
-          {t("keys.rotate.button")}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onDelete}>
-          {t("keys.delete.button")}
-        </Button>
-      </span>
-    </li>
+    </RecordRow>
   );
 }
 
@@ -525,7 +527,7 @@ function QuotaFigure({
       </div>
       {fill != null && (
         <Progress
-          className="absolute left-0 right-0 top-full mt-1 h-1.5"
+          className="absolute left-0 right-0 top-full mt-1"
           value={Math.min(100, fill * 100)}
           label={label}
         />
@@ -642,7 +644,7 @@ function KeyTable({
         ) : k.expired ? (
           <StatusIndicator
             status="offline"
-            className="justify-end gap-1.5 text-xs text-muted-foreground"
+            className="justify-end text-muted-foreground"
           >
             {t("keys.expired")}
           </StatusIndicator>
@@ -942,14 +944,17 @@ function UsageChart({
           />
         </div>
         {error != null ? (
-          <ErrorNote
-            className="pt-4"
-            message={
+          <StateMessage
+            size="line"
+            role="status"
+            status="error"
+            title={
               error instanceof AdminError
                 ? error.message
                 : t("settings.admin.error.network")
             }
-            error={error}
+            details={detailText(error)}
+            detailsLabels={detailsLabels()}
           />
         ) : total === 0 ? (
           <p className="py-4 text-sm text-muted-foreground">

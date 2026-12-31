@@ -23,12 +23,7 @@ import {
   writeDefault,
   type ModelDefault,
 } from "./playground-defaults.ts";
-import {
-  parseSettings,
-  parseLibrary,
-  libraryKey,
-  type Library,
-} from "./playground-library.ts";
+import { parseSettings, type Library } from "./playground-library.ts";
 import {
   exportLibrary,
   mergeLibraries,
@@ -48,16 +43,8 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
   const failed = (text: string) => setMessage({ error: true, text });
   async function stored(scope: string) {
     const found = await readStoredLibrary(scope);
-    if (!found?.complete) throw Error();
-    const legacy = parseLibrary(localStorage.getItem(libraryKey(scope)));
-    const history = new Map(legacy.history.map((item) => [item.id, item]));
-    for (const item of found.library.history) {
-      const previous = history.get(item.id);
-      if (!previous || item.at >= previous.at) history.set(item.id, item);
-    }
-    const presets = new Map(legacy.presets.map((item) => [item.id, item]));
-    for (const item of found.library.presets) presets.set(item.id, item);
-    return { history: [...history.values()], presets: [...presets.values()] };
+    if (!found) throw Error();
+    return found;
   }
   function validScope(scope: string) {
     try {
@@ -76,17 +63,12 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
   async function download() {
     try {
       const scopes = new Set(await storedLibraryScopes());
-      const prefixes = [
-        "yunshu.console.playground:",
-        "yunshu.console.playground.defaults:",
-      ];
+      const prefix = "yunshu.console.playground.defaults:";
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i) ?? "";
-        for (const prefix of prefixes)
-          if (key.startsWith(prefix)) {
-            const scope = key.slice(prefix.length);
-            if (validScope(scope)) scopes.add(scope);
-          }
+        if (!key.startsWith(prefix)) continue;
+        const scope = key.slice(prefix.length);
+        if (validScope(scope)) scopes.add(scope);
       }
       scopes.add(baseUrl);
       const services = await Promise.all(
@@ -189,48 +171,17 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
     if (!candidate) return;
     try {
       for (const [scope, backup] of Object.entries(candidate)) {
-        // Move legacy localStorage records before applying the backup, so they cannot
-        // later resurrect an older preset or displace a restored conversation.
-        const legacyKey = libraryKey(scope);
-        const legacyRaw = localStorage.getItem(legacyKey);
-        const current = await stored(scope);
-        const disk = await readStoredLibrary(scope);
-        if (!disk?.complete) throw Error();
-        const diskHistory = new Map(
-          disk.library.history.map((item) => [item.id, item]),
-        );
-        const diskPresets = new Set(
-          disk.library.presets.map((item) => item.id),
-        );
-        const histories = new Map(
-          current.history
-            .filter(
-              (item) =>
-                !diskHistory.has(item.id) ||
-                item.at > diskHistory.get(item.id)!.at,
-            )
-            .map((item) => [item.id, item]),
-        );
-        const presets = new Map(
-          current.presets
-            .filter((item) => !diskPresets.has(item.id))
-            .map((item) => [item.id, item]),
-        );
-        for (const item of backup.library.history) histories.set(item.id, item);
-        for (const item of backup.library.presets) presets.set(item.id, item);
         const result = await writeLibraryChanges(
           scope,
           {
-            putHistory: [...histories.values()],
-            putPresets: [...presets.values()],
+            putHistory: backup.library.history,
+            putPresets: backup.library.presets,
             deleteHistory: [],
             deletePresets: [],
           },
           new Map(),
         );
         if (!result) throw Error();
-        if (localStorage.getItem(legacyKey) === legacyRaw)
-          localStorage.removeItem(legacyKey);
         for (const [model, value] of Object.entries(backup.defaults))
           if (!writeDefault(scope, model, value)) throw Error();
         if (typeof BroadcastChannel !== "undefined") {

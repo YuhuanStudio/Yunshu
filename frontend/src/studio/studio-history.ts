@@ -3,8 +3,8 @@
  * browser's IndexedDB. Every call is wrapped: without storage (a private window, blocked site data) the
  * page still works and history lasts until the tab closes.
  */
-export type StudioKind =
-  "image" | "video" | "speech" | "transcribe" | "read" | "voice";
+const KINDS = ["image", "video", "speech", "transcribe", "read"] as const;
+export type StudioKind = (typeof KINDS)[number];
 
 export interface StudioEntry {
   id: string;
@@ -146,7 +146,9 @@ export function createHistory(primary: HistoryBackend | null) {
         (b) => b.all(),
       );
       return all
-        .filter((e) => !kind || e.kind === kind)
+        .filter((e) =>
+          kind ? e.kind === kind : KINDS.includes(e.kind as StudioKind),
+        )
         .sort((a, b) => b.createdAt - a.createdAt);
     },
     remove: (id: string) =>

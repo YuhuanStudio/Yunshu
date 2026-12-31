@@ -4,12 +4,25 @@ import {
   roleOf,
   updateGroup,
   type Group,
+  type GroupMember,
+  type RoomFile,
 } from "./group-store.ts";
 import type { GroupMessage } from "./group-store.ts";
-import { MAX_ANSWERS, calledOn, heardBy, whoAnswers } from "./group-talk.ts";
+import { dropFile, keepFile, readFile } from "./group-files.ts";
+import {
+  MAX_ANSWERS,
+  calledOn,
+  draws,
+  drawPrompt,
+  heardBy,
+  inEarshot,
+  whoAnswers,
+  type Hear,
+} from "./group-talk.ts";
 import { t } from "./i18n/index.ts";
 import type { McpCall } from "./mcp-entries";
 import { mergeMcp } from "./mcp-events.ts";
+import { filePart } from "./playground-files.ts";
 import type { CompletionBody, CompletionDelta } from "./stream.ts";
 
 /**
@@ -28,6 +41,10 @@ export interface Live {
   thinkMs?: number;
   tools: McpCall[];
   usage?: CompletionDelta["usage"];
+  unseen?: number;
+  /** A member that draws: the words, how far it is, and the picture once made. */
+  drawing?: { prompt: string; step?: number; total?: number };
+  files?: RoomFile[];
 }
 export interface Talk {
   live?: Live;
@@ -38,6 +55,24 @@ export interface Talk {
 export interface TalkEnv {
   /** The model a member speaks with, or nothing when none can. */
   pick: (wanted: string) => string | undefined;
+  /** Whether that model can be sent pictures. */
+  sees?: (model: string) => boolean;
+  /** The image model a drawing member uses, or nothing when there is none. */
+  drawer?: (wanted: string) => string | undefined;
+  /** One picture, as a data URL. */
+  draw?: (
+    model: string,
+    prompt: string,
+    onStep: (step: number, total: number) => void,
+    signal: AbortSignal,
+  ) => Promise<string>;
+  /** Keep a drawn picture among the studio's works. */
+  keepWork?: (
+    id: string,
+    url: string,
+    prompt: string,
+    model: string,
+  ) => Promise<unknown>;
   /** MCP servers the answers may use. */
   mcp: string[];
   stream: (
@@ -85,7 +120,7 @@ export const spoken = (text: string, name: string) => {
 function keep(room: string, live: Live, cut?: GroupMessage["cut"]) {
   const name = roomOf(room)?.members.find((m) => m.id === live.from)?.name;
   const text = spoken(live.text, name ?? "");
-  if (!text && !live.tools.length) return false;
+  if (!text && !live.tools.length && !live.files?.length) return false;
   const { usage } = live;
   say(room, {
     id: live.id,
@@ -108,6 +143,8 @@ function keep(room: string, live: Live, cut?: GroupMessage["cut"]) {
           },
         }
       : {}),
+    ...(live.files ? { files: live.files } : {}),
+    ...(live.unseen ? { unseen: live.unseen } : {}),
     ...(cut ? { cut } : {}),
   });
   return true;
@@ -151,6 +188,106 @@ const systemFor = (group: Group, from: string) => {
     .join("\n");
 };
 
+/**
+ * The room's files as one member gets them. `unseen` counts the pictures new to it since it last spoke that
+ * its model cannot be shown.
+ */
+async function hearing(group: Group, member: GroupMember, sees = false) {
+  const heard = inEarshot(group.messages);
+  const urls = new Map<string, string>();
+  for (const f of heard.flatMap((m) => m.files ?? [])) {
+    if (f.kind === "image" && !sees) continue;
+    const url = await readFile(f.id);
+    if (url) urls.set(f.id, url);
+  }
+  const hear: Hear = (f) => {
+    const name = f.name;
+    if (f.prompt !== undefined) {
+      const note = t("groups.heard.drew", { prompt: f.prompt });
+      const url = urls.get(f.id);
+      return url
+        ? { note, part: filePart({ ...f, url }) }
+        : { note: sees ? note : `${note} ${t("groups.heard.unseen")}` };
+    }
+    if (f.kind === "image" && !sees)
+      return {
+        note: `${t("groups.heard.picture", { name })} ${t("groups.heard.unseen")}`,
+      };
+    const url = urls.get(f.id);
+    if (!url) return { note: t("groups.heard.gone", { name }) };
+    return {
+      note:
+        f.kind === "image"
+          ? t("groups.heard.picture", { name })
+          : t("groups.heard.doc", { name }),
+      part: filePart({ ...f, url }),
+    };
+  };
+  const spoke = heard.map((m) => m.from).lastIndexOf(member.id);
+  const unseen = sees
+    ? 0
+    : heard
+        .slice(spoke + 1)
+        .flatMap((m) => m.files ?? [])
+        .filter((f) => f.kind === "image").length;
+  return { hear, unseen };
+}
+
+/** A drawing member's turn: one picture from the words that called on it. */
+async function drawn(
+  room: string,
+  group: Group,
+  member: GroupMember,
+  env: TalkEnv,
+  ctl: AbortController,
+): Promise<Live> {
+  const model = env.drawer?.(member.model);
+  if (!model || !env.draw) throw new NoModel(t("groups.draw.noModel"));
+  const prompt = drawPrompt(group, member, group.messages);
+  let live: Live = {
+    id: newId(),
+    from: member.id,
+    model,
+    at: Date.now(),
+    text: "",
+    reasoning: "",
+    tools: [],
+    drawing: { prompt },
+  };
+  const show = (change: Partial<Live>) => {
+    if (ctl.signal.aborted) return;
+    live = { ...live, ...change };
+    set(room, { live });
+  };
+  show({});
+  const url = await env.draw(
+    model,
+    prompt,
+    (step, total) => show({ drawing: { prompt, step, total } }),
+    ctl.signal,
+  );
+  if (ctl.signal.aborted) return live;
+  const id = `image_${newId()}`;
+  await keepFile(id, url);
+  if (ctl.signal.aborted) {
+    void dropFile(id);
+    return live;
+  }
+  void env.keepWork?.(id, url, prompt, model)?.catch(() => {});
+  show({
+    files: [
+      {
+        id,
+        kind: "image",
+        name: `${member.name}.png`,
+        size: Math.floor(((url.length - url.indexOf(",") - 1) * 3) / 4),
+        prompt,
+      },
+    ],
+  });
+  return live;
+}
+
 async function answer(
   room: string,
   group: Group,
@@ -159,6 +296,7 @@ async function answer(
   ctl: AbortController,
 ): Promise<Live> {
   const member = group.members.find((m) => m.id === from)!;
+  if (draws(member)) return drawn(room, group, member, env, ctl);
   const model = env.pick(member.model);
   if (!model) throw new NoModel(t("groups.talk.noModel"));
   let live: Live = {
@@ -177,13 +315,16 @@ async function answer(
   };
   show({});
   if (env.mcp.length) await env.loadTools?.();
+  const { hear, unseen } = await hearing(group, member, env.sees?.(model));
+  if (unseen) show({ unseen });
+  if (ctl.signal.aborted) return live;
   let thinkStart: number | undefined;
   await env.stream(
     {
       model,
       messages: [
         { role: "system", content: systemFor(group, from) },
-        ...heardBy(group, member, group.messages, t("groups.you")),
+        ...heardBy(group, member, group.messages, t("groups.you"), hear),
       ],
       temperature: 0.7,
       stream_options: { include_usage: true },

@@ -19,7 +19,7 @@ import {
   type TreeLabels,
   type TreeNode,
 } from "@yuhuanowo/yunui";
-import { GroupLabel } from "@yuhuanowo/yunui/patterns";
+import { GroupLabel, SidebarSection } from "@yuhuanowo/yunui/patterns";
 import {
   Command,
   FileText,
@@ -90,8 +90,11 @@ export function NoteList({
   onOpen,
   onQuickOpen,
   className,
+  side = false,
   query: asked = "",
 }: {
+  /** It stands in the sidebar, under a heading like the other lists there. */
+  side?: boolean;
   /** What the search box starts with. */
   query?: string;
   book: Notebook;
@@ -209,80 +212,90 @@ export function NoteList({
       ) : null;
     },
   };
-  const section = (label: string, inside: ReactNode) => (
-    <section className="flex flex-col gap-0.5" aria-label={label}>
-      <GroupLabel title={label} />
-      {inside}
-    </section>
-  );
+  const section = (label: string, inside: ReactNode) =>
+    side ? (
+      <SidebarSection title={label}>{inside}</SidebarSection>
+    ) : (
+      <section className="flex flex-col gap-0.5" aria-label={label}>
+        <GroupLabel title={label} />
+        {inside}
+      </section>
+    );
 
+  const buttons = (
+    <>
+      <IconButton
+        size="sm"
+        label={t("work.notes.viewGraph")}
+        pressed={desk.active === GRAPH_TAB}
+        icon={<Waypoints size={16} />}
+        onClick={() => open(GRAPH_TAB)}
+      />
+      <IconButton
+        size="sm"
+        label={t("work.notes.new")}
+        icon={<SquarePen size={16} />}
+        onClick={() => {
+          newNote();
+          onOpen();
+        }}
+      />
+      <IconButton
+        size="sm"
+        label={t("work.notes.newFolder")}
+        icon={<FolderPlus size={16} />}
+        onClick={() => noteDialog.set({ kind: "newFolder" })}
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconButton
+            size="sm"
+            tooltip={false}
+            label={t("notes.listMore")}
+            icon={<MoreHorizontal size={16} />}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={onQuickOpen}>
+            <Command size={14} />
+            {t("notes.quickOpenKey", {
+              key: /Mac|iP(hone|ad)/.test(navigator.platform) ? "⌘O" : "Ctrl+O",
+            })}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => picker.current?.click()}>
+            <Upload size={14} />
+            {t("notes.import")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
   return (
     <section className={className} aria-label={t("notes.list")}>
-      <div className="flex items-center gap-0.5 px-3 pt-2 pb-1">
-        <h2 className="min-w-0 flex-1 truncate text-base font-semibold">
-          {t("notes.title")}
-        </h2>
-        <IconButton
-          size="sm"
-          label={t("work.notes.viewGraph")}
-          pressed={desk.active === GRAPH_TAB}
-          icon={<Waypoints size={16} />}
-          onClick={() => open(GRAPH_TAB)}
-        />
-        <IconButton
-          size="sm"
-          label={t("work.notes.new")}
-          icon={<SquarePen size={16} />}
-          onClick={() => {
-            newNote();
-            onOpen();
-          }}
-        />
-        <IconButton
-          size="sm"
-          label={t("work.notes.newFolder")}
-          icon={<FolderPlus size={16} />}
-          onClick={() => noteDialog.set({ kind: "newFolder" })}
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton
-              size="sm"
-              tooltip={false}
-              label={t("notes.listMore")}
-              icon={<MoreHorizontal size={16} />}
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={onQuickOpen}>
-              <Command size={14} />
-              {t("notes.quickOpenKey", {
-                key: /Mac|iP(hone|ad)/.test(navigator.platform)
-                  ? "⌘O"
-                  : "Ctrl+O",
-              })}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => picker.current?.click()}>
-              <Upload size={14} />
-              {t("notes.import")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <input
-          ref={picker}
-          type="file"
-          accept=".md,.markdown,.txt,text/markdown,text/plain"
-          multiple
-          hidden
-          data-testid="note-import"
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])];
-            e.target.value = "";
-            if (files.length) void importNotes(files).then(onOpen);
-          }}
-        />
-      </div>
-      <div className="px-3 pb-1">
+      {side ? (
+        <SidebarSection title={t("notes.title")} action={buttons} />
+      ) : (
+        <div className="flex items-center gap-0.5 px-3 pt-2 pb-1">
+          <h2 className="min-w-0 flex-1 truncate text-base font-semibold">
+            {t("notes.title")}
+          </h2>
+          {buttons}
+        </div>
+      )}
+      <input
+        ref={picker}
+        type="file"
+        accept=".md,.markdown,.txt,text/markdown,text/plain"
+        multiple
+        hidden
+        data-testid="note-import"
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (files.length) void importNotes(files).then(onOpen);
+        }}
+      />
+      <div className={`pb-1 ${side ? "px-1" : "px-3"}`}>
         <SearchInput
           size="sm"
           value={query}
@@ -310,7 +323,7 @@ export function NoteList({
       <ContextMenu menu={<AddMenu folder={null} />}>
         <div
           ref={rows}
-          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
+          className={`flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-2 ${side ? "" : "px-2"}`}
         >
           {query.trim() ? (
             found.length ? (
@@ -342,7 +355,9 @@ export function NoteList({
                 ))}
               </ul>
             ) : (
-              <EmptyState size="compact" title={t("notes.noMatch")} />
+              <div className={side ? "px-(--row-x)" : "px-3"}>
+                <EmptyState size="line" title={t("notes.noMatch")} />
+              </div>
             )
           ) : book.notes.length || book.folders.length ? (
             <>
@@ -376,11 +391,15 @@ export function NoteList({
               )}
             </>
           ) : (
-            <EmptyState size="compact" title={t("work.notes.empty")} />
+            <div className={side ? "px-(--row-x)" : "px-3"}>
+              <EmptyState size="line" title={t("work.notes.empty")} />
+            </div>
           )}
         </div>
       </ContextMenu>
-      <p className="shrink-0 border-t border-border px-4 py-3 text-xs text-muted-foreground">
+      <p
+        className={`shrink-0 text-xs text-muted-foreground ${side ? "px-(--row-x) pt-2" : "border-t border-border px-4 py-3"}`}
+      >
         {t("notes.kept", { count: book.notes.length })}
       </p>
     </section>

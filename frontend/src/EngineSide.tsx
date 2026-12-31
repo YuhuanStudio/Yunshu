@@ -10,6 +10,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { NavItem } from "@yuhuanowo/yunui";
+import { SidebarSection } from "@yuhuanowo/yunui/patterns";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import type { Page } from "./route.ts";
 
@@ -44,21 +45,22 @@ export default function EngineSide({
         icon={<ArrowLeft size={16} className="shrink-0" />}
         label={t("shell.nav.back")}
       />
-      <div className="nav-section yunui-rail-full">{t("shell.nav.engine")}</div>
-      {ROWS.map(([id, Icon]) => (
-        <NavItem
-          key={id}
-          href={`/${id}`}
-          icon={<Icon size={16} className="shrink-0" />}
-          // i18n-keys: shell.engineNav.
-          label={
-            id === "downloads"
-              ? t("shell.page.downloads")
-              : tr(`shell.engineNav.${id}`)
-          }
-          active={page === id}
-        />
-      ))}
+      <SidebarSection title={t("shell.nav.engine")}>
+        {ROWS.map(([id, Icon]) => (
+          <NavItem
+            key={id}
+            href={`/${id}`}
+            icon={<Icon size={16} className="shrink-0" />}
+            // i18n-keys: shell.engineNav.
+            label={
+              id === "downloads"
+                ? t("shell.page.downloads")
+                : tr(`shell.engineNav.${id}`)
+            }
+            active={page === id}
+          />
+        ))}
+      </SidebarSection>
     </div>
   );
 }

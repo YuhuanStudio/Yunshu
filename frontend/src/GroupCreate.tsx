@@ -37,8 +37,6 @@ const blank = (): Group => ({
   about: "",
   folder: "",
   answers: "auto",
-  approval: "risky",
-  keep: "needed",
   members: [],
   lead: "",
   messages: [],

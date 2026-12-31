@@ -1,9 +1,10 @@
+import { Figure, FigureGrid } from "@yuhuanowo/yunui/patterns";
 import { BarChart } from "@yuhuanowo/yunui";
 import { pairText } from "./pair-text.ts";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import type { Row } from "./RequestTrace";
 import { specStory, type DepthStat } from "./speculation";
-import { number, Readout } from "./ui";
+import { number } from "./ui";
 
 const pct = (rate: number | null, digits = 0) =>
   rate == null ? "—" : `${number(rate * 100, digits)}%`;
@@ -63,12 +64,12 @@ export function SpeculationDetail({
       data-testid="request-speculation"
       aria-label={t("requests.detail.speculative")}
     >
-      <div className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
-        <Readout
+      <FigureGrid max={3}>
+        <Figure
           label={t("requests.detail.speculative")}
           value={s.mode ?? "—"}
         />
-        <Readout
+        <Figure
           label={t("requests.detail.acceptance")}
           value={s.acceptance == null ? "—" : number(s.acceptance * 100, 0)}
           unit={s.acceptance == null ? undefined : "%"}
@@ -78,24 +79,24 @@ export function SpeculationDetail({
               : undefined
           }
         />
-        <Readout
+        <Figure
           label={t("requests.detail.rounds")}
           value={number(s.rounds, 0)}
         />
-        <Readout
+        <Figure
           label={t("requests.spec.tokensPerRound")}
           value={s.tokensPerRound == null ? "—" : number(s.tokensPerRound, 2)}
           hint={t("requests.spec.tokensPerRoundHint")}
         />
         {s.blockSize != null && (
-          <Readout
+          <Figure
             label={t("requests.spec.blockSize")}
             value={number(s.blockSize, 0)}
             hint={t("requests.spec.blockSizeHint")}
           />
         )}
         {s.copy && (
-          <Readout
+          <Figure
             label={t("requests.spec.copyDrafts")}
             value={number(s.copy.rounds, 0)}
             unit={t("requests.spec.copyUnit")}
@@ -104,7 +105,7 @@ export function SpeculationDetail({
             })}
           />
         )}
-      </div>
+      </FigureGrid>
       {s.depths.length > 0 ? (
         <div className="space-y-1.5">
           <p className="text-xs text-muted-foreground">

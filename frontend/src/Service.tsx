@@ -236,10 +236,7 @@ function ServiceBody({
       <SettingRow
         title={t("service.row.status")}
         control={
-          <StatusIndicator
-            status={status}
-            className="gap-1.5 text-sm text-muted-foreground"
-          >
+          <StatusIndicator status={status} className="text-muted-foreground">
             {label}
           </StatusIndicator>
         }
@@ -393,7 +390,7 @@ export function NetworkSection({ connection }: { connection: Connection }) {
                     ? "online"
                     : "neutral"
               }
-              className="gap-1.5 text-sm text-muted-foreground"
+              className="text-muted-foreground"
             >
               {scope === "lan"
                 ? t("service.network.lan")
@@ -551,7 +548,7 @@ function CorsEditor({
         {origins.map((o) => (
           <li key={o}>
             <Tag
-              className="font-mono text-xs"
+              className="font-mono"
               removeLabel={t("service.cors.remove", { origin: o })}
               onRemove={() => {
                 setOrigins(origins.filter((x) => x !== o));
@@ -580,7 +577,7 @@ function CorsEditor({
         <div className="min-w-0 flex-1 sm:max-w-sm">
           <Input
             aria-label={t("service.cors.add")}
-            className="font-mono text-sm"
+            className="font-mono"
             value={text}
             placeholder="https://app.example.com"
             onChange={(e) => {

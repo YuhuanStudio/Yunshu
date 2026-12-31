@@ -359,7 +359,7 @@ export default function AskAI({
                 {t("docs.ask.title")}
               </h2>
             ) : (
-              <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+              <DialogTitle className="flex items-center gap-2">
                 <BrandMark size={18} />
                 {t("docs.ask.title")}
               </DialogTitle>
@@ -369,9 +369,7 @@ export default function AskAI({
                 {t("docs.ask.subtitle")}
               </p>
             ) : (
-              <DialogDescription className="text-xs">
-                {t("docs.ask.subtitle")}
-              </DialogDescription>
+              <DialogDescription>{t("docs.ask.subtitle")}</DialogDescription>
             )}
           </div>
         }

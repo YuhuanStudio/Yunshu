@@ -33,9 +33,12 @@ export function greeting(
     content: others.length
       ? t("groups.greet", {
           ...values,
-          others: new Intl.ListFormat(getLocale()).format(
-            others.map((m) => m.name),
-          ),
+          // a space stands between Chinese and Latin letters; the language's own list has none
+          others: new Intl.ListFormat(getLocale())
+            .format(others.map((m) => m.name))
+            .replace(/([a-z0-9])(?=[\u3400-\u9fff])/gi, "$1 ")
+            .replace(/([\u3400-\u9fff])(?=[a-z0-9])/gi, "$1 ")
+            .replace(/([a-z0-9])$/i, getLocale() === "en" ? "$1" : "$1 "),
         })
       : t("groups.greet.alone", values),
     renderContent: plain,
@@ -46,7 +49,7 @@ export function greeting(
             key={m.id}
             variant="outline"
             size="sm"
-            className="rounded-full"
+
             aria-label={t("groups.greet.mention", { name: m.name })}
             onClick={() => onMention(m.name)}
           >

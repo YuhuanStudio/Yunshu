@@ -21,17 +21,17 @@ import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {
-  KINDS,
   ResultSlot,
   StudioLayout,
   MediaHistory,
   StudioModelField,
   dropLabels,
-  ensureLoaded,
   useChosenModel,
   useRun,
   useStudioHistory,
-  useStudioModels,
+  useServing,
+  MoreSettings,
+  HistoryActions,
 } from "./studio-parts";
 import { useRecorder } from "./studio-audio";
 import {
@@ -42,7 +42,15 @@ import {
   toVtt,
   type Segment,
 } from "./studio-lib";
-import { postJson } from "./studio-net";
+import ContinueMenu from "../chat/ContinueMenu";
+import { closeTranslation, translate } from "../chat/translate.ts";
+import Translation from "../chat/Translation";
+import { chatPrefs } from "../chat-prefs.ts";
+import { useHandoff } from "../handoff.ts";
+import { useLocalStore } from "../local-store.ts";
+import { transcribeAny, type Skipped } from "../transcribe-any.ts";
+import { modelLabel } from "../ui";
+import { toTaiwan } from "../zh-tw.ts";
 
 interface Shown {
   id: string | null;
@@ -52,6 +60,8 @@ interface Shown {
   words: Segment[];
   duration: number | null;
   blob: Blob | null;
+  /** The words before they were converted to Taiwan Traditional. */
+  original?: { text: string; segments: Segment[] };
 }
 
 export function TranscribeSection({
@@ -63,8 +73,9 @@ export function TranscribeSection({
   engine: Engine;
   visible?: boolean;
 }) {
-  const models = useStudioModels(engine, KINDS.transcribe);
-  const [model, setModel] = useChosenModel(models);
+  const models = useServing(connection, engine, "transcribe");
+  const translators = useServing(connection, engine, "translate");
+  const [model, setModel] = useChosenModel(models, connection.baseUrl, "transcribe");
   const [task, setTask] = useState<"transcriptions" | "translations">(
     "transcriptions",
   );
@@ -86,6 +97,14 @@ export function TranscribeSection({
   }, [visible, rec.recording]);
   const run = useRun();
   const history = useStudioHistory("transcribe");
+  const taiwan = !!useLocalStore(chatPrefs).taiwan;
+  const [asSpoken, setAsSpoken] = useState(false);
+  /** Speech models that failed before one answered. */
+  const [skipped, setSkipped] = useState<{ tried: Skipped[]; used: string }>();
+  useHandoff("transcribe", (h) => {
+    setShown(null);
+    setInput({ blob: h.file, name: h.file.name });
+  });
 
   const playBlob = shown?.blob ?? input?.blob ?? null;
   useEffect(() => {
@@ -98,23 +117,54 @@ export function TranscribeSection({
   const go = () =>
     run.start(async (signal) => {
       if (!input) return;
-      await ensureLoaded(connection, models, model, signal);
-      const form = new FormData();
-      form.append("file", input.blob, input.name);
-      form.append("model", model);
-      form.append("response_format", "verbose_json");
+      setSkipped(undefined);
+      const fields: [string, string][] = [["response_format", "verbose_json"]];
       if (language.trim() && task === "transcriptions")
-        form.append("language", language.trim());
-      if (wordStamps) {
-        form.append("timestamp_granularities", "word");
-        form.append("timestamp_granularities", "segment");
-      }
-      const p = parseTranscript(
-        await postJson<unknown>(connection, `/audio/${task}`, { form }, signal),
+        fields.push(["language", language.trim()]);
+      if (wordStamps)
+        fields.push(
+          ["timestamp_granularities", "word"],
+          ["timestamp_granularities", "segment"],
+        );
+      const done = await transcribeAny(
+        connection,
+        // only a model with the translations route can translate
+        task === "translations" ? translators : models,
+        input.blob,
+        input.name,
+        { preferred: model, signal, path: `/audio/${task}`, fields },
       );
+      if (done.skipped.length)
+        setSkipped({ tried: done.skipped, used: done.model });
+      const heard = done.result;
+      let p = heard;
+      if (taiwan) {
+        const convert = (x: string) => toTaiwan(x).catch(() => x);
+        p = {
+          ...heard,
+          text: await convert(heard.text),
+          segments: await Promise.all(
+            heard.segments.map(async (s) => ({
+              ...s,
+              text: await convert(s.text),
+            })),
+          ),
+          words: await Promise.all(
+            heard.words.map(async (w) => ({
+              ...w,
+              text: await convert(w.text),
+            })),
+          ),
+        };
+      }
+      const original =
+        p.text !== heard.text
+          ? { text: heard.text, segments: heard.segments }
+          : undefined;
+      setAsSpoken(false);
       const entry = await history.add({
         title: p.text.slice(0, 80) || input.name,
-        model,
+        model: done.model,
         meta: {
           text: p.text,
           language: p.language,
@@ -122,6 +172,7 @@ export function TranscribeSection({
           words: p.words,
           duration: p.duration,
           task,
+          ...(original ? { original } : {}),
         },
         blob: input.blob,
       });
@@ -133,9 +184,17 @@ export function TranscribeSection({
         words: p.words,
         duration: p.duration,
         blob: input.blob,
+        original,
       });
     }, t("studio.transcribe.failed"));
 
+  // what is read, copied and saved: the converted words, or the model's own on request
+  const said =
+    shown && asSpoken && shown.original
+      ? { ...shown, ...shown.original, words: [] as Segment[] }
+      : shown;
+  // a translation is of the words on screen: other words, none
+  useEffect(() => () => closeTranslation("transcript"), [said?.text]);
   const active = shown ? segmentAt(shown.segments, time) : -1;
   const seek = (s: number) => {
     player.current?.seek(s);
@@ -145,16 +204,37 @@ export function TranscribeSection({
     if (!shown) return;
     const body =
       kind === "srt"
-        ? toSrt(shown.segments)
+        ? toSrt(said!.segments)
         : kind === "vtt"
-          ? toVtt(shown.segments)
-          : shown.text;
+          ? toVtt(said!.segments)
+          : said!.text;
     saveBlob(
       `yunshu-transcript.${kind}`,
       new Blob([body], { type: "text/plain;charset=utf-8" }),
     );
   };
 
+  const action = (
+    <Button
+      className="w-full"
+      disabled={!model || !input || run.busy}
+      disabledReason={
+        run.busy
+          ? undefined
+          : !model
+            ? t("studio.noModel")
+            : !input
+              ? t("studio.why.file")
+              : undefined
+      }
+      onClick={() => void go()}
+      data-testid="transcribe-go"
+    >
+      {task === "translations"
+        ? t("studio.transcribe.runTranslate")
+        : t("studio.transcribe.run")}
+    </Button>
+  );
   const controls = (
     <>
       <SegmentedTray
@@ -234,40 +314,81 @@ export function TranscribeSection({
           )}
         </div>
       </Field>
-      {task === "transcriptions" && (
+      <MoreSettings>
+        {task === "transcriptions" && (
+          <Field
+            label={t("studio.transcribe.language")}
+            hint={t("studio.transcribe.languageHint")}
+          >
+            <Input
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              placeholder={t("studio.transcribe.auto")}
+            />
+          </Field>
+        )}
         <Field
-          label={t("studio.transcribe.language")}
-          hint={t("studio.transcribe.languageHint")}
+          layout="row"
+          label={t("studio.transcribe.words")}
+          hint={t("studio.transcribe.wordsHint")}
         >
-          <Input
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            placeholder={t("studio.transcribe.auto")}
-          />
+          <Switch checked={wordStamps} onCheckedChange={setWordStamps} />
         </Field>
-      )}
-      <Field
-        layout="row"
-        label={t("studio.transcribe.words")}
-        hint={t("studio.transcribe.wordsHint")}
-      >
-        <Switch checked={wordStamps} onCheckedChange={setWordStamps} />
-      </Field>
-      <Button
-        className="w-full"
-        disabled={!model || !input || run.busy}
-        onClick={() => void go()}
-        data-testid="transcribe-go"
-      >
-        {task === "translations"
-          ? t("studio.transcribe.runTranslate")
-          : t("studio.transcribe.run")}
-      </Button>
+      </MoreSettings>
     </>
   );
 
   return (
-    <StudioLayout controls={controls}>
+    <StudioLayout
+      controls={controls}
+      action={action}
+      empty={!run.busy && !shown && !run.error && !run.cancelled}
+      history={
+        <MediaHistory
+          entries={history.entries}
+          onOpen={(e) => {
+            const m = e.meta as {
+              text?: string;
+              language?: string | null;
+              segments?: Segment[];
+              words?: Segment[];
+              duration?: number | null;
+              original?: Shown["original"];
+            };
+            setAsSpoken(false);
+            setSkipped(undefined);
+            setShown({
+              original: m.original,
+              id: e.id,
+              text: m.text ?? "",
+              language: m.language ?? null,
+              segments: m.segments ?? [],
+              words: m.words ?? [],
+              duration: m.duration ?? null,
+              blob: e.blob ?? null,
+            });
+          }}
+          onRemove={(id) => void history.remove(id)}
+          onDownload={(e) =>
+            saveBlob(
+              `yunshu-${e.id}.txt`,
+              new Blob([String(e.meta.text ?? "")], {
+                type: "text/plain;charset=utf-8",
+              }),
+            )
+          }
+          meta={(e) =>
+            typeof e.meta.language === "string" ? e.meta.language : ""
+          }
+        />
+      }
+      historyActions={
+        <HistoryActions
+          count={history.entries.length}
+          onClear={() => void history.clear()}
+        />
+      }
+    >
       <ResultSlot
         testId="transcribe-result"
         minH="min-h-80"
@@ -290,7 +411,9 @@ export function TranscribeSection({
               src={url}
               onTimeUpdate={setTime}
               waveform
+              downloadName={input?.name}
               labels={{
+                download: t("studio.download"),
                 play: t("studio.play"),
                 pause: t("studio.pause"),
                 seek: t("studio.seek"),
@@ -304,10 +427,6 @@ export function TranscribeSection({
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {shown.language && <span>{shown.language}</span>}
               {shown.duration != null && <span>{clock(shown.duration)}</span>}
-              <CopyButton
-                value={shown.text}
-                labels={copyLabels(t("studio.copy"))}
-              />
               <Button
                 size="sm"
                 variant="outline"
@@ -322,6 +441,7 @@ export function TranscribeSection({
                 disabled={!shown.segments.length}
                 onClick={() => exportAs("srt")}
               >
+                <Download className="size-4" />
                 SRT
               </Button>
               <Button
@@ -330,41 +450,90 @@ export function TranscribeSection({
                 disabled={!shown.segments.length}
                 onClick={() => exportAs("vtt")}
               >
+                <Download className="size-4" />
                 VTT
               </Button>
+              <CopyButton
+                value={said!.text}
+                labels={copyLabels(t("studio.copy"))}
+              />
+              <ContinueMenu
+                connection={connection}
+                engine={engine}
+                onTranslate={() =>
+                  void translate("transcript", said!.text, {
+                    connection,
+                    models: engine.status?.models ?? [],
+                  })
+                }
+                here="transcribe"
+                subject={{ kind: "text", text: said!.text }}
+              />
+              {shown.original && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={asSpoken}
+                  onClick={() => setAsSpoken(!asSpoken)}
+                >
+                  {t(
+                    asSpoken
+                      ? "studio.transcribe.showConverted"
+                      : "studio.transcribe.showOriginal",
+                  )}
+                </Button>
+              )}
             </div>
-            {shown.segments.length ? (
+            {skipped && (
+              <p
+                className="text-xs text-warning"
+                data-testid="transcribe-skipped"
+              >
+                {skipped.tried
+                  .map((x) =>
+                    t("studio.transcribe.skipped", {
+                      model: modelLabel(x.model),
+                      why: x.reason,
+                      used: modelLabel(skipped.used),
+                    }),
+                  )
+                  .join(" ")}
+              </p>
+            )}
+            {said!.segments.length ? (
               <ol className="space-y-1" data-testid="transcribe-segments">
-                {shown.segments.map((s, i) => (
+                {said!.segments.map((s, i) => (
                   <li key={i}>
                     <ListItem
-                      className="items-start gap-3"
                       selected={i === active}
                       onClick={() => seek(s.start)}
                     >
-                      <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-                        {clock(s.start)}
-                      </span>
-                      <span className="whitespace-pre-wrap text-sm font-normal">
-                        {shown.words.length
-                          ? shown.words
-                              .filter(
-                                (w) =>
-                                  w.start >= s.start - 0.01 && w.start < s.end,
-                              )
-                              .map((w, j) => (
-                                <span
-                                  key={j}
-                                  className={
-                                    time >= w.start && time < w.end
-                                      ? "underline"
-                                      : ""
-                                  }
-                                >
-                                  {w.text}{" "}
-                                </span>
-                              ))
-                          : s.text}
+                      <span className="flex items-start gap-3">
+                        <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                          {clock(s.start)}
+                        </span>
+                        <span className="whitespace-pre-wrap text-sm font-normal">
+                          {said!.words.length
+                            ? said!.words
+                                .filter(
+                                  (w) =>
+                                    w.start >= s.start - 0.01 &&
+                                    w.start < s.end,
+                                )
+                                .map((w, j) => (
+                                  <span
+                                    key={j}
+                                    className={
+                                      time >= w.start && time < w.end
+                                        ? "underline"
+                                        : ""
+                                    }
+                                  >
+                                    {w.text}{" "}
+                                  </span>
+                                ))
+                            : s.text}
+                        </span>
                       </span>
                     </ListItem>
                   </li>
@@ -375,9 +544,10 @@ export function TranscribeSection({
                 className="whitespace-pre-wrap text-sm"
                 data-testid="transcribe-text"
               >
-                {shown.text}
+                {said!.text}
               </p>
             )}
+            <Translation id="transcript" />
           </div>
         ) : (
           !run.busy &&
@@ -391,40 +561,6 @@ export function TranscribeSection({
           )
         )}
       </ResultSlot>
-      <MediaHistory
-        entries={history.entries}
-        onOpen={(e) => {
-          const m = e.meta as {
-            text?: string;
-            language?: string | null;
-            segments?: Segment[];
-            words?: Segment[];
-            duration?: number | null;
-          };
-          setShown({
-            id: e.id,
-            text: m.text ?? "",
-            language: m.language ?? null,
-            segments: m.segments ?? [],
-            words: m.words ?? [],
-            duration: m.duration ?? null,
-            blob: e.blob ?? null,
-          });
-        }}
-        onRemove={(id) => void history.remove(id)}
-        onClear={() => void history.clear()}
-        onDownload={(e) =>
-          saveBlob(
-            `yunshu-${e.id}.txt`,
-            new Blob([String(e.meta.text ?? "")], {
-              type: "text/plain;charset=utf-8",
-            }),
-          )
-        }
-        meta={(e) =>
-          typeof e.meta.language === "string" ? e.meta.language : ""
-        }
-      />
     </StudioLayout>
   );
 }

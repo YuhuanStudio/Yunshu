@@ -77,33 +77,35 @@ export function HubSearch({
         />
       )}
       {results && results.length > 0 && (
-        <Card className="mt-1 max-h-64 overflow-y-auto p-1">
-          <ul>
-            {results.map((r) => (
-              <li key={r.repo}>
-                <ListItem
-                  type="button"
-                  onClick={() => {
-                    onPick(r.repo);
-                    setText("");
-                  }}
-                  className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
-                >
-                  <span className="min-w-0 break-all font-medium">
-                    {r.repo}
-                  </span>
-                  <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                    {r.downloads != null &&
-                      t("downloads.hub.downloads", {
-                        n: number(r.downloads, 0),
-                      })}
-                    {r.likes != null &&
-                      ` · ${t("downloads.hub.likes", { n: number(r.likes, 0) })}`}
-                  </span>
-                </ListItem>
-              </li>
-            ))}
-          </ul>
+        <Card className="mt-1 max-h-64 overflow-y-auto">
+          <div className="p-1">
+            <ul>
+              {results.map((r) => (
+                <li key={r.repo}>
+                  <ListItem
+                    type="button"
+                    onClick={() => {
+                      onPick(r.repo);
+                      setText("");
+                    }}
+                    className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
+                  >
+                    <span className="min-w-0 break-all font-medium">
+                      {r.repo}
+                    </span>
+                    <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                      {r.downloads != null &&
+                        t("downloads.hub.downloads", {
+                          n: number(r.downloads, 0),
+                        })}
+                      {r.likes != null &&
+                        ` · ${t("downloads.hub.likes", { n: number(r.likes, 0) })}`}
+                    </span>
+                  </ListItem>
+                </li>
+              ))}
+            </ul>
+          </div>
         </Card>
       )}
     </div>

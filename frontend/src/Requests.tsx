@@ -1,5 +1,9 @@
+import { IconButton } from "@yuhuanowo/yunui";
+import { StateMessage } from "@yuhuanowo/yunui";
+import { detailsLabels } from "./copy-labels.ts";
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
 import { requestTime, shortCount } from "./i18n/format.ts";
-import { copyLabels } from "./copy-labels.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
 import {
@@ -14,7 +18,6 @@ import { ModelFilter, UnitRateText, UnitsText } from "./RequestParts";
 import { pageOwnsEscape } from "./escape-guard.ts";
 import { liveSlots } from "./live-slots";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
-import { ErrorNote } from "./error-note";
 import { Details } from "./Details";
 import { SparkTip } from "./SparkTip";
 import { ObservePanel } from "./ObservePanel";
@@ -52,8 +55,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
   Tr,
-  CopyButton,
-  ListItem,
   SearchInput,
 } from "@yuhuanowo/yunui";
 import {
@@ -94,7 +95,6 @@ import {
 } from "./api";
 import {
   causeOf,
-  StageRail,
   finishedFromHistory,
   isLive,
   phaseLabel,
@@ -111,12 +111,10 @@ import {
   LocalModelIcon,
   number,
   phaseDot,
-  Readout,
   relative,
   useRoom,
   type Engine,
-  StatValue,
-  Tile,
+  statFigure,
   TileGrid,
   SmallSelect,
 } from "./ui";
@@ -134,11 +132,7 @@ import { isCalm } from "./outage-view";
 // them out of the Requests first load (the check-bundle budget).
 // The row "..." menu loads with the first row that can be cancelled.
 const RequestRowMenu = lazyPart(() => import("./RequestRowMenu"));
-const RequestTraceViews = lazyPart(() => import("./RequestTraceViews"));
-const SpeculationDetail = lazyPart(() =>
-  import("./SpeculationDetail").then((m) => ({ default: m.SpeculationDetail })),
-);
-const RequestStages = lazyPart(() => import("./RequestStages"));
+const RequestDetail = lazyPart(() => import("./RequestDetail"));
 // The two panels under the list appear as requests finish and nothing above them moves, so they load on their own.
 const LatencyDistribution = lazyPart(() =>
   import("./LatencyDistribution").then((m) => ({
@@ -219,6 +213,15 @@ function rowState(row: Row): {
     label: say(phaseLabel(row.phase)),
   };
 }
+const DETAIL_TONE = {
+  queued: "neutral",
+  prefill: "warning",
+  decode: "success",
+  running: "neutral",
+  done: "success",
+  failed: "error",
+  cancelled: "neutral",
+} as const;
 function csv(rows: Row[]) {
   const keys: (keyof Row)[] = [
     "id",
@@ -697,192 +700,104 @@ export function Requests({
   const view = sample && gone ? { ...sample, phase: gone } : sample;
   const done = view?.phase === "complete";
   const detailBody = view ? (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <p
-          className="flex items-center gap-2 text-sm font-medium"
-          data-testid="request-state"
-        >
-          <StatusDot {...rowState(view)} />
-          {!done
-            ? phaseLabel(view.phase)
-            : view.outcome === "completed" && view.finish_reason
-              ? finishLabel(view.finish_reason)
-              : [
-                  outcomeLabel(view.outcome ?? "completed"),
-                  view.finish_reason && finishLabel(view.finish_reason),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-          {(classWords(view).length > 0 ||
-            view.queue_reason === "background") && (
-            <span
-              className="font-normal text-muted-foreground"
-              data-testid="request-class"
-            >
-              {[
-                ...classWords(view),
-                !done && view.queue_reason === "background"
-                  ? t("requests.list.waitPerson")
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+    <Suspense fallback={<div aria-hidden="true" className="min-h-80" />}>
+      <RequestDetail
+        row={view}
+        gone={!!gone}
+        headingLevel={3}
+        status={{
+          tone: DETAIL_TONE[rowState(view).tone],
+          label: (
+            <span data-testid="request-state">
+              {!done
+                ? phaseLabel(view.phase)
+                : view.outcome === "completed" && view.finish_reason
+                  ? finishLabel(view.finish_reason)
+                  : [
+                      outcomeLabel(view.outcome ?? "completed"),
+                      view.finish_reason && finishLabel(view.finish_reason),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+              {(classWords(view).length > 0 ||
+                view.queue_reason === "background") && (
+                <span
+                  className="ml-2 text-muted-foreground"
+                  data-testid="request-class"
+                >
+                  {[
+                    ...classWords(view),
+                    !done && view.queue_reason === "background"
+                      ? t("requests.list.waitPerson")
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
             </span>
-          )}
-        </p>
-        <div className="flex items-center gap-2">
-          {/* one line: both ends stay when it is too long, the button copies all of it */}
-          <p className="flex min-w-0 flex-1 font-mono text-xs" title={view.id}>
-            <span className="truncate">{view.id.slice(0, -6)}</span>
-            <span className="shrink-0">{view.id.slice(-6)}</span>
-          </p>
-          <CopyButton
-            value={view.id}
-            aria-label={t("requests.detail.copyId")}
-            labels={copyLabels(t("requests.detail.copy"))}
-          />
-        </div>
-        {detailError && (
-          <p role="status" className="text-xs text-warning">
-            {detailError}
-          </p>
-        )}
-        {detailUpdated && (
-          <p className="text-xs text-muted-foreground">
-            {t("requests.detail.liveUpdated", { time: clock(detailUpdated) })}
-          </p>
-        )}
-      </div>
-      {done && (
-        <div
-          className="flex flex-col items-start gap-1.5"
-          data-testid="request-cause"
-        >
-          <p className="text-xs text-muted-foreground">
-            {t("requests.detail.cause")}
-          </p>
-          <p className="text-sm tabular-nums">{causeOf(view)}</p>
-          {view.model && !view.modality && (
-            <Button size="sm" variant="ghost" asChild className="-ml-2">
-              <a
-                title={t("requests.detail.tryPlaygroundWhy")}
-                href={routeHref("playground", {
-                  action: "use",
-                  model: view.model,
-                })}
-                data-testid="request-try-playground"
-              >
-                <MessageSquare size={14} />
-                {t("requests.detail.tryPlayground")}
-              </a>
-            </Button>
-          )}
-          {rowMs(view) != null && (
-            <Button size="sm" variant="ghost" asChild className="-ml-2">
-              <a
-                href={logsRangeHash(
-                  rowMs(view)! / 1000 - 30,
-                  (view.t ?? rowMs(view)! / 1000) + 30,
-                )}
-              >
-                <ScrollText size={14} />
-                {t("requests.detail.logs")}
-              </a>
-            </Button>
-          )}
-        </div>
-      )}
-      {done && (
-        <section
-          className="space-y-4"
-          aria-label={t("requests.detail.breakdownLabel")}
-        >
-          <Suspense fallback={<div aria-hidden="true" className="min-h-40" />}>
-            <RequestStages row={view} />
-          </Suspense>
-          <p className="text-xs text-muted-foreground">
-            {t("requests.detail.timelineNote")}
-          </p>
-        </section>
-      )}
-      <section
-        className="space-y-3"
-        aria-label={t("requests.detail.stagesLabel")}
-      >
-        {!done && !gone && <StageRail phase={view.phase} />}
-        {view.phase === "queued" && (
-          <div className="grid grid-cols-2 gap-5">
-            <Readout
-              label={t("requests.detail.queuePosition")}
-              value={number(view.queue_position, 0)}
-            />
-            <Readout
-              label={t("requests.detail.queueWait")}
-              value={optionalMs(view.queue_est_wait_ms)}
-            />
-          </div>
-        )}
-        <Suspense fallback={null}>
-          <RequestTraceViews row={view} />
-        </Suspense>
-      </section>
-      <div className="grid grid-cols-2 gap-5">
-        <Readout
-          label={t("requests.detail.model")}
-          value={
-            view.model ? (
-              <ModelInline id={view.model} />
-            ) : (
-              t("requests.detail.notReported")
-            )
-          }
-        />
-        {!done && (
-          <>
-            <Readout
-              label={t("requests.detail.elapsed")}
-              value={formatSeconds(view.elapsed_s)}
-            />
-            <Readout
-              label={t("requests.detail.inputTokens")}
-              value={number(view.prompt_tokens, 0)}
-            />
-            <Readout
-              label={t("requests.detail.cachedTokens")}
-              value={number(view.cached_tokens, 0)}
-            />
-            <Readout
-              label={t("requests.detail.outputTokens")}
-              value={number(view.completion_tokens, 0)}
-            />
-            <Readout
-              label={t("requests.detail.ttft")}
-              value={optionalMs(view.ttft_ms)}
-            />
-          </>
-        )}
-        <Readout
-          label={t("requests.detail.decode")}
-          value={number(
-            view.decode_tps ??
-              (view.phase === "decode" ? view.tokens_per_second : null),
-          )}
-          unit="tok/s"
-        />
-        <Readout
-          label={t("requests.detail.prefill")}
-          value={number(
-            view.prefill_tps ??
-              (view.phase === "prefill" ? view.tokens_per_second : null),
-          )}
-          unit="tok/s"
-        />
-      </div>
-      <Suspense fallback={null}>
-        <SpeculationDetail row={view} />
-      </Suspense>
-    </div>
+          ),
+        }}
+        title={
+          view.model ? (
+            <ModelInline id={view.model} />
+          ) : (
+            t("requests.detail.notReported")
+          )
+        }
+        summary={
+          done ? (
+            <span className="tabular-nums" data-testid="request-cause">
+              {causeOf(view)}
+            </span>
+          ) : detailError ? (
+            <span role="status" className="text-warning">
+              {detailError}
+            </span>
+          ) : detailUpdated ? (
+            <span className="text-xs text-muted-foreground">
+              {t("requests.detail.liveUpdated", {
+                time: clock(detailUpdated),
+              })}
+            </span>
+          ) : undefined
+        }
+        actions={
+          done && (view.model || rowMs(view) != null) ? (
+            <>
+              {view.model && !view.modality && (
+                <Button size="sm" variant="secondary" asChild>
+                  <a
+                    title={t("requests.detail.tryPlaygroundWhy")}
+                    href={routeHref("playground", {
+                      action: "use",
+                      model: view.model,
+                    })}
+                    data-testid="request-try-playground"
+                  >
+                    <MessageSquare size={14} />
+                    {t("requests.detail.tryPlayground")}
+                  </a>
+                </Button>
+              )}
+              {rowMs(view) != null && (
+                <Button size="sm" variant="secondary" asChild>
+                  <a
+                    href={logsRangeHash(
+                      rowMs(view)! / 1000 - 30,
+                      (view.t ?? rowMs(view)! / 1000) + 30,
+                    )}
+                  >
+                    <ScrollText size={14} />
+                    {t("requests.detail.logs")}
+                  </a>
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+    </Suspense>
   ) : null;
   const partial = useSyncExternalStore(
     historyLimited.subscribe,
@@ -911,15 +826,21 @@ export function Requests({
           },
         ]}
       />
-      <TileGrid data-stat-grid="" data-testid="request-stats">
+      <TileGrid
+        // the sub-lines carry live figures: one width per digit
+        className="tabular-nums @min-[42rem]/page:grid-cols-4"
+        data-stat-grid=""
+        data-testid="request-stats"
+      >
         {tiles.map((tile) => {
           // A trend line needs a few samples that actually vary; a flat run of zeros is not data.
           const spark = hasTrend(tile.data);
           return (
-            <Tile
-              wrapSubtext
-              key={tile.label}
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
+              key={tile.label}
               icon={tile.icon}
               label={tile.label}
               value={
@@ -933,20 +854,19 @@ export function Requests({
                         }
                       />
                     </span>
-                    {tile.unit && (
-                      <span className="ml-1 text-xs font-normal text-muted-foreground">
-                        {tile.unit}
-                      </span>
-                    )}
                   </HugWidth>
                 ) : (tile.value === "—" || "liveValue" in tile) && calmWord ? (
-                  <EmptyValue
-                    className="text-ui font-medium"
-                    label={<>{calmWord}</>}
-                  />
+                  <EmptyValue label={<>{calmWord}</>} />
                 ) : (
-                  <StatValue text={tile.value} unit={tile.unit} />
+                  statFigure(tile.value, tile.unit).value
                 )
+              }
+              unit={
+                "liveValue" in tile && !(tile.liveValue == null && calmWord)
+                  ? tile.unit
+                  : (tile.value === "—" || "liveValue" in tile) && calmWord
+                    ? undefined
+                    : statFigure(tile.value, tile.unit).unit
               }
               trend={tile.trend ?? undefined}
               subtext={
@@ -1128,7 +1048,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           // a request of an earlier day has its date before the time
-                          className={`${dated ? "w-[6.25rem]" : "w-[4.5rem]"} whitespace-nowrap max-sm:hidden`}
+                          className={`${dated ? "w-[6rem]" : "w-[4.5rem]"} whitespace-nowrap max-sm:hidden`}
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
@@ -1510,7 +1430,7 @@ export function Requests({
                               <Td className="hidden whitespace-nowrap text-right min-[1800px]:table-cell">
                                 {row.speculative ? (
                                   <span
-                                    className="tabular-nums"
+                                    className="tabular-nums @min-[42rem]/page:grid-cols-4"
                                     title={speculativeText(row) ?? undefined}
                                   >
                                     <span className="text-muted-foreground">
@@ -1567,21 +1487,19 @@ export function Requests({
                                       />
                                     </Suspense>
                                   )}
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7"
+                                  <IconButton
+                                    size="sm"
+                                    tooltip={false}
                                     data-open-detail=""
-                                    aria-label={t("requests.list.details")}
+                                    label={t("requests.list.details")}
                                     title={t("requests.list.details")}
                                     onClick={(e) => {
                                       e.currentTarget.focus();
                                       detailOpener.current = e.currentTarget;
                                       setDetail(row);
                                     }}
-                                  >
-                                    <PanelRight size={14} />
-                                  </Button>
+                                    icon={<PanelRight size={14} />}
+                                  />
                                 </div>
                               </Td>
                             </Tr>
@@ -1619,26 +1537,22 @@ export function Requests({
                   <p className="mb-2 text-xs font-medium text-muted-foreground">
                     {t("requests.list.recentFinished")}
                   </p>
-                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                  <RecordList className="-mx-3">
                     {recentDone.map((r) => (
-                      <li key={r.id}>
-                        <ListItem
-                          className="justify-between gap-3 text-xs font-normal text-muted-foreground tabular-nums"
-                          onClick={() => setDetail(r)}
-                        >
-                          <span className="min-w-0 truncate font-mono">
-                            {shortId(r.id)}
-                          </span>
-                          <span className="shrink-0">
-                            {r.ttft_ms != null ? formatMs(r.ttft_ms) : "—"} ·{" "}
-                            {r.decode_tps != null
-                              ? `${number(r.decode_tps)} tok/s`
-                              : "—"}
-                          </span>
-                        </ListItem>
-                      </li>
+                      <RecordRow
+                        key={r.id}
+                        title={
+                          <span className="font-mono">{shortId(r.id)}</span>
+                        }
+                        meta={`${r.ttft_ms != null ? formatMs(r.ttft_ms) : "—"} · ${
+                          r.decode_tps != null
+                            ? `${number(r.decode_tps)} tok/s`
+                            : "—"
+                        }`}
+                        onSelect={() => setDetail(r)}
+                      />
                     ))}
-                  </ul>
+                  </RecordList>
                 </div>
               )}
               {matched.length > shown.length && (
@@ -1677,11 +1591,13 @@ export function Requests({
                 )}
                 {/* An engine without the record says so on an empty list too: nothing else tells why it stays empty. */}
                 {recent.supported === false ? (
-                  <ErrorNote
-                    tone="muted"
+                  <StateMessage
+                    size="line"
+                    role="status"
                     className="min-w-0 max-w-3xl"
-                    message={t("requests.footer.unsupported")}
-                    detail={t("requests.footer.unsupportedDetail")}
+                    title={t("requests.footer.unsupported")}
+                    details={t("requests.footer.unsupportedDetail")}
+                    detailsLabels={detailsLabels()}
                   />
                 ) : (
                   rows.length > 0 &&
@@ -1749,32 +1665,34 @@ export function Requests({
         }
         detail={
           inline ? (
-            <Card className="sticky top-0 max-h-[calc(100dvh-8rem)] overflow-y-auto p-4">
-              <GroupLabel
-                className="items-center! px-0"
-                title={t("requests.detail.title")}
-                action={
-                  detail ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setDetail(null);
-                        detailOpener.current?.focus();
-                      }}
-                    >
-                      {t("requests.detail.close")}
-                    </Button>
-                  ) : undefined
-                }
-              />
-              {detailBody ?? (
-                <EmptyState
-                  size="inline"
-                  title={t("requests.detail.emptyTitle")}
-                  description={t("requests.detail.emptyBody")}
+            <Card className="sticky top-0 max-h-[calc(100dvh-8rem)] overflow-y-auto">
+              <div className="p-4">
+                <GroupLabel
+                  className="items-center! px-0"
+                  title={t("requests.detail.title")}
+                  action={
+                    detail ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setDetail(null);
+                          detailOpener.current?.focus();
+                        }}
+                      >
+                        {t("requests.detail.close")}
+                      </Button>
+                    ) : undefined
+                  }
                 />
-              )}
+                {detailBody ?? (
+                  <EmptyState
+                    size="inline"
+                    title={t("requests.detail.emptyTitle")}
+                    description={t("requests.detail.emptyBody")}
+                  />
+                )}
+              </div>
             </Card>
           ) : null
         }

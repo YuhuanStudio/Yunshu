@@ -150,7 +150,7 @@ export function EngineSwitcher({
         <Button
           variant="ghost"
           size="sm"
-          className="mt-1.5 rounded-full"
+          className="mt-1.5"
           onClick={() => void pin(null)}
         >
           {t("shell.engines.unpin")}

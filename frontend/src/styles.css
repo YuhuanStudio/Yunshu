@@ -38,12 +38,12 @@ output {
   font-variant-numeric: tabular-nums;
 }
 
-/* The window: the sidebar at its left, YunUI's capsules along the top, and the page under them. */
+/* The window: YunUI's AppShell (sidebar and top bar), and in its page one panel, the same on every page. */
 .shell-column {
+  /* where the panel starts under the bar: the workbench opens at the same line */
   --bar-h: 3.75rem;
-  /* nothing floats over a page any more; the pages still read this for what stands at their top */
-  --bar-clear: 0px;
-  padding-top: calc(var(--bar-h) + env(safe-area-inset-top));
+  /* the panel scrolls inside itself: a table's selection bar sticks to the panel's top, not under the shell's bar */
+  --yunui-dt-bar-top: 0px;
 }
 .shell-panel {
   background: var(--color-background);
@@ -58,8 +58,13 @@ output {
     border-radius: 18px;
   }
 }
+/* A capsule of the top bar whose content a page has not put there yet. */
+[data-yunui="app-shell"] header div:has(> [data-bar-slot]:empty) {
+  display: none;
+}
 
-/* The status islands' outline: YunUI 0.2.21's border colours. 0.3.0 darkened them, and on an island they are not seen. */
+/* The status islands' outline: the edge a floating StatusPill draws is the theme's --border-default, set here for the
+   band to the colours the islands have had (YunUI 0.2.21's; the darker ones of 0.3.0 are not seen on an island). */
 :root {
   --island-line: #e4e4e7;
 }
@@ -69,96 +74,14 @@ output {
 .true-black {
   --island-line: #333333;
 }
-
-/* Scrollbars. YunUI's are 6 px and flush with the edge: beside the panel's border and its round corners that reads as a
-   second, broken border. The same 6 px are kept (nothing moves), but the thumb is 4 of them, off the edge and clear of the
-   corners. It is always drawn: Chrome does not repaint a scrollbar when its box is hovered, so one shown on hover never is. */
-@media (hover: hover) and (pointer: fine) {
-  ::-webkit-scrollbar-track {
-    margin-block: 14px;
-  }
-  :root ::-webkit-scrollbar-thumb {
-    background-color: color-mix(
-      in srgb,
-      var(--color-foreground) 14%,
-      transparent
-    );
-    background-clip: padding-box;
-    border: 0 solid transparent;
-    border-right-width: 2px;
-    border-radius: 4px 6px 6px 4px;
-  }
-  :root ::-webkit-scrollbar-thumb:horizontal {
-    border-width: 0 0 2px;
-    border-radius: 4px 4px 6px 6px;
-  }
-  :root ::-webkit-scrollbar-thumb:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--color-foreground) 32%,
-      transparent
-    );
-  }
+[data-testid="status-band"] {
+  --border-default: var(--island-line);
 }
 
-/* The top bar: the controls at its right are YunUI's capsule toolbar. The pills at its left (breadcrumb, title,
-   status) truncate and give way, which a capsule's wrapper cannot say, so they take the same surface here. One height
-   for all. */
-:root {
-  --bar-pill-h: 2.25rem;
-}
-.shell-bar .bar-pill {
-  height: var(--bar-pill-h);
-  min-height: var(--bar-pill-h);
-}
-.shell-bar .bar-pill-icon {
-  height: var(--bar-pill-h);
-  width: var(--bar-pill-h);
-  min-height: var(--bar-pill-h);
-  min-width: var(--bar-pill-h);
-  padding: 0;
-}
-.shell-bar .card {
-  background: var(--color-popover);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-raised);
-}
-
-/* Safe areas (viewport-fit=cover): nothing sits under the Dynamic Island or the home indicator. */
-.safe-top-3 {
-  padding-top: max(0.75rem, env(safe-area-inset-top));
-}
-.safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom);
-}
-.safe-x {
-  padding-left: max(1rem, env(safe-area-inset-left));
-  padding-right: max(1rem, env(safe-area-inset-right));
-}
-@media (min-width: 1024px) {
-  .safe-x {
-    padding-left: max(1.5rem, env(safe-area-inset-left));
-    padding-right: max(1.5rem, env(safe-area-inset-right));
-  }
-}
 /* A heading that receives focus after navigation is a landmark, not a control: no ring. */
 h1[tabindex="-1"]:focus,
 h1[tabindex="-1"]:focus-visible {
   outline: none;
-}
-
-/* A stat card's sub-line wraps (wrapSubtext). Two lines of room are kept, so a wrap moves nothing below it, and its
-   digits have one width. */
-[data-yunui-density="compact"] .yunui-stat-sub[data-wrap] {
-  min-height: 2lh;
-  text-overflow: clip;
-  font-variant-numeric: tabular-nums;
-}
-/* Phone: 2-up tiles carry the label and the number; the sub-lines live in the strip and on Requests. */
-@media (max-width: 639px) {
-  [data-stat-grid] .yunui-stat-sub {
-    display: none;
-  }
 }
 
 /* No pull-to-refresh and no rubber-band on the page itself: the console scrolls inside its own
@@ -392,17 +315,4 @@ body {
 }
 :root[data-stats="off"] [data-reply-stats] {
   display: none;
-}
-
-/* DataTable cards: YunUI 0.3.0 hides a column whose `card` is "none", then shows it again with a later rule as strong. */
-@media (width <= 768px) {
-  .yunui-data-table-cards .yunui-dt-row > .yunui-dt-cell[data-place="none"] {
-    display: none;
-  }
-}
-
-/* StepSlider in dark mode: YunUI 0.3.0 fills it with the page's ink, which is pure white there, so its white squares and
-   knob are not seen. True black, whose ink is this light grey, shows them; dark takes the same fill. */
-.dark:not(.true-black) .yunui-step .yunui-step-fill {
-  background: #d4d4d8;
 }

@@ -15,7 +15,12 @@ import {
   SegmentedTray,
 } from "@yuhuanowo/yunui";
 import { AgentChat, type AgentChatMessage } from "@yuhuanowo/yunui/ai";
-import { ChatEmptyState, GenerationStats } from "@yuhuanowo/yunui/chat";
+import {
+  ChatAttachment,
+  ChatAttachmentList,
+  ChatEmptyState,
+  GenerationStats,
+} from "@yuhuanowo/yunui/chat";
 import {
   Hand,
   ShieldCheck,
@@ -23,9 +28,12 @@ import {
   X,
   Compass,
   Hammer,
-  Infinity as InfinityIcon,
+  Wrench,
 } from "lucide-react";
 import { BrandMark } from "./BrandMark";
+import { byStanding, firstPick, standing } from "./agent/pick.ts";
+import { localStore } from "./local-store.ts";
+import { routeHref } from "./route.ts";
 import { lazyPart } from "./lazy-page";
 import { ModelPicker } from "./LazyModelPicker";
 import { copyLabels } from "./copy-labels.ts";
@@ -37,8 +45,9 @@ import {
   composerLabels,
   foldLabels,
 } from "./composer-labels.ts";
+import { AnsweredWith } from "./chat/AnsweredWith";
 import { FolderLine } from "./chat/FolderLine";
-import { t, useLocale } from "./i18n/index.ts";
+import { t, tr, useLocale } from "./i18n/index.ts";
 import {
   answerApproval,
   cancelSession,
@@ -53,18 +62,52 @@ import {
   type Project,
   type SessionSummary,
 } from "./agent/api.ts";
-import { notYet } from "./not-yet.ts";
+import { useEscStop } from "./use-esc-stop.ts";
+import {
+  MAX_ATTACHED,
+  MAX_ATTACHED_BYTES,
+  readAttached,
+  type Attached,
+} from "./agent/attach.ts";
+import { agentSettings, chatPrefs, type AgentMode } from "./chat-prefs.ts";
+import { useLocalStore } from "./local-store.ts";
 import { useComposerExtras } from "./use-composer-extras.ts";
+import { modelFor } from "./default-models.ts";
+import { sayGone } from "./default-gone.ts";
+import { startCall } from "./live/call.ts";
+import { currentCards } from "./model-takes.ts";
 import { timelineEntries } from "./agent/timeline.ts";
 import { initialView, reduce, type SessionView } from "./agent/view.ts";
-import type { Connection } from "./api";
+import { ApiError, type Connection } from "./api";
 
 const Markdown = lazyPart(() => import("./chat/AnswerMarkdown"));
 const AgentSessions = lazyPart(() => import("./AgentSessions"));
+const Media = lazyPart(() => import("./agent/Media"));
+// only an agent without a plan mode needs the reason's tooltip
+const Reasoned = lazyPart(() =>
+  import("./Reasoned").then((m) => ({ default: m.Reasoned })),
+);
 
 const RUNNING = new Set(["running", "waiting_approval"]);
 
-/** The embedded coding agent: an open harness (opencode, pi, Codex, dsh) working in one project, in YunUI's AgentChat. */
+/** The sentence for the person, then on further lines what the server or the agent said, for ``details``. */
+function failureText(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const said = e instanceof ApiError ? e.detail : undefined;
+  return typeof said === "string" && said !== e.message
+    ? `${e.message}\n${said}`
+    : e.message;
+}
+
+const NewFolder = lazyPart(() => import("./agent/NewFolder.tsx"));
+
+const lastHarness = localStore<string>(
+  "yunshu.agent.harness",
+  "",
+  (v): v is string => typeof v === "string",
+);
+
+/** The embedded coding agent: a harness (opencode, Codex, pi, or an ACP agent) working in one project, in YunUI's AgentChat. */
 export function Agent({
   connection,
   chatSlot,
@@ -84,22 +127,48 @@ export function Agent({
   const [harnesses, setHarnesses] = useState<Harness[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [configured, setConfigured] = useState<string[]>([]);
+  const [naming, setNaming] = useState(false);
   const [harness, setHarness] = useState("");
   const [project, setProject] = useState("");
   const [autoEdits, setAutoEdits] = useState(false);
   const [picked, setModel] = useState("");
   const chatModels = models.filter((m) => supportsChat(m) && runsAlone(m));
-  // what is shown is what is sent; the first loaded one unless another was chosen
-  const model =
-    picked || (chatModels.find((m) => m.loaded) ?? chatModels[0])?.id || "";
+  // what is shown is what is sent; the default for the agent unless another was chosen
+  const preset = modelFor(
+    connection.baseUrl,
+    "agent",
+    models ?? [],
+    currentCards(),
+  );
+  const model = picked || preset.model?.id || "";
+  useEffect(() => {
+    if (!picked && preset.gone) sayGone(preset.gone);
+  }, [picked, preset.gone]);
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [view, setView] = useState<SessionView>(initialView);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const [files, setFiles] = useState<Attached[]>([]);
+  // chosen before the session starts, like the permission
+  const [engineTools, setEngineTools] = useState(false);
   const [starting, setStarting] = useState(false);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const lastSeq = useRef(0);
   const extras = useComposerExtras<null>();
+  // Build or plan: what was picked here, else the session's, else the default for new ones.
+  const [pickedMode, setPickedMode] = useState<AgentMode | null>(null);
+  const prefs = useLocalStore(chatPrefs);
+  const planner = harnesses.find(
+    (h) => h.harness === (session?.harness ?? harness),
+  );
+  const canPlan = !!planner?.modes?.includes("plan");
+  const mode: AgentMode = !canPlan
+    ? "build"
+    : (pickedMode ??
+      (session ? (view.mode ?? session.mode ?? "build") : prefs.agentMode));
+  // read where a message leaves, so a retry kept from an earlier render cannot send an old mode
+  const sendMode = useRef<AgentMode | undefined>(undefined);
+  sendMode.current = canPlan ? mode : undefined;
 
   // What can be started: harnesses found, projects inside the configured roots, and sessions already running (another device's).
   useEffect(() => {
@@ -111,16 +180,12 @@ export function Agent({
           listProjects(connection, ctl.signal),
           listSessions(connection, ctl.signal),
         ]);
-        setHarnesses(h.data);
+        // ready ones first; the rest show what to install when picked
+        const sorted = byStanding(h.data);
+        setHarnesses(sorted);
         setProjects(p.projects);
         setConfigured(p.configured);
-        setHarness(
-          (cur) =>
-            cur ||
-            (h.data.find((x) => x.installed)?.harness ??
-              h.data[0]?.harness ??
-              ""),
-        );
+        setHarness((cur) => cur || firstPick(sorted, lastHarness.get()));
         setProject(
           (cur) => cur || (p.projects[1] ?? p.projects[0])?.path || "",
         );
@@ -128,8 +193,7 @@ export function Agent({
         const live = s.data.find((x) => x.state !== "closed");
         if (live) setSession((cur) => cur ?? live);
       } catch (e) {
-        if (!ctl.signal.aborted)
-          setProblem(e instanceof Error ? e.message : String(e));
+        if (!ctl.signal.aborted) setProblem(failureText(e));
       }
     })();
     return () => ctl.abort();
@@ -141,6 +205,7 @@ export function Agent({
     if (!sid) return;
     lastSeq.current = 0;
     setView(initialView());
+    setPickedMode(null);
     const ctl = new AbortController();
     (async () => {
       while (!ctl.signal.aborted) {
@@ -165,25 +230,27 @@ export function Agent({
     return () => ctl.abort();
   }, [connection, sid]);
 
-  const fail = useCallback(
-    (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)),
-    [],
-  );
+  const fail = useCallback((e: unknown) => setProblem(failureText(e)), []);
 
   /** The first message starts the session: there is nothing to press before typing. */
   async function start(text: string) {
     setStarting(true);
     setProblem(null);
     try {
+      const offers = !!current?.honours?.includes("engine_tools");
       const made = await createSession(connection, {
+        engine_tools: offers && engineTools,
         harness,
         project,
         model: model || undefined,
         auto_approve_edits: autoEdits,
+        mode: sendMode.current,
+        ...agentSettings(prefs),
       });
       setSession(made);
       setSessions((all) => [made, ...all.filter((x) => x.id !== made.id)]);
-      await sendMessage(connection, made.id, text);
+      await sendMessage(connection, made.id, text, sendMode.current, files);
+      setFiles([]);
     } catch (e) {
       setDraft(text);
       fail(e);
@@ -216,16 +283,45 @@ export function Agent({
   );
   const label = session ? labelOf(session.harness) : "";
   const current = harnesses.find((h) => h.harness === harness);
+  // a setting that was asked for and this agent cannot do is said, not dropped in silence
+  const wanted = agentSettings(prefs);
+  const ignored = current
+    ? [
+        wanted.sandbox && !current.honours?.includes("sandbox") && "sandbox",
+        !wanted.subagents &&
+          !current.honours?.includes("subagents") &&
+          "subagents",
+      ].filter((x): x is string => !!x)
+    : [];
   /** No session yet, and one can be started here. */
   const ready = !session && !!current?.installed && !!project && !starting;
 
   function deliver(text: string) {
     if (!session) return;
-    void sendMessage(connection, session.id, text).catch((e) => {
+    const asked = sendMode.current;
+    const sent = files;
+    setFiles([]);
+    void sendMessage(connection, session.id, text, asked, sent).catch((e) => {
+      setFiles(sent);
       setDraft(text);
       fail(e);
     });
   }
+  // told when the page is not on screen: a turn has ended, or something waits for an answer
+  const was = useRef(view.state);
+  useEffect(() => {
+    const before = was.current;
+    was.current = view.state;
+    if (before === view.state || !RUNNING.has(before)) return;
+    const kind =
+      view.state === "waiting_approval"
+        ? "approval"
+        : view.state === "idle"
+          ? "reply"
+          : null;
+    if (kind)
+      void import("./system-notify.ts").then((m) => m.systemNotify(kind));
+  }, [view.state]);
   // what waited goes when the turn ends
   useEffect(() => {
     if (running || !live) return;
@@ -234,11 +330,48 @@ export function Agent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, live, extras.queue]);
 
+  // the stop button and Esc
+  const halt = () => {
+    const waiting = extras.drain().map((q) => q.text);
+    if (waiting.length)
+      setDraft((d) => [...waiting, d].filter(Boolean).join("\n\n"));
+    if (session) void cancelSession(connection, session.id).catch(fail);
+  };
+  useEscStop(() => running || starting, halt);
+
+  async function attach(picked: File[]) {
+    const room = MAX_ATTACHED - files.length;
+    const fit = picked.filter((f) => f.size <= MAX_ATTACHED_BYTES);
+    if (fit.length < picked.length || fit.length > room)
+      setProblem(t("agent.attach.limit"));
+    const read = await Promise.all(fit.slice(0, room).map(readAttached));
+    setFiles((now) => [...now, ...read].slice(0, MAX_ATTACHED));
+  }
+
   const messages: AgentChatMessage[] = useMemo(
     () =>
       view.turns.flatMap((turn, i) => {
         const last = i === view.turns.length - 1;
-        const tools = timelineEntries(turn, session?.project);
+        const media = [
+          ...turn.media,
+          ...turn.tools.flatMap((x) => x.media ?? []),
+        ];
+        // a picture that comes with a request is shown inside its approval
+        const asked = new Map(
+          turn.approvals.flatMap((a) =>
+            a.media?.length
+              ? [
+                  [
+                    a.id,
+                    <Suspense key={a.id} fallback={null}>
+                      <Media items={a.media} />
+                    </Suspense>,
+                  ] as const,
+                ]
+              : [],
+          ),
+        );
+        const tools = timelineEntries(turn, session?.project, asked);
         return [
           ...(turn.user
             ? [
@@ -246,6 +379,21 @@ export function Agent({
                   id: `${turn.id}-u`,
                   role: "user" as const,
                   content: turn.user,
+                  attachments: turn.attached?.length ? (
+                    <ChatAttachmentList label={t("agent.media.files")}>
+                      {turn.attached.map((f, n) => (
+                        <ChatAttachment
+                          key={n}
+                          name={f.name}
+                          meta={
+                            f.sent === "link"
+                              ? t("agent.attach.linked")
+                              : undefined
+                          }
+                        />
+                      ))}
+                    </ChatAttachmentList>
+                  ) : undefined,
                 },
               ]
             : []),
@@ -269,6 +417,12 @@ export function Agent({
                   }
                 : undefined,
             content: turn.text,
+            attachments:
+              media.length > 0 ? (
+                <Suspense fallback={null}>
+                  <Media items={media} />
+                </Suspense>
+              ) : undefined,
             streaming: last && running,
             reasoning: turn.reasoning.trim()
               ? {
@@ -292,6 +446,13 @@ export function Agent({
             toolsLabels: {
               summary: ({ tools: n }: { tools: number }) =>
                 t("agent.toolCalls", { n }),
+              completed: t("agent.tool.completed"),
+              failed: t("agent.tool.failed"),
+              running: t("agent.status.running"),
+              waiting: t("agent.status.waiting"),
+              cancelled: t("agent.tool.cancelled"),
+              approved: t("agent.approval.allowed"),
+              rejected: t("agent.approval.denied"),
             },
             onApprove: (id: string) => answer(id, "once"),
             onApproveAlways: (id: string) => answer(id, "always"),
@@ -310,15 +471,23 @@ export function Agent({
                 <Markdown content={text} streaming={streaming} />
               </Suspense>
             ),
-            badges: turn.usage ? (
-              <GenerationStats
-                variant="inline"
-                inputTokens={turn.usage.input}
-                outputTokens={turn.usage.output}
-                formatNumber={number}
-                labels={{ in: t("agent.usage.in"), out: t("agent.usage.out") }}
-              />
-            ) : undefined,
+            badges: (
+              <>
+                {session && <AnsweredWith model={session.model} />}
+                {turn.usage && (
+                  <GenerationStats
+                    variant="inline"
+                    inputTokens={turn.usage.input}
+                    outputTokens={turn.usage.output}
+                    formatNumber={number}
+                    labels={{
+                      in: t("agent.usage.in"),
+                      out: t("agent.usage.out"),
+                    }}
+                  />
+                )}
+              </>
+            ),
             notice: turn.error
               ? {
                   reason: "failed" as const,
@@ -347,14 +516,14 @@ export function Agent({
     <div className="flex items-center gap-2">
       {live && (
         <IconButton
-          className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
+          size="sm"
           label={t("agent.close")}
           icon={<X size={16} />}
           onClick={() => void end(session.id)}
         />
       )}
       <IconButton
-        className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
+        size="sm"
         label={t("agent.new")}
         icon={<SquarePen size={16} />}
         onClick={() => {
@@ -363,6 +532,32 @@ export function Agent({
         }}
       />
     </div>
+  );
+
+  const modeTray = (
+    <fieldset
+      data-testid="agent-mode"
+      className="m-0 min-w-0 border-0 p-0 disabled:pointer-events-none disabled:opacity-50"
+      disabled={!canPlan}
+    >
+      <SegmentedTray
+        aria-label={t("work.mode.label")}
+        value={mode}
+        onChange={setPickedMode}
+        options={[
+          {
+            value: "build" as const,
+            icon: Hammer,
+            label: t("work.mode.build"),
+          },
+          {
+            value: "plan" as const,
+            icon: Compass,
+            label: t("work.mode.plan"),
+          },
+        ]}
+      />
+    </fieldset>
   );
 
   // before a session: what to start and where, under the greeting
@@ -399,16 +594,52 @@ export function Agent({
           className="mb-2"
           onDismiss={() => setProblem(null)}
           dismissLabel={t("shell.busy.dismiss")}
+          detailsLabels={{
+            details: t("agent.details"),
+            ...copyLabels(),
+          }}
+          // the sentence first; what the agent printed is folded under it
+          details={problem.split("\n").slice(1).join("\n") || undefined}
         >
-          {problem}
+          {problem.split("\n")[0]}
         </Alert>
+      )}
+      {!live && current?.installed && ignored.length > 0 && (
+        <Alert
+          variant="neutral"
+          className="mb-2"
+          data-testid="agent-ignored"
+          title={t("agent.ignored", {
+            name: current.label,
+            // i18n-keys: work.general.
+            what: ignored.map((id) => tr(`work.general.${id}`)).join(", "),
+          })}
+        />
+      )}
+      {!live && current?.installed && current.unchecked && (
+        <Alert
+          variant="neutral"
+          className="mb-2"
+          data-testid="agent-unchecked"
+          title={t("agent.unchecked", {
+            name: current.label,
+            version: current.version ?? "",
+          })}
+        />
       )}
       {!live && current && !current.installed && (
         <Alert
           variant="neutral"
           className="mb-2"
           data-testid="agent-install"
-          title={t("agent.installHint", { name: current.label })}
+          title={
+            current.needs
+              ? t("agent.adapterHint", {
+                  name: current.label,
+                  adapter: current.needs,
+                })
+              : t("agent.installHint", { name: current.label })
+          }
         >
           {current.install && (
             <CopyField
@@ -431,14 +662,21 @@ export function Agent({
           variant="neutral"
           className="mb-2"
           title={t("agent.noRoots", { roots: configured.join(", ") })}
-        />
+        >
+          <a
+            className="underline underline-offset-2"
+            href={routeHref("settings", { q: "YUNSHU_AGENT_ROOTS" }, "config")}
+          >
+            {t("agent.noRootsOpen")}
+          </a>
+        </Alert>
       )}
     </>
   );
 
   return (
     <div
-      className="flex min-h-0 flex-1 bg-background pt-(--bar-clear) text-left"
+      className="flex min-h-0 flex-1 bg-background text-left"
       data-testid="agent"
     >
       {chatSlot &&
@@ -503,6 +741,8 @@ export function Agent({
               value={session?.project ?? project}
               locked={!!session}
               onChange={(id) => id && setProject(id)}
+              onNew={() => setNaming(true)}
+              newLabel={t("agent.folder.new")}
             />
           }
           composer={{
@@ -513,19 +753,23 @@ export function Agent({
               if (!text || !(live || ready)) return;
               setDraft("");
               extras.taken();
+              // files wait in the composer until the message that carries them leaves
               if (!live) return void start(text);
               if (running) extras.wait(text, null);
               else deliver(text);
             },
-            onStop: () => {
-              const waiting = extras.drain().map((q) => q.text);
-              if (waiting.length)
-                setDraft((d) => [...waiting, d].filter(Boolean).join("\n\n"));
-              if (session)
-                void cancelSession(connection, session.id).catch(fail);
-            },
+            onStop: halt,
             loading: running || starting,
             minRows: 1,
+            onCall: () =>
+              startCall({
+                page: "agent",
+                prefer: model,
+                onClose: ({ turns, model: by }) =>
+                  void import("./live/keep-call").then((m) =>
+                    m.keepCall(connection.baseUrl, by, turns),
+                  ),
+              }),
             toolbar: (
               <>
                 {!session && (
@@ -541,35 +785,29 @@ export function Agent({
                       aria-label={t("agent.harness")}
                       searchable={false}
                       value={harness}
-                      onChange={setHarness}
+                      onChange={(id: string) => {
+                        setHarness(id);
+                        lastHarness.set(id);
+                      }}
                       options={harnesses.map((h) => ({
                         value: h.harness,
                         label: h.label,
-                        meta: h.installed
-                          ? (h.version ?? undefined)
-                          : t("agent.notInstalled"),
+                        // i18n-keys: agent.standing.
+                        group: standing(h),
+                        groupLabel: tr(`agent.standing.${standing(h)}`),
+                        meta: h.version ?? undefined,
                       }))}
                       labels={{ placeholder: t("agent.harness") }}
                     />
                   </div>
                 )}
-                <SegmentedTray
-                  aria-label={t("work.mode.label")}
-                  value="build"
-                  onChange={(v) => v === "plan" && notYet()}
-                  options={[
-                    {
-                      value: "build",
-                      icon: Hammer,
-                      label: t("work.mode.build"),
-                    },
-                    {
-                      value: "plan",
-                      icon: Compass,
-                      label: t("work.mode.plan"),
-                    },
-                  ]}
-                />
+                {planner && !canPlan ? (
+                  <Suspense fallback={modeTray}>
+                    <Reasoned reason={t("agent.noPlan")}>{modeTray}</Reasoned>
+                  </Suspense>
+                ) : (
+                  modeTray
+                )}
               </>
             ),
             // chosen before the session starts, at the end of the row as in the chat
@@ -579,22 +817,51 @@ export function Agent({
                   variant="ghost"
                   size="sm"
                   align="end"
-                  className="min-w-0"
                   label={t("agent.model")}
                   models={chatModels}
                   value={model}
                   onChange={setModel}
                 />
               ) : undefined,
+            attach: true,
+            onFiles: (picked: File[]) => void attach(picked).catch(fail),
+            attachments: files.length ? (
+              <ChatAttachmentList
+                label={t("agent.media.files")}
+                data-testid="agent-files"
+              >
+                {files.map((f, n) => (
+                  <ChatAttachment
+                    key={n}
+                    size="sm"
+                    name={f.name}
+                    actions={
+                      <IconButton
+                        size="sm"
+                        label={t("agent.attach.remove", { name: f.name })}
+                        icon={<X size={12} />}
+                        onClick={() =>
+                          setFiles((now) => now.filter((_, i) => i !== n))
+                        }
+                      />
+                    }
+                  />
+                ))}
+              </ChatAttachmentList>
+            ) : undefined,
             tools: [
-              {
-                id: "keep",
-                label: t("agent.keep"),
-                description: t("agent.keepHelp"),
-                icon: <InfinityIcon aria-hidden />,
-                active: false,
-                onToggle: notYet,
-              },
+              ...(!session && current?.honours?.includes("engine_tools")
+                ? [
+                    {
+                      id: "engine-tools",
+                      label: t("agent.engineTools"),
+                      description: t("agent.engineToolsHelp"),
+                      icon: <Wrench aria-hidden />,
+                      active: engineTools,
+                      onToggle: () => setEngineTools((on) => !on),
+                    },
+                  ]
+                : []),
             ],
             // the permission is chosen before the session starts; a running one keeps what it started with
             modes: session
@@ -635,10 +902,24 @@ export function Agent({
               ...composerLabels(),
               send: t("agent.send"),
               stop: t("agent.cancel"),
+              call: t("playground.composer.live"),
             },
           }}
         />
       </div>
+      {naming && (
+        <Suspense fallback={null}>
+          <NewFolder
+            connection={connection}
+            onClose={() => setNaming(false)}
+            onMade={(made) => {
+              setProjects((now) => [...now, made]);
+              setProject(made.path);
+              setNaming(false);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

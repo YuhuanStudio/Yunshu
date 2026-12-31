@@ -5,8 +5,8 @@ import { ArrowUpRight, Download, RefreshCw } from "lucide-react";
 import { downloadBundle } from "../admin-logs-api";
 import { BrandMark } from "../BrandMark";
 import { t, useLocale } from "../i18n/index.ts";
-import { notYet } from "../not-yet.ts";
 import { SettingsEngine } from "./live";
+import { checkUpdate, type UpdateResult } from "./update-check.ts";
 
 const REPO = "https://github.com/YuhuanStudio/Yunshu";
 
@@ -14,6 +14,11 @@ export default function About({ version }: { version: string | null }) {
   useLocale();
   const connection = useContext(SettingsEngine)?.connection;
   const [busy, setBusy] = useState(false);
+  const [update, setUpdate] = useState<UpdateResult | "checking" | null>(null);
+  const check = async () => {
+    setUpdate("checking");
+    setUpdate(await checkUpdate(REPO, version ?? ""));
+  };
   const bundle = async () => {
     if (!connection) return;
     setBusy(true);
@@ -70,7 +75,12 @@ export default function About({ version }: { version: string | null }) {
               : t("providers.about.noVersion")}
           </Badge>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={notYet}>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={update === "checking"}
+              onClick={() => void check()}
+            >
               <RefreshCw size={14} />
               {t("providers.about.update")}
             </Button>
@@ -81,6 +91,26 @@ export default function About({ version }: { version: string | null }) {
               </a>
             </Button>
           </div>
+          <p role="status" className="m-0 text-xs text-muted-foreground">
+            {update === "checking" ? (
+              t("providers.about.checking")
+            ) : update?.kind === "current" ? (
+              t("providers.about.current")
+            ) : update?.kind === "newer" ? (
+              <a
+                className="underline"
+                href={update.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t("providers.about.newer", { version: update.latest })}
+              </a>
+            ) : update?.kind === "none" ? (
+              t("providers.about.noRelease")
+            ) : update?.kind === "failed" ? (
+              t("providers.about.checkFailed")
+            ) : null}
+          </p>
         </div>
       </div>
       <SettingsGroup title={t("providers.about.info")}>

@@ -91,6 +91,7 @@ const ENGINE_NAMESPACES = [
   "cache",
   "keys",
   "api",
+  "models",
 ] as const;
 type LazyNamespace =
   | "parts"
@@ -108,6 +109,7 @@ type LazyNamespace =
   | "notes"
   | "bench"
   | "providers"
+  | "defaults"
   | "works"
   | (typeof ENGINE_NAMESPACES)[number];
 const lazyUsed = new Set<LazyNamespace>();
@@ -145,6 +147,11 @@ const lazyLoaders: Record<
     "zh-TW": () => import("./locales/zh-TW/api.ts"),
     "zh-CN": () => import("./locales/zh-CN/api.ts"),
     en: () => import("./locales/en/api.ts"),
+  },
+  models: {
+    "zh-TW": () => import("./locales/zh-TW/models.ts"),
+    "zh-CN": () => import("./locales/zh-CN/models.ts"),
+    en: () => import("./locales/en/models.ts"),
   },
   parts: {
     "zh-TW": () => import("./locales/zh-TW/parts.ts"),
@@ -211,6 +218,11 @@ const lazyLoaders: Record<
     "zh-CN": () => import("./locales/zh-CN/bench.ts"),
     en: () => import("./locales/en/bench.ts"),
   },
+  defaults: {
+    "zh-TW": () => import("./locales/zh-TW/defaults.ts"),
+    "zh-CN": () => import("./locales/zh-CN/defaults.ts"),
+    en: () => import("./locales/en/defaults.ts"),
+  },
   providers: {
     "zh-TW": () => import("./locales/zh-TW/providers.ts"),
     "zh-CN": () => import("./locales/zh-CN/providers.ts"),
@@ -255,7 +267,12 @@ export const loadSettingsMessages = async () => {
     loadLazy("mcp"),
   ]);
 };
-export const loadPlaygroundMessages = () => loadLazy("playground");
+/** What is said of a model: the engine's pages say it, and whatever has a model picker or says why a load failed. */
+export const loadModelMessages = () => loadLazy("models");
+/** The conversation's words, with the model picker's (the Studio and the agent say them too). */
+export const loadPlaygroundMessages = async () => {
+  await Promise.all([loadLazy("playground"), loadLazy("models")]);
+};
 export const loadStudioMessages = () => loadLazy("studio");
 export const loadPartMessages = () => loadLazy("parts");
 export const loadAgentMessages = () => loadLazy("agent");

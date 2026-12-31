@@ -19,9 +19,6 @@ const Read = lazyPart(() =>
 const Video = lazyPart(() =>
   import("./studio/VideoSection").then((m) => ({ default: m.VideoSection })),
 );
-const Voice = lazyPart(() =>
-  import("./studio/VoiceSection").then((m) => ({ default: m.VoiceSection })),
-);
 const Search = lazyPart(() =>
   import("./studio/SearchSection").then((m) => ({ default: m.SearchSection })),
 );
@@ -36,7 +33,6 @@ export const STUDIO_SECTIONS = [
   "speech",
   "transcribe",
   "read",
-  "voice",
   "search",
   "works",
 ] as const;
@@ -57,7 +53,6 @@ const SECTIONS = {
   speech: Speech,
   transcribe: Transcribe,
   read: Read,
-  voice: Voice,
   search: Search,
 };
 
@@ -105,28 +100,25 @@ function StudioPage({
           label: t(`studio.section.${key}`),
         }))}
       />
-      {/* A section once opened stays mounted, so a run goes on while another tab is read. The voice call
-          is the exception: it holds the microphone, and leaving it hangs up. */}
-      {STUDIO_SECTIONS.filter((key) =>
-        key === "voice"
-          ? visible && key === section
-          : key === section || seen.has(key),
-      ).map((key) => {
-        const Section = SECTIONS[key];
-        return (
-          <div key={key} hidden={key !== section}>
-            <Suspense
-              fallback={<div className="min-h-[28rem]" aria-hidden="true" />}
-            >
-              <Section
-                connection={connection}
-                engine={engine}
-                visible={visible && key === section}
-              />
-            </Suspense>
-          </div>
-        );
-      })}
+      {/* A section once opened stays mounted, so a run goes on while another tab is read. */}
+      {STUDIO_SECTIONS.filter((key) => key === section || seen.has(key)).map(
+        (key) => {
+          const Section = SECTIONS[key];
+          return (
+            <div key={key} hidden={key !== section}>
+              <Suspense
+                fallback={<div className="min-h-[28rem]" aria-hidden="true" />}
+              >
+                <Section
+                  connection={connection}
+                  engine={engine}
+                  visible={visible && key === section}
+                />
+              </Suspense>
+            </div>
+          );
+        },
+      )}
     </div>
   );
 }

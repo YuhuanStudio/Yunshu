@@ -36,7 +36,6 @@ const requests: Shape<typeof zh> = {
   "timeline.prefillDetailReload":
     "{cached} cached · {fresh} new tokens · prefix load {ms} ({tier})",
   "timeline.decodeDetail": "{tokens} output tokens · {tps} tok/s",
-  "timeline.label": "Timeline of request {id}",
   "timeline.track": "Request",
   "timeline.firstToken": "First token",
   "timeline.view": "View",
@@ -81,6 +80,9 @@ const requests: Shape<typeof zh> = {
   "tile.hitPage": "Weighted · {count} on this page",
   "tile.hitLatest": " · latest {value}%",
   "tile.hitName": "Prefix hit rate trend",
+  "detail.tokens": "Token mix",
+  "detail.cache": "Prefix cache",
+  "detail.pace": "Output pace",
   "detail.title": "Request details",
   "detail.close": "Close",
   "detail.closeSheet": "Close request details",
@@ -91,16 +93,11 @@ const requests: Shape<typeof zh> = {
   "detail.ended":
     "This request has finished or left the active list; the latest sample is kept below.",
   "detail.loadFailed": "Could not load request details",
-  "detail.copyId": "Copy request ID",
-  "detail.copy": "Copy",
   "detail.liveUpdated": "Live, updated {time}",
-  "detail.breakdownLabel": "Time breakdown",
   "detail.timelineNote":
     "The timeline is drawn to scale from server-measured stage timestamps. The engine does not store prompt or output text, so there are no input, output or reasoning tabs, only statistics.",
-  "detail.stagesLabel": "Stages and token breakdown",
   "detail.queuePosition": "Queue position",
   "detail.queueWait": "Estimated wait (server estimate)",
-  "detail.model": "Model",
   "detail.notReported": "Not reported",
   "detail.elapsed": "Elapsed",
   "detail.inputTokens": "Input tokens",
@@ -189,7 +186,6 @@ const requests: Shape<typeof zh> = {
   "cause.decodeLong":
     "Most time went to decoding {tokens} output tokens, {time} (normal speed).",
   "cause.balanced": "No single stage takes half or more; {total} in total.",
-  "detail.cause": "Where the time went",
   "detail.logs": "Logs around this request",
   "detail.tryPlayground": "Try this model in chat",
   "detail.tryPlaygroundWhy":

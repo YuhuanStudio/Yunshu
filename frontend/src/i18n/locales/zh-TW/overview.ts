@@ -21,7 +21,6 @@ const overview = {
   "phase.decode": "解碼",
   "phase.running": "執行",
   "phase.idle": "閒置",
-  "activity.rowActive": "活動請求",
   "lane.cancel": "取消",
   "lane.cancelFailed": "無法取消請求。",
   "lane.waiting": "等待輪到預填 · 前面還有 {ahead} 個",

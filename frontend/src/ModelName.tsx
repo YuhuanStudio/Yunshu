@@ -36,7 +36,8 @@ export function ModelName({
   meta?: ReactNode;
   eyebrow?: ReactNode;
   className?: string;
-  truncate?: boolean;
+  /** `"id"`: the name may wrap, the id keeps its one line. */
+  truncate?: boolean | "id";
   /** Make the block a link to the model's page (#/models/<id>). */
   link?: boolean;
   /** With `link`: the link covers the whole positioned parent (a clickable card). */
@@ -113,9 +114,11 @@ export function ModelInline({
   return (
     <span
       title={identity.named ? `${identity.name} · ${id}` : id}
-      className={`inline-flex min-w-0 max-w-full items-center gap-1.5 ${className}`}
+      className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 ${className}`}
     >
-      <LocalModelIcon id={id} size={16} />
+      <span className="flex self-center">
+        <LocalModelIcon id={id} size={16} />
+      </span>
       <span className="truncate">{identity.name}</span>
     </span>
   );

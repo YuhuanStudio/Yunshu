@@ -1,9 +1,11 @@
+import { Reasoned } from "./Reasoned";
+import { detailsLabels } from "./copy-labels.ts";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { isEmptyValue, pairText } from "./pair-text.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import { PageHead } from "./PageHead";
 import { useRouteAction } from "./useRouteAction";
-import { Details } from "./Details";
 import { downloadFailure } from "./load-failure.ts";
 import { t } from "./i18n/index.ts";
 import {
@@ -62,13 +64,11 @@ import { detailText } from "./errors";
 import { ByteValue } from "./ByteValue";
 import { HubSearch } from "./HubSearch";
 import { FitLines, useRepoFit } from "./DownloadFit";
-import { Reasoned } from "./Reasoned";
 import { StatusDot, type StatusTone } from "./StatusDot";
 import {
   elapsed,
   fixed,
   LocalModelIcon,
-  SectionCard,
   UnavailableNotice,
   type Engine,
 } from "./ui";
@@ -404,7 +404,7 @@ function JobState({ job }: { job: DownloadJob }) {
               icon={<Info />}
             />
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-72 space-y-2 text-xs">
+          <PopoverContent align="end" className="w-72 space-y-2">
             {notes.map((n) => (
               <p
                 key={n.text}
@@ -551,7 +551,7 @@ export default function Downloads({
         description={t("downloads.description")}
       />
       <SectionCard
-        icon={Download}
+        icon={<Download />}
         title={t("downloads.add.title")}
         description={t("downloads.add.description")}
       >
@@ -607,22 +607,20 @@ export default function Downloads({
           </div>
           {fit && <FitLines fit={fit} />}
           <div className="flex flex-wrap items-center gap-3">
-            <Reasoned
-              reason={
+            <Button
+              disabledReason={
                 !online
                   ? t("downloads.offlineReason")
                   : !valid
                     ? t("downloads.add.needRepo")
-                    : null
+                    : undefined
               }
+              type="submit"
+              disabled={!online || !valid || pending}
             >
-              <Button type="submit" disabled={!online || !valid || pending}>
-                <Download size={14} />
-                {pending
-                  ? t("downloads.add.checking")
-                  : t("downloads.add.start")}
-              </Button>
-            </Reasoned>
+              <Download size={14} />
+              {pending ? t("downloads.add.checking") : t("downloads.add.start")}
+            </Button>
             <span className="text-xs text-muted-foreground">
               {t("downloads.add.free")} <ByteValue bytes={free} />
             </span>
@@ -643,16 +641,14 @@ export default function Downloads({
             </p>
           )}
           {error && !shortfall && (
-            <div role="alert" className="text-sm text-error">
-              <p>{error.message}</p>
-              {detailText(error) && (
-                <Details label={t("downloads.details")}>
-                  <p className="mt-1 whitespace-pre-wrap break-words">
-                    {detailText(error)}
-                  </p>
-                </Details>
-              )}
-            </div>
+            <Alert
+              role="alert"
+              variant="error"
+              details={detailText(error) || undefined}
+              detailsLabels={detailsLabels()}
+            >
+              {error.message}
+            </Alert>
           )}
         </form>
         <Dialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
@@ -678,31 +674,31 @@ export default function Downloads({
           </DialogContent>
         </Dialog>
       </SectionCard>
-      <Card className="overflow-hidden p-0">
-        {data && data.jobs.length > 0 ? (
-          <DataTable
-            label={t("shell.page.downloads")}
-            columns={jobColumns({
-              wide,
-              busy: pending,
-              onCancel: (x) => void cancel(x),
-              onResume: resume,
-              onPause: (j) => void act(pauseDownload, j),
-              onFirst: (j) => void act(downloadFirst, j),
-            })}
-            rows={data.jobs}
-            rowProps={(j) => ({
-              "data-testid": "download-row",
-              "data-state": j.state,
-            })}
-            rowLabel={(j) => j.repo}
-            labels={tableLabels()}
-            rowHeight={52}
-            columnMenu={false}
-            // a phone cannot hold the figures beside the name: each job is a card
-            responsive
-          />
-        ) : (
+      {data && data.jobs.length > 0 ? (
+        <DataTable
+          label={t("shell.page.downloads")}
+          columns={jobColumns({
+            wide,
+            busy: pending,
+            onCancel: (x) => void cancel(x),
+            onResume: resume,
+            onPause: (j) => void act(pauseDownload, j),
+            onFirst: (j) => void act(downloadFirst, j),
+          })}
+          rows={data.jobs}
+          rowProps={(j) => ({
+            "data-testid": "download-row",
+            "data-state": j.state,
+          })}
+          rowLabel={(j) => j.repo}
+          labels={tableLabels()}
+          rowHeight={52}
+          columnMenu={false}
+          // a phone cannot hold the figures beside the name: each job is a card
+          responsive
+        />
+      ) : (
+        <Card className="overflow-hidden p-0">
           <StateMessage
             size="panel"
             status={data ? "empty" : "loading"}
@@ -712,8 +708,8 @@ export default function Downloads({
             }
             description={data ? t("downloads.emptyDescription") : undefined}
           />
-        )}
-      </Card>
+        </Card>
+      )}
       {data?.modelsDir && (
         <p className="text-xs text-muted-foreground">
           {t("downloads.dir")}{" "}

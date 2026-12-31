@@ -1,3 +1,4 @@
+import { Pressable } from "@yuhuanowo/yunui";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -12,6 +13,7 @@ import {
   HoverCardTrigger,
   IconButton,
   Badge,
+  toast,
 } from "@yuhuanowo/yunui";
 import {
   AgentChat,
@@ -20,6 +22,8 @@ import {
   type AgentChatMessage,
 } from "@yuhuanowo/yunui/ai";
 import {
+  ChatAttachment,
+  ChatAttachmentList,
   ChatHeader,
   GenerationStats,
   ReplyNotice,
@@ -30,9 +34,11 @@ import {
   Download,
   Ellipsis,
   Eraser,
+  FileText,
   ListChecks,
   ScrollText,
   Settings,
+  X,
 } from "lucide-react";
 import {
   chatListLabels,
@@ -47,25 +53,42 @@ import { GroupFace, MemberFace } from "./GroupFace.tsx";
 import { greeting } from "./GroupGreeting.tsx";
 import { lazyPart } from "./lazy-page";
 import { insertMention, mentionsIn } from "./group-mention.ts";
+import { useHandoff } from "./handoff.ts";
 import {
   newId,
   updateGroup,
   type Group,
   type GroupMember,
   type GroupMessage,
+  type RoomFile,
   roleLine,
   roleOf,
 } from "./group-store.ts";
 import { loadMcpEntries, mcpEntries } from "./mcp-lazy";
 import type { McpCall } from "./mcp-entries";
 import { useModelDirectory, nameOf as modelName } from "./model-directory";
-import { notYet } from "./not-yet.ts";
+import { bytesText } from "./byte-format";
+import { rememberEngine } from "./group-icon-ai.ts";
+import { keepFile, useRoomFiles } from "./group-files.ts";
+import { useLoadCapabilities } from "./model-capabilities.ts";
+import {
+  classifyFile,
+  DOCUMENT_ACCEPT,
+  IMAGE_TYPES,
+  MAX_FILES,
+  readDataUrl,
+} from "./playground-files.ts";
 import type { Connection } from "./api.ts";
+import { useEscStop } from "./use-esc-stop.ts";
 import { useGroupTalk } from "./useGroupTalk.ts";
 import type { Model } from "./ui";
 import { saveBlob } from "./save-blob.ts";
 
-const Markdown = lazyPart(() => import("./chat/AnswerMarkdown"));
+const Markdown = lazyPart(() => import("./chat/Answer"));
+const GeneratedPicture = lazyPart(() => import("./chat/GeneratedPicture"));
+const Picture = lazyPart(() =>
+  import("./PlaygroundDrawers").then((m) => ({ default: m.PlaygroundPicture })),
+);
 const plain = (text: string) => (
   <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</span>
 );
@@ -89,7 +112,14 @@ const exportRoom = (g: Group) =>
             .map((m) =>
               m.handoff
                 ? `_${t("groups.handoff", { from: nameIn(g, m.handoff.from), to: nameIn(g, m.handoff.to) })}_\n`
-                : `**${nameIn(g, m.from)}** (${new Date(m.at).toLocaleString(getLocale())})\n\n${m.text}\n`,
+                : `**${nameIn(g, m.from)}** (${new Date(m.at).toLocaleString(getLocale())})\n\n${[
+                    m.text,
+                    ...(m.files ?? []).map(
+                      (f) => `- ${f.name}${f.prompt ? `: ${f.prompt}` : ""}`,
+                    ),
+                  ]
+                    .filter(Boolean)
+                    .join("\n")}\n`,
             )
             .join("\n"),
       ],
@@ -186,11 +216,21 @@ export function GroupRoom({
   useModelDirectory();
   const [draft, setDraft] = useState("");
   const [to, setTo] = useState<string[]>([]);
+  const [pending, setPending] = useState<(RoomFile & { url: string })[]>([]);
+  const [viewing, setViewing] = useState<{ name: string; url: string } | null>(
+    null,
+  );
+  useEffect(() => rememberEngine(connection), [connection]);
+  useLoadCapabilities(connection, models.map((m) => m.id).join("\n"), true);
   const root = useRef<HTMLDivElement>(null);
   const { connectors, chosen } = useGroupConnectors(group, connection);
   const room = useGroupTalk(group.id, connection, models, chosen);
+  const urls = useRoomFiles(
+    group.messages.flatMap((m) => m.files?.map((f) => f.id) ?? []),
+  );
   const count = group.messages.length;
   const live = room.live;
+  useEscStop(() => !!live, room.stop);
   // the rows of tool calls are fetched when a room has some to show
   const [, drawn] = useState(false);
   const tooled =
@@ -211,8 +251,49 @@ export function GroupRoom({
     setTo((now) =>
       on ? [...new Set([...now, id])] : now.filter((x) => x !== id),
     );
-  const say = (text: string) => {
-    if (!text) return;
+  /** Add the chosen files; each is checked on its own and the rest still attach. */
+  async function addFiles(picked: File[]) {
+    let count = pending.length;
+    const problems = new Set<string>();
+    for (const file of picked) {
+      if (count >= MAX_FILES) {
+        problems.add(t("groups.files.tooMany", { n: MAX_FILES }));
+        break;
+      }
+      const how = classifyFile(file);
+      if ("refused" in how) {
+        // i18n-keys: groups.files.image, groups.files.doc
+        problems.add(tr(`groups.files.${how.refused}`));
+        continue;
+      }
+      try {
+        const url = await readDataUrl(file, how.mime);
+        count++;
+        setPending((now) =>
+          [
+            ...now,
+            {
+              id: `file_${newId()}`,
+              kind: how.kind,
+              name: file.name,
+              size: file.size,
+              url,
+            },
+          ].slice(0, MAX_FILES),
+        );
+      } catch {
+        problems.add(t("groups.files.unreadable", { name: file.name }));
+      }
+    }
+    problems.forEach((p) => toast.error(p));
+  }
+  useHandoff("group", (h) => {
+    if (h.group !== group.id) return false;
+    if (h.text) setDraft((d) => (d.trim() ? `${d}\n${h.text}` : h.text!));
+    if (h.file) void addFiles([h.file]);
+  });
+  const say = (text: string, attached: typeof pending = []) => {
+    if (!text && !attached.length) return;
     if (room.live) room.stop();
     const named = [
       ...new Set([
@@ -220,17 +301,26 @@ export function GroupRoom({
         ...mentionsIn(text, group.members),
       ]),
     ];
-    // a member that draws has no engine behind it in a room yet
-    if (named.some((id) => member(id)?.kind === "image")) notYet();
+    const files = attached.map(({ url, ...file }) => {
+      void keepFile(file.id, url);
+      return file;
+    });
     updateGroup(group.id, (g) => ({
       ...g,
       messages: [
         ...g.messages,
-        { id: newId(), at: Date.now(), text, to: named },
+        {
+          id: newId(),
+          at: Date.now(),
+          text,
+          to: named,
+          ...(files.length ? { files } : {}),
+        },
       ],
     }));
     setDraft("");
     setTo([]);
+    if (files.length) setPending([]);
     room.talk();
   };
   const focus = () =>
@@ -295,6 +385,66 @@ export function GroupRoom({
       </>
     ),
   });
+  /** One file as YunUI's attachment: a picture is a tile that opens. */
+  const attachment = (
+    f: RoomFile,
+    url: string | undefined,
+    action?: React.ReactNode,
+  ) => (
+    <ChatAttachment
+      key={f.id}
+      name={f.name}
+      data-testid={action ? "group-file-pending" : "group-file"}
+      actions={action}
+      {...(f.kind === "image" && url
+        ? {
+            size: "lg" as const,
+            preview: (
+              <img src={url} alt={f.name} className="size-full object-cover" />
+            ),
+            onOpen: () => setViewing({ name: f.name, url }),
+            openLabel: t("groups.files.open", { name: f.name }),
+          }
+        : {
+            meta: url
+              ? `${t("groups.files.document")} · ${bytesText(f.size)}`
+              : t("groups.files.gone"),
+            icon: <FileText size={16} />,
+          })}
+    />
+  );
+  /** What a member who draws made: the picture in its reply, or its place while it is drawn. */
+  const pictures = (
+    files: readonly RoomFile[],
+    running?: string,
+  ): AgentChatMessage["parts"] =>
+    (running ? [{ id: running, name: "", prompt: "" } as const] : files).map(
+      (f) => ({
+        id: f.id,
+        type: "node" as const,
+        node: (
+          <Suspense fallback={null}>
+            <GeneratedPicture
+              image={{
+                id: f.id,
+                status: running ? "running" : "done",
+                prompt: f.prompt,
+                url: urls.get(f.id),
+              }}
+              stopped={false}
+            />
+          </Suspense>
+        ),
+      }),
+    );
+  const note = (words: string) => (
+    <p
+      className="m-0 text-2xs text-muted-foreground"
+      data-testid="group-file-note"
+    >
+      {words}
+    </p>
+  );
   const row = (m: GroupMessage): AgentChatEntry => {
     if (m.handoff) {
       const from = member(m.handoff.from);
@@ -336,6 +486,11 @@ export function GroupRoom({
         role: "user",
         content: m.text,
         timestamp: new Date(m.at),
+        attachments: m.files?.length ? (
+          <ChatAttachmentList label={t("groups.files.sent")} className="mb-1.5">
+            {m.files.map((f) => attachment(f, urls.get(f.id)))}
+          </ChatAttachmentList>
+        ) : undefined,
         badges: names.length
           ? names.map((n) => <Badge key={n}>@{n}</Badge>)
           : undefined,
@@ -346,6 +501,10 @@ export function GroupRoom({
       id: m.id,
       timestamp: new Date(m.at),
       content: m.text,
+      ...(m.files?.length ? { parts: pictures(m.files), emptyText: "" } : {}),
+      footer: m.unseen
+        ? note(t("groups.files.unseen", { name: member(m.from)?.name ?? "?" }))
+        : undefined,
       badges: (
         <>
           {speaker.badges}
@@ -405,18 +564,41 @@ export function GroupRoom({
   });
   if (live) {
     const waiting = !live.text && !live.reasoning && !live.tools.length;
+    const drawing = live.drawing;
+    const asked = [...group.messages]
+      .reverse()
+      .find((m) => !m.from && !m.handoff);
     messages.push({
       ...who(member(live.from), live.model),
       id: live.id,
       content: live.text,
       streaming: true,
+      ...(drawing ? { parts: pictures([], live.id), emptyText: "" } : {}),
+      footer: drawing
+        ? asked?.files?.length
+          ? note(t("groups.draw.wordsOnly"))
+          : undefined
+        : live.unseen
+          ? note(
+              t("groups.files.unseen", {
+                name: member(live.from)?.name ?? "?",
+              }),
+            )
+          : undefined,
       ...thought(live.reasoning, live.thinkMs, !live.text),
       ...toolRows(live.tools),
       ...(waiting
         ? {
             status: {
-              label: t("groups.talk.thinking"),
-              phase: "thinking",
+              label: !drawing
+                ? t("groups.talk.thinking")
+                : drawing.total
+                  ? t("groups.draw.step", {
+                      step: drawing.step ?? 0,
+                      total: drawing.total,
+                    })
+                  : t("groups.draw.running"),
+              phase: drawing ? "acting" : "thinking",
               active: true,
             } satisfies AgentChatMessage["status"],
           }
@@ -450,9 +632,8 @@ export function GroupRoom({
                 {(group.picture || group.icon) && (
                   <GroupFace group={group} size={32} />
                 )}
-                <Button
-                  variant="ghost"
-                  className="h-auto min-w-0 flex-col items-start gap-0 rounded-xl px-2 py-1 text-foreground"
+                <Pressable
+                  className="flex min-w-0 flex-col items-start rounded-xl text-start"
                   data-testid="group-title"
                   title={t("work.groups.settings")}
                   aria-expanded={panelOpen}
@@ -465,7 +646,7 @@ export function GroupRoom({
                     {group.about ||
                       t("groups.count", { count: group.members.length })}
                   </span>
-                </Button>
+                </Pressable>
               </>
             }
             actions={
@@ -501,7 +682,7 @@ export function GroupRoom({
                         )}
                       </Button>
                     </HoverCardTrigger>
-                    <HoverCardContent align="end" className="w-64 p-2">
+                    <HoverCardContent align="end" className="w-64">
                       <ul className="m-0 flex max-h-72 list-none flex-col gap-1 overflow-y-auto p-0">
                         {group.members.map((m) => (
                           <li
@@ -589,11 +770,31 @@ export function GroupRoom({
           sendWhileLoading: true,
           value: draft,
           onChange: setDraft,
-          onSend: () => say(draft.trim()),
+          onSend: () => say(draft.trim(), pending),
+          allowSendEmpty: pending.length > 0,
           placeholder,
           minRows: 1,
-          attach: true,
-          onFiles: notYet,
+          // pictures are offered to any room: who cannot see them is told so
+          attach: { accept: [...IMAGE_TYPES, DOCUMENT_ACCEPT].join(",") },
+          onFiles: (files) => void addFiles(files),
+          attachments: pending.length ? (
+            <ChatAttachmentList label={t("groups.files.pending")}>
+              {pending.map((f) =>
+                attachment(
+                  f,
+                  f.url,
+                  <IconButton
+                    size="xs"
+                    icon={<X size={13} />}
+                    label={t("groups.files.remove", { name: f.name })}
+                    onClick={() =>
+                      setPending((now) => now.filter((x) => x.id !== f.id))
+                    }
+                  />,
+                ),
+              )}
+            </ChatAttachmentList>
+          ) : undefined,
           commandItems: commands,
           onCommandSelect: (c) => run(c.id),
           connectors,
@@ -648,6 +849,11 @@ export function GroupRoom({
           },
         }}
       />
+      {viewing && (
+        <Suspense fallback={null}>
+          <Picture picture={viewing} onClose={() => setViewing(null)} />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { t, tr, useLocale } from "./i18n/index.ts";
 import type { SessionSummary } from "./agent/api.ts";
 import { datedChats } from "./chat-notes.ts";
 import { copyText } from "./secure-context.ts";
-import { Empty, Head } from "./SidebarRows";
+import { SidebarSection } from "@yuhuanowo/yunui/patterns";
 
 /** The agent's sessions, in the sidebar where the conversations stand on the other pages: the same rows. */
 export default function AgentSessions({
@@ -98,18 +98,19 @@ export default function AgentSessions({
             session: s,
           })),
         ).map((g) => (
-          <div key={g.span}>
-            <Head
-              // i18n-keys: work.side.
-              title={tr(`work.side.${g.span}`)}
-            />
-            <div className="flex flex-col gap-0.5">
-              {g.rows.map((x) => row(x.session))}
-            </div>
-          </div>
+          <SidebarSection
+            key={g.span}
+            // i18n-keys: work.side.
+            title={tr(`work.side.${g.span}`)}
+          >
+            {g.rows.map((x) => row(x.session))}
+          </SidebarSection>
         ))
       ) : (
-        <Empty>{t("agent.noSessions")}</Empty>
+        <SidebarSection
+          title={t("agent.sessions")}
+          empty={t("agent.noSessions")}
+        />
       )}
     </div>
   );

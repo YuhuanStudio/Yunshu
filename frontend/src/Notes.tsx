@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Button, EmptyState, Sheet } from "@yuhuanowo/yunui";
 import { BookOpen, Plus } from "lucide-react";
@@ -40,7 +41,12 @@ function heightAt(area: HTMLTextAreaElement, offset: number) {
 const wideNow = (el: HTMLElement | null) => (el?.clientWidth ?? 0) >= 896;
 
 /** Notes: linked Markdown notes kept in this browser. */
-export default function Notes() {
+export default function Notes({
+  slot,
+}: {
+  /** The sidebar, where the notes are listed while it stands open beside the page. */
+  slot?: HTMLElement | null;
+}) {
   useLocale();
   const book = useLocalStore(noteStore);
   const desk = useLocalStore(noteDesk);
@@ -148,22 +154,30 @@ export default function Notes() {
     />
   );
 
+  const list = (className: string) => (
+    <NoteList
+      // a tag that was pressed starts the list's search afresh
+      key={tag.at}
+      query={tag.tag && `#${tag.tag}`}
+      book={book}
+      desk={desk}
+      onOpen={() => setReading(true)}
+      onQuickOpen={() => setQuick(true)}
+      className={className}
+      side={!!slot}
+    />
+  );
   return (
     <div
       ref={root}
       className="@container/notes flex min-h-0 flex-1 text-left"
       data-testid="notes"
     >
-      <NoteList
-        // a tag that was pressed starts the list's search afresh
-        key={tag.at}
-        query={tag.tag && `#${tag.tag}`}
-        book={book}
-        desk={desk}
-        onOpen={() => setReading(true)}
-        onQuickOpen={() => setQuick(true)}
-        className={`flex w-60 shrink-0 flex-col border-r border-border @max-2xl/notes:w-full @max-2xl/notes:border-r-0 ${reading ? "@max-2xl/notes:hidden" : ""}`}
-      />
+      {slot
+        ? createPortal(list("flex h-full min-h-0 flex-col"), slot)
+        : list(
+            `flex w-60 shrink-0 flex-col border-r border-border @max-2xl/notes:w-full @max-2xl/notes:border-r-0 ${reading ? "@max-2xl/notes:hidden" : ""}`,
+          )}
       <div
         className={`flex min-w-0 flex-1 ${reading ? "" : "@max-2xl/notes:hidden"}`}
       >

@@ -270,7 +270,7 @@ export default function Connectors() {
             )}
           </div>
         </CardHeader>
-        <CardContent className="flex-1 text-xs text-muted-foreground">
+        <CardContent className="flex-1">
           {mcp.errors[id] ? (
             <span role="alert" className="text-error">
               {mcp.errors[id]}
@@ -279,7 +279,7 @@ export default function Connectors() {
             about(id)
           )}
         </CardContent>
-        <CardFooter className="flex-wrap gap-2">
+        <CardFooter className="flex-wrap">
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             {where === "going" ? (
               <Spinner aria-hidden size="sm" />
@@ -298,7 +298,7 @@ export default function Connectors() {
             >
               {mcp.errors[id]
                 ? t("providers.connectors.retry")
-                : t("work.settings.cloud.connect")}
+                : t("work.settings.connectors.connect")}
             </Button>
           )}
           {attempt && (

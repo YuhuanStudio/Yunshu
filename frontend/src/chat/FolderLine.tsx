@@ -38,6 +38,7 @@ export function FolderLine({
   locked,
   onChange,
   onNew,
+  newLabel,
 }: {
   choices: readonly FolderChoice[];
   value?: string;
@@ -48,16 +49,18 @@ export function FolderLine({
   locked?: boolean;
   onChange: (id: string | null) => void;
   onNew?: () => void;
+  /** What `onNew` makes, where it is not a project. */
+  newLabel?: string;
 }) {
   const at = choices.find((c) => c.id === value);
-  const Icon = at ? Folder : MessageSquare;
+  const Icon = at || !none ? Folder : MessageSquare;
   const label = at?.name ?? none ?? t("playground.folder.choose");
   const key = (
     <Button
       size="sm"
       variant="ghost"
       title={at?.path || label}
-      className="min-w-0 gap-1.5"
+      className="min-w-0"
       data-testid="composer-folder"
     >
       <Icon aria-hidden className="size-3.5 shrink-0" />
@@ -70,7 +73,7 @@ export function FolderLine({
       {locked && at ? (
         <Popover>
           <PopoverTrigger asChild>{key}</PopoverTrigger>
-          <PopoverContent side="top" align="start" className="w-80 p-3">
+          <PopoverContent side="top" align="start" className="w-80">
             <p className="m-0 text-xs text-muted-foreground">
               {t("playground.folder.in")}
             </p>
@@ -100,7 +103,7 @@ export function FolderLine({
               onValueChange={(v) => onChange(v || null)}
             >
               {none && (
-                <DropdownMenuRadioItem value="" className="gap-2">
+                <DropdownMenuRadioItem value="">
                   <MessageSquare aria-hidden className="size-3.5 shrink-0" />
                   {none}
                 </DropdownMenuRadioItem>
@@ -109,7 +112,6 @@ export function FolderLine({
                 <DropdownMenuRadioItem
                   key={c.id}
                   value={c.id}
-                  className="gap-2"
                   title={c.path}
                   data-lines={c.path ? 2 : undefined}
                 >
@@ -130,7 +132,7 @@ export function FolderLine({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={onNew}>
                   <FolderPlus size={14} />
-                  {t("playground.folder.new")}
+                  {newLabel ?? t("playground.folder.new")}
                 </DropdownMenuItem>
               </>
             )}

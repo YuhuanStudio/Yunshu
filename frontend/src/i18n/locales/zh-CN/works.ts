@@ -43,6 +43,5 @@ const works: Shape<typeof zh> = {
   "kind.speech": "语音合成",
   "kind.transcribe": "转录",
   "kind.read": "识别文字",
-  "kind.voice": "语音对话",
 };
 export default works;

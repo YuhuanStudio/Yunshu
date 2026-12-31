@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@yuhuanowo/yunui";
 import type { Connection } from "./api";
+import { defaultVoice } from "./default-models.ts";
 
 /** The words of a reply without its marks: code blocks are left out, links keep their text. */
 export const spokenText = (markdown: string) =>
@@ -11,6 +12,31 @@ export const spokenText = (markdown: string) =>
     .replace(/[*_`~|]/g, "")
     .replace(/\s*\n\s*/g, "\n")
     .trim();
+
+/** What `/audio/speech` is asked: the words, in the default voice. */
+export async function speechBody(
+  connection: Connection,
+  model: string,
+  words: string,
+) {
+  const { getJson } = await import("./studio/studio-net");
+  const { parseVoices } = await import("./studio/studio-lib");
+  const listed = await getJson<unknown>(connection, "/audio/voices").then(
+    parseVoices,
+    () => [],
+  );
+  const { voice, gone } = defaultVoice(connection.baseUrl, listed);
+  if (gone) {
+    const { goneText } = await import("./default-gone.ts");
+    throw new Error(goneText(gone));
+  }
+  return {
+    model,
+    input: words,
+    response_format: "wav",
+    ...(voice ? { voice } : {}),
+  };
+}
 
 /** One reply read aloud at a time, by the engine's own speech model. */
 export function useReadAloud(connection: Connection) {
@@ -40,7 +66,7 @@ export function useReadAloud(connection: Connection) {
       const sound = await postBlob(
         connection,
         "/audio/speech",
-        { json: { model, input: words, response_format: "wav" } },
+        { json: await speechBody(connection, model, words) },
         ctl.signal,
       );
       if (ctl.signal.aborted) return;

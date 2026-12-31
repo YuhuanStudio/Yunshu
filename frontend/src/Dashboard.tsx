@@ -1,3 +1,4 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { ModelPicker } from "./LazyModelPicker";
 import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
@@ -103,8 +104,7 @@ import {
   supportsChat,
   runsAlone,
   type Engine,
-  StatValue,
-  Tile,
+  statFigure,
   TileGrid,
 } from "./ui";
 import { lazyPart } from "./lazy-page";
@@ -317,7 +317,6 @@ function RequestLane({
                 size="sm"
                 variant="secondary"
                 // on a phone the line under the row is close: the button stays within it
-                className="max-sm:h-6"
                 aria-label={t("overview.lane.cancel")}
                 onClick={() => {
                   void cancelRequest(connection, row.request_id).then(
@@ -595,34 +594,36 @@ export function Dashboard({
           title={t("overview.page.title")}
           description={t("overview.page.descConnect")}
         />
-        <Card className="p-4">
-          <EmptyState
-            size="inline"
-            icon={<Server size={22} strokeWidth={1.5} />}
-            title={t("overview.connect.title")}
-            description={t("overview.connect.desc")}
-            action={
-              <Button onClick={() => navigate("settings")}>
-                {t("overview.connect.action")}
-                <ArrowRight size={14} />
-              </Button>
-            }
-          />
-          <ol className="mt-4 grid gap-4 sm:grid-cols-3">
-            {(["1", "2", "3"] as const).map((n) => (
-              <li key={n}>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {`0${n}`}
-                </span>
-                <h2 className="mt-2 text-ui font-medium">
-                  {tr(`overview.connect.step${n}.title`)}
-                </h2>
-                <p className="mt-1 text-caption">
-                  {tr(`overview.connect.step${n}.desc`)}
-                </p>
-              </li>
-            ))}
-          </ol>
+        <Card>
+          <div className="p-4">
+            <EmptyState
+              size="inline"
+              icon={<Server size={22} strokeWidth={1.5} />}
+              title={t("overview.connect.title")}
+              description={t("overview.connect.desc")}
+              action={
+                <Button onClick={() => navigate("settings")}>
+                  {t("overview.connect.action")}
+                  <ArrowRight size={14} />
+                </Button>
+              }
+            />
+            <ol className="mt-4 grid gap-4 sm:grid-cols-3">
+              {(["1", "2", "3"] as const).map((n) => (
+                <li key={n}>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {`0${n}`}
+                  </span>
+                  <h2 className="mt-2 text-ui font-medium">
+                    {tr(`overview.connect.step${n}.title`)}
+                  </h2>
+                  <p className="mt-1 text-caption">
+                    {tr(`overview.connect.step${n}.desc`)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
         </Card>
         <GroupLabel as="h2" title={t("overview.connect.curl")} />
         <CodeBlock code={curl} language="bash" filename={baseUrl} />
@@ -664,15 +665,17 @@ export function Dashboard({
             }
           />
         ) : (
-          <Card className="min-w-0 p-0">
-            <StateMessage
-              size="panel"
-              title={
-                status
-                  ? t("overview.models.none")
-                  : t("overview.models.connectFirst")
-              }
-            />
+          <Card className="min-w-0">
+            <div className="p-0">
+              <StateMessage
+                size="panel"
+                title={
+                  status
+                    ? t("overview.models.none")
+                    : t("overview.models.connectFirst")
+                }
+              />
+            </div>
           </Card>
         )}
       </section>
@@ -708,7 +711,7 @@ export function Dashboard({
             disabled:
               !online ||
               !status?.models.some(
-                (model) => model.loaded && supportsChat(model),
+                (model) => supportsChat(model) && runsAlone(model),
               ),
             onSelect: () => navigate("playground"),
           },
@@ -793,7 +796,7 @@ export function Dashboard({
           skeleton={
             <TileGrid data-stat-grid="">
               {[0, 1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-24 rounded-lg" />
+                <Skeleton key={i} className="h-24" />
               ))}
             </TileGrid>
           }
@@ -811,22 +814,28 @@ export function Dashboard({
                 </p>
               )}
               <TileGrid
-                className={`max-[42rem]:[&>:last-child]:col-span-2 @min-[42rem]/page:grid-cols-[1fr_1fr_1.3fr_1fr_1fr] ${dim}`}
+                className={`tabular-nums max-[42rem]:[&>:last-child]:col-span-2 @min-[42rem]/page:grid-cols-[1fr_1fr_1.3fr_1fr_1fr] ${dim}`}
                 data-testid="overview-stats"
                 data-stat-grid=""
               >
                 <SpeedPair status={status} />
-                <Tile
-                  wrapSubtext
+                <StatCard
                   compact
+                  wrapSubtext={2}
+                  className="h-full"
                   icon={Timer}
                   label={t("overview.stats.ttft")}
+                  unit={
+                    ttft.median == null
+                      ? undefined
+                      : statFigure(formatMs(ttft.median)).unit
+                  }
                   value={
                     <span title={t("overview.tip.ttft")}>
                       {ttft.median == null ? (
                         <NoValue testId="ttft-none" />
                       ) : (
-                        <StatValue text={formatMs(ttft.median)} />
+                        statFigure(formatMs(ttft.median)).value
                       )}
                     </span>
                   }
@@ -840,9 +849,10 @@ export function Dashboard({
                         )
                   }
                 />
-                <Tile
-                  wrapSubtext
+                <StatCard
                   compact
+                  wrapSubtext={2}
+                  className="h-full"
                   icon={Gauge}
                   label={t("overview.stats.prefixRate")}
                   value={
@@ -866,11 +876,13 @@ export function Dashboard({
                       : prefixHitWindow(hit, recentRequests.supported === true)
                   }
                 />
-                <Tile
-                  wrapSubtext
+                <StatCard
                   compact
+                  wrapSubtext={2}
+                  className="h-full"
                   icon={HardDrive}
                   label={t("overview.stats.metal")}
+                  unit="GB"
                   value={
                     <HugWidth>
                       <span
@@ -881,9 +893,6 @@ export function Dashboard({
                           value={memory?.active_gb ?? null}
                           digits={1}
                         />
-                      </span>
-                      <span className="ml-1 text-xs font-normal text-muted-foreground">
-                        GB
                       </span>
                     </HugWidth>
                   }
@@ -994,7 +1003,7 @@ export function Dashboard({
           className={`flex min-w-0 flex-col gap-3 p-4 @max-[60rem]/page:order-1 ${quiet ? "invisible" : ""}`}
         >
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-ui font-medium">
+            <h2>
               {t("overview.active.title")}
               {status && (
                 <span className="ml-2 text-muted-foreground tabular-nums">
@@ -1245,10 +1254,7 @@ export function Dashboard({
                 }
               >
                 {!memory ? (
-                  <EmptyValue
-                    className="text-ui font-medium"
-                    label={<>{t("overview.health.checking")}</>}
-                  />
+                  <EmptyValue label={<>{t("overview.health.checking")}</>} />
                 ) : (
                   <p className="text-base font-medium tabular-nums">
                     <HugWidth>

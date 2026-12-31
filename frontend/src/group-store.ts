@@ -15,6 +15,16 @@ export interface GroupMember {
   /** What it may do to the work folder; absent is read only. */
   permission?: "writer" | "reviewer";
 }
+/** A file on a message. Its bytes are in group-files, never in the room itself. */
+export interface RoomFile {
+  id: string;
+  kind: "image" | "doc";
+  name: string;
+  /** Bytes. */
+  size: number;
+  /** A picture a member drew: the words it was drawn from. */
+  prompt?: string;
+}
 export interface GroupMessage {
   id: string;
   at: number;
@@ -34,6 +44,9 @@ export interface GroupMessage {
     ttftMs?: number;
     latencyMs: number;
   };
+  files?: RoomFile[];
+  /** Pictures the answering model could not see, and so was not sent. */
+  unseen?: number;
   /** An answer that is not whole. */
   cut?: "stopped" | "failed";
   /** Work passing from one member to another, shown as its own row. */
@@ -45,18 +58,10 @@ export interface Group {
   about: string;
   folder: string;
   answers: "auto" | "lead" | "all";
-  approval: "risky" | "always" | "auto";
-  /** "needed" is when you turn it on; "always" keeps every message going. */
-  keep: "needed" | "always" | "off";
-  /** The limits of a kept-on run, in dollars and hours. */
-  keepCost?: number;
-  keepHours?: number;
   members: GroupMember[];
   lead: string;
   messages: GroupMessage[];
   createdAt: number;
-  /** The most one message may cost, in dollars; 0 is no limit. A preference until runs exist. */
-  cap?: number;
   /** A chosen picture, as a small data URL. */
   picture?: string;
   /** A chosen mark; without one the group wears its members'. */
@@ -65,11 +70,6 @@ export interface Group {
   /** MCP servers switched on for this room. */
   connectors?: string[];
 }
-export const SPEND_CAPS: readonly number[] = [1, 2, 5, 10, 20, 0];
-export const DEFAULT_CAP = 5;
-export const KEEP_COSTS: readonly number[] = [5, 10, 20, 50];
-export const KEEP_HOURS: readonly number[] = [6, 12, 24, 72, 168];
-
 export const MEMBER_COLORS: readonly YunUIPalette[] = [
   "blue",
   "green",

@@ -1,14 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@yuhuanowo/yunui";
+import { Button } from "@yuhuanowo/yunui";
 import { GroupLabel, PageHeader } from "@yuhuanowo/yunui/patterns";
-import { MoreHorizontal } from "lucide-react";
 import { t } from "./i18n/index.ts";
 import { InSettings, useMinWidth } from "./ui";
 
@@ -33,10 +26,9 @@ export const ActionSlot = createContext<HTMLElement | null | undefined>(
 );
 
 /**
- * A page's heading and actions. From 640 px up it is YunUI's PageHeader with every action as a button.
- * On a phone the top bar and the page tabs already say which page this is, so the title stays for
- * screen readers only, the description is dropped, and the actions fit one row: the primary one stays,
- * the rest sit in a "..." menu.
+ * A page's heading and actions, as YunUI's PageHeader with the actions as a list: every button where there is room, the
+ * primary ones and a "More" menu where there is not. On a phone the top bar and the page tabs already say which page
+ * this is, so the title stays for screen readers only and the description is dropped.
  */
 export function PageHead({
   title,
@@ -61,22 +53,19 @@ export function PageHead({
         {a.label}
       </Button>
     );
+  const buttons = () =>
+    actions.map((a) => (
+      <span key={a.key} className="contents">
+        {button(a)}
+      </span>
+    ));
   const slot = useContext(ActionSlot);
   const inSettings = useContext(InSettings);
   if (slot !== undefined && wide)
     return (
       <>
         <h1 className="sr-only">{title}</h1>
-        {slot &&
-          actions.length > 0 &&
-          createPortal(
-            actions.map((a) => (
-              <span key={a.key} className="contents">
-                {button(a)}
-              </span>
-            )),
-            slot,
-          )}
+        {slot && actions.length > 0 && createPortal(buttons(), slot)}
       </>
     );
   // A settings section is headed as the others in that window are, not as a page of its own.
@@ -88,71 +77,41 @@ export function PageHead({
         description={description}
         action={
           actions.length ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {actions.map((a) => (
-                <span key={a.key} className="contents">
-                  {button(a)}
-                </span>
-              ))}
-            </div>
+            <div className="flex flex-wrap items-center gap-2">{buttons()}</div>
           ) : undefined
         }
       />
     );
-  if (wide)
-    return (
-      <PageHeader
-        title={title}
-        description={description}
-        actions={
-          actions.length ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {actions.map((a) => (
-                <span key={a.key} className="contents">
-                  {button(a)}
-                </span>
-              ))}
-            </div>
-          ) : undefined
-        }
-      />
-    );
-  const kept = actions.filter((a) => a.primary);
-  const folded = actions.filter((a) => !a.primary && a.onSelect);
-  return (
-    <div className="flex items-center justify-end gap-2 empty:hidden">
-      <h1 className="sr-only">{title}</h1>
-      {kept.map((a) => (
+  // an action that is more than a press (a dialog's own trigger) cannot go into the list: it stands beside it
+  const own = actions.filter((a) => a.node && (wide || a.primary));
+  const header = (
+    <PageHeader
+      className="min-w-0 flex-1"
+      title={wide ? title : <span className="sr-only">{title}</span>}
+      description={wide ? description : undefined}
+      moreLabel={t("shell.page.moreActions")}
+      actions={actions
+        .filter((a) => !a.node && (a.onSelect || a.primary))
+        .map((a) => ({
+          key: a.key,
+          label: a.label as string,
+          icon: a.icon,
+          onSelect: a.onSelect,
+          disabled: a.disabled,
+          primary: a.primary,
+        }))}
+    />
+  );
+  return own.length ? (
+    <div className="flex items-start gap-2">
+      {header}
+      {own.map((a) => (
         <span key={a.key} className="contents">
-          {button(a)}
+          {a.node}
         </span>
       ))}
-      {folded.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              data-testid="page-more"
-              size="sm"
-              variant="secondary"
-              aria-label={t("shell.page.moreActions")}
-            >
-              <MoreHorizontal size={16} />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {folded.map((a) => (
-              <DropdownMenuItem
-                key={a.key}
-                disabled={a.disabled}
-                onSelect={a.onSelect}
-              >
-                {a.icon}
-                {a.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
     </div>
+  ) : (
+    header
   );
 }

@@ -43,6 +43,5 @@ const works: Shape<typeof zh> = {
   "kind.speech": "Speech",
   "kind.transcribe": "Transcript",
   "kind.read": "Text reading",
-  "kind.voice": "Voice talk",
 };
 export default works;

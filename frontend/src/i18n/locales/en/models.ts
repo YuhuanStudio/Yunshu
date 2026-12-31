@@ -3,7 +3,11 @@ import type { Shape } from "../../types.ts";
 
 const models: Shape<typeof zh> = {
   memoryTaken:
-    "Memory of this model was given to {by}; its next first answer may take longer.",
+    "Memory of this model was given up; its next first answer may be slower.",
+  memoryTakenRequest:
+    "Memory of this model was given to a request; its next first answer may be slower.",
+  memoryTakenLoading:
+    "Memory of this model was given to loading {model}; its next first answer may be slower.",
   "state.failed": "Failed to load",
   "state.loading": "Loading",
   "state.loaded": "Loaded",

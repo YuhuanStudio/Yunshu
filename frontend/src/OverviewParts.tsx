@@ -1,3 +1,4 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { pairOf } from "./pair-text.ts";
 import {
   Button,
@@ -27,7 +28,7 @@ import { LiveNumber } from "./LiveNumber";
 import { livePrefillTps } from "./series";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { loadFailure } from "./load-failure.ts";
-import { clock, elapsed, fixed, number, Slot, useMinWidth, Tile } from "./ui";
+import { clock, elapsed, fixed, number, Slot, useMinWidth } from "./ui";
 import { HEALTH_TARGET, type Verdict } from "./health";
 
 // Idle is the absence of a lit phase, never a pill of its own: the top pill and the status band already say it.
@@ -158,9 +159,6 @@ export function StateStrip({
                 >
                   <Badge
                     size="md"
-                    className={
-                      lit ? undefined : "border-transparent opacity-50"
-                    }
                     variant={lit ? "secondary" : "outline"}
                     icon={<StatusIndicator status={dot(id, lit)} />}
                   >
@@ -207,9 +205,10 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
     tip: string,
   ) => (
     <div className="contents" data-testid={testId} title={tip}>
-      <Tile
-        wrapSubtext
+      <StatCard
         compact
+        wrapSubtext={2}
+        className="h-full"
         icon={icon}
         label={term}
         value={
@@ -225,12 +224,10 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
                   jumpKey={headline.kind}
                 />
               </span>
-              <span className="ml-1 text-xs font-normal text-muted-foreground">
-                tok/s
-              </span>
             </HugWidth>
           )
         }
+        unit={headline.value == null ? undefined : "tok/s"}
         subtext={
           <>
             {/* one text node and two lines held for it: nothing is cut, and the card keeps its
@@ -475,11 +472,7 @@ export function FoldSection({
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger asChild>
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full justify-between px-4"
-        >
+        <Button variant="outline" size="lg" className="w-full justify-between">
           {title}
           <ChevronDown
             size={15}

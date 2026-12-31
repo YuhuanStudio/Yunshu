@@ -1,3 +1,7 @@
+import { detailsLabels } from "./copy-labels.ts";
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
+import { createElement } from "react";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { activity, waitingPart } from "./engineView";
@@ -55,7 +59,6 @@ import {
 import { ApiError, type Connection, type EngineStatus } from "./api";
 import { requestServerJson } from "./management-api";
 import { detailText } from "./errors.ts";
-import { ErrorNote } from "./error-note";
 import { ByteValue } from "./ByteValue";
 import { ModelEntity } from "@yuhuanowo/yunui/model";
 import { tableLabels } from "./data-table-labels";
@@ -65,14 +68,12 @@ import { has, t, tr } from "./i18n/index.ts";
 import { list } from "./i18n/format.ts";
 import {
   LocalModelIcon,
-  SectionCard,
-  StatValue,
+  statFigure,
   modelLabel,
   clock,
   elapsed,
   number,
   type Engine,
-  Tile,
   TileGrid,
 } from "./ui";
 const groups = {
@@ -563,20 +564,19 @@ export function Diagnostics({
       {hasSystem && (
         <TileGrid data-stat-grid="" data-testid="resource-readouts">
           {hasSystem && (
-            <Tile
-              wrapSubtext
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Cpu}
               label="CPU"
               value={
-                refused ? (
-                  t("diagnostics.stat.noAccess")
-                ) : (
-                  <StatValue
-                    text={number(metric(at(system, "cpu", "percent")))}
-                    unit="%"
-                  />
-                )
+                refused
+                  ? t("diagnostics.stat.noAccess")
+                  : statFigure(
+                      number(metric(at(system, "cpu", "percent"))),
+                      "%",
+                    ).value
               }
               subtext={
                 metric(at(system, "cpu", "logical_cores")) != null
@@ -588,20 +588,19 @@ export function Diagnostics({
             />
           )}
           {hasSystem && (
-            <Tile
-              wrapSubtext
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Activity}
               label={t("diagnostics.stat.unifiedMemory")}
               value={
-                refused ? (
-                  t("diagnostics.stat.noAccess")
-                ) : (
-                  <StatValue
-                    text={number(metric(at(system, "memory", "percent")))}
-                    unit="%"
-                  />
-                )
+                refused
+                  ? t("diagnostics.stat.noAccess")
+                  : statFigure(
+                      number(metric(at(system, "memory", "percent"))),
+                      "%",
+                    ).value
               }
               subtext={
                 gb(at(system, "memory", "used_bytes")) != null
@@ -612,19 +611,25 @@ export function Diagnostics({
               }
             />
           )}
-          <Tile
-            wrapSubtext
+          <StatCard
             compact
+            wrapSubtext={2}
+            className="h-full"
             icon={Database}
+            unit={
+              (status?.memory.active_gb ??
+                gb(at(system, "gpu", "active_bytes"))) == null
+                ? undefined
+                : "GB"
+            }
             label={t("diagnostics.stat.metalActive")}
             value={
-              <StatValue
-                text={number(
+              statFigure(
+                number(
                   status?.memory.active_gb ??
                     gb(at(system, "gpu", "active_bytes")),
-                )}
-                unit="GB"
-              />
+                ),
+              ).value
             }
             subtext={
               status
@@ -635,9 +640,10 @@ export function Diagnostics({
             }
           />
           {/* always there: without it the row had a hole while the engine is away or another tab is open */}
-          <Tile
-            wrapSubtext
+          <StatCard
             compact
+            wrapSubtext={2}
+            className="h-full"
             icon={Server}
             label={t("diagnostics.stat.requestsProcessed")}
             value={number(metric(at(engineCounters, "requests_processed")), 0)}
@@ -651,7 +657,7 @@ export function Diagnostics({
       )}
       {refused && <AdminKeyButton baseUrl={connection.baseUrl} />}
       <SectionCard
-        icon={HeartPulse}
+        icon={<HeartPulse />}
         title={t("diagnostics.health.title")}
         data-testid="health-checks"
         action={
@@ -727,7 +733,7 @@ export function Diagnostics({
                   </StatusIndicator>
                 }
                 description={
-                  <span className="block pl-4" title={check.title}>
+                  <span className="block pl-3" title={check.title}>
                     {check.hint}
                   </span>
                 }
@@ -805,13 +811,16 @@ export function Diagnostics({
                 </p>
               )}
               {check.bar && (
-                <SegmentedBar
-                  className="mt-2 pl-4"
-                  height={10}
-                  total={check.bar.total}
-                  segments={[{ value: check.bar.value, tone: check.bar.tone }]}
-                  label={`${check.name}: ${check.value}`}
-                />
+                <div className="mt-2 pl-4">
+                  <SegmentedBar
+                    height={10}
+                    total={check.bar.total}
+                    segments={[
+                      { value: check.bar.value, tone: check.bar.tone },
+                    ]}
+                    label={`${check.name}: ${check.value}`}
+                  />
+                </div>
               )}
             </li>
           ))}
@@ -828,7 +837,7 @@ export function Diagnostics({
       />
       {debugOff && (
         <SectionCard
-          icon={Server}
+          icon={<Server />}
           title={t("diagnostics.off.title")}
           description={t("diagnostics.off.description")}
           data-testid="debug-disabled"
@@ -935,7 +944,7 @@ export function Diagnostics({
           </div>
           <StableHeight watch={group} panelsClassName="space-y-6">
             {loading && (
-              <Card className="p-2">
+              <Card>
                 <StateMessage
                   size="panel"
                   status="loading"
@@ -950,7 +959,7 @@ export function Diagnostics({
             )}
             {group === "requests" && request !== undefined && (
               <SectionCard
-                icon={Timer}
+                icon={<Timer />}
                 title={t("diagnostics.latency.title")}
                 description={t("diagnostics.latency.description")}
               >
@@ -970,7 +979,7 @@ export function Diagnostics({
             )}
             {group === "memory" && (
               <SectionCard
-                icon={MemoryStick}
+                icon={<MemoryStick />}
                 title={t("models.detail.holders.title")}
                 description={t("models.detail.holders.description")}
               >
@@ -980,13 +989,13 @@ export function Diagnostics({
             {results.map((row) => (
               <SectionCard
                 key={row.key}
-                icon={groupIcon[group]}
+                icon={createElement(groupIcon[group])}
                 title={groupTitle(row.key)}
                 description={<span className="font-mono">{row.path}</span>}
                 className="min-w-0"
                 action={
                   <StatusIndicator
-                    className="gap-1.5 text-xs text-muted-foreground"
+                    className="text-muted-foreground"
                     status={row.error ? (calm ? "neutral" : "away") : "online"}
                   >
                     {row.error
@@ -1002,17 +1011,18 @@ export function Diagnostics({
                 }
               >
                 {row.error ? (
-                  <ErrorNote
-                    tone="muted"
-                    message={
+                  <StateMessage
+                    size="line"
+                    role="status"
+                    title={
                       calm ? t(`diagnostics.calm.${calm}.hint`) : row.error
                     }
-                    detail={calm ? undefined : row.detail}
-                    className="text-sm"
+                    details={calm ? undefined : row.detail}
+                    detailsLabels={detailsLabels()}
                   />
                 ) : (
                   <div className="space-y-4">
-                    <DetailList className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
+                    <DetailList className="grid gap-x-8 sm:grid-cols-2">
                       {Object.entries(
                         row.data && typeof row.data === "object"
                           ? row.data

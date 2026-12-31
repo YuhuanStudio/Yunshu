@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { docHref } from "./docs/links.ts";
 import type { SearchHit } from "./docs/types.ts";
+import type { ChatHit } from "./find-words.ts";
 import {
   LOCALES,
   LOCALE_NAMES,
@@ -165,7 +166,11 @@ export default function ShellPalette({
     onSelect: () => go(docHref(h.slug, h.heading?.id)),
   }));
   // ⌘K also finds conversations, by name and by what was said.
-  const [chatHits, setChatHits] = useState<{ id: string; title: string }[]>([]);
+  const [chatHits, setChatHits] = useState<ChatHit[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    return () => void import("./find-chats").then((m) => m.closeChats());
+  }, [open]);
   useEffect(() => {
     if (!open || q.length < 2) {
       setChatHits([]);
@@ -185,9 +190,17 @@ export default function ShellPalette({
   const chatItems: CommandPaletteItem[] = chatHits.map((h) => ({
     id: "chat:" + h.id,
     title: h.title || t("shell.nav.newChat"),
+    description: h.snippet,
     icon: <MessageSquare size={14} />,
     group: t("shell.page.playground"),
-    onSelect: () => go(routeHref("playground", { action: "open", chat: h.id })),
+    onSelect: () =>
+      go(
+        routeHref("playground", {
+          action: "open",
+          chat: h.id,
+          ...(h.message === undefined ? {} : { message: String(h.message) }),
+        }),
+      ),
   }));
   const listed = [
     ...chatItems,

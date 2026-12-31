@@ -6,3 +6,9 @@ export const copyLabels = (copy: string = t("common.copy")) => ({
   copied: t("common.copied"),
   failed: t("common.copyFailed"),
 });
+
+/** The words of the folded raw error that Alert, StateMessage and EmptyState take as `details`. */
+export const detailsLabels = () => ({
+  details: t("common.details"),
+  ...copyLabels(),
+});

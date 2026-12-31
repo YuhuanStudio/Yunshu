@@ -1,3 +1,4 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { useState } from "react";
 import {
   Button,
@@ -12,15 +13,12 @@ import { ChartCard, SeriesChart } from "./AnalyticsPanels";
 import type { HostTelemetry, HostSystem } from "./host-api";
 import type { HostState } from "./host-hook";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
-import { clock, fixed, number, Tile } from "./ui";
+import { clock, fixed, number } from "./ui";
 
 /** A sample older than this is stale: the values stay (dimmed) and the age says so. */
 export const HOST_STALE_S = 6;
 
 const dash = "—";
-const unit = (u: string) => (
-  <span className="ml-1 text-xs font-normal text-muted-foreground">{u}</span>
-);
 const reasonOf = (r: Record<string, string>, ...keys: string[]) =>
   keys.map((k) => r[k]).find(Boolean) ?? undefined;
 
@@ -32,7 +30,8 @@ function Reading({
   reason,
 }: {
   v: number | null;
-  u: string;
+  /** Where there is no stat card to hold it. */
+  u?: string;
   digits?: number;
   reason?: string;
 }) {
@@ -41,7 +40,7 @@ function Reading({
   return (
     <>
       {digits > 0 ? fixed(v, digits) : number(v, 0)}
-      {unit(u)}
+      {u && <span className="ms-1 text-muted-foreground">{u}</span>}
     </>
   );
 }
@@ -129,15 +128,16 @@ export function HostPanel({
             data-stat-grid=""
             data-testid="host-stats"
           >
-            <Tile
-              wrapSubtext
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Zap}
               label={t("overview.host.gpuPower")}
+              unit={tm.watts.gpu == null ? undefined : "W"}
               value={
                 <Reading
                   v={tm.watts.gpu}
-                  u="W"
                   digits={1}
                   reason={reasonOf(r, "watts.gpu", "watts")}
                 />
@@ -150,15 +150,16 @@ export function HostPanel({
                   : t("overview.host.domainsSumUnknown")
               }
             />
-            <Tile
-              wrapSubtext
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Activity}
               label={t("overview.host.gpuClock")}
+              unit={tm.gpu.frequencyMhz == null ? undefined : "MHz"}
               value={
                 <Reading
                   v={tm.gpu.frequencyMhz}
-                  u="MHz"
                   reason={reasonOf(r, "gpu.frequency_mhz", "gpu")}
                 />
               }
@@ -170,15 +171,16 @@ export function HostPanel({
                   : t("overview.host.activeUnknown")
               }
             />
-            <Tile
-              wrapSubtext
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Thermometer}
               label={t("overview.host.die")}
+              unit={tm.temperature.dieMaxC == null ? undefined : "°C"}
               value={
                 <Reading
                   v={tm.temperature.dieMaxC}
-                  u="°C"
                   reason={reasonOf(r, "temperature.die_max_c", "temperature")}
                 />
               }
@@ -190,9 +192,10 @@ export function HostPanel({
                   : t("overview.host.dieMax")
               }
             />
-            <Tile
-              wrapSubtext
+            <StatCard
               compact
+              wrapSubtext={2}
+              className="h-full"
               icon={Cpu}
               label={t("overview.host.thermal")}
               value={

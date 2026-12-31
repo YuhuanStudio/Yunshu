@@ -31,7 +31,6 @@ const requests = {
   "timeline.prefillDetailReload":
     "命中 {cached} token · 新增 {fresh} token · 前綴載入 {ms}（{tier}）",
   "timeline.decodeDetail": "輸出 {tokens} token · {tps} tok/s",
-  "timeline.label": "請求 {id} 時間軸",
   "timeline.track": "請求",
   "timeline.firstToken": "首 token",
   "timeline.view": "檢視",
@@ -74,6 +73,9 @@ const requests = {
   "tile.hitPage": "加權 · 本頁 {count} 筆",
   "tile.hitLatest": " · 最近 {value}%",
   "tile.hitName": "快取命中率趨勢",
+  "detail.tokens": "Token 組成",
+  "detail.cache": "前綴快取",
+  "detail.pace": "輸出節奏",
   "detail.title": "請求詳情",
   "detail.close": "關閉",
   "detail.closeSheet": "關閉請求詳情",
@@ -82,16 +84,11 @@ const requests = {
   "detail.idMismatch": "服務回傳了不同的請求 ID",
   "detail.ended": "此請求已結束或已不在活動清單；下方保留最近採樣。",
   "detail.loadFailed": "無法取得請求詳情",
-  "detail.copyId": "複製請求 ID",
-  "detail.copy": "複製",
   "detail.liveUpdated": "即時更新 {time}",
-  "detail.breakdownLabel": "耗時分解",
   "detail.timelineNote":
     "時間軸依伺服器量測的階段時間點等比例繪製。引擎不保存 prompt 與輸出文字，因此沒有輸入／輸出／推理分頁，只顯示統計。",
-  "detail.stagesLabel": "階段與 token 組成",
   "detail.queuePosition": "佇列位置",
   "detail.queueWait": "預估等待（服務端估計）",
-  "detail.model": "模型",
   "detail.notReported": "未回報",
   "detail.elapsed": "經過時間",
   "detail.inputTokens": "輸入 token",
@@ -176,7 +173,6 @@ const requests = {
   "cause.decodeLong":
     "主要時間花在解碼：輸出 {tokens} token，共 {time}（速度正常）。",
   "cause.balanced": "沒有單一階段占一半以上，總計 {total}。",
-  "detail.cause": "時間花在哪裡",
   "detail.logs": "查看這段時間的日誌",
   "detail.tryPlayground": "在對話中試用此模型",
   "detail.tryPlaygroundWhy":

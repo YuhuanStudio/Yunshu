@@ -1,7 +1,9 @@
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import type { ReactNode } from "react";
 import { Hourglass } from "lucide-react";
-import { SettingRow } from "@yuhuanowo/yunui/patterns";
-import { SectionCard, elapsed, number, type Engine } from "./ui";
+
+import { elapsed, number, type Engine } from "./ui";
 import { t, tr } from "./i18n/index.ts";
 
 type Wait = {
@@ -107,56 +109,26 @@ function reasonText(reason: string): string {
   return t("diagnostics.waits.reason.other", { reason });
 }
 
-/** A name, what is known about it, and a figure: YunUI's setting row. */
-export function NoteRow({
-  name,
-  note,
-  title,
-  figure,
-}: {
-  name: string;
-  note: ReactNode;
-  title?: string;
-  figure: ReactNode;
-}) {
-  return (
-    <li className="border-b border-hairline last:border-0">
-      <SettingRow
-        divider={false}
-        stack={false}
-        title={
-          <span className="block truncate" title={name}>
-            {name}
-          </span>
-        }
-        description={<span title={title}>{note}</span>}
-        control={<span className="text-sm tabular-nums">{figure}</span>}
-      />
-    </li>
-  );
-}
-
 /** Work the engine reports as stuck for an hour or more. Nothing is drawn while nothing waits. */
 export function EngineWaits({ status }: { status: Engine["status"] }) {
   const waits = reported(status).long_waits ?? [];
   if (!waits.length) return null;
   return (
     <SectionCard
-      icon={Hourglass}
+      icon={<Hourglass />}
       title={t("diagnostics.waits.title")}
       description={t("diagnostics.waits.description")}
     >
-      <ul className="-mb-2" data-testid="engine-waits">
+      <RecordList className="-mx-3" data-testid="engine-waits">
         {waits.map((w) => (
-          <NoteRow
+          <RecordRow
             key={`${w.kind}-${w.id}`}
-            name={w.label ?? w.id}
-            note={reasonText(w.reason)}
-            title={w.reason}
-            figure={elapsed(w.waited_s)}
+            title={w.label ?? w.id}
+            description={<span title={w.reason}>{reasonText(w.reason)}</span>}
+            meta={elapsed(w.waited_s)}
           />
         ))}
-      </ul>
+      </RecordList>
     </SectionCard>
   );
 }

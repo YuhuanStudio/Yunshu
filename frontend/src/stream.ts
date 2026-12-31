@@ -17,6 +17,7 @@ export interface CompletionMessage {
         | { type: "text"; text: string }
         | { type: "image_url"; image_url: { url: string } }
         | { type: "file"; file: { filename: string; file_data: string } }
+        | { type: "input_audio"; input_audio: { data: string; format: string } }
       )[];
   /** Responses only: items of this turn (a drawn picture's call) that stand before the message. */
   items?: readonly unknown[];
@@ -44,6 +45,10 @@ export interface CompletionBody {
   min_p?: number;
   repetition_penalty?: number;
   seed?: number;
+  /** What the person named: the model must use it. */
+  toolChoice?: unknown;
+  /** The tools of a server that may be used, when one was named. */
+  mcpTools?: Record<string, string[]>;
   /** Let the server search the web before it answers: each dialect gets its own web search switch. */
   webSearch?: boolean;
   /** Messages only: the server fetches pages the model asks for (`web_fetch_20250910`). */
@@ -262,11 +267,6 @@ export function endpointUrl(
   return url.toString();
 }
 
-/** Normalize a server URL or API base URL to the OpenAI chat completions endpoint. */
-export function chatCompletionsUrl(baseUrl: string): string {
-  return endpointUrl(baseUrl, "chat");
-}
-
 const IMAGE_DATA_URL = /^data:([^;,]+);base64,(.*)$/s;
 
 /** A Messages `document` block for a file part: a PDF travels as base64, a text file as its text. */
@@ -315,6 +315,8 @@ export function buildPayload(
     imageGeneration,
     mcp,
     mcpReplay,
+    toolChoice,
+    mcpTools,
     ...rest
   } = body;
   const plain = {
@@ -354,16 +356,18 @@ export function buildPayload(
                               : "input_text",
                           text: part.text,
                         }
-                      : part.type === "file"
-                        ? {
-                            type: "input_file",
-                            filename: part.file.filename,
-                            file_data: part.file.file_data,
-                          }
-                        : {
-                            type: "input_image",
-                            image_url: part.image_url.url,
-                          },
+                      : part.type === "input_audio"
+                        ? part
+                        : part.type === "file"
+                          ? {
+                              type: "input_file",
+                              filename: part.file.filename,
+                              file_data: part.file.file_data,
+                            }
+                          : {
+                              type: "input_image",
+                              image_url: part.image_url.url,
+                            },
                   ),
           };
           // a reply that was only a picture has no words to send
@@ -394,6 +398,9 @@ export function buildPayload(
                 type: "mcp",
                 server_label,
                 require_approval: "never",
+                ...(mcpTools?.[server_label]
+                  ? { allowed_tools: mcpTools[server_label] }
+                  : {}),
               })),
               ...(webSearch ? [{ type: "web_search" }] : []),
               ...(imageGeneration
@@ -403,6 +410,7 @@ export function buildPayload(
                 ? [{ type: "code_interpreter", container: { type: "auto" } }]
                 : []),
             ],
+            ...(toolChoice ? { tool_choice: toolChoice } : {}),
           }
         : {}),
     };
@@ -421,6 +429,9 @@ export function buildPayload(
               if (part.type === "text")
                 return { type: "text", text: part.text };
               if (part.type === "file") return documentBlock(part.file);
+              // Messages has no sound: the chat sends it through another format
+              if (part.type === "input_audio")
+                return { type: "text", text: "[sound not passed on]" };
               const match = IMAGE_DATA_URL.exec(part.image_url.url);
               return match
                 ? {
@@ -457,6 +468,12 @@ export function buildPayload(
               ? [{ type: "code_execution_20250522", name: "code_execution" }]
               : []),
           ],
+          ...(toolChoice
+            ? {
+                tool_choice:
+                  toolChoice === "required" ? { type: "any" } : toolChoice,
+              }
+            : {}),
         }
       : {}),
     // Messages has no JSON mode: response_format is not sent.

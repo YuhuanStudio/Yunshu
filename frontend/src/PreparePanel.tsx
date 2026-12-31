@@ -1,9 +1,10 @@
+import { detailsLabels } from "./copy-labels.ts";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { isEmptyValue } from "./pair-text.ts";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Progress, StatusIndicator } from "@yuhuanowo/yunui";
 import { Rocket } from "lucide-react";
 import { t } from "./i18n/index.ts";
-import { Details } from "./Details";
 import type { Connection } from "./api.ts";
 import {
   cancelOrRemovePrepare,
@@ -14,7 +15,7 @@ import {
   type PrepareStatus,
 } from "./admin-models-api.ts";
 import { ByteValue } from "./ByteValue.tsx";
-import { elapsed, SectionCard } from "./ui";
+import { elapsed } from "./ui";
 
 /** Faster cold start: the one-time PLE repack of a Flash-Next model, with progress, cancel and remove. */
 export function PreparePanel({
@@ -74,7 +75,7 @@ export function PreparePanel({
         : null;
   return (
     <SectionCard
-      icon={Rocket}
+      icon={<Rocket />}
       title={t("models.prepare.title")}
       description={t("models.prepare.description")}
       data-testid="prepare-card"
@@ -155,14 +156,14 @@ export function PreparePanel({
           </p>
         )}
         {job?.state === "failed" && !running && (
-          <div role="alert">
-            <p className="text-sm text-error">{t("models.prepare.failed")}</p>
-            {job.error && (
-              <Details label={t("common.details")}>
-                <p className="mt-1 break-words">{job.error}</p>
-              </Details>
-            )}
-          </div>
+          <Alert
+            role="alert"
+            variant="error"
+            details={job.error || undefined}
+            detailsLabels={detailsLabels()}
+          >
+            {t("models.prepare.failed")}
+          </Alert>
         )}
         {error && <Alert variant="error">{error}</Alert>}
       </div>

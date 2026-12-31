@@ -3,7 +3,7 @@ import { prefillSplit } from "./prefill-split";
 import { SegmentedBar, StatusIndicator } from "@yuhuanowo/yunui";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import type { EngineHistoryPoint } from "./useEngine";
-import { number, phaseDot, Readout } from "./ui";
+import { number, phaseDot } from "./ui";
 import {
   cacheStory,
   itlStory,

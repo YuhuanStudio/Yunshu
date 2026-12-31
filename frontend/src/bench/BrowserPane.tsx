@@ -111,7 +111,8 @@ export function BrowserPane({
             {t("bench.framed")}{" "}
             <Button
               variant="link"
-              className="h-auto p-0 align-baseline text-xs underline"
+              size="xs"
+              className="align-baseline"
               onClick={() => openOutside(url)}
             >
               {t("bench.external")}

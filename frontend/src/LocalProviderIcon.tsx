@@ -32,23 +32,40 @@ export default function LocalProviderIcon({
     ? icons[`../node_modules/@yuhuanowo/yunui/icons/providers/${path}`]
     : undefined;
   const [failed, setFailed] = useState(false);
-  const fallback = useCachedIcon("site", load && !failed ? null : (domains[id] ?? null));
+  const fallback = useCachedIcon(
+    "site",
+    load && !failed ? null : (domains[id] ?? null),
+  );
   const [bundled, setBundled] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     setBundled(null);
     setFailed(false);
-    void load?.().then((url) => {
-      if (live) setBundled(url);
-    }, () => { if (live) setFailed(true); });
+    void load?.().then(
+      (url) => {
+        if (live) setBundled(url);
+      },
+      () => {
+        if (live) setFailed(true);
+      },
+    );
     return () => {
       live = false;
     };
   }, [load]);
   // Use an unknown id for the neutral fallback so YunUI never contacts its CDN.
   return (
-    <span onErrorCapture={() => { if (bundled && !failed) setFailed(true); }}>
-      <ProviderIcon provider="" iconUrl={failed ? fallback : bundled ?? fallback} size={size} rounded />
+    <span
+      onErrorCapture={() => {
+        if (bundled && !failed) setFailed(true);
+      }}
+    >
+      <ProviderIcon
+        provider=""
+        iconUrl={failed ? fallback : (bundled ?? fallback)}
+        size={size}
+        rounded
+      />
     </span>
   );
 }

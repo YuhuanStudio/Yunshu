@@ -10,7 +10,6 @@ import {
 } from "./library-store.ts";
 import {
   diffLibrary,
-  libraryKey,
   newId,
   parseLibrary,
   type HistoryEntry,
@@ -50,25 +49,8 @@ function readPending(key: string): {
   return { changes: readLocal(key), known };
 }
 
-/** Union by id; of two conversations with one id the newer `at` wins. */
-export function mergeNewer(stored: Library, other: Library): Library {
-  const history = new Map(stored.history.map((h) => [h.id, h]));
-  for (const h of other.history) {
-    const there = history.get(h.id);
-    if (!there || h.at > there.at) history.set(h.id, h);
-  }
-  const have = new Set(stored.presets.map((p) => p.id));
-  return {
-    presets: [
-      ...stored.presets,
-      ...other.presets.filter((p) => !have.has(p.id)),
-    ],
-    history: [...history.values()].sort((a, b) => b.at - a.at),
-  };
-}
-
 export function librarySync(baseUrl: string, events: SyncEvents) {
-  const backups = `${libraryKey(baseUrl)}:unsaved:`,
+  const backups = `yunshu.console.playground:${baseUrl}:unsaved:`,
     backupKey = backups + newId();
   // copies left by other tabs as they were read, removed once what they held is stored or in this tab's own copy
   const recovered = new Map<string, string | null>();
@@ -92,9 +74,7 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
       ? null
       : new BroadcastChannel(`yunshu-playground:${baseUrl}`);
 
-  // the old record could not be moved into the new form: nothing is lost, but it is not stored there
-  let unmoved = false;
-  const report = () => events.stored(!dirty() && !unmoved);
+  const report = () => events.stored(!dirty());
 
   const dirty = () => put.size + del.size + putPreset.size + delPreset.size > 0;
   /** What is stored, with this tab's unstored changes over it. */
@@ -115,9 +95,7 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
   };
   const refresh = async () => {
     const found = await readStoredLibrary(baseUrl);
-    if (!found) return;
-    unmoved = !found.complete;
-    show(overlay(found.library));
+    if (found) show(overlay(found));
   };
 
   let queue: Promise<unknown> = Promise.resolve();
@@ -176,14 +154,12 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
       if (!dirty()) {
         localStorage.removeItem(backupKey);
         dropRecovered();
-        localStorage.removeItem(libraryKey(baseUrl));
       }
     } catch {
       /* nothing to remove */
     }
     channel?.postMessage("changed");
-    // there is room again: move what is left of the old record
-    if (forks.length || unmoved) await refresh();
+    if (forks.length) await refresh();
     report();
   }
 
@@ -239,17 +215,12 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
   }
 
   void enqueue(async () => {
-    const found = await readStoredLibrary(baseUrl);
-    unmoved = found !== undefined && !found.complete;
-    const stored = found?.library;
+    const stored = await readStoredLibrary(baseUrl);
     const base = stored ?? { presets: [], history: [] };
-    // left by the console before IndexedDB
-    add(diffLibrary(base, mergeNewer(base, readLocal(libraryKey(baseUrl)))));
     recover(base);
     show(overlay(base));
     // copies that held nothing new have done their job
     if (stored && !dirty()) dropRecovered();
-    if (unmoved) report();
     await flush();
   });
   if (channel) channel.onmessage = () => void enqueue(refresh);

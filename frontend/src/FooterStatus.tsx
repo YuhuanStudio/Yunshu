@@ -6,7 +6,7 @@ import {
   StatusPillBar,
 } from "@yuhuanowo/yunui/patterns";
 import type { Connection } from "./api";
-import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui";
+import { useMinWidth, type Engine } from "./ui";
 import { footerPills, gpuBusyFraction, type FooterPill } from "./footer-status";
 import { t } from "./i18n/index.ts";
 import { useSignals } from "./signals";
@@ -38,13 +38,6 @@ function phaseWordWidthEm(): number {
   return Math.ceil(Math.max(...words.map(width)) * 10) / 10;
 }
 
-const TONE_COLOR: Record<FooterPill["tone"], string> = {
-  neutral: "var(--text-primary)",
-  success: "var(--success)",
-  warning: "var(--warning)",
-  danger: "var(--error)",
-};
-
 /**
  * A pill's value: every number holds its own width (HeldText, LiveNumber), so a digit count flickering at a boundary
  * moves the pill by one digit, and nothing animates its width.
@@ -52,10 +45,8 @@ const TONE_COLOR: Record<FooterPill["tone"], string> = {
 function pillValue(p: FooterPill) {
   if (!p.tween && (p.value == null || p.value === "")) return undefined;
   return (
-    // the figure takes the colour of its state; YunUI's pill keeps the tone to its dot
     <span
       className={p.plain ? "inline-block max-w-56 truncate align-bottom" : ""}
-      style={{ color: TONE_COLOR[p.tone] }}
     >
       {p.tween ? (
         <>
@@ -211,14 +202,14 @@ export function FooterStatus({
               >
                 <StatusPill
                   asChild
-                  // each reading floats over the page's text: a capsule, not a flat word in a row
-                  flat={false}
+                  // each reading floats over the page's text, its figure in the colour of its state
+                  surface="floating"
+                  toneValue
                   label={p.label}
                   value={pillValue(p)}
                   help={p.help}
                   tone={p.tone}
                   dot={p.dot}
-                  className={`${ISLAND_CAPSULE} cursor-pointer transition-[translate,box-shadow] duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-px hover:shadow-[0_10px_24px_-8px_rgb(0_0_0/0.4)] ${open && openKey === p.key ? "-translate-y-px" : ""}`}
                 >
                   <button
                     type="button"
@@ -247,11 +238,14 @@ export function FooterStatus({
     online && engine.status && live.phase === phaseLabels.idle
       ? idleDetail(engine.status, Date.now(), true)
       : null;
-  const detail = online ? (idleShort ?? live.detail) : "";
+  // the first figure alone: a phone's bar holds no more without cutting it
+  const detail = online ? (idleShort ?? live.detail).split(" · ")[0] : "";
   return (
-    <>
+    // (a box of its own, so that the top bar's capsule may be narrower than the words)
+    <div className="flex min-w-0">
       <StatusPill
         asChild
+        flat
         tone={pillTone(live.tone)}
         label={
           // as wide as the widest phase word of this language, so a phase change does not resize the pill
@@ -274,7 +268,7 @@ export function FooterStatus({
           type="button"
           ref={pill}
           data-island-capsule=""
-          className="card bar-pill min-w-0 max-w-full cursor-pointer overflow-hidden px-3 text-sm [&>*]:min-w-0"
+          className="min-w-0 max-w-full overflow-hidden"
           aria-haspopup="dialog"
           aria-expanded={open}
           data-testid="footer-compact"
@@ -282,6 +276,6 @@ export function FooterStatus({
         />
       </StatusPill>
       {island}
-    </>
+    </div>
   );
 }

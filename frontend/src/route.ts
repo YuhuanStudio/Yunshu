@@ -29,6 +29,8 @@ export type Page = (typeof PAGES)[number];
 /** The sections of the Settings page; one shows at a time (`#/settings/<section>`, the first when absent). */
 export const SETTINGS_SECTIONS = [
   "general",
+  "defaults",
+  "live",
   "appearance",
   "features",
   "connection",
@@ -36,11 +38,9 @@ export const SETTINGS_SECTIONS = [
   "config",
   "service",
   "network",
-  "cloud",
   "mcp",
   "connectors",
   "skills",
-  "hosts",
   "shortcuts",
   "about",
 ] as const;
@@ -139,8 +139,6 @@ export const VERBS = [
   { id: "createKey", href: routeHref("keys", { action: "create" }) },
   { id: "logs", href: routeHref("logs") },
 ] as const;
-export type VerbId = (typeof VERBS)[number]["id"];
-
 /** `g` then one key goes to a page (the Linear convention). */
 export const CHORDS: Record<string, Page> = {
   o: "overview",
@@ -176,12 +174,12 @@ export function isTypingTarget(
   );
 }
 
-/** The hash with the one-shot intent keys (`action`, `model`, `chat`) removed, so a reload does not repeat them. */
+/** The hash with the one-shot intent keys (`action`, `model`, `chat`, `message`) removed, so a reload does not repeat them. */
 export function withoutIntent(hash: string): string {
   const { page, sub, query } = parseRoute(hash);
   const keep: Record<string, string> = {};
   for (const [k, v] of query)
-    if (k !== "action" && k !== "model" && k !== "chat") keep[k] = v;
+    if (!["action", "model", "chat", "message"].includes(k)) keep[k] = v;
   return routeHref(page, keep, sub);
 }
 

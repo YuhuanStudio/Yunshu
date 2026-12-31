@@ -1,7 +1,6 @@
 import { createPortal } from "react-dom";
 import { useSiteIcons } from "./icon-connection";
 import { lazyPart } from "./lazy-page";
-import { createDeltaBatcher } from "./delta-batch.ts";
 import {
   memo,
   Suspense,
@@ -31,6 +30,7 @@ import {
   ChatEmptyState,
   ChatMessage,
   GenerationStats,
+  type ChatMessageListHandle,
 } from "@yuhuanowo/yunui/chat";
 import { BrandMark } from "./BrandMark";
 import { pairText } from "./pair-text.ts";
@@ -51,11 +51,7 @@ import {
   type ChatComposerTool,
   ReplyNotice,
 } from "@yuhuanowo/yunui/chat";
-import {
-  PageHeader,
-  probability,
-  summarizeConfidence,
-} from "@yuhuanowo/yunui/patterns";
+import { PageHeader } from "@yuhuanowo/yunui/patterns";
 import {
   BookMarked,
   Code2,
@@ -95,16 +91,21 @@ import {
   withMime,
 } from "./playground-files";
 import { mergeSearch, mergeSources, sourceHost } from "./web-search";
-import { mergeMcp } from "./mcp-events.ts";
 import type { McpCall } from "./mcp-entries";
 import { loadMcpEntries, mcpEntries } from "./mcp-lazy";
 import { useMcpConnectors } from "./use-mcp-connectors";
 import { ModelPicker } from "./LazyModelPicker";
+import { useCodeOff, useLoadCapabilities } from "./model-capabilities.ts";
 import { bytesText } from "./byte-format";
 import { UNDO_WINDOW_MS } from "./playground-ui-state";
 
 const UNDO_TOAST_ID = "playground-undo";
 import type { CodeLanguage } from "./playground-code";
+import { modelFor } from "./default-models.ts";
+import { sayGone } from "./default-gone.ts";
+import { useEscStop } from "./use-esc-stop.ts";
+import { currentCards } from "./model-takes.ts";
+import { startCall } from "./live/call.ts";
 import { cancelRequest, loadModel, type Connection } from "./api";
 import {
   modelLabel,
@@ -117,8 +118,16 @@ import {
   type Engine,
 } from "./ui";
 import { isCalm } from "./outage-view.ts";
-import { runStats, type RunTiming } from "./playground-metrics";
-import { ocrCapable } from "./ocr-capable";
+import {
+  noteTool,
+  runStats,
+  thinkTime,
+  type RunTiming,
+} from "./playground-metrics";
+import type { Attached, Mention } from "./chat/attached.ts";
+import { asTyped, composed } from "./chat/rewind.ts";
+import type { ChatMention } from "@yuhuanowo/yunui/chat";
+import type { Named, Roles } from "./chat/Omni";
 import type { LibrarySync } from "./library-sync";
 import {
   newId,
@@ -137,19 +146,21 @@ import {
   type Thinking,
 } from "./playground-library.ts";
 import { readDefault } from "./playground-defaults.ts";
+import { chatPrefs } from "./chat-prefs.ts";
 import { wireSampling, type Sampling } from "./playground-sampling.ts";
 import { formatTokens, usageLabels, usageOf } from "./usage.ts";
-import { useRecorder } from "./use-recorder.ts";
 import { openConversation } from "./open-chat.ts";
 import { useComposerExtras } from "./use-composer-extras.ts";
 import { microphoneAvailable } from "./secure-context.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
+import type { LiveResult } from "./live/LiveCall";
 import { routeHref } from "./route.ts";
 import {
   chatListLabels,
   composerLabels,
   foldLabels,
 } from "./composer-labels.ts";
+import { AnsweredWith } from "./chat/AnsweredWith";
 import { FolderLine } from "./chat/FolderLine";
 import {
   mergeImage,
@@ -157,9 +168,6 @@ import {
   type GeneratedImage,
 } from "./chat/generated-image.ts";
 import { spokenText, useReadAloud } from "./use-read-aloud.ts";
-import { noteLinks } from "./noteText.ts";
-import { addNote, freeTitle, noteByTitle, noteStore } from "./noteStore.ts";
-import { skills } from "./skill-store.ts";
 import { useLocalStore } from "./local-store.ts";
 import { useProjects } from "./project-store.ts";
 import {
@@ -178,8 +186,23 @@ import {
 } from "./chat-notes.ts";
 import { useRouteAction } from "./useRouteAction";
 import { randomId } from "./secure-context.ts";
-const Markdown = lazyPart(() => import("./chat/AnswerMarkdown"));
+const Markdown = lazyPart(() => import("./chat/Answer"));
 const GeneratedPicture = lazyPart(() => import("./chat/GeneratedPicture"));
+const omni = () => import("./chat/Omni");
+const OmniWork = lazyPart(() => omni().then((m) => ({ default: m.OmniWork })));
+const OmniPending = lazyPart(() =>
+  omni().then((m) => ({ default: m.OmniPending })),
+);
+const OmniDock = lazyPart(() => omni().then((m) => ({ default: m.OmniDock })));
+const SentMedia = lazyPart(() =>
+  omni().then((m) => ({ default: m.SentMedia })),
+);
+const SentSound = lazyPart(() =>
+  omni().then((m) => ({ default: m.SentSound })),
+);
+const PictureMenu = lazyPart(() =>
+  omni().then((m) => ({ default: m.PictureMenu })),
+);
 const PlaygroundCodeDialog = lazyPart(() =>
   import("./PlaygroundCodeDialog").then((m) => ({
     default: m.PlaygroundCodeDialog,
@@ -189,6 +212,7 @@ const PlaygroundPicture = lazyPart(() =>
   import("./PlaygroundDrawers").then((m) => ({ default: m.PlaygroundPicture })),
 );
 const PlaygroundPanel = lazyPart(() => import("./PlaygroundPanel"));
+const Translation = lazyPart(() => import("./chat/Translation"));
 const ContextMeter = lazyPart(() =>
   import("@yuhuanowo/yunui/ai").then((m) => ({ default: m.ContextMeter })),
 );
@@ -228,6 +252,8 @@ export type Run = {
   /** Server-side web searches this reply ran (Web search switch), and the pages it cites. */
   searches?: SearchProgress[];
   sources?: WebSource[];
+  /** A reply that is sound, as a data URL. */
+  sound?: string;
   /** Pictures the model drew for this reply. */
   images?: GeneratedImage[];
   /** MCP tool calls, and the Responses items to send back when an approval is answered. */
@@ -241,23 +267,13 @@ type Message = Run & {
   at?: number;
   /** Images and documents (PDF, text) sent with the prompt, in the order they were added (data URLs). */
   files?: Attached[];
+  /** What the person named with "@": fields of the request, never words. */
+  mentions?: Mention[];
   /** How the reply is wanted this time ("shorter"): sent after the prompt, not shown in it. */
   hint?: string;
 };
-type Attached = {
-  kind: "image" | "doc";
-  name: string;
-  url: string;
-  /** The note or the skill it was made from: chosen again, it is taken out. */
-  from?: string;
-};
 /** More than this many files on one prompt is a mistake, and each is a data URL held in memory. */
 const MAX_FILES = 8;
-/** Words as a Markdown file, for what the console keeps as text. */
-const textFile = (name: string, text: string) =>
-  new File([text], `${name.replace(/[/\\]/g, "-")}.md`, {
-    type: "text/markdown",
-  });
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 /** Ways to ask for the same answer again, in the order they are offered. */
 const AGAIN = [
@@ -269,6 +285,10 @@ const AGAIN = [
   ["english", Languages],
   ["chinese", Languages],
 ] as const;
+const MEDIA =
+  /^(audio|video)\/|\.(wav|mp3|m4a|flac|ogg|opus|mp4|mov|m4v|mkv)$/i;
+const notify = () =>
+  void import("./system-notify.ts").then((x) => x.systemNotify("reply"));
 const downloadReply = (text: string) =>
   void import("./save-blob.ts").then((x) =>
     x.saveBlob(
@@ -330,10 +350,7 @@ function ReplyStats({
   if (!run.timing) return null;
   const s = runStats(run.timing, now),
     live = run.timing.endAt === undefined,
-    thinkMs =
-      run.timing.thinkStart != null && run.timing.thinkEnd != null
-        ? run.timing.thinkEnd - run.timing.thinkStart
-        : undefined,
+    thinkMs = thinkTime(run.timing),
     sec = (ms: number, d = 2) => `${number(ms / 1000, d)} s`,
     details = [
       ...(thinkMs != null
@@ -446,47 +463,8 @@ function ReplyConfidence({ run, streaming }: { run: Run; streaming: boolean }) {
   ) : null;
 }
 
-/** Labels for YunUI's token confidence view, in the console's words. */
-function confidenceProps(
-  tokens: TokenLogprob[],
-): AgentReplyProps["confidence"] {
-  const sum = summarizeConfidence(tokens);
-  return {
-    tokens: tokens.map((x) => ({
-      token: x.token,
-      logprob: x.logprob,
-      alternatives: x.alternatives,
-    })),
-    labels: {
-      title: t("playground.conf.title"),
-      summary: t("playground.conf.summary", {
-        count: number(sum.count, 0),
-        mean: number((sum.meanProbability ?? 0) * 100, 0),
-        below: number(sum.below50, 0),
-      }),
-      legend: {
-        high: t("playground.conf.high"),
-        medium: t("playground.conf.medium"),
-        low: t("playground.conf.low"),
-        veryLow: t("playground.conf.veryLow"),
-      },
-      describe: (tok) => {
-        const alts = (tok.alternatives ?? [])
-          .filter((a) => a.token !== tok.token)
-          .slice(0, 3)
-          .map((a) => `${a.token} ${number(probability(a.logprob) * 100, 0)}%`)
-          .join(t("shell.footer.engine.listSep"));
-        return (
-          t("playground.conf.token", {
-            token: tok.token.trim() || tok.token,
-            pct: number(probability(tok.logprob) * 100, 0),
-          }) + (alts ? t("playground.conf.alt", { alts }) : "")
-        );
-      },
-      note: t("playground.conf.note"),
-    },
-  };
-}
+/** The token view's words and numbers: fetched when a reply is first asked for probabilities. */
+let confidence: typeof import("./chat/confidence").confidenceProps | undefined;
 
 const toolDuration = (q: SearchProgress) =>
   q.startedAt != null && q.endedAt != null
@@ -645,12 +623,10 @@ function replyProps(
   run: Run,
   streaming: boolean,
   siteIcon: (domain: string) => string | undefined,
+  picture?: (image: GeneratedImage) => ReactNode,
 ): Omit<AgentReplyProps, "actions" | "className"> {
   const thinkingNow = streaming && !run.content;
-  const thinkMs =
-    run.timing?.thinkStart != null && run.timing.thinkEnd != null
-      ? run.timing.thinkEnd - run.timing.thinkStart
-      : undefined;
+  const thinkMs = thinkTime(run.timing);
   const searched: AgentTimelineEntry[] = (run.searches ?? []).map((q, i) => ({
     kind: "tool" as const,
     id: `tool-${i}`,
@@ -690,7 +666,11 @@ function replyProps(
     entry: {
       kind: "tool" as const,
       id: image.id,
-      verb: t("playground.image.verb"),
+      verb: t(
+        image.by === "edit"
+          ? "playground.image.editVerb"
+          : "playground.image.verb",
+      ),
       summary: image.prompt ?? "",
       icon: "image" as const,
       status:
@@ -705,11 +685,7 @@ function replyProps(
     after: {
       id: `picture-${image.id}`,
       type: "node",
-      node: (
-        <Suspense fallback={null}>
-          <GeneratedPicture image={image} stopped={!streaming} />
-        </Suspense>
-      ),
+      node: picture?.(image),
     },
   }));
   const tools: ToolAt[] = [
@@ -739,7 +715,7 @@ function replyProps(
     },
     emptyText: run.images?.length ? "" : t("playground.reply.noText"),
     renderContent: renderAnswer(run),
-    confidence: run.tokens?.length ? confidenceProps(run.tokens) : undefined,
+    confidence: run.tokens?.length ? confidence?.(run.tokens) : undefined,
     structured: run.structured
       ? {
           labels: {
@@ -752,11 +728,17 @@ function replyProps(
         }
       : undefined,
     notice:
-      run.finishReason === "length"
-        ? { reason: "stopped", title: t("playground.reply.lengthLimit") }
-        : run.incomplete
-          ? { reason: "stopped", title: t("playground.reply.incomplete") }
-          : undefined,
+      // words that may claim a picture stand beside none
+      !streaming &&
+      run.content &&
+      run.images?.length &&
+      !run.images.some((i) => i.url)
+        ? { reason: "failed", title: t("playground.image.nothingDrawn") }
+        : run.finishReason === "length"
+          ? { reason: "stopped", title: t("playground.reply.lengthLimit") }
+          : run.incomplete
+            ? { reason: "stopped", title: t("playground.reply.incomplete") }
+            : undefined,
     footer: (
       <>
         <ReplyConfidence run={run} streaming={streaming} />
@@ -773,6 +755,14 @@ function readParamsFlag(): boolean {
     return localStorage.getItem(PARAMS_FLAG) === "1";
   } catch {
     return false;
+  }
+}
+const IMAGE_FLAG = "yunshu.console.playground.imageTool";
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== "0";
+  } catch {
+    return true;
   }
 }
 const WEB_SEARCH_FLAG = "yunshu.console.playground.webSearch";
@@ -865,11 +855,32 @@ function PlaygroundPage({
     [webSearch, setWebSearch] = useState(readWebSearchFlag), // kept with Settings › General below
     [webFetch, setWebFetch] = useState(false),
     [codeTool, setCodeTool] = useState(false),
-    [imageTool, setImageTool] = useState(false),
+    // on unless it was put away for good: the model draws when it judges a picture is asked for
+    [imageTool, setImageTool] = useState(() => readFlag(IMAGE_FLAG)),
     [ocrOpen, setOcrOpen] = useState(false),
     [files, setFiles] = useState<Attached[]>([]),
+    // the picture the next words change, and whether the picture model still has to be made room for
+    [editing, setEditing] = useState<{ url: string; name: string } | null>(
+      null,
+    ),
+    [fitBlocked, setFitBlocked] = useState(false),
+    [wantPainter, setWantPainter] = useState(false),
+    [capsules, setMentions] = useState<ChatMention[]>([]),
+    [named, setNamed] = useState<Named>({
+      items: [],
+      groups: [],
+      problem: "",
+    }),
+    [goOn, setGoOn] = useState<typeof import("./chat/continue") | null>(null),
+    // filled in by the parts that load after the first paint
+    [roles, setRoles] = useState<Roles>({
+      noTools: false,
+      speech: false,
+      speechModels: [],
+      reader: "",
+      redraws: false,
+    }),
     [usageOpen, setUsageOpen] = useState(false),
-    [transcribing, setTranscribing] = useState(false),
     [viewing, setViewing] = useState<Attached | null>(null),
     [readingImage, setReadingImage] = useState(false),
     [libraryOpen, setLibraryOpen] = useState(false),
@@ -963,22 +974,10 @@ function PlaygroundPage({
     };
   }, []);
   useEffect(() => () => toast.dismiss(UNDO_TOAST_ID), []);
-  // Esc stops a running generation (unless a dialog has the key).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (
-        !activeRef.current ||
-        e.key !== "Escape" ||
-        !controller.current ||
-        e.defaultPrevented ||
-        document.querySelector('[role="dialog"]')
-      )
-        return;
-      haltRef.current();
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, []);
+  useEscStop(
+    () => activeRef.current && !!controller.current,
+    () => haltRef.current(),
+  );
   useEffect(() => {
     if (!active) {
       setLibraryOpen(false);
@@ -1041,6 +1040,19 @@ function PlaygroundPage({
     canSend = compare
       ? colModels.every((id) => runnable(models.find((m) => m.id === id)))
       : runnable(chosen);
+  const listRef = useRef<ChatMessageListHandle>(null);
+  /** The message a search of the words asked for, until its conversation is on the page. */
+  const goTo = useRef<{ chat: string | null; at: number } | null>(null);
+  useEffect(() => {
+    const to = goTo.current;
+    if (!to || to.chat !== conversationId.current || !messages[to.at]) return;
+    // after the list's own move to the newest message
+    const timer = setTimeout(() => {
+      goTo.current = null;
+      listRef.current?.scrollToMessage(messages[to.at]!.id);
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [messages]);
   // `#/playground?action=use&model=<id>`: a request's page opens the Playground on the model that served it.
   useRouteAction("playground", (action, q) => {
     const wanted = q.get("model");
@@ -1054,6 +1066,9 @@ function PlaygroundPage({
     }
     // a conversation found with ⌘K
     if (action === "open") {
+      // a search of the words names the message to show
+      const at = q.get("message");
+      goTo.current = at ? { chat: q.get("chat"), at: Number(at) } : null;
       const entry = libraryRef.current.history.find(
         (h) => h.id === q.get("chat"),
       );
@@ -1078,14 +1093,31 @@ function PlaygroundPage({
   });
   useEffect(() => {
     if (!model && models.length)
-      setModel(
-        (
-          models.find((m) => m.loaded && supportsChat(m)) ??
-          models.find((m) => m.loaded) ??
-          models[0]
-        ).id,
+    {
+      const { model: start, gone } = modelFor(
+        connection.baseUrl,
+        "chat",
+        models,
+        currentCards(),
       );
+      if (gone) sayGone(gone);
+      // with no model that can chat there is still one on screen
+      else setModel((start ?? models[0]).id);
+    }
   }, [model, models]);
+  /** The model chosen for new chats; "" leaves the chat's model as it is. */
+  const chosenForNew = () =>
+    modelFor(connection.baseUrl, "chat", models, currentCards()).model?.id ?? "";
+  const followChosen = useRef(() => {});
+  followChosen.current = () => {
+    const next = !messages.length && !loading && !compare && chosenForNew();
+    if (next) setModel(next);
+  };
+  useEffect(() => {
+    const follow = () => followChosen.current();
+    addEventListener("yunshu-chat-model", follow);
+    return () => removeEventListener("yunshu-chat-model", follow);
+  }, []);
   useEffect(() => {
     if (compare && !modelB && models.length)
       setModelB(
@@ -1117,7 +1149,13 @@ function PlaygroundPage({
           break;
         }
         try {
-          if (IMAGE_TYPES.includes(file.type)) {
+          if (MEDIA.test(file.type) || MEDIA.test(file.name)) {
+            const media = await (
+              await import("./chat/media")
+            ).mediaAttachment(file);
+            if (media) added.push(media);
+            else problem ||= t("playground.media.tooBig");
+          } else if (IMAGE_TYPES.includes(file.type)) {
             if (file.size > 8 * 1024 * 1024) {
               problem ||= t("playground.error.imageType");
               continue;
@@ -1164,6 +1202,7 @@ function PlaygroundPage({
   useEffect(() => {
     // and so does the stream reader, so the first send does not wait for it
     const preload = () => {
+      void import("./chat/continue").then(setGoOn);
       void import("./PlaygroundLibrary");
       void import("./stream");
     };
@@ -1174,21 +1213,32 @@ function PlaygroundPage({
     const id = setTimeout(preload, 1000);
     return () => clearTimeout(id);
   }, []);
-  // OCR engines first, then any loaded VLM (the route falls back to one).
-  const ocrModel =
-    (engine.status?.models ?? []).find(
-      (m) => ocrCapable(m) && /ocr/i.test(m.kind),
-    )?.id ??
-    (engine.status?.models ?? []).find(ocrCapable)?.id ??
-    "";
-  const isVlm = (m: typeof chosen) =>
-      m?.kind.toLowerCase().includes("vlm") ?? false,
-    supportsImage = compare
-      ? colModels.every((id) => isVlm(models.find((m) => m.id === id)))
-      : isVlm(chosen),
+  const seen = useRef(new Map<string, Mention>());
+  for (const item of named.items) seen.current.set(item.id, item.mention);
+  /** What is named, in the order it stands in the words. */
+  const mentions = [...capsules]
+    .sort((a, b) => a.at - b.at)
+    .flatMap((m) => {
+      const known = seen.current.get(m.id);
+      return known ? [{ ...known, at: m.at }] : [];
+    });
+  const can = (m: typeof chosen, what: string): boolean =>
+    !!m?.input_modalities?.includes(what);
+  const supportsImage = compare
+      ? colModels.every((id) =>
+          can(
+            models.find((m) => m.id === id),
+            "image",
+          ),
+        )
+      : can(chosen, "image"),
+    hears = can(chosen, "audio"),
+    ocrModel = roles.reader,
     hasImage =
       files.some((f) => f.kind === "image") ||
-      messages.some((m) => m.files?.some((f) => f.kind === "image")),
+      messages.some((m) =>
+        m.files?.some((f) => f.kind === "image" && !f.source),
+      ),
     columnTemp = (i: number) =>
       (tempMode[i] ?? "shared") === "greedy" ? 0 : temperature;
   const project = projects.find(
@@ -1201,15 +1251,95 @@ function PlaygroundPage({
     .filter(Boolean)
     .join("\n\n");
   // the engine draws with its image models; a loaded one first
-  const imageModels = models.filter((m) => m.kind === "image_gen");
-  const imageModel = imageModels.find((m) => m.loaded) ?? imageModels[0];
-  const drawing = imageTool && !!imageModel;
+  const { editor: editModel, drawer: imageModel, noTools } = roles;
+  const painter = editing ? editModel : imageModel;
+  // a page fetch is another format's tool: chosen, it stands for that message instead of drawing
+  const drawing = imageTool && !!imageModel?.loaded && !noTools && !webFetch;
+  const mediaUnready = files.some(
+    (f) =>
+      f.state === "working" ||
+      (f.kind === "audio" && !hears && !f.transcript?.trim()) ||
+      (f.kind === "video" &&
+        !(supportsImage && f.frames?.length) &&
+        !f.transcript?.trim()),
+  );
+  const startEdit = (url: string, name: string) => {
+    setEditing({ url, name });
+    setFiles((cur) => cur.filter((f) => f.url !== url));
+  };
+  const takeHandoff = (h: {
+    fresh?: boolean;
+    text?: string;
+    files?: File[];
+    edit?: { url: string; name: string };
+  }) => {
+    if (h.fresh) leaveFor("new");
+    if (h.text)
+      setDraft((d) => (d.trim() ? `${d.trimEnd()}\n\n${h.text}` : h.text!));
+    if (h.files) void addFiles(h.files);
+    if (h.edit) startEdit(h.edit.url, h.edit.name);
+  };
+  useLoadCapabilities(
+    connection,
+    models.map((m) => m.id).join("\n"),
+    engine.phase === "online",
+  );
+  const codeOff = useCodeOff(model);
+  const running = codeTool && !codeOff;
+  /** How sound and video are put into a request: fetched before the first one is sent. */
+  const helpers = useRef<typeof import("./chat/attached")>(null);
+  /** The request fields of what the last message named; nothing for a message that named no tool. */
+  const namedIn = (history: readonly Message[]) =>
+    helpers.current?.namedFields(
+      [...history].reverse().find((m) => m.role === "user")?.mentions,
+    );
   /** The format a request goes out in: drawing, and a chat that holds drawn pictures, need Responses. */
-  const wireFor = (history: readonly Message[]): Dialect =>
-    drawing || history.some((m) => m.images?.length) ? "responses" : dialect;
+  const wireFor = (history: readonly Message[]): Dialect => {
+    const choice = namedIn(history);
+    if (choice) return choice.wire;
+    // a tool only one format has brings that format with it
+    const wire =
+      drawing || history.some((m) => m.images?.length)
+        ? "responses"
+        : webFetch
+          ? "messages"
+          : running && dialect === "chat"
+            ? "responses"
+            : dialect;
+    // Messages has no sound
+    return wire === "messages" &&
+      history.some((m) =>
+        m.files?.some((f) => f.kind === "audio" && !f.transcript?.trim()),
+      )
+      ? "chat"
+      : wire;
+  };
+  /** Choosing a format puts away the tools it does not have. */
+  const chooseDialect = (next: Dialect) => {
+    setDialect(next);
+    if (next !== "messages") setWebFetch(false);
+    if (next === "chat") setCodeTool(false);
+  };
+  const pictured = messages.some((m) => m.images?.length);
   const wire = wireFor(messages);
   const asked = (m: Message) =>
     m.hint ? `${m.content}\n\n${m.hint}` : m.content;
+  /** The tools of a request: what was named, for that message only; else what is switched on, by the model's judgement. */
+  const tooling = (history: readonly Message[], via: Dialect) => {
+    const choice = namedIn(history);
+    if (choice) {
+      const { wire: _, mcp: servers, ...fields } = choice;
+      return { ...fields, mcp: servers.length ? servers : undefined };
+    }
+    return {
+      ...(webSearch ? { webSearch: true } : {}),
+      // Web fetch is a Messages tool; code execution exists on Responses and Messages
+      ...(webFetch && via === "messages" ? { webFetch: true } : {}),
+      ...(running && via !== "chat" ? { codeInterpreter: true } : {}),
+      ...(drawing ? { imageGeneration: { model: imageModel.id } } : {}),
+      ...(mcp.chosen.length ? { mcp: mcp.chosen } : {}),
+    };
+  };
   /** The chat-shaped request for one reply; each dialect maps it to its wire format. */
   function requestBody(
     cfg: { model: string; temperature: number },
@@ -1224,7 +1354,7 @@ function PlaygroundPage({
         ...(instructions ? [{ role: "system", content: instructions }] : []),
         ...history.map((m) => ({
           role: m.role,
-          content: m.files?.length
+          content: m.files?.some((f) => !f.source)
             ? [
                 { type: "text" as const, text: asked(m) },
                 ...m.files
@@ -1234,11 +1364,23 @@ function PlaygroundPage({
                     file: { filename: f.name, file_data: f.url },
                   })),
                 ...m.files
-                  .filter((f) => f.kind === "image")
+                  .filter((f) => f.kind === "image" && !f.source)
                   .map((f) => ({
                     type: "image_url" as const,
                     image_url: { url: f.url },
                   })),
+                ...m.files
+                  .filter((f) => f.kind === "audio" || f.kind === "video")
+                  .flatMap((f) => {
+                    const target = models.find((x) => x.id === cfg.model);
+                    return (
+                      helpers.current?.mediaParts(
+                        f,
+                        can(target, "audio"),
+                        can(target, "image"),
+                      ) ?? []
+                    );
+                  }),
               ]
             : asked(m),
           ...(m.images?.length ? { items: replayItems(m.images) } : {}),
@@ -1255,12 +1397,7 @@ function PlaygroundPage({
       ...(logprobs && via === "chat"
         ? { logprobs: true, top_logprobs: 5 }
         : {}),
-      ...(webSearch ? { webSearch: true } : {}),
-      // Web fetch is a Messages tool; code execution exists on Responses and Messages
-      ...(webFetch && via === "messages" ? { webFetch: true } : {}),
-      ...(codeTool && via !== "chat" ? { codeInterpreter: true } : {}),
-      ...(drawing ? { imageGeneration: { model: imageModel.id } } : {}),
-      ...(mcp.chosen.length ? { mcp: mcp.chosen } : {}),
+      ...tooling(history, via),
       ...(mcpReplay ? { mcpReplay } : {}),
     };
   }
@@ -1287,6 +1424,35 @@ function PlaygroundPage({
       setMemoryWait(0);
     }
   }
+  /** A title asked for after a first reply; a new message ends it, so it never stands in front of a reply. */
+  const titling = useRef<AbortController | null>(null);
+  async function nameChat(model: string, question: string, reply: string) {
+    const chat = conversationId.current,
+      ctl = (titling.current = new AbortController());
+    const { askTitle } = await import("./chat-title.ts");
+    const named = modelFor(
+      connection.baseUrl,
+      "title",
+      models,
+      currentCards(),
+    );
+    if (named.gone) return sayGone(named.gone);
+    const title = await askTitle(
+      connection,
+      named.model?.id ?? model,
+      question,
+      reply,
+      ctl.signal,
+    );
+    if (!title || ctl.signal.aborted || !mounted.current) return;
+    edit((x, now) => {
+      // gone, or named by the person meanwhile: it keeps what it has
+      const entry = now.history.find((h) => h.id === chat);
+      return entry && !entry.custom
+        ? { ...now, history: x.renameHistory(now.history, chat, title) }
+        : now;
+    });
+  }
   /** Stream one reply; `patch` updates the owning Run state. Never throws on abort. */
   async function execute(
     c: AbortController,
@@ -1297,6 +1463,9 @@ function PlaygroundPage({
   ) {
     const timing: RunTiming = { start: performance.now(), chunks: 0 };
     // the answer to an approval carries items only Responses takes
+    helpers.current ??= await import("./chat/attached");
+    if (logprobs)
+      confidence = (await import("./chat/confidence")).confidenceProps;
     const via = mcpReplay ? "responses" : wireFor(history);
     patch((r) => ({
       ...r,
@@ -1304,6 +1473,10 @@ function PlaygroundPage({
       wantedLogprobs: logprobs && via === "chat",
       structured: jsonMode === "json" && via !== "messages",
     }));
+    const [{ createDeltaBatcher }, { mergeMcp }] = await Promise.all([
+      import("./delta-batch.ts"),
+      import("./mcp-events.ts"),
+    ]);
     // Chunks are applied once per animation frame: a long reply is not re-rendered (and its
     // Markdown re-parsed) per network chunk, and the logprob array is extended once per frame.
     const batcher = createDeltaBatcher<{
@@ -1335,11 +1508,15 @@ function PlaygroundPage({
         }));
       },
     );
-    if (mcp.chosen.length) await loadMcpEntries();
+    if (mcp.chosen.length || namedIn(history)?.mcp.length)
+      await loadMcpEntries();
     const { MemoryBusy, describeStreamError, streamCompletion } =
       await import("./stream");
+
     const requestId = randomId();
     inflightId.current = requestId;
+    // the engine lets a model call again and again: two failed drawings end the reply
+    let failedDraws = 0;
     const attempt = () =>
       streamCompletion(
         connection,
@@ -1347,7 +1524,10 @@ function PlaygroundPage({
         (delta) => {
           if (!mounted.current) return;
           const t = performance.now();
-          if (delta.content || delta.reasoning) {
+          const said = !!(delta.content || delta.reasoning);
+          if (said || delta.search || delta.mcp || delta.image)
+            noteTool(timing, t, !said);
+          if (said) {
             timing.chunks += 1;
             timing.firstAt ??= t;
           }
@@ -1406,6 +1586,7 @@ function PlaygroundPage({
           const { image } = delta;
           if (image) {
             batcher.flush();
+            if (image.status === "failed" && ++failedDraws === 2) stopRun();
             patch((m) => {
               const known = m.images?.find((i) => i.id === image.id);
               return {
@@ -1451,14 +1632,17 @@ function PlaygroundPage({
       timing.endAt = performance.now();
       if (timing.thinkStart != null) timing.thinkEnd ??= timing.endAt;
       if (mounted.current) patch((m) => ({ ...m, timing: { ...timing } }));
+      return true;
     } catch (e) {
       batcher.flush();
       timing.endAt = performance.now();
       if (mounted.current) {
         setErrorState(
-          c.signal.aborted
-            ? { message: t("playground.error.stopped") }
-            : describeStreamError(e),
+          failedDraws > 1
+            ? { message: t("playground.image.gaveUp") }
+            : c.signal.aborted
+              ? { message: t("playground.error.stopped") }
+              : describeStreamError(e),
         );
         patch((m) => ({ ...m, incomplete: true, timing: { ...timing } }));
       }
@@ -1468,17 +1652,17 @@ function PlaygroundPage({
   }
   async function send() {
     const content = extras.compose(draft);
+    if (mentions.length) return void sendNamed(content);
+    if (editing) return void editPicture(content, editing);
     if (
+      mediaUnready ||
       (!content && !files.length) ||
       readingImage ||
       (hasImage && !supportsImage)
     )
       return;
-    const held = sources.length
-      ? [...files, ...(await linkedNotes("", sources))]
-      : files;
+    const held = files;
     const clear = () => {
-      setSources([]);
       writeDraft(draftKey, "");
       heldFiles.current.delete(draftKey);
       setDraft("");
@@ -1495,31 +1679,80 @@ function PlaygroundPage({
     clear();
     await deliver(content, held);
   }
-  /** The notes named in a message, as documents; one that is no longer there stays a name. */
-  async function linkedNotes(
-    content: string,
-    chosen: readonly string[],
-  ): Promise<Attached[]> {
-    const all = noteStore.get().notes;
-    const found = new Set([
-      ...all.filter((n) => chosen.includes(`note:${n.id}`)),
-      ...noteLinks(content).flatMap((l) => noteByTitle(all, l.title) ?? []),
-    ]);
-    return Promise.all(
-      [...found].map(async (n) => {
-        const file = textFile(n.title, n.body);
-        return {
-          kind: "doc" as const,
-          name: file.name,
-          url: await readDataUrl(file, "text/markdown"),
-          from: `note:${n.id}`,
-        };
-      }),
-    );
+  /** A picture asked of the picture model itself: a change, or a second try. */
+  const painting = () => ({
+    connection,
+    controller,
+    setMessages,
+    setLoading,
+    setError,
+    refresh: () => void engine.refresh(),
+    mounted,
+  });
+  async function editPicture(
+    words: string,
+    source: { url: string; name: string },
+  ) {
+    if (!words || controller.current || !editModel?.loaded) return;
+    writeDraft(draftKey, "");
+    setDraft("");
+    setEditing(null);
+    extras.taken();
+    const { editPicture } = await import("./chat/picture-run");
+    await editPicture(painting(), {
+      words,
+      source,
+      messages,
+      model,
+      painter: editModel.id,
+      temperature,
+    });
+  }
+  async function redraw(i: number, image: GeneratedImage) {
+    if (controller.current) return;
+    const { redraw } = await import("./chat/picture-run");
+    // making room is the person's choice: the notice over the composer asks
+    if (!(await redraw(painting(), messages, i, image, editModel, imageModel)))
+      setWantPainter(true);
+  }
+  async function sendNamed(content: string) {
+    if (controller.current || named.problem) return;
+    const { sendNamed } = await import("./chat/send-named");
+    const lead = draft.length - draft.trimStart().length;
+    await sendNamed({
+      content,
+      mentions: mentions.map((m) => ({
+        ...m,
+        at: Math.max(0, Math.min(content.length, m.at - lead)),
+      })),
+      named,
+      canSend,
+      files,
+      messages,
+      roles,
+      model,
+      temperature,
+      project: project?.path,
+      env: painting(),
+      clear: () => {
+        setMentions([]);
+        writeDraft(draftKey, "");
+        heldFiles.current.delete(draftKey);
+        setDraft("");
+        setFiles([]);
+        extras.taken();
+      },
+      start,
+    });
   }
   async function deliver(content: string, attached: Attached[]) {
     const held = content.includes("[[")
-      ? [...attached, ...(await linkedNotes(content, []))]
+      ? [
+          ...attached,
+          ...(await (
+            await import("./chat/mention-run")
+          ).namedFiles([], messages, content)),
+        ]
       : attached;
     await start(
       {
@@ -1588,7 +1821,7 @@ function PlaygroundPage({
     setLoading(true);
     setError("");
     try {
-      await execute(
+      const ok = await execute(
         c,
         { model: reply.model, temperature: reply.temperature ?? temperature },
         sentHistory(messages.slice(0, i)),
@@ -1602,6 +1835,7 @@ function PlaygroundPage({
           })),
         ],
       );
+      if (ok) notify();
     } finally {
       if (controller.current === c) {
         controller.current = null;
@@ -1620,6 +1854,50 @@ function PlaygroundPage({
     );
     setBranches({ ...branches, [key]: { list, at: to } });
     setMessages([...messages.slice(0, i), ...list[to]]);
+  }
+  /** The conversation goes back to before the prompt at `i`, which stands in the composer again. */
+  function rewind(i: number) {
+    if (controller.current) return;
+    const id = conversationId.current;
+    const was = { messages, branches, draft, files, capsules, editing };
+    const back = composed(messages, i);
+    // the versions of the places that are gone go with them
+    const gone = new Set(messages.slice(i).map((_, j) => branchKey(i + j)));
+    setMessages(messages.slice(0, i));
+    setBranches(
+      Object.fromEntries(
+        Object.entries(branches).filter(([key]) => !gone.has(key)),
+      ),
+    );
+    setEditingId(null);
+    setError("");
+    for (const x of back.mentions) seen.current.set(x.id, x);
+    setMentions(
+      back.mentions.map((x) => ({
+        id: x.id,
+        label: x.label,
+        at: Math.min(x.at ?? 0, back.words.length),
+      })),
+    );
+    setDraft(back.words);
+    setFiles(back.files);
+    setEditing(back.editing);
+    toast.info(t("playground.message.rewound"), undefined, {
+      id: UNDO_TOAST_ID,
+      duration: UNDO_WINDOW_MS,
+      action: {
+        label: t("playground.header.undo"),
+        onClick: () => {
+          if (conversationId.current !== id || controller.current) return;
+          setMessages(was.messages);
+          setBranches(was.branches);
+          setDraft(was.draft);
+          setFiles(was.files);
+          setMentions(was.capsules);
+          setEditing(was.editing);
+        },
+      },
+    });
   }
   /** Resend the prompt at `i` with new text; the old prompt and its replies stay as a version. */
   async function editResend(i: number, text: string) {
@@ -1643,9 +1921,11 @@ function PlaygroundPage({
   async function start(user: Message, base: Message[]) {
     const c = new AbortController();
     controller.current = c;
+    titling.current?.abort();
     setLoading(true);
     setError("");
     toast.dismiss(UNDO_TOAST_ID);
+    let spoken: { id: string; content: string } | undefined;
     try {
       if (compare) {
         const cfgs = colModels.map((id, i) => ({
@@ -1667,6 +1947,7 @@ function PlaygroundPage({
             setPair((p) => p.map((cur, j) => (j === i && cur ? fn(cur) : cur))),
           );
         }
+        if (!c.signal.aborted) notify();
       } else {
         const id = randomId(),
           use = user.model || model,
@@ -1676,11 +1957,24 @@ function PlaygroundPage({
           user,
           { id, role: "assistant", content: "", model: use, temperature },
         ]);
-        await execute(c, { model: use, temperature }, history, (fn) =>
-          setMessages((rows) =>
-            rows.map((m) => (m.id === id ? { ...m, ...fn(m) } : m)),
-          ),
+        let reply: Run = { content: "", model: use, temperature };
+        const ok = await execute(
+          c,
+          { model: use, temperature },
+          history,
+          (fn) => {
+            reply = fn(reply);
+            setMessages((rows) =>
+              rows.map((m) => (m.id === id ? { ...m, ...fn(m) } : m)),
+            );
+          },
         );
+        if (ok) {
+          notify();
+          spoken = { id, content: reply.content };
+          if (chatPrefs.get().titles && !base.length && reply.content.trim())
+            void nameChat(use, user.content, reply.content);
+        }
       }
     } finally {
       if (controller.current === c) {
@@ -1689,6 +1983,7 @@ function PlaygroundPage({
       }
       void engine.refresh();
     }
+    return spoken;
   }
   const lastId = messages.at(-1)?.id;
   const columnProps = {
@@ -1791,7 +2086,11 @@ function PlaygroundPage({
     if (compare) return;
     if (loading && performance.now() - savedAt.current < SAVE_EVERY_MS) return;
     const running = loading ? messages.at(-1) : undefined;
-    const kept_ = (m: Message) => !!m.content.trim() || !!m.images?.length;
+    const kept_ = (m: Message) =>
+      !!m.content.trim() ||
+      !!m.images?.length ||
+      !!m.mentions?.length ||
+      !!m.sound;
     const done = messages.filter(kept_);
     if (!done.length) return;
     savedAt.current = performance.now();
@@ -1805,8 +2104,14 @@ function PlaygroundPage({
         content: m.content,
         ...(m.incomplete || m === running ? { incomplete: true } : {}),
         ...(m.files?.length ? { files: m.files } : {}),
-        ...(m.images?.some((i) => i.url)
-          ? { images: m.images.filter((i) => i.url) }
+        ...(m.mentions ? { mentions: m.mentions } : {}),
+        ...(m.sound ? { sound: m.sound } : {}),
+        ...(m.images?.some((i) => i.url || m !== running)
+          ? {
+              images: m.images
+                .filter((i) => i.url || m !== running)
+                .map((i) => (i.url ? i : { ...i, status: "failed" as const })),
+            }
           : {}),
         ...(m.at ? { at: m.at } : {}),
         ...(m.role === "assistant" && m.model ? { model: m.model } : {}),
@@ -1927,6 +2232,8 @@ function PlaygroundPage({
     setProjectOfNew(null);
     keepDraft();
     showDraft(entry.id);
+    setEditing(null);
+    setMentions([]);
     conversationId.current = entry.id;
     openConversation(connection.baseUrl, entry.id);
     void sync.current?.then(
@@ -1959,6 +2266,8 @@ function PlaygroundPage({
       ...(m.incomplete ? { incomplete: true } : {}),
       ...(m.files ? { files: m.files } : {}),
       ...(m.images ? { images: m.images } : {}),
+      ...(m.mentions ? { mentions: m.mentions } : {}),
+      ...(m.sound ? { sound: m.sound } : {}),
     });
     setBranches(
       Object.fromEntries(
@@ -2019,6 +2328,10 @@ function PlaygroundPage({
             conversationId.current = id;
             openConversation(connection.baseUrl, id);
             showDraft(id);
+            if (model && !compare) {
+              keepSettings.current = model;
+              setModel(model);
+            }
             setBranches(branches);
             setMessages(messages);
             setPair(pair);
@@ -2031,6 +2344,8 @@ function PlaygroundPage({
     nextProject.current = null;
     keepDraft();
     showDraft(NEW_CHAT);
+    setEditing(null);
+    setMentions([]);
     setMessages([]);
     setBranches({});
     setEditingId(null);
@@ -2039,6 +2354,8 @@ function PlaygroundPage({
     setError("");
     conversationId.current = newId();
     openConversation(connection.baseUrl, null);
+    const preferred = !compare && chosenForNew();
+    if (preferred) setModel(preferred);
   }
   const suggestions = (["a", "b", "c"] as const).map((k) =>
     tr(`playground.empty.example.${k}`),
@@ -2089,25 +2406,23 @@ function PlaygroundPage({
     {
       id: "web_fetch",
       label: t("playground.web.fetchSwitch"),
-      description:
-        wire !== "messages"
-          ? t("playground.web.fetchNote")
-          : t("playground.web.fetchAbout"),
+      description: pictured
+        ? t("playground.web.fetchNote")
+        : t("playground.web.fetchAbout"),
       icon: <Download size={14} />,
-      disabled: wire !== "messages",
+      disabled: pictured,
       active: webFetch && wire === "messages",
       onToggle: () => setWebFetch(!webFetch),
     },
     {
       id: "code",
       label: t("playground.web.codeSwitch"),
-      description:
-        wire === "chat"
-          ? t("playground.web.codeNote")
-          : t("playground.web.codeAbout"),
+      description: t(
+        codeOff ? "playground.web.codeOff" : "playground.web.codeAbout",
+      ),
       icon: <Terminal size={14} />,
-      disabled: wire === "chat",
-      active: codeTool && wire !== "chat",
+      disabled: codeOff,
+      active: running,
       onToggle: () => setCodeTool(!codeTool),
     },
     {
@@ -2115,19 +2430,24 @@ function PlaygroundPage({
       label: t("playground.image.tool"),
       description: !imageModel
         ? t("playground.image.none")
-        : t(
-            imageModel.loaded
-              ? "playground.image.about"
-              : "playground.image.unloaded",
-            { name: modelLabel(imageModel.id) },
-          ),
+        : noTools
+          ? t("playground.image.noTools")
+          : t(
+              imageModel.loaded
+                ? "playground.image.about"
+                : "playground.image.unloaded",
+              { name: modelLabel(imageModel.id) },
+            ),
       icon: <ImageIcon size={14} />,
-      disabled: !imageModel,
+      disabled: !imageModel || noTools,
       active: drawing,
       onToggle: () => {
         setImageTool(!imageTool);
-        if (!imageTool && imageModel && !imageModel.loaded)
-          void loadHere(imageModel.id);
+        try {
+          localStorage.setItem(IMAGE_FLAG, imageTool ? "0" : "1");
+        } catch {
+          /* a per-viewer convenience */
+        }
       },
     },
   ];
@@ -2168,9 +2488,28 @@ function PlaygroundPage({
     addEventListener("hashchange", read);
     return () => removeEventListener("hashchange", read);
   }, []);
-  const { notes } = useLocalStore(noteStore);
-  /** The notes chosen after "@": what they say goes with the message. */
-  const [sources, setSources] = useState<string[]>([]);
+  /** The conversation a live conversation was started in; null while there is none. */
+  /** What was said in the live conversation joins this one. */
+  function keepTalk(from: string, { turns, model: by }: LiveResult) {
+    if (!turns.length) return;
+    // another chat was opened while the conversation was small: its words do not go into that one
+    if (from !== conversationId.current)
+      return void import("./live/keep-call").then((m) =>
+        m.keepCall(connection.baseUrl, by, turns),
+      );
+    setMessages((rows) => [
+      ...rows,
+      ...turns.map((x) => ({
+        id: randomId(),
+        role: x.role,
+        content: x.text,
+        model: by,
+        temperature,
+        at: Date.now(),
+        ...(x.cut ? { incomplete: true } : {}),
+      })),
+    ]);
+  }
   useEffect(() => {
     const words = firstWords.current;
     if (!words || loading || messages.length) return;
@@ -2206,7 +2545,7 @@ function PlaygroundPage({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton
-            className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
+            size="sm"
             label={t("playground.menu.more")}
             icon={<MoreHorizontal size={16} />}
           />
@@ -2379,20 +2718,7 @@ function PlaygroundPage({
     },
     saveNote: (id) => {
       const entry = entryOf(id);
-      if (!entry) return;
-      void transfer().then((x) => {
-        const name = freeTitle(
-          noteStore.get().notes,
-          entry.title || t("playground.library.history.untitled"),
-        );
-        addNote(name, {
-          body: x.conversationMarkdown(entry, {
-            you: t("playground.export.you"),
-            assistant: entry.model || t("playground.export.assistant"),
-          }),
-        });
-        toast.success(t("work.side.savedNote", { name }));
-      });
+      if (entry) void transfer().then((x) => x.saveAsNote(entry));
     },
   };
   const latestActions = useRef(chatActions);
@@ -2426,8 +2752,8 @@ function PlaygroundPage({
       <PlaygroundPanel
         compare={compare}
         loading={loading}
-        dialect={dialect}
-        setDialect={setDialect}
+        dialect={wire}
+        setDialect={chooseDialect}
         system={system}
         setSystem={setSystem}
         temperature={temperature}
@@ -2480,16 +2806,43 @@ function PlaygroundPage({
       {...more}
     />
   );
-  const promptAttachments = (m: Message) =>
+  const promptAttachments = (m: Message) => filesOf(m);
+  /** Capsules at their places in the words; a conversation kept before places were has them at the start. */
+  const namedOn = (m: Message) =>
+    m.mentions?.map((x) => ({
+      id: x.id,
+      label: x.label,
+      at: Math.min(x.at ?? 0, m.content.length),
+    }));
+  const filesOf = (m: Message) =>
     m.files?.length ? (
       <ChatAttachmentList
         label={t("playground.composer.sentFiles")}
         className="mb-1.5"
       >
         {m.files.map((f, i) =>
-          attachment(f, i, {
-            ...(f.kind === "doc" ? { "data-testid": "doc-chip" } : {}),
-          } as Partial<ComponentProps<typeof ChatAttachment>>),
+          f.kind === "audio" || f.kind === "video" ? (
+            <Suspense key={i} fallback={null}>
+              <SentMedia file={f} connection={connection} engine={engine} />
+            </Suspense>
+          ) : (
+            attachment(f, i, {
+              ...(f.kind === "doc"
+                ? { "data-testid": "doc-chip" }
+                : {
+                    actions: (
+                      <Suspense fallback={null}>
+                        <PictureMenu
+                          file={f}
+                          connection={connection}
+                          engine={engine}
+                          onEdit={startEdit}
+                        />
+                      </Suspense>
+                    ),
+                  }),
+            } as Partial<ComponentProps<typeof ChatAttachment>>)
+          ),
         )}
       </ChatAttachmentList>
     ) : undefined;
@@ -2512,7 +2865,7 @@ function PlaygroundPage({
   }
   const otherModels = models.filter((m) => supportsChat(m) && m.id !== model);
   // read by a speech model of this engine
-  const speaker = models.find((m) => m.kind === "tts" && m.loaded)?.id;
+  const speaker = roles.speaker;
   const aloud = useReadAloud(connection);
   /** The bar under an answer: copy, try again (the last one), branch from here. */
   const replyBar = (m: Message, i: number): AgentChatMessage["actionBar"] => {
@@ -2524,15 +2877,20 @@ function PlaygroundPage({
       copy: m.content
         ? { markdown: m.content, text: spokenText(m.content) }
         : undefined,
-      onRetry: last ? (id) => void regenerate(id) : undefined,
+      onRetry: !last
+        ? undefined
+        : m.images?.[0]?.by === "edit" && !m.content
+          ? () => void redraw(i, m.images![0])
+          : (id) => void regenerate(id),
       retryModels:
-        last && otherModels.length
+        last && otherModels.length && !(m.images?.length && !m.content)
           ? otherModels.map((x) => ({
               id: x.id,
               label: modelLabel(x.id),
               hint: x.loaded ? undefined : t("playground.model.notLoadedHint"),
             }))
           : undefined,
+      children: <ReplyStats run={m} now={now} brief />,
       // at the last reply a branch would be the whole chat again
       onBranch: last ? undefined : () => branchFrom(i),
       speaking: aloud.id === m.id,
@@ -2542,6 +2900,25 @@ function PlaygroundPage({
           : undefined,
       more: m.content
         ? [
+            ...(goOn
+              ?.continueItems(
+                { kind: "text", text: m.content },
+                {
+                  models,
+                  cards: goOn.cards(),
+                  here: "chat",
+                  onTranslate: () =>
+                    void import("./chat/translate.ts").then((x) =>
+                      x.translate(m.id!, m.content, { connection, models }),
+                    ),
+                },
+              )
+              .map((item) => ({
+                id: item.id,
+                label: item.label,
+                icon: item.icon,
+                onSelect: item.run,
+              })) ?? []),
             {
               id: "download",
               label: t("playground.reply.download"),
@@ -2656,8 +3033,23 @@ function PlaygroundPage({
                 id: m.id,
                 role: "user" as const,
                 content: m.content,
+                mentions: namedOn(m),
                 attachments: promptAttachments(m),
                 versions,
+                // copy and rewind stand before the pencil and show with it; rewind takes the bar's counterclockwise arrow
+                actionBar: {
+                  copy: asTyped(m) || undefined,
+                  onRetry: () => rewind(i),
+                  disabled: loading,
+                  quiet: true,
+                  labels: {
+                    group: t("work.box.actions"),
+                    copy: t("common.copy"),
+                    copied: t("playground.reply.copied"),
+                    copyFailed: t("work.box.copyFailed"),
+                    retry: t("playground.message.rewind"),
+                  },
+                },
                 edit: {
                   onSubmit: (text: string) => void editResend(i, text),
                   disabled: loading || !canSend,
@@ -2673,14 +3065,60 @@ function PlaygroundPage({
                 id: m.id,
                 role: "assistant" as const,
                 versions,
-                name: modelLabel(m.model),
+                name: "Yunshu",
+                attachments: m.sound ? (
+                  <Suspense fallback={null}>
+                    <SentSound src={m.sound} />
+                  </Suspense>
+                ) : undefined,
                 status: replyStatus(m, loading && lastId === m.id, now),
-                badges: <ReplyStats run={m} now={now} brief />,
+                badges: (
+                  <>
+                    <AnsweredWith model={m.model} />
+                    {loading && lastId === m.id && (
+                      <ReplyStats run={m} now={now} brief />
+                    )}
+                  </>
+                ),
                 actionBar: replyBar(m, i),
                 onApprove: (id: string) => void answerApproval(i, id, true),
                 onReject: (id: string) => void answerApproval(i, id, false),
-                ...replyProps(m, loading && lastId === m.id, siteIcon),
+                ...replyProps(
+                  m,
+                  loading && lastId === m.id,
+                  siteIcon,
+                  (image) => (
+                    <Suspense fallback={null}>
+                      <GeneratedPicture
+                        image={image}
+                        stopped={!(loading && lastId === m.id)}
+                        connection={connection}
+                        engine={engine}
+                        onOpen={(url) =>
+                          setViewing({
+                            kind: "image",
+                            name: image.prompt ?? "",
+                            url,
+                          })
+                        }
+                        onEdit={startEdit}
+                        onRetry={
+                          loading ? undefined : () => void redraw(i, image)
+                        }
+                      />
+                    </Suspense>
+                  ),
+                ),
               };
+        if (row.role === "assistant")
+          row.footer = (
+            <>
+              {row.footer}
+              <Suspense fallback={null}>
+                <Translation id={row.id} />
+              </Suspense>
+            </>
+          );
         return [...markers(i), row];
       });
 
@@ -2734,33 +3172,20 @@ function PlaygroundPage({
     // the key is the numbers themselves
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usageKey, documentLocale]);
-  // a spoken prompt: only with a speech model and a browser that gives the microphone
-  const recorder = useRecorder();
-  const speech =
-    models.find((m) => m.kind === "asr" && m.loaded) ??
-    models.find((m) => m.kind === "asr");
+  // a spoken prompt is a recording on the message: played back, written down or heard as it is
+  const [recording, setRecording] = useState(false);
   async function toggleVoice() {
-    if (!speech) return;
-    if (!recorder.recording) return void recorder.start();
-    const clip = await recorder.stop();
-    if (!clip) return;
-    setTranscribing(true);
     try {
-      const { transcribe } = await import("./voice");
-      const text = await transcribe(connection, speech, clip);
-      if (text) setDraft((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text));
-    } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : t("playground.composer.voiceFailed"),
+      const { toggleRecording } = await import("./chat/record");
+      await toggleRecording(
+        setRecording,
+        (clip) => void addFiles([clip]),
+        t("playground.media.recording"),
       );
-    } finally {
-      setTranscribing(false);
+    } catch {
+      toast.error(t("playground.composer.voiceFailed"));
     }
   }
-  useEffect(() => {
-    if (recorder.error) toast.error(t("playground.composer.voiceFailed"));
-  }, [recorder.error]);
-  const skillList = useLocalStore(skills);
   const composer: ChatComposerProps = {
     value: draft,
     onChange: setDraft,
@@ -2768,14 +3193,25 @@ function PlaygroundPage({
     onStop: () => haltRef.current(),
     loading,
     sendWhileLoading: !compare,
-    sendDisabled:
-      (!canSend && !loading) || readingImage || (hasImage && !supportsImage),
-    allowSendEmpty: files.length > 0 || extras.hasPastes,
+    sendDisabled: mentions.length
+      ? loading ||
+        !!named.problem ||
+        mediaUnready ||
+        (named.act === "model" ? !canSend : fitBlocked)
+      : editing
+        ? loading || !draft.trim() || fitBlocked || !editModel?.loaded
+        : (!canSend && !loading) ||
+          readingImage ||
+          (hasImage && !supportsImage) ||
+          mediaUnready ||
+          (drawing && fitBlocked),
+    allowSendEmpty:
+      !editing && (files.length > 0 || extras.hasPastes || mentions.length > 0),
     onVoice:
-      speech && microphoneAvailable() && !transcribing
+      (roles.speech || hears) && microphoneAvailable() && !compare
         ? () => void toggleVoice()
         : undefined,
-    recording: recorder.recording,
+    recording,
     queue: extras.queueProps,
     longPaste: compare ? undefined : extras.longPaste,
     quote: extras.quoteProps,
@@ -2797,14 +3233,6 @@ function PlaygroundPage({
             icon: <BookMarked size={14} />,
             description: t("playground.library.title"),
           })),
-          ...skillList
-            .filter((s) => s.on !== false)
-            .map((s) => ({
-              id: `skill:${s.id}`,
-              label: s.name,
-              icon: <Wrench size={14} />,
-              description: s.about || t("playground.skill.note"),
-            })),
           ...suggestions.map((text, i) => ({
             id: `starter:${i}`,
             label: text,
@@ -2812,27 +3240,13 @@ function PlaygroundPage({
             insertText: text,
           })),
         ],
-    // the "@" menu: the notes kept in this browser, sent as documents
-    sourceItems: compare
-      ? undefined
-      : notes.map((n) => ({
-          id: `note:${n.id}`,
-          label: n.title,
-          icon: <FileText size={14} />,
-          description: n.tags.map((x) => `#${x}`).join(" ") || undefined,
-        })),
-    selectedSourceIds: sources,
-    onSourceToggle: (id, on) =>
-      setSources((all) =>
-        on ? [...all.filter((x) => x !== id), id] : all.filter((x) => x !== id),
-      ),
+    // "@": the things that can be called on; "/" stays for commands and templates
+    sourceItems: compare ? undefined : named.items,
+    sourceGroups: named.groups,
+    mentions: compare ? undefined : capsules,
+    onMentionsChange: setMentions,
     onCommandSelect: (item) => {
       const [kind, id] = item.id.split(":");
-      if (kind === "skill") {
-        const skill = skillList.find((s) => s.id === id);
-        if (skill && !files.some((f) => f.from === item.id))
-          void addFiles([textFile(skill.name, skill.text)], item.id);
-      }
       if (kind === "preset")
         applyBuiltin(id as (typeof BUILTIN_PRESETS)[number]["id"]);
       else if (kind === "saved") {
@@ -2858,8 +3272,6 @@ function PlaygroundPage({
             variant="ghost"
             size="sm"
             align="end"
-            // a phone has room for the name or its icon, not both
-            className="min-w-0 max-sm:[&_button>[aria-hidden]:first-child]:hidden max-sm:[&_button]:px-2"
             label={t("playground.model.testModel")}
             models={models.filter((m) => supportsChat(m))}
             value={model}
@@ -2882,6 +3294,23 @@ function PlaygroundPage({
       </>
     ),
     minRows: 1,
+    // the round button starts a live conversation while there is nothing to send
+    onCall:
+      compare || loading
+        ? undefined
+        : () => {
+            const from = conversationId.current;
+            startCall({
+              page: "playground",
+              prefer: model,
+              system,
+              context: messages
+                .filter((m) => m.content.trim())
+                .slice(-20)
+                .map((m) => ({ role: m.role, text: m.content.slice(-4000) })),
+              onClose: (result) => keepTalk(from, result),
+            });
+          },
     onFiles: compare ? undefined : pickFiles,
     onEditLast: () => {
       const last = [...messages].reverse().find((m) => m.role === "user");
@@ -2893,9 +3322,11 @@ function PlaygroundPage({
     attach: compare
       ? undefined
       : {
-          accept: [...(supportsImage ? IMAGE_TYPES : []), DOCUMENT_ACCEPT].join(
-            ",",
-          ),
+          accept: [
+            ...(supportsImage || drawing ? IMAGE_TYPES : []),
+            DOCUMENT_ACCEPT,
+            "audio/*,video/*",
+          ].join(","),
         },
     effort: {
       label: t("playground.params.thinking"),
@@ -2908,38 +3339,68 @@ function PlaygroundPage({
       })),
       onChange: (v) => setThinking(thinkingOf(v)),
     },
-    attachments: files.length ? (
-      <ChatAttachmentList label={t("playground.composer.pendingFiles")}>
-        {files.map((f, i) =>
-          attachment(f, `${f.name}-${i}`, {
-            "data-testid": f.kind === "image" ? "image-pending" : "doc-pending",
-            status: readingImage ? "loading" : "idle",
-            actions: (
-              <IconButton
-                size="xs"
-                icon={<X size={13} />}
-                label={
-                  f.kind === "image"
-                    ? t("playground.composer.removeImage")
-                    : t("playground.composer.removeDocument")
-                }
-                disabled={loading}
-                onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}
-              />
-            ),
-          } as Partial<ComponentProps<typeof ChatAttachment>>),
-        )}
-      </ChatAttachmentList>
-    ) : undefined,
-    placeholder: t("playground.composer.placeholder"),
+    attachments:
+      files.length || editing || named.source ? (
+        <div className="flex w-full min-w-0 flex-col gap-2">
+          <Suspense fallback={null}>
+            <OmniPending
+              connection={connection}
+              engine={engine}
+              files={files}
+              setFiles={setFiles}
+              reach={{ hears, sees: supportsImage }}
+              editing={editing}
+              roles={roles}
+              onCancelEdit={() => setEditing(null)}
+              source={named.source}
+            />
+          </Suspense>
+          {files.some((f) => f.kind === "image" || f.kind === "doc") && (
+            <ChatAttachmentList label={t("playground.composer.pendingFiles")}>
+              {files.map((f, i) =>
+                f.kind === "audio" || f.kind === "video"
+                  ? null
+                  : attachment(f, `${f.name}-${i}`, {
+                      "data-testid":
+                        f.kind === "image" ? "image-pending" : "doc-pending",
+                      status: readingImage ? "loading" : "idle",
+                      actions: (
+                        <IconButton
+                          size="xs"
+                          icon={<X size={13} />}
+                          label={
+                            f.kind === "image"
+                              ? t("playground.composer.removeImage")
+                              : t("playground.composer.removeDocument")
+                          }
+                          disabled={loading}
+                          onClick={() =>
+                            setFiles((cur) => cur.filter((_, j) => j !== i))
+                          }
+                        />
+                      ),
+                    } as Partial<ComponentProps<typeof ChatAttachment>>),
+              )}
+            </ChatAttachmentList>
+          )}
+        </div>
+      ) : undefined,
+    placeholder: t(
+      editing
+        ? "playground.edit.placeholder"
+        : "playground.composer.placeholder",
+    ),
     labels: {
       ...composerLabels(),
       send: t("playground.composer.send"),
+      call: t("playground.composer.live"),
       stop: t("playground.composer.stop"),
       drop: t("playground.composer.drop"),
       attach: t("playground.composer.addFiles"),
       sources: t("playground.notes.sources"),
+      sourcesButton: t("playground.notes.sources"),
       noSources: t("playground.notes.none"),
+      noMatchingSources: t("playground.mention.noMatch"),
       sendNow: t("playground.queue.sendNow"),
       more: t("playground.composer.addFilesAndTools"),
       tools: t("playground.panel.tools"),
@@ -2964,7 +3425,7 @@ function PlaygroundPage({
           <ReplyNotice
             placement="dock"
             className="mb-2"
-            reason="unavailable"
+            reason="offline"
             title={t("playground.error.memoryWait", { s: memoryWait })}
           />
         </div>
@@ -2997,33 +3458,41 @@ function PlaygroundPage({
           }}
         />
       )}
-      {drawing && !imageModel.loaded && engine.phase === "online" && (
-        <ReplyNotice
-          placement="dock"
-          className="mb-2"
-          reason="unavailable"
-          title={
-            loadingModels.has(imageModel.id) || imageModel.loading
-              ? t("playground.model.loadingNow", {
-                  name: modelLabel(imageModel.id),
-                })
-              : t("playground.image.unloaded", {
-                  name: modelLabel(imageModel.id),
-                })
+      <Suspense fallback={null}>
+        <OmniDock
+          connection={connection}
+          engine={engine}
+          painter={named.act === "edit" ? editModel : (painter ?? imageModel)}
+          answering={drawing && !editing ? model : ""}
+          wanted={
+            drawing ||
+            !!editing ||
+            wantPainter ||
+            named.act === "draw" ||
+            named.act === "edit"
           }
-          onRetry={
-            loadingModels.has(imageModel.id) || imageModel.loading
-              ? undefined
-              : () => void loadHere(imageModel.id)
+          problem={named.problem}
+          words={draft}
+          offer={
+            drawing && !editing && editModel && draft.trim()
+              ? { files, rows: messages }
+              : undefined
           }
-          labels={{
-            retry: t("playground.model.loadAction", {
-              name: modelLabel(imageModel.id),
-              size: sizeGb(imageModel.size_gb),
-            }),
+          unheard={
+            !hears &&
+            messages.some((m) =>
+              m.files?.some((f) => f.kind === "audio" && !f.transcript?.trim()),
+            )
+          }
+          onBlock={setFitBlocked}
+          onOff={() => {
+            setWantPainter(false);
+            if (editing) setEditing(null);
+            else setImageTool(false);
           }}
+          onEdit={startEdit}
         />
-      )}
+      </Suspense>
       {!supportsImage && hasImage && (
         <ReplyNotice
           placement="dock"
@@ -3072,7 +3541,8 @@ function PlaygroundPage({
               <ReplyNotice
                 placement="dock"
                 className="mb-2"
-                reason="unavailable"
+                // loading, or not loaded yet, is no error: amber, not red
+                reason="offline"
                 title={
                   busy
                     ? t("playground.model.loadingNow", {
@@ -3121,11 +3591,13 @@ function PlaygroundPage({
                   <BreadcrumbItem className="min-w-0 max-w-40 shrink-0">
                     <BreadcrumbLink
                       href={routeHref("projects", { id: project.id })}
-                      className="flex min-w-0 items-center gap-1"
+                      className="min-w-0"
                       data-testid="chat-project"
                     >
-                      <Folder size={13} className="shrink-0" aria-hidden />
-                      <span className="truncate">{project.name}</span>
+                      <span className="flex min-w-0 items-center gap-1">
+                        <Folder size={13} className="shrink-0" aria-hidden />
+                        <span className="truncate">{project.name}</span>
+                      </span>
                     </BreadcrumbLink>
                   </BreadcrumbItem>
                   <BreadcrumbSeparator />
@@ -3153,9 +3625,27 @@ function PlaygroundPage({
           barTitle,
         )}
       {active && barActions && createPortal(barMenu, barActions)}
+      <Suspense fallback={null}>
+        <OmniWork
+          connection={connection}
+          engine={engine}
+          model={model}
+          hears={hears}
+          files={files}
+          setFiles={setFiles}
+          onRoles={setRoles}
+          messages={messages}
+          mentions={mentions}
+          words={draft}
+          codeOff={codeOff}
+          onNamed={setNamed}
+          onHandoff={takeHandoff}
+        />
+      </Suspense>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AgentChat
           data-testid="playground-chat"
+          listRef={listRef}
           // the shell's status capsules float over the bottom; the transcript keeps a scrollbar gutter on both sides
           // and the dock takes the same room (report D8)
           dockClassName="pb-[max(0.75rem,env(safe-area-inset-bottom),var(--island-clear,0px))]"
@@ -3234,7 +3724,9 @@ function PlaygroundPage({
       {viewing && (
         <Suspense fallback={null}>
           <PlaygroundPicture
+            messages={messages}
             picture={viewing}
+            onAt={setViewing}
             onClose={() => setViewing(null)}
           />
         </Suspense>

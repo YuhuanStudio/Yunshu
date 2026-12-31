@@ -6,7 +6,15 @@ import { identityOf, modalitiesOf } from "./model-directory.ts";
  * What each model can do, from the card GET /models carries for every model (`yunshu.capability_tags`).
  * The status rows do not carry it, so a page that shows models asks once.
  */
-type Card = { id: string; yunshu?: { capability_tags?: unknown } };
+type Card = {
+  id: string;
+  yunshu?: { capability_tags?: unknown };
+  capabilities?: {
+    server_tools?: { code_execution?: { supported?: boolean } };
+  };
+};
+/** The mark of a model whose engine has its code sandbox off. */
+export const NO_CODE = "no-code";
 
 let known: ReadonlyMap<string, readonly string[]> = new Map();
 let onDisk: ReadonlyMap<string, readonly string[]> = new Map();
@@ -50,7 +58,16 @@ export function useLoadCapabilities(
         cards = new Map(
           (body?.data ?? []).map((m) => {
             const tags = m.yunshu?.capability_tags;
-            return [m.id, Array.isArray(tags) ? (tags as string[]) : []];
+            return [
+              m.id,
+              [
+                ...(Array.isArray(tags) ? (tags as string[]) : []),
+                ...(m.capabilities?.server_tools?.code_execution?.supported ===
+                false
+                  ? [NO_CODE]
+                  : []),
+              ],
+            ];
           }),
         );
         settle();
@@ -89,6 +106,11 @@ export function capabilitiesOf(
   return yunuiCapabilities(tags);
 }
 
+/** Whether a model can be sent pictures: its card says so, or it is a vision or omni model. */
+export const canSee = (model: { id: string; kind: string }) =>
+  /vlm|omni/i.test(model.kind) ||
+  capabilitiesOf(model.id, known).includes("vision");
+
 export function useCapabilities(id: string): string[] {
   const all = useSyncExternalStore(
     subscribe,
@@ -97,3 +119,11 @@ export function useCapabilities(id: string): string[] {
   );
   return capabilitiesOf(id, all);
 }
+
+/** The engine says it will not run code for this model; unknown is not a refusal. */
+export const useCodeOff = (id: string): boolean =>
+  useSyncExternalStore(
+    subscribe,
+    () => !!known.get(id)?.includes(NO_CODE),
+    () => false,
+  );

@@ -5,7 +5,8 @@ import { t } from "./i18n/index.ts";
 import { reloadForChunk } from "./lazy-page";
 
 // A failed page-chunk import stays failed in the browser: only a reload loads it again.
-const CHUNK_FAILED = /dynamically imported module|Importing a module script failed|module script/i;
+const CHUNK_FAILED =
+  /dynamically imported module|Importing a module script failed|module script/i;
 
 /**
  * One page's error must not blank the app: the shell, the navigation and every other page keep
@@ -50,7 +51,7 @@ export class PageBoundary extends Component<
             <>
               {t("shell.boundary.body")}
               <BoundedText
-                className="mt-2 font-mono text-xs"
+                className="mt-2 font-mono"
                 maxLines={4}
                 text={this.state.error.message}
               />

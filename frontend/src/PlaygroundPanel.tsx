@@ -25,7 +25,7 @@ type Props = {
   compare: boolean;
   loading: boolean;
   dialect: Dialect;
-  setDialect: Setter<Dialect>;
+  setDialect: (next: Dialect) => void;
   system: string;
   setSystem: Setter<string>;
   temperature: number;

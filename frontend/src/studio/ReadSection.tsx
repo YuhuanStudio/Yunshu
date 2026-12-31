@@ -10,7 +10,6 @@ import { runOcr } from "../ocr-api";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {
-  KINDS,
   ResultSlot,
   StudioLayout,
   MediaHistory,
@@ -20,8 +19,11 @@ import {
   useChosenModel,
   useRun,
   useStudioHistory,
-  useStudioModels,
+  useServing,
+  HistoryActions,
 } from "./studio-parts";
+import ContinueMenu from "../chat/ContinueMenu";
+import { useHandoff } from "../handoff.ts";
 
 interface Shown {
   id: string | null;
@@ -40,13 +42,18 @@ export function ReadSection({
   engine: Engine;
   visible?: boolean;
 }) {
-  const models = useStudioModels(engine, KINDS.read);
-  const [model, setModel] = useChosenModel(models);
+  const models = useServing(connection, engine, "read");
+  const [model, setModel] = useChosenModel(models, connection.baseUrl, "ocr");
   const [file, setFile] = useState<File | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const run = useRun();
   const history = useStudioHistory("read");
+
+  useHandoff("read", (h) => {
+    setShown(null);
+    setFile(h.file);
+  });
 
   const blob = file ?? shown?.blob ?? null;
   useEffect(() => {
@@ -83,6 +90,25 @@ export function ReadSection({
       new Blob([shown.text], { type: `${type};charset=utf-8` }),
     );
 
+  const action = (
+    <Button
+      className="w-full"
+      disabled={!model || !file || run.busy}
+      disabledReason={
+        run.busy
+          ? undefined
+          : !model
+            ? t("studio.noModel")
+            : !file
+              ? t("studio.why.file")
+              : undefined
+      }
+      onClick={() => void go()}
+      data-testid="read-go"
+    >
+      {t("studio.read.run")}
+    </Button>
+  );
   const controls = (
     <>
       <StudioModelField
@@ -119,19 +145,46 @@ export function ReadSection({
           hint={t("studio.read.dropHint")}
         />
       </Field>
-      <Button
-        className="w-full"
-        disabled={!model || !file || run.busy}
-        onClick={() => void go()}
-        data-testid="read-go"
-      >
-        {t("studio.read.run")}
-      </Button>
     </>
   );
 
   return (
-    <StudioLayout controls={controls}>
+    <StudioLayout
+      controls={controls}
+      action={action}
+      empty={!run.busy && !shown && !run.error && !run.cancelled}
+      history={
+        <MediaHistory
+          entries={history.entries}
+          onOpen={(e) => {
+            if (!e.blob) return;
+            setFile(null);
+            setShown({
+              id: e.id,
+              blob: e.blob,
+              text: String(e.meta.text ?? ""),
+              seconds:
+                typeof e.meta.seconds === "number" ? e.meta.seconds : null,
+            });
+          }}
+          onRemove={(id) => void history.remove(id)}
+          onDownload={(e) =>
+            saveBlob(
+              `yunshu-${e.id}.txt`,
+              new Blob([String(e.meta.text ?? "")], {
+                type: "text/plain;charset=utf-8",
+              }),
+            )
+          }
+        />
+      }
+      historyActions={
+        <HistoryActions
+          count={history.entries.length}
+          onClear={() => void history.clear()}
+        />
+      }
+    >
       <ResultSlot
         testId="read-result"
         minH="min-h-96"
@@ -173,10 +226,6 @@ export function ReadSection({
               shown ? (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <CopyButton
-                      value={shown.text}
-                      labels={copyLabels(t("studio.copy"))}
-                    />
                     <Button
                       size="sm"
                       variant="outline"
@@ -190,8 +239,21 @@ export function ReadSection({
                       variant="outline"
                       onClick={() => save("md", "text/markdown")}
                     >
+                      <Download className="size-4" />
                       MD
                     </Button>
+                    <CopyButton
+                      value={shown.text}
+                      labels={copyLabels(t("studio.copy"))}
+                    />
+                    {shown.text && (
+                      <ContinueMenu
+                        connection={connection}
+                        engine={engine}
+                        here="read"
+                        subject={{ kind: "text", text: shown.text }}
+                      />
+                    )}
                   </div>
                   {shown.text ? (
                     <div
@@ -223,29 +285,6 @@ export function ReadSection({
           )
         )}
       </ResultSlot>
-      <MediaHistory
-        entries={history.entries}
-        onOpen={(e) => {
-          if (!e.blob) return;
-          setFile(null);
-          setShown({
-            id: e.id,
-            blob: e.blob,
-            text: String(e.meta.text ?? ""),
-            seconds: typeof e.meta.seconds === "number" ? e.meta.seconds : null,
-          });
-        }}
-        onRemove={(id) => void history.remove(id)}
-        onClear={() => void history.clear()}
-        onDownload={(e) =>
-          saveBlob(
-            `yunshu-${e.id}.txt`,
-            new Blob([String(e.meta.text ?? "")], {
-              type: "text/plain;charset=utf-8",
-            }),
-          )
-        }
-      />
     </StudioLayout>
   );
 }

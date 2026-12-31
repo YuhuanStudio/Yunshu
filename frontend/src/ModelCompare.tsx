@@ -49,7 +49,6 @@ const empty = (key: "size" | "params" | "quant" | "context") => (
   <EmptyValue
     label={t("models.detail.live.notMeasured")}
     why={t(`models.list.compare.empty.${key}`)}
-    className="text-xs"
   />
 );
 
@@ -181,7 +180,7 @@ export function ModelCompare({
         <DialogDescription>{t("models.list.compare.note")}</DialogDescription>
         <Table
           scrollLabel={t("models.list.compare.title", { count: models.length })}
-          className={`table-fixed ${phone ? "[&_td]:px-1.5! [&_th]:px-1.5!" : ""}`}
+          className="table-fixed"
           style={{
             minWidth: phone
               ? 60 + models.length * 116
@@ -196,10 +195,7 @@ export function ModelCompare({
                 </span>
               </TableHead>
               {models.map((m) => (
-                <TableHead
-                  key={m.id}
-                  className="align-top font-normal text-foreground"
-                >
+                <TableHead key={m.id} className="align-top text-foreground">
                   <div className="flex items-start gap-1 py-1">
                     <div className="min-w-0 flex-1">
                       {phone ? (

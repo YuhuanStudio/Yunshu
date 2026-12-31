@@ -1,11 +1,5 @@
 /** Pure helpers behind the Studio page: wire parsing, formats and estimates. No DOM, no network. */
 
-/** `1024x768` to numbers; null when it is not that shape. */
-export function parseSize(size: string): { w: number; h: number } | null {
-  const m = /^(\d{2,5})x(\d{2,5})$/.exec(size.trim());
-  return m ? { w: Number(m[1]), h: Number(m[2]) } : null;
-}
-
 /** Sizes offered for images: multiples of 64 between 64 and 2048, the limits the route enforces. */
 export const IMAGE_SIZES = [
   "512x512",
@@ -352,41 +346,4 @@ export function floatToPcm16B64(samples: Float32Array): string {
   for (let i = 0; i < bytes.length; i += 0x8000)
     bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
-}
-
-/** One server event of a realtime session, reduced to what the Voice view shows. */
-export type VoiceEvent =
-  | { kind: "user"; text: string }
-  | { kind: "assistantDelta"; text: string }
-  | { kind: "audio"; b64: string }
-  | { kind: "done" }
-  | { kind: "error"; message: string }
-  | { kind: "ready" }
-  | { kind: "ignore" };
-
-export function voiceEvent(raw: unknown): VoiceEvent {
-  const e = rec(raw);
-  const type = typeof e.type === "string" ? e.type : "";
-  if (type === "session.updated") return { kind: "ready" };
-  if (
-    type === "conversation.item.input_audio_transcription.completed" &&
-    typeof e.transcript === "string"
-  )
-    return { kind: "user", text: e.transcript };
-  if (
-    /^response\.(output_)?audio_transcript\.delta$/.test(type) &&
-    typeof e.delta === "string"
-  )
-    return { kind: "assistantDelta", text: e.delta };
-  if (
-    /^response\.(output_)?audio\.delta$/.test(type) &&
-    typeof e.delta === "string"
-  )
-    return { kind: "audio", b64: e.delta };
-  if (type === "response.done") return { kind: "done" };
-  if (type === "error") {
-    const m = rec(e.error).message;
-    return { kind: "error", message: typeof m === "string" ? m : "" };
-  }
-  return { kind: "ignore" };
 }

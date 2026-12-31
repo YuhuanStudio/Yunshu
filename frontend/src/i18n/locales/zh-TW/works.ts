@@ -40,7 +40,6 @@ const works = {
   "kind.speech": "語音合成",
   "kind.transcribe": "轉錄",
   "kind.read": "辨識文字",
-  "kind.voice": "語音對話",
 };
 
 export default works;

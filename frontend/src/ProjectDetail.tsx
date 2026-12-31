@@ -228,8 +228,8 @@ export default function ProjectDetail({
                 />
               ) : (
                 <EmptyState
-                  size="inline"
-                  className="mx-auto py-4"
+                  size="line"
+                  className="justify-center py-6"
                   title={t("projects.noChats")}
                 />
               )}

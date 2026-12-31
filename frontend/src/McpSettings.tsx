@@ -1,3 +1,4 @@
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -30,7 +31,7 @@ import {
   Server,
   Wrench,
 } from "lucide-react";
-import { EntityRow, PageTitle, RowMenu } from "./settings/shared";
+import { PageTitle, RowMenu } from "./settings/shared";
 import { Unread } from "./settings/unread";
 import type { Connection } from "./api";
 import { AdminError } from "./admin-settings-api";
@@ -185,28 +186,30 @@ export default function McpSettings({
       )}
       {phase === "ok" && (
         <SettingsGroup>
-          {servers.map((s) => (
-            <ServerRow
-              key={s.name}
-              s={s}
-              busy={busy === s.name}
-              onToggle={(on) =>
-                void act(s.name, () =>
-                  patchServer(connection, s.name, { enabled: on }),
-                )
-              }
-              onReconnect={() =>
-                void act(s.name, () => reconnectServer(connection, s.name))
-              }
-              onSignIn={() => setSigningIn(s.name)}
-              onSignOut={() =>
-                void act(s.name, () => signOutServer(connection, s.name))
-              }
-              onEdit={() => setEditing(s)}
-              onTools={() => setToolsOf(s)}
-              onRemove={() => void askRemove(s)}
-            />
-          ))}
+          <RecordList className="-mx-3 my-1">
+            {servers.map((s) => (
+              <ServerRow
+                key={s.name}
+                s={s}
+                busy={busy === s.name}
+                onToggle={(on) =>
+                  void act(s.name, () =>
+                    patchServer(connection, s.name, { enabled: on }),
+                  )
+                }
+                onReconnect={() =>
+                  void act(s.name, () => reconnectServer(connection, s.name))
+                }
+                onSignIn={() => setSigningIn(s.name)}
+                onSignOut={() =>
+                  void act(s.name, () => signOutServer(connection, s.name))
+                }
+                onEdit={() => setEditing(s)}
+                onTools={() => setToolsOf(s)}
+                onRemove={() => void askRemove(s)}
+              />
+            ))}
+          </RecordList>
           {servers.length === 0 && (
             <EmptyState
               icon={<Server />}
@@ -280,45 +283,33 @@ function ServerRow({
     s.enabled &&
     (s.state === "auth_required" || s.signIn === "expired");
   return (
-    <EntityRow
+    <RecordRow
       data-testid={`mcp-server-${s.name}`}
       data-state={s.state}
-      stack
       icon={remote ? <Plug /> : <Server />}
-      name={s.name}
-      line={
-        <>
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <StatusIndicator status={stateTone(s.state)}>
-              {/* i18n-keys: mcp.state. */}
-              {tr(`mcp.state.${s.state}`)}
-            </StatusIndicator>
-            <span>{t("mcp.toolCount", { count: s.tools })}</span>
-            {s.autoApprove.length > 0 && (
-              <span>{t("mcp.autoCount", { count: s.autoApprove.length })}</span>
-            )}
-            {remote && s.signIn !== "none" && (
-              <Badge>
-                {/* i18n-keys: mcp.signIn. */}
-                {tr(`mcp.signIn.${s.signIn}`)}
-              </Badge>
-            )}
-          </span>
-          <span className="block break-all">
-            {remote ? s.url : t("mcp.local")}
-          </span>
-          {!s.editable && (
-            <span className="block">{t("mcp.stdioReadOnly")}</span>
-          )}
-        </>
+      title={s.name}
+      badges={
+        <StatusIndicator status={stateTone(s.state)}>
+          {/* i18n-keys: mcp.state. */}
+          {tr(`mcp.state.${s.state}`)}
+        </StatusIndicator>
       }
-      control={
-        <span className="flex items-center gap-2">
-          {needsSignIn && (
-            <Button size="sm" onClick={onSignIn}>
-              {t("mcp.signInButton")}
-            </Button>
+      description={
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span>{t("mcp.toolCount", { count: s.tools })}</span>
+          {s.autoApprove.length > 0 && (
+            <span>{t("mcp.autoCount", { count: s.autoApprove.length })}</span>
           )}
+          {remote && s.signIn !== "none" && (
+            <Badge>
+              {/* i18n-keys: mcp.signIn. */}
+              {tr(`mcp.signIn.${s.signIn}`)}
+            </Badge>
+          )}
+        </span>
+      }
+      actions={
+        <span className="flex items-center gap-2">
           <Switch
             label={t("mcp.enable", { name: s.name })}
             checked={s.enabled}
@@ -372,7 +363,19 @@ function ServerRow({
           />
         </span>
       }
-    />
+    >
+      <div className="px-3 pb-2 ps-[2.375rem] text-2xs text-muted-foreground">
+        <span className="block break-all">
+          {remote ? s.url : t("mcp.local")}
+        </span>
+        {!s.editable && <span className="block">{t("mcp.stdioReadOnly")}</span>}
+        {needsSignIn && (
+          <Button size="sm" className="mt-1" onClick={onSignIn}>
+            {t("mcp.signInButton")}
+          </Button>
+        )}
+      </div>
+    </RecordRow>
   );
 }
 

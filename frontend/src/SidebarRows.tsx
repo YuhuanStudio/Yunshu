@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { memo } from "react";
 import {
   Button,
   Checkbox,
@@ -10,7 +10,6 @@ import {
   DropdownMenuTrigger,
   IconButton,
   NavItem,
-  StateMessage,
 } from "@yuhuanowo/yunui";
 import { SessionItem } from "@yuhuanowo/yunui/patterns";
 import {
@@ -38,35 +37,6 @@ import {
 import { copyText } from "./secure-context.ts";
 import { t } from "./i18n/index.ts";
 import type { Project } from "./project-store.ts";
-
-/** A section's heading, with its button at the end. */
-export const Head = ({
-  title,
-  action,
-}: {
-  title: string;
-  action?: ReactNode;
-}) => (
-  <div className="nav-section pt-2! pr-1! pb-1! pl-(--row-x)!">
-    <span className="min-w-0 truncate">{title}</span>
-    <span className="nav-section-end -my-1 flex shrink-0 items-center">
-      {action}
-    </span>
-  </div>
-);
-export const Empty = ({
-  children,
-  depth,
-}: {
-  children: string;
-  depth?: boolean;
-}) => (
-  <StateMessage
-    size="line"
-    title={children}
-    className={`justify-start py-1.5 pr-3 text-left [&_div]:text-xs ${depth ? "pl-11" : "pl-(--row-x)"}`}
-  />
-);
 
 export interface RowTools {
   actions: ChatActions | null;
@@ -274,43 +244,3 @@ export function SelectAll({
     </Button>
   );
 }
-export const SelectBar = ({ tools }: { tools: RowTools }) => {
-  const ids = [...(tools.chosen ?? [])];
-  return (
-    <div
-      className="flex shrink-0 items-center gap-1 border-t border-hairline py-2"
-      role="toolbar"
-      aria-label={t("work.side.pickChats")}
-      data-testid="select-bar"
-    >
-      <span
-        className="min-w-0 flex-1 truncate pl-(--row-x) text-xs text-muted-foreground"
-        data-testid="select-count"
-      >
-        {t("work.side.selected", { n: ids.length })}
-      </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="text-error"
-        disabled={!ids.length || !tools.actions}
-        data-testid="select-delete"
-        onClick={() => {
-          tools.actions?.remove(ids);
-          chooseChats(null);
-        }}
-      >
-        <Trash2 size={14} />
-        {t("work.side.delete")}
-      </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        data-testid="select-done"
-        onClick={() => chooseChats(null)}
-      >
-        {t("work.side.done")}
-      </Button>
-    </div>
-  );
-};

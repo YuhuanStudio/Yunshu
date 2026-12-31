@@ -2,7 +2,10 @@ import type zh from "../zh-TW/models.ts";
 import type { Shape } from "../../types.ts";
 
 const models: Shape<typeof zh> = {
-  memoryTaken: "这个模型的内存已让给 {by}，下一次首次回答可能较慢。",
+  memoryTaken: "这个模型的内存已让出，下一次首次回答可能较慢。",
+  memoryTakenRequest: "这个模型的内存已让给一个请求，下一次首次回答可能较慢。",
+  memoryTakenLoading:
+    "这个模型的内存已让给正在加载的 {model}，下一次首次回答可能较慢。",
   "state.failed": "加载失败",
   "state.loading": "加载中",
   "state.loaded": "已加载",

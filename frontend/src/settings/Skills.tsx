@@ -1,3 +1,4 @@
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
 import { useRef, useState, type ClipboardEvent } from "react";
 import {
   Button,
@@ -12,26 +13,19 @@ import {
   Textarea,
   toast,
 } from "@yuhuanowo/yunui";
-import {
-  DisclosureCard,
-  SettingRow,
-  SettingsGroup,
-} from "@yuhuanowo/yunui/patterns";
+import { SettingsGroup } from "@yuhuanowo/yunui/patterns";
 import {
   ChevronDown,
   FileText,
   Folder,
-  FolderOpen,
   Pencil,
   Plus,
   Sparkles,
 } from "lucide-react";
-import { t, useLocale } from "../i18n/index.ts";
+import { t, tr, useLocale } from "../i18n/index.ts";
 import { useLocalStore } from "../local-store.ts";
 import { skills, type Skill } from "../skill-store.ts";
-import { notYet } from "../not-yet.ts";
 import {
-  EntityRow,
   FormDialog,
   MenuWords,
   PageTitle,
@@ -62,14 +56,30 @@ export default function Skills() {
   const bring = async (input: HTMLInputElement) => {
     const chosen = [...(input.files ?? [])];
     input.value = "";
-    // an archive can't be opened in the browser yet
-    if (chosen.some((f) => /\.(zip|skill)$/i.test(f.name))) return notYet();
-    const found = chosen.filter((f) =>
-      chosen.length > 1 ? f.name === "SKILL.md" : /\.md$/i.test(f.name),
-    );
-    const read = await Promise.all(
-      found.map(async (f) => readSkillText(await f.text())),
-    );
+    let texts: string[];
+    // a folder that holds archives brings its SKILL.md files only; one chosen archive is opened
+    const archive =
+      chosen.length === 1 && /\.(zip|skill)$/i.test(chosen[0]!.name)
+        ? chosen[0]
+        : null;
+    if (archive) {
+      const zip = await import("./skill-archive.ts");
+      try {
+        if (archive.size > zip.ARCHIVE_LIMITS.bytes)
+          throw new zip.ArchiveError("tooBig");
+        texts = await zip.skillTexts(await archive.arrayBuffer());
+      } catch (e) {
+        const problem = e instanceof zip.ArchiveError ? e.problem : "broken";
+        // i18n-keys: providers.skills.archive.
+        return void toast.error(tr(`providers.skills.archive.${problem}`));
+      }
+    } else {
+      const found = chosen.filter((f) =>
+        chosen.length > 1 ? f.name === "SKILL.md" : /\.md$/i.test(f.name),
+      );
+      texts = await Promise.all(found.map((f) => f.text()));
+    }
+    const read = texts.map(readSkillText);
     let added = 0;
     for (const skill of read) {
       if (!skill?.name || !skill.body) continue;
@@ -156,47 +166,40 @@ export default function Skills() {
 
       {list.length ? (
         <SettingsGroup title={t("providers.skills.mine")}>
-          {list.map((s) => (
-            <EntityRow
-              key={s.id}
-              data-testid="skill-row"
-              icon={<Sparkles />}
-              name={s.name}
-              line={
-                <span className="line-clamp-2" title={s.about}>
-                  {s.about}
-                </span>
-              }
-              control={
-                <span className="flex items-center gap-2">
-                  <RowMenu
-                    name={s.name}
-                    items={[
-                      {
-                        label: t("providers.edit"),
-                        icon: <Pencil size={14} />,
-                        onSelect: () => setDraft(s),
-                      },
-                      {
-                        label: t("providers.skills.reveal"),
-                        icon: <FolderOpen size={14} />,
-                        onSelect: notYet,
-                      },
-                    ]}
-                    onRemove={async () => {
-                      if (await askRemove(s.name))
-                        skills.set((now) => now.filter((x) => x.id !== s.id));
-                    }}
-                  />
-                  <Switch
-                    label={t("providers.skills.use", { name: s.name })}
-                    checked={s.on !== false}
-                    onCheckedChange={(on) => put({ ...s, on })}
-                  />
-                </span>
-              }
-            />
-          ))}
+          <RecordList className="-mx-3 my-1">
+            {list.map((s) => (
+              <RecordRow
+                key={s.id}
+                data-testid="skill-row"
+                icon={<Sparkles />}
+                title={s.name}
+                description={<span title={s.about}>{s.about}</span>}
+                actions={
+                  <span className="flex items-center gap-2">
+                    <RowMenu
+                      name={s.name}
+                      items={[
+                        {
+                          label: t("providers.edit"),
+                          icon: <Pencil size={14} />,
+                          onSelect: () => setDraft(s),
+                        },
+                      ]}
+                      onRemove={async () => {
+                        if (await askRemove(s.name))
+                          skills.set((now) => now.filter((x) => x.id !== s.id));
+                      }}
+                    />
+                    <Switch
+                      label={t("providers.skills.use", { name: s.name })}
+                      checked={s.on !== false}
+                      onCheckedChange={(on) => put({ ...s, on })}
+                    />
+                  </span>
+                }
+              />
+            ))}
+          </RecordList>
         </SettingsGroup>
       ) : (
         <SettingsGroup>
@@ -207,58 +210,6 @@ export default function Skills() {
           />
         </SettingsGroup>
       )}
-
-      <SettingsGroup>
-        <SettingRow
-          title={t("work.settings.skills.auto")}
-          description={t("work.settings.skills.autoHelp")}
-          control={
-            <Switch
-              label={t("work.settings.skills.auto")}
-              checked={false}
-              onCheckedChange={notYet}
-            />
-          }
-        />
-        <SettingRow
-          title={t("providers.skills.others")}
-          description={t("providers.skills.othersHelp")}
-          control={
-            <Button size="sm" variant="secondary" onClick={notYet}>
-              {t("work.settings.hosts.look")}
-            </Button>
-          }
-        />
-      </SettingsGroup>
-
-      <DisclosureCard title={t("providers.skills.roots")}>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0">
-          {(
-            [
-              [t("providers.skills.rootProject"), ".yunshu/skills"],
-              [t("providers.skills.rootHome"), "~/.yunshu/skills"],
-            ] as const
-          ).map(([scope, path]) => (
-            <li key={path} className="flex items-baseline gap-3">
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-xs"
-                title={path}
-              >
-                {path}
-              </span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {scope}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className="m-0 mt-2 text-xs text-muted-foreground">
-          {t("providers.skills.rootsHelp")}
-        </p>
-        <Button variant="secondary" size="sm" className="mt-2" onClick={notYet}>
-          {t("providers.skills.openFolder")}
-        </Button>
-      </DisclosureCard>
 
       {draft && (
         <FormDialog

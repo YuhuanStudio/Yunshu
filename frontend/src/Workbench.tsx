@@ -56,6 +56,10 @@ const glyph = (tab: BenchTab) => {
   return <Icon size={14} aria-hidden />;
 };
 
+/** A tab its icon alone can tell apart: not a file, not a page that is open. */
+const isStanding = (x: BenchTab) =>
+  x.kind !== "file" && (x.kind !== "browser" || x.at < 0);
+
 /** The panel beside a conversation: what was changed, files, a browser and program output. */
 export default function Workbench({
   onClose,
@@ -80,6 +84,9 @@ export default function Workbench({
   const tabs = state.tabs.filter((x) => x.kind !== "file" || picked.has(x.id));
   const tab = tabs.find((x) => x.id === state.active) ?? tabs[0];
   const pick = () => input.current?.click();
+  // too narrow for every name: a standing tab not in front shows its icon alone
+  const iconOnly = (x: BenchTab) =>
+    !max && width < 512 && x !== tab && isStanding(x);
   useEffect(() => {
     if (!max) return;
     const leave = (e: KeyboardEvent) => {
@@ -124,7 +131,7 @@ export default function Workbench({
       )}
       <div className="flex items-center gap-1 px-2 py-2">
         <NavTabs
-          className="min-w-0 flex-1"
+          className="-me-1 min-w-0 flex-1"
           ariaLabel={t("shell.top.workbench")}
           activeKey={tab?.id ?? ""}
           onChange={selectTab}
@@ -136,10 +143,19 @@ export default function Workbench({
           }
           tabs={tabs.map((x) => ({
             key: x.id,
+            // closed from in front: a close button beside every icon does not fit
+            closable: !iconOnly(x),
             label: (
-              <span className="flex max-w-48 items-center gap-1.5">
+              <span
+                className="flex max-w-48 items-center gap-1.5"
+                title={name(x)}
+              >
                 {glyph(x)}
-                <span className="min-w-0 truncate">{name(x)}</span>
+                <span
+                  className={`min-w-0 truncate ${iconOnly(x) ? "sr-only" : ""}`}
+                >
+                  {name(x)}
+                </span>
               </span>
             ),
           }))}

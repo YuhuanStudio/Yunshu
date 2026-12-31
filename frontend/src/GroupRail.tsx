@@ -1,3 +1,4 @@
+import { Pressable } from "@yuhuanowo/yunui";
 import { Suspense, useEffect, useRef, useState } from "react";
 import {
   Badge,
@@ -19,14 +20,11 @@ import {
   RowList,
 } from "@yuhuanowo/yunui/patterns";
 import {
-  CircleDollarSign,
   Folder,
   ImageUp,
   MessageSquare,
   Plus,
-  Repeat,
   Shapes,
-  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
@@ -39,13 +37,9 @@ import { GroupModelPicker } from "./GroupModelPicker.tsx";
 import { GroupChoice } from "./GroupChoice.tsx";
 import { folderOptions } from "./group-folders.ts";
 import { smallPicture } from "./group-picture.ts";
-import { notYet } from "./not-yet.ts";
+import { drawIcon, iconArtist, useDrawingIcon } from "./group-icon-ai.ts";
 import { useProjects } from "./project-store.ts";
 import {
-  DEFAULT_CAP,
-  KEEP_COSTS,
-  KEEP_HOURS,
-  SPEND_CAPS,
   freeColor,
   groupStore,
   newId,
@@ -91,10 +85,17 @@ function Line({
         variant="ghost"
         size="sm"
         title={label}
-        className={`h-auto max-w-full py-1 whitespace-normal [overflow-wrap:anywhere] ${strong ? "text-base font-semibold text-foreground" : ""}`}
+        // YunUI has no multi-line button: without its own height a long name is cut
+        className="h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]"
         onClick={() => setText(value)}
       >
-        {value || placeholder}
+        {strong ? (
+          <span className="text-base font-semibold text-foreground">
+            {value || placeholder}
+          </span>
+        ) : (
+          value || placeholder
+        )}
       </Button>
     );
   const done = (keep: boolean, focus: boolean) => {
@@ -143,13 +144,10 @@ export function GroupRail({
   const [picking, setPicking] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const projects = useProjects();
+  const artist = iconArtist(models);
+  const drawingIcon = useDrawingIcon(group.id);
   const set = (change: Partial<Group>) =>
     updateGroup(group.id, (g) => ({ ...g, ...change }));
-  // kept as chosen; nothing acts on these until members can do work
-  const later = (change: Partial<Group>) => {
-    set(change);
-    notYet();
-  };
   const isNew = !!editing && !group.members.some((m) => m.id === editing.id);
 
   async function askRemove(m: GroupMember) {
@@ -222,31 +220,11 @@ export function GroupRail({
       />
     </InspectorRow>
   );
-  const limit = (
-    label: string,
-    value: number,
-    values: readonly number[],
-    words: (n: number) => string,
-    pick: (n: number) => void,
-  ) => (
-    <InspectorRow label={<span className="pl-6">{label}</span>}>
-      <GroupChoice
-        aria-label={label}
-        size="sm"
-        align="end"
-        value={String(value)}
-        options={values.map((n) => ({ value: String(n), label: words(n) }))}
-        onChange={(v) => pick(Number(v))}
-      />
-    </InspectorRow>
-  );
   const choice = (value: string, label: string, description: string) => ({
     value,
     label,
     description,
   });
-  const cap = group.cap ?? DEFAULT_CAP;
-  const money = (n: number) => (n ? `$${n}` : t("groups.cap.none"));
 
   return (
     <div
@@ -257,24 +235,34 @@ export function GroupRail({
       <div className="flex flex-col items-center gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              className="h-auto rounded-2xl p-1"
+            <Pressable
+              className="rounded-2xl"
               aria-label={t("work.groups.icon")}
               title={t("work.groups.icon")}
               data-testid="group-icon"
             >
               <GroupFace group={group} size={64} />
-            </Button>
+            </Pressable>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center">
             <DropdownMenuItem onSelect={() => file.current?.click()}>
               <ImageUp size={14} />
               {t("groups.icon.upload")}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={notYet}>
+            <DropdownMenuItem
+              disabled={!artist || drawingIcon}
+              data-testid="group-icon-ai"
+              onSelect={() => artist && void drawIcon(artist, group)}
+            >
               <Sparkles size={14} />
-              {t("groups.icon.ai")}
+              <span className="flex flex-col">
+                {t("groups.icon.ai")}
+                {(!artist || drawingIcon) && (
+                  <span className="text-2xs text-muted-foreground">
+                    {t(artist ? "groups.icon.drawing" : "groups.icon.noModel")}
+                  </span>
+                )}
+              </span>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setPicking(true)}>
               <Shapes size={14} />
@@ -415,24 +403,6 @@ export function GroupRail({
           },
         )}
         {row(
-          CircleDollarSign,
-          t("groups.cap"),
-          String(cap),
-          [...new Set([...SPEND_CAPS, cap])].map((n) => ({
-            value: String(n),
-            label: money(n),
-          })),
-          (v) => later({ cap: Number(v) }),
-          {
-            hint: t("groups.cap.help"),
-            allowCustom: (text) => Number(text) >= 0.01,
-            labels: {
-              search: t("groups.cap.custom"),
-              create: (text) => t("groups.cap.set", { amount: text }),
-            },
-          },
-        )}
-        {row(
           MessageSquare,
           t("work.groups.answers"),
           group.answers,
@@ -455,70 +425,6 @@ export function GroupRail({
           ],
           (v) => set({ answers: v as Group["answers"] }),
           { hint: t("groups.answers.at") },
-        )}
-        {row(
-          ShieldCheck,
-          t("work.groups.approval"),
-          group.approval,
-          [
-            choice(
-              "always",
-              t("work.groups.approvalAlways"),
-              t("groups.approval.alwaysHelp"),
-            ),
-            choice(
-              "risky",
-              t("work.groups.approvalRisky"),
-              t("groups.approval.riskyHelp"),
-            ),
-            choice(
-              "auto",
-              t("groups.approval.auto"),
-              t("groups.approval.autoHelp"),
-            ),
-          ],
-          (v) => later({ approval: v as Group["approval"] }),
-          { hint: t("groups.approval.hint") },
-        )}
-        {row(
-          Repeat,
-          t("work.groups.keep"),
-          group.keep,
-          [
-            choice(
-              "always",
-              t("groups.keep.always"),
-              t("groups.keep.alwaysHelp"),
-            ),
-            choice(
-              "needed",
-              t("work.groups.keepNeeded"),
-              t("groups.keep.neededHelp"),
-            ),
-            choice("off", t("work.groups.keepOff"), t("groups.keep.offHelp")),
-          ],
-          (v) => later({ keep: v as Group["keep"] }),
-        )}
-        {group.keep !== "off" && (
-          <>
-            {limit(
-              t("groups.keep.cost"),
-              group.keepCost ?? 10,
-              KEEP_COSTS,
-              money,
-              (keepCost) => later({ keepCost }),
-            )}
-            {limit(
-              t("groups.keep.time"),
-              group.keepHours ?? 24,
-              KEEP_HOURS,
-              (n) =>
-                n % 24 || n === 24
-                  ? t("groups.keep.hours", { count: n })
-                  : t("groups.keep.days", { count: n / 24 }),
-              (keepHours) => later({ keepHours }),
-            )}
-          </>
         )}
         <p className="col-span-full m-0 text-2xs text-muted-foreground">
           {t("groups.rulesNote")}

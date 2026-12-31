@@ -52,20 +52,11 @@ const GROUP: Record<StudioEntry["kind"], Show> = {
   speech: "audio",
   transcribe: "text",
   read: "text",
-  voice: "text",
 };
 
-/** The words a record holds: a transcript, a reading, a talk. */
-function wordsOf(e: StudioEntry): string {
-  if (typeof e.meta.text === "string") return e.meta.text;
-  const turns = e.meta.turns as { role: string; text: string }[] | undefined;
-  return (turns ?? [])
-    .map(
-      (x) =>
-        `${x.role === "user" ? t("studio.voice.you") : e.model}: ${x.text}`,
-    )
-    .join("\n");
-}
+/** The words a record holds: a transcript, a reading. */
+const wordsOf = (e: StudioEntry): string =>
+  typeof e.meta.text === "string" ? e.meta.text : "";
 
 const extension = (blob: Blob) => {
   const type = blob.type.split("/")[1]?.split(";")[0] ?? "";
@@ -171,7 +162,9 @@ export function WorksSection() {
   const items: MediaResult[] = shown.map((e) => ({
     id: e.id,
     url: "",
-    kind: mediaKind(e),
+    ...(!e.blob && typeof e.meta.text === "string"
+      ? { kind: "text" as const, text: e.meta.text }
+      : { kind: mediaKind(e) }),
     prompt: e.title,
     model: e.model,
     // i18n-keys: works.kind.
@@ -222,7 +215,7 @@ export function WorksSection() {
     );
 
   return (
-    <div className="mx-auto w-full max-w-[1040px]" data-testid="works">
+    <div data-testid="works">
       <div
         className="flex min-h-8 flex-wrap items-center gap-2 pb-3"
         data-testid="works-bar"
@@ -348,8 +341,10 @@ export function WorksSection() {
         onViewModeChange={setView}
         items={items}
         loadSrc={(item) => urlOf(item.id)}
-        selectedIds={selected}
-        onSelectionChange={setPicked}
+        // the boxes come with the select button: an audio card would show its own all the time
+        {...(picking || selected.length > 0
+          ? { selectedIds: selected, onSelectionChange: setPicked }
+          : {})}
         onPreview={(item) => {
           const e = byId.get(item.id);
           if (!e?.blob) setReading(item.id);
@@ -494,7 +489,9 @@ export function WorksSection() {
       )}
       <Dialog open={!!open} onOpenChange={(o) => !o && setReading(null)}>
         <DialogContent aria-describedby={undefined}>
-          <DialogTitle className="pr-6">{open?.title}</DialogTitle>
+          <DialogTitle>
+            <span className="block pr-6">{open?.title}</span>
+          </DialogTitle>
           {open && (
             <div className="space-y-3">
               <p className="m-0 text-xs text-muted-foreground">
