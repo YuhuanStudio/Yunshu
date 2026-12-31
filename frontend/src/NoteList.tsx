@@ -1,3 +1,4 @@
+import { pickFiles } from "./pick-files.ts";
 import {
   useRef,
   useState,
@@ -104,7 +105,6 @@ export function NoteList({
   className?: string;
 }) {
   const [query, setQuery] = useState(asked);
-  const picker = useRef<HTMLInputElement>(null);
   /** Whether the press that opens a row asks for a new tab. */
   const mod = useRef(false);
   const rows = useRef<HTMLDivElement>(null);
@@ -262,7 +262,17 @@ export function NoteList({
               key: /Mac|iP(hone|ad)/.test(navigator.platform) ? "⌘O" : "Ctrl+O",
             })}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => picker.current?.click()}>
+          <DropdownMenuItem
+            onSelect={() =>
+              pickFiles(
+                {
+                  accept: ".md,.markdown,.txt,text/markdown,text/plain",
+                  multiple: true,
+                },
+                (files) => void importNotes(files).then(onOpen),
+              )
+            }
+          >
             <Upload size={14} />
             {t("notes.import")}
           </DropdownMenuItem>
@@ -282,19 +292,6 @@ export function NoteList({
           {buttons}
         </div>
       )}
-      <input
-        ref={picker}
-        type="file"
-        accept=".md,.markdown,.txt,text/markdown,text/plain"
-        multiple
-        hidden
-        data-testid="note-import"
-        onChange={(e) => {
-          const files = [...(e.target.files ?? [])];
-          e.target.value = "";
-          if (files.length) void importNotes(files).then(onOpen);
-        }}
-      />
       <div className={`pb-1 ${side ? "px-1" : "px-3"}`}>
         <SearchInput
           size="sm"

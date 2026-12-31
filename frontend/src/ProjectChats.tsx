@@ -1,3 +1,4 @@
+import { Pressable } from "@yuhuanowo/yunui";
 import { SessionItem } from "@yuhuanowo/yunui/patterns";
 import { MessageSquare } from "lucide-react";
 import type { ChatName } from "./chat-notes.ts";
@@ -19,8 +20,7 @@ export function ProjectChats({
       variant="row"
       icon={<MessageSquare size={14} />}
       name={
-        <button
-          type="button"
+        <Pressable
           data-testid="project-chat"
           className="block w-full truncate text-left after:absolute after:inset-0 focus-visible:underline"
           onClick={() => {
@@ -31,7 +31,7 @@ export function ProjectChats({
           }}
         >
           {chat.title || t("playground.library.history.untitled")}
-        </button>
+        </Pressable>
       }
       time={ago(chat.at, locale)}
     />

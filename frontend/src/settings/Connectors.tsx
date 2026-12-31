@@ -14,6 +14,7 @@ import {
   StatusIndicator,
   Switch,
   confirm,
+  Pressable,
 } from "@yuhuanowo/yunui";
 import { SettingRow, SettingsGroup } from "@yuhuanowo/yunui/patterns";
 import { ArrowLeft, ChevronRight } from "lucide-react";
@@ -250,13 +251,12 @@ export default function Connectors() {
             <Logo id={id} name={name} size={20} />
             <CardTitle className="min-w-0 flex-1 truncate">
               {inside ? (
-                <button
-                  type="button"
+                <Pressable
                   className="after:absolute after:inset-0 after:rounded-[inherit] focus-visible:underline"
                   onClick={() => setOpen(id)}
                 >
                   {name}
-                </button>
+                </Pressable>
               ) : (
                 name
               )}

@@ -26,7 +26,9 @@ DSH = next(a for a in AGENTS if a.name == "dsh")
 
 
 def dsh_process(out):
-    return AcpProcess(spec("dsh"), out.append, ["dsh"], DSH)
+    process = AcpProcess(spec("dsh"), out.append, ["dsh"], DSH)
+    process._turn = True  # a request counts only during a turn
+    return process
 
 
 async def permission(proc, out, call, decision):
