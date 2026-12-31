@@ -16,27 +16,27 @@ from yunshu_common.keys import hash_secret
 
 from .principal import Principal
 
-PREFIX = "ys-session-"
-MIN_CHARS = 40
-TTL_S = 600
-MAX_LIVE = 256
+_PREFIX = "ys-session-"
+_MIN_CHARS = 40
+_TTL_S = 600
+_MAX_LIVE = 256
 
 _lock = threading.Lock()
 _live: dict[str, float] = {}  # hash -> expires
 
 
 def register(secret: str, now: float | None = None) -> float:
-    """Keep ``secret`` for ``TTL_S`` from now; ValueError when it is not one or too many are held."""
+    """Keep ``secret`` for ``_TTL_S`` from now; ValueError when it is not one or too many are held."""
     now = time.time() if now is None else now
-    if not secret.startswith(PREFIX) or len(secret) < MIN_CHARS:
-        raise ValueError(f"a session secret starts with {PREFIX!r} and is long")
+    if not secret.startswith(_PREFIX) or len(secret) < _MIN_CHARS:
+        raise ValueError(f"a session secret starts with {_PREFIX!r} and is long")
     key = hash_secret(secret)
     with _lock:
         for old in [k for k, until in _live.items() if until <= now]:
             del _live[old]
-        if key not in _live and len(_live) >= MAX_LIVE:
+        if key not in _live and len(_live) >= _MAX_LIVE:
             raise ValueError("too many session secrets are held")
-        _live[key] = now + TTL_S
+        _live[key] = now + _TTL_S
         return _live[key]
 
 
@@ -46,7 +46,7 @@ def forget(secret: str) -> None:
 
 
 def lookup(secret: str, now: float | None = None) -> Principal | None:
-    if not secret.startswith(PREFIX):
+    if not secret.startswith(_PREFIX):
         return None
     now = time.time() if now is None else now
     until = _live.get(hash_secret(secret))

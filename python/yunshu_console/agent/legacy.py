@@ -14,14 +14,14 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-DONE = ".credentials-removed"
+_DONE = ".credentials-removed"
 # the one file the console wrote a credential into (the others named an environment variable)
 PI_MODELS = Path("pi") / "agent" / "models.json"
 
 
 def remove_credentials(root: Path) -> None:
     """``root`` is the agent folder (``~/.yunshu/agent``)."""
-    if not root.is_dir() or (root / DONE).exists():
+    if not root.is_dir() or (root / _DONE).exists():
         return
     path = root / PI_MODELS
     if path.is_file() and not path.is_symlink():
@@ -45,4 +45,4 @@ def remove_credentials(root: Path) -> None:
                 logger.warning("%s still holds the engine credential", path)
                 return  # tried again at the next start
     with contextlib.suppress(OSError):
-        (root / DONE).touch()
+        (root / _DONE).touch()

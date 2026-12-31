@@ -32,7 +32,7 @@ from .harness import HarnessError
 from .manager import AgentManager
 
 PREFIX = "/v1/yunshu/agent"
-SECRET_HEADER = "x-yunshu-approval-secret"
+_SECRET_HEADER = "x-yunshu-approval-secret"
 
 
 def _presented(headers: Any) -> str | None:
@@ -87,7 +87,7 @@ def check_may_approve(request: Request, secret: str) -> None:
     """After ``check_agent_access``, which has judged the key of a caller from elsewhere."""
     from yunshu_common.token_compare import tokens_equal
 
-    if tokens_equal(request.headers.get(SECRET_HEADER), secret):
+    if tokens_equal(request.headers.get(_SECRET_HEADER), secret):
         return
     if not needs_secret(request) and _presented(request.headers):
         return
