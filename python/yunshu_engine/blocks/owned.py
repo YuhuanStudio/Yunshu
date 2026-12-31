@@ -20,6 +20,7 @@ _CLASSES: weakref.WeakValueDictionary[tuple[type, type], type] = (
     weakref.WeakValueDictionary()
 )
 _binding_attr = "_yunshu_binding_base"
+_bridge_attr = "_yunshu_bridge"  # a class ``bind_globals`` made, for one module
 _base_attr = "_yunshu_owned_base"  # the attribute that names the model's own class on an owned subclass
 _bound_attr = (
     "_yunshu_bound"  # the names ``bind_globals`` has bound on a class, and to what
@@ -230,6 +231,7 @@ def bind_globals(module: Any, replacements: dict[str, Any]) -> None:
                 "__module__": cls.__module__,
                 "__qualname__": cls.__qualname__,
                 _binding_attr: cls,
+                _bridge_attr: True,
                 **methods,
             },
         )
@@ -237,7 +239,7 @@ def bind_globals(module: Any, replacements: dict[str, Any]) -> None:
     top = type(module)
     if _bound_attr in top.__dict__:  # bound before, to something else: in place
         for cls in top.__mro__:
-            if cls is top or _binding_attr in cls.__dict__:
+            if _bridge_attr in cls.__dict__:  # never a class made elsewhere
                 for name, value in list(vars(cls).items()):
                     if isinstance(value, types.FunctionType):
                         setattr(cls, name, copied(value))
