@@ -16,6 +16,8 @@ import time
 import traceback
 from typing import Any
 
+from yunshu_common.background import FailedTicks
+
 logger = logging.getLogger(__name__)
 
 TICK_S = 0.5
@@ -77,6 +79,7 @@ def _dump(stuck_for: float, name: str) -> str:
 def watch(
     stop: threading.Event | None = None, *, tick: float = TICK_S, stall: float = STALL_S
 ) -> None:
+    failed = FailedTicks(logger, "a stall sample")
     last: dict[int, tuple] = {}
     since: dict[int, float] = {}
     reported: set[int] = set()
@@ -87,41 +90,44 @@ def watch(
     while not (stop and stop.is_set()):
         time.sleep(tick)
         now = time.monotonic()
-        frames = sys._current_frames()
-        for t in threading.enumerate():
-            if not t.name.startswith(THREAD_PREFIX) or t.ident not in frames:
-                continue
-            frame = frames[t.ident]
-            key = (_beats, _key(frame))
-            if key != last.get(t.ident) or _idle(frame):
-                if t.ident in reported and last.get(t.ident) is not None:
-                    # The park this reported has ended, so its length is finally known. The line above is the first
-                    # tick past STALL_S and nothing more: production 12-27 piled 847 of 864 reports into [2.0, 2.6] s,
-                    # which is this sampler's crossing point, so no report ever said how long a park really lasted
-                    # (SPEC-142 part 1 could not tell a 2.1 s park from a 21 s one). One line per park, when it ends.
-                    logger.warning(
-                        "park ended: thread %s left the stack after %.1f s without progress",
+        try:
+            frames = sys._current_frames()
+            for t in threading.enumerate():
+                if not t.name.startswith(THREAD_PREFIX) or t.ident not in frames:
+                    continue
+                frame = frames[t.ident]
+                key = (_beats, _key(frame))
+                if key != last.get(t.ident) or _idle(frame):
+                    if t.ident in reported and last.get(t.ident) is not None:
+                        # The park this reported has ended, so its length is finally known. The line above is the first
+                        # tick past STALL_S and nothing more: production 12-27 piled 847 of 864 reports into [2.0, 2.6] s,
+                        # which is this sampler's crossing point, so no report ever said how long a park really lasted
+                        # (SPEC-142 part 1 could not tell a 2.1 s park from a 21 s one). One line per park, when it ends.
+                        logger.warning(
+                            "park ended: thread %s left the stack after %.1f s without progress",
+                            t.name,
+                            now - max(since[t.ident], moved[t.ident][1]),
+                        )
+                    last[t.ident], since[t.ident] = key, now
+                    reported.discard(t.ident)
+                    busy.discard(t.ident)
+                    moved[t.ident] = (_progress, now)
+                    continue
+                if moved[t.ident][0] != _progress:
+                    moved[t.ident] = (_progress, now)
+                stuck = now - max(since[t.ident], moved[t.ident][1])
+                if stuck >= stall and t.ident not in reported:
+                    reported.add(t.ident)
+                    logger.warning(_dump(stuck, t.name))
+                elif now - since[t.ident] >= stall and t.ident not in busy | reported:
+                    busy.add(t.ident)
+                    logger.info(
+                        "long step: thread %s on the same line for %.1f s, GPU layers completing",
                         t.name,
-                        now - max(since[t.ident], moved[t.ident][1]),
+                        now - since[t.ident],
                     )
-                last[t.ident], since[t.ident] = key, now
-                reported.discard(t.ident)
-                busy.discard(t.ident)
-                moved[t.ident] = (_progress, now)
-                continue
-            if moved[t.ident][0] != _progress:
-                moved[t.ident] = (_progress, now)
-            stuck = now - max(since[t.ident], moved[t.ident][1])
-            if stuck >= stall and t.ident not in reported:
-                reported.add(t.ident)
-                logger.warning(_dump(stuck, t.name))
-            elif now - since[t.ident] >= stall and t.ident not in busy | reported:
-                busy.add(t.ident)
-                logger.info(
-                    "long step: thread %s on the same line for %.1f s, GPU layers completing",
-                    t.name,
-                    now - since[t.ident],
-                )
+        except Exception:  # noqa: BLE001 - a bad sample does not end the reporter
+            failed()
         # the sample holds the MLX thread's live frames (every local, the model included) across the next sleep
         frames = frame = None
 
