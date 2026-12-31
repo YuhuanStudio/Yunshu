@@ -690,3 +690,31 @@ def test_a_missing_adapter_is_told_apart_from_a_missing_agent(
     assert not found.installed and found.needs == adapter
     assert found.install.endswith(adapter) and found.install.count(" ") == 3
     assert found.as_dict()["needs"] == adapter
+
+
+def test_opencode_shows_what_it_would_change_before_anybody_allows_it():
+    """opencode asks with ``rawInput`` {filepath, diff} and calls the tool with {filePath, oldString, newString}: neither was
+    read, and the person was asked to allow a change they could not see."""
+    from yunshu_console.agent.adapters.acp import args_of, change_of, file_of
+
+    diff = "Index: todo.py\n--- todo.py\n+++ todo.py\n@@ -1,1 +1,1 @@\n-a = 1\n+a = 2\n"
+    asked = {
+        "toolCallId": "c1",
+        "kind": "edit",
+        "title": "edit",
+        "rawInput": {"filepath": "/w/todo.py", "diff": diff},
+    }
+    assert file_of(asked, args_of(asked)) == "/w/todo.py"
+    assert change_of(asked, args_of(asked)) == diff
+    called = {
+        "toolCallId": "c1",
+        "kind": "edit",
+        "title": "edit",
+        "rawInput": {
+            "filePath": "/w/todo.py",
+            "oldString": "a = 1",
+            "newString": "a = 2",
+        },
+    }
+    shown = change_of(called, args_of(called))
+    assert shown and "-a = 1" in shown and "+a = 2" in shown

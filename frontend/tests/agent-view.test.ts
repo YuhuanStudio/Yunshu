@@ -92,3 +92,15 @@ test("an approval the harness does not tie to a call stays a block of its own", 
   const entries = timelineEntries(replay(events).turns[0]);
   assert.equal(entries.filter((e) => e.kind === "approval").length, 2);
 });
+
+test("a thought is going on only until something else comes: not while the person is asked for permission", () => {
+  const seen = (types: string[]) =>
+    replay(
+      [{ type: "user", text: "x" }, ...types.map((type) => ({ type, id: "c1" }))].map(
+        (e, i) => ({ ...e, seq: i + 1 }) as never,
+      ),
+    ).turns[0].thinking;
+  assert.equal(seen(["reasoning"]), true);
+  assert.equal(seen(["reasoning", "tool", "approval"]), false);
+  assert.equal(seen(["reasoning", "tool", "reasoning"]), true);
+});

@@ -55,6 +55,8 @@ export interface Turn {
   /** Text parts in the order they arrived. */
   text: string;
   reasoning: string;
+  /** The last thing that came was a thought: it may go on. */
+  thinking?: boolean;
   tools: ToolView[];
   approvals: ApprovalView[];
   /** Tool and approval rows in the order they first appeared. */
@@ -123,6 +125,7 @@ export function reduce(view: SessionView, ev: AgentEvent): SessionView {
     order: current(next).order.slice(),
   };
   next.turns[next.turns.length - 1] = turn;
+  if (ev.type !== "usage") turn.thinking = ev.type === "reasoning";
   switch (ev.type) {
     case "text":
       turn.text += String(ev.delta ?? "");

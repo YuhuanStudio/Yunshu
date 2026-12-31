@@ -221,6 +221,10 @@ def file_of(call: dict[str, Any], args: dict[str, Any]) -> str | None:
         or (locations[0].get("path") if locations else None)
         or args.get("path")
         or args.get("file_path")
+        or args.get(
+            "filePath"
+        )  # opencode, of the call; ``filepath`` of its request for permission
+        or args.get("filepath")
     )
     return str(found) if found else None
 
@@ -229,10 +233,13 @@ def change_of(call: dict[str, Any], args: dict[str, Any]) -> str | None:
     """The call's diff: the agent's own, else one built from the arguments of a write or an edit."""
     diff, _path = diff_of(call.get("content"))
     path, name = file_of(call, args), name_of(call)
+    given = args.get("diff")
+    if not diff and isinstance(given, str) and "\n@@" in f"\n{given}":
+        return given  # opencode asks with the finished diff among the arguments
     if diff or not path or name not in ("write", "edit"):
         return diff
-    old = args.get("old_string", args.get("oldText"))
-    new = args.get("new_string", args.get("newText"))
+    old = args.get("old_string", args.get("oldText", args.get("oldString")))
+    new = args.get("new_string", args.get("newText", args.get("newString")))
     if isinstance(old, str) and isinstance(new, str):
         return unified_replace(path, old, new)
     content = args.get("content")
