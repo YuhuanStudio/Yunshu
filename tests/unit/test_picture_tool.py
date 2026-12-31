@@ -76,7 +76,9 @@ def test_the_reason_of_a_failure_reaches_the_caller(monkeypatch):
 
 
 @pytest.mark.parametrize("model", [None, "SeedVR2-3B-mflux-8bit", "missing-model"])
-def test_an_upscaler_is_not_loaded_to_look_for_a_picture_model(monkeypatch, tmp_path, model):
+def test_an_upscaler_is_not_loaded_to_look_for_a_picture_model(
+    monkeypatch, tmp_path, model
+):
     from types import SimpleNamespace
 
     from yunshu_gateway.routers import _api_common

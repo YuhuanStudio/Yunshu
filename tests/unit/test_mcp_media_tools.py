@@ -68,10 +68,13 @@ def test_transcription_is_asked_of_the_route_with_the_caller_s_key(monkeypatch):
     assert seen == {"key": "Bearer k", "model": "asr", "name": "audio.mp3"}
 
 
-@pytest.mark.parametrize("tool,field,path", [
-    ("transcribe_audio", "audio", "/v1/audio/transcriptions"),
-    ("read_image_text", "image", "/v1/ocr"),
-])
+@pytest.mark.parametrize(
+    "tool,field,path",
+    [
+        ("transcribe_audio", "audio", "/v1/audio/transcriptions"),
+        ("read_image_text", "image", "/v1/ocr"),
+    ],
+)
 def test_a_media_tool_rides_its_outer_requests_quota_slot(
     tmp_path, monkeypatch, tool, field, path
 ):
@@ -103,7 +106,9 @@ def test_a_media_tool_rides_its_outer_requests_quota_slot(
         "/v1/mcp",
         headers={"authorization": f"Bearer {secret}"},
         json={
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
             "params": {"name": tool, "arguments": {field: _B64, "model": "m"}},
         },
     )
