@@ -696,6 +696,10 @@ function Verification({ connection }: { connection: Connection }) {
           />
           {cells.data == null ? (
             <Loading />
+          ) : cells.data.length === 0 ? (
+            <div data-testid="qa-no-cells">
+              <StateMessage size="line" title={t("qa.cells.none")} />
+            </div>
           ) : failing.length === 0 ? (
             <div data-testid="qa-green">
               <StateMessage
