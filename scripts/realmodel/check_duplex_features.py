@@ -63,8 +63,11 @@ def picture(color: str = "white", shape: str | None = None, text: str = "") -> s
     return "data:image/jpeg;base64," + base64.b64encode(raw.getvalue()).decode()
 
 
-async def case(url, model, out, name, *, seconds, session, tool_results=None):
-    """``seconds``: one (sound or None, picture or None) a second. Returns what came back."""
+async def case(
+    url, model, out, name, *, seconds, session, tool_results=None, tool_delay=0
+):
+    """``seconds``: one (sound or None, picture or None) a second; ``tool_delay``: seconds a tool takes to answer.
+    Returns what came back."""
     from websockets.asyncio.client import connect
 
     target = (
@@ -72,6 +75,7 @@ async def case(url, model, out, name, *, seconds, session, tool_results=None):
     )
     heard, text, calls, steps, responses, errors = bytearray(), [], [], [], [], []
     ready, updated = asyncio.Event(), asyncio.Event()
+    later: list = []
     clock = dict(start=0.0, first_sound={})
 
     with (out / f"{name}.jsonl").open("w") as trace:
@@ -99,18 +103,12 @@ async def case(url, model, out, name, *, seconds, session, tool_results=None):
                             )
                         )
                         result = (tool_results or {}).get(event["name"], "完成")
-                        await ws.send(
-                            json.dumps(
-                                dict(
-                                    type="conversation.item.create",
-                                    item=dict(
-                                        type="function_call_output",
-                                        call_id=event["call_id"],
-                                        output=result,
-                                    ),
-                                )
-                            )
+                        item = dict(
+                            type="function_call_output",
+                            call_id=event["call_id"],
+                            output=result,
                         )
+                        later.append(asyncio.create_task(answer(ws, item, tool_delay)))
                     elif kind == "x_yunshu.duplex.step":
                         steps.append(event)
                     elif kind == "x_yunshu.duplex.ready":
@@ -182,6 +180,12 @@ async def case(url, model, out, name, *, seconds, session, tool_results=None):
     )
 
 
+async def answer(ws, item, delay):
+    """A tool that takes ``delay`` seconds, while the talk goes on."""
+    await asyncio.sleep(delay)
+    await ws.send(json.dumps(dict(type="conversation.item.create", item=item)))
+
+
 def tool(name, description, **properties):
     return dict(
         type="function",
@@ -209,6 +213,36 @@ def timeline(total, sounds=(), pictures=()):
     return [tuple(s) for s in seconds]
 
 
+async def openai_client(url, out: Path):
+    """OpenAI's own client library, as the example in ``examples/`` uses it: 24 kHz, ordinary session settings."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "examples" / "live_talk.py"),
+        "--url",
+        url,
+        "--wav",
+        str(out / "ask-clock.wav"),
+        "--voice",
+        "zh",
+        "--listen",
+        "14",
+        "--out",
+        str(out / "openai-client.wav"),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        said, _ = await asyncio.wait_for(process.communicate(), 120)
+    except TimeoutError:
+        process.kill()
+        return dict(name="openai_client", failed="no end after 120 s")
+    return dict(
+        name="openai_client",
+        exit=process.returncode,
+        output=said.decode(errors="replace")[-1500:],
+    )
+
+
 async def features(url, model, out: Path):
     zh = "Meijia"
     ask = {
@@ -228,6 +262,17 @@ async def features(url, model, out: Path):
             seconds=timeline(16, sounds=[(1, ask["clock"])]),
             session=dict(**brief, tools=[tool("clock", "取得現在時間")]),
             tool_results={"clock": "現在是下午三點二十五分。"},
+        ),
+        "slow_tool": dict(  # the tool takes 20 s; a second question is asked while it runs
+            seconds=timeline(40, sounds=[(1, ask["clock"]), (10, ask["hello"])]),
+            session=dict(**brief, tools=[tool("clock", "取得現在時間")]),
+            tool_results={"clock": "現在是下午三點二十五分。"},
+            tool_delay=20,
+        ),
+        "failing_tool": dict(
+            seconds=timeline(18, sounds=[(1, ask["clock"])]),
+            session=dict(**brief, tools=[tool("clock", "取得現在時間")]),
+            tool_results={"clock": "錯誤：時間服務目前無法使用。"},
         ),
         "camera": dict(
             seconds=timeline(
@@ -285,6 +330,11 @@ async def features(url, model, out: Path):
         (out / "features.json").write_text(
             json.dumps(results, ensure_ascii=False, indent=2) + "\n"
         )
+    results.append(await openai_client(url, out))
+    print(json.dumps(results[-1], ensure_ascii=False), flush=True)
+    (out / "features.json").write_text(
+        json.dumps(results, ensure_ascii=False, indent=2) + "\n"
+    )
     return results
 
 
