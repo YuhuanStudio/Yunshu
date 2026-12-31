@@ -197,7 +197,9 @@ def prepare(home: Path) -> tuple[Path, Path, Path] | None:
         return None
 
 
-async def renew(context: ssl.SSLContext, home: Path, *, interval: float = 300.0) -> None:
+async def renew(
+    context: ssl.SSLContext, home: Path, *, interval: float = 300.0
+) -> None:
     """Refresh the running listener's certificate after address changes and before expiry."""
 
     def reload() -> None:
