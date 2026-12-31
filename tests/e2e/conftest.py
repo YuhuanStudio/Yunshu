@@ -3,7 +3,6 @@
 import os
 
 import pytest
-
 from tests.support import cpu_only
 
 cpu_only.activate()  # a CPU-only run: the app's shutdown commits to the GPU otherwise
