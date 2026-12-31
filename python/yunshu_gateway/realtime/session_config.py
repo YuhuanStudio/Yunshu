@@ -128,6 +128,9 @@ class SessionConfig:
         self.duplex_voices: list[str] = []
         self.duplex_context_tokens = 32768
         self.duplex_speak_threshold: float | None = None
+        self.duplex_input_rate = (
+            24000  # OpenAI's pcm16; a GA client may declare another
+        )
         # auto / direct / transcript; None takes YUNSHU_REALTIME_AUDIO_INPUT
         self.input_audio_mode: str | None = None
         self.speed = 1.0  # spoken-reply speed, GA audio.output.speed
@@ -410,7 +413,7 @@ class SessionConfig:
             **(
                 {
                     "x_yunshu_duplex": {
-                        "input_sample_rate": 16000,
+                        "input_sample_rate": self.duplex_input_rate,
                         "output_sample_rate": 24000,
                         "step_ms": 1000,
                         "context_tokens": self.duplex_context_tokens,

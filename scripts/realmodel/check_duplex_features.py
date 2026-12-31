@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 sys.path.insert(0, str(ROOT))
 
-from scripts.realmodel.check_duplex import isolated_server  # noqa: E402
+from scripts.realmodel.check_duplex import at_24k, isolated_server  # noqa: E402
 
 SECOND = 32000  # bytes of one second of 16 kHz PCM16
 FONT = "/System/Library/Fonts/STHeiti Medium.ttc"
@@ -148,7 +148,9 @@ async def case(url, model, out, name, *, seconds, session, tool_results=None):
                         json.dumps(
                             dict(
                                 type="input_audio_buffer.append",
-                                audio=base64.b64encode(sound or bytes(SECOND)).decode(),
+                                audio=base64.b64encode(
+                                    at_24k(sound or bytes(SECOND))
+                                ).decode(),
                             )
                         )
                     )

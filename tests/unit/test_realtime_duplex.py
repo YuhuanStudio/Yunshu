@@ -119,14 +119,14 @@ async def test_duplex_uses_one_second_pcm_without_vad_asr_or_tts(session, monkey
     await s._handle_event(
         {
             "type": "input_audio_buffer.append",
-            "audio": base64.b64encode(b"\0" * 16000).decode(),
+            "audio": base64.b64encode(b"\0" * 24000).decode(),
         }
     )
     assert not engine.row.inputs
     await s._handle_event(
         {
             "type": "input_audio_buffer.append",
-            "audio": base64.b64encode(b"\0" * 16000).decode(),
+            "audio": base64.b64encode(b"\0" * 24000).decode(),
         }
     )
     assert len(engine.row.inputs) == 1
@@ -138,7 +138,7 @@ async def test_duplex_uses_one_second_pcm_without_vad_asr_or_tts(session, monkey
         s.session.turn_detection is None and s.session.input_audio_transcription is None
     )
     ga = wire_ga.to_ga(socket.sent[0])[0]
-    assert ga["session"]["audio"]["input"]["format"]["rate"] == 16000
+    assert ga["session"]["audio"]["input"]["format"]["rate"] == 24000
     assert ga["session"]["audio"]["output"]["format"]["rate"] == 24000
     await s._duplex.close()
 
@@ -241,7 +241,7 @@ async def test_picture_item_and_buffer_clear_have_a_bounded_next_second(session)
     await s._handle_event(
         {
             "type": "input_audio_buffer.append",
-            "audio": base64.b64encode(b"\0" * 32000).decode(),
+            "audio": base64.b64encode(b"\0" * 48000).decode(),
         }
     )
     assert engine.row.inputs[0][1].size == (32, 32)
@@ -281,7 +281,7 @@ async def test_send_failure_and_pressure_are_terminal_and_visible(session):
     "update",
     [
         {"turn_detection": {"type": "server_vad"}},
-        {"input_audio_format": "g711_ulaw"},
+        {"output_audio_format": "g711_ulaw"},
         {"tool_choice": "required"},
     ],
 )
@@ -302,7 +302,7 @@ async def test_ga_accepts_local_voice_and_rejects_the_wrong_sample_rate(session)
         {
             "type": "session.update",
             "session": {
-                "audio": {"input": {"format": {"type": "audio/pcm", "rate": 24000}}}
+                "audio": {"input": {"format": {"type": "audio/pcm", "rate": 22050}}}
             },
         }
     )
@@ -441,7 +441,7 @@ async def test_duplex_refuses_cascade_or_unapplied_options(session, event):
 @pytest.mark.asyncio
 async def test_rejected_audio_append_is_atomic(session):
     s, engine, socket = session
-    audio = base64.b64encode(b"\0" * 32000).decode()
+    audio = base64.b64encode(b"\0" * 48000).decode()  # a second at 24 kHz
     for _ in range(2):
         await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
     await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
@@ -505,3 +505,61 @@ def test_the_row_gives_the_threshold_to_the_model_before_the_next_second():
     row.append(None)
     row.advance()
     assert given == [0.9]
+
+
+def tone(rate, seconds=1.0):
+    wave = np.sin(2 * np.pi * 440 * np.arange(int(rate * seconds)) / rate)
+    return (wave * 8000).astype("<i2").tobytes()
+
+
+def pitch(heard):
+    spectrum = np.abs(np.fft.rfft(heard))
+    return np.argmax(spectrum) * 16000 / heard.size
+
+
+@pytest.mark.parametrize("dialect", ["beta", "ga"])
+@pytest.mark.asyncio
+async def test_an_openai_client_is_heard_at_its_24_khz(session, dialect):
+    s, engine, _ = session
+    s.dialect = dialect
+    sent = tone(24000)
+    for at in range(0, len(sent), 4800):  # 100 ms pieces, as a client sends them
+        audio = base64.b64encode(sent[at : at + 4800]).decode()
+        await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
+    [(sound, _)] = engine.row.inputs
+    assert sound.shape == (16000,) and abs(pitch(sound) - 440) < 2
+    await s._duplex.close()
+
+
+@pytest.mark.parametrize(
+    "fmt, rate",
+    [
+        ({"type": "audio/pcm", "rate": 48000}, 48000),
+        ({"type": "audio/pcm", "rate": 16000}, 16000),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_declared_input_rate_is_followed(session, fmt, rate):
+    s, engine, socket = session
+    s.dialect = "ga"
+    words = {"type": "realtime", "audio": {"input": {"format": fmt}}}
+    await s._handle_event({"type": "session.update", "session": words})
+    assert socket.sent[-1]["session"]["audio"]["input"]["format"]["rate"] == rate
+    audio = base64.b64encode(tone(rate)).decode()
+    await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
+    [(sound, _)] = engine.row.inputs
+    assert abs(pitch(sound) - 440) < 2
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_telephone_sound_is_decoded_and_resampled(session):
+    s, engine, _ = session
+    await s._handle_event(
+        {"type": "session.update", "session": {"input_audio_format": "g711_ulaw"}}
+    )
+    audio = base64.b64encode(b"\xff" * 8001).decode()
+    await s._handle_event({"type": "input_audio_buffer.append", "audio": audio})
+    [(sound, _)] = engine.row.inputs
+    assert sound.shape == (16000,) and np.abs(sound).max() < 1e-3
+    await s._duplex.close()

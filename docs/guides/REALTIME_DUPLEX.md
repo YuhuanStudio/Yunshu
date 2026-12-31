@@ -24,13 +24,13 @@ The session includes this extension (voice names and context size come from the
 loaded checkpoint and the engine context limit):
 
 ```json
-{"x_yunshu_duplex":{"input_sample_rate":16000,"output_sample_rate":24000,"step_ms":1000,"context_tokens":32768,"voices":["alloy","en","zh"]}}
+{"x_yunshu_duplex":{"input_sample_rate":24000,"output_sample_rate":24000,"step_ms":1000,"context_tokens":32768,"voices":["alloy","en","zh"]}}
 ```
 
 Before starting, send for example:
 
 ```json
-{"type":"session.update","session":{"instructions":"請用繁體中文簡短回答。","audio":{"input":{"format":{"type":"audio/pcm","rate":16000},"turn_detection":null,"transcription":null},"output":{"format":{"type":"audio/pcm","rate":24000},"voice":"zh"}},"output_modalities":["audio"],"tool_choice":"auto","tools":[{"type":"function","name":"clock","description":"取得目前時間","parameters":{"type":"object","properties":{}}}]}}
+{"type":"session.update","session":{"instructions":"請用繁體中文簡短回答。","audio":{"input":{"format":{"type":"audio/pcm","rate":24000},"turn_detection":null,"transcription":null},"output":{"format":{"type":"audio/pcm","rate":24000},"voice":"zh"}},"output_modalities":["audio"],"tool_choice":"auto","tools":[{"type":"function","name":"clock","description":"取得目前時間","parameters":{"type":"object","properties":{}}}]}}
 ```
 
 Wait for `session.updated`, send `{"type":"response.create"}`, then wait for
@@ -63,10 +63,14 @@ to act without speaking (by calling a tool), is said in `instructions`.
 
 ## Microphone, frames and backpressure
 
-Input audio is **16000 Hz, mono, signed little-endian PCM16**, base64 encoded in
-`input_audio_buffer.append.audio`. There is no WAV header. The client resamples its
-capture rate before sending. Each model step consumes exactly 16000 samples
-(32000 bytes). Short appends accumulate until a complete second is available.
+Input audio is, as in OpenAI's Realtime API, **24000 Hz, mono, signed little-endian
+PCM16**, base64 encoded in `input_audio_buffer.append.audio`. There is no WAV header.
+A client of the GA dialect may declare another rate in
+`session.audio.input.format.rate` (8000, 16000, 24000, 44100 or 48000), or G.711 as
+`audio/pcmu` / `audio/pcma`; the beta dialect has `g711_ulaw` and `g711_alaw`. The server
+resamples the stream to the model's 16000 Hz, so declare the rate you really send: sound at
+another rate than declared is heard too slow or too fast. Each model step consumes one
+second; short appends accumulate until a complete second is available.
 Send microphone silence too: silence lets the model answer and finish turns. A second of digital silence (every
 sample zero, as a muted microphone gives) is heard with the noise of a quiet room added at -60 dB: the model was
 trained on recordings and talked unasked at exact zeros.

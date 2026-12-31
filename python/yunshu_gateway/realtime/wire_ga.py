@@ -160,8 +160,8 @@ def _session_to_ga(s: dict, session_type: str = "realtime") -> dict:
         "max_output_tokens": s.get("max_response_output_tokens"),
         "audio": {
             "input": {
-                "format": {"type": "audio/pcm", "rate": 16000}
-                if duplex
+                "format": {"type": "audio/pcm", "rate": duplex["input_sample_rate"]}
+                if duplex and s.get("input_audio_format") in (None, "pcm16")
                 else _fmt_to_ga(s.get("input_audio_format")),
                 "transcription": s.get("input_audio_transcription"),
                 "noise_reduction": s.get("input_audio_noise_reduction"),

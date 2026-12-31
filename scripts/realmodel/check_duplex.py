@@ -41,6 +41,13 @@ def recording(path):
         return wav.readframes(wav.getnframes())
 
 
+def at_24k(chunk: bytes) -> bytes:
+    """A second of the 16 kHz recording as an OpenAI Realtime client sends it: PCM16 at 24 kHz."""
+    pcm = np.frombuffer(chunk, dtype="<i2").astype(np.float32)
+    at = np.arange(pcm.size * 3 // 2) * (2 / 3)
+    return np.interp(at, np.arange(pcm.size), pcm).astype("<i2").tobytes()
+
+
 def percentiles(values):
     return (
         dict(
@@ -221,7 +228,7 @@ async def live(url, model, pcm, seconds, out, name, question_end_ms, voice):
                         json.dumps(
                             dict(
                                 type="input_audio_buffer.append",
-                                audio=base64.b64encode(chunk).decode(),
+                                audio=base64.b64encode(at_24k(chunk)).decode(),
                             )
                         )
                     )
@@ -341,7 +348,7 @@ async def interruption(url, model, pcm, question_end_ms, voice):
                 await asyncio.sleep(max(0, started + index - time.monotonic()))
                 chunk = bytes(outbox[:32000]).ljust(32000, b"\0")
                 del outbox[:32000]
-                audio = base64.b64encode(chunk).decode()
+                audio = base64.b64encode(at_24k(chunk)).decode()
                 await ws.send(
                     json.dumps(dict(type="input_audio_buffer.append", audio=audio))
                 )

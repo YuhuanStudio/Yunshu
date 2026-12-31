@@ -971,5 +971,6 @@
   "yunshu_engine/arch/minicpm_o/duplex.py:TOOLS_LIST": "The checkpoint reference's tool XML protocol description.",
   "yunshu_engine/duplex_session.py:CONTEXT_CAP": "The live context one talk reserves: the reference session's 32768 tokens, less when the model is shorter.",
   "yunshu_engine/video_sound.py:RATE": "The sound rate every speech model here hears: 16000 Hz.",
-  "yunshu_engine/video_sound.py:MAX_UNITS": "MiniCPM-o's release bound on the frames of one video (64); longer videos get longer pieces."
+  "yunshu_engine/video_sound.py:MAX_UNITS": "MiniCPM-o's release bound on the frames of one video (64); longer videos get longer pieces.",
+  "yunshu_gateway/realtime/duplex.py:MODEL_RATE": "The sound rate the live models hear: 16000 Hz."
 }

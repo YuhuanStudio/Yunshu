@@ -69,6 +69,11 @@ class DuplexRow:
             self.inputs.extend(seconds)
         self.wake()
 
+    def room(self) -> int:
+        """How many more seconds of sound the row takes now; only the driver lowers it."""
+        with self.lock:
+            return 2 - len(self.inputs)
+
     def tool_result(self, call_id, result):
         with self.lock:
             if self.closed:

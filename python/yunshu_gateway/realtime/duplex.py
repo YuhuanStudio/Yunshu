@@ -20,11 +20,80 @@ import uuid
 import numpy as np
 from PIL import Image
 
+from yunshu_engine.asr_live import Resampler
 from yunshu_engine.duplex_session import close_session, context_tokens
 from yunshu_engine.round_driver.duplex import DuplexClosedError
 
-from . import events, response_text, wire_ga
+from . import audio_codec, events, response_text, wire_ga
 from .conversation import ConversationItem
+
+MODEL_RATE = 16000  # what the model hears
+INPUT_RATES = (8000, 16000, 24000, 44100, 48000)
+_G711 = {
+    "g711_ulaw": audio_codec.decode_g711_ulaw,
+    "g711_alaw": audio_codec.decode_g711_alaw,
+}
+
+
+class Hearing:
+    """The client's sound at its declared rate and codec, as one stream of 16 kHz PCM16."""
+
+    def __init__(self, fmt: str, rate: int):
+        self.fmt, self.rate = fmt, rate
+        self.decode = _G711.get(fmt)
+        self.resample = None if rate == MODEL_RATE else Resampler(rate, MODEL_RATE)
+        # what the model's rate cannot hold is taken out first; causal, so a second of sound stays a second
+        self.taps = self.past = None
+        if rate > MODEL_RATE:
+            at = np.arange(63) - 31
+            cutoff = 0.95 * MODEL_RATE / rate
+            taps = np.sinc(cutoff * at) * np.hamming(at.size)
+            self.taps = (taps / taps.sum()).astype(np.float32)
+            self.past = np.zeros(at.size - 1, np.float32)
+
+    def pcm_bytes(self, data: bytes) -> int:
+        """About how many bytes of 16 kHz PCM16 ``data`` will become."""
+        samples = len(data) if self.decode else len(data) // 2
+        return samples * MODEL_RATE // self.rate * 2
+
+    def __call__(self, data: bytes) -> bytes:
+        if self.decode:
+            data = bytes(self.decode(data))
+        if self.resample is None:
+            return data
+        x = np.frombuffer(data, dtype="<i2").astype(np.float32)
+        if self.taps is not None and self.past is not None and x.size:
+            joined = np.concatenate([self.past, x])
+            self.past = joined[-self.past.size :]
+            x = np.convolve(joined, self.taps, "valid").astype(np.float32)
+        out = self.resample(x)
+        return bytes(np.clip(out, -32768, 32767).astype("<i2").tobytes())
+
+
+def declared_input(session, words: dict, ga: bool) -> tuple[str | None, int | None]:
+    """``(codec, sample rate)`` the client declares in a ``session.update``, in either dialect; None: not said."""
+    if not ga:
+        fmt = words.get("input_audio_format")
+        return (fmt, 8000 if fmt in _G711 else 24000) if fmt else (None, None)
+    audio = words.get("audio") or {}
+    output = (audio.get("output") or {}).get("format")
+    if isinstance(output, dict) and (
+        output.get("type") != "audio/pcm" or output.get("rate", 24000) != 24000
+    ):
+        raise ValueError("Duplex output must be audio/pcm at 24000 Hz")
+    fmt = (audio.get("input") or {}).get("format")
+    if not isinstance(fmt, dict):
+        return None, None
+    kind = fmt.get("type")
+    if kind in ("audio/pcmu", "audio/pcma"):
+        return ("g711_ulaw" if kind == "audio/pcmu" else "g711_alaw"), 8000
+    rate = fmt.get("rate", 24000)
+    if kind != "audio/pcm" or rate not in INPUT_RATES:
+        rates = ", ".join(map(str, INPUT_RATES))
+        raise ValueError(
+            f"Duplex input must be audio/pcm at {rates} Hz, audio/pcmu or audio/pcma"
+        )
+    return "pcm16", rate
 
 
 def enabled(session):
@@ -56,7 +125,8 @@ class DuplexRealtime:
         self.row = None
         self.threshold = None
         self.task = None
-        self.pcm = bytearray()
+        self.pcm = bytearray()  # 16 kHz PCM16 short of a second
+        self.hearing: Hearing | None = None
         self.picture = None
         self.response_id = self.item = None
         self.output = []
@@ -364,17 +434,27 @@ class DuplexRealtime:
             await self.close()
             return
         try:
-            pcm = base64.b64decode(event.get("audio", ""), validate=True)
+            data = base64.b64decode(event.get("audio", ""), validate=True)
         except (ValueError, binascii.Error) as exc:
-            raise ValueError("audio must be base64 PCM16") from exc
-        if len(pcm) % 2:
+            raise ValueError("audio must be base64") from exc
+        cfg = self.s.session
+        said = (cfg.input_audio_format, cfg.duplex_input_rate)
+        if self.hearing is None or (self.hearing.fmt, self.hearing.rate) != said:
+            self.hearing = Hearing(*said)
+        if self.hearing.decode is None and len(data) % 2:
             raise ValueError("Duplex PCM16 audio must contain complete 16-bit samples")
-        # Two seconds waiting in the row plus at most a partial second here.
-        if len(self.pcm) + len(pcm) > 64000:
+        # Two seconds waiting in the row plus at most a partial second here. Both are asked before the resampler
+        # takes the sound, so that a refused append consumes nothing of it.
+        coming = len(self.pcm) + self.hearing.pcm_bytes(data)
+        if coming > 64000:
             raise ValueError(
                 "Duplex audio append is too large; send at most two seconds"
             )
-        pending = self.pcm + pcm
+        if coming // 32000 > self.row.room():
+            raise ValueError(
+                "Duplex input is behind by two seconds; wait before appending"
+            )
+        pending = self.pcm + self.hearing(data)
         seconds = []
         while len(pending) >= 32000:
             sound = (
@@ -473,17 +553,11 @@ async def handle(session, event):
             live.listen_speak(words["x_yunshu_speak_threshold"])
             rest = {k: v for k, v in words.items() if k != "x_yunshu_speak_threshold"}
             event = {**event, "session": rest}
+        codec = rate = None
+        words = event.get("session")
+        if kind == "session.update" and isinstance(words, dict):
+            codec, rate = declared_input(session, words, session.dialect == "ga")
         if session.dialect == "ga":
-            if kind == "session.update" and isinstance(event.get("session"), dict):
-                audio = event["session"].get("audio") or {}
-                for direction, rate in (("input", 16000), ("output", 24000)):
-                    fmt = (audio.get(direction) or {}).get("format")
-                    if isinstance(fmt, dict) and (
-                        fmt.get("type") != "audio/pcm" or fmt.get("rate", rate) != rate
-                    ):
-                        raise ValueError(
-                            f"Duplex {direction} must be audio/pcm at {rate} Hz"
-                        )
             event = wire_ga.from_ga(event)
         if kind == "session.update":
             data = event.get("session") or {}
@@ -522,10 +596,14 @@ async def handle(session, event):
             cfg.update({k: v for k, v in data.items() if k != "type"})
             if cfg.last_errors:
                 raise ValueError(str(cfg.last_errors))
-            if cfg.input_audio_format != "pcm16" or cfg.output_audio_format != "pcm16":
-                raise ValueError(
-                    "Duplex uses PCM16: 16000 Hz input and 24000 Hz output"
-                )
+            if cfg.output_audio_format != "pcm16":
+                raise ValueError("Duplex output is PCM16 at 24000 Hz")
+            if codec is not None:
+                if live.row is not None and rate != cfg.duplex_input_rate:
+                    raise ValueError(
+                        "Live configuration is fixed after audio starts; reconnect to change it"
+                    )
+                cfg.duplex_input_rate = rate
             if cfg.turn_detection or cfg.input_audio_transcription:
                 raise ValueError(
                     "Duplex needs turn_detection and input_audio_transcription set to null"
