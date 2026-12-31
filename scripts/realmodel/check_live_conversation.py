@@ -1282,7 +1282,7 @@ def trace_tokens(path: Path):
         if seen is not None:
             seen.extend(
                 token_ids if len(token_ids) < 64 else [None]
-            )  # a picture is one gap
+            )  # a picture or a long text is one gap
         return embed(self, token_ids)
 
     def traced_step(self, second, *args, **kwargs):
