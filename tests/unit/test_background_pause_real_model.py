@@ -30,6 +30,26 @@ QWEN35, QWEN4 = "Qwen3.5-0.8B-MLX-bf16", "tiny/qwen4_moe"
 TOKENS = 64
 
 
+@pytest.fixture(autouse=True, scope="module")
+def nothing_stays_installed():
+    """A real engine puts its kernels into the model classes: the tests after this file meet them as they were."""
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    from yunshu_engine.arch.qwen4.kernels import qwen4_moe_prefill
+    from yunshu_engine.blocks import mlp
+    from yunshu_engine.kernels import install_registry
+
+    before, state = dict(mlp._PROVIDERS), dict(qwen4_moe_prefill._STATE)
+    yield
+    install_registry.restore_all()
+    if qwen4_moe_prefill._STATE["installed"] and not state["installed"]:
+        block = qwen4_first_module("language").Qwen4ExpSparseMoeBlock
+        block.__call__ = qwen4_moe_prefill._STATE["original"]
+        del block.OWNS_ROUTED_SPAN
+        qwen4_moe_prefill._STATE.update(state)
+    mlp._PROVIDERS.clear()
+    mlp._PROVIDERS.update(before)
+
+
 def _checkpoint(name: str) -> Path | None:
     root = Path(os.environ.get("M3_MODELS", paths.MODELS_SECONDARY))
     for candidate in (root / name, root / Path(name).name):

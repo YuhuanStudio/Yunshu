@@ -157,7 +157,8 @@ export function openSecure(port: number): void {
       .then((data) => child?.postMessage({ type: GIVE, data }, to))
       .catch(() => {});
   };
-  const timer = setTimeout(stop, 60_000);
+  // A first visit stops at the certificate: that may take some minutes.
+  const timer = setTimeout(stop, 600_000);
   window.addEventListener("message", answer);
   try {
     child = window.open(address, "_blank");
