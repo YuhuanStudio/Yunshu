@@ -36,6 +36,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -2126,6 +2127,36 @@ def recover_block_members(
     return [(leading, []), *members, (trailing, [])]
 
 
+#: set while the server runs its own web tool for a request: that tool's name and how it is told to open a page
+own_web_tool: ContextVar[tuple[str, dict] | None] = ContextVar(
+    "own_web_tool", default=None
+)
+_OPENS = re.compile(
+    r"(?:^|[_.-])(?:open|fetch|visit|browse|read|get|load|view)(?:$|[_.-])"
+)
+
+
+def _as_own_web_call(call: Call, declared: Any) -> Call | None:
+    """A page the model asks for under a name nobody declared (``web_open_url``), as a call of the server's own web tool.
+
+    Models trained on other tool sets write such names after a search; dropped, the call became the answer the person
+    read. Only a call that carries one web address and nothing else, and only where the server runs the tool itself."""
+    own = own_web_tool.get()
+    if own is None or own[0] not in declared or not _OPENS.search(call["name"].lower()):
+        return None
+    try:
+        args = json.loads(call["arguments"])
+    except ValueError:
+        return None
+    if not isinstance(args, dict) or len(args) != 1:
+        return None
+    (url,) = args.values()
+    if not isinstance(url, str) or not re.match(r"https?://\S+$", url.strip()):
+        return None
+    made = json.dumps({**own[1], "url": url.strip()}, ensure_ascii=False)
+    return {**call, "name": own[0], "arguments": made}
+
+
 def _only_declared(calls: list[Call], tools: Any) -> list[Call]:
     """Drop calls to tools the request did not declare (a client cannot run them);
     with no declared tools nothing is filtered.
@@ -2153,6 +2184,9 @@ def _only_declared(calls: list[Call], tools: Any) -> list[Call]:
         if len(candidates) == 1:
             mapped.append((name, candidates[0]))
             kept.append({**c, "name": candidates[0]})
+        elif (page := _as_own_web_call(c, declared)) is not None:
+            mapped.append((name, page["name"]))
+            kept.append(page)
         else:
             dropped.add(name)
     if mapped:

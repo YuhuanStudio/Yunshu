@@ -26,6 +26,7 @@ import httpx
 from yunshu_engine import settings
 from yunshu_engine.mcp_client import MCPServerHandle
 from yunshu_engine.mcp_connection import McpConnection, McpError, McpTool
+from yunshu_engine.tool_format import own_web_tool
 
 from .search import MAX_QUERY_LEN, SETUP_HINT, SearchError, SearchResult, run_search
 from .webfetch import FetchError, FetchResult, fetch_url
@@ -441,6 +442,20 @@ class ServerToolDef:
     mcp_read_only: bool = (
         False  # an explicit readOnlyHint permits retry after an isError result
     )
+
+
+def offer_own_web_tool(defs: dict, offered: list[dict]) -> None:
+    """Tell the reader of tool calls which of this round's tools is the server's own for opening a page, if one is."""
+    names = {t.get("name") or (t.get("function") or {}).get("name") for t in offered}
+    own: tuple[str, dict] | None = None
+    for d in defs.values():
+        if d.fname not in names:
+            continue
+        if d.kind == "web_fetch":
+            own = (d.fname, {})
+        elif d.kind == "web_search" and "url" in d.schema.get("properties", {}):
+            own = own or (d.fname, {"action": "open_page"})
+    own_web_tool.set(own)
 
 
 @dataclass
