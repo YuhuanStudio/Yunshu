@@ -6,7 +6,7 @@
 Chat Completions takes `web_search_options` (`{}` is enough; `search_context_size` and `user_location` are read): the server searches inside
 the generation loop and the reply's `message.annotations` carry `url_citation` entries whose indices point into `message.content`.
 A stream adds a chunk with `x_yunshu.web_search` (`searching` / `completed`, `query`) per search and one `annotations` delta before the
-last chunk. The Playground's *Web search* switch sends this (or the Responses / Messages tool on those formats).
+last chunk. The *Web search* switch of the console's chat sends this (or the Responses / Messages tool on those formats).
 
 Coding agents can request server-side search through Responses `web_search` /
 `web_search_preview` or Anthropic `web_search_20250305`. Anthropic also supports

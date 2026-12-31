@@ -22,7 +22,7 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. When it is set,
 ## Model selection
 
 - In single-model mode (`yunshu serve` with one model) the served model is used; the `model` field is advisory.
-- In multi-model mode the model must already be loaded, otherwise the request fails with `503` and a message pointing to `POST /v1/models/load`. Setting `YUNSHU_ALLOW_AUTO_LOAD=1` lets audio requests load a model on demand.
+- In multi-model mode an audio request loads the model it names, as a chat request does.
 - With several audio engines loaded, the engine whose id matches `model` (case-insensitive) is used.
 
 Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet`, `qwen2_audio` and any `model_type` containing `asr` (Cohere Transcribe 2 and Transcribe 2 Nano are `cohere_asr_v2`); TTS families are `qwen3_tts`, `kokoro` and `chatterbox` (plus names containing `tts`). Which individual checkpoints work is decided by the installed `mlx-audio`; see [Models](/docs/getting-started/models).

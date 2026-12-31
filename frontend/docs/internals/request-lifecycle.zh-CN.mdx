@@ -61,8 +61,7 @@ sequenceDiagram
 
 ## 限制
 
-- 纯文本 `mlx-lm` 请求一次只服务一个。
-- VLM 模型会拒绝 LoRA adapter 与自定义 logits processor。
+- `lora_adapter` 请求只在由通用层或 dense 层提供的纯文本模型上可用，其他模型会拒绝。HTTP 请求不能带自定义 logits processor。
 - 预填一次接纳一个请求，并与其他行的解码交错进行。
 
 ## 如何验证

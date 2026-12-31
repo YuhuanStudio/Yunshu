@@ -187,7 +187,7 @@ Ollama 和 Gemini 使用单次生成管线，不会进入这个循环。Realtime
 
 手动注册的 `client_id` 必须搭配正确的 `auth.issuer`；Yunshu 不会把它发给另一个 issuer。可用 `yunshu mcp add --client-id ID --issuer ISSUER` 配置两者。其他情况只有需要 `scopes`（列表；默认是服务器要求的权限）、`client_id`、`client_secret`、`redirect_port` 或 `issuer` 时，才要在条目里写 `auth`。`headers` 里如果已有 `Authorization`，就用它而不登录。模型发给远程服务器的内容会离开这台 Mac，也可能用掉该账号的点数。
 
-### 通过 HTTP 管理主控台配置
+### 通过 HTTP 管理控制台配置
 
 这些路由都检查 `is_admin`：需要管理密钥，未配置验证时则限本机操作者。其他浏览器来源的写入即使携带管理密钥也会被拒绝。通过 HTTP 添加、更改、移除或重新连接 stdio 服务器，需要先在主机配置 `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true`。远程服务器与 `yunshu mcp` 共用配置编辑器和登录实现。
 

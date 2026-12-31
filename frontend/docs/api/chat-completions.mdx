@@ -3,7 +3,7 @@ title: Chat completions
 description: The OpenAI Chat Completions endpoint, with tools, structured output, logprobs, reasoning, image/audio/video input and streaming, plus the legacy text completions endpoint.
 ---
 
-`POST /v1/chat/completions` follows the OpenAI Chat Completions format, so the official `openai` SDKs, LangChain, LiteLLM and most agent tools work by changing the base URL. Text-only `mlx-lm` models and vision-language `mlx-vlm` models are served by the same route; a request that contains an image, audio or video part is routed to a VLM. `POST /v1/completions` is the legacy prompt-in, text-out endpoint and is documented at the end of this page.
+`POST /v1/chat/completions` follows the OpenAI Chat Completions format, so the official `openai` SDKs, LangChain, LiteLLM and most agent tools work by changing the base URL. Text-only and vision-language models are served by the same route; a request that contains an image, audio or video part is routed to a VLM. `POST /v1/completions` is the legacy prompt-in, text-out endpoint and is documented at the end of this page.
 
 <Endpoint method="POST" path="/v1/chat/completions" />
 <Endpoint method="POST" path="/v1/completions" />

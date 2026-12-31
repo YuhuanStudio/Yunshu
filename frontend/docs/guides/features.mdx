@@ -54,7 +54,7 @@ This index lists every shipped feature by area. Each row names the feature, what
 | Feature | What it does | Status | Docs |
 |---|---|---|---|
 | Coding agents | Claude Code, Codex and opencode through their own APIs; `yunshu launch` | Stable | [Agents](/docs/guides/agents), [Agent compatibility](/docs/developers/agent-compat) |
-| Agent page | opencode, pi, Codex or DeepSeek Harness in a project folder, asking before changes | Stable | [Video, images and Agent](/docs/guides/media-and-agent) |
+| Agent page | a coding agent you installed (Claude Code, Codex, opencode, pi, Qwen Code, Gemini CLI) in a project folder, asking before changes | Stable | [Agent in the console](/docs/guides/console-agent) |
 | Web search and fetch | server-side web_search / web_fetch with citations; DuckDuckGo, Wikipedia, SearXNG, Tavily, Serper, Perplexity | Stable | [Web search](/docs/guides/web-search), [Server tools](/docs/api/server-tools) |
 | Code execution | Anthropic code_execution (bash + text editor) run locally inside the sandbox-runtime; opt-in, no network by default | Partial | [Code execution](/docs/guides/code-execution), [Code execution sandbox](/docs/internals/code-execution-sandbox) |
 | Tavily-compatible API | search, extract, crawl, map, research and MCP, with provider health backoff | Stable | [Tavily](/docs/guides/tavily) |
@@ -79,7 +79,7 @@ This index lists every shipped feature by area. Each row names the feature, what
 
 | Feature | What it does | Status | Docs |
 |---|---|---|---|
-| Web console | live request phases, history, logs, models, downloads, cache, playground, keys, settings, status island | Stable | [Console](/docs/getting-started/console) |
+| Web console | chat, studio, agent, projects, groups, notes, and the engine pages | Stable | [Console](/docs/getting-started/console) |
 | Console process and recorded history | the console runs apart from the engine (yunshu console, port 8100, no MLX): usable while the engine is down, 1 s / 10 s / 1 min history for 30 days and a metadata-only request log, outages kept as gaps | Stable | [Console process](/docs/internals/console-process) |
 | Console follows engines automatically | yunshu console --engine auto probes local ports (GET /health), follows the newest live Yunshu engine, keeps it while healthy, lets you pin one from the status island, and shows waiting for an engine instead of an error; history records each engine start as its own session | Stable | [Console](/docs/getting-started/console), [Console process](/docs/internals/console-process) |
 | API keys and quotas | several keys with scopes, expiry, per-key usage and daily quotas | Stable | [Auth and keys](/docs/guides/auth-and-keys) |

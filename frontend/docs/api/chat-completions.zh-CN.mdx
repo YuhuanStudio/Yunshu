@@ -3,7 +3,7 @@ title: Chat completions
 description: OpenAI Chat Completions 端点，支持 tools、结构化输出、logprobs、推理、图片/音频/视频输入与流式，并附上旧版文本补全端点。
 ---
 
-`POST /v1/chat/completions` 遵循 OpenAI Chat Completions 格式，因此官方 `openai` SDK、LangChain、LiteLLM 与多数 agent 工具只要改 base URL 就能使用。纯文本的 `mlx-lm` 模型与视觉语言的 `mlx-vlm` 模型由同一个路由提供；请求中只要含有图片、音频或视频块，就会被路由到 VLM。`POST /v1/completions` 是旧版的“给提示词、返回文本”端点，说明放在本页最后。
+`POST /v1/chat/completions` 遵循 OpenAI Chat Completions 格式，因此官方 `openai` SDK、LangChain、LiteLLM 与多数 agent 工具只要改 base URL 就能使用。纯文本模型与视觉语言模型由同一个路由提供；请求中只要含有图片、音频或视频块，就会被路由到 VLM。`POST /v1/completions` 是旧版的“给提示词、返回文本”端点，说明放在本页最后。
 
 <Endpoint method="POST" path="/v1/chat/completions" />
 <Endpoint method="POST" path="/v1/completions" />

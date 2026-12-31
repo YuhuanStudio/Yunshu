@@ -89,8 +89,8 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | `--max-request-size` | 请求体大小上限（字节）。 |
 | `--server-header` | 在响应中发送 `Server: Yunshu`。 |
 | `--reload` | 开发用的自动重新加载。 |
-| `--no-console` | 不在引擎旁边启动主控台进程。 |
-| `--console-port` | 主控台进程的端口。默认 `8100`（`YUNSHU_CONSOLE_PORT`）。 |
+| `--no-console` | 不在引擎旁边启动控制台进程。 |
+| `--console-port` | 控制台进程的端口。默认 `8100`（`YUNSHU_CONSOLE_PORT`）。 |
 | `--config`、`-c` | 含 `YUNSHU_*` 设置的 TOML 文件。 |
 | `--set KEY=VALUE` | 覆盖任一设置；`YUNSHU_` 前缀可省略，可重复使用。未知的名称会报错并列出最接近的名称。 |
 
@@ -98,7 +98,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 
 ### `yunshu console`
 
-单独运行主控台进程：网页主控台与文档、转发引擎 API 的反向代理，以及记录下来的历史。它不加载 MLX。`yunshu serve` 会在引擎旁边启动一个；要监看另一台机器上的引擎，或想手动让它持续运行时，就用这个命令。
+单独运行控制台进程：网页控制台与文档、转发引擎 API 的反向代理，以及记录下来的历史。它不加载 MLX。`yunshu serve` 会在引擎旁边启动一个；要监看另一台机器上的引擎，或想手动让它持续运行时，就用这个命令。
 
 | 选项 | 说明 |
 |---|---|
@@ -111,9 +111,9 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 
 ### `yunshu service`
 
-通过 launchd 在登录时运行 Yunshu，分成两个 job：引擎与主控台进程（引擎重启时主控台仍持续记录）。子命令：`install`、`uninstall`、`start`、`stop`、`restart`、`status`、`logs`、`rotate-logs`。完整选项参见[服务](/docs/getting-started/service)页面。
+通过 launchd 在登录时运行 Yunshu，分成两个 job：引擎与控制台进程（引擎重启时控制台仍持续记录）。子命令：`install`、`uninstall`、`start`、`stop`、`restart`、`status`、`logs`、`rotate-logs`。完整选项参见[服务](/docs/getting-started/service)页面。
 
-`restart` 会同时重启引擎与主控台（`--engine-only` 保留主控台运行）。
+`restart` 会同时重启引擎与控制台（`--engine-only` 保留控制台运行）。
 
 `yunshu service logs` 支持 `--follow`/`-f` 与 `--lines`/`-n`（默认 50）。`yunshu service install` 支持 `--no-start`（写入 agent 但不启动）；`--instance` 与 `--state-dir`（必须一起使用）会运行隔离的开发用 launchd label（`dev-*`）。`yunshu console --static-dir DIR` 从目录提供 console 构建（开发与测试用）。
 
