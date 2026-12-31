@@ -155,7 +155,13 @@ export default function LiveCall({
     const speaker = browserIO.openSpeaker();
     const io: LiveIO = { ...browserIO, openSpeaker: () => speaker };
     try {
-      release.current ??= await holdTheCall();
+      const held = release.current ?? (await holdTheCall());
+      // A hang-up can finish while the browser is still granting the lock.
+      if (mine !== attempt.current) {
+        held?.();
+        return speaker.close();
+      }
+      release.current = held;
       if (!release.current) throw new Error(t("studio.live.elsewhere"));
       callsWith(choice);
       await prepareModels(connection, choice, models);
