@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   Alert,
+  Button,
   CopyField,
   IconButton,
   Picker,
@@ -62,6 +63,7 @@ import {
   type Project,
   type SessionSummary,
 } from "./agent/api.ts";
+import { dropSecret, mayApprove, secrets } from "./agent/secret.ts";
 import { useEscStop } from "./use-esc-stop.ts";
 import {
   MAX_ATTACHED,
@@ -154,6 +156,9 @@ export function Agent({
   const [starting, setStarting] = useState(false);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const lastSeq = useRef(0);
+  // a session started elsewhere can be watched and stopped here, not approved
+  const held = useLocalStore(secrets);
+  const may = !session || mayApprove(session, held);
   const extras = useComposerExtras<null>();
   // Build or plan: what was picked here, else the session's, else the default for new ones.
   const [pickedMode, setPickedMode] = useState<AgentMode | null>(null);
@@ -264,6 +269,7 @@ export function Agent({
     } catch (e) {
       fail(e);
     }
+    dropSecret(id);
     setSessions((all) => all.filter((x) => x.id !== id));
     if (session?.id === id) {
       setSession(null);
@@ -371,7 +377,7 @@ export function Agent({
               : [],
           ),
         );
-        const tools = timelineEntries(turn, session?.project, asked);
+        const tools = timelineEntries(turn, session?.project, asked, !may);
         return [
           ...(turn.user
             ? [
@@ -506,7 +512,7 @@ export function Agent({
       }),
     // answer closes over the session id only
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [view, running, label, session?.id, session?.project],
+    [view, running, label, may, session?.id, session?.project],
   );
 
   const title = session
@@ -602,6 +608,22 @@ export function Agent({
           details={problem.split("\n").slice(1).join("\n") || undefined}
         >
           {problem.split("\n")[0]}
+        </Alert>
+      )}
+      {live && !may && (
+        <Alert
+          variant="neutral"
+          className="mb-2"
+          data-testid="agent-watching"
+          title={t("agent.watching")}
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void end(session.id)}
+          >
+            {t("agent.endAndRestart")}
+          </Button>
         </Alert>
       )}
       {!live && current?.installed && ignored.length > 0 && (

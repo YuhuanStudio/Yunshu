@@ -1,4 +1,5 @@
 import { ApiError, buildUrl, requestJson, type Connection } from "../api";
+import { keptFrom, secretHeaders } from "./secret.ts";
 
 /** One agent the console can run, found on this Mac; the console installs and downloads none. */
 export interface Harness {
@@ -45,6 +46,8 @@ export interface SessionSummary {
   auto_approve_edits: boolean;
   mode?: "build" | "plan";
   error: string | null;
+  /** This caller approves only with the session's secret (a caller on the Mac that runs the console). */
+  approval_needs_secret?: boolean;
 }
 
 /** The normalized events (python/yunshu_console/agent/events.py). */
@@ -89,11 +92,11 @@ export const createSession = (
     engine_tools?: boolean;
   },
 ) =>
-  requestJson<SessionSummary>(c, `${BASE}/sessions`, {
-    method: "POST",
-    body,
-    timeoutMs: 120_000,
-  });
+  requestJson<SessionSummary & { approval_secret?: string }>(
+    c,
+    `${BASE}/sessions`,
+    { method: "POST", body, timeoutMs: 120_000 },
+  ).then(keptFrom);
 
 export const sendMessage = (
   c: Connection,
@@ -109,6 +112,7 @@ export const sendMessage = (
       ...(mode ? { mode } : {}),
       ...(attachments?.length ? { attachments } : {}),
     },
+    headers: secretHeaders(id),
     timeoutMs: 120_000,
   });
 
@@ -121,7 +125,7 @@ export const answerApproval = (
   requestJson<{ answered: boolean }>(
     c,
     `${BASE}/sessions/${id}/approvals/${encodeURIComponent(approval)}`,
-    { method: "POST", body: { decision } },
+    { method: "POST", body: { decision }, headers: secretHeaders(id) },
   );
 
 export const cancelSession = (c: Connection, id: string) =>
