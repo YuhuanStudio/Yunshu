@@ -105,3 +105,38 @@ def test_an_unloaded_model_is_let_go_at_once_and_not_served_again():
     with pytest.raises(HTTPException) as got:
         omni.get_omni_engine(reg)
     assert got.value.status_code == 503
+
+
+def test_unloading_an_earlier_speaker_releases_a_session_that_kept_it():
+    import weakref
+
+    from yunshu_engine.model_manager import notify_state_change
+
+    class Model:
+        has_talker = True
+
+    first, second = _engine(), _engine()
+    first.hf_model = Model()
+    ref = weakref.ref(first.hf_model)
+    entries = [_entry("first", first), _entry("second", second)]
+    reg = _registry(entries, [])
+    held = omni.get_omni_engine(reg, served=first, model_id="first")
+    current = omni.get_omni_engine(reg, served=second, model_id="second")
+    entries[0].is_loaded, entries[0].engine = False, None
+    del first
+    notify_state_change()
+    assert ref() is None and held.model is None
+    assert current.model is second.hf_model
+
+
+def test_a_manager_speaker_does_not_claim_a_later_pinned_speaker():
+    from yunshu_engine.model_manager import notify_state_change
+
+    first, pinned = _engine(), _engine()
+    entry = _entry("first", first)
+    reg = _registry([entry], [])
+    omni.get_omni_engine(reg)
+    current = omni.get_omni_engine(reg, served=pinned)
+    entry.is_loaded = False
+    notify_state_change()
+    assert current.model is pinned.hf_model
