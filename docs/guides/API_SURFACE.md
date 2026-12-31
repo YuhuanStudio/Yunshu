@@ -279,6 +279,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | DELETE | `/v1/yunshu/keys/{key_id}` | Console | extension | Console backend; access: admin |
 | PATCH | `/v1/yunshu/keys/{key_id}` | Console | extension | Console backend; access: admin |
 | POST | `/v1/yunshu/keys/{key_id}/rotate` | Console | extension | Console backend; access: admin |
+| POST | `/v1/yunshu/session-secrets` | Console | extension | Registers or extends an inference-only credential held in memory for a program started by an administrator (the console's coding agent); not an API key; access: admin |
+| POST | `/v1/yunshu/session-secrets/revoke` | Console | extension | Forgets one; access: admin |
 | GET | `/v1/yunshu/logs` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/logs/stream` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/memory` | Yunshu | extension | Status and observability; access: infer |
