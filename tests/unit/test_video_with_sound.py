@@ -95,3 +95,14 @@ async def test_only_a_model_that_hears_videos_gets_the_pieces(tmp_path):
     kinds = [p["type"] for p in heard[0]["content"]]
     assert kinds == ["image_url", "input_audio", "image_url", "input_audio", "text"]
     assert await Engine("qwen3_5")._with_video_sound(messages) is messages
+
+
+def test_a_video_has_bounds_on_its_sound_and_the_server_on_its_pictures(
+    tmp_path, monkeypatch
+):
+    clip(tmp_path / "talk.mp4", 4)
+    parts = video_sound.parts(str(tmp_path / "talk.mp4"), max_frames=2)
+    assert [p["type"] for p in parts] == ["image_url", "input_audio"] * 2
+    monkeypatch.setattr(video_sound, "MAX_SOUND_S", 2)
+    with pytest.raises(ValueError, match="at most"):
+        video_sound.parts(str(tmp_path / "talk.mp4"))

@@ -640,6 +640,7 @@ class MediaMixin:
         if not registry.traits(kind).video_with_sound:
             return messages
         loop = asyncio.get_running_loop()
+        most = int(settings.get("YUNSHU_VIDEO_MAX_FRAMES") or 0)
         out = []
         for message in messages:
             content = message.get("content")
@@ -653,7 +654,7 @@ class MediaMixin:
                     ):
                         [path] = await self._video_file_paths([{"content": [part]}])
                         heard = await loop.run_in_executor(
-                            None, video_sound.parts, path
+                            None, video_sound.parts, path, most
                         )
                     pieces += heard if heard is not None else [part]
                 message = {**message, "content": pieces}
