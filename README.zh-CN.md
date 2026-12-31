@@ -58,7 +58,7 @@ yunshu serve
 
 <!-- picture: agent with a permission card and a diff -->
 
-Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，在你的文件夹里干活。每一步、每处改动你都能看到，写入或执行前会先问你。代理需要自行安装（[指南](docs/guides/EMBEDDED_AGENT.md)）。
+Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，从你的文件夹开始干活。每一步、每处改动你都能看到，写入或执行前会先问你。代理需要自行安装（[指南](docs/guides/EMBEDDED_AGENT.md)）。
 
 ### 做出东西
 
@@ -111,7 +111,7 @@ flowchart TB
 
 - **不用从头算。** 长对话和代理任务，从内存与硬盘上的缓存接着做。
 - **同时做好几件事。** 你正在等的请求，排在批处理和你标记为“可以等”的任务前面。
-- **不会把 Mac 撑爆。** 放不下的模型会说明原因并拒绝，不让系统开始 swap。
+- **不会把 Mac 撑爆。** 放不下的模型会说明原因并拒绝，不让系统开始把硬盘当内存用、整机变慢。
 - **先猜再验。** 在支持的模型上，一步就能确认多个词。
 
 与其他引擎的速度对比（附方法和日期，包括我们更慢的部分）：[性能实测](docs/BENCHMARKS.md)。
@@ -121,13 +121,15 @@ flowchart TB
 | 想做什么 | 模型 | 下载大小 | Mac 内存 | 许可 |
 |---|---|---|---|---|
 | 对话、文档与图片 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 6 GB | 16 GB | Apache-2.0 |
-| 更强的对话与代理 | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | 见模型卡 |
+| 更强的对话与代理 | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
 | 长时间的代理任务 | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
 | 我们调优过的最大模型 | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen 社区许可 |
 | 能听、能看、能说（在你的 Mac 上转换） | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
 | 生成图片 | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
-| 生成带声音的视频 | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | 128 GB | MiniMax H3：欧盟、英国、韩国、美国不可使用 |
+| 生成带声音的视频 | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | 见[指南](docs/guides/VIDEO.md) | MiniMax H3：欧盟、英国、韩国、美国不可使用 |
 | 把语音写成文字 | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |
+
+内存一栏是云枢自己的估计（`yunshu doctor -m`）；这些模型是在 128 GB 的 Mac 上测试的。
 
 每个模型哪些功能可用：[模型支持](docs/guides/MODEL_SUPPORT.md)。
 

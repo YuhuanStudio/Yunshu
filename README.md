@@ -58,7 +58,7 @@ Ask with pictures, documents, recordings and video, when the model takes them. S
 
 <!-- picture: agent with a permission card and a diff -->
 
-Claude Code, Codex, opencode and others work in a folder of yours, on a model running on your Mac. You see every step and every change, and they ask before they write or run something. You install the agent you want ([guide](docs/guides/EMBEDDED_AGENT.md)).
+Claude Code, Codex, opencode and others start in a folder of yours, on a model running on your Mac. You see every step and every change, and they ask before they write or run something. You install the agent you want ([guide](docs/guides/EMBEDDED_AGENT.md)).
 
 ### Make things
 
@@ -121,13 +121,15 @@ Speed compared with others, with method and date, also where we are slower: [Ben
 | What you want | Model | Download | Mac memory | Licence |
 |---|---|---|---|---|
 | Chat, documents and pictures | `mlx-community/Qwen3.5-9B-MLX-4bit` | 6 GB | 16 GB | Apache-2.0 |
-| Stronger chat and agents | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | see the model card |
+| Stronger chat and agents | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
 | Long agent work | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
 | The largest we tune | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen community licence |
 | Hears, sees and speaks (converted on your Mac) | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
 | Makes pictures | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
-| Makes video with sound | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | 128 GB | MiniMax H3: not for the EU, UK, South Korea or US |
+| Makes video with sound | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | see the [guide](docs/guides/VIDEO.md) | MiniMax H3: not for the EU, UK, South Korea or US |
 | Writes down speech | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |
+
+The memory column is Yunshu's own estimate (`yunshu doctor -m`); the models were tested on a Mac with 128 GB.
 
 Every model with what works and what does not: [Model support](docs/guides/MODEL_SUPPORT.md).
 
