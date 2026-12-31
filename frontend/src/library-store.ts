@@ -4,6 +4,7 @@ import {
   type HistoryEntry,
   type Library,
   type LibraryChanges,
+  type Library,
 } from "./playground-library.ts";
 
 /**
@@ -128,6 +129,30 @@ export async function writeLibraryChanges(
     return await transaction((s) => apply(s, baseUrl, changes, seen));
   } catch {
     return null;
+  }
+}
+
+/** Add a handoff's missing records atomically; existing HTTPS edits always stay. */
+export async function copyMissingLibrary(
+  baseUrl: string,
+  library: Library,
+): Promise<boolean> {
+  try {
+    if (typeof indexedDB === "undefined") return false;
+    await transaction(async (store) => {
+      for (const [kind, entries] of [
+        ["h", library.history],
+        ["p", library.presets],
+      ] as const)
+        for (const entry of entries) {
+          const key = recordKey(baseUrl, kind, entry.id);
+          if ((await result(store.get(key))) === undefined)
+            store.put(entry, key);
+        }
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 

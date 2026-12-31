@@ -195,3 +195,97 @@ test("moving a setting's address never rewrites note text or a secret", () => {
     ],
   );
 });
+
+import { disk, installStorage } from "./support/fake-storage.ts";
+import { readStoredLibrary } from "../src/library-store.ts";
+const chat = (id: string, content = id) => ({
+  id,
+  title: id,
+  at: 1,
+  model: "m",
+  messages: [{ role: "user", content }],
+});
+const preset = {
+  id: "p",
+  name: "Preset",
+  system: "",
+  temperature: 1,
+  maxTokens: null,
+  thinking: "auto",
+  format: "text",
+  model: "m",
+};
+
+async function receiveLibrary(
+  library: unknown,
+  settings: Record<string, string> = {},
+) {
+  const b = browser("https://a:2/console/?from=http%3A%2F%2Fa%3A1");
+  try {
+    const pending = bringOver(100);
+    b.send(b.child, "http://a:1", {
+      type: "yunshu-brought",
+      data: { settings, library },
+    });
+    await pending;
+  } finally {
+    b.restore();
+  }
+}
+
+test("a handoff adds missing chats and presets without replacing HTTPS records, even on a second press", async () => {
+  installStorage();
+  disk.records.set("https://a:2\nh\nhere", chat("here"));
+  disk.records.set("https://a:2\nh\nsame", chat("same", "HTTPS edit"));
+  const library = {
+    history: [chat("there", "x".repeat(6_000_000)), chat("same", "HTTP edit")],
+    presets: [preset],
+  };
+  await receiveLibrary(library);
+  await receiveLibrary(library);
+  const kept = await readStoredLibrary("https://a:2");
+  assert.equal(kept?.history.length, 3);
+  assert.equal(kept?.presets.length, 1);
+  assert.equal(
+    kept?.history.find((x) => x.id === "same")?.messages[0].content,
+    "HTTPS edit",
+  );
+  assert.equal(
+    kept?.history.find((x) => x.id === "there")?.messages[0].content.length,
+    6_000_000,
+  );
+});
+
+test("presets move even when no chat was saved", async () => {
+  installStorage();
+  await receiveLibrary({ history: [], presets: [preset] });
+  assert.equal((await readStoredLibrary("https://a:2"))?.presets.length, 1);
+});
+
+test("a full local settings store does not prevent the IndexedDB handoff", async () => {
+  installStorage();
+  const b = browser("https://a:2/console/?from=http%3A%2F%2Fa%3A1");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("full");
+      },
+    },
+  });
+  try {
+    const pending = bringOver(100);
+    b.send(b.child, "http://a:1", {
+      type: "yunshu-brought",
+      data: {
+        settings: { "yunshu.console.theme": "dark" },
+        library: { history: [chat("there")], presets: [] },
+      },
+    });
+    await pending;
+    assert.equal((await readStoredLibrary("https://a:2"))?.history.length, 1);
+  } finally {
+    b.restore();
+  }
+});

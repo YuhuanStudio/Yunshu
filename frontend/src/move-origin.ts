@@ -5,8 +5,8 @@
  * it was opened from, on the same host, and takes only what it does not have yet.
  */
 import { useEffect, useState } from "react";
-import { readStoredLibrary, writeLibraryChanges } from "./library-store.ts";
-import { diffLibrary, type Library } from "./playground-library.ts";
+import { readStoredLibrary, copyMissingLibrary } from "./library-store.ts";
+import { parseLibraryData, type Library } from "./playground-library.ts";
 
 const ASK = "yunshu-bring",
   GIVE = "yunshu-brought",
@@ -81,9 +81,13 @@ export function settled(
 
 async function carried(): Promise<Carried> {
   const settings: Record<string, string> = {};
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)!;
-    if (key.startsWith(PREFIX)) settings[key] = localStorage.getItem(key)!;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)!;
+      if (key.startsWith(PREFIX)) settings[key] = localStorage.getItem(key)!;
+    }
+  } catch {
+    /* IndexedDB may still be available when localStorage is refused. */
   }
   return {
     settings,
@@ -151,20 +155,26 @@ export async function bringOver(waitMs = 4000): Promise<void> {
     }
   });
   if (!data) return;
+  // Each store can fail independently; the source remains intact for a retry.
   for (const [key, value] of settled(
-    data.settings,
+    data.settings ?? {},
     from,
     location.origin,
-    (k) => localStorage.getItem(k) !== null,
-  ))
-    localStorage.setItem(key, value);
-  const here = await readStoredLibrary(location.origin);
-  if (!here?.history.length && data.library?.history?.length)
-    await writeLibraryChanges(
-      location.origin,
-      diffLibrary(EMPTY, data.library),
-      new Map(),
-    );
+    (k) => {
+      try {
+        return localStorage.getItem(k) !== null;
+      } catch {
+        return true;
+      }
+    },
+  )) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* Full or blocked. */
+    }
+  }
+  await copyMissingLibrary(location.origin, parseLibraryData(data.library));
 }
 
 /** The port on which this console also answers in HTTPS; null when it does not (or an older console is asked). */
