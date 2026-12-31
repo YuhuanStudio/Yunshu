@@ -18,3 +18,5 @@ def test_the_voices_of_a_speaking_chat_model(tmp_path: Path):
         "voices": ["default_female", "default_male"],
     }
     assert _audio("vlm", tmp_path, {"vision_config": {}}) is None
+    heard = _audio("vlm", tmp_path, {"model_type": "minicpmo5_5"})
+    assert heard == {"video_sound": True}

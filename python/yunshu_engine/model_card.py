@@ -867,15 +867,22 @@ def _audio(kind: str, model_path: Path, config: dict) -> dict | None:
             "voices": spk,
             "voice_design": config.get("tts_model_type") == "voice_design",
         }
-    # a chat model that speaks its answers: the voices it can be asked for
-    if kind in ("vlm", "omni") and "audio" in senses.of(config).served_outputs:
-        speech = config.get("yunshu_speech") or {}
-        talker = config.get("talker_config") or {}
-        names = speech.get("voices") or talker.get("speaker_id") or {}
-        return {
-            "task": "spoken_answers",
-            "voices": sorted(str(n).lower() for n in names),
-        }
+    # a chat model: the voices its spoken answers can be asked for, and whether it hears a video it is sent
+    if kind in ("vlm", "omni"):
+        from .arch import registry
+
+        chat: dict[str, Any] = {}
+        if "audio" in senses.of(config).served_outputs:
+            speech = config.get("yunshu_speech") or {}
+            talker = config.get("talker_config") or {}
+            names = speech.get("voices") or talker.get("speaker_id") or {}
+            chat = {
+                "task": "spoken_answers",
+                "voices": sorted(str(n).lower() for n in names),
+            }
+        if registry.traits(config.get("model_type")).video_with_sound:
+            chat["video_sound"] = True
+        return chat or None
     return None
 
 
