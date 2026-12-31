@@ -16,7 +16,7 @@ mkdirSync(out, { recursive: true });
 const WORDS = {
   "zh-TW": {
     agent: "在 todo.py 加上 done 指令，可以把一項標成完成，並更新 README。", allow: "允許", edits: "本次允許編輯",
-    ask: "台南冬天有什麼適合帶爸媽去的地方？查一下，推薦三個就好。",
+    ask: "第一張黑洞照片是怎麼拍到的？查一下，用三點簡單說明。",
     notes: [["台南三日", "爸媽同行，每天最多三個點。[[想吃的店]] [[老屋散步]] [[行李清單]] #旅行"], ["想吃的店", "牛肉湯要早起。[[台南三日]] #旅行"], ["老屋散步", "神農街、信義街。[[台南三日]] [[拍照筆記]] #旅行"], ["行李清單", "好走的鞋、外套。[[台南三日]]"], ["拍照筆記", "黃昏的光最好。[[老屋散步]] [[相簿整理]]"], ["相簿整理", "每次旅行挑三十張。[[拍照筆記]] [[家庭網站]]"], ["家庭網站", "首頁放最新的旅行。[[相簿整理]] [[部署步驟]] #專案"], ["部署步驟", "先在本機測過。[[家庭網站]] #專案"], ["讀書清單", "這一季讀三本。[[台灣建築史]]"], ["台灣建築史", "日治時期的街屋。[[讀書清單]] [[老屋散步]]"]],
     group: ["週末企劃", "幫社區規劃一場半天的二手市集。每個人只說兩句話。", [["企劃", "統整大家的意見，排出步驟"], ["財務", "只看預算和風險"], ["設計", "負責現場氣氛和海報"]]],
     picture: "清晨的台南老街，暖色陽光斜照在紅磚與木窗上，一隻橘貓坐在門口，底片質感",
@@ -24,7 +24,7 @@ const WORDS = {
   },
   "zh-CN": {
     agent: "在 todo.py 加上 done 命令，可以把一项标成完成，并更新 README。", allow: "允许", edits: "本次允许编辑",
-    ask: "台南冬天有什么适合带爸妈去的地方？查一下，推荐三个就好。",
+    ask: "第一张黑洞照片是怎么拍到的？查一下，用三点简单说明。",
     notes: [["台南三日", "爸妈同行，每天最多三个点。[[想吃的店]] [[老屋散步]] [[行李清单]] #旅行"], ["想吃的店", "牛肉汤要早起。[[台南三日]] #旅行"], ["老屋散步", "神农街、信义街。[[台南三日]] [[拍照笔记]] #旅行"], ["行李清单", "好走的鞋、外套。[[台南三日]]"], ["拍照笔记", "黄昏的光最好。[[老屋散步]] [[相册整理]]"], ["相册整理", "每次旅行挑三十张。[[拍照笔记]] [[家庭网站]]"], ["家庭网站", "首页放最新的旅行。[[相册整理]] [[部署步骤]] #项目"], ["部署步骤", "先在本机测过。[[家庭网站]] #项目"], ["读书清单", "这一季读三本。[[台湾建筑史]]"], ["台湾建筑史", "日治时期的街屋。[[读书清单]] [[老屋散步]]"]],
     group: ["周末企划", "帮社区规划一场半天的二手市集。每个人只说两句话。", [["企划", "汇总大家的意见，排出步骤"], ["财务", "只看预算和风险"], ["设计", "负责现场气氛和海报"]]],
     picture: "清晨的台南老街，暖色阳光斜照在红砖与木窗上，一只橘猫坐在门口，胶片质感",
@@ -32,7 +32,7 @@ const WORDS = {
   },
   en: {
     agent: "Add a done command to todo.py that marks an item as finished, and update the README.", allow: "Allow", edits: "Allow edits this session",
-    ask: "What should I see in Tainan in a day? Look it up and give me three places, one sentence each.",
+    ask: "How was the first photo of a black hole taken? Look it up and explain it in three short points.",
     notes: [["Tainan, three days", "With my parents, three stops a day at most. [[Places to eat]] [[Old houses]] [[Packing]] #travel"], ["Places to eat", "Beef soup is for early risers. [[Tainan, three days]] #travel"], ["Old houses", "Shennong Street. [[Tainan, three days]] [[Photo notes]] #travel"], ["Packing", "Good shoes, a jacket. [[Tainan, three days]]"], ["Photo notes", "The light is best at dusk. [[Old houses]] [[Albums]]"], ["Albums", "Thirty pictures a trip. [[Photo notes]] [[Family site]]"], ["Family site", "The newest trip comes first. [[Albums]] [[Deploying]] #project"], ["Deploying", "Try it here first. [[Family site]] #project"], ["Reading list", "Three books a season. [[Street houses]]"], ["Street houses", "Shop houses of the 1920s. [[Reading list]] [[Old houses]]"]],
     group: ["Weekend plan", "Plan a half-day flea market for our neighbourhood. Two sentences each, no more.", [["Planner", "Brings the views together and orders the steps"], ["Finance", "Looks at budget and risks only"], ["Design", "Mood on site and the poster"]]],
     picture: "An old street in Tainan at dawn, warm sunlight on red brick and wooden windows, an orange cat at the door, film look",
