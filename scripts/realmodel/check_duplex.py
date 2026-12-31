@@ -577,6 +577,7 @@ def isolated_server(args):
                     "YUNSHU_AUTH_DISABLED": "true",
                     "YUNSHU_APC_DISK": "0",
                     "YUNSHU_DEBUG_ROUTES": "1",  # /debug/system for the memory curve
+                    **getattr(args, "env", {}),  # another check's own settings
                 }
             ),
             stdout=log,
@@ -595,7 +596,11 @@ def isolated_server(args):
                     try:
                         response = client.get("/v1/models")
                         response.raise_for_status()
-                        model = response.json()["data"][0]["id"]
+                        listed = [m["id"] for m in response.json()["data"]]
+                        model = next(
+                            (m for m in listed if m.endswith(args.model.name)),
+                            listed[0],
+                        )
                         break
                     except (httpx.HTTPError, IndexError):
                         time.sleep(1)
