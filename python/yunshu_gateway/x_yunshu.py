@@ -831,8 +831,9 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         # ``completion_tokens`` counts every round: over the last round's time alone, a reply that searched four times
         # was given 263 tok/s for a model that writes 140 (12-31)
         decode_s = sum(r.decode_s for r in rounds)
+        # Adoption already rebases RunStats.generated to newly decoded tokens.
         decoded = sum(
-            max(0, r.generated - int(getattr(r, "replayed", 0) or 0) - 1)
+            max(0, r.generated - 1)
             for r in rounds
         )
     decode_tps = (

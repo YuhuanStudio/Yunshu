@@ -68,3 +68,27 @@ def test_a_request_with_no_tokens_has_no_token_offsets():
     assert stats["ttft_ms"] is None
     assert stats["decode_tps"] is None
     assert phase_offsets_ms(info)["last_token"] is None
+
+
+def test_adopted_round_does_not_subtract_replayed_tokens_twice(monkeypatch):
+    from types import SimpleNamespace
+
+    from yunshu_engine import orphan_adoption
+
+    info = RequestInfo("r", "POST", "/v1/responses", arrived=100, t_done=110)
+    tracker = RequestTracker()
+    linked(info, tracker, "first", round_at(101))
+    adopted = linked(info, tracker, "adopted", RunStats())
+    del adopted.cancel_event.run_stats
+    source = SimpleNamespace(real_cancel=SimpleNamespace(run_stats=round_at(90)))
+    clock = iter([104, 105])
+    monkeypatch.setattr(orphan_adoption.time, "perf_counter", lambda: next(clock))
+    orphan_adoption._publish_stats(
+        source, adopted.cancel_event, SimpleNamespace(completion_tokens=7), 7
+    )
+    orphan_adoption._publish_stats(
+        source, adopted.cancel_event, SimpleNamespace(completion_tokens=11), 7
+    )
+    monkeypatch.undo()
+    assert adopted.stats.generated == 4
+    assert build_stats(info, {"completion_tokens": 22})["decode_tps"] == 6.5
