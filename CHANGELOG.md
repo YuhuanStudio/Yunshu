@@ -78,7 +78,8 @@ beside it.
 - A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
   function the client declared.
 - `yunshu eval` has no accuracy any more: `--json` drops `accuracy`, `average_accuracy` and `category_scores` (it says `smoke_check`, `correct`, `total`), and `--quick` is gone.
-- `yunshu status --json` replaces `system` and `engine` with `status`, `serving_paused` and `details_error`.- Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
+- `yunshu status --json` replaces `system` and `engine` with `status`, `serving_paused` and `details_error`.
+- Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 - Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
 - Four settings are gone: `YUNSHU_ALLOW_AUTO_LOAD` (an audio request now loads the model it names, as chat does), `YUNSHU_AUXILIARY_SCHEDULING` (background requests always give way to interactive ones), `YUNSHU_DIFFUSION_SCHEDULER` (a picture model uses the schedule it was made with) and `YUNSHU_SHARED_PREFIX`. A configuration that still names one starts anyway; the log says so.
 
