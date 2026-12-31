@@ -9,7 +9,9 @@ import json
 import os
 import sys
 import tomllib
+import weakref
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,6 +34,39 @@ from yunshu_console.agent.manager import AgentManager
 
 FAKE = Path(__file__).parent.parent / "fixtures" / "agent" / "fake_acp_agent.py"
 TABLE = {a.name: a for a in AGENTS}
+
+
+async def test_finished_turns_release_tool_payloads_and_tasks(tmp_path):
+    class Payload(dict):
+        pass
+
+    payloads = []
+    tasks = []
+    agent = AcpAgent("fake", "Fake", "fake", "", "MIT", lambda *_: {})
+    spec = SessionSpec("fake", tmp_path, "m", "http://127.0.0.1:1")
+    process = AcpProcess(spec, lambda _: None, ["fake"], agent)
+
+    async def prompt(**_):
+        payload = Payload(content="x" * 100_000)
+        payloads.append(weakref.ref(payload))
+        process._tool(
+            {
+                "toolCallId": str(len(payloads)),
+                "title": "write",
+                "status": "completed",
+                "rawInput": payload,
+            }
+        )
+        return SimpleNamespace(field_meta=None, stop_reason="end_turn")
+
+    process.conn = SimpleNamespace(prompt=prompt)
+    for _ in range(40):
+        await process.send("next turn")
+        tasks.append(weakref.ref(process._prompt))
+        await process._prompt
+        await asyncio.sleep(0)  # task completion callbacks
+    assert not any(ref() is not None for ref in payloads)
+    assert sum(ref() is not None for ref in tasks) <= 1
 
 
 @pytest.fixture

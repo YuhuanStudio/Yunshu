@@ -88,10 +88,11 @@ async def _engines(registry: Any, model: str | None):
         and not e.is_loaded
         and not _upscales(e.model_path)
     )
-    if model in names:
-        names = [model]
-    elif model and loaded is not None:
-        return
+    if model:
+        requested = next((n for n in names if n.lower() == model.lower()), None)
+        if requested is None:
+            return
+        names = [requested]
     for name in names:
         engine = await load_media_engine(manager, name)
         if engine is not None:

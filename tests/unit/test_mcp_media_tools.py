@@ -66,3 +66,54 @@ def test_transcription_is_asked_of_the_route_with_the_caller_s_key(monkeypatch):
     result = asyncio.run(run())["result"]
     assert result["content"] == [{"type": "text", "text": "walnut"}]
     assert seen == {"key": "Bearer k", "model": "asr", "name": "audio.mp3"}
+
+
+@pytest.mark.parametrize(
+    "tool,field,path",
+    [
+        ("transcribe_audio", "audio", "/v1/audio/transcriptions"),
+        ("read_image_text", "image", "/v1/ocr"),
+    ],
+)
+def test_a_media_tool_rides_its_outer_requests_quota_slot(
+    tmp_path, monkeypatch, tool, field, path
+):
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.middleware.auth import AuthMiddleware
+    from yunshu_gateway.security import key_store
+
+    monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
+    store = key_store.KeyStore(tmp_path / "keys.json")
+    rec, secret = store.create(
+        "mcp", ["infer"], quotas={"max_concurrent": 1, "requests_per_day": 1}
+    )
+    monkeypatch.setattr(key_store, "get_store", lambda: store)
+    app = FastAPI()
+    app.add_middleware(AuthMiddleware)
+    app.state.registry = SimpleNamespace(model_manager=None)
+    app.include_router(mcp.router, prefix="/v1")
+
+    @app.post(path)
+    async def media():
+        return {"text": "walnut"}
+
+    response = TestClient(app).post(
+        "/v1/mcp",
+        headers={"authorization": f"Bearer {secret}"},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": {field: _B64, "model": "m"}},
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()["result"]
+    assert not result.get("isError"), result
+    assert result["content"] == [{"type": "text", "text": "walnut"}]
+    assert store.usage(rec.id)[0]["requests"] == 1
