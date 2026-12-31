@@ -107,8 +107,17 @@ EXPECT = {  # request group -> the paths its records land in
 }
 
 
-def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
+def request_body(
+    model: str, text: str, max_tokens: int, *, stream: bool = False
+) -> dict:
     body = dict(model=model, prompt=text, max_tokens=max_tokens, temperature=0)
+    if stream:
+        body["stream"] = True
+    return body
+
+
+def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
+    body = request_body(model, text, max_tokens)
     req = urllib.request.Request(
         url + "/v1/completions",
         json.dumps(body).encode(),
@@ -137,7 +146,7 @@ def give_up(url: str, model: str, text: str, when: str) -> bool:
     prompt are none), or 0.25 s after sending, while its long prompt is computed (``prompt``). True when the reply was still open."""
     host = urllib.parse.urlsplit(url)
     con = http.client.HTTPConnection(host.hostname or "", host.port, timeout=600)
-    body = dict(model=model, prompt=text, max_tokens=256, temperature=0, stream=True)
+    body = request_body(model, text, 256, stream=True)
     try:
         con.request(
             "POST",

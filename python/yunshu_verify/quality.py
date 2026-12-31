@@ -343,7 +343,7 @@ class ArmSpec:
         blob = json.dumps(
             [
                 TOOL_VERSION,
-                self.arm.key,
+                capture_source_key(self.arm),
                 ctx.ident,
                 refcache.runtime_id(self.arm.python),
                 self.mode,
@@ -371,6 +371,15 @@ class ArmSpec:
 
     def dir(self, ctx: Ctx) -> Path:
         return ROOT / (self.key(ctx) + self.suffix)
+
+
+def capture_source_key(arm: Arm) -> str:
+    tree = getattr(arm, "path", None)
+    source = refcache.capture_tree_id(tree) if tree is not None else None
+    if source is None:
+        return arm.key
+    runtime = getattr(arm, "runtime_fingerprint", "")
+    return source + (f"-v{runtime}" if runtime else "")
 
 
 # ---- jobs ---------------------------------------------------------------------------------------------------------------------------
@@ -552,7 +561,7 @@ def ref_dir(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
                 [
                     TOOL_VERSION,
                     "ref",
-                    base.key,
+                    capture_source_key(base),
                     ctx.ident,
                     refcache.runtime_id(base.python),
                     ctx.corpus_sha,

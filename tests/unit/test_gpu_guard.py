@@ -1,14 +1,21 @@
 import importlib.util
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location(
-    "gpu_guard", Path(__file__).resolve().parents[2] / "scripts/dev/gpu_guard.py"
-)
-guard = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(guard)
+import pytest
 
 
-def test_direct_gpu_work_is_blocked():
+@pytest.fixture(params=["gpu_guard", "gpu_guard_candidate"])
+def guard(request):
+    spec = importlib.util.spec_from_file_location(
+        request.param,
+        Path(__file__).resolve().parents[2] / f"scripts/dev/{request.param}.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_direct_gpu_work_is_blocked(guard):
     for cmd in (
         "uv run --no-sync python - <<EOF\nimport mlx.core as mx\nEOF",
         'python3 -c "import mlx.core as mx; print(1)"',
@@ -24,7 +31,7 @@ def test_direct_gpu_work_is_blocked():
         assert guard.verdict(cmd), cmd
 
 
-def test_gpuq_tests_and_reads_pass():
+def test_gpuq_tests_and_reads_pass(guard):
     for cmd in (
         "scripts/dev/gpuq submit --label x -- .venv/bin/python scripts/research/memory_ab.py",
         "uv run pytest tests/unit/test_memory_census.py -q",
@@ -37,7 +44,7 @@ def test_gpuq_tests_and_reads_pass():
         assert guard.verdict(cmd) is None, cmd
 
 
-def test_pattern_kills_are_blocked():
+def test_pattern_kills_are_blocked(guard):
     # A pattern kill reaches processes this session did not start; only PIDs may be killed.
     blocked = (
         "pk" + "ill -f x",
@@ -59,7 +66,7 @@ def test_pattern_kills_are_blocked():
     assert guard.verdict("grep pk" + "ill notes.md") is None
 
 
-def test_cpu_report_tools_pass_but_their_gpu_actions_do_not():
+def test_cpu_report_tools_pass_but_their_gpu_actions_do_not(guard):
     # gapboard reads finished results and gaptable summary only tabulates them (no MLX); gaptable run times engines
     assert (
         guard.verdict("python3 scripts/research/gaptable.py summary --root /x") is None
@@ -71,7 +78,7 @@ def test_cpu_report_tools_pass_but_their_gpu_actions_do_not():
     assert guard.verdict("python3 scripts/research/gaptable.py run --cells 1")
 
 
-def test_git_path_arguments_are_not_a_run():
+def test_git_path_arguments_are_not_a_run(guard):
     # "python" is a directory and the research script a path: nothing is executed
     for cmd in (
         "git commit -q -F /tmp/m -- python tests/unit/test_x.py scripts/research/reload_census.py",
@@ -81,7 +88,7 @@ def test_git_path_arguments_are_not_a_run():
         assert guard.verdict(cmd) is None, cmd
 
 
-def test_git_that_runs_something_is_still_blocked():
+def test_git_that_runs_something_is_still_blocked(guard):
     run = "python scripts/research/memory_ab.py"
     for cmd in (
         f"git bisect run {run}",
@@ -94,7 +101,7 @@ def test_git_that_runs_something_is_still_blocked():
         assert guard.verdict(cmd), cmd
 
 
-def test_git_with_a_heredoc_or_process_substitution_is_not_exempt():
+def test_git_with_a_heredoc_or_process_substitution_is_not_exempt(guard):
     run = "python scripts/research/memory_ab.py"
     for cmd in (
         f"git commit -F - <<'EOF'\nmsg\nEOF\n{run}",

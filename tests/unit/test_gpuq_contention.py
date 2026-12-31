@@ -740,7 +740,7 @@ def test_quiet_timeout_defers_a_timing_job_behind_the_next_job_at_most_three_tim
         cpu_config=dict(window_s=20, max_wait_s=10),
     )
     ticks[0] += 1
-    regular = q.submit(["true"], "regular", regular_priority, 0)
+    regular = q.submit(["true"], "regular", regular_priority or 1, 0)
     ticks[0] = 100
     busy = dict(pid=7, cpu_pct=80.0, cmd="python -c something")
     monkeypatch.setattr(
