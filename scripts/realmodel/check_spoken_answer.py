@@ -557,8 +557,9 @@ def siren(seconds: float = 4.0, rate: int = 16000) -> bytes:
 def ask(client, model, messages, **more) -> dict:
     body = dict(
         model=model, messages=messages, temperature=0, max_tokens=200,
-        chat_template_kwargs={"enable_thinking": False}, **more,
+        chat_template_kwargs={"enable_thinking": False},
     )  # fmt: skip
+    body.update(more)
     start = time.perf_counter()
     response = client.post("/v1/chat/completions", json=body)
     if response.status_code != 200:
@@ -577,6 +578,7 @@ def ask(client, model, messages, **more) -> dict:
         prompt=usage.get("prompt_tokens"),
         cached=(usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0,
         tool_calls=message.get("tool_calls"),
+        reasoning=(message.get("reasoning_content") or "")[:200] or None,
         seconds=round(time.perf_counter() - start, 3),
     )
 
@@ -968,7 +970,322 @@ def beside(client, model, out, args, report):
             )
 
 
-PARTS = {"hearing": hearing, "seeing": seeing, "cache": cache, "beside": beside}
+def page(
+    lines: list[str],
+    size: tuple[int, int] = (1600, 900),
+    font: str = "/System/Library/Fonts/PingFang.ttc",
+) -> bytes:
+    """A white page with ``lines`` of text, as PNG."""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", size, (255, 255, 255))
+    face = (
+        ImageFont.truetype(font, size[1] // 18)
+        if Path(font).exists()
+        else ImageFont.load_default(size=size[1] // 18)
+    )
+    pen = ImageDraw.Draw(image)
+    for i, line in enumerate(lines):
+        pen.text(
+            (size[0] // 20, size[1] // 12 + i * size[1] // 9),
+            line,
+            fill=(0, 0, 0),
+            font=face,
+        )
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
+def joined(clips: list[bytes]) -> bytes:
+    """Recordings of one format, one after the other."""
+    import io
+
+    frames, params = [], None
+    for data in clips:
+        with wave.open(io.BytesIO(data)) as wav:
+            params = params or wav.getparams()
+            frames.append(wav.readframes(wav.getnframes()))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setparams(params)
+        wav.writeframes(b"".join(frames))
+    return out.getvalue()
+
+
+def release(client, model, out, args, report):
+    """Every task and option of the release's own transformers guide that the other parts do not ask."""
+    from s36_asr import normalize_en
+
+    en = clips_of(args.data, "libri")
+    voice = dict(modalities=["text", "audio"], audio=dict(voice="en", format="wav"))
+    speech = Path(en[1]["file"]).read_bytes()
+
+    persona = {
+        "role": "system",
+        "content": "You are Captain Finch, a ship's cook. Always introduce yourself by name.",
+    }
+    got = ask(client, model, [persona, user(words("Who are you?"))], **voice)
+    report.note("persona-spoken", says(got, "finch") and bool(got.get("sound")), **got)
+    cloning = {
+        "role": "system",
+        "content": [
+            words("Clone the voice in the provided audio prompt."),
+            clip(speech),
+        ],
+    }
+    got = ask(client, model, [cloning, user(words("Say good morning."))], **voice)
+    report.note("client-voice-sample-accepted", None, **got)
+    got = ask(
+        client,
+        model,
+        [user(words("请朗读以下内容。 你好，欢迎来到今天的节目，我们很高兴见到你。"))],
+        modalities=["text", "audio"],
+        audio=dict(voice="zh", format="wav"),
+    )
+    report.note("read-aloud-zh", says(got, "欢迎") and bool(got.get("sound")), **got)
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                words(
+                    "Please repeat the following speech in the appropriate language."
+                ),
+                clip(speech),
+            )
+        ],
+        **voice,
+    )
+    heard, ref = (
+        set(normalize_en(got["text"]).split()),
+        set(normalize_en(en[1]["ref"]).split()),
+    )
+    report.note(
+        "mimick",
+        len(ref - heard) <= len(ref) // 4 and bool(got.get("sound")),
+        ref=en[1]["ref"],
+        **got,
+    )
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                clip(speech),
+                words(
+                    "Based on the speaker's content, speculate on their gender, condition, age range, and health status."
+                ),
+            )
+        ],
+    )
+    report.note(
+        "speaker-analysis", got["status"] == 200 and len(got["text"]) > 30, **got
+    )
+    long_clips = [Path(c["file"]).read_bytes() for c in en[10:22]]
+    got = ask(
+        client,
+        model,
+        [user(clip(joined(long_clips)), words(SAY["en"]))],
+        max_tokens=800,
+    )
+    wanted = normalize_en(" ".join(c["ref"] for c in en[10:22])).split()
+    have = set(normalize_en(got["text"]).split())
+    report.note(
+        "long-audio",
+        sum(w in have for w in wanted) >= 0.85 * len(wanted),
+        seconds_of_audio=sum(c["sec"] for c in en[10:22]),
+        words=len(wanted),
+        **got,
+    )
+
+    one, two = drawn("2023", (30, 30, 200), 448), drawn("2007", (30, 140, 30), 448)
+    question = words("production year")
+    got = ask(
+        client,
+        model,
+        [
+            user(picture(one), question),
+            {"role": "assistant", "content": "2023"},
+            user(picture(two), question),
+            {"role": "assistant", "content": "2007"},
+            user(picture(drawn("1999", (200, 30, 30), 448)), question),
+        ],
+    )
+    report.note("few-shot-pictures", got["text"].strip().strip(".") == "1999", **got)
+    many = [
+        picture(drawn(n, c, 448))
+        for n, c in (
+            ("11", (30, 30, 200)),
+            ("22", (30, 140, 30)),
+            ("33", (200, 30, 30)),
+            ("44", (90, 90, 90)),
+            ("55", (120, 60, 160)),
+        )
+    ]
+    got = ask(
+        client,
+        model,
+        [user(*many, words("List the numbers of the five pictures in order."))],
+    )
+    report.note(
+        "five-pictures",
+        all(n in got["text"] for n in ("11", "22", "33", "44", "55")),
+        **got,
+    )
+    lines = [
+        "Invoice 4821 - Harbour Supplies Ltd.",
+        "Total due: 1,306.50 EUR",
+        "臺灣的山林與河流 第三章",
+        "Pay before 14 March.",
+    ]
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                picture(page(lines)),
+                words("Read all the text in the picture, line by line."),
+            )
+        ],
+    )
+    report.note(
+        "ocr-page",
+        all(x in got["text"] for x in ("4821", "1,306.50", "14 March", "臺灣")),
+        **got,
+    )
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                picture(page(["Serial number: QX-77341"], size=(4096, 4096))),
+                words("What is the serial number?"),
+            )
+        ],
+    )
+    report.note("picture-4096", says(got, "77341"), **got)
+    colors = [(200, 30, 30), (30, 140, 30), (30, 30, 200), (200, 200, 30)]
+    long_film = moving(out / "long.mp4", colors * 3, seconds=10, fps=4)
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                film(long_film),
+                words(
+                    "This video shows plain colours one after another. How many times does the screen turn red? Answer with a number."
+                ),
+            )
+        ],
+    )
+    report.note("video-two-minutes", "3" in got["text"], **got)
+    extra = {
+        "type": "video_url",
+        "video_url": {
+            "url": "data:video/mp4;base64," + b64(long_film),
+            "stack_frames": 5,
+            "use_audio": True,
+        },
+    }
+    got = ask(client, model, [user(extra, words("Name the first colour."))])
+    report.note("video-options-accepted", None, **got)
+    got = ask(
+        client,
+        model,
+        [
+            user(
+                {
+                    "type": "audio_url",
+                    "audio_url": {"url": "data:audio/wav;base64," + b64(speech)},
+                },
+                words(SAY["en"]),
+            )
+        ],
+    )
+    report.note("audio-url-part", got["status"] == 200 and len(got["text"]) > 10, **got)
+
+    got = ask(
+        client,
+        model,
+        [user(words("Which is larger, 9.11 or 9.9?"))],
+        chat_template_kwargs={"enable_thinking": True},
+        max_tokens=800,
+    )
+    report.note("thinking", says(got, "9.9") and bool(got.get("reasoning")), **got)
+    weather = {
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "description": "The weather of a city",
+            "parameters": {
+                "type": "object",
+                "properties": {"city": {"type": "string"}},
+                "required": ["city"],
+            },
+        },
+    }
+    first = ask(
+        client, model, [user(words("What is the weather in Beijing?"))], tools=[weather]
+    )
+    calls = first.get("tool_calls") or []
+    if calls:
+        got = ask(
+            client,
+            model,
+            [
+                user(words("What is the weather in Beijing?")),
+                {"role": "assistant", "content": None, "tool_calls": calls},
+                {
+                    "role": "tool",
+                    "tool_call_id": calls[0]["id"],
+                    "content": "Sunny, 25C",
+                },
+            ],
+            tools=[weather],
+        )
+        report.note("tool-result-turn", says(got, "25"), **got)
+    else:
+        report.note("tool-result-turn", False, **first)
+    streamed, _ = stream_reply(
+        client,
+        "/v1/chat/completions",
+        dict(
+            model=model,
+            stream=True,
+            max_tokens=80,
+            temperature=0,
+            messages=[{"role": "user", "content": "Write a short poem."}],
+        ),
+        chat=True,
+    )
+    report.note(
+        "streamed-text",
+        len(streamed["text"]) > 20,
+        first_text_s=streamed["first_text_s"],
+    )
+    response = client.post(
+        "/v1/audio/speech",
+        json=dict(model=model, input="Hello there.", voice="en", response_format="wav"),
+    )
+    report.note(
+        "audio-speech-route",
+        None,
+        status=response.status_code,
+        said=response.text[:300] if response.status_code != 200 else "audio",
+        bytes=len(response.content),
+    )
+
+
+PARTS = {
+    "hearing": hearing,
+    "seeing": seeing,
+    "cache": cache,
+    "beside": beside,
+    "release": release,
+}
 
 
 def serve(args):
@@ -1007,8 +1324,8 @@ def main(argv=None):
         return 0
     if not Path(args.model).is_dir():
         parser.error("model must be an existing local checkpoint (no downloads)")
-    if args.part == "hearing" and not args.data:
-        parser.error("--part hearing needs --data")
+    if args.part in ("hearing", "release") and not args.data:
+        parser.error(f"--part {args.part} needs --data")
     if args.part == "beside" and not (args.other and args.other.is_dir()):
         parser.error("--part beside needs --other, a local chat checkpoint")
     args.out.mkdir(parents=True, exist_ok=True)
