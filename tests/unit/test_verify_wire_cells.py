@@ -316,6 +316,11 @@ except ImportError:
 
 @pytest.fixture
 def served(monkeypatch):
+    from yunshu_gateway.routers import omni
+
+    # a speaking model another test left with the router would answer here in place of the scripted one
+    monkeypatch.setattr(omni, "_omni_engine", None)
+    monkeypatch.setattr(omni, "_omni_source", None)
     client, _ = install(monkeypatch, Script(pieces=["Hello", " there", "!"]))
     with client:
         yield client

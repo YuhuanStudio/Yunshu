@@ -306,3 +306,16 @@ def test_effective_settings_route_exists_in_the_real_gateway_router_and_the_serv
     monkeypatch.setattr(target.httpx, "get", get)
     got = _server({"YUNSHU_AUTH_TOKEN": "t0-admin-token"}, argv=None)._read_effective()
     assert seen["path"] == path and isinstance(got, dict)
+
+
+def test_a_test_home_inside_another_test_home_is_allowed(tmp_path):
+    """The helper Mac runs every job in a home of its own; the servers a job starts have theirs inside it. Inside a person's
+    home none may be."""
+    outer, inner = tmp_path / "job", tmp_path / "job" / "server"
+    inner.mkdir(parents=True)
+    base = {"HOME": str(outer), "PATH": "/usr/bin"}
+    with pytest.raises(ValueError, match="folder of its own"):
+        hermetic.scrub(base=base, home=str(inner))
+    marked = {**base, "VERIFY_HERMETIC_HOME": str(outer.resolve())}
+    env, home = hermetic.scrub(base=marked, home=str(inner))
+    assert home == env["HOME"] == str(inner.resolve())
