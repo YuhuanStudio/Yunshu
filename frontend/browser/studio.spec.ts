@@ -359,3 +359,27 @@ test("a model that cannot be loaded says why where the picture would be", async 
   await result.getByText("Details").click();
   await expect(result).toContainText("pip install yunshu[imagegen]");
 });
+
+test("image: a model with no halfway picture is drawn without the stream", async ({
+  page,
+}) => {
+  await installStudio(page);
+  const takes = { size: { min: 64, max: 2048 }, n: { min: 1, max: 10 } };
+  await page.route("**/v1/models/**", (route) =>
+    route.fulfill({
+      json: { id: "Qwen-Image-2.1", yunshu: { request_parameters: takes } },
+    }),
+  );
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/images/generations"))
+      asked.push(new URL(r.url()).pathname);
+  });
+  await open(page, "image");
+  await page.getByTestId("image-prompt").fill("a cat");
+  // the card is read after the page
+  await page.waitForTimeout(2500);
+  await page.getByTestId("image-go").click();
+  await expect(page.getByTestId("image-shown").locator("img")).toBeVisible();
+  expect(asked).toEqual(["/v1/images/generations"]);
+});
