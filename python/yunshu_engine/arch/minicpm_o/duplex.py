@@ -273,7 +273,11 @@ class DuplexSession:
             places.append(where + self.position)
             self.position = int(places[-1].max()) + 1
         if self.position > self.model.config.text_config.max_position_embeddings:
-            raise ValueError("Duplex context is full; start a new session")
+            # positions only count up, also when old seconds leave the cache
+            raise ValueError(
+                "This talk reached the model's position limit (hours of talking); "
+                "start a new session"
+            )
         embeds = mx.concatenate(embeds, axis=1)
         if self.kept_tokens + embeds.shape[1] > self.context_limit:
             raise ValueError("Duplex context is full; start a new session")

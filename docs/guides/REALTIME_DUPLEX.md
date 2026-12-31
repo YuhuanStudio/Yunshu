@@ -181,6 +181,11 @@ cancel alone retains the transcript of all sound successfully sent; the truncate
 event supplies what actually played. Cache history is not rewound; the model
 receives a turn end instead. Truncation does not claim sample-level text alignment.
 
+A talk has no short length limit: when the cache is full (32768 positions, roughly twenty minutes of sound), the
+oldest seconds leave it, while the instructions, the tools, the voice and the newest minutes stay, so what was said
+long ago is no longer known. Positions keep counting, and the model has 262144 of them: after roughly three to four
+hours of talking the session ends with `duplex_ended` and a message saying so; open a new one.
+
 Close the WebSocket to return all owned caches. Model unload, context exhaustion,
 device loss and memory-pressure reclamation also end the row explicitly. A
 connected client receives `error` with `code: "duplex_ended"` and the reason;

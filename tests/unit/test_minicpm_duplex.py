@@ -210,7 +210,7 @@ def test_wrong_audio_shape_and_full_context_refuse(live):
     with pytest.raises(ValueError, match="16000"):
         drain(live.step(np.zeros(16001, np.float32)))
     live.position = live.model.config.text_config.max_position_embeddings
-    with pytest.raises(ValueError, match="context is full"):
+    with pytest.raises(ValueError, match="position limit"):
         drain(live.step(np.zeros(16000, np.float32)))
 
 
