@@ -265,7 +265,7 @@ class AcpProcess(HarnessProcess):
         self.proc: asyncio.subprocess.Process | None = None
         self.conn: Any = None
         self.session_id = ""
-        self._tasks: list[asyncio.Task[Any]] = []
+        self._tasks: set[asyncio.Task[Any]] = set()
         self._permissions: dict[
             str, tuple[asyncio.Future[str | None], list[tuple[str, str]], str]
         ] = {}  # approval id -> (answer, [(option kind, option id)], approval kind)
@@ -321,12 +321,12 @@ class AcpProcess(HarnessProcess):
             raise HarnessError("The session was closed while the agent was starting.")
         # only the calls this class takes: the SDK answers the others (files, terminals) itself
         self.conn = connect_to_agent(cast(Any, self), self.proc.stdin, self.proc.stdout)
-        self._tasks.append(
+        self._track(
             asyncio.create_task(
                 read_lines(self.proc.stderr, self._on_stderr), name="acp-stderr"
             )
         )
-        self._tasks.append(asyncio.create_task(self._watch_exit(), name="acp-exit"))
+        self._track(asyncio.create_task(self._watch_exit(), name="acp-exit"))
         hello = await self._ask(
             "initialize",
             self.conn.initialize(protocol_version=PROTOCOL_VERSION),
@@ -637,7 +637,11 @@ class AcpProcess(HarnessProcess):
             )
 
         self._prompt = asyncio.create_task(run(), name="acp-prompt")
-        self._tasks.append(self._prompt)
+        self._track(self._prompt)
+
+    def _track(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     async def answer(self, approval_id: str, decision: str) -> None:
         waiting = self._permissions.pop(approval_id, None)
@@ -659,6 +663,7 @@ class AcpProcess(HarnessProcess):
 
     def _settle(self) -> None:
         """The turn is over: a request still open is refused, and no device goes on offering it."""
+        self._tools.clear()
         left = list(self._permissions)
         self._drop_permissions()
         for aid in left:
@@ -679,9 +684,10 @@ class AcpProcess(HarnessProcess):
         if self.proc is not None and self.proc.stdin is not None:
             with contextlib.suppress(Exception):
                 self.proc.stdin.close()
-        for t in self._tasks:
+        tasks = list(self._tasks)
+        for t in tasks:
             t.cancel()
-        for t in self._tasks:
+        for t in tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await t
         if self.conn is not None:
@@ -806,7 +812,7 @@ class AcpProcess(HarnessProcess):
                 self.emit(events.error(str(e)))
                 await self.cancel()
 
-        self._tasks.append(asyncio.create_task(back(), name="acp-mode"))
+        self._track(asyncio.create_task(back(), name="acp-mode"))
 
     def _usage(self, usage: Any) -> None:
         if isinstance(usage, dict):
