@@ -108,6 +108,11 @@ async def _post(path: str, **request: Any) -> dict:
     if caller is None or caller[0] is None:
         raise ToolError("this tool needs the server's HTTP request")
     app, headers = caller
+    from .security.principal import INTERNAL_HEADER, INTERNAL_SECRET
+
+    # The outer MCP request already holds this key's slot and request count. Authenticate the
+    # same caller again, but use the existing in-process convention to avoid admitting it twice.
+    headers = {**headers, INTERNAL_HEADER: INTERNAL_SECRET}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=outward.IN_PROCESS),
         base_url="http://yunshu.internal",
