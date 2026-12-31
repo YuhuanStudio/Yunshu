@@ -88,8 +88,9 @@ def test_readme_settings_and_install_extras_exist(path):
 
 
 def test_unreleased_changelog_has_release_notes_structure():
+    # the top section: [Unreleased] between releases, the version's own heading on a release commit
     text = (ROOT / "CHANGELOG.md").read_text()
-    section = text.split("## [Unreleased]\n", 1)[1].split("\n## [", 1)[0]
+    section = text.split("\n## [", 2)[1].split("\n", 1)[1]
     required = [
         "Upgrade notes / breaking changes",
         "Highlights",
