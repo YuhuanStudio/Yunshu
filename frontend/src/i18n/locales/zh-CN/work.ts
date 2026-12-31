@@ -150,7 +150,7 @@ const work: Shape<typeof zh> = {
   "inspect.usage": "用量",
   "inspect.usageEmpty": "还没有用量",
   "inspect.usageHelp": "这段对话用掉的 token 和费用会显示在这里。",
-  "inspect.hide": "关闭检视面板",
+  "inspect.hide": "关闭检查器面板",
   "notify.reply": "回复完成了。",
   "notify.approval": "智能体正在等你批准。",
   "notify.refused.denied": "浏览器拦截了这个页面的通知，请在网站设置中允许。",

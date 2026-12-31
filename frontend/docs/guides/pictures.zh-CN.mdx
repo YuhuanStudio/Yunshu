@@ -50,19 +50,19 @@ hf download numz/SeedVR2_comfyUI seedvr2_ema_3b_fp16.safetensors ema_vae_fp16.sa
 
 ## 选项与限制
 
-Qwen-Image 2.1 最多接受十张参考图片；Turbo 检查点预设八步，一般版四十步。`enhance_prompt: true` 用已载入的文字／视觉编码器改写提示，预设关闭，不能与 `control_image` 合用，其他引擎会拒绝。缺少生成 head 的旧编码器需要从原始权重重新储存。
+Qwen-Image 2.1 最多接受十张参考图片；Turbo 检查点默认八步，一般版四十步。`enhance_prompt: true` 用已加载的文字／视觉编码器改写提示，默认关闭，不能与 `control_image` 合用，其他引擎会拒绝。缺少生成 head 的旧编码器需要从原始权重重新存储。
 
-Klein 接受提示、尺寸、seed、步数与最多四张参考图。它拒绝遮罩、负面提示、大于 1 的 guidance、ControlNet、LoRA、透明背景与自订排程器。SeedVR2 接受单一来源、尺寸、seed 与 0 到 1 的 `softness`；拒绝提示、多张参考图与不等于 1 的步数。
+Klein 接受提示、尺寸、seed、步数与最多四张参考图。它拒绝遮罩、负面提示、大于 1 的 guidance、ControlNet、LoRA、透明背景与自订调度器。SeedVR2 接受单一来源、尺寸、seed 与 0 到 1 的 `softness`；拒绝提示、多张参考图与不等于 1 的步数。
 
-Qwen-Image-Edit-2511 与 Ming-Image-0.1-Design 有供相容测试的原生宣告，但在真实权重工作区测量前会拒绝绘图。Edit-2511 接受一到三张参考图，预设二十步、guidance 2.5；Ming 接受文字与透明背景，预设十二步、guidance 1。
+Qwen-Image-Edit-2511 与 Ming-Image-0.1-Design 有供兼容测试的原生宣告，但在真实权重工作区测量前会拒绝绘图。Edit-2511 接受一到三张参考图，默认二十步、guidance 2.5；Ming 接受文字与透明背景，默认十二步、guidance 1。
 
-原生图片请求保留下一个已测尺寸区间的工作区再加 10%；未测尺寸或家族会被拒绝。参考图编辑采已测的四张参考图上限。聊天可在步骤间执行，原生步骤或最终解码则占用 MLX 执行绪；曾测得 2048 px 的 Klein 编辑步骤约占用十六秒，这是观测值而非延迟保证。
+原生图片请求保留下一个已测尺寸区间的工作区再加 10%；未测尺寸或家族会被拒绝。参考图编辑采已测的四张参考图上限。聊天可在步骤间执行，原生步骤或最终解码则占用 MLX 线程；曾测得 2048 px 的 Klein 编辑步骤约占用十六秒，这是观测值而非延迟保证。
 
-## 串流、档案与模型资料夹
+## 流式、文件与模型文件夹
 
-原生生成与编辑可用 `stream: true` 收到完成图片。这些模型没有中途预览解码器：正值 `partial_images` 可能只产生最后的图片。`embed_metadata` 需明确启用；中继资料可包含实际提示与原始提示，分享档案前请留意。
+原生生成与编辑可用 `stream: true` 收到完成图片。这些模型没有中途预览解码器：正值 `partial_images` 可能只产生最后的图片。`embed_metadata` 需明确启用；元数据可包含实际提示与原始提示，分享文件前请留意。
 
-重新命名且缺少根设定的 mflux 资料夹，需要可辨识的家族名称或 `model_index.json`，例如 `{"yunshu_image_family":"flux2-klein-4b"}`。其他已宣告 id 包含 `seedvr2-3b`、`qwen-image-edit-2511` 与 `ming-image-design`。未宣告变体会被拒绝。
+重新命名且缺少根设置的 mflux 文件夹，需要可辨识的家族名称或 `model_index.json`，例如 `{"yunshu_image_family":"flux2-klein-4b"}`。其他已宣告 id 包含 `seedvr2-3b`、`qwen-image-edit-2511` 与 `ming-image-design`。未宣告变体会被拒绝。
 
 [固定版本模型目录](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/MFLUX_MODELS.md) 列出变体、下载大小、授权与协议。较早的工作区测量和实作细节保留于[图片参考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/IMAGE_2026-12-31.md)。
 
@@ -74,49 +74,49 @@ Qwen-Image-Edit-2511 与 Ming-Image-0.1-Design 有供相容测试的原生宣告
 
 | 功能 | mflux 选项 | Yunshu 支持 |
 |---|---|---|
-| 画什么 | `--prompt` | 支援 — `prompt` |
-| 从档案读取文字 | `--prompt-file` | 不提供 — 请由用户端读取档案再送出 `prompt` |
-| 图片中不要出现什么 | `--negative-prompt` | Qwen-Image-2.1 支援；Z-Image-Turbo 没有 guidance，回 `400` |
+| 画什么 | `--prompt` | 支持 — `prompt` |
+| 从文件读取文字 | `--prompt-file` | 不提供 — 请由客户端读取文件再送出 `prompt` |
+| 图片中不要出现什么 | `--negative-prompt` | Qwen-Image-2.1 支持；Z-Image-Turbo 没有 guidance，回 `400` |
 | 文字影响的强度 | `--guidance`, `--image-guidance`, `--cfg-end`, `--uncond-skip-layers` | Qwen-Image-2.1 用 `guidance_scale`；Z-Image-Turbo 回 `400` |
-| 步数（品质与时间的取舍） | `--steps` | 支援 — `num_inference_steps`：Z-Image Turbo 4，Qwen-Image-2.1 40/Turbo 8，Klein 4，Edit-2511 20，Ming 12；SeedVR2 固定为 1 |
-| 重现相同图片 | `--seed` | 支援 — `seed` |
-| 一次多张图片 | `--auto-seeds` | 支援 — `n`，最多 10 |
-| 图片宽高 | `--height`, `--width`, `--output-resolution`, `--resolution` | 支援 — `size`，单边最多 2048 px |
-| 杂讯排程 | `--scheduler` | 不提供 — 使用模型原本的排程 |
-| 结果偏离来源图的程度 | `--image`, `--image-path`, `--image-strength`, `--input-image-path`, `--strength` | 支援 — 编辑的 `denoise_strength`（0 保留来源，1 忽略来源） |
+| 步数（品质与时间的取舍） | `--steps` | 支持 — `num_inference_steps`：Z-Image Turbo 4，Qwen-Image-2.1 40/Turbo 8，Klein 4，Edit-2511 20，Ming 12；SeedVR2 固定为 1 |
+| 重现相同图片 | `--seed` | 支持 — `seed` |
+| 一次多张图片 | `--auto-seeds` | 支持 — `n`，最多 10 |
+| 图片宽高 | `--height`, `--width`, `--output-resolution`, `--resolution` | 支持 — `size`，单边最多 2048 px |
+| 噪声调度 | `--scheduler` | 不提供 — 使用模型原本的调度 |
+| 结果偏离来源图的程度 | `--image`, `--image-path`, `--image-strength`, `--input-image-path`, `--strength` | 支持 — 编辑的 `denoise_strength`（0 保留来源，1 忽略来源） |
 | 编辑参考图片 | `--image-paths`, `--reference-image` | Qwen-Image-2.1 编辑最多 10 张图片 |
 | 不同权重的多图混合 | `--redux-image-paths`, `--redux-image-strengths` | 尚未提供 |
-| 只修改部分图片 | `--mask-path`, `--masked-image-path`, `--mask-image` | 支援 — 编辑的 `mask`，透明区域重新绘制 |
+| 只修改部分图片 | `--mask-path`, `--masked-image-path`, `--mask-image` | 支持 — 编辑的 `mask`，透明区域重新绘制 |
 | 依文字选区而不画遮罩 | `--auto-mask` | 尚未提供 — 自行绘制遮罩 |
 | 扩展图片边缘 | Python API | 尚未提供 |
-| 放大前先平滑来源 | `--softness` | 支援 — SeedVR2 编辑的 `softness`，0 到 1（预设 0）；这是预先缩小取样，不是扩图 |
-| 构图的草图、边缘或深度图 | `--controlnet-image-path`, `--controlnet-strength`, `--control` | 支援 — `control_image` 和 `control_scale`，自行提供边缘、深度或姿态图 |
-| 选择控制档 | `--controlnet-path` | 支援 — 模型目录的 `*controlnet*.safetensors` |
-| 储存计算的边缘或深度图 | `--controlnet-save-canny` | 尚未提供 — 引擎不执行前处理器，请自行制作 |
+| 放大前先平滑来源 | `--softness` | 支持 — SeedVR2 编辑的 `softness`，0 到 1（默认 0）；这是预先缩小采样，不是扩图 |
+| 构图的草图、边缘或深度图 | `--controlnet-image-path`, `--controlnet-strength`, `--control` | 支持 — `control_image` 和 `control_scale`，自行提供边缘、深度或姿态图 |
+| 选择控制档 | `--controlnet-path` | 支持 — 模型目录的 `*controlnet*.safetensors` |
+| 存储计算的边缘或深度图 | `--controlnet-save-canny` | 尚未提供 — 引擎不执行前处理器，请自行制作 |
 | 深度图 | `--depth-image-path`, `--save-depth-map` | 尚未提供 — 自行以 `control_image` 传入深度图 |
-| 风格或角色附加权重 | `--lora-style`, `--lora`, `--lora-paths`, `--lora-scales` | 支援 — 文字中的 `<lora:name:scale>` 或 `load_lora_adapter` |
+| 风格或角色附加权重 | `--lora-style`, `--lora`, `--lora-paths`, `--lora-scales` | 支持 — 文字中的 `<lora:name:scale>` 或 `load_lora_adapter` |
 | 把附加权重融合进模型 | `--bake-lora` | 尚未提供 |
-| 跳过步骤加速（会失去细节） | `--step-cache-ratio`, `--use-step-cache`, `--step-cache-threshold` | 尚未提供 — 会失去细节，有损捷径不会预设开启 |
+| 跳过步骤加速（会失去细节） | `--step-cache-ratio`, `--use-step-cache`, `--step-cache-threshold` | 尚未提供 — 会失去细节，有损捷径不会默认开启 |
 | 在步骤间重用注意力 | `--use-kv-cache` | 尚未提供 |
 | 分块产生大图 | `--vae-tiling`, `--vae-tile-size` | 超过一百万像素时自动分块，让同时进行的聊天可继续 |
 | 运算精度 | `--compute-precision`, `--vae-full-precision`, `--float32` | 不提供 — 使用检查点原本的精度 |
 | 较小的解码器或文字编码器（会失去细节） | `--small-text-encoder`, `--small-decoder`, `--text-encoder-quantize` | 尚未提供 — 会失去细节 |
-| 先用模型改写文字 | `--expand-prompt`, `--instruction`, `--enhance-prompt`, `--top-p`, `--temperature`, `--max-tokens`, `--instructions` | 支援 — Qwen-Image-2.1（一般／Turbo）的 `enhance_prompt: true` 使用已载入编码器；需明确启用，不能与 `control_image` 合用，其他模型明确拒绝 |
+| 先用模型改写文字 | `--expand-prompt`, `--instruction`, `--enhance-prompt`, `--top-p`, `--temperature`, `--max-tokens`, `--instructions` | 支持 — Qwen-Image-2.1（一般／Turbo）的 `enhance_prompt: true` 使用已加载编码器；需明确启用，不能与 `control_image` 合用，其他模型明确拒绝 |
 | 检查图片并重试 | `--verify`, `--verify-retries` | 尚未提供 |
 | 在图中绘制文字 | `--text-images`, `--strict-caption-validation` | 尚未提供 |
-| 透明背景 | `--matte-output`, `--flatten-alpha` | Qwen-Image-2.1 支援 — `background: transparent` |
+| 透明背景 | `--matte-output`, `--flatten-alpha` | Qwen-Image-2.1 支持 — `background: transparent` |
 | 像素空间解码器 | `--pid-decode`, `--pid-degrade-sigma` | 尚未提供 |
 | 模型注意位置的热图 | `--concept`, `--heatmap-layer-indices`, `--heatmap-timesteps` | 尚未提供 |
 | 替照片中的人试穿衣服 | `--person-image`, `--person-mask`, `--garment-image` | 尚未提供 |
-| 具名设定组 | `--preset` | 尚未提供 |
-| 模型档案 | `--base-model`, `--model-reference`, `--model`, `--path` | 支援 — `model` |
-| 载入时缩小权重 | `--quantize` | 支援 — `YUNSHU_IMAGE_QUANTIZE`（或检查点 `model_settings.json` 的 `quantize`），4 或 8；需明确启用，档案已有的量化精度优先，不改写磁碟，统计回报实际模式 |
-| 记忆体上限 | `--low-ram`, `--mlx-cache-limit-gb` | 不提供 — 引擎记忆体帐本与图片层快取上限统一管理 |
+| 具名设置组 | `--preset` | 尚未提供 |
+| 模型文件 | `--base-model`, `--model-reference`, `--model`, `--path` | 支持 — `model` |
+| 加载时缩小权重 | `--quantize` | 支持 — `YUNSHU_IMAGE_QUANTIZE`（或检查点 `model_settings.json` 的 `quantize`），4 或 8；需明确启用，文件已有的量化精度优先，不改写磁盘，统计回报实际模式 |
+| 内存上限 | `--low-ram`, `--mlx-cache-limit-gb` | 不提供 — 引擎内存帐本与图片层缓存上限统一管理 |
 | 执行时从 SSD 读取模型层 | `--ssd-stream`, `--stream-lora` | 尚未提供 |
 | 电量不足时停止绘图 | `--battery-percentage-stop-limit` | 尚未提供 |
-| 写入指定档案 | `--format`, `--dir`, `--output`, `--save-full-image` | 不提供 — 回应传回图片（b64_json 或 url），伺服器不写入呼叫者指定路径 |
-| 图片内保存的设定 | `--config-from-metadata`, `--no-metadata` | 支援 — 请求的 `embed_metadata` 或 `YUNSHU_IMAGE_METADATA`；需明确启用，分享档案也会分享其中提示 |
+| 写入指定文件 | `--format`, `--dir`, `--output`, `--save-full-image` | 不提供 — 响应返回图片（b64_json 或 url），服务器不写入调用方指定路径 |
+| 图片内保存的设置 | `--config-from-metadata`, `--no-metadata` | 支持 — 请求的 `embed_metadata` 或 `YUNSHU_IMAGE_METADATA`；需明确启用，分享文件也会分享其中提示 |
 | 把没改动的区域放回来源 | `--no-snapback` | 尚未提供 |
-| 中途步骤图片 | `--stepwise-image-output-dir` | Z-Image 和 Qwen-Image-2.1（一般／Turbo）支援：进度串流的 `preview_interval`，或生成的 `stream` 与 `partial_images`；其他宣告模型只送出完成图片 |
-| mflux 自己的指令工具 | `--command`, `--fix`, `--print`, `--update`, `--check`, `--make-conf`, `--paths`, `--json`, `--hf-symlink`, `--config`, `--resume`, `--dry-run` | 不提供 — 这些是 mflux 自己的补全、检查、资料库、转换与训练指令选项 |
+| 中途步骤图片 | `--stepwise-image-output-dir` | Z-Image 和 Qwen-Image-2.1（一般／Turbo）支持：进度流式的 `preview_interval`，或生成的 `stream` 与 `partial_images`；其他宣告模型只送出完成图片 |
+| mflux 自己的指令工具 | `--command`, `--fix`, `--print`, `--update`, `--check`, `--make-conf`, `--paths`, `--json`, `--hf-symlink`, `--config`, `--resume`, `--dry-run` | 不提供 — 这些是 mflux 自己的补全、检查、数据库、转换与训练指令选项 |
 {/* END mflux-surface */}

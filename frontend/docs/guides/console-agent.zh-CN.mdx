@@ -41,6 +41,6 @@ Codex、Claude Code 和 pi 除了代理本身，还需要命令里一并安装�
 
 ## 工作阶段与 API
 
-最多同时执行八个工作阶段；重新启动主控台会结束它们。opencode 没有子代理，opencode 与 Codex 只会收到专案根目录的指令档。只有代理回报 token 数时才会显示。
+最多同时执行八个工作阶段；重新启动主控台会结束它们。opencode 没有子代理，opencode 与 Codex 只会收到项目根目录的指令档。只有代理回报 token 数时才会显示。
 
-主控台程序提供 `/v1/yunshu/agent/`：`harnesses`、`projects`、`sessions`，以及工作阶段的 `events`（SSE，接受 `after` 或 `Last-Event-ID`）、`messages`、`approvals` 和 `cancel`。脚本要批准、允许工作阶段编辑或离开计划模式，必须把建立回应中的 `approval_secret` 以 `X-Yunshu-Approval-Secret` 传入。其他浏览器可以观看或停止，但不能批准。工作阶段凭证在关闭时撤销；主控台消失后最多十分钟就失效。
+主控台程序提供 `/v1/yunshu/agent/`：`harnesses`、`projects`、`sessions`，以及工作阶段的 `events`（SSE，接受 `after` 或 `Last-Event-ID`）、`messages`、`approvals` 和 `cancel`。脚本要批准、允许工作阶段编辑或离开计划模式，必须把创建响应中的 `approval_secret` 以 `X-Yunshu-Approval-Secret` 传入。其他浏览器可以观看或停止，但不能批准。工作阶段凭证在关闭时撤销；主控台消失后最多十分钟就失效。

@@ -22,7 +22,7 @@ Yunshu 创建在 MLX、`mlx-lm`、`mlx-vlm` 与其他数个开源项目的想法
 
 - `watch`：为了想法或修正而追踪的参考 clone，附上重要的文件 glob 与已审阅到的 commit。
 - `watch_excluded`：`reference/` 底下所有其他 clone，并说明为何不追踪。
-- `packages`：在 `pyproject.toml` 声明之外额外的套件版本。
+- `packages`：在 `pyproject.toml` 声明之外额外的包版本。
 - `prior_art` 与其他 `*_prior_art` 清单：仅供探索的候选项目，各有自己的授权与版本。它们是关于其他地方有什么的笔记，不是已采用的代码、合格的加载器，也不代表通过了对照检验。
 
 ## 运行检查
@@ -37,26 +37,26 @@ uv run python scripts/vendor/check_upstream.py --no-fetch  # 脱机：依已有�
 | 结束码 | 意义 |
 |---|---|
 | `0` | 一切正常 |
-| `1` | 有项目落后上游（被追踪的路径有新 commit，或套件有新版） |
+| `1` | 有项目落后上游（被追踪的路径有新 commit，或包有新版） |
 | `2` | 被 patch 的符号已改变或不存在，或自我检查失败 |
 
 ### 监看的内容
 
-- **被 patch 的符号**会从已安装的套件计算哈希（范式后的 AST 源代码）。出现 `UPSTREAM SOURCE CHANGED` 表示我们替代实作所包装或拷贝的代码已改变。请阅读新的源代码，修改 `python/yunshu_engine/` 中的替代实作，运行测试与对照检查，然后记录新的哈希：
+- **被 patch 的符号**会从已安装的包计算哈希（范式后的 AST 源代码）。出现 `UPSTREAM SOURCE CHANGED` 表示我们替代实作所包装或拷贝的代码已改变。请阅读新的源代码，修改 `python/yunshu_engine/` 中的替代实作，运行测试与对照检查，然后记录新的哈希：
 
   ```bash
   uv run python scripts/vendor/check_upstream.py --update-hashes
   ```
 
-- **被监看的仓库**会列出自上次审阅的 commit 起，动到配置 glob 的上游 commit，以及上游添加且符合 glob 的文件。固定到已安装套件的仓库，会与该发行版的 tag 比较。读完报告后，请把 `commit` 往前移。
-- **套件**从 `pyproject.toml` 读取（基本相依、每个 extra 与每个 dependency group）。报告显示已安装的版本、PyPI 上的最新版本与声明的版本限制，因此新的相依不会被漏掉。
+- **被监看的仓库**会列出自上次审阅的 commit 起，动到配置 glob 的上游 commit，以及上游添加且符合 glob 的文件。固定到已安装包的仓库，会与该发行版的 tag 比较。读完报告后，请把 `commit` 往前移。
+- **包**从 `pyproject.toml` 读取（基本依赖、每个 extra 与每个 dependency group）。报告显示已安装的版本、PyPI 上的最新版本与声明的版本限制，因此新的依赖不会被漏掉。
 - **自我检查**：`python/` 底下的文件，若开头几行写着 `# Upstream`，或「ported from」「adapted from」「studied from」「Inspired by」，就必须出现在 `vendor.json` 中。`reference/` 底下既不在 `watch`、也不在 `watch_excluded` 的 clone 同样会失败，所以新的 clone 不可能没被分类。
 
 ## 同步 derived 或 inspired 项目
 
 1. `just vendor-check` 会列出自该项目上次审阅的 commit（第一次审阅前则为 `commit`）以来，其路径上的上游 commit。
 2. 阅读它们，例如用 `git -C reference/<clone> show <sha>`，并移植适用的部分。
-3. 重新拷贝文件时，把 `commit` 设为新的上游来源。若刻意保留本地实作，请保持 `commit` 作为其来源纪录，并加上 `reviewed_commit`、`reviewed_date` 与 `review_reason`，说明哪些上游变动已经涵盖、不适用，或需要自己的正确性与性能关卡。下一次检查仍会报告该次审阅之后的变动，而本地的差异永远与最初拷贝的来源比较。
+3. 重新拷贝文件时，把 `commit` 设为新的上游来源。若刻意保留本地实作，请保持 `commit` 作为其来源记录，并加上 `reviewed_commit`、`reviewed_date` 与 `review_reason`，说明哪些上游变动已经涵盖、不适用，或需要自己的正确性与性能关卡。下一次检查仍会报告该次审阅之后的变动，而本地的差异永远与最初拷贝的来源比较。
 
 涉及 kernel 或解码路径的移植，遵循一贯的证据规则：在同一个检查点上比较输出（完全相同或在容差内），并量测端到端的效果，见[验证](/docs/developers/verification)。
 

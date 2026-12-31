@@ -191,9 +191,9 @@ print(msg.content[-1].text)
 
 ### 限制如何被强制
 
-JSON schema 与 `json_object` 限制由两个引擎之一强制运行。`YUNSHU_JSON_SCHEMA_ENGINE` 决定优先使用哪一个（缺省 `llguidance`，会依 schema 顺序输出属性；或 `inhouse`）。优先引擎无法编译的 schema，若另一个引擎支持就会改由它处理。正则表达式与 choice 限制由内置引擎编译；上下文无关文法（Lark 语法）需要 `llguidance`，`contract.structured_output.grammar` 会报告是否可用。
+JSON schema 与 `json_object` 限制由两个引擎之一强制运行。`YUNSHU_JSON_SCHEMA_ENGINE` 决定优先使用哪一个（默认 `llguidance`，会依 schema 顺序输出属性；或 `inhouse`）。优先引擎无法编译的 schema，若另一个引擎支持就会改由它处理。正则表达式与 choice 限制由内置引擎编译；上下文无关文法（Lark 语法）需要 `llguidance`，`contract.structured_output.grammar` 会报告是否可用。
 
-有一个选用的性能配置（缺省关闭）适用于文本引擎：`YUNSHU_JUMP_FORWARD` 在 schema 已经决定了下一段内容时，不运行前向传递就直接输出那些 token。
+有一个选用的性能配置（默认关闭）适用于文本引擎：`YUNSHU_JUMP_FORWARD` 在 schema 已经决定了下一段内容时，不运行前向传递就直接输出那些 token。
 
 ## 工具调用
 
@@ -208,13 +208,13 @@ JSON schema 与 `json_object` 限制由两个引擎之一强制运行。`YUNSHU_
 | `template` | 聊天模板原生支持工具 | 工具由模型自己的模板以它自己的工具格式与特殊 token 渲染，模型输出的工具调用再被解析回结构化的调用 |
 | `prompt` | 模板没有工具支持 | 把工具定义注入提示词，再从生成的文本中抓取调用 |
 
-有 `template` 时，遵循度与解析成功率较好。两种模式返回相同的回应形状。`contract.tools.parallel` 表示模板是否能在同一个 assistant 回合带多个调用。
+有 `template` 时，遵循度与解析成功率较好。两种模式返回相同的响应结构。`contract.tools.parallel` 表示模板是否能在同一个 assistant 回合带多个调用。
 
 ### `tool_choice`
 
 | 意图 | Chat | Responses | Messages |
 |---|---|---|---|
-| 由模型决定 | `"auto"`（缺省） | `"auto"` | `{"type": "auto"}` |
+| 由模型决定 | `"auto"`（默认） | `"auto"` | `{"type": "auto"}` |
 | 不使用工具 | `"none"` | `"none"` | `{"type": "none"}` |
 | 必须调用某个工具 | `"required"` | `"required"` | `{"type": "any"}` |
 | 必须调用指定工具 | `{"type": "function", "function": {"name": "..."}}` | `{"type": "function", "name": "..."}` | `{"type": "tool", "name": "..."}` |
@@ -227,7 +227,7 @@ JSON schema 与 `json_object` 限制由两个引擎之一强制运行。`YUNSHU_
 
 | `tool_choice` | 回复 |
 |---|---|
-| `auto`（缺省） | 工具调用，或符合 schema 的 JSON。由模型的第一个 token 选择分支，两个分支都受约束 |
+| `auto`（默认） | 工具调用，或符合 schema 的 JSON。由模型的第一个 token 选择分支，两个分支都受约束 |
 | `required` / `any`，或指定工具 | 工具调用，schema 不适用于它 |
 | `none` | 符合 schema 的 JSON |
 

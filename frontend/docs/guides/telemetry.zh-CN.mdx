@@ -100,8 +100,8 @@ description: 启用本机 Apple Silicon 功耗、GPU 与温度采样器，从 AP
 
 推测解码不改变输出，所以草稿模型不再被接受时只表现为速度下降。引擎按模型把被接受的草稿 token 比例与往常水平比较（基线从之前的流量学到，重启后保留）。降到往常一半时，`/v1/yunshu/status` 的 `drafter_alarms` 会列出该模型，控制台记录一条警报，`yunshu status` 也会说明。
 
-## 主控台变更串流
+## 主控台变更流式
 
-主控台订阅 `GET /v1/yunshu/events?topics=status,host,memory,requests,downloads`。每个主题的订阅者共用一个取样器；内容改变就送出，每十秒重新整理。请求执行时状态每秒取样四次，其他时候一次。缓慢的分页只收到最新内容与 `skipped` 次数。
+主控台订阅 `GET /v1/yunshu/events?topics=status,host,memory,requests,downloads`。每个主题的订阅者共用一个采样器；内容改变就送出，每十秒刷新。请求执行时状态每秒采样四次，其他时候一次。缓慢的分页只收到最新内容与 `skipped` 次数。
 
-每条连线以 `hello` 和完整快照开始。串流失败或十三秒没有资料时，主控台退回轮询并退避重试。分页隐藏二十秒后关闭串流。`?push=0` 可强制轮询。
+每条连接以 `hello` 和完整快照开始。流式失败或十三秒没有数据时，主控台退回轮询并退避重试。分页隐藏二十秒后关闭流式。`?push=0` 可强制轮询。

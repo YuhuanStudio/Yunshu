@@ -70,7 +70,7 @@ flowchart TD
 ## 限制
 
 - 无损保证不涵盖 `YUNSHU_DRAFT_MODEL`：其输出可能与普通解码不同。见[可能改变输出的选项](/docs/guides/options)。
-- Packed layer 使用宣告的 MTP 或 DFlash 路径。Generic 与 dense 列只使用符合资格、明确启用的草稿；不支援的快取或处理器维持一般解码。
+- Packed layer 使用宣告的 MTP 或 DFlash 路径。Generic 与 dense 列只使用符合资格、明确启用的草稿；不支持的缓存或处理器维持一般解码。
 - 不在 driver 可逐 window row 应用的集合内的 processor、XTC 采样与非 invariant guide 的 row，每轮只解码一个 token，不起草。
 - Apple Paravirtual Metal 主机使用 generic 层，没有推测。
 - VLM 会拒绝 LoRA adapter 与自定义 logits processor，而不适合起草（not draft-safe）的 processor 会让该 row 不起草。
@@ -83,4 +83,4 @@ flowchart TD
 
 Flash-Next 的 `YUNSHU_DRAFT=dmtp` 需要 MTP head 和相符的 DFlash2 草稿模型。它依近期每毫秒提交 token 数选择轮次，并偶尔重试另一种。它不训练 adapter，每个草稿仍由目标模型验证。`yunshu tune spec <model>` 会测量可用模式。
 
-`YUNSHU_GENERIC_HEAD=off` 不载入检查点草稿 head。`request` 载入已宣告的 head，只在请求设定 `spec_decode` 时使用；`default` 也为 greedy 列启用。已宣告 head 包含 DeepSeek-V4-Flash DSpark 与 GLM-5.3 MTP。Generic layer 的验证视窗让每个位置使用单 token 运算；实测家族有范围明确的一致性测试，并非对每个上游架构的保证。
+`YUNSHU_GENERIC_HEAD=off` 不加载检查点草稿 head。`request` 加载已宣告的 head，只在请求设置 `spec_decode` 时使用；`default` 也为 greedy 列启用。已宣告 head 包含 DeepSeek-V4-Flash DSpark 与 GLM-5.3 MTP。Generic layer 的验证窗口让每个位置使用单 token 运算；实测家族有范围明确的一致性测试，并非对每个上游架构的保证。

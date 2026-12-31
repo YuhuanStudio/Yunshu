@@ -72,7 +72,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 |---|---|
 | `--model`、`-m` | 模型路径或 Hugging Face id（单模型模式）。 |
 | `--models-dir`、`-d` | 要扫描模型的目录（多模型模式）。 |
-| `--host`、`-h` | 绑定位址，预设 `127.0.0.1`。非 loopback 位址没有凭证时拒绝启动；`--allow-unauthenticated` 可明确开放。 |
+| `--host`、`-h` | 绑定地址，默认 `127.0.0.1`。非 loopback 地址没有凭证时拒绝启动；`--allow-unauthenticated` 可明确开放。 |
 | `--port`、`-p` | 绑定的端口。默认 `8000`。 |
 | `--uds` | 改在此 Unix domain socket 上服务而非 TCP；`--host` 和 `--port` 会被忽略。 |
 | `--workers`、`-w` | 只能是 `1`（默认）：每个 worker 都会各自加载一份模型；一个服务器本来就会批处理并发请求。 |
@@ -103,7 +103,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | 选项 | 说明 |
 |---|---|
 | `--engine`、`-e` | 要监看并转发的引擎地址。默认 `http://127.0.0.1:8000`（`YUNSHU_CONSOLE_ENGINE`）。 |
-| `--host`、`-h` | 绑定位址，预设 `127.0.0.1`。非 loopback 位址没有凭证时拒绝启动；`--allow-unauthenticated` 可明确开放。 |
+| `--host`、`-h` | 绑定地址，默认 `127.0.0.1`。非 loopback 地址没有凭证时拒绝启动；`--allow-unauthenticated` 可明确开放。 |
 | `--port`、`-p` | 绑定端口。默认 `8100`。 |
 | `--engine-token` | 读取引擎所用的 Bearer 令牌（`YUNSHU_CONSOLE_ENGINE_TOKEN`，否则 `YUNSHU_AUTH_TOKEN`）。 |
 | `--config`、`-c` | `YUNSHU_*` 设置的 TOML 文件。 |
@@ -223,7 +223,7 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 |---|---|
 | `add NAME URL` | 添加服务器。选项：`--transport`、`--scopes`、`--client-id`、`--issuer`、`--config`。 |
 | `login NAME` | 在浏览器里登录；`--link` 只显示链接，`--finish` 接收粘贴的地址。 |
-| `list`、`status [NAME]` | 列出配置，以及各服务器的回应。 |
+| `list`、`status [NAME]` | 列出配置，以及各服务器的响应。 |
 | `logout NAME`、`remove NAME` | 忘记登录，或删除服务器。 |
 
 ### `yunshu cache`
@@ -313,9 +313,9 @@ yunshu speak "Hello from Yunshu" --out hello.wav
 
 M5 等级的 Mac 需要 macOS 26.2 以上才能使用 NAX。`yunshu doctor` 会回报 NAX 不可用的情况；其他核心仍可执行模型。
 
-## 入门模型与磁碟空间
+## 入门模型与磁盘空间
 
-`yunshu model starters` 列出通过真实伺服器测试的检查点，标示哪些适合这台 Mac 并推荐一个。`yunshu pull` 下载前检查所需空间与可用空间保留量（`YUNSHU_CACHE_RESERVE_GB`、`YUNSHU_CACHE_RESERVE_PCT`）。用 `yunshu config set models_dir ~/models` 更改目的地。
+`yunshu model starters` 列出通过真实服务器测试的检查点，标示哪些适合这台 Mac 并推荐一个。`yunshu pull` 下载前检查所需空间与可用空间保留量（`YUNSHU_CACHE_RESERVE_GB`、`YUNSHU_CACHE_RESERVE_PCT`）。用 `yunshu config set models_dir ~/models` 更改目的地。
 
 ## 相关页面
 
@@ -323,4 +323,4 @@ M5 等级的 Mac 需要 macOS 26.2 以上才能使用 NAX。`yunshu doctor` 会�
 - [配置](/docs/guides/configuration)
 - [故障排查](/docs/guides/troubleshooting)
 
-`yunshu top --once` 与 `yunshu --json top` 无法读取快照时以 2 结束；其他连线到伺服器的指令以 1 回报连线失败。
+`yunshu top --once` 与 `yunshu --json top` 无法读取快照时以 2 结束；其他连接到服务器的指令以 1 回报连接失败。

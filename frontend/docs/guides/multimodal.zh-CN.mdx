@@ -54,33 +54,33 @@ yunshu rerank "query" "doc one" "doc two" --top-n 1
 - 前缀复用取决于缓存布局。Gemma 4 有限定范围的精确窗口还原凭证；请勿据此推断所有旋转缓存模型都受支持。
 - Qwen3-Omni 重复图片的前缀复用有限定范围的命中与未命中一致性凭证；图片加音频合并的缓存复用尚未验证。请见[模型支持](/docs/guides/model-support)。
 
-## 影片与媒体限制
+## 视频与媒体限制
 
-`video_url` 由 MLX 执行绪以外的工作者取样。Qwen3-VL 处理器收到原生影片张量和时间戳；其他处理器收到影格图片。同时传入图片与影片时，影片会以影格图片处理。
+`video_url` 由 MLX 线程以外的工作者采样。Qwen3-VL 处理器收到原生视频张量和时间戳；其他处理器收到影格图片。同时传入图片与视频时，视频会以影格图片处理。
 
-| 设定 | 预设值 | 作用 |
+| 设置 | 默认值 | 作用 |
 |---|---|---|
 | `YUNSHU_VIDEO_FPS` | `0` | 使用处理器的影格率；Qwen3-VL 为 2 fps。 |
 | `YUNSHU_VIDEO_MAX_FRAMES` | `0` | 使用处理器的上限；Qwen3-VL 允许 768 张。 |
-| `YUNSHU_VIDEO_DECODE_MB` | `512` | 解码 RGB 影格的 MiB 上限；会减少取样数以符合上限。 |
-| `YUNSHU_MEDIA_MAX_VIDEO_BYTES` | `104857600` | 参照影片的最大位元组数。 |
-| `YUNSHU_MEDIA_MAX_IMAGE_BYTES` | `26214400` | 参照图片的最大位元组数。 |
+| `YUNSHU_VIDEO_DECODE_MB` | `512` | 解码 RGB 影格的 MiB 上限；会减少采样数以符合上限。 |
+| `YUNSHU_MEDIA_MAX_VIDEO_BYTES` | `104857600` | 参照视频的最大字节数。 |
+| `YUNSHU_MEDIA_MAX_IMAGE_BYTES` | `26214400` | 参照图片的最大字节数。 |
 
-Qwen3.5 家族接受图片与影片，但拒绝音讯。Gemma 4 与 Qwen3-Omni 可在处理器支援时接受音讯。`glm_ocr`、`phi3_v`、`florence2` 与 `moondream` 只使用第一张图片。VLM 请求不接受逐请求 LoRA。
+Qwen3.5 家族接受图片与视频，但拒绝音频。Gemma 4 与 Qwen3-Omni 可在处理器支持时接受音频。`glm_ocr`、`phi3_v`、`florence2` 与 `moondream` 只使用第一张图片。VLM 请求不接受逐请求 LoRA。
 
 ## 检索 token 任务
 
-带有 `sparse_linear` 或 `colbert_linear` head 的 BGE-M3 检查点支援 `/pooling` 与 `/v1/pooling`。`token_classify` 回传逐 token 稀疏分数，`token_embed` 回传正规化的 ColBERT 向量。Safetensors head 优先于 `.pt`（后者需要 PyTorch，以 `weights_only=True` 在 CPU 读取）。缺少 head 时回传 `400`。
+带有 `sparse_linear` 或 `colbert_linear` head 的 BGE-M3 检查点支持 `/pooling` 与 `/v1/pooling`。`token_classify` 返回逐 token 稀疏分数，`token_embed` 返回正规化的 ColBERT 向量。Safetensors head 优先于 `.pt`（后者需要 PyTorch，以 `weights_only=True` 在 CPU 读取）。缺少 head 时返回 `400`。
 
 ```json
 {"model":"bge-m3","input":["A cat on a windowsill."],"task":"token_embed","encoding_format":"float"}
 ```
 
-最多接受 32 段非空文字，每段 8192 个字元；`token_embed` 合计最多 32768 个字元。不提供 token-id 输入、base64 token 输出与 plugin 任务。密集句子向量仍由 `/v1/embeddings` 提供。
+最多接受 32 段非空文字，每段 8192 个字符；`token_embed` 合计最多 32768 个字符。不提供 token-id 输入、base64 token 输出与 plugin 任务。密集句子向量仍由 `/v1/embeddings` 提供。
 
-## 记忆体
+## 内存
 
-权重只是需求的一部分：启用值与快取会随输入长度、解析度增加。Qwen-Image 2.1 的 bf16 权重在磁碟上约 31 GB。MiniMax-H3 在约 20.5 GB 的去噪阶段前释放约 30 GB 的文字编码器；影片与音讯解码器（约 5 GB 与 0.6 GB）分开执行。同时只产生一部影片。请用 `yunshu doctor -m <model>` 或主控台模型页检查是否放得下。
+权重只是需求的一部分：启用值与缓存会随输入长度、解析度增加。Qwen-Image 2.1 的 bf16 权重在磁盘上约 31 GB。MiniMax-H3 在约 20.5 GB 的去噪阶段前释放约 30 GB 的文字编码器；视频与音频解码器（约 5 GB 与 0.6 GB）分开执行。同时只产生一部视频。请用 `yunshu doctor -m <model>` 或主控台模型页检查是否放得下。
 
 {/* BEGIN model-table:modality */}
 | feature | image | video | audio in | omni speech | OCR |

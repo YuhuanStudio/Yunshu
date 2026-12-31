@@ -33,11 +33,11 @@ flowchart LR
 
 ## 设计
 
-精确提示检查点还原的是储存的阵列。预设 `YUNSHU_NEXT_TURN_PREFILL=decode` 另外重用回复的解码快取，下一轮数值可能与冷重算不同。请见[预填与回复重用](/docs/internals/prefill-and-rehearsal)。
+精确提示检查点还原的是存储的数组。默认 `YUNSHU_NEXT_TURN_PREFILL=decode` 另外重用回复的解码缓存，下一轮数值可能与冷重算不同。请见[预填与回复重用](/docs/internals/prefill-and-rehearsal)。
 
-自动 RAM 预算为扣除权重及系统／启用值保留空间后的一半，最多为整机四分之一；有可用 SSD 时上限 1 GiB，没有时可增至 32 GiB。不到 1 GiB 就停用。明确的 `YUNSHU_APC_MEMORY_GB` 是所有已载入模型共用的总预算。
+自动 RAM 预算为扣除权重及系统／启用值保留空间后的一半，最多为整机四分之一；有可用 SSD 时上限 1 GiB，没有时可增至 32 GiB。不到 1 GiB 就停用。明确的 `YUNSHU_APC_MEMORY_GB` 是所有已加载模型共用的总预算。
 
-SSD 预设开启。检查点依模型档案与运算设定区分命名空间，损坏的项目会丢弃。查找依还原成本加上剩余预填成本选择。
+SSD 默认开启。检查点依模型文件与运算设置区分命名空间，损坏的项目会丢弃。查找依还原成本加上剩余预填成本选择。
 
 ## 保证
 
@@ -59,7 +59,7 @@ SSD 预设开启。检查点依模型档案与运算设定区分命名空间，�
 
 ## 限制
 
-快取支援依快照与还原能力判断，不依家族名称。视窗、池化与复合快取在每个元件都可精确还原时可用；Gemma 4 与 DeepSeek-V4 有这样的计划。无法复制的快取类别不使用 APC，载入时会回报原因。
+缓存支持依快照与还原能力判断，不依家族名称。窗口、池化与复合缓存在每个组件都可精确还原时可用；Gemma 4 与 DeepSeek-V4 有这样的计划。无法复制的缓存类别不使用 APC，加载时会回报原因。
 
 命中需要完全相同的 token 与媒体前缀。提示前段改变会使后段前缀失效。Apple Paravirtual Metal 在 generic layer 执行，不使用 APC。
 
@@ -74,13 +74,13 @@ yunshu cache status
 
 ## 精度与请求控制
 
-`YUNSHU_KV_PRECISION=bf16` 是预设。`int8` 在支援的 packed、dense 与 generic layer 节省解码 KV 记忆体；generic layer 会反量化供上游注意力使用。Flash-Next 拒绝量化 KV。纯文字的 `auto`、`q2`、`q3` 与 `q4` 是品质选项；`qwen2` 因实测品质损失拒绝 2–4-bit KV。不储存量化回复快取。
+`YUNSHU_KV_PRECISION=bf16` 是默认。`int8` 在支持的 packed、dense 与 generic layer 节省解码 KV 内存；generic layer 会反量化供上游注意力使用。Flash-Next 拒绝量化 KV。纯文字的 `auto`、`q2`、`q3` 与 `q4` 是品质选项；`qwen2` 因实测品质损失拒绝 2–4-bit KV。不存储量化回复缓存。
 
-`X-Yunshu-Cache-Store: off` 跳过储存但仍查找。`cache_salt` 在 Chat Completions、Completions、Responses 与 Messages 中隔离快取；使用 `previous_response_id` 时必须再次传入。
+`X-Yunshu-Cache-Store: off` 跳过存储但仍查找。`cache_salt` 在 Chat Completions、Completions、Responses 与 Messages 中隔离缓存；使用 `previous_response_id` 时必须再次传入。
 
-非串流回应提供 `X-Yunshu-Cache-Tier`、`X-Yunshu-Cache-Reload-Ms` 和 `x_yunshu.cache`：层级为 `ram`、`warm`、`ssd` 或 `none`，附快取 token 数及载入时间。额外储存层也回报装置。`yunshu cache status` 检查磁碟，`yunshu cache gc` 列出清理候选，`--apply` 才删除。
+非流式响应提供 `X-Yunshu-Cache-Tier`、`X-Yunshu-Cache-Reload-Ms` 和 `x_yunshu.cache`：层级为 `ram`、`warm`、`ssd` 或 `none`，附缓存 token 数及加载时间。额外存储层也回报设备。`yunshu cache status` 检查磁盘，`yunshu cache gc` 列出清理候选，`--apply` 才删除。
 
-所有已载入模型共用 RAM 预算。背景检查点先让位，其次是闲置超过 `YUNSHU_APC_CONVERSATION_IDLE_S` 的对话。储存的检查点必须为下一轮 KV 与预填工作区留空间；`YUNSHU_APC_RESERVE_GB` 可覆写保留量。
+所有已加载模型共用 RAM 预算。背景检查点先让位，其次是闲置超过 `YUNSHU_APC_CONVERSATION_IDLE_S` 的对话。存储的检查点必须为下一轮 KV 与预填工作区留空间；`YUNSHU_APC_RESERVE_GB` 可覆写保留量。
 
 {/* BEGIN model-table:kv */}
 | feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |

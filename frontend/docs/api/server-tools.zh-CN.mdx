@@ -3,7 +3,7 @@ title: 服务器端工具
 description: 网络搜索、网页抓取与 MCP 连接器，由 Yunshu 在生成循环内为 Anthropic Messages 与 OpenAI Responses 请求执行。
 ---
 
-Anthropic 与 OpenAI 的 API 中，有些工具是由服务器执行，而不是由你的客户端执行。Yunshu 支持其中三种：网络搜索、网页抓取（仅 Anthropic），以及调用远程 MCP 服务器的连接器。请求声明了其中之一时，Yunshu 会在单一请求内跑一个循环：模型生成内容、调用服务器端工具、Yunshu 执行它（异步、在模型执行绪之外、有超时限制）、附加结果，再继续生成，直到模型不再调用服务器端工具为止。你拿到的是一个响应，其内容会交错排列工具区块与最终文本。每一轮都会重送相同的对话加上新的回合，所以前缀缓存会提供共用的前缀，续接时只需要预填充添加的 token。
+Anthropic 与 OpenAI 的 API 中，有些工具是由服务器执行，而不是由你的客户端执行。Yunshu 支持其中三种：网络搜索、网页抓取（仅 Anthropic），以及调用远程 MCP 服务器的连接器。请求声明了其中之一时，Yunshu 会在单一请求内跑一个循环：模型生成内容、调用服务器端工具、Yunshu 执行它（异步、在模型线程之外、有超时限制）、附加结果，再继续生成，直到模型不再调用服务器端工具为止。你拿到的是一个响应，其内容会交错排列工具区块与最终文本。每一轮都会重送相同的对话加上新的回合，所以前缀缓存会提供共用的前缀，续接时只需要预填充添加的 token。
 
 | 工具 | Anthropic Messages | OpenAI Responses |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ Anthropic 与 OpenAI 的 API 中，有些工具是由服务器执行，而不是
 | 字段 | 状态 | 说明 |
 | --- | --- | --- |
 | `max_uses` | 支持 | 单一请求中达到此调用次数后，后续调用会得到 `max_uses_exceeded` 错误结果。 |
-| `allowed_domains`、`blocked_domains` | 支持 | 依网域过滤结果（网域也会比对其子网域）。 |
+| `allowed_domains`、`blocked_domains` | 支持 | 依域名过滤结果（域名也会比对其子域名）。 |
 | `user_location` | 支持 | 作为位置提示传给搜索提供者。 |
 | `response_inclusion` | 接受但忽略 | 仅 `web_search_20260318`。上游用它决定代码执行（code execution）在消费结果时产生的嵌套 `server_tool_use` / `web_search_tool_result` 是否返回；模型直接进行的搜索一律完整返回，而这里的搜索都是直接的，因此默认值就是本服务器送出的内容。 |
 | `cache_control`、`allowed_callers`、`defer_loading` | 接受但忽略 | |
@@ -123,7 +123,7 @@ HTML 会转成 Markdown；text、JSON 与 XML 类型以文本返回。其他内�
 
 ### 代码执行
 
-`code_execution_20250522`、`_20250825`、`_20260120` 与 `_20260521` 在本机的 Anthropic sandbox-runtime 内执行。默认关闭：设 `YUNSHU_CODE_EXECUTION=1` 并安装 `@anthropic-ai/sandbox-runtime`（Node 22.12 以上）。关闭时声明此工具的请求返回 `400`；开启但没有 runtime 时返回 `503`；命令绝不会在沙盒外执行。响应含 `*_tool_result` 块与可回传的 `container`。沙盒只能写入自己的容器、读不到你的主目录，除非用 `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` 列出主机，否则没有网络。
+`code_execution_20250522`、`_20250825`、`_20260120` 与 `_20260521` 在本机的 Anthropic sandbox-runtime 内执行。默认关闭：设 `YUNSHU_CODE_EXECUTION=1` 并安装 `@anthropic-ai/sandbox-runtime`（Node 22.12 以上）。关闭时声明此工具的请求返回 `400`；开启但没有 runtime 时返回 `503`；命令绝不会在沙盒外执行。响应含 `*_tool_result` 块与可返回的 `container`。沙盒只能写入自己的容器、读不到你的主目录，除非用 `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` 列出主机，否则没有网络。
 
 | 版本 | 子工具 | Python 解释器 |
 | --- | --- | --- |

@@ -40,7 +40,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `response_format` | string | 否 | `json`（默认）、`text`、`srt`、`vtt`、`verbose_json`。其他值返回 `400`。 | 支持 |
 | `prompt` | string | 否 | 传给模型的提示文本。 | 支持 |
 | `temperature` | number | 否 | 0 到 1。省略时由模型使用自己的默认值。 | 支持 |
-| `seed` | integer | 否 | 设定 Whisper 温度回退采样的随机种子（默认 0），相同音频与设置永远得到相同转写。 | 扩展 |
+| `seed` | integer | 否 | 设置 Whisper 温度回退采样的随机种子（默认 0），相同音频与设置永远得到相同转写。 | 扩展 |
 | `stream` | boolean | 否 | `true` 时以 `text/event-stream` 响应，按官方流式转录的形式送出 `transcript.text.delta` 与 `transcript.text.done` 事件。仅可与 `response_format` 的 `json` 或 `text` 合用。 | 支持 |
 | `timestamp_granularities` | list of string | 否 | 传入 `word` 可要求逐字时间戳。同时接受 `timestamp_granularities` 与 SDK 使用的 `timestamp_granularities[]`。 | 支持 |
 
@@ -195,7 +195,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 使用自定义语音需要支持参考音频的 TTS 模型，否则语音合成请求会返回 `400`。Qwen3-TTS 必须是 Base 模型，且需要逐字稿（注册时的 `ref_text` 或语音合成请求中的 `ref_text`）；CustomVoice 与 VoiceDesign 变体会被拒绝。
 
 
-## 范例
+## 示例
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">

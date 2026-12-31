@@ -49,7 +49,7 @@ flowchart LR
 `yunshu console --engine auto`（或 `YUNSHU_CONSOLE_ENGINE=auto`）让一个控制台在引擎于不同端口启动与停止时保持打开（`discovery.py`）。
 
 - 每隔 `YUNSHU_CONSOLE_DISCOVER_S`（2 s），每个候选者都会收到一个带短超时的异步 `GET /health`。设置 `YUNSHU_CONSOLE_DISCOVER_PORTS=all` 时，候选者是这台 Mac 上正在监听的 TCP 端口（通过 `lsof`，每 10 s 刷新），减去控制台进程，因为它们会代理 `/health`，看起来会像是其背后的引擎。像 `8000,18990-18999` 这样的明确列表，则恰好探测 `127.0.0.1` 上的这些端口。
-- 只有当 `/health` 的回应像 Yunshu 引擎时，端口才会被采信：`status: "ok"`、一个 `engine` 对象、一个 `server_state` 以及数值的 `uptime_seconds`。回应为其他东西的端口，会在 60 s 后再次询问。
+- 只有当 `/health` 的响应像 Yunshu 引擎时，端口才会被采信：`status: "ok"`、一个 `engine` 对象、一个 `server_state` 以及数值的 `uptime_seconds`。响应是其他东西的端口，会在 60 s 后再次询问。
 - 选择具有粘性。被跟随的引擎在健康时保持不变；当它消失（连续两次探测落空）时，控制台会跟随最近启动的存活引擎（uptime 最小）。用户固定的引擎在存活时优先。
 - `/v1/yunshu/console/engines` 列出引擎；`/v1/yunshu/console/engines (POST)` 搭配 `{"url": ...}` 或 `{"port": ...}` 进行固定，`{"url": null}` 取消固定。
 - 历史会为每个请求保存引擎 URL 与启动时间，所以重启会显示为独立的会话，而 `engine_switched` 事件标记一次切换。已经连到旧引擎的流不会被切断。

@@ -51,7 +51,7 @@ Yunshu 提供 OpenAI Realtime 协定：一条长连接的 WebSocket（或 WebRTC
 | `top_p`、`top_k`、`min_p`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`logit_bias`、`seed`、`enable_thinking` | Yunshu 的采样扩展，会直接传递。 | 扩展 |
 | `tracing`、`include`、`type` | 忽略。 | 接受但忽略 |
 
-server VAD 的默认值为 `threshold` 0.5、`prefix_padding_ms` 300、`silence_duration_ms` 500，以及 120 ms 持续说话才算插话的门槛（`barge_in_min_ms`，GA session 中不会显示）。可用 `YUNSHU_REALTIME_VAD_THRESHOLD`、`YUNSHU_REALTIME_PREFIX_PADDING_MS`、`YUNSHU_REALTIME_SILENCE_MS`、`YUNSHU_REALTIME_BARGE_IN_MS` 在服务器端统一调整。`YUNSHU_REALTIME_VAD=silero` 会把默认的能量式侦测改为 Silero VAD（模型由 `YUNSHU_REALTIME_VAD_MODEL` 指定）。`turn_detection.type` 为 `semantic_vad` 时会以 `server_vad` 处理；`eagerness` 会被忽略。`create_response: false` 仍会提交并转写该回合但不回应，`interrupt_response: false` 则让说话不再打断正在播放的响应（两者都会如实回显，默认皆为 `true`）。
+server VAD 的默认值为 `threshold` 0.5、`prefix_padding_ms` 300、`silence_duration_ms` 500，以及 120 ms 持续说话才算插话的门槛（`barge_in_min_ms`，GA session 中不会显示）。可用 `YUNSHU_REALTIME_VAD_THRESHOLD`、`YUNSHU_REALTIME_PREFIX_PADDING_MS`、`YUNSHU_REALTIME_SILENCE_MS`、`YUNSHU_REALTIME_BARGE_IN_MS` 在服务器端统一调整。`YUNSHU_REALTIME_VAD=silero` 会把默认的能量式检测改为 Silero VAD（模型由 `YUNSHU_REALTIME_VAD_MODEL` 指定）。`turn_detection.type` 为 `semantic_vad` 时会以 `server_vad` 处理；`eagerness` 会被忽略。`create_response: false` 仍会提交并转写该回合但不回应，`interrupt_response: false` 则让说话不再打断正在播放的响应（两者都会如实回显，默认皆为 `true`）。
 
 某个字段的值不合法（例如不认得的音频格式）时会被默默略过并保留原值；`session.updated` 事件会显示实际生效的 session。
 
@@ -84,7 +84,7 @@ server VAD 的默认值为 `threshold` 0.5、`prefix_padding_ms` 300、`silence_
 
 | 事件 | 时机 |
 | --- | --- |
-| `input_audio_buffer.speech_started`、`input_audio_buffer.speech_stopped` | server VAD 侦测到开始与结束说话。 |
+| `input_audio_buffer.speech_started`、`input_audio_buffer.speech_stopped` | server VAD 检测到开始与结束说话。 |
 | `input_audio_buffer.committed` | 缓冲区已 commit，由 VAD 或你的 `commit` 触发。 |
 | `conversation.item.added` / `.done` | 带有逐字稿的用户项目。 |
 | `conversation.item.input_audio_transcription.completed` | 用户回合的 ASR 逐字稿。 |
@@ -118,13 +118,13 @@ server VAD 的默认值为 `threshold` 0.5、`prefix_padding_ms` 300、`silence_
 需求与限制：
 
 - 需安装选用的 extra：`pip install "yunshu[webrtc]"`。没有安装时，此路由返回 `503`，并建议改用 WebSocket。
-- 没有配置 STUN 或 TURN 服务器，所以对等端必须能直接连接（同一台机器或局域网路）。
+- 没有配置 STUN 或 TURN 服务器，所以对等端必须能直接连接（同一台机器或局域网）。
 - 同时最多 16 通有效通话（超过返回 `429`）。大于 128 KiB 的 offer 返回 `413`。
 - session 会让所用的模型保持加载。最后一次回复或转录的十分钟后，这些模型可能会为其他请求卸载，下一轮会重新加载；`session.updated` 的 `x_yunshu_models`（`released`、`loading`、`ready`）会说明状态。
 - 通话会在对等端失败或关闭、服务器关闭、对等端停止响应约 30 秒后，或 offer 之后 60 秒内 data channel 都没有打开时结束。
 - 响应带有一个指出通话的 `Location` 标头，但没有可查找或挂断通话的路由，请直接关闭 peer connection。
 
-## 范例
+## 示例
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">

@@ -13,7 +13,7 @@ const yunui: Shape<typeof zh> = {
   "capabilities.negative_prompt": "负面提示词",
   "capabilities.realtime_voice": "实时语音",
   "capabilities.seed_control": "种子控制",
-  "capabilities.streaming": "串流",
+  "capabilities.streaming": "流式",
   "capabilities.strength": "强度",
   "capabilities.stt": "语音转文字",
   "capabilities.thinking": "思考",

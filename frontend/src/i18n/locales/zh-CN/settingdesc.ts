@@ -131,11 +131,11 @@ const settingdesc = {
   YUNSHU_CACHE_STALE_DAYS:
     "SSD 前缀缓存（APC 和文本）：检查点命名空间超过此天数未使用，或其检查点已不存在或已变更，会在淘汰其他内容之前先被移除（0 表示不按时间清除）。",
   YUNSHU_ESTREAM_RESIDENT:
-    "MoE 专家串流：每层路由专家中常驻在内存（slot arena）的比例；其余专家在路由器选中时从 checkpoint 文件读取。-1（默认）为自动：仅当权重加上 `YUNSHU_ESTREAM_CONTEXT_TOKENS` 对应的 KV 缓存放不进内存预算时才串流。0 表示从不串流；0.05 至 1 表示固定使用该比例（1.0 会预先加载完整 arena）。无损：输出与完全常驻时逐位相同，代价是速度与 TTFT 变慢。需要 checkpoint 以堆叠专家（switch_mlp 张量）存储。",
+    "MoE 专家流式加载：每层路由专家中常驻在内存（slot arena）的比例；其余专家在路由器选中时从 checkpoint 文件读取。-1（默认）为自动：仅当权重加上 `YUNSHU_ESTREAM_CONTEXT_TOKENS` 对应的 KV 缓存放不进内存预算时才流式加载。0 表示从不流式加载；0.05 至 1 表示固定使用该比例（1.0 会预先加载完整 arena）。无损：输出与完全常驻时逐位相同，代价是速度与 TTFT 变慢。需要 checkpoint 以堆叠专家（switch_mlp 张量）存储。",
   YUNSHU_ESTREAM_CONTEXT_TOKENS:
-    "自动专家串流规划内存时采用的上下文长度：权重加上此 token 数的 KV 缓存放不进时就串流专家。若模型勉强放得下，调高可服务更长的提示（会串流更多专家）。0 表示最小上下文。",
+    "自动专家流式加载规划内存时采用的上下文长度：权重加上此 token 数的 KV 缓存放不进时就流式加载专家。若模型勉强放得下，调高可服务更长的提示（会流式加载更多专家）。0 表示最小上下文。",
   YUNSHU_ESTREAM_PRUNE_COVERAGE:
-    "有损，默认关闭。MoE 专家串流：丢弃每层的冷门路由专家。数值是保留的专家必须覆盖该层已记录路由流量的比例（0.97 = 用量最高、合计承载 97% 选择的专家）；0 = 关闭。被丢弃的专家会从路由器屏蔽（top-k 在保留的专家上重新归一化）且不再加载，权重因此变小。输出不再等同于检查点：请先量测 KL 散度。需要路由设定档；哈希路由层保持完整。",
+    "有损，默认关闭。MoE 专家流式加载：丢弃每层的冷门路由专家。数值是保留的专家必须覆盖该层已记录路由流量的比例（0.97 = 用量最高、合计承载 97% 选择的专家）；0 = 关闭。被丢弃的专家会从路由器屏蔽（top-k 在保留的专家上重新归一化）且不再加载，权重因此变小。输出不再等同于检查点：请先量测 KL 散度。需要路由配置文件；哈希路由层保持完整。",
   YUNSHU_APC_DRAFT_WINDOW_GB:
     "在 APC 检查点旁保留 DFlash 草稿模型上下文窗口的内存预算（GiB，每份约 0.1 GiB）。前缀命中时草稿模型直接使用保存的窗口，恢复接受率。无损：每个草稿都由主模型验证。0 表示关闭。",
   YUNSHU_APC_CONVERSATION_IDLE_S:
@@ -224,9 +224,9 @@ const settingdesc = {
   YUNSHU_GEMMA4_ASSISTANT:
     "文本 Gemma-4 模型：辅助草稿模型目录（共享 KV 的推测解码草稿模型）。",
   YUNSHU_BG_STREAM_MAX_FRAMES:
-    "Responses 后台串流：每条串流保留在内存中、供重新连接的 SSE frame 数（默认可覆盖 64K token 的回复）。超过上限时丢弃最旧的 frame，比它更早的重新连接会收到 410 错误。",
+    "Responses 后台流：每条流保留在内存中、供重新连接的 SSE frame 数（默认可覆盖 64K token 的回复）。超过上限时丢弃最旧的 frame，比它更早的重新连接会收到 410 错误。",
   YUNSHU_BG_STREAMS_MAX_LIVE:
-    "可同时运行的 Responses 后台串流数；达到上限时新的后台串流会收到 429 错误。",
+    "可同时运行的 Responses 后台流数；达到上限时新的后台流会收到 429 错误。",
   YUNSHU_STREAM_STALL_S:
     "单次响应写入可被阻塞的秒数，超过即视为客户端已断开（客户端保持连接但不再读取）。该请求随即走正常的断开流程：取消其 row 并释放 KV。每次写入都在上限内完成的慢速客户端不会被切断；0 = 不设上限。",
   YUNSHU_SDPA_CHUNK:
@@ -361,9 +361,9 @@ const settingdesc = {
   YUNSHU_HF_ENDPOINT:
     "`yunshu serve` 使用的 Hugging Face Hub 端点（会导出为 `HF_ENDPOINT`）。",
   YUNSHU_HISTORY_INTERVAL_S:
-    "控制台历史：内存中历史环的取样间隔（秒），数据包括吞吐、请求数、内存、TTFT 百分位，供 GET /v1/yunshu/history 使用；0 表示关闭取样。环的大小固定，不会增长。",
+    "控制台历史：内存中历史环的采样间隔（秒），数据包括吞吐、请求数、内存、TTFT 百分位，供 GET /v1/yunshu/history 使用；0 表示关闭采样。环的大小固定，不会增长。",
   YUNSHU_HISTORY_HOURS:
-    "控制台历史：历史环保留的小时数（容量 = 小时数 × 3600 ÷ 取样间隔，启动时一次分配；5 秒间隔下 12 小时约 0.4 MiB）。",
+    "控制台历史：历史环保留的小时数（容量 = 小时数 × 3600 ÷ 采样间隔，启动时一次分配；5 秒间隔下 12 小时约 0.4 MiB）。",
   YUNSHU_EVALS_DIR:
     "Evals API 本地 JSON 存储的文件夹；未设置时为 `~/.yunshu/evals`。",
   YUNSHU_MEDIA_MAX_VIDEO_BYTES: "请求通过网址引用的视频大小上限（字节）。",
@@ -391,7 +391,7 @@ const settingdesc = {
   YUNSHU_WEB_RESEARCH:
     "用来源页面、不受信任的摘录与本地排序补强搜索摘要；稳定的可选功能，质量评估前不默认开启；抓取的网址会离开这台机器。",
   YUNSHU_WEB_RENDER:
-    "高级 Tavily 抓取／爬取／地图在遇到只有 JavaScript 外壳的页面时，改用本地 Chromium 后备（需 web-render 套件与已安装的 Playwright Chromium；只发同源 GET，不带 cookie，不会自动下载浏览器）。",
+    "高级 Tavily 抓取／爬取／地图在遇到只有 JavaScript 外壳的页面时，改用本地 Chromium 后备（需 web-render 包与已安装的 Playwright Chromium；只发同源 GET，不带 cookie，不会自动下载浏览器）。",
   YUNSHU_WEB_RESEARCH_BUDGET: "补强搜索摘要的整体期限（秒，最多 4）。",
   YUNSHU_WEB_RESEARCH_PAGES: "每次补强最多取用的来源页面数（上限 6）。",
   YUNSHU_WEB_RESEARCH_MODEL:

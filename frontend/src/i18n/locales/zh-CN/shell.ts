@@ -93,7 +93,7 @@ const shell: Shape<typeof zh> = {
   "nav.engineOk": "正常",
   "nav.engineEmpty": "还没有模型",
   "top.workbench": "工作台",
-  "top.inspector": "检视面板",
+  "top.inspector": "检查器面板",
   "page.projects": "项目",
   "page.groups": "群组",
   "page.notes": "笔记",
