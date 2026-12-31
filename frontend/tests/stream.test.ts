@@ -3,7 +3,6 @@ import test from "node:test";
 import { replayItems } from "../src/chat/generated-image.ts";
 import {
   buildPayload,
-  chatCompletionsUrl,
   streamCompletion,
   type CompletionDelta,
 } from "../src/stream.ts";
@@ -43,21 +42,6 @@ function installFetch(t: test.TestContext, implementation: typeof fetch): void {
     globalThis.fetch = original;
   });
 }
-
-test("normalizes base URLs without duplicating /v1", () => {
-  assert.equal(
-    chatCompletionsUrl("http://127.0.0.1:8000"),
-    "http://127.0.0.1:8000/v1/chat/completions",
-  );
-  assert.equal(
-    chatCompletionsUrl("http://127.0.0.1:8000/v1/"),
-    "http://127.0.0.1:8000/v1/chat/completions",
-  );
-  assert.equal(
-    chatCompletionsUrl("http://localhost:8000/api/v1"),
-    "http://localhost:8000/api/v1/chat/completions",
-  );
-});
 
 test("parses fragmented UTF-8 SSE, CRLF, comments, content and reasoning deltas", async (t) => {
   let requestUrl = "";

@@ -44,7 +44,9 @@ test("OpenAPI try it sends GET models through same origin with auth", async ({
     });
   });
   await page.goto("/console/#/docs/api/reference");
-  await expect(page.getByTestId("api-reference")).toContainText("/v1/models", { timeout: 20_000 });
+  await expect(page.getByTestId("api-reference")).toContainText("/v1/models", {
+    timeout: 20_000,
+  });
   await expect(
     page.getByRole("navigation", { name: "Current location" }),
   ).toContainText("Interactive reference (OpenAPI)");
@@ -154,7 +156,10 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
       `/console/?lang=${locale}#/docs/developers/serve-and-develop`,
     );
     await expect(
-      page.getByTestId("docs-article").locator(".mermaid-container svg").first(),
+      page
+        .getByTestId("docs-article")
+        .locator(".mermaid-container svg")
+        .first(),
     ).toBeVisible({ timeout: 20_000 }); // the diagram library is fetched and run first
     if (locale === "en") {
       const svg = page
@@ -162,7 +167,7 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
         .locator(".mermaid-container svg")
         .first();
       const initial = await svg.innerHTML();
-      await page.locator("header.shell-bar [data-theme-toggle] button").click();
+      await page.locator("[data-yunui=app-shell] > header [data-theme-toggle] button").click();
       await page.locator(".dropdown-item").nth(1).click();
       await expect.poll(() => svg.innerHTML()).not.toBe(initial);
     }

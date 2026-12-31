@@ -125,6 +125,8 @@ test.describe("status band never covers content", () => {
             e.scrollTop = 1e6;
         let lowest = 0;
         for (const el of main.querySelectorAll("*")) {
+          // the band itself now stands inside main: it is not content under it
+          if (el.closest("[data-testid=status-band]")) continue;
           const b = el.getBoundingClientRect();
           if (
             b.height > 0 &&

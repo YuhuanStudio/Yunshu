@@ -12,7 +12,6 @@ import {
   getQaTrend,
   greenShare,
   isGreen,
-  linePath,
   parseAb,
   parseCells,
   parseCoverage,
@@ -252,22 +251,4 @@ test("coverage over runs: counts per run, statuses in verdict order", () => {
     "WEIRD",
   ]);
   assert.deepEqual(parseCoverageTrend(null), []);
-});
-
-test("line geometry: x spans the box, a higher value is higher up, a flat series sits mid-height", () => {
-  const g = linePath([1, 3, 2], 100, 50, 0);
-  assert.deepEqual(
-    g.xy.map(([x]) => x),
-    [0, 50, 100],
-  );
-  assert.ok(g.xy[1]![1] < g.xy[2]![1] && g.xy[2]![1] < g.xy[0]![1]);
-  assert.equal(g.min, 1);
-  assert.equal(g.max, 3);
-  assert.ok(g.d.startsWith("M0.0 50.0 L50.0 0.0"));
-  assert.deepEqual(
-    linePath([4, 4], 100, 50, 0).xy.map(([, y]) => y),
-    [25, 25],
-  );
-  assert.deepEqual(linePath([7], 100, 50).xy, [[50, 25]]);
-  assert.equal(linePath([], 100, 50).d, "");
 });

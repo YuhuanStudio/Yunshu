@@ -24,8 +24,6 @@ const room = (id: string): Group => ({
   about: "",
   folder: "",
   answers: "all",
-  approval: "risky",
-  keep: "needed",
   members: [member("a", "Ann"), member("b", "Bo")],
   lead: "a",
   messages: [{ id: "u", at: 0, text: "hi", to: [] }],

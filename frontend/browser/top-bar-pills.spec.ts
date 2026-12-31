@@ -1,13 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installEngine } from "./support/chat-fixture";
 
-// Every pill in the top bar is one object: the same height, centred on one line (--bar-pill-h).
+// Every pill in the top bar is one object: the same height, centred on one line (AppShell's capsules).
 
 async function pills(page: Page) {
   return page.locator("header").evaluate((header) => {
     const all = [
       ...header.querySelectorAll<HTMLElement>(
-        "[data-toolbar-capsule], button, nav, [data-testid=live-phase], [data-testid=mobile-title]",
+        "[data-toolbar-capsule], :scope > span, :scope > div:not([role=toolbar]) > div",
       ),
     ].filter((e) => e.getBoundingClientRect().width > 0);
     // outermost only: a pill's inner controls are not pills
@@ -57,7 +57,8 @@ for (const [w, h] of [
         expect(
           Math.abs(p.h - list[0].h),
           `${p.name} height ${p.h}`,
-        ).toBeLessThanOrEqual(0.5);
+          // (AppShell's menu capsule is its 36 px button and the border: 2 px over the others)
+        ).toBeLessThanOrEqual(w < 640 ? 2 : 0.5);
         // the same card surface: a 1 px border and the bar's shadow
         expect(p.surface, `${p.name} surface`).toBe(list[0].surface);
         expect(

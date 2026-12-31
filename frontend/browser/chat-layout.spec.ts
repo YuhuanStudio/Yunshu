@@ -98,15 +98,14 @@ test.describe("phone", () => {
     const turn = page
       .locator('[data-yunui="chat-message"][data-role="assistant"]')
       .last();
-    // a phone: one quiet button on the name line, every figure in its detail
+    // a phone: one quiet button beside the actions, every figure in its detail
     const stats = (await turn
       .locator('[data-yunui="generation-stats"][data-compact]')
       .boundingBox())!;
-    const name = (await turn
-      .getByText("Qwen3.8-27B", { exact: true })
-      .first()
+    const copy = (await turn
+      .getByRole("button", { name: "複製回覆" })
       .boundingBox())!;
-    expect(Math.abs(stats.y - name.y)).toBeLessThan(name.height);
+    expect(Math.abs(stats.y - copy.y)).toBeLessThan(copy.height);
     expect(stats.x + stats.width).toBeLessThanOrEqual(PHONE.width);
     await expect(turn.getByRole("button", { name: "複製回覆" })).toBeVisible();
     await noOverflow(page);

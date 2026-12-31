@@ -40,9 +40,10 @@ test("a drawn picture: the tool, the reply, the next turn, the studio's works", 
   });
   await page.goto("/console/#/playground");
   const playground = page.getByTestId("playground");
-  await playground.getByRole("button", { name: "加入檔案與工具" }).click();
-  await page.getByRole("menuitemcheckbox", { name: /圖片生成/ }).click();
-  await page.keyboard.press("Escape");
+  // the picture tool is on by itself while a picture model is loaded
+  await expect(
+    playground.getByRole("button", { name: /圖片生成/ }),
+  ).toBeVisible();
   const box = playground.locator("textarea").first();
   await box.fill("畫一隻貓");
   await page.getByRole("button", { name: "傳送", exact: true }).click();

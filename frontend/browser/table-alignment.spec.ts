@@ -80,8 +80,8 @@ const PAGES: Target[] = [
   {
     name: "logs",
     hash: "logs",
-    rows: "[data-testid=logs-scroller] [data-row-actions]",
-    cells: ":scope > *:not(button)",
+    rows: "[data-testid=logs-viewer] [data-line] > div:first-child",
+    cells: ":scope > span",
   },
   {
     name: "downloads",

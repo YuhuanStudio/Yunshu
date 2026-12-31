@@ -236,42 +236,6 @@ test("two tabs continuing one conversation both keep their turns (H33 B)", async
   await expect.poll(() => dump(a)).toContain("added by the first tab");
 });
 
-test("an old console tab's whole-library record does not roll the new one back (H33 B)", async ({
-  page,
-}) => {
-  await installEngine(page, { current: { words: 3, every: 5 } });
-  await page.goto(PLAYGROUND);
-  await send(page, "turn one", "word2");
-  await finished(page);
-  await send(page, "turn two", "word2");
-  await finished(page);
-  // what the old bundle writes: the whole library, shorter, under the address
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const open = indexedDB.open("yunshu-playground", 1);
-        open.onsuccess = () => {
-          const tx = open.result.transaction("library", "readwrite");
-          const store = tx.objectStore("library");
-          const all = store.getAll();
-          all.onsuccess = () => {
-            const chat = all.result.find((r) => r?.messages);
-            store.put(
-              {
-                presets: [],
-                history: [{ ...chat, messages: chat.messages.slice(0, 2) }],
-              },
-              location.origin,
-            );
-          };
-          tx.oncomplete = () => resolve();
-        };
-      }),
-  );
-  await page.reload();
-  await expect(page.getByTestId("playground")).toContainText("turn two");
-});
-
 test("a store module that cannot load is not reported as saved (H41-5)", async ({
   page,
 }) => {

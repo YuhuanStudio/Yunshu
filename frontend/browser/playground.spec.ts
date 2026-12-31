@@ -172,6 +172,9 @@ function createApiFixture() {
         401,
       );
     }
+    // what each model can do: the chat asks once
+    if (method === "GET" && path === "/models")
+      return route.fulfill({ json: { object: "list", data: [] } });
     if (method === "GET" && path === "/yunshu/status")
       return json(route, statusBody(url.pathname));
     if (method === "GET" && path.startsWith("/models/")) {
@@ -536,7 +539,7 @@ test("a request page opens the Playground on the model that served it", async ({
     .toBe("#/playground");
 });
 
-test("reply stats sit on the model-name line; copy/regenerate sit in the row under the answer", async ({
+test("reply stats sit in the action row under the answer, beside copy/regenerate", async ({
   page,
 }) => {
   const api = createApiFixture();
@@ -554,14 +557,14 @@ test("reply stats sit on the model-name line; copy/regenerate sit in the row und
     .locator('[data-yunui="chat-message"][data-role="assistant"]')
     .last();
   const stats = turn.locator("[data-generation-stats]");
-  const name = turn.getByText("Qwen3.8-27B", { exact: true }).first();
-  const [nb, sb] = await Promise.all([name.boundingBox(), stats.boundingBox()]);
-  expect(nb && sb).toBeTruthy();
-  // Same line as the name (centre within half a line), to its right; no separate chip row under the text.
+  const copy = turn.getByRole("button", { name: "複製回覆" });
+  const [cb, sb] = await Promise.all([copy.boundingBox(), stats.boundingBox()]);
+  expect(cb && sb).toBeTruthy();
+  // Same line as the answer's buttons (the user's wish), to their right; no separate chip row under the text.
   expect(
-    Math.abs(nb!.y + nb!.height / 2 - (sb!.y + sb!.height / 2)),
+    Math.abs(cb!.y + cb!.height / 2 - (sb!.y + sb!.height / 2)),
   ).toBeLessThan(12);
-  expect(sb!.x).toBeGreaterThan(nb!.x + nb!.width - 1);
+  expect(sb!.x).toBeGreaterThan(cb!.x + cb!.width - 1);
   await expect(turn.locator('[data-yunui="generation-stats"]')).toHaveCount(0);
   // YunUI's answer row: copy and retry are always there, under the answer (no hover reveal).
   await expect(turn.getByRole("button", { name: "複製回覆" })).toBeVisible();
@@ -1560,7 +1563,9 @@ for (const width of [1100, 1024, 820])
         return {
           tabs: [
             // the bar's own buttons, and the row the pickers stand under
-            ...document.querySelectorAll("header.shell-bar button"),
+            ...document.querySelectorAll(
+              "[data-yunui=app-shell] > header button",
+            ),
           ]
             .map(rect)
             .filter((r) => r.w > 0),
@@ -2587,7 +2592,8 @@ test("several files attach to one prompt: images and documents, each removable, 
   page,
 }) => {
   const api = createApiFixture();
-  for (const m of api.models) (m as { kind: string }).kind = "vlm";
+  for (const m of api.models)
+    Object.assign(m, { kind: "vlm", input_modalities: ["text", "image"] });
   await api.attach(page);
   const playground = await openPlayground(page, api);
   await expect(playground.locator("textarea").first()).toBeVisible();
@@ -2616,7 +2622,9 @@ test("several files attach to one prompt: images and documents, each removable, 
     dt.items.add(new File([png], "one.png", { type: "image/png" }));
     dt.items.add(new File([png], "two.png", { type: "image/png" }));
     dt.items.add(new File(["hello"], "notes.txt", { type: "text/plain" }));
-    dt.items.add(new File(["x"], "movie.mov", { type: "video/quicktime" }));
+    dt.items.add(
+      new File(["x"], "tool.exe", { type: "application/x-msdownload" }),
+    );
     document
       .querySelector('[data-testid="playground"] textarea')!
       .dispatchEvent(
@@ -2669,7 +2677,8 @@ test("shots: history library, several files, shortcuts", async ({ page }) => {
     theme,
   );
   const api = createApiFixture();
-  for (const m of api.models) (m as { kind: string }).kind = "vlm";
+  for (const m of api.models)
+    Object.assign(m, { kind: "vlm", input_modalities: ["text", "image"] });
   await api.attach(page);
   const playground = await openPlayground(page, api);
   const tag = `parity2-${theme}-${width}`;
@@ -2729,9 +2738,10 @@ test("branch from an earlier reply: the chat ends there, the whole one stays in 
   for (const text of ["first turn", "second turn"]) {
     await box.fill(text);
     await page.getByRole("button", { name: "傳送", exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: "傳送", exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "停止生成" })).toHaveCount(
+      0,
+      { timeout: 20_000 },
+    );
     await expect(playground).toContainText(text);
   }
   // only an earlier reply offers it: at the last one it would be the whole chat again

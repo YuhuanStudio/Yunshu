@@ -22,6 +22,7 @@ const status = {
     {
       id: "Qwen3.8-27B-oQ4e-mtp",
       kind: "vlm",
+      input_modalities: ["text", "image"],
       loaded: true,
       loading: false,
       pinned: false,
@@ -321,7 +322,9 @@ test("playground header on a phone: the menu, the chat's name and more on one ro
     page.getByRole("button", { name: "更多操作" }),
   ])
     boxes.push((await item.boundingBox())!);
-  for (const b of boxes) expect(Math.abs(b.y - boxes[0].y)).toBeLessThan(4);
+  for (const b of boxes) expect(
+      Math.abs(b.y + b.height / 2 - (boxes[0].y + boxes[0].height / 2)),
+    ).toBeLessThan(4);
   expect(boxes[2].x + boxes[2].width).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   );

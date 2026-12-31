@@ -18,7 +18,6 @@ import {
   MAX_HISTORY,
   diffLibrary,
   parseLibraryData,
-  libraryKey,
   parseLibrary,
   sentHistory,
   titleOf,
@@ -43,14 +42,6 @@ const entry = (id: string, at = 1): HistoryEntry => ({
   title: id,
   model: "m",
   messages: [{ role: "user", content: "hi" }],
-});
-
-test("the key is per service address and never holds a token", () => {
-  assert.equal(
-    libraryKey("http://a:1"),
-    "yunshu.console.playground:http://a:1",
-  );
-  assert.notEqual(libraryKey("http://a:1"), libraryKey("http://b:1"));
 });
 
 test("unreadable storage is an empty library, bad rows are dropped, values are clamped", () => {
@@ -178,9 +169,6 @@ test("renaming a preset trims, caps and never blanks the name", () => {
 });
 
 
-import {
-  searchHistory,
-} from "../src/playground-library.ts";
 
 const fullEntry = (over: Partial<HistoryEntry> = {}): HistoryEntry => ({
   id: "c1",
@@ -192,14 +180,6 @@ const fullEntry = (over: Partial<HistoryEntry> = {}): HistoryEntry => ({
     { id: "a1", role: "assistant", content: "Here is a summary." },
   ],
   ...over,
-});
-
-test("search matches every word in the title or any message, case-insensitively", () => {
-  const list = [fullEntry(), fullEntry({ id: "c2", title: "Other", messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "world" }] })];
-  assert.deepEqual(searchHistory(list, "").map((h) => h.id), ["c1", "c2"]);
-  assert.deepEqual(searchHistory(list, "SUMMARY notes").map((h) => h.id), ["c1"]);
-  assert.deepEqual(searchHistory(list, "hello world").map((h) => h.id), ["c2"]);
-  assert.deepEqual(searchHistory(list, "nothing here"), []);
 });
 
 test("rename marks the title as typed so the next save keeps it", () => {

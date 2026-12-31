@@ -83,12 +83,13 @@ for (const width of [1024, 1280, 1440, 1920])
       .locator('[data-testid="status-band"] li:visible .font-mono > span')
       .evaluateAll((els) => els.map((e) => getComputedStyle(e).color));
     expect(new Set(inks).size, inks.join(" ")).toBeGreaterThan(1);
+    // (the outline is drawn inside, so that the pill keeps its size: in the island's own line colour)
     expect(
       await page
         .locator('[data-testid="status-band"] li:visible [data-island-capsule]')
         .first()
-        .evaluate((e) => getComputedStyle(e).borderTopWidth),
-    ).toBe("1px");
+        .evaluate((e) => getComputedStyle(e).boxShadow),
+    ).toMatch(/rgb\(228, 228, 231\).* 0px 0px 0px 1px inset/);
     expect(new Set(boxes.map((b) => Math.round(b.top))).size).toBe(1);
     expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(width);
   });

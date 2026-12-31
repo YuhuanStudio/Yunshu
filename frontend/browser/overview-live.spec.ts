@@ -305,7 +305,7 @@ test.describe("shell accessibility", () => {
     test.skip(browserName === "webkit");
     await install(page, () => status());
     await page.goto("/console/#/overview");
-    const toggle = page.locator("header.shell-bar [data-theme-toggle] button");
+    const toggle = page.locator("[data-yunui=app-shell] > header [data-theme-toggle] button");
     await toggle.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");

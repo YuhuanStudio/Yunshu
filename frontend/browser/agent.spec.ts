@@ -86,6 +86,13 @@ async function mockAgent(
         403,
       );
     if (path === "/harnesses") return json({ data: harnesses });
+    if (path === "/projects" && request.method() === "POST") {
+      const { name } = request.postDataJSON() as { name: string };
+      calls.push({ url: path, body: { name } });
+      return name === "calc-demo"
+        ? json({ detail: "calc-demo exists already." }, 400)
+        : json({ path: `/p/${name}`, name, root: "/p" });
+    }
     if (path === "/projects") return json(projects);
     if (path === "/sessions" && request.method() === "GET")
       return json({ data: [] });
@@ -217,6 +224,30 @@ test("a harness that is not installed shows how to install it and cannot start",
     "npm install -g @earendil-works/pi-coding-agent",
   );
   await expect(page.getByTestId("agent").locator("textarea")).toBeDisabled();
+});
+
+test("a new folder is made from the folder picker and chosen; a taken name is said under the field", async ({
+  page,
+}) => {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  await mockAgent(page, events, calls);
+  await open(page);
+  await page.getByTestId("composer-folder").click();
+  await page
+    .getByRole("menuitem", { name: /^New folder$|^新增資料夾$|^新建文件夹$/ })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("calc-demo");
+  await dialog.getByRole("textbox").press("Enter");
+  await expect(dialog).toContainText(/exists already|已經存在|已经存在/);
+  await dialog.getByRole("textbox").fill("fresh");
+  await dialog.getByRole("textbox").press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("composer-folder")).toContainText("fresh");
+  await begin(page);
+  await expect
+    .poll(() => calls.find((c) => c.url === "/sessions")?.body)
+    .toMatchObject({ project: "/p/fresh" });
 });
 
 test("without the admin scope the agent API answers 403 and the page says why", async ({

@@ -6,7 +6,6 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 for (const [hash, label] of [
   ["cache", "快取"],
-  ["studio/voice", "語音對話"],
 ])
   test(`the active tab of ${hash} is in view`, async ({ page }) => {
     await installEngine(page);

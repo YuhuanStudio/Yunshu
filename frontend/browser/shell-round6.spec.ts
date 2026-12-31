@@ -1,3 +1,4 @@
+import { noticeOf } from "./support/notices";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { toCompare } from "./support/playground-ui";
 
@@ -129,8 +130,7 @@ test("a refused token keeps the overview and asks for the token in place", async
   await expect(page.getByRole("heading", { name: "引擎總覽" })).toBeVisible();
   await expect(page.getByText("連接本機推理引擎")).toHaveCount(0);
   // the token is entered in a popover on the connection capsule
-  await page
-    .getByTestId("connection-state")
+  await noticeOf(page, "connection-state")
     .getByRole("button", { name: "輸入權杖" })
     .click();
   const field = page.getByLabel("解鎖金鑰").first();
@@ -243,7 +243,7 @@ test("? opens the shortcuts sheet and g then r goes to requests", async ({
   await page.locator("body").click();
   await page.keyboard.press("?");
   await expect(
-    page.getByRole("dialog").getByText("鍵盤快捷鍵").first(),
+    page.getByRole("dialog").getByText("鍵盤快速鍵").first(),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("g");

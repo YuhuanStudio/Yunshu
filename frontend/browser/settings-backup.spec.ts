@@ -45,24 +45,6 @@ test("backup previews additions and replacements and restores without keys", asy
       tx.onerror = () => reject(tx.error);
     });
     db.close();
-    localStorage.setItem(
-      `yunshu.console.playground:${location.origin}`,
-      JSON.stringify({
-        history: [],
-        presets: [
-          {
-            id: "legacy",
-            name: "Legacy preset",
-            system: "",
-            temperature: 0.7,
-            maxTokens: null,
-            thinking: "auto",
-            format: "text",
-            model: "m",
-          },
-        ],
-      }),
-    );
     localStorage.setItem("secret-test", "secret-value");
   });
   const backup = {
@@ -118,7 +100,6 @@ test("backup previews additions and replacements and restores without keys", asy
   expect(text).toContain("Replacement");
   expect(text).toContain("New preset");
   expect(text).toContain("Other service");
-  expect(text).toContain("Legacy preset");
   expect(text).toContain("http://other.example");
   expect(text).not.toContain("secret-value");
   await page
@@ -130,5 +111,5 @@ test("backup previews additions and replacements and restores without keys", asy
       buffer: Buffer.from(text),
     });
   await expect(page.getByText(/Other service/)).toBeVisible();
-  await expect(page.getByText("將新增 0 項，取代 4 項。")).toBeVisible();
+  await expect(page.getByText("將新增 0 項，取代 3 項。")).toBeVisible();
 });

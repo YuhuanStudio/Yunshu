@@ -5,7 +5,6 @@ import {
   exportEnvelope,
   memoryStore,
   mergeArchived,
-  parseEnvelope,
   retain,
 } from "../src/request-archive.ts";
 
@@ -53,10 +52,7 @@ test("the archive is keyed by address, not token, and is cleared per service", a
   assert.equal((await s.all("b"))!.length, 1);
 });
 
-test("export envelope round-trips and a foreign file is rejected", () => {
+test("export envelope carries its schema and rows", () => {
   const env = exportEnvelope([row("1", 1)] as never, "http://h:8000/", 0);
   assert.equal(env.schema, 1);
-  assert.equal(parseEnvelope(JSON.parse(JSON.stringify(env)))!.length, 1);
-  assert.equal(parseEnvelope({ schema: 2, rows: [] }), null);
-  assert.equal(parseEnvelope("x"), null);
 });

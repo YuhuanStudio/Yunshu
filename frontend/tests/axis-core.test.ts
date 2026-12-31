@@ -5,7 +5,6 @@ import {
   initialAxis,
   nextAxis,
   niceCeil,
-  timeTicks,
 } from "../src/motion/axis-core.ts";
 
 test("nice maxima are 1, 2, 2.5, 5 x 10^k", () => {
@@ -50,24 +49,4 @@ test("a flat idle zero keeps a floor of 1 and never shrinks below it", () => {
   assert.equal(a.max, 1);
   a = nextAxis(a, 0, 1e6);
   assert.equal(a.max, 1);
-});
-
-test("time ticks are absolute multiples of a round step inside the window", () => {
-  const ticks = timeTicks(1_000_000_000_000 - 300_000, 1_000_000_000_000, 4);
-  assert.ok(ticks.length >= 3 && ticks.length <= 6);
-  assert.ok(
-    ticks.every(
-      (t) =>
-        t % 60_000 === 0 ||
-        t % 30_000 === 0 ||
-        t % 15_000 === 0 ||
-        t % 10_000 === 0,
-    ),
-  );
-  const later = timeTicks(1_000_000_002_500 - 300_000, 1_000_000_002_500, 4);
-  assert.deepEqual(
-    ticks.filter((t) => later.includes(t)),
-    ticks.filter((t) => t >= 1_000_000_002_500 - 300_000),
-    "the same ticks while the window slides",
-  );
 });

@@ -38,9 +38,6 @@ async function populate(page: Page, section: string) {
     await page.getByTestId("video-go").click();
     await page.getByTestId("video-job").waitFor();
     await page.waitForTimeout(2500);
-  } else if (section === "voice") {
-    await page.getByTestId("voice-connect").click();
-    await page.getByTestId("voice-hangup").waitFor();
   } else if (section === "search") {
     await page.getByTestId("search-query").fill("reset password");
     await page.getByTestId("search-docs").fill("how to bake bread\nresetting your password\nchanging your email");
@@ -51,7 +48,7 @@ async function populate(page: Page, section: string) {
   }
 }
 
-for (const section of ["image", "speech", "transcribe", "read", "video", "voice", "search"])
+for (const section of ["image", "speech", "transcribe", "read", "video", "search"])
   for (const theme of ["light", "dark"])
     for (const [width, height] of WIDTHS)
       test(`shot ${section} ${theme} ${width}`, async ({ page }) => {

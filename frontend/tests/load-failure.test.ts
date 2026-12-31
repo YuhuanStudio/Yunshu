@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { downloadFailure, loadFailure } from "../src/load-failure.ts";
+import { loadModelMessages } from "../src/i18n/index.ts";
+
+await loadModelMessages(); // whatever says why a load failed loads them first
 
 // The sentences the engine really raises while it loads a checkpoint (engine_load.py, model_manager.py).
 test("the known load failures are told by cause", () => {

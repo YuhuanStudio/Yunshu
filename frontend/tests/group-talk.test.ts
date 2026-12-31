@@ -17,8 +17,6 @@ const group = (over: Partial<Group> = {}): Group => ({
   about: "",
   folder: "",
   answers: "auto",
-  approval: "risky",
-  keep: "needed",
   members: [
     member("a", "Lead", "負責人"),
     member("b", "Coder", "後端工程師"),
@@ -54,8 +52,8 @@ test("auto picks the one whose role fits, else the lead; all puts the lead first
     "b",
   ]);
 });
-test("a member that draws does not talk, and nobody calls on themselves", () => {
-  assert.deepEqual(calledOn(group(), "a", "@Artist @Coder @Lead"), ["b"]);
+test("a member may call on one that draws, and nobody calls on themselves", () => {
+  assert.deepEqual(calledOn(group(), "a", "@Artist @Coder @Lead"), ["b", "c"]);
 });
 test("a member hears its own words as its own, the others by name, one turn a side", () => {
   const heard = heardBy(

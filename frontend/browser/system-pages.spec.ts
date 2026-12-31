@@ -148,7 +148,7 @@ test("settings groups connection, appearance, retention and shortcuts", async ({
     settings.getByRole("combobox", { name: "閒置保留時間" }),
   ).toBeVisible();
   await page.goto("/console/#/settings/shortcuts");
-  await expect(settings.getByText("開啟命令面板")).toBeVisible();
+  await expect(settings.getByText("命令面板")).toBeVisible();
 });
 
 /** One tab strip: every tab switch keeps the scroll position, and exactly one tab looks selected (hover never does). */
@@ -357,8 +357,8 @@ test("nothing moves between pages: the bar, the panel and where the content star
   const frame = () =>
     page.evaluate(() =>
       [
-        "header.shell-bar",
-        "header.shell-bar [data-theme-toggle]",
+        "[data-yunui=app-shell] > header",
+        "[data-yunui=app-shell] > header [data-theme-toggle]",
         ".shell-panel",
       ].map((q) => {
         const r = document.querySelector(q)!.getBoundingClientRect();
@@ -402,4 +402,20 @@ test("the overview's sample command is not refilled with every status: at the en
     ),
   ).toBe(0);
   expect(await scroller.evaluate((el) => el.scrollTop)).toBe(end);
+});
+
+test("the chosen tab keeps its underline under the pointer", async ({
+  page,
+}) => {
+  await installEngine(page);
+  await page.goto("/console/#/studio/image");
+  const tab = page.locator(".yunui-nav-tabs-slide .nav-tab.active");
+  await tab.hover();
+  // the line is drawn above the tab's hover ground, not behind it
+  const [line, ground] = await tab.evaluate((el) => {
+    const pill = el.parentElement!.querySelector(".is-nav-underline")!;
+    const z = (e: Element) => Number(getComputedStyle(e).zIndex) || 0;
+    return [z(pill), z(el)];
+  });
+  expect(line).toBeGreaterThan(ground);
 });

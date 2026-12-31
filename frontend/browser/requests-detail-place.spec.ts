@@ -33,7 +33,9 @@ for (const width of [1100, 1280, 1366, 1440, 1512, 1728])
     expect(dot.x + dot.width).toBeLessThanOrEqual(first.x);
     expect(dot.x - list.x).toBeLessThan(28);
     const id = (await row.getAttribute("data-request-id"))!;
-    const copy = page.getByRole("button", { name: "複製請求 ID" }).last();
+    const copy = page
+      .locator("[data-yunui=trace-inspector] [data-yunui=id-badge]")
+      .last();
     await expect(copy).toBeInViewport();
     await page.waitForTimeout(500); // the sheet's slide
     if (shots) {
@@ -49,8 +51,9 @@ for (const width of [1100, 1280, 1366, 1440, 1512, 1728])
     } else {
       await expect(page.getByRole("dialog")).toBeVisible();
       // no empty column is kept beside the list
-      const main = (await page.locator("main").first().boundingBox())!;
-      expect(list.width).toBeGreaterThan(main.width * 0.85);
+      // measured against the content panel: <main> now holds the sidebar too
+      const panel = (await page.locator(".shell-panel").boundingBox())!;
+      expect(list.width).toBeGreaterThan(panel.width * 0.85);
     }
     expect(id).toBeTruthy();
     await page.keyboard.press("Escape");

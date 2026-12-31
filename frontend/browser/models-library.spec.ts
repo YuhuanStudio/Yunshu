@@ -918,10 +918,16 @@ test.describe("iPhone width (402x874)", () => {
       );
     expect(Math.max(...inner) - Math.min(...inner)).toBeLessThanOrEqual(1);
     await noOverflow(page);
-    // the secondary header actions sit in the page's "..." menu on a phone
-    await page.getByTestId("page-more").click();
+    // the first header action stands by itself on a phone, the others in the page's "..." menu
     await expect(
-      page.getByRole("menuitem", { name: "下載模型" }),
+      page.getByRole("button", { name: "下載模型" }).first(),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "更多操作", exact: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("menuitem", { name: "重新整理" }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await inside(

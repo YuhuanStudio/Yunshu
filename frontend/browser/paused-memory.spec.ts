@@ -1,3 +1,4 @@
+import { noticeOf } from "./support/notices";
 import { expect, test, type Page } from "@playwright/test";
 import { away } from "./support/away";
 import { MODELS, status } from "./support/chat-fixture";
@@ -28,7 +29,7 @@ test("paused for a measurement: Models and the Playground keep the last known mo
   await seed(page, 90_000);
   await away(page, PAUSE);
   await page.goto("/console/#/models");
-  await expect(page.getByTestId("outage-calm")).toBeVisible({
+  await expect(noticeOf(page, "outage-calm")).toBeVisible({
     timeout: 25_000,
   });
   const list = page.getByTestId("models");
@@ -48,7 +49,7 @@ test("a restart without a saved list says so in words, not an empty picker", asy
 }) => {
   await away(page, {});
   await page.goto("/console/#/playground");
-  await expect(page.getByTestId("outage-calm")).toBeVisible({
+  await expect(noticeOf(page, "outage-calm")).toBeVisible({
     timeout: 25_000,
   });
   await expect(page.getByTestId("playground")).not.toContainText("連接引擎");
@@ -70,15 +71,12 @@ test.describe("first load, engine not answering yet", () => {
     const text = await overview.innerText();
     expect(text).not.toMatch(/[—–]/);
     // the connection capsule sits on the island row below the page's content: scrolled to the end, the page stops above it
-    const layer = page.getByTestId("alert-layer");
+    const layer = page.locator('[data-yunui="notice-stack"]');
     // the connecting capsule shows after 3 s
-    await expect(layer.locator("[data-alert-capsule]").first()).toBeVisible({
+    await expect(layer.locator("li").first()).toBeVisible({
       timeout: 8000,
     });
-    const capsule = (await layer
-      .locator("[data-alert-capsule]")
-      .first()
-      .boundingBox())!;
+    const capsule = (await layer.locator("li").first().boundingBox())!;
     await expect
       .poll(async () => {
         await page

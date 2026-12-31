@@ -7,7 +7,6 @@ import {
   floatToWav,
   imageStreamStep,
   parseRerank,
-  parseSize,
   parseSse,
   parseTranscript,
   parseVideoJob,
@@ -19,11 +18,6 @@ import {
   toSrt,
   toVtt,
 } from "../src/studio/studio-lib.ts";
-
-test("parseSize", () => {
-  assert.deepEqual(parseSize("1024x768"), { w: 1024, h: 768 });
-  assert.equal(parseSize("big"), null);
-});
 
 test("parseSse keeps an unfinished event for the next chunk", () => {
   const a = parseSse('data: {"step":1}\n\ndata: [DONE]\n\ndata: {"st');
@@ -119,17 +113,9 @@ test("voices: engine ids and named custom voices", () => {
   assert.equal(voiceLabel(v[0]), "alloy");
 });
 
-import { floatToPcm16B64, voiceEvent } from "../src/studio/studio-lib.ts";
+import { floatToPcm16B64 } from "../src/studio/studio-lib.ts";
 
 test("pcm16 round trip through base64", () => {
   const f = pcm16ToFloat(floatToPcm16B64(new Float32Array([0.5, -0.5, 1])));
   assert.ok(Math.abs(f[0] - 0.5) < 1e-3 && Math.abs(f[1] + 0.5) < 1e-3 && f[2] > 0.99);
-});
-
-test("voice events in both dialects", () => {
-  assert.equal(voiceEvent({ type: "response.output_audio.delta", delta: "x" }).kind, "audio");
-  assert.equal(voiceEvent({ type: "response.audio_transcript.delta", delta: "x" }).kind, "assistantDelta");
-  assert.deepEqual(voiceEvent({ type: "conversation.item.input_audio_transcription.completed", transcript: "hi" }), { kind: "user", text: "hi" });
-  assert.deepEqual(voiceEvent({ type: "error", error: { message: "no" } }), { kind: "error", message: "no" });
-  assert.equal(voiceEvent({ type: "x" }).kind, "ignore");
 });

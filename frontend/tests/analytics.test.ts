@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  phaseDistribution,
-  activityHeatmap,
-  latencyDistribution,
-  observedRequests,
-  percentile,
-  rollingMedian,
-  trendDelta,
-} from "../src/analytics.ts";
+import { percentile, rollingMedian, trendDelta } from "../src/analytics.ts";
 import { observationCsv } from "../src/observation-csv.ts";
 import type { EngineStatus } from "../src/api.ts";
 const snapshot = (at: number, last: EngineStatus["last"] = null) => ({
@@ -34,61 +26,10 @@ const snapshot = (at: number, last: EngineStatus["last"] = null) => ({
     },
   } as EngineStatus,
 });
-const ended = (id: string, ttft: number | null) => ({
-  request_id: id,
-  t: 1,
-  prompt_tokens: 100,
-  cached_tokens: 25,
-  completion_tokens: 20,
-  ttft_ms: ttft,
-  prefill_tps: 700,
-  decode_tps: 40,
-});
-test("repeated last-request polls are not counted as new completions", () => {
-  const rows = observedRequests([
-    snapshot(1, ended("a", 250)),
-    snapshot(2, ended("a", 250)),
-    snapshot(3, ended("b", 500)),
-  ]);
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].firstObservedAt, 1);
-  const bins = latencyDistribution(rows);
-  assert.equal(
-    bins.reduce((n, b) => n + b.value, 0),
-    2,
-  );
-  assert.equal(bins[1].value, 1);
-  assert.equal(bins[2].value, 1);
-});
 test("latency percentiles exclude missing/invalid observations", () => {
   assert.equal(percentile([null, NaN, -1], 0.95), null);
   assert.equal(percentile([100, 200, 400, null], 0.5), 200);
   assert.equal(percentile([100, 200, 400], 0.95), 400);
-  assert.deepEqual(
-    latencyDistribution(observedRequests([snapshot(1, ended("x", null))])),
-    [],
-  );
-});
-test("heatmap distinguishes observed zero, missing intervals, and bucket peaks", () => {
-  const pt = (at: number, active: number | null) => ({
-    at,
-    decode: null,
-    prefill: null,
-    active,
-    queued: 0,
-    prefillRequests: null,
-    decodeRequests: null,
-    memActive: null,
-    memCache: null,
-  });
-  const heat = activityHeatmap([pt(10, 0), pt(60, 2), pt(65, 4)], 0, 100, 4);
-  assert.deepEqual(heat.data[0], [0, null, 4, null]);
-  assert.deepEqual(heat.coverage, [1, 0, 2, 0]);
-  assert.equal(
-    heat.data[2][0],
-    null,
-    "unreported per-phase counts stay unknown",
-  );
 });
 test("CSV names the engine window and never says 300s", () => {
   const rows = [snapshot(1000)];
@@ -100,22 +41,6 @@ test("CSV names the engine window and never says 300s", () => {
     csv.includes('"1970-01-01T00:00:01.000Z","","","700","60","0","10",""'),
   );
   assert.ok(!csv.includes("NaN"));
-});
-
-test("unknown request phases cannot collide with object prototypes", () => {
-  const sample = snapshot(1);
-  sample.status.requests.items = ["__proto__", "constructor", "toString"].map(
-    (phase) => ({ request_id: phase, phase, elapsed_s: 1 }),
-  );
-  const result = phaseDistribution(sample.status);
-  assert.deepEqual(
-    result.map((row) => [row.label, row.value, row.tone]),
-    [
-      ["__proto__", 1, "neutral"],
-      ["constructor", 1, "neutral"],
-      ["toString", 1, "neutral"],
-    ],
-  );
 });
 
 const ramp = (a: number, b: number, n = 10) => [

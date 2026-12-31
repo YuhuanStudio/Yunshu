@@ -32,6 +32,8 @@ function createApiFixture(page: Page, withActiveRequest = false) {
       id: "org/vision-vlm",
       type: "vision-vlm",
       kind: "vlm",
+      // the engine says what a model takes in; a picture is sent only to one that says so
+      input_modalities: ["text", "image"],
       loaded: true,
       loading: false,
       pinned: false,

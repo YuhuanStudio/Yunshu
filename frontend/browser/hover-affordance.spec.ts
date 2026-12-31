@@ -1178,7 +1178,11 @@ async function auditPage(
       // YunUI draws its palette field without a ground of its own (no bg-transparent class to tell it by)
       const bare =
         textField && /bg-transparent|命令面板|搜尋設定/.test(it.label);
-      if (!d.changed.length && !d.selected && !bare)
+      // The status islands are YunUI's StatusPill, which draws no hover change (the new look stays, DECISIONS 25b):
+      // the pointer cursor is their sign, and a click opening the card is held below and in footer-band.spec.ts.
+      const island =
+        d.cursor === "pointer" && it.label.includes("testid=footer-trigger");
+      if (!d.changed.length && !d.selected && !bare && !island)
         add(
           "interactive-no-hover-change",
           it.label,

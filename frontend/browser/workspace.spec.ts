@@ -190,3 +190,33 @@ test("the sidebar lists what belongs to the place you are in: conversations, or 
   await expect(page.getByTestId("sidebar-works")).toBeVisible();
   await expect(list.getByText("台南三天行程")).toHaveCount(0);
 });
+
+test("groups and notes list their own things in the sidebar; narrowed, the page has the list again", async ({
+  page,
+}) => {
+  await installEngine(page);
+  await page.setViewportSize({ width: 1320, height: 860 });
+  const list = page.getByTestId("shell-chats");
+
+  await page.goto("/console/#/groups");
+  await expect(list.getByText("還沒有群組")).toBeVisible();
+  await list.getByTestId("group-new").click();
+  await page.getByRole("textbox").first().fill("網站小組");
+  await page.getByRole("button", { name: "下一步" }).click();
+  await page.getByRole("button", { name: /^建立/ }).click();
+  await expect(list.getByTestId("group-row")).toHaveText(/網站小組/);
+  await expect(page.getByTestId("groups").getByTestId("group-row")).toHaveCount(
+    0,
+  );
+
+  await page.goto("/console/#/notes");
+  await expect(list.getByText("還沒有筆記")).toBeVisible();
+  await expect(list.getByText("網站小組")).toHaveCount(0);
+  await list.getByRole("button", { name: "新增筆記" }).click();
+  await expect(list.getByRole("treeitem").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "收合導覽" }).click();
+  await expect(
+    page.getByTestId("notes").getByRole("treeitem").first(),
+  ).toBeVisible();
+});
