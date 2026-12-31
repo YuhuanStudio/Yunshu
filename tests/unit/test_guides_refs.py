@@ -81,7 +81,8 @@ def test_guide_repo_paths_exist(path):
         for p in re.findall(rf"[\w./-]+\.{SUFFIX}\b", tok):
             if (
                 p.startswith(("http", "~", "/"))
-                or "$" + p in tok  # under a variable's directory: the machine's, not the repo's
+                or "$" + p
+                in tok  # under a variable's directory: the machine's, not the repo's
                 or any(a in p for a in PATH_ALLOW)
                 or _is_placeholder(p)
             ):
