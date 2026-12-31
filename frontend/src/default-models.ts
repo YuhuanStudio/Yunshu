@@ -1,7 +1,8 @@
 /**
  * The model each task starts with: one list of tasks and one resolver for the whole console.
  * Order: what the person picked in that very place, else the task's default. A default is always one named model: the
- * person's choice, else the first model that can do the task, written down the first time it is needed. Nothing else
+ * person's choice, else the first model that can do the task, a loaded one before one that would have to be loaded,
+ * written down the first time it is needed. Nothing else
  * stands in for a model that is gone. Whether a model can do a task is what the engine states (model-takes.ts).
  * No React here; kept in this browser per service address.
  */
@@ -158,7 +159,11 @@ export function modelFor<M extends ModelRow>(
     const from = STARTS_WITH[task];
     const other = from && modelFor(baseUrl, from, models, says).model?.id;
     const start =
-      resolveModel(task, models, says, { saved: other }).model ??
+      (other
+        ? resolveModel(task, models, says, { saved: other }).model
+        : undefined) ??
+      // a message is not to load a large model while one that can do it stands loaded
+      candidates(task, models, says).find((m) => m.loaded) ??
       resolveModel(task, models, says).model;
     // before the cards are read, abilities are not the engine's word yet
     if (start && says.size) saveDefault(baseUrl, task, start.id);
