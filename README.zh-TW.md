@@ -36,7 +36,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve
 ```
 
-打開 <http://127.0.0.1:8100/console/>，送出第一則訊息；如果主控台要你載入模型，按**載入**。上面的模型適合 16 GB 以上的 Mac。`yunshu doctor` 檢查你的 Mac，`yunshu doctor -m <model>` 說明某個模型放不放得下。
+打開 <http://127.0.0.1:8100/console/>，送出第一則訊息，或先按**載入**。上面的模型適合 16 GB 以上的 Mac。`yunshu doctor` 檢查你的 Mac，`yunshu doctor -m <model>` 說明某個模型放不放得下。
 
 從 0.1.x 升級？請先看[有哪些改變](frontend/docs/getting-started/upgrade.zh-TW.mdx)：這是一個新的應用程式，舊主控台存在瀏覽器裡的對話不會搬過來。
 

@@ -12,6 +12,10 @@ transcription model and no separate voice model. MiniCPM-o 5.5 is such a model (
 A socket whose `session.created.session` contains `x_yunshu_duplex` speaks this contract; any other model keeps the
 ordinary [Realtime](/docs/guides/transports) behaviour. Offer a live-talk interface only when that field is there.
 
+## In the console
+
+Choose the main model in **Settings → Live conversation**. Only what it lacks is asked for: a recognition model if it cannot hear, a speech model if it cannot speak. A model that listens while it speaks, like MiniCPM-o 5.5, needs neither. A recognition model can be added for captions of your words. Under **Background tasks** choose a helper for hard questions and a project folder.
+
 ## Try it
 
 ```bash
