@@ -177,9 +177,10 @@ grid and a hit equals a cold run at those cuts. Cold outputs may differ from
 
 **MLX's int8 activation path** (`YUNSHU_MLX_INT8_QMM`, off by default, lossy) reaches only prefill that runs MLX's
 quantized matmul, such as Qwen4's. **Qwen3.5 / Qwen3.8 (27B, 9B, 2B, 35B) are not affected**: their prompt
-projections run on Yunshu's NAX kernel, and with the setting on a log line says so at load. Stock mlx-vlm leaves MLX's
-default (int8 on) and so reads a cold prompt of these models faster, by the approximation: 7,500 tokens on an M5 Max,
-27B 5.8 s with int8 against 6.8 s without (ours 6.9 s), 9B 1.6 s against 2.0 s (ours 2.0 s). Wiring the setting to
+projections run on Yunshu's NAX kernel, and with the setting on a log line says so at load. MLX 0.33.0
+leaves the path off by default, and then stock mlx-vlm and Yunshu read a cold prompt of these models at about the same
+speed. With it on stock is faster, by the approximation: 7,500 tokens on an M5 Max, 27B 5.8 s with int8 against 6.8 s
+without (ours 6.9 s), 9B 1.6 s against 2.0 s (ours 2.0 s). Wiring the setting to
 these models was measured and left out: prompts 8 to 12% faster on the 27B, decode at about half the speed
 (measured 2026-12-26 with the CPU busy).
 

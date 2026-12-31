@@ -17,7 +17,7 @@ def _by_name(checks):
 
 def test_version_guard_fails_below_minimum_with_upgrade_command():
     fake = {
-        "mlx": "0.32.5.dev20261119",
+        "mlx": "0.33.0",
         "mlx-lm": "0.30.0",
         "mlx-vlm": "0.7.4",
         "llguidance": "1.7.9",
@@ -58,7 +58,7 @@ def test_fallback_minimums_mirror_pyproject():
     for line in reqs:
         r = Requirement(line)
         for spec in r.specifier:
-            if spec.operator == ">=":
+            if spec.operator in (">=", "=="):
                 floors[r.name] = spec.version
     for name, minimum in doctor_system.MIN_VERSIONS.items():
         assert floors[name] == minimum, name

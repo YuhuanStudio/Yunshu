@@ -61,8 +61,7 @@ Streams Qwen3-Omni Thinker text + Talker audio as Server-Sent Events. Uses a ser
 `YUNSHU_OMNI_MODEL`.
 
 Native speech uses one turn implementation shared with Chat audio output and Realtime.
-The MiniCPM-o 5.5 speaker implementation is awaiting real-model qualification; its
-advertised served outputs remain text-only until that check passes. It requires
+MiniCPM-o 5.5 speaks through the same routes. It requires
 checkpoint-local voice assets prepared by `scripts/convert_minicpm_voice.py` from
 the release's token2wav files and reference recordings. Missing assets produce an
 explicit error. Its `zh` and `en` reference voices speak clauses as text arrives;

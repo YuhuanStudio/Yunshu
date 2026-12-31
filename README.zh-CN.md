@@ -31,14 +31,14 @@ Yunshu 针对 Qwen3.8-27B、Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 做过调优，
 - 用 `yunshu launch` 即可直接使用 Claude Code、Codex 和 opencode。
 - 支持图像、音频和视频输入；语音转文字、文字转语音、OCR、图像生成和 embeddings 可另外安装扩展包。
 - 通过 WebSocket 或 WebRTC 的实时语音，以及用 MiniMax-H3 生成视频。
-- 服务器端的网页搜索与抓取、代码执行和 MCP 工具。批处理与评估排在交互请求之后运行。
+- 服务器端的网页搜索与抓取、代码执行和 MCP 工具，也可接入需要登录的远程 MCP 服务器（[`yunshu mcp add`](docs/guides/MCP.md)）。批处理与评估排在交互请求之后运行。
 - 本地网页 Console，可查看实时请求、模型、缓存、日志和 API 密钥，并有聊天 Playground，以及在你的项目里运行编程代理的 Agent 页面。
 - 会管理内存：内存不足时请求会等待，或附上原因直接拒绝，不会把 Mac 推进 swap。
 - 默认保护隐私：不收集使用分析，诊断信息也不会包含提示词。
 
 ## 安装
 
-需要 macOS 14 及以上的 Apple Silicon Mac、Python 3.13 和 [uv](https://docs.astral.sh/uv/)。
+需要 macOS 15 及以上的 Apple Silicon Mac、Python 3.13 和 [uv](https://docs.astral.sh/uv/)。
 M5 级别的 Mac 需要 macOS 26.2 及以上，才能使用 NAX 矩阵单元内核；在较旧的 macOS 上 Yunshu 仍可运行，只是不会用到它。
 
 ```bash runnable
@@ -97,11 +97,18 @@ yunshu launch claude      # or: codex, opencode
 | 其他 Qwen3.5 / 3.6 模型 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 使用相同的引擎和缓存；检查点带 MTP 头时支持推测解码。 |
 | GLM-5.3、DeepSeek-V4-Flash | | 大型模型。支持前缀缓存，可选择从 SSD 流式读取专家权重。 |
 | Gemma 4、Qwen-VL、Qwen-Omni 和其他 mlx-vlm 模型 | | 模型支持时可输入图像、音频和视频。 |
+| MiniCPM-o 5.5 | `openbmb/MiniCPM-o-5_5`，在这台 Mac 上转换 | 可用文字、图片和录音对话，能用中文和英文语音回答；暂不支持边听边说的实时对话。在源码目录中用 `scripts/convert_minicpm_o.py` 和 `scripts/convert_minicpm_voice.py` 转换。 |
+| MiniCPM5 与 MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | 支持工具调用和思考；MiniCPM-V 4.6 和 4.7 还可输入图片和视频。 |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | 图像生成、参考图编辑与 RGBA（`uv sync --extra imagegen`；Qwen Research License）。见 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
+| FLUX.2-klein-4B 与 SeedVR2-3B | `mflux-community/flux2-klein-4b-mflux-q4` | 图像生成与按指令修图（FLUX.2 klein）、超分辨率放大（SeedVR2）；需要 `uv sync --extra imagegen`。见 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
 | MiniMax-H3 | `MiniMaxAI/MiniMax-H3`（8-bit 套件） | `/v1/videos` 文生视频，**同步输出立体声音频**（创建、轮询、MP4；可选 4-8 步 Turbo LoRA）。MiniMax H3 社区许可：不适用于欧盟、英国、韩国、美国。见 [docs/guides/VIDEO.md](docs/guides/VIDEO.md)。 |
 | mlx-lm 的纯文本模型 | | 支持工具调用、JSON schema 和 logprobs。 |
 | 语音转文字：Whisper、Qwen3-ASR、Cohere Transcribe 2 与 Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | 通过 mlx-audio 提供 `/v1/audio/transcriptions`。长音频分片执行，主模型在此期间继续解码。Cohere Transcribe 2 支持 14 种语言，可自动识别语言并返回词级时间戳。 |
 | Fish Audio 语音（模型文件需自备） | `realtime1-mini-atd`、`drama-3`、`realtime1-mini-thinker`，在这台 Mac 上转换 | 判断对方是否说完、可复制声音的语音合成，以及听得懂语音的对话模型。Fish Audio 社区许可：个人与研究用途免费，未经 Fish 许可不得作为托管服务。见 [docs/guides/TRANSPORTS.md](docs/guides/TRANSPORTS.md)。 |
+
+<!-- 实时对话通过发布检查、指南写好之后才取消注释；同时删掉 MiniCPM-o 一行里的“暂不支持边听边说”，并链接指南。
+**实时对话（MiniCPM-o 5.5）。** 在 `/v1/realtime` 上边听边说：可以开口打断它，让它看摄像头或屏幕，说话的同时它还能调用工具。第一版的限制：支持中文和英文；没有 WebRTC；不能用自己的声音；没有回声消除，请戴耳机。
+-->
 
 运行 `yunshu doctor -m <model>` 可以确认模型能否放进内存。
 各系列的支持情况见[模型支持](docs/guides/MODEL_SUPPORT.md)。
