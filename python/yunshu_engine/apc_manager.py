@@ -3867,6 +3867,13 @@ class _Coordinator(APCCoordinator):
             maximum = n - 1
         return None
 
+    def _note_own_place(self, key) -> None:
+        """A checkpoint of the server's own that a request with cache marks may restore although it is none of its marks."""
+        tails = self.manager.__dict__.setdefault("_tail_keys", {})
+        tails[key] = True
+        while len(tails) > 1024:
+            tails.pop(next(iter(tails)))
+
     def _publish_checkpoint_policy(self, tokens, extra_hash, policy, signature):
         if policy is None:
             return
@@ -3878,6 +3885,19 @@ class _Coordinator(APCCoordinator):
             ),
             None,
         )
+        if duration is None and len(tokens) in policy.get("own", ()):
+            # the server's own places (fork points, where the prompt parts from another) are no marks of the client: no
+            # TTL, but a later prompt that starts with them may resume there
+            key = _sequence_hash(tokens, extra_hash, self.manager.block_size)
+            self._note_own_place(key)
+            if len(tokens) == policy.get("part_at"):
+                self.manager._part_keys = {
+                    **dict(
+                        list(self.manager.__dict__.get("_part_keys", {}).items())[-255:]
+                    ),
+                    key: True,
+                }
+            return
         if duration is None:
             # an interior fork point rides along with the policy's lengths but is not one of its breakpoints: it has no
             # client TTL to protect and is not the prompt-end tail (StopIteration here failed every such store, 12-12 04:53)
@@ -3890,10 +3910,7 @@ class _Coordinator(APCCoordinator):
         if policy.get("tail") == len(tokens):
             # The server's own prompt-end checkpoint: the next turn of this conversation may resume
             # from it although it is not one of that turn's declared breakpoints.
-            tails = self.manager.__dict__.setdefault("_tail_keys", {})
-            tails[key] = True
-            while len(tails) > 256:
-                tails.pop(next(iter(tails)))
+            self._note_own_place(key)
         policy["written"] = max(policy.get("written", 0), len(tokens))
 
     # Set around a runner generator step and by the round driver for a lone row (it flushes at its own
@@ -4511,6 +4528,14 @@ class _Coordinator(APCCoordinator):
             return 0
         return len(last[0]) if tuple(token_ids[: len(last[0])]) == tuple(last[0]) else 0
 
+    def _parting(self, token_ids, final: int) -> int:
+        """Where this prompt parts from a recent one, when a checkpoint may lie there; else 0."""
+        mgr = self.manager
+        if not (mgr.prefill_alignment and mgr.divergence_cuts):
+            return 0
+        n = mgr.divergence_point(token_ids, self.__dict__.get("keep_prompt", True))
+        return n if mgr.exact_cache_min_tokens <= n < final else 0
+
     def checkpoint_lengths(
         self,
         token_ids,
@@ -4589,13 +4614,32 @@ class _Coordinator(APCCoordinator):
             if not has_media:
                 # a served chat request carries a policy: its interior fork points ride along (a prompt edited below its tip restores one)
                 forks = [n for n in map(cut, mgr.fork_points(final)) if n > 0]
-                if forks:
-                    lengths.extend(forks)
-                    mgr.register_fork_points(token_ids, forks)
+                # and the place where it parts from a recent prompt: a question put behind a growing conversation parts
+                # from the last one just in front of the question, far from any of its marks. A checkpoint like any other
+                # (a fork point is kept only where there is room to spare). Asked once for a request: its answer depends
+                # on what other prompts came in between.
+                if "part" not in policy:
+                    policy["part"] = self._parting(token_ids, final)
+                part = cut(policy["part"]) if policy["part"] else 0
+                # ``points`` names every place a lookup may take, ``writes`` the few that are stored
+                writes = {n for n, _ in policy.get("writes", policy["points"])}
+                if (
+                    part in forks or part in writes or not writes
+                ):  # none: the client wants nothing stored
+                    part = 0
+                policy["part_at"] = part
+                own = frozenset([*forks, part] if part else forks)
+                if own:
+                    policy["own"] = own
                     key = getattr(self, "_current_ids", None)
                     if key is None or len(key) != len(token_ids):
                         key = tuple(token_ids)
-                    self._policy_forks = (key, frozenset(forks))
+                    self._policy_forks = (key, own)
+                if part:
+                    lengths.append(part)
+                if forks:
+                    lengths.extend(forks)
+                    mgr.register_fork_points(token_ids, forks)
             if begin:
                 mgr.begin_request()
                 self._request_generation = mgr._generation
@@ -4631,11 +4675,7 @@ class _Coordinator(APCCoordinator):
         if head and mgr.exact_cache_min_tokens <= head < final:
             lengths.add(head)
             mgr.note_head(token_ids[:head])
-        div = (
-            mgr.divergence_point(token_ids, self.__dict__.get("keep_prompt", True))
-            if mgr.prefill_alignment and mgr.divergence_cuts
-            else 0
-        )
+        div = self._parting(token_ids, final)
         div = cut(div) if div else 0
         if div:
             if (
@@ -6618,6 +6658,13 @@ class YunshuAPCManager(APCManager):
             # after every reply and the re-ask restores an older grid point (Flash-Next 30K: 28672 instead of 29952). One entry, so the overshoot is
             # bounded by one checkpoint; memory pressure (_make_room) can still evict it.
             self._retry_anchor = newest
+            # and the place in front of its last question: the next one is asked behind the same conversation
+            parts = self.__dict__.get("_part_keys", {})
+            parted = max(
+                (k for k in chain if k in parts), key=chain.__getitem__, default=None
+            )
+            if parted is not None:
+                keep.add(parted)
         hit = self._last_hit
         if (
             hit is not None

@@ -1415,6 +1415,8 @@ class RoundDriver:
             spans = _apc.media_token_spans(ids, media)
             media_end = max((end for _, end in spans), default=0)
             t_lookup = time.perf_counter()
+            # the lookup asks for the plan too, before ``_checkpoints`` does
+            row.apc.keep_prompt = row.req.cache_store
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,

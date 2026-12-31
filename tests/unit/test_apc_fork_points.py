@@ -326,3 +326,28 @@ def test_a_fork_point_store_through_the_coordinator_publishes_no_policy_ttl():
     for n in sorted(lengths):
         c._publish_checkpoint_policy(tuple(ids[:n]), 7, policy, None)
     assert policy["written"] == 58624
+
+
+def test_a_request_with_a_checkpoint_policy_restores_a_fork_point():
+    """The fork points were stored for requests with cache marks and refused at their lookup, because they are none of the
+    marks; the test above looks up without marks, as no served chat does."""
+    manager = _mgr(prefill_stride=2048, prefill_alignment=64)
+    ids = list(range(N))
+    c = _coordinator(manager)
+    points = [(896, 300), (58624, 300)]
+    policy = {"points": points, "writes": points, "lookup_points": [896, 58624]}
+    asked = {**policy, "written": 0}
+    c.set_request(ids, asked)
+    lengths = c.checkpoint_lengths(ids, set())
+    for n in lengths:
+        assert manager.store_exact_cache(ids[:n], _cache(n), extra_hash=7)
+        c._publish_checkpoint_policy(
+            tuple(ids[:n]), 7, asked, None
+        )  # as the store does
+    edited = ids[:40000] + [10**6 + k for k in range(N - 40000)]
+    other = _coordinator(manager)
+    other.set_request(edited, {**policy, "written": 0})
+    other.checkpoint_lengths(edited, set())
+    hit = lookup(other, edited)
+    best = max(n for n in lengths if n <= 40000)
+    assert best > 896 and hit is not None and hit["prefix_len"] == best

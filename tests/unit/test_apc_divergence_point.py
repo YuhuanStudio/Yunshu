@@ -155,3 +155,116 @@ def test_a_prompt_that_is_not_to_be_stored_is_answered_and_not_remembered():
     assert recent() == [_ids(1), _ids(2)]
     kept.checkpoint_lengths(_ids(2), set())
     assert len(recent()) == 2
+
+
+def _asked(c, prompt, turns, keep=True):
+    """One request as Claude Code's, with a mark on the system text and one at the end: every turn may be looked up, only the
+    marks and the prompt's end are stored. Returns what it took from the cache."""
+    from mlx_vlm.models.cache import ArraysCache
+
+    tail = (len(prompt) - 1) // 64 * 64
+    places = sorted({128, *(n // 64 * 64 for n in turns), tail})
+    policy = {
+        "points": [(n, 300) for n in places],
+        "writes": [(128, 300), (tail, 300)],
+        "lookup_points": places,
+        "tail": tail,
+        "written": 0,
+    }
+    c.keep_prompt = keep
+    c.set_request(prompt, policy)
+    got = c.lookup(
+        prompt,
+        extra_hash=0,
+        safe_lookup_min=0,
+        suffix_is_text_only=lambda _: True,
+        prefix_has_media=lambda _: False,
+    )
+    hit = got["prefix_len"] if got else 0
+    rec = ArraysCache(1)
+    rec.cache = [mx.ones((1, 2, 3))]
+    for n in c.checkpoint_lengths(prompt, set()):
+        if n > hit and not c.store_declines(n):
+            assert c.store_checkpoint(prompt[:n], [rec])
+    # the reply's own cache, stored when it ends, thins the earlier checkpoints of this conversation
+    c.store_decode_tail([*prompt, 5, 6, 7], [rec])
+    c.release_request(prompt, policy)
+    return hit
+
+
+TALK = list(range(1000, 9000))
+ASK = [7] * 200
+
+
+def _judged(c, others=0):
+    hits, reach = [], []
+    for step in range(5):
+        end = 2000 + 300 * step
+        turns = range(500, end + 1, 300)
+        reach.append(end)
+        hits.append(_asked(c, TALK[:end] + ASK, [*turns, end]))
+        for k in range(others):  # another conversation in between
+            other = [20_000 + k] * (1500 + 200 * step)
+            _asked(c, other, [])
+    return hits, reach
+
+
+@pytest.mark.parametrize("others", [0, 2])
+def test_a_question_put_behind_a_growing_conversation_reads_it_once(others):
+    """Claude Code asks for a judgement in JSON after every step: the conversation so far and one closing instruction, with
+    cache marks. Each parts from the last one in front of the instruction, where nothing was kept: 40,000 tokens were
+    read again each time (12-31, production)."""
+    hits, reach = _judged(_coordinator(_mgr(prefill_alignment=64)), others)
+    assert hits[0] == 0
+    # the second finds where it parts from the first; from the third on only what is new is read
+    for step in (2, 3, 4):
+        assert hits[step] == reach[step - 2] // 64 * 64, hits
+
+
+def test_the_next_turn_with_marks_resumes_at_the_last_ones_end():
+    c = _coordinator(_mgr(prefill_alignment=64))
+    first = list(range(1000, 3000))
+    assert _asked(c, first, [1000]) == 0
+    assert _asked(c, first + [5, 6, 7] + list(range(9000, 9300)), [1000]) >= 1984
+
+
+def test_a_prompt_that_is_not_to_be_kept_is_not_remembered_by_its_lookup():
+    manager = _mgr(prefill_alignment=64)
+    c = _coordinator(manager)
+    c.keep_prompt = False
+    prompt = TALK[:2000]
+    policy = {"points": [(128, 300)], "writes": [(128, 300)], "lookup_points": [128]}
+    c.set_request(prompt, policy)
+    c.lookup(
+        prompt,
+        extra_hash=0,
+        safe_lookup_min=0,
+        suffix_is_text_only=lambda _: True,
+        prefix_has_media=lambda _: False,
+    )
+    assert not manager.__dict__.get("_recent_prompts")
+
+
+def test_the_place_of_parting_is_one_for_a_request_however_many_come_between():
+    manager = _mgr(prefill_alignment=64)
+    c = _coordinator(manager)
+    c.checkpoint_lengths(TALK[:2000] + ASK, set())
+    prompt = TALK[:2300] + ASK
+    policy = {"points": [(128, 300)], "writes": [(128, 300)], "lookup_points": [128]}
+    c.set_request(prompt, policy)
+    planned = c.checkpoint_lengths(prompt, set())
+    assert 1984 in planned and not c.store_declines(1984)
+    for k in range(20):
+        manager.divergence_point([30_000 + k] * 500)
+    assert c.checkpoint_lengths(prompt, set(), begin=False) == planned
+    assert not c.store_declines(1984)
+
+
+def test_a_plan_that_stores_nothing_gets_no_place_of_parting():
+    c = _coordinator(_mgr(prefill_alignment=64))
+    c.checkpoint_lengths(TALK[:2000] + ASK, set())
+    prompt = TALK[:2300] + ASK
+    c.set_request(
+        prompt, {"points": [(128, 300)], "writes": [], "lookup_points": [128]}
+    )
+    assert 1984 not in c.checkpoint_lengths(prompt, set()) and c.store_declines(1984)
