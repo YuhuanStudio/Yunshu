@@ -4,7 +4,7 @@
 
 ``DIR`` is the console's frontend directory, built, with browser-real/duplex.mjs. The talks and what counts as passed
 are check_live_conversation.py's; what is judged is what the page played. Each talk writes a WAV of both sides, the
-page's log, screenshots and the verdict, and the time the page took to lower and to stop its sound when the person cut in.
+page's log, screenshots and the verdict, and the time the page took to lower and to silence its sound when the person cut in.
 Run through gpuq. Never connects to an external server.
 """
 
@@ -108,49 +108,60 @@ def judged(
         return dict(
             verdict="fail", why="the page never sent sound", errors=page["errors"]
         )
-    chunks, calls, errors, gains = [], [], list(page["errors"]), []
-    played = np.zeros(int((spec["seconds"] + LEAD + 30) * live.OUT_RATE), np.float32)
-    text_of_response: list = []
+    calls, errors, gains = [], list(page["errors"]), []
+    queued: list = []  # [start, end, pcm, response] in the speaker's clock
+    heard: list = []  # the same once played or thrown away
+    holds: list = []  # [from, to] in the talk's clock, while the speaker stood still
+    responses: list = []
+    words: list = []  # (response, text) of each piece as it arrived
+    base = None  # talk clock = speaker clock + base + what was held before
     ended = False
+
+    def held_before(t):
+        return sum(
+            max(0.0, min(end if end is not None else t, t) - start)
+            for start, end in holds
+        )
+
     for row in log:
         t = row["t"] - first
         if "play" in row:
-            pcm = np.frombuffer(base64.b64decode(row["play"]["pcm"]), "<f4")
-            at = row["play"]["at"] - first
-            i = max(0, int(at * live.OUT_RATE))
-            played[i : i + pcm.size] = pcm[: max(0, played.size - i)]
-            spans = []
-            frame = live.OUT_RATE // 50
-            for k in range(0, pcm.size, frame):
-                if np.sqrt(np.mean(np.square(pcm[k : k + frame]))) > 0.01:
-                    a, b = (
-                        at + k / live.OUT_RATE,
-                        at + min(k + frame, pcm.size) / live.OUT_RATE,
-                    )
-                    if spans and a - spans[-1][1] < live.GAP_S:
-                        spans[-1][1] = b
-                    else:
-                        spans.append([a, b])
-            chunks.append(
-                dict(
-                    start=at,
-                    end=at + pcm.size / live.OUT_RATE,
-                    text="",
-                    response=text_of_response[-1] if text_of_response else None,
-                    spans=spans,
-                )
+            play = row["play"]
+            if base is None:
+                base = t - play["now"] - held_before(t)
+            pcm = np.frombuffer(base64.b64decode(play["pcm"]), "<f4")
+            queued.append(
+                [
+                    play["at"],
+                    play["at"] + pcm.size / play["rate"],
+                    pcm,
+                    responses[-1] if responses else None,
+                ]
             )
+        elif "held" in row:
+            # the microphone's context never pauses: only the speaker's is held
+            if row["held"]:
+                holds.append([t, None])
+            elif holds and holds[-1][1] is None:
+                holds[-1][1] = t
         elif "flush" in row:
-            chunks = live.cut_chunks(chunks, t)
-            played[max(0, int(t * live.OUT_RATE)) :] = 0
+            now = t - (base or 0.0) - held_before(t)
+            for piece in queued:
+                if piece[1] > now:
+                    keep = max(0, int((now - piece[0]) * live.OUT_RATE))
+                    piece[1], piece[2] = max(piece[0], now), piece[2][:keep]
+            heard += queued
+            queued = []
         elif "gain" in row:
             gains.append((t, row["gain"]))
         elif got := row.get("got"):
             kind = got["type"]
             if kind == "response.created":
-                text_of_response.append(got["response"]["id"])
-            elif kind.endswith("audio_transcript.delta") and chunks:
-                chunks[-1]["text"] += got["delta"]
+                responses.append(got["response"]["id"])
+            elif kind.endswith("audio_transcript.delta"):
+                words.append(
+                    (got.get("response_id"), got["delta"], len(heard) + len(queued) - 1)
+                )
             elif kind == "response.function_call_arguments.done":
                 calls.append(
                     dict(
@@ -164,6 +175,54 @@ def judged(
                     f"{t:.1f}s {got['error'].get('code')}: {got['error'].get('message')}"
                 )
                 ended |= got["error"].get("code") == "duplex_ended"
+    heard += queued
+    stops = [
+        (start - (base or 0.0) - held_before(start), (end or start + 1e9) - start)
+        for start, end in holds
+    ]
+
+    def wall(c):
+        """The talk's clock for a moment of the speaker's."""
+        out, gone = c + (base or 0.0), 0.0
+        for at_c, length in stops:
+            if at_c <= c:
+                gone += length
+        return out + gone
+
+    chunks = []
+    played = np.zeros(int((spec["seconds"] + LEAD + 30) * live.OUT_RATE), np.float32)
+    for index, (start, end, pcm, response) in enumerate(heard):
+        text = "".join(word for _, word, i in words if i == index)
+        edges = sorted({start, end, *(c for c, _ in stops if start < c < end)})
+        for n, (a_c, b_c) in enumerate(zip(edges, edges[1:], strict=False)):
+            piece = pcm[
+                int((a_c - start) * live.OUT_RATE) : int((b_c - start) * live.OUT_RATE)
+            ]
+            at = wall(a_c)
+            i = max(0, int(at * live.OUT_RATE))
+            piece = piece[: max(0, played.size - i)]
+            played[i : i + piece.size] = piece
+            spans = []
+            frame = live.OUT_RATE // 50
+            for k in range(0, piece.size, frame):
+                if np.sqrt(np.mean(np.square(piece[k : k + frame]))) > 0.01:
+                    x, y = (
+                        at + k / live.OUT_RATE,
+                        at + min(k + frame, piece.size) / live.OUT_RATE,
+                    )
+                    if spans and x - spans[-1][1] < live.GAP_S:
+                        spans[-1][1] = y
+                    else:
+                        spans.append([x, y])
+            chunks.append(
+                dict(
+                    start=at,
+                    end=at + piece.size / live.OUT_RATE,
+                    text=text if n == 0 else "",
+                    response=response,
+                    spans=spans,
+                )
+            )
     # the microphone file starts when the page starts to capture, which is when it first sends
     record = dict(
         duration=spec["seconds"] + LEAD,
