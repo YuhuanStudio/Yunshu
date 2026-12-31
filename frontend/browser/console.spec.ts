@@ -25,7 +25,7 @@ type RequestFixture = {
 
 /** Engine routes the console treats as optional (history, memory ledger, effective config, recent requests). */
 const OPTIONAL_ROUTE =
-  /\/v1\/yunshu\/(history|memory|config|downloads|events|service|cors|keys|host|mcp\/servers|requests\/recent|models\/local|models\/[^/]+\/(fit|prepare))(\?|$)/;
+  /\/v1\/yunshu\/(history|memory|config|downloads|events|service|cors|keys|host|mcp\/servers|requests\/recent|models\/local|models\/[^/]+\/(fit|hub|prepare))(\?|$)/;
 
 function createApiFixture() {
   const token = "playwright-only-token";
