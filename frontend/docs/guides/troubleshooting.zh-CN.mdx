@@ -95,7 +95,7 @@ Ctrl-C 或 `kill`（SIGINT 或 SIGTERM）会停止接受新请求，并让运行
 <Accordions>
 <Accordion title="401 Missing or invalid Authorization header">
 
-服务器设置了 `YUNSHU_AUTH_TOKEN`（例如通过 `--auth-token`）。请发送 `Authorization: Bearer <token>`，Anthropic 客户端则发送 `x-api-key: <token>`。没有设置 token 时，推理是开放的，但模型加载、卸载等操作性端点会被拒绝。健康检查、版本和文档路由永远不需要 token。
+服务器设置了 `YUNSHU_AUTH_TOKEN`（例如通过 `--auth-token`）。请发送 `Authorization: Bearer <token>`，Anthropic 客户端则发送 `x-api-key: <token>`。没有设置 token 也没有密钥时，推理是开放的，模型加载、卸载等操作性端点只响应这台 Mac。健康检查、版本和文档路由永远不需要 token。
 
 </Accordion>
 <Accordion title="Cannot connect to http://localhost:8000: nothing is listening there">

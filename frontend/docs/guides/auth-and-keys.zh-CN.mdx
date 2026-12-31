@@ -12,7 +12,7 @@ Yunshu 是单节点、单一操作者的服务器。访问控制分为三层，�
 | 状态 | 推理路由 | 运维路由（加载／卸载模型、设置、密钥、日志、诊断） |
 |---|---|---|
 | 已设置 token | 需要 token | 需要 token |
-| 没有 token 且没有保存的 API 密钥 | 开放 | 拒绝 |
+| 没有 token 且没有保存的 API 密钥 | 开放 | 仅限这台 Mac |
 | `YUNSHU_AUTH_DISABLED=1` | 开放 | 开放 |
 
 <Callout type="warn">

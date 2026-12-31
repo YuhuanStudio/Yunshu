@@ -95,7 +95,7 @@ Ctrl-C or `kill` (SIGINT or SIGTERM) stops accepting new requests and lets runni
 <Accordions>
 <Accordion title="401 Missing or invalid Authorization header">
 
-The server has `YUNSHU_AUTH_TOKEN` set (for example through `--auth-token`). Send `Authorization: Bearer <token>`, or `x-api-key: <token>` from Anthropic clients. Without a token, inference is open, but model load and unload and similar operational endpoints are denied. Health, version and documentation routes never need a token.
+The server has `YUNSHU_AUTH_TOKEN` set (for example through `--auth-token`). Send `Authorization: Bearer <token>`, or `x-api-key: <token>` from Anthropic clients. Without a token or a key, inference is open, and loading models and other operational routes answer only this Mac. Health, version and documentation routes never need a token.
 
 </Accordion>
 <Accordion title="Cannot connect to http://localhost:8000: nothing is listening there">
