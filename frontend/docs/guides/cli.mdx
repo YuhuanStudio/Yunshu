@@ -260,6 +260,7 @@ Smoke-check a running server on the bundled questions: 5 to 20 per set, enough t
 | Subcommand | Purpose |
 |---|---|
 | `roofline` | Matrix-multiply roofline on the local GPU. Options: `--min` (64), `--max` (8192), `--dtype` (`float16`), `--steps` (8). |
+| `memory` | The running server's memory: unified, MLX active, peak and cache, process footprint. Option: `--url`/`-u`. |
 | `latency` | Latency against a running server, after one unmeasured warm-up, with a new prompt each time so the prefix cache cannot answer. Options: `--url`/`-u`, `--model`/`-m`, `--prompt` (32 tokens), `--max-tokens` (64), `--requests`/`-n` (10). |
 | `throughput` | Throughput against a running server. Options: `--url`/`-u`, `--model`/`-m`, `--concurrency`/`-c` (4), `--requests`/`-n` (20), `--max-tokens` (128). |
 

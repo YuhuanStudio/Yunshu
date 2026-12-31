@@ -167,7 +167,7 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 | 子指令 | 用途 |
 |---|---|
 | `list` | 每把金鑰的 id、名稱與權限，不顯示密鑰。 |
-| `create 名稱 [--scope infer\|admin]` | 建立金鑰；密鑰只顯示一次。 |
+| `create NAME [--scope infer\|admin] [--background] [--copy]` | 建立新金鑰，密鑰只顯示一次。`--copy` 放到剪貼簿；`--background` 讓它的請求讓路給其他請求。 |
 | `revoke ID或名稱` | 刪除金鑰。 |
 
 有了 admin 金鑰之後，透過 HTTP 修改金鑰、設定、CORS 與模型註冊都需要帶上它，本機也一樣。
@@ -215,6 +215,17 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 | `--statusline` / `--no-statusline` | Claude Code：在狀態列顯示即時引擎狀態（預設開啟），除非你已有自己的狀態列。 |
 | `--dry-run` | 只印出設定，不寫入也不啟動工具。 |
 
+### `yunshu mcp`
+
+引擎連接的遠端與本機工具伺服器。見[遠端 MCP 伺服器](/docs/guides/remote-mcp)。
+
+| 子指令 | 用途 |
+|---|---|
+| `add NAME URL` | 新增伺服器。選項：`--transport`、`--scopes`、`--client-id`、`--issuer`、`--config`。 |
+| `login NAME` | 用瀏覽器登入；`--link` 只顯示連結，`--finish` 接收貼上的網址。 |
+| `list`、`status [NAME]` | 列出設定，以及各伺服器的回應。 |
+| `logout NAME`、`remove NAME` | 忘記登入，或移除伺服器。 |
+
 ### `yunshu cache`
 
 檢視並清理 SSD 前綴快取（僅限已啟用的快取）。
@@ -250,11 +261,10 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 |---|---|
 | `roofline` | 在本機 GPU 上量測矩陣乘法 roofline。選項：`--min`（64）、`--max`（8192）、`--dtype`（`float16`）、`--steps`（8）。 |
 | `memory` | 執行中伺服器的記憶體：統一記憶體、MLX active / peak / cache、行程占用。選項：`--url`/`-u`。 |
-| `inference` | 本機行程內的生成效能測試。選項：`--model`/`-m`（路徑）、`--prompt-len`、`--max-tokens`、`--requests`/`-n`、`--batch`/`-b`、`--warmup`。 |
 | `latency` | 對執行中伺服器量測延遲：先送一個不計時的暖身請求，每次使用新的提示，讓前綴快取無法代答。選項：`--url`/`-u`、`--model`/`-m`、`--prompt`（32 token）、`--max-tokens`（64）、`--requests`/`-n`（10）。 |
 | `throughput` | 對執行中伺服器量測吞吐量。選項：`--url`/`-u`、`--model`/`-m`、`--concurrency`/`-c`（4）、`--requests`/`-n`（20）、`--max-tokens`（128）。 |
 
-`roofline` 與 `inference` 會在本機執行 MLX 並使用 GPU；伺服器正忙於實際工作時請勿執行。
+`roofline` 會在本機執行 MLX 並使用 GPU；伺服器正忙於實際工作時請勿執行。
 
 ### `yunshu statusline`
 
