@@ -1092,8 +1092,7 @@ function PlaygroundPage({
     }
   });
   useEffect(() => {
-    if (!model && models.length)
-    {
+    if (!model && models.length) {
       const { model: start, gone } = modelFor(
         connection.baseUrl,
         "chat",
@@ -1107,7 +1106,8 @@ function PlaygroundPage({
   }, [model, models]);
   /** The model chosen for new chats; "" leaves the chat's model as it is. */
   const chosenForNew = () =>
-    modelFor(connection.baseUrl, "chat", models, currentCards()).model?.id ?? "";
+    modelFor(connection.baseUrl, "chat", models, currentCards()).model?.id ??
+    "";
   const followChosen = useRef(() => {});
   followChosen.current = () => {
     const next = !messages.length && !loading && !compare && chosenForNew();
@@ -1348,6 +1348,10 @@ function PlaygroundPage({
   ): CompletionBody {
     // the answer to an approval carries items only Responses takes
     const via = mcpReplay ? "responses" : wireFor(history);
+    // the engine edits the newest picture it is sent
+    const drawnLast = [...history]
+      .reverse()
+      .find((m) => m.images?.some((i) => i.status === "done"));
     return {
       model: cfg.model,
       messages: [
@@ -1383,7 +1387,9 @@ function PlaygroundPage({
                   }),
               ]
             : asked(m),
-          ...(m.images?.length ? { items: replayItems(m.images) } : {}),
+          ...(m.images?.length
+            ? { items: replayItems(m.images, m === drawnLast) }
+            : {}),
         })),
       ],
       temperature: cfg.temperature,
@@ -1430,12 +1436,7 @@ function PlaygroundPage({
     const chat = conversationId.current,
       ctl = (titling.current = new AbortController());
     const { askTitle } = await import("./chat-title.ts");
-    const named = modelFor(
-      connection.baseUrl,
-      "title",
-      models,
-      currentCards(),
-    );
+    const named = modelFor(connection.baseUrl, "title", models, currentCards());
     if (named.gone) return sayGone(named.gone);
     const title = await askTitle(
       connection,
