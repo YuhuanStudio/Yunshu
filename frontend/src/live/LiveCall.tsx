@@ -42,7 +42,7 @@ import {
 import { LiveAsk, useLiveChoice } from "./LiveSetup";
 import { registerCall } from "./call.ts";
 import { isActive, type News, type Task } from "./task-bus";
-import { taskBus } from "./task-shared";
+import { callsWith, taskBus } from "./task-shared";
 import { newsText, taskTools } from "./task-tools";
 
 export interface LiveResult {
@@ -156,6 +156,7 @@ export default function LiveCall({
     try {
       release.current ??= await holdTheCall();
       if (!release.current) throw new Error(t("studio.live.elsewhere"));
+      callsWith(choice);
       await prepareModels(connection, choice, models);
       if (mine !== attempt.current) return speaker.close();
       const tools = taskTools({

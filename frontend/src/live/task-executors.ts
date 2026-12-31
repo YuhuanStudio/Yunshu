@@ -132,12 +132,11 @@ export function pictureExecutor(
  */
 export function searchExecutor(
   connection: () => Connection,
-  choice: () => Partial<LiveChoice>,
+  model: () => string,
   words: () => WorkerWords,
 ): Executor {
   return {
     async run({ task, message, context }, io) {
-      const chosen = choice();
       const c = connection();
       // a later message about a finished task is another single request, with what came before
       const request =
@@ -145,7 +144,7 @@ export function searchExecutor(
           ? message
           : `${task.instructions}\n${task.result ? `Result so far: ${task.result.slice(0, 1000)}\n` : ""}${message}`;
       const body = buildPayload("responses", {
-        model: chosen.task || chosen.main || "",
+        model: model(),
         messages: [{ role: "user", content: withContext(request, context) }],
         temperature: 0.6,
         enable_thinking: false,

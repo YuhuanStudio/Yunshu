@@ -264,6 +264,15 @@ function carried(saved: Record<string, unknown>): Partial<LiveChoice> {
   };
 }
 
+/**
+ * The model a search of the call runs on: the helper that was chosen, or the default for searching; with neither, the
+ * model the person is talking to. The saved choice alone had no name in it when nobody had chosen one.
+ */
+export const searchesWith = (
+  saved: Partial<LiveChoice>,
+  call: Pick<LiveChoice, "main" | "task"> | undefined,
+): string => saved.task || call?.task || call?.main || saved.main || "";
+
 export function loadChoice(): Partial<LiveChoice> {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as unknown;
