@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents working in this repository. `CLAUDE.md` is the full version; this is a short one.
+Guidance for coding agents working in this repository.
 
 ## What Yunshu is
 

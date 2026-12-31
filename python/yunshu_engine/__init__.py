@@ -26,20 +26,6 @@ def __getattr__(name):
         "Request": ".request",
         "RequestStatus": ".request",
         "SamplingParams": ".request",
-        # Diffusion Infrastructure (scheduler + LoRA offloader + distributed coordinator)
-        "DiffusionScheduler": ".diffusion_infra",
-        "SchedulerType": ".diffusion_infra",
-        "NoiseScheduleType": ".diffusion_infra",
-        "DiffusionStep": ".diffusion_infra",
-        "DiffusionLoRAOffloader": ".diffusion_infra",
-        "LoRAAdapter": ".diffusion_infra",
-        "MemoryBudget": ".diffusion_infra",
-        # Mamba / Hybrid KV Cache
-        # Scheduler Mixins
-        # Forward Batch (3-level batch)
-        # Request Lifecycle (state machine + adaptive concurrency)
-        # KV Lifecycle (unified tier management)
-        # Inference Budget (token/time/cost enforcement)
     }
     if name in _lazy:
         import importlib
