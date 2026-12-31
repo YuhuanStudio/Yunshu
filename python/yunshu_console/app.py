@@ -522,6 +522,25 @@ def create_app(
     checkout = source_dir(static_dir or default_static_dir())
 
     # ── local answers (work with the engine down) ───────────────────────
+    @app.get("/console/https.json", include_in_schema=False)
+    async def https_side() -> dict:
+        """Where the same console answers in HTTPS, asked by a page whose browser gives it no microphone."""
+        return {"port": (getattr(app.state, "https", None) or {}).get("port")}
+
+    @app.get("/console/authority.crt", include_in_schema=False)
+    async def authority_certificate() -> Response:
+        """The certificate other devices may trust; public by nature, its key never leaves this Mac."""
+        made = getattr(app.state, "https", None)
+        if not made:
+            raise HTTPException(404, "This console does not serve HTTPS")
+        return Response(
+            await asyncio.to_thread(Path(made["authority"]).read_bytes),
+            media_type="application/x-x509-ca-cert",
+            headers={
+                "Content-Disposition": 'attachment; filename="yunshu-authority.crt"'
+            },
+        )
+
     @app.get("/v1/yunshu/console")
     async def console_state(request: Request) -> dict:
         await check_access(request)

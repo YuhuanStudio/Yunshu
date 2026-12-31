@@ -272,6 +272,9 @@ const studio = {
   "live.state.hold": "按住按鈕說話",
   "live.problem.insecure":
     "瀏覽器不會把麥克風交給不安全的網頁。請用 HTTPS 或在這台 Mac 上（localhost）開啟控制台。",
+  "live.secure.open": "用 HTTPS 開啟",
+  "live.secure.why":
+    "瀏覽器只把麥克風和鏡頭交給 HTTPS 的網頁。按下面的按鈕換成 HTTPS，你的對話、筆記和設定會一起帶過去。第一次瀏覽器會警告憑證是這台 Mac 自己做的，選擇繼續即可。",
   "live.problem.denied":
     "沒有取得麥克風權限。請在瀏覽器的網站設定中允許，再試一次。",
   "live.problem.nomic": "找不到麥克風。",

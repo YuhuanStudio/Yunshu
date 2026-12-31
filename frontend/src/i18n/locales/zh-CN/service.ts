@@ -52,6 +52,12 @@ const service: Shape<typeof zh> = {
   "network.exposure": "可访问范围",
   "network.exposureHelp":
     "仅本机表示只有这台电脑能连；局域网表示同网络的其他设备也能连。",
+  "network.https": "其他设备的 HTTPS 地址",
+  "network.httpsHelp":
+    "手机和其他电脑要用麦克风、摄像头或通知时，用这个地址。第一次会看到证书警告；安装证书就不会再出现。",
+  "network.httpsOpen": "用 HTTPS 打开",
+  "network.httpsInstall": "安装证书",
+  "network.httpsScope": "证书只能用于局域网地址。",
   "network.loopback": "仅本机",
   "network.lan": "局域网可访问",
   "network.cmdLocal": "改为仅本机",

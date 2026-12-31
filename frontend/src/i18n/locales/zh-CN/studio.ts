@@ -272,6 +272,9 @@ const studio = {
   "live.state.hold": "按住按钮说话",
   "live.problem.insecure":
     "浏览器不会把麦克风交给不安全的网页。请用 HTTPS 或在这台 Mac 上（localhost）打开控制台。",
+  "live.secure.open": "用 HTTPS 打开",
+  "live.secure.why":
+    "浏览器只把麦克风和摄像头交给 HTTPS 的网页。按下面的按钮换成 HTTPS，你的对话、笔记和设置会一起带过去。第一次浏览器会警告证书是这台 Mac 自己做的，选择继续即可。",
   "live.problem.denied":
     "没有获得麦克风权限。请在浏览器的网站设置中允许，再试一次。",
   "live.problem.nomic": "找不到麦克风。",

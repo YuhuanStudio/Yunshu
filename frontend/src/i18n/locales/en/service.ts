@@ -56,6 +56,12 @@ const service: Shape<typeof zh> = {
   "network.exposure": "Reachable from",
   "network.exposureHelp":
     "This machine only means no other computer can connect; local network means other devices on it can.",
+  "network.https": "HTTPS address for other devices",
+  "network.httpsHelp":
+    "For the microphone, the camera or notifications on a phone or another computer. The first visit shows a certificate warning; installing the certificate ends it.",
+  "network.httpsOpen": "Open over HTTPS",
+  "network.httpsInstall": "Install the certificate",
+  "network.httpsScope": "It is valid for addresses of the local network only.",
   "network.loopback": "This machine only",
   "network.lan": "Local network",
   "network.cmdLocal": "Switch to this machine only",

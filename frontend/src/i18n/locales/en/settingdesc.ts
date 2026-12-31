@@ -423,6 +423,8 @@ const settingdesc = {
     "History API metadata retention window in days; 0 disables age filtering.",
   YUNSHU_CONSOLE:
     "`yunshu serve` also starts the console process (web console, docs, history recorder) as a sibling. It never loads MLX and keeps running when the engine restarts or crashes. `--no-console` turns it off.",
+  YUNSHU_CONSOLE_HTTPS_PORT:
+    "Port on which the console also answers in HTTPS, with a certificate it makes itself. Opened from another device, a browser gives the microphone, the camera and notifications only to HTTPS. Unset: the next port when the console listens on the network; 0 turns it off.",
   YUNSHU_CONSOLE_PORT:
     "Port of the console process. 8100 stays clear of the engine's 8000 and of common dev servers.",
   YUNSHU_HOST:

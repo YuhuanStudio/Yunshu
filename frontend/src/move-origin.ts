@@ -1,0 +1,149 @@
+/**
+ * The console opened over plain HTTP from another device has no microphone, camera or notifications: browsers give them
+ * to HTTPS only. The console process answers there too (`https_port`), but for the browser that is another site, with
+ * none of the chats, notes and settings kept here. So the page that opens it hands them over: the new page asks the one
+ * it was opened from, on the same host, and takes only what it does not have yet.
+ */
+import { useEffect, useState } from "react";
+import { readStoredLibrary, writeLibraryChanges } from "./library-store.ts";
+import { diffLibrary, type Library } from "./playground-library.ts";
+
+const ASK = "yunshu-bring",
+  GIVE = "yunshu-brought",
+  FROM = "from";
+const PREFIX = "yunshu";
+const EMPTY: Library = { presets: [], history: [] };
+
+export interface Carried {
+  settings: Record<string, string>;
+  library: Library;
+}
+
+/** The same page over HTTPS. */
+export const secureAddress = (port: number, at: Location = location) =>
+  `https://${at.hostname}:${port}${at.pathname}?${FROM}=${encodeURIComponent(at.origin)}${at.hash}`;
+
+/** Only the plain-HTTP side of the very same host may hand anything over. */
+export function trustedFrom(from: string | null, at: Location = location) {
+  if (!from) return null;
+  try {
+    const url = new URL(from);
+    return url.origin === from &&
+      url.protocol === "http:" &&
+      at.protocol === "https:" &&
+      url.hostname === at.hostname
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What moves: every setting of the console under its new address; what is there already stays. */
+export function settled(
+  settings: Record<string, string>,
+  from: string,
+  to: string,
+  has: (key: string) => boolean,
+): [string, string][] {
+  return Object.entries(settings)
+    .filter(
+      ([key, value]) => key.startsWith(PREFIX) && typeof value === "string",
+    )
+    .map(([key, value]): [string, string] => [
+      key.replaceAll(from, to),
+      value.replaceAll(from, to),
+    ])
+    .filter(([key]) => !has(key));
+}
+
+async function carried(): Promise<Carried> {
+  const settings: Record<string, string> = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)!;
+    if (key.startsWith(PREFIX)) settings[key] = localStorage.getItem(key)!;
+  }
+  return {
+    settings,
+    library: (await readStoredLibrary(location.origin)) ?? EMPTY,
+  };
+}
+
+/** Opens the console over HTTPS and answers its question for what this browser holds. */
+export function openSecure(port: number): void {
+  const to = `https://${location.hostname}:${port}`;
+  const answer = (e: MessageEvent) => {
+    if (e.origin !== to || e.data?.type !== ASK || !e.source) return;
+    void carried().then((data) =>
+      (e.source as Window).postMessage({ type: GIVE, data }, to),
+    );
+  };
+  window.addEventListener("message", answer);
+  window.open(secureAddress(port), "_blank");
+}
+
+/** At the start of a page opened that way: take what the other page holds. Never longer than `waitMs`. */
+export async function bringOver(waitMs = 4000): Promise<void> {
+  const query = new URLSearchParams(location.search);
+  const from = trustedFrom(query.get(FROM));
+  if (!query.has(FROM)) return;
+  query.delete(FROM);
+  const rest = query.toString();
+  history.replaceState(
+    null,
+    "",
+    `${location.pathname}${rest ? `?${rest}` : ""}${location.hash}`,
+  );
+  const opener = window.opener as Window | null;
+  if (!from || !opener) return;
+  const data = await new Promise<Carried | null>((done) => {
+    const timer = setTimeout(() => done(null), waitMs);
+    window.addEventListener("message", (e) => {
+      if (e.origin !== from || e.source !== opener || e.data?.type !== GIVE)
+        return;
+      clearTimeout(timer);
+      done(e.data.data as Carried);
+    });
+    opener.postMessage({ type: ASK }, from);
+  });
+  if (!data) return;
+  for (const [key, value] of settled(
+    data.settings,
+    from,
+    location.origin,
+    (k) => localStorage.getItem(k) !== null,
+  ))
+    localStorage.setItem(key, value);
+  const here = await readStoredLibrary(location.origin);
+  if (!here?.history.length && data.library?.history?.length)
+    await writeLibraryChanges(
+      location.origin,
+      diffLibrary(EMPTY, data.library),
+      new Map(),
+    );
+}
+
+/** The port on which this console also answers in HTTPS; null when it does not (or an older console is asked). */
+export async function httpsPort(): Promise<number | null> {
+  try {
+    const answer = await fetch(new URL("https.json", document.baseURI));
+    const port: unknown = answer.ok ? (await answer.json()).port : null;
+    return typeof port === "number" ? port : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The same, for a page that shows it: undefined until it is known. */
+export function useHttpsPort(wanted = true): number | null | undefined {
+  const [port, setPort] = useState<number | null | undefined>(undefined);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    void httpsPort().then((p) => live && setPort(p));
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return port;
+}

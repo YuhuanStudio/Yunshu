@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import contextlib
 import math
 import os
@@ -94,6 +95,12 @@ def parser() -> argparse.ArgumentParser:
         "--port", "-p", type=int, help="Bind port (default 8100; YUNSHU_CONSOLE_PORT)."
     )
     p.add_argument(
+        "--https-port",
+        type=int,
+        help="Port of the same console over HTTPS, which browsers of other devices need for the microphone and the camera. "
+        "Default: the next port, when the console listens beyond this Mac; 0 turns it off (YUNSHU_CONSOLE_HTTPS_PORT).",
+    )
+    p.add_argument(
         "--engine-token",
         help="Bearer token for reading the engine (YUNSHU_CONSOLE_ENGINE_TOKEN, else YUNSHU_AUTH_TOKEN).",
     )
@@ -111,6 +118,25 @@ def parser() -> argparse.ArgumentParser:
         help="Serve this console build instead of the packaged one (development, tests).",
     )
     return p
+
+
+def https_port(asked: int | None, host: str, port: int) -> int | None:
+    """The port of the HTTPS side, or None. A console only this Mac reaches needs none: localhost counts as secure."""
+    from yunshu_engine import settings
+
+    value = settings.get("YUNSHU_CONSOLE_HTTPS_PORT") if asked is None else asked
+    if value is None:
+        value = 0 if host in ("127.0.0.1", "localhost", "::1") else port + 1
+    if not value:
+        return None
+    if port_busy(host, value):
+        print(
+            f"Warning: port {value} is taken: no HTTPS for other devices (YUNSHU_CONSOLE_HTTPS_PORT names another).",
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
+    return int(value)
 
 
 def run(args: argparse.Namespace) -> None:
@@ -160,9 +186,19 @@ def run(args: argparse.Namespace) -> None:
     # (uvicorn alone waits for them without limit, until launchd kills the job).
     drain = max(0, math.ceil(float(settings.get("YUNSHU_CONSOLE_DRAIN_TIMEOUT"))))
 
+    class Beside(uvicorn.Server):
+        """The HTTPS port: starts and ends with the first server, which alone hears signals."""
+
+        def capture_signals(self) -> Any:
+            return contextlib.nullcontext()
+
     class Server(uvicorn.Server):
+        beside: asyncio.Task[None] | None = None
+
         async def startup(self, *a: Any, **kw: Any) -> None:
             await super().startup(*a, **kw)
+            if secure is not None and self.started:
+                self.beside = asyncio.create_task(secure.serve())
             # after uvicorn's own handlers, which this one runs after it has written down the sender (B-605)
             signal_sender.watch(paths.home() / "signal-senders.log")
 
@@ -171,6 +207,38 @@ def run(args: argparse.Namespace) -> None:
                 # macOS does not tell Python who sent a signal: say who is young enough to have (B-605)
                 print(shutdown_note(sig), file=sys.stderr, flush=True)
             super().handle_exit(sig, frame)
+
+        async def shutdown(self, *a: Any, **kw: Any) -> None:
+            if secure is not None and self.beside is not None:
+                secure.should_exit = True
+                with contextlib.suppress(Exception, asyncio.CancelledError):
+                    await self.beside
+            await super().shutdown(*a, **kw)
+
+    secure = None
+    if tls_port := https_port(args.https_port, bind_host, bind_port):
+        from . import https
+
+        if made := https.prepare(paths.home()):
+            cert, key, authority = made
+            secure = Beside(
+                uvicorn.Config(
+                    app,
+                    host=bind_host,
+                    port=tls_port,
+                    log_level=args.log_level,
+                    lifespan="off",  # the first server's
+                    timeout_graceful_shutdown=drain,
+                    ssl_certfile=str(cert),
+                    ssl_keyfile=str(key),
+                )
+            )
+            app.state.https = {"port": tls_port, "authority": str(authority)}
+            print(
+                f"Yunshu console https://<this Mac>:{tls_port}/console/  (for other devices: microphone and camera)",
+                file=sys.stderr,
+                flush=True,
+            )
 
     server = Server(
         uvicorn.Config(

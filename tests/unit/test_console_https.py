@@ -1,0 +1,64 @@
+"""The console's HTTPS side: a certificate made on this Mac, good for the home network and nothing else."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from yunshu_console import cli, https
+
+pytestmark = pytest.mark.skipif(
+    not Path(https.OPENSSL).exists(), reason="needs macOS's openssl"
+)
+
+
+def _verify(ca: Path, cert: Path) -> str:
+    done = subprocess.run(
+        [https.OPENSSL, "verify", "-CAfile", str(ca), str(cert)],
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout + done.stderr
+
+
+def test_the_certificate_is_kept_until_the_names_change_or_it_runs_out(tmp_path):
+    names, addresses = ["localhost", "mac.local"], ["127.0.0.1", "192.168.1.5"]
+    cert, key, ca = https.certificate(tmp_path / "h", names, addresses, now=1000.0)
+    assert ": OK" in _verify(ca, cert)
+    assert key.stat().st_mode & 0o077 == 0
+    assert (ca.parent / "authority.key").stat().st_mode & 0o077 == 0
+    first, authority = cert.read_bytes(), ca.read_bytes()
+    https.certificate(tmp_path / "h", names, addresses, now=2000.0)
+    assert cert.read_bytes() == first
+    https.certificate(tmp_path / "h", names, ["127.0.0.1", "192.168.1.9"], now=2000.0)
+    second = cert.read_bytes()
+    assert second != first
+    https.certificate(
+        tmp_path / "h", names, ["127.0.0.1", "192.168.1.9"], now=1000.0 + 380 * 86400
+    )
+    assert cert.read_bytes() != second
+    # a device that trusted it once needs no second visit
+    assert ca.read_bytes() == authority
+
+
+def test_the_authority_can_sign_nothing_outside_the_home_network(tmp_path):
+    cert, _key, ca = https.certificate(tmp_path / "h", ["bank.example.com"], [])
+    assert "permitted subtree violation" in _verify(ca, cert)
+
+
+def test_only_a_console_beyond_this_mac_answers_in_https(monkeypatch):
+    monkeypatch.setattr(cli, "port_busy", lambda host, port: port == 7001)
+    assert cli.https_port(None, "127.0.0.1", 8100) is None
+    assert cli.https_port(None, "0.0.0.0", 8100) == 8101
+    assert cli.https_port(0, "0.0.0.0", 8100) is None
+    assert cli.https_port(9443, "127.0.0.1", 8100) == 9443
+    assert (
+        cli.https_port(None, "0.0.0.0", 7000) is None
+    )  # taken: said, and HTTP goes on
+
+
+def test_without_openssl_the_console_goes_on(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(https, "OPENSSL", str(tmp_path / "none"))
+    assert https.prepare(tmp_path) is None and "no HTTPS" in caplog.text

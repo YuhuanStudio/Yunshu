@@ -1,3 +1,4 @@
+import { openSecure, useHttpsPort } from "./move-origin.ts";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { copyLabels } from "./copy-labels.ts";
 import { useCallback, useEffect, useState } from "react";
@@ -340,6 +341,7 @@ function useBinds(connection: Connection): Binds {
 
 export function NetworkSection({ connection }: { connection: Connection }) {
   const binds = useBinds(connection);
+  const tls = useHttpsPort();
   let host = "—",
     browserHost = "";
   try {
@@ -400,6 +402,39 @@ export function NetworkSection({ connection }: { connection: Connection }) {
             </StatusIndicator>
           }
         />
+        {tls != null && (
+          <SettingRow
+            divider={false}
+            title={t("service.network.https")}
+            description={
+              <>
+                <span className="block py-0.5">
+                  <Mono>{`https://${browserHost}:${tls}`}</Mono>
+                </span>
+                {t("service.network.httpsHelp")}{" "}
+                {t("service.network.httpsScope")}
+              </>
+            }
+            control={
+              <span className="flex flex-wrap items-center justify-end gap-2">
+                {!isSecureContext && (
+                  <Button
+                    size="sm"
+                    onClick={() => openSecure(tls)}
+                    data-testid="https-open"
+                  >
+                    {t("service.network.httpsOpen")}
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" asChild>
+                  <a href="authority.crt" download data-testid="https-install">
+                    {t("service.network.httpsInstall")}
+                  </a>
+                </Button>
+              </span>
+            }
+          />
+        )}
         <div className="grid gap-4 py-3">
           {(
             [

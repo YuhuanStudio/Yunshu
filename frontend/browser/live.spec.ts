@@ -1089,3 +1089,29 @@ test("the orb stands still for less motion, and rests while the page is hidden",
   await page.waitForTimeout(600);
   expect(await picture()).toBe(hidden);
 });
+
+test("opened over plain HTTP from another device, the call offers the same console over HTTPS", async ({
+  page,
+}) => {
+  await live(page);
+  await page.route("**/console/https.json", (route) =>
+    route.fulfill({ json: { port: 19443 } }),
+  );
+  // what such a page has: no microphone at all
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { value: undefined });
+    window.open = (url) => {
+      document.documentElement.dataset.opened = String(url);
+      return null;
+    };
+  });
+  await chat(page);
+  await callButton(page).click();
+  const change = page.getByTestId("voice-https");
+  await expect(change).toHaveText("用 HTTPS 開啟");
+  await change.click();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-opened",
+    /^https:\/\/[^/]+:19443\/console\/\?from=http/,
+  );
+});

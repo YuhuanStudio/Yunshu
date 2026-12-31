@@ -403,6 +403,8 @@ const settingdesc = {
     "歷史 API 中繼資料的保留天數；0 代表不依時間過濾。",
   YUNSHU_CONSOLE:
     "`yunshu serve` 同時以並行程序啟動主控台程序（網頁主控台、文件、歷史紀錄器）。它不載入 MLX，引擎重新啟動或當機時仍持續運作。`--no-console` 可關閉。",
+  YUNSHU_CONSOLE_HTTPS_PORT:
+    "主控台同時以 HTTPS 提供的連接埠，憑證由主控台自己製作。從其他裝置開啟時，瀏覽器只在 HTTPS 網頁提供麥克風、鏡頭和通知。未設定：主控台對區域網路開放時使用下一個連接埠；0 為關閉。",
   YUNSHU_CONSOLE_PORT:
     "主控台程序的連接埠。8100 避開引擎的 8000 與常見的開發伺服器。",
   YUNSHU_HOST:
