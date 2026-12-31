@@ -259,3 +259,19 @@ test("a local helper gets the whole request in one call, and its answer is the t
     globalThis.fetch = was;
   }
 });
+
+test("spoken approvals keep command parentheses but omit a project with parentheses", async () => {
+  await loadStudioMessages();
+  const task = {
+    id: "t1",
+    title: "count files",
+    question: {
+      id: "q",
+      title: "count files: echo (hello) (/tmp/project (copy))",
+      step: "echo (hello)",
+    },
+  } as unknown as Task;
+  const said = newsText(task, "question");
+  assert.match(said, /echo \(hello\)/);
+  assert.doesNotMatch(said, /\/tmp|project|copy/);
+});

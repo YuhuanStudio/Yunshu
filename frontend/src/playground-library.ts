@@ -27,7 +27,7 @@ export const thinkingFields = (
   v: Thinking,
   levels: readonly Thinking[] = THINKING,
 ) => {
-  const as = v === "on" ? v : thinkingIn(v, levels);
+  const as = thinkingIn(v, levels);
   return as === "auto"
     ? {}
     : as === "on" || as === "off"

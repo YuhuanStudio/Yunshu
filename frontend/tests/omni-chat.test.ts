@@ -169,3 +169,13 @@ test("a mention kept before places were, with names in its id, still opens", () 
   assert.equal(mention.label, "Image generation");
   assert.equal(mention.at, undefined);
 });
+
+test("Taiwan conversion never normalizes protected code and URL bytes", async () => {
+  assert.equal(
+    await toTaiwan("软件 `臺灣` [软件](/臺灣/软件)"),
+    "軟體 `臺灣` [軟體](/臺灣/软件)",
+  );
+  assert.equal(await toTaiwan("软件 `内存"), "軟體 `内存");
+  assert.equal(await toTaiwan("软件 ``x ` 内存``"), "軟體 ``x ` 内存``");
+  assert.equal(await toTaiwan("软件 [软件](/内存"), "軟體 [軟體](/内存");
+});

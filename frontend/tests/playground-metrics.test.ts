@@ -4,6 +4,7 @@ import {
   compareOutputs,
   firstDivergence,
   runStats,
+  type RunTiming,
 } from "../src/playground-metrics.ts";
 
 test("runStats uses usage tokens and excludes TTFT from decode rate", () => {
@@ -89,4 +90,35 @@ test("a finished reply shows the engine's own speed, as the engine's pages do", 
   };
   assert.equal(runStats(run, 10_100).tokensPerSecond, 125);
   assert.equal(runStats(run, 10_100).ttftMs, 90);
+});
+
+test("a tool before the first token does not inflate decode speed", async () => {
+  const { noteTool } = await import("../src/playground-metrics.ts");
+  const run = { start: 0, chunks: 3 } as RunTiming;
+  noteTool(run, 0, true);
+  noteTool(run, 1000, false);
+  run.firstAt = 1000;
+  run.endAt = 3000;
+  assert.equal(runStats(run, 3000).tokensPerSecond, 1);
+});
+
+test("tools after thinking ends do not reduce the thinking duration", async () => {
+  const { noteTool, thinkTime } = await import("../src/playground-metrics.ts");
+  const run = {
+    start: 0,
+    firstAt: 0,
+    thinkStart: 0,
+    thinkEnd: 1000,
+    chunks: 4,
+  } as RunTiming;
+  noteTool(run, 1500, true);
+  noteTool(run, 2500, false);
+  assert.equal(thinkTime(run), 1000);
+});
+
+test("an ongoing tool wait does not lower the live decode rate", async () => {
+  const { noteTool } = await import("../src/playground-metrics.ts");
+  const run = { start: 0, firstAt: 0, chunks: 3 } as RunTiming;
+  noteTool(run, 1000, true);
+  assert.equal(runStats(run, 6000).tokensPerSecond, 2);
 });

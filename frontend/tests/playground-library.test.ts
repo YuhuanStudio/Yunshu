@@ -387,3 +387,13 @@ test("a model with a switch for thinking is never sent an effort it ignores", ()
   assert.equal(thinkingIn("on", THINKING), "medium");
   assert.equal(thinkingIn("low", THINKING_SWITCH), "on");
 });
+
+test("a saved thinking switch follows the selected model's available choices", () => {
+  assert.deepEqual(thinkingFields("on", []), {});
+  assert.deepEqual(thinkingFields("on", THINKING), {
+    reasoning_effort: "medium",
+  });
+  assert.deepEqual(thinkingFields("on", THINKING_SWITCH), {
+    enable_thinking: true,
+  });
+});

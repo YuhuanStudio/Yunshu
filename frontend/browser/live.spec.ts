@@ -1159,3 +1159,43 @@ test("on a page in Traditional Chinese what is spoken is written so, whatever th
     "跟我說說台南的美食",
   );
 });
+
+test("hanging up while the browser grants the call lock releases the late grant", async ({
+  page,
+}) => {
+  const mock = await live(page);
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__callLocked = false;
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: {
+        request: (
+          _name: string,
+          _options: unknown,
+          callback: (lock: object) => Promise<void>,
+        ) =>
+          new Promise<void>((resolve) => {
+            w.__grantCall = () => {
+              w.__callLocked = true;
+              void callback({}).then(() => {
+                w.__callLocked = false;
+                resolve();
+              });
+            };
+          }),
+      },
+    });
+  });
+  await chat(page);
+  await callButton(page).click();
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as any).__grantCall))
+    .toBe("function");
+  await press(page, "結束對話").click();
+  await page.evaluate(() => (window as any).__grantCall());
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__callLocked))
+    .toBe(false);
+  expect(mock.of("session.update")).toHaveLength(0);
+});

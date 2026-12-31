@@ -757,7 +757,12 @@ export interface MessagesState {
   /** Partial JSON of a `web_search` server tool call, by content block index. */
   searches?: Map<
     number,
-    { id?: string; raw: string; kind: NonNullable<SearchProgress["kind"]> }
+    {
+      id?: string;
+      raw: string;
+      input?: Record<string, unknown>;
+      kind: NonNullable<SearchProgress["kind"]>;
+    }
   >;
   /** MCP calls whose input is being streamed, by content block index. */
   mcp?: Map<number, { id: string; raw: string }>;
@@ -823,6 +828,7 @@ function handleMessagesEvent(
     if (block?.type === "server_tool_use" && kind) {
       (state.searches ??= new Map()).set(num(record.index) ?? -1, {
         raw: "",
+        input: obj(block.input),
         kind,
         ...callId(block.id),
       });
@@ -860,7 +866,9 @@ function handleMessagesEvent(
       state.searches?.delete(index);
       let query: unknown;
       try {
-        const input = obj(JSON.parse(pending.raw));
+        const input = pending.raw
+          ? obj(JSON.parse(pending.raw))
+          : pending.input;
         query = input?.query ?? input?.url;
       } catch {
         query = undefined;

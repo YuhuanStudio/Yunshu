@@ -406,3 +406,42 @@ test("without ids, news of a search finds the one with its words", () => {
     ],
   );
 });
+
+test("query correlation takes precedence over the newest unnamed search", () => {
+  const pending = [
+    { status: "searching" as const, query: "first", startedAt: 1 },
+    { status: "searching" as const, startedAt: 2 },
+  ];
+  const merged = mergeSearch(pending, {
+    status: "completed",
+    query: "first",
+    at: 3,
+  });
+  assert.equal(merged[0].status, "completed");
+  assert.equal(merged[0].endedAt, 3);
+  assert.equal(merged[1].status, "searching");
+  assert.equal(merged[1].query, undefined);
+});
+
+test("Messages tools can provide their input in the initial block", async () => {
+  const d = await run("messages", [
+    data(
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: {
+          type: "server_tool_use",
+          id: "s",
+          name: "web_search",
+          input: { query: "initial query" },
+        },
+      },
+      "content_block_start",
+    ),
+    data({ type: "content_block_stop", index: 0 }, "content_block_stop"),
+    data({ type: "message_stop" }, "message_stop"),
+  ]);
+  assert.ok(
+    d.some((x) => x.search?.id === "s" && x.search.query === "initial query"),
+  );
+});
