@@ -17,7 +17,14 @@ from typing import Any
 from yunshu_common import process_group
 
 from . import events, orphans
-from .harness import Adapter, Detection, HarnessError, HarnessProcess, SessionSpec
+from .harness import (
+    MODES,
+    Adapter,
+    Detection,
+    HarnessError,
+    HarnessProcess,
+    SessionSpec,
+)
 from .workspace import resolve_project
 
 MAX_EVENTS = 20_000
@@ -25,6 +32,11 @@ MAX_SESSIONS = 8
 # per watcher: events not yet sent, and watchers per session; a reader that falls behind is ended and resumes by seq
 MAX_QUEUED = 1000
 MAX_SUBSCRIBERS = 16
+
+
+def _check_mode(adapter: Adapter, mode: str) -> None:
+    if mode not in MODES or mode not in getattr(adapter, "modes", ("build",)):
+        raise HarnessError(f"This agent has no {mode} mode.")
 
 
 @dataclass
@@ -55,6 +67,7 @@ class Session:
             "events": len(self.log),
             "pending": list(self.pending.values()),
             "auto_approve_edits": self.spec.auto_approve_edits,
+            "mode": self.spec.mode,
             "error": self.error,
         }
 
@@ -121,6 +134,7 @@ class AgentManager:
         adapter = self.adapters.get(name)
         if adapter is None:
             raise HarnessError(f"Unknown harness {name!r}.")
+        _check_mode(adapter, str(spec_args.get("mode") or "build"))
         for s in list(self.sessions.values()):
             if s.state == "error":
                 await self._finish(s)
@@ -157,15 +171,38 @@ class AgentManager:
     def get(self, sid: str) -> Session | None:
         return self.sessions.get(sid)
 
-    async def send(self, session: Session, text: str) -> None:
+    async def send(
+        self,
+        session: Session,
+        text: str,
+        mode: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> None:
         if session.process is None or session.state in ("closed", "error"):
             raise HarnessError("This session is not running.")
         if session.state in ("running", "waiting_approval"):
             raise HarnessError("The agent is still working on the last message.")
-        session.emit(events.event("user", text=text))
+        change = mode is not None and mode != session.spec.mode
+        if change:
+            _check_mode(self.adapters[session.spec.harness], str(mode))
+        # taken before the first await, so a second message cannot slip in while the mode changes
         session.emit(events.status("running"))
         try:
-            await session.process.send(text)
+            if change:
+                await session.process.set_mode(str(mode))
+            blocks, how = (
+                session.process.attach(attachments) if attachments else ([], [])
+            )
+            session.emit(
+                events.event(
+                    "user", text=text, mode=session.spec.mode, attachments=how or None
+                )
+            )
+            await (
+                session.process.send(text, blocks)
+                if blocks
+                else session.process.send(text)
+            )
         except Exception as e:
             session.emit(events.error(str(e)))
             session.emit(events.status("idle"))

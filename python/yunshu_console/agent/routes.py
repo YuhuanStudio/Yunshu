@@ -3,7 +3,9 @@
 Access (user 12-18): any authenticated console user with the admin scope (the engine token, or an API key with the admin
 scope), from loopback, the LAN or through a key; the person at this Mac (``local_operator``) as everywhere in the console.
 Anyone else, and a key without the admin scope, gets 403. The agent works only inside the configured workspace roots and
-every write and shell command goes through the harness's approval, surfaced here as ``approval`` events.
+every write and shell command goes through the harness's approval, surfaced here as ``approval`` events. A session or a
+message may ask for ``plan`` mode, which only an adapter whose harness enforces it offers (``modes`` in ``/harnesses``):
+nothing is written or changed, and nothing is asked.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -67,15 +69,34 @@ def check_agent_access(request: Request) -> None:
     )
 
 
+class CreateProject(BaseModel):
+    name: str
+
+
 class CreateSession(BaseModel):
     harness: str
     project: str
     model: str | None = None
     auto_approve_edits: bool = False
+    mode: Literal["build", "plan"] = "build"
+    # the settings page; an agent acts on those its ``honours`` lists and ignores the rest
+    max_steps: int | None = Field(default=None, ge=1, le=500)
+    subagents: bool = True
+    sandbox: bool = False
+    project_map: bool = True
+    engine_tools: bool = False  # offer the engine's MCP tools to this session
+
+
+class Attachment(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    mime: str = Field(default="", max_length=100)
+    data: str = Field(max_length=12_000_000)  # base64
 
 
 class Message(BaseModel):
     text: str = Field(min_length=1, max_length=100_000)
+    attachments: list[Attachment] = Field(default_factory=list, max_length=4)
+    mode: Literal["build", "plan"] | None = None
 
 
 class Answer(BaseModel):
@@ -136,11 +157,21 @@ def build_router(
     @router.get("/projects")
     async def projects(request: Request) -> dict[str, Any]:
         check_agent_access(request)
+        workspace.ensure_default()
         return {
             "roots": [str(r) for r in workspace.roots()],
             "configured": [str(r) for r in settings.get("YUNSHU_AGENT_ROOTS")],
             "projects": workspace.projects(),
         }
+
+    @router.post("/projects")
+    async def create_project(request: Request, body: CreateProject) -> dict[str, str]:
+        check_agent_access(request)
+        try:
+            path = workspace.create_project(body.name)
+        except workspace.WorkspaceError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"path": str(path), "name": path.name, "root": str(path.parent)}
 
     @router.get("/sessions")
     async def list_sessions(request: Request) -> dict[str, Any]:
@@ -163,10 +194,17 @@ def build_router(
                     "engine_url": origin(),
                     "api_key": credential(request),
                     "auto_approve_edits": body.auto_approve_edits,
+                    "mode": body.mode,
+                    "max_steps": body.max_steps,
+                    "subagents": body.subagents,
+                    "sandbox": body.sandbox,
+                    "project_map": body.project_map,
+                    "engine_tools": body.engine_tools,
                     "context": info.context,
                     "max_output": info.max_output,
                     "reasoning": info.reasoning,
                     "tools": info.tools,
+                    "vision": info.vision,
                 }
             )
         except workspace.WorkspaceError as e:
@@ -220,7 +258,12 @@ def build_router(
     async def message(request: Request, sid: str, body: Message) -> dict[str, Any]:
         check_agent_access(request)
         try:
-            await mgr.send(find(sid), body.text)
+            await mgr.send(
+                find(sid),
+                body.text,
+                body.mode,
+                [a.model_dump() for a in body.attachments],
+            )
         except HarnessError as e:
             raise HTTPException(409, str(e)) from e
         return {"accepted": True}

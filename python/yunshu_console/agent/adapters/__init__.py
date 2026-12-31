@@ -1,4 +1,4 @@
-"""The harness adapters, one module each; ``registry()`` builds the set the console offers."""
+"""The harness adapters; ``registry()`` builds the set the console offers: the entries of the ACP table."""
 
 from __future__ import annotations
 
@@ -6,12 +6,7 @@ from ..harness import Adapter
 
 
 def registry() -> dict[str, Adapter]:
-    from . import codex, dsh, opencode, pi
+    from .acp import AcpAdapter
+    from .acp_agents import AGENTS
 
-    adapters = [
-        opencode.new_adapter(),
-        codex.new_adapter(),
-        pi.new_adapter(),
-        dsh.new_adapter(),
-    ]
-    return {a.name: a for a in adapters}
+    return {a.name: AcpAdapter(a) for a in AGENTS if not a.withheld}
