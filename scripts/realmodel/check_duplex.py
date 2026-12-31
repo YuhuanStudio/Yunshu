@@ -26,6 +26,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(1, str(ROOT))  # the readback helper is one of the scripts
 
 from yunshu_verify.hermetic import scrub, server_env  # noqa: E402
 
