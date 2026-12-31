@@ -50,7 +50,7 @@ test("settings move under the new address; what is there already stays", () => {
     ),
     [
       ["yunshu.notes", "n"],
-      ["yunshu.default:https://a:2", '{"u":"https://a:2/v1"}'],
+      ["yunshu.default:https://a:2", '{"u":"http://a:1/v1"}'],
     ],
   );
 });
@@ -162,4 +162,36 @@ test("receiver removes its listener on timeout and on success", async () => {
   } finally {
     b.restore();
   }
+});
+
+test("moving a setting's address never rewrites note text or a secret", () => {
+  const from = "http://a:1",
+    to = "https://a:2";
+  assert.deepEqual(
+    settled(
+      {
+        "yunshu.notes": `notes link to ${from}`,
+        "yunshu.agent.secrets": JSON.stringify({ id: `secret-${from}` }),
+        "yunshu.console.rememberedToken": JSON.stringify({
+          baseUrl: from,
+          token: `secret-${from}`,
+        }),
+        "yunshu.console.url": from,
+        "yunshu.console.defaults:http://a:10": "other service",
+      },
+      from,
+      to,
+      () => false,
+    ),
+    [
+      ["yunshu.notes", `notes link to ${from}`],
+      ["yunshu.agent.secrets", JSON.stringify({ id: `secret-${from}` })],
+      [
+        "yunshu.console.rememberedToken",
+        JSON.stringify({ baseUrl: to, token: `secret-${from}` }),
+      ],
+      ["yunshu.console.url", to],
+      ["yunshu.console.defaults:http://a:10", "other service"],
+    ],
+  );
 });

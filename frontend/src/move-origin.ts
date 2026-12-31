@@ -46,13 +46,35 @@ export function settled(
   to: string,
   has: (key: string) => boolean,
 ): [string, string][] {
+  const address = (value: string) =>
+    value === from || value.startsWith(`${from}/`)
+      ? to + value.slice(from.length)
+      : value;
+  const setting = (key: string, value: string): string => {
+    if (key === "yunshu.console.url") return address(value);
+    if (key === "yunshu.console.rememberedToken") {
+      try {
+        const token = JSON.parse(value);
+        if (typeof token?.baseUrl === "string")
+          return JSON.stringify({ ...token, baseUrl: address(token.baseUrl) });
+      } catch {
+        /* Keep unreadable data as it was. */
+      }
+    }
+    return value;
+  };
   return Object.entries(settings)
     .filter(
       ([key, value]) => key.startsWith(PREFIX) && typeof value === "string",
     )
     .map(([key, value]): [string, string] => [
-      key.replaceAll(from, to),
-      value.replaceAll(from, to),
+      key.replaceAll(from, (match, offset: number) => {
+        const after = key[offset + match.length];
+        return after === undefined || after === "/" || after === ":"
+          ? to
+          : match;
+      }),
+      setting(key, value),
     ])
     .filter(([key]) => !has(key));
 }
