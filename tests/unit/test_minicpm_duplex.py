@@ -729,3 +729,17 @@ def test_a_second_after_a_whole_word_does_not_glue_the_next_one_to_it(live):
 def test_a_session_closed_before_it_began_closes(live):
     session = DuplexSession(live.model, live.processor, config=DuplexConfig())
     session.close()
+
+
+def test_a_live_row_alone_is_stepped_without_resting_between_advances(live):
+    from tests.support.driver_runner import driver_runner
+    from tests.support.round_driver_generic_support import TinyLM
+
+    runner = driver_runner(TinyLM())
+    row = DuplexRow(lambda: Backend(live), lambda: None)
+    runner.add_duplex(row)
+    runner.driver.step()  # the first advance: the row is in the middle of its start
+    assert row.ready
+    runner._drive_slice_body(False)
+    assert not runner._resting, "the next slice would wait REST_S"
+

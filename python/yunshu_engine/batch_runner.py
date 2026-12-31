@@ -4367,7 +4367,9 @@ class BatchRunner(SliceHost):
                 # A call still preparing on the MLX executor has no row yet.
                 # Conservatively treat it as primary until its metadata arrives.
                 preparing = self.inflight() > len(active) + len(self._pending)
-                primary = POLICY.interactive_present(
+                # a live conversation is interactive work of this runner: without it here the slices would take
+                # their turns at rest (REST_S each), 1 s for a spoken second of fifty advances
+                primary = self.duplex_ready() or POLICY.interactive_present(
                     (j.priority for j in [*active, *self._pending]), preparing
                 )
                 # nothing here but paused background rows: the interactive work is another runner's or not text
