@@ -13,12 +13,13 @@ import secrets
 import shutil
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from yunshu_common import process_group
 
-from . import events, orphans
+from . import events, lease, orphans
 from .harness import (
     MODES,
     Adapter,
@@ -71,6 +72,7 @@ class Session:
     group_watch: asyncio.Task[None] | None = None
     error: str | None = None
     log_bytes: int = 0
+    revoke: lease.Revoke | None = None  # takes back the engine key made for it
     # whoever started the session approves with it; told once, to them, and kept out of the summary, the log and the
     # agent's own process
     secret: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
@@ -155,7 +157,12 @@ class AgentManager:
     def detect(self) -> list[Detection]:
         return [a.detect() for a in self.adapters.values()]
 
-    async def create(self, spec_args: dict[str, Any]) -> Session:
+    async def create(
+        self,
+        spec_args: dict[str, Any],
+        lend: Callable[[str], Awaitable[tuple[str, lease.Revoke | None]]] | None = None,
+    ) -> Session:
+        """``lend(session id)`` gives the engine credential the agent is to hold."""
         name = str(spec_args["harness"])
         adapter = self.adapters.get(name)
         if adapter is None:
@@ -190,6 +197,8 @@ class AgentManager:
         self.sessions[session.id] = session
         session.emit(events.status("starting"))
         try:
+            if lend is not None:
+                spec.api_key, session.revoke = await lend(sid)
             session.process = adapter.create(spec, emit)
             await session.process.start()
             if session.id not in self.sessions or session.state == "closed":
@@ -283,6 +292,9 @@ class AgentManager:
                 await session.process.close()
             if proc := getattr(session.process, "proc", None):
                 await asyncio.to_thread(orphans.forget, proc.pid)
+        if revoke := session.revoke:
+            session.revoke = None
+            await revoke()
         await asyncio.to_thread(
             shutil.rmtree, session.spec.private_home, ignore_errors=True
         )

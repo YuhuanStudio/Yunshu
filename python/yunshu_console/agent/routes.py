@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from functools import partial
 from typing import Any, Literal
 
 import httpx
@@ -25,7 +26,7 @@ from starlette.responses import StreamingResponse
 
 from yunshu_engine import settings
 
-from . import workspace
+from . import lease, workspace
 from .adapters import registry
 from .harness import HarnessError
 from .manager import AgentManager
@@ -227,7 +228,6 @@ def build_router(
                     "project": body.project,
                     "model": model_id,
                     "engine_url": origin(),
-                    "api_key": credential(request),
                     "auto_approve_edits": body.auto_approve_edits,
                     "mode": body.mode,
                     "max_steps": body.max_steps,
@@ -240,7 +240,8 @@ def build_router(
                     "reasoning": info.reasoning,
                     "tools": info.tools,
                     "vision": info.vision,
-                }
+                },
+                lend=partial(lease.inference_credential, origin(), credential(request)),
             )
         except workspace.WorkspaceError as e:
             raise HTTPException(403, str(e)) from e

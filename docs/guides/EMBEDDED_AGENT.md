@@ -47,9 +47,11 @@ enough. Scripts send the `approval_secret` of the create answer as `X-Yunshu-App
   or terminal access of its own. Where an agent has a sandbox of its own (Qwen Code and Claude Code take the sandbox
   setting; Codex plans in a read-only one), that is the only wall, and it is the agent's.
 - What asks before it acts is the agent's own behaviour. Review what you allow.
-- The agent is given the console's engine credential, in its environment or its private config. That config is in the
-  session's own folder under `~/.yunshu/agent/` and is removed with the session. On an engine protected by a single token
-  (`YUNSHU_AUTH_TOKEN`), or a remote engine reached with an admin token, what the agent holds can manage the engine.
+- The agent is given an engine credential for inference only, in its environment or its private config. Where the console's
+  own credential has admin rights, the console makes an `infer` key for the session (it shows on the Keys page as
+  `agent-...`) and deletes it when the session ends; a key left by a console that was killed expires after 7 days. The
+  config is in the session's own folder under `~/.yunshu/agent/`, removed with the session. This limits what the agent is
+  handed, not what it can read: credentials kept in files of your user are within its reach like any other file.
 - A project's own agent settings, plugins, hooks and MCP servers are not loaded; where an agent cannot be told not to load
   them, the console refuses to start it in that project and says why. Instruction files (`AGENTS.md`, `CLAUDE.md`) are read.
 
