@@ -44,9 +44,6 @@ LEFT_ROUTES = {
 LEFT_SESSION_FACTS = {"created": "the list keeps the engine's order"}
 LEFT_WORDS = {
     "x_yunshu_model": "open: the live settings name the model themselves (live-models.ts)",
-    "x_yunshu_speech_model": "open: the live settings pick the speech model themselves",
-    "x_yunshu_voices": "open: the live settings list voices of their own",
-    "x_yunshu_duplex": "open: live talk chooses full duplex by it (feat/live-duplex-page)",
     "x_yunshu_notice": "open: what a live session says it cannot do",
     "x_yunshu_speak_threshold": "no control: the engine's own default",
     "x_yunshu_transcript_alignment": "open: where an interrupted reply was heard to",

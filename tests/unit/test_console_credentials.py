@@ -67,6 +67,25 @@ def test_an_admin_console_key_is_never_lent(keys):
     assert not reader.has_scope(lent, "admin") and creds.lent() == lent
 
 
+def test_the_console_goes_on_after_the_first_key_of_a_server_started_by_hand(keys):
+    """Nothing configured, then `yunshu keys create phone`: every chat of the console was refused with 401."""
+    store, path = keys
+    creds = credentials.Credentials(None, None)
+    assert creds.lent() is None  # open server: nothing to lend, and no key made
+    assert not path.exists() or not KeyFileReader(path).has_keys()
+    _rec, phone = store.create("phone", ["infer"])
+    creds = credentials.Credentials(None, None)
+    here, lan = (
+        _conn("/v1/chat/completions"),
+        _conn("/v1/chat/completions", peer="192.0.2.7"),
+    )
+    assert console._lend_token(here, creds.lent)
+    lent = creds.lent()
+    assert lent != phone and KeyFileReader(path).has_scope(lent, "infer")
+    assert not KeyFileReader(path).has_scope(lent, "admin")
+    assert not console._lend_token(lan, creds.lent)
+
+
 def test_without_keys_or_with_a_static_token_nothing_changes(keys):
     assert credentials.Credentials("t", "t").recorder(URL, "/v1/yunshu/status") == "t"
     assert credentials.Credentials(None, None).lent() is None
