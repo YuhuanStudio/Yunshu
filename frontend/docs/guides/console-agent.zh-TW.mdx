@@ -1,0 +1,39 @@
+---
+title: 主控台裡的代理
+description: 在瀏覽器裡讓程式代理在你的資料夾裡工作，每個變更都經你同意。
+---
+
+側欄的**代理**。選代理和專案資料夾，說要做什麼，看它讀檔、改檔、執行指令。寫檔或執行指令前，它會先顯示要做什麼（修改顯示差異），等你按**允許**、**本次工作階段允許修改**或**拒絕**。在 Codex 裡按**拒絕**也會結束這一回合。
+
+## 安裝代理
+
+Yunshu 不會下載任何東西。請自己安裝要用的代理；頁面會列出找到的代理，沒找到的顯示安裝指令。全部透過 [Agent Client Protocol](https://agentclientprotocol.com) 驅動。
+
+| 代理 | 安裝 |
+|---|---|
+| opencode | `npm install -g opencode-ai` |
+| Codex | `npm install -g @agentclientprotocol/codex-acp` |
+| Claude Code | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| pi | `npm install -g @earendil-works/pi-coding-agent pi-acp` |
+| Qwen Code | `npm install -g @qwen-code/qwen-code` |
+| Gemini CLI | `npm install -g @google/gemini-cli` |
+| Goose | `brew install block-goose-cli` |
+| Kimi Code | `npm install -g @moonshot-ai/kimi-code` |
+| Mistral Vibe | `uv tool install mistral-vibe` |
+
+Codex、Claude Code 和 pi 除了代理本身，還需要指令裡一起裝的轉接程式。不提供 DeepSeek Harness：它執行指令前不會詢問。
+
+## 資料夾與權限
+
+代理只在 `YUNSHU_AGENT_ROOTS` 列出的資料夾裡工作（預設 `~/Projects`，可在設定中修改）。預設只有這台 Mac 上的瀏覽器能操作；在這台 Mac 設定 `YUNSHU_AGENT_FROM_LAN=1` 才允許其他機器。
+
+每個代理有自己的私有家目錄，不會讀取你原本的代理設定，專案裡的設定也不能代你同意任何事。專案的指示檔（`AGENTS.md`、`CLAUDE.md`）會讀取。宣告了外掛的專案，opencode 不會啟動。
+
+## 工作階段中
+
+- 每則訊息最多附四個檔案，每個 8 MB。
+- 開始前打開**引擎工具**，代理就能請這台 Mac 畫圖或說話，每次使用都先詢問；圖像模型要先載入。
+- **規劃**模式：opencode、Codex、pi、Qwen Code、Gemini CLI 支援。
+- 在另一台裝置打開同一工作階段可即時跟看，任一裝置都能回覆詢問。
+
+在終端機使用代理，見[代理](/docs/guides/agents)。

@@ -1,0 +1,45 @@
+---
+title: Chat
+description: Talk with a model in the browser, give it files and tools, and point at what to use with @.
+---
+
+Open `http://127.0.0.1:8100/console/`. The console opens on the chat. Pick a model below the message box, write, press `Enter`.
+
+## Give it something to work with
+
+- **Files**: drop or paste pictures, documents and text files, or use the add button. Sound and video can be attached when the model takes them.
+- **Web search**: the switch below the box. The reply cites the pages it used.
+- **Thinking**: shown apart from the reply.
+
+## `@` names what to use
+
+Type `@` in the message box and pick:
+
+| What | Examples |
+|---|---|
+| A tool | image generation, edit picture, web search, read a page, run code, read aloud, transcribe |
+| A connector | an MCP server you added |
+| A coding agent | the message goes to an agent session in your project |
+| A skill | written instructions for a kind of task |
+| A note | one of your notes |
+| A file | one already in the chat |
+
+A tool that cannot work now says why: no picture model installed, the chat model cannot call tools, code execution is off (`YUNSHU_CODE_EXECUTION=1` turns it on).
+
+## Work with a reply
+
+Edit a message and send it again, regenerate and switch between versions, branch a new chat from a message, translate a reply, have it read aloud, or keep it as a note.
+
+The chat's tools hold saved prompts and presets, text from a picture, a tool-call and structured-output tester, and a comparison of two models side by side.
+
+## Where chats are kept
+
+In this browser. The sidebar lists them and searches inside them. Export a chat as Markdown or JSON to keep it elsewhere; the JSON can be imported again.
+
+{/* when proved: With MiniCPM-o 5.5 or Qwen3-Omni the reply can come as speech that plays while it is written, in a voice you choose. */}
+
+## Related
+
+- [Studio](/docs/guides/studio)
+- [Projects, groups and notes](/docs/guides/workspace)
+- [Web search](/docs/guides/web-search)

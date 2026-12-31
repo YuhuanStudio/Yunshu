@@ -1,0 +1,57 @@
+---
+title: MiniCPM-o 5.5
+description: 看得懂文字、圖片、影片和語音，用文字或語音回答的模型。
+---
+
+MiniCPM-o 5.5 是 35B 的專家混合（MoE）模型，讀文字、圖片、影片和語音，用文字或語音回答（中文和英文）。授權：Apache-2.0。載入後約佔 22 GB 記憶體，說話時約 24 GB。
+
+## 取得模型
+
+把官方版本（73 GB 的 bf16 分片；磁碟上一次只需要一個分片）轉成 4-bit，再加上聲音。在原始碼目錄裡執行：
+
+```bash
+python scripts/convert_minicpm_o.py openbmb-MiniCPM-o-5_5/ MiniCPM-o-5_5-4bit/
+python scripts/convert_minicpm_voice.py RELEASE_VOICE_DIR MiniCPM-o-5_5-4bit/
+yunshu serve -m MiniCPM-o-5_5-4bit
+```
+
+`RELEASE_VOICE_DIR` 放官方的 `token2wav_causal_vocoder` 資料夾和兩段參考錄音。轉換聲音需要 `onnx` 和 `onnxruntime`，執行服務不需要。
+
+## 圖片
+
+```bash
+curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
+  "model": "MiniCPM-o-5_5-4bit",
+  "messages": [{"role": "user", "content": [
+    {"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}},
+    {"type": "text", "text": "這裡寫了什麼？"}]}]}'
+```
+
+一則訊息可以放多張圖片，前面回合的圖片也能接著問。
+
+## 影片
+
+`video_url` 會轉成一張張標有時間的圖片，因此可以問什麼時候發生了什麼。整段影片最多平均取八個畫面，比畫面間隔還短的事可能看不到。影片的聲音不會被聽到。
+
+## 語音回答
+
+```bash
+curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
+  "model": "MiniCPM-o-5_5-4bit",
+  "modalities": ["text", "audio"],
+  "audio": {"voice": "en", "format": "wav"},
+  "messages": [{"role": "user", "content": "Say hello and count to five."}]}'
+```
+
+`voice` 可選 `zh` 或 `en`。`stream: true` 時，聲音以 24 kHz PCM16 在回答生成的同時送出。`/v1/omni/speech/stream` 和 Realtime API 使用相同的聲音。
+
+## 工具與前綴快取
+
+`tools` 的用法和其他模型相同。含圖片、影片或音訊的對話，下一回合會沿用已算過的部分。
+
+## 限制
+
+- 尚未提供邊說邊聽（全雙工）。
+- 只有官方的兩種聲音，不能使用自己的聲音。
+- 一段影片最多取八個畫面，聲音會忽略。
+- 不提供一個請求裡跑多段獨立對話：同時送出多個請求，伺服器會並行處理。

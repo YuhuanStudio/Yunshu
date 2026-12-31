@@ -1,0 +1,38 @@
+---
+title: Remote MCP servers
+description: Connect Yunshu to tool servers that need a sign-in, and let a model use them.
+---
+
+```bash
+yunshu mcp add design https://mcp.example.com/mcp
+yunshu mcp login design      # opens the browser and shows the link
+yunshu mcp status
+yunshu mcp logout design
+```
+
+Yunshu finds the sign-in page, keeps the token in `~/.yunshu/mcp/` (readable by you only) and renews it. A running server picks up the change within seconds. The server never opens a browser itself: until you sign in, its status says `auth_required` and names the command.
+
+In the console, **Settings → MCP** does the same: add, sign in, choose which tools may run without asking.
+
+## Signing in from another machine
+
+The link opens on any device. Over SSH, or where nobody can answer a question, use:
+
+```bash
+yunshu mcp login design --link
+pbpaste | yunshu mcp login design --finish
+```
+
+After you agree, the browser lands on a `127.0.0.1` address that does not load there. Copy that address and give it to the second command within ten minutes.
+
+## Use it in a request
+
+| API | Field |
+|---|---|
+| Responses | `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]` |
+| Messages | `"mcp_servers":[{"type":"url","name":"design"}]` |
+| Chat Completions | `"mcp_servers":["design"]` |
+
+This needs an admin key, or the Mac itself when no key is set. Responses asks before a tool runs unless the tool is in the server's `auto_approve` list; Chat Completions and Messages offer only the tools on that list. In chat, switch a server on for the conversation.
+
+What you let a model send to a remote server leaves this Mac, and may cost money on your account there. More in [MCP](/docs/api/mcp).
