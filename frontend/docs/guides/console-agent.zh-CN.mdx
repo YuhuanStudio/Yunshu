@@ -17,23 +17,24 @@ Yunshu 不会下载任何东西。请自行安装想用的代理；页面会列�
 | pi | `npm install -g @earendil-works/pi-coding-agent pi-acp` |
 | Qwen Code | `npm install -g @qwen-code/qwen-code` |
 | Gemini CLI | `npm install -g @google/gemini-cli` |
-| Goose | `brew install block-goose-cli` |
-| Kimi Code | `npm install -g @moonshot-ai/kimi-code` |
-| Mistral Vibe | `uv tool install mistral-vibe` |
 
-Codex、Claude Code 和 pi 除了代理本身，还需要命令里一并安装的适配程序。不提供 DeepSeek Harness：它执行命令前不会询问。
+Codex、Claude Code 和 pi 除了代理本身，还需要命令里一并安装的适配程序。只提供实际试过的代理：Goose、Kimi Code、Mistral Vibe 暂未提供；DeepSeek Harness 不提供，因为它执行命令前不会询问。
 
-## 文件夹与权限
+## 文件夹限制了什么、没限制什么
 
-代理只在 `YUNSHU_AGENT_ROOTS` 列出的文件夹里工作（默认 `~/Projects`，可在设置中修改）。默认只有这台 Mac 上的浏览器能操作；在这台 Mac 上设置 `YUNSHU_AGENT_FROM_LAN=1` 才允许其他机器。
+会话的项目必须在 `YUNSHU_AGENT_ROOTS` 里（默认 `~/Projects`，可在设置中修改）。文件夹是代理**开始**的地方，不是把它关住的墙：它是以你的用户身份运行的普通程序，不用询问就能读其他文件，你允许的命令能改动你能改的任何东西。请看清楚再允许。
 
-每个代理有独立的私有主目录，不读取你原有的代理设置，项目里的设置也不能替你批准任何事。项目的指令文件（`AGENTS.md`、`CLAUDE.md`）会被读取。声明了插件的项目，opencode 不会启动。
+## 谁能允许
+
+默认只有这台 Mac 上的浏览器能操作代理；`YUNSHU_AGENT_FROM_LAN=1` 才允许其他机器，并且需要管理权限。开启会话的浏览器会保存该会话的密钥串，代理自己的命令因此无法替自己放行；其他浏览器可以查看或停止，但不能放行。代理只拿到仅限推理的密钥，会话结束即删除。
+
+项目自身的代理设置、插件、hook 和 MCP 服务器都不会加载；无法让某个代理不加载时，它不会在该项目启动，并说明原因。指令文件（`AGENTS.md`、`CLAUDE.md`）会被读取。
 
 ## 会话中
 
 - 每条消息最多附四个文件，每个 8 MB。
 - 开始前打开**引擎工具**，代理可以请这台 Mac 画图或说话，每次使用都先询问；图像模型需要先加载。
 - **规划**模式：opencode、Codex、pi、Qwen Code、Gemini CLI 支持。
-- 在另一台设备打开同一会话可实时跟看，任一设备都能回应询问。
+- 在另一台设备打开同一会话可实时跟看。
 
 在终端里使用代理，见[代理](/docs/guides/agents)。

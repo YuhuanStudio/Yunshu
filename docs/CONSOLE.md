@@ -1,7 +1,7 @@
 # Yunshu console
 
 > Console docs: the maintained, translated version of this page is `/docs/getting-started/console` (source `frontend/docs/getting-started/console.mdx`). This file stays as the repository-side reference read by tooling.
-The console is a local web app for Yunshu. In the browser you can chat, create pictures and speech, run a coding agent,
+The console is Yunshu's workbench, a web app on your own Mac. In the browser you can chat, create pictures and speech, run a coding agent,
 keep notes, and see and manage the engine: its requests, models, prefix cache, API keys and settings.
 
 It is a single-page app served by its own light process (`yunshu console`, see [The console process](#the-console-process)).
@@ -317,20 +317,25 @@ earlier versions and show how they connect. All three are kept only in the brows
 
 ### Agent
 
-A coding agent that works in a project folder on your Mac, against the model you are serving. Pick opencode, Codex, pi, Qwen Code, Gemini CLI, Goose, Claude Code, Kimi Code or Mistral Vibe, pick a project, say what to do, and watch it read, edit and run commands. Before it changes a file or runs a command it shows what it will do (a diff for edits) and waits for **Allow**, **Allow edits this session** or **Deny**. In Codex, **Deny** also ends the turn.
+A coding agent that works in a project folder on your Mac, against the model you are serving. Pick opencode, Codex,
+Claude Code, pi, Qwen Code or Gemini CLI, pick a project, say what to do, and watch it read, edit and run commands.
+Before it changes a file or runs a command it shows what it will do (a diff for edits) and waits for **Allow**,
+**Allow edits this session** or **Deny**. In Codex, **Deny** also ends the turn. You install agents yourself; the page
+shows the command and the console downloads nothing. The console drives them through the
+[Agent Client Protocol](https://agentclientprotocol.com).
 
-The console talks to every agent the same way, through the [Agent Client Protocol](https://agentclientprotocol.com). You install agents yourself; the page shows the command and the console downloads nothing. Each runs with a private home under the console's own directory, so your own agent settings are not read, and a project's settings cannot approve anything. The project's instruction file (`AGENTS.md`, or the agent's own such as `CLAUDE.md`) is read. opencode does not start in a project that declares opencode plugins, because it would run them without asking. Plan mode is offered by opencode, Codex, pi, Qwen Code and Gemini CLI.
-
-You can attach up to four files of 8 MB each to a message. A file goes inside the message where the agent says it takes that kind, and otherwise as a link to a copy in the session's own folder; the page says which. Pictures and sound an agent sends back are shown; a web link is shown and not fetched. With **Engine tools** turned on before a session starts, opencode, Codex, pi, Qwen Code, Gemini CLI, Goose, Claude Code, Kimi Code and Mistral Vibe may ask the engine to draw a picture or speak, and each use asks first. Qwen Code and Gemini CLI offer it only in a project that carries no settings of their own to trust. This needs an engine that takes no credential, and the image model must already be loaded.
-
-Under **Settings, General**, the step limit works with Gemini CLI, Qwen Code, Goose, Claude Code and Kimi Code; the sandbox with Claude Code and Qwen Code; turning subagents off with Codex, Claude Code, Qwen Code and Kimi Code; the repo map with Gemini CLI.
+You can attach up to four files of 8 MB each to a message. With **Engine tools** turned on before a session starts, an
+agent may ask the engine to draw a picture or speak, and each use asks first; this needs an engine that takes no
+credential, with the image model already loaded.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/agent-dark.webp">
   <img src="images/console/en/agent-light.webp" alt="Agent page">
 </picture>
 
-It only works inside the folders listed in Settings under `YUNSHU_AGENT_ROOTS` (default `~/Projects`). Any signed-in admin can use it from any device: open the page on another device and the running session follows live, and either device can answer an approval. The harnesses are installed by you; the page lists what it finds, and says when an agent is installed but the program that connects it (`codex-acp`, `claude-agent-acp`, `pi-acp`) is not. The default folder is created if it is missing, and the folder picker can make a new, empty one inside it. Full details are in the [Agent guide](guides/EMBEDDED_AGENT.md).
+A session's project must be inside `YUNSHU_AGENT_ROOTS` (default `~/Projects`). That folder is where the agent starts,
+not a wall around it. By default only a browser on this Mac may drive an agent. Full details, including who may approve
+and what an agent can reach, are in the [Agent guide](guides/EMBEDDED_AGENT.md).
 
 ### API access
 
