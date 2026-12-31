@@ -53,6 +53,12 @@ For a new result file, use the command's `--out` / `--output` flag or declare it
 Preflight also accepts an ambiguous new path when its parent directory exists. Known inputs such as
 `--prompts`, `--corpus` and `--model` must exist; a missing path error explains the explicit output marker.
 
+`scripts/dev/gpu_guard_candidate.py` is the proposed execution-aware Bash hook for the lead to install;
+`gpu_guard.py` and the user's Claude settings remain unchanged. It checks executable scripts, modules,
+Python code/stdin and shell substitutions. File arguments, URLs, quoted prose and passive heredocs are
+data. GPU queue/M3 wrappers, serial tests and help remain allowed. Both scripts run the original block/pass
+tests; the candidate also tests misleading argument names, executable heredocs, pipelines and substitutions.
+
 Submit-time refusals (nothing is queued): a label containing whitespace; an argv element with whitespace that looks
 like several arguments (one part starts with `-` or `/`, a part is purely numeric, or every part is an existing path),
 e.g. `--engine "yunshu-tf4 1024"` from an unsplit `$VAR` under zsh. Prompts such as `"hello world"` pass.
