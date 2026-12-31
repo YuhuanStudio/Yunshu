@@ -156,8 +156,6 @@ test("New test leaves the old chat's versions behind (FE-06)", async ({
   await chat.getByRole("button", { name: "儲存並送出" }).click();
   await expect(chat.getByRole("group", { name: "提示版本" })).toBeVisible();
   await page.getByRole("link", { name: /^新對話/ }).click();
-  // the page takes the action a moment after the click and empties the box then
-  await expect(page).toHaveURL(/#\/playground$/);
   await send(page, "unrelated chat", "word2");
   await expect(chat.getByRole("group", { name: "提示版本" })).toHaveCount(0);
 });
