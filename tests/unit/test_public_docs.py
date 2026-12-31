@@ -87,19 +87,6 @@ def test_readme_settings_and_install_extras_exist(path):
         assert extra in project["optional-dependencies"]
 
 
-def test_translated_performance_numbers_match_english():
-    def numbers(path):
-        tables = re.findall(r"(?:^\|.*\n)+", path.read_text(), re.MULTILINE)
-        perf = [t for t in tables if "vs oMLX" in t]
-        assert len(perf) == 1, f"{path.name}: expected one performance table"
-        return re.findall(r"\d+(?:\.\d+)?", perf[0])
-
-    reference = numbers(READMES[0])
-    assert reference
-    for path in READMES[1:]:
-        assert numbers(path) == reference, f"{path.name}: measurement drift"
-
-
 def test_unreleased_changelog_has_release_notes_structure():
     text = (ROOT / "CHANGELOG.md").read_text()
     section = text.split("## [Unreleased]\n", 1)[1].split("\n## [", 1)[0]

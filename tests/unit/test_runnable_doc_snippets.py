@@ -271,7 +271,7 @@ def _facts(section: str) -> tuple[set[str], set[str], int, int]:
             re.sub(r"/console/(en|zh-CN|zh-TW)/", "/console/L/", m),
         )
         for m in re.findall(r"\]\(([^)]+)\)", section)
-        if not m.startswith("README")
+        if not m.startswith(("README", "#"))
     }
     settings = set(re.findall(r"YUNSHU_[A-Z][A-Z_0-9]+", section))
     rows = len(re.findall(r"^\|", section, re.M))
