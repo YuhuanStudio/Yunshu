@@ -29,7 +29,11 @@ from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.version import yunshu_version
 
 from ..large_body import LargeBodyRoute
-from ..streaming import abandon_on_disconnect, fold_unless_disconnected
+from ..streaming import (
+    ClosingStreamingResponse,
+    abandon_on_disconnect,
+    fold_unless_disconnected,
+)
 from ..wire.errors import public_failure
 from ..wire.fold import canonical, parse_arguments
 from ..wire.parsers.openai_chat import ChatCompletionRequest
@@ -473,8 +477,12 @@ async def _run_completion(request: Request, body: dict, model: str, stream: bool
             from ..wire.errors import ollama_error
 
             yield _ndjson({"error": ollama_error(e)[1]})
+        finally:
+            close = getattr(resp.body_iterator, "aclose", None)
+            if close is not None:
+                await close()
 
-    return StreamingResponse(gen(), media_type="application/x-ndjson")
+    return ClosingStreamingResponse(gen(), media_type="application/x-ndjson")
 
 
 async def _load_or_unload(request: Request, body: dict, *, generate: bool):
@@ -691,7 +699,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
             await cast(Any, events).aclose()
             await rnd.aclose()
 
-    return StreamingResponse(gen(), media_type="application/x-ndjson")
+    return ClosingStreamingResponse(gen(), media_type="application/x-ndjson")
 
 
 def _wrap(fn):
