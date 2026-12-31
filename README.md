@@ -2,7 +2,7 @@
 
 # Yunshu
 
-**A local LLM and VLM inference server for Apple Silicon, compatible with the OpenAI and Anthropic APIs.**
+**Run AI models on your own Mac: chat, coding agents, pictures, speech, and one server your other apps can use.**
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
@@ -17,24 +17,38 @@
 
 </div>
 
-Yunshu runs language and vision models on your Mac with [MLX](https://github.com/ml-explore/mlx).
-It serves one HTTP endpoint that existing OpenAI and Anthropic clients can use without changes.
-It is tuned for Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B, and runs other mlx-lm and mlx-vlm models too.
+Yunshu runs language, vision, image and speech models on Apple Silicon with [MLX](https://github.com/ml-explore/mlx).
+Run `yunshu serve`, open the console in your browser, and talk, work, draw and speak with local models.
+Programs written for the OpenAI or Anthropic API connect to the same server without a change.
+What you type stays on your Mac unless you use something that sends it out: web search, a remote MCP server, or a coding agent's own services.
 
 ## Features
 
-- Fast decoding with speculative decoding (MTP head or DFlash2 drafter) on supported Qwen models.
-- A prefix cache in RAM and on SSD, so long prompts, follow-up turns and agent loops resume instead of starting over.
-- Concurrent requests share one decode batch and do not queue behind each other.
-- OpenAI (Chat, Responses, Embeddings), Anthropic Messages, Gemini, Ollama and LM Studio APIs on one server.
-- Tools, JSON schema, stop strings, logprobs, reasoning output and request cancellation. Tools and a JSON schema work in the same request: the reply is a tool call or schema-valid JSON.
-- Claude Code, Codex and opencode work out of the box with `yunshu launch`.
-- Image, audio and video input; speech to text, text to speech, OCR, image generation and embeddings with optional extras.
-- Realtime voice over WebSocket or WebRTC, and video generation with MiniMax-H3.
-- Server-side web search and fetch, code execution and MCP tools, also from remote MCP servers that need a sign-in ([`yunshu mcp add`](docs/guides/MCP.md)). Batches and evals run behind your interactive requests.
-- A web console to chat, create pictures, video and speech, run a coding agent in your project, hold group conversations and keep notes, with live requests, models, cache, logs and API keys behind it.
-- Memory-aware: a request waits, or is refused with a reason, instead of pushing the Mac into swap.
-- Private by default: no analytics, and diagnostics never contain prompts.
+### In the browser
+
+- **Chat** with pictures, documents, sound and video; search the web with sources; type `@` to pick a tool, a note or a file.
+- **Agents** such as Claude Code, Codex or opencode work in your project and ask before they change anything ([guide](docs/guides/EMBEDDED_AGENT.md)).
+- **Studio** for pictures, video, speech and transcripts, with all your works in one place.
+- **Projects, groups and notes**: folders with instructions, several models in one conversation, linked notes.
+- **Engine pages** for live requests, models, downloads, logs and API keys ([console guide](docs/CONSOLE.md)).
+
+<!-- when proved: **Live talk**: talk to a model while it listens. -->
+
+### For your programs
+
+- OpenAI, Anthropic, Gemini, Ollama and LM Studio APIs on one server.
+- `yunshu launch` sets up Claude Code, Codex or opencode against it.
+- Tools and JSON schema, also both in one request.
+- Speech (also realtime voice), images, video, OCR and embeddings, with optional extras.
+- MCP tools, also from remote servers that need a sign-in ([`yunshu mcp add`](docs/guides/MCP.md)).
+
+### The engine
+
+- Faster answers on supported Qwen models: the engine guesses the next words and checks them in one step.
+- Long conversations and agent loops resume from a cache in memory and on disk instead of starting over.
+- Several requests run at once; none waits for the one before it.
+- When memory is short, a request waits or is refused with a reason. The Mac does not swap.
+- No analytics. Diagnostics never contain your prompts.
 
 ## Install
 
@@ -55,7 +69,13 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-The server listens on `http://127.0.0.1:8000`. Plain `yunshu serve`, without a model, serves every model you have pulled and loads each on its first request. Use any OpenAI client:
+Then open the console in your browser and write your first message:
+
+```bash runnable
+open http://127.0.0.1:8100/console/
+```
+
+The server listens on `http://127.0.0.1:8000`. Plain `yunshu serve`, without a model, serves every model you have pulled and loads each on its first request. From a program, use any OpenAI client:
 
 ```python
 from openai import OpenAI
@@ -134,30 +154,6 @@ The last two columns are positive where Yunshu is better.
 Yunshu is ahead of oMLX on warm TTFT and on decode after a 128K prompt, and behind on most other cells.
 Splash is ahead of both on decode and memory. The full 18-cell table and the method are in the [0.1.8 changelog](CHANGELOG.md).
 Other results and how to reproduce them: [Benchmarks](docs/BENCHMARKS.md).
-
-## Console
-
-`yunshu serve` also starts a web console on port 8100, in English, Traditional Chinese and Simplified Chinese.
-
-```bash runnable
-yunshu serve -m <model>
-```
-
-That terminal stays with the server. Open the console from another one, or paste the address into a browser:
-
-```bash
-open http://127.0.0.1:8100/console/
-```
-
-It opens on the chat. The sidebar leads to:
-
-- **Chat**: web search with sources, pictures and documents, and `@` to name a tool, a connector, a coding agent, a note or a file.
-- **Create**: pictures, video, speech, transcripts and text from pictures, and all your works.
-- **Agent**: Claude Code, Codex, opencode, pi, Qwen Code, Gemini CLI, Goose, Kimi Code or Mistral Vibe, working in your folder and asking before it changes anything. You install the agent yourself.
-- **Projects, Groups, Notes**: folders with their own instructions, several models in one conversation, and linked notes.
-- **Engine**: live requests, tokens per second, cache hits, models, downloads, logs and API keys. History is kept while the engine restarts.
-
-Conversations, works and notes stay in your browser. See the [Console guide](docs/CONSOLE.md) and the [Agent guide](docs/guides/EMBEDDED_AGENT.md).
 
 ## Documentation
 

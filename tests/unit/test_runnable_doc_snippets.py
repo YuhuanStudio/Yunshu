@@ -264,7 +264,12 @@ def _sections(path: Path) -> list[str]:
 
 def _facts(section: str) -> tuple[set[str], set[str], int, int]:
     links = {
-        re.sub(r"/console/(en|zh-CN|zh-TW)/", "/console/L/", m)
+        # a translated page counts as the same link as the English one
+        re.sub(
+            r"\.zh-(?:CN|TW)(?=\.mdx?(?:#|$))",
+            "",
+            re.sub(r"/console/(en|zh-CN|zh-TW)/", "/console/L/", m),
+        )
         for m in re.findall(r"\]\(([^)]+)\)", section)
         if not m.startswith("README")
     }

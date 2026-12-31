@@ -2,7 +2,7 @@
 
 # Yunshu
 
-**为 Apple Silicon 打造的本地 LLM / VLM 推理服务，兼容 OpenAI 与 Anthropic API。**
+**在自己的 Mac 上运行 AI 模型：对话、编程代理、图片、语音，以及一个供其他程序连接的服务器。**
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
@@ -17,24 +17,38 @@
 
 </div>
 
-Yunshu 通过 [MLX](https://github.com/ml-explore/mlx) 在你的 Mac 上运行语言和视觉模型。
-它只提供一个 HTTP 端点，现有的 OpenAI 和 Anthropic 客户端无需修改即可连接。
-Yunshu 针对 Qwen3.8-27B、Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 做过调优，其他 mlx-lm 和 mlx-vlm 模型也能运行。
+Yunshu 通过 [MLX](https://github.com/ml-explore/mlx) 在 Apple Silicon 上运行语言、视觉、图像和语音模型。
+运行 `yunshu serve`，在浏览器里打开控制台，就可以用本地模型对话、干活、画图和说话。
+为 OpenAI 或 Anthropic API 写的程序，不用修改就能连到同一个服务器。
+你输入的内容留在 Mac 上，除非用到会向外发送数据的功能：联网搜索、远程 MCP 服务器，或编程代理自己的服务。
 
 ## 功能特性
 
-- 在支持的 Qwen 模型上使用推测解码（MTP 头或 DFlash2 草稿模型），解码更快。
-- 前缀缓存同时放在内存和 SSD 中，长提示词、后续轮次和 agent 循环可以接着上次的进度继续，不用从头计算。
-- 并发请求共用同一个解码批次，不会互相排队。
-- 一个服务同时提供 OpenAI（Chat、Responses、Embeddings）、Anthropic Messages、Gemini、Ollama 和 LM Studio API。
-- 支持工具调用、JSON schema、stop 字符串、logprobs、推理输出和取消请求。
-- 用 `yunshu launch` 即可直接使用 Claude Code、Codex 和 opencode。
-- 支持图像、音频和视频输入；语音转文字、文字转语音、OCR、图像生成和 embeddings 可另外安装扩展包。
-- 通过 WebSocket 或 WebRTC 的实时语音，以及用 MiniMax-H3 生成视频。
-- 服务器端的网页搜索与抓取、代码执行和 MCP 工具，也可接入需要登录的远程 MCP 服务器（[`yunshu mcp add`](docs/guides/MCP.md)）。批处理与评估排在交互请求之后运行。
-- 网页控制台：对话、生成图片、视频和语音、让编程代理在项目里干活、群组讨论、记笔记，背后是实时请求、模型、缓存、日志和 API 密钥。
-- 会管理内存：内存不足时请求会等待，或附上原因直接拒绝，不会把 Mac 推进 swap。
-- 默认保护隐私：不收集使用分析，诊断信息也不会包含提示词。
+### 在浏览器里
+
+- **对话**：可以附图片、文档、声音和视频，联网搜索并列出来源，输入 `@` 指定工具、笔记或文件。
+- **代理**：Claude Code、Codex、opencode 等在你的项目里干活，改动任何东西前先问你（[指南](docs/guides/EMBEDDED_AGENT.md)）。
+- **生成**：图片、视频、语音和转录，全部作品放在一处。
+- **项目、群组、笔记**：带指令的文件夹、一段对话里的多个模型、互相链接的笔记。
+- **引擎页面**：实时请求、模型、下载、日志和 API 密钥（[控制台指南](docs/CONSOLE.md)）。
+
+<!-- when proved: **实时通话**：模型边听你说边回应。 -->
+
+### 给你的程序
+
+- 一个服务器同时提供 OpenAI、Anthropic、Gemini、Ollama 和 LM Studio API。
+- `yunshu launch` 帮 Claude Code、Codex 或 opencode 配置好连接。
+- 工具调用与 JSON schema，可以在同一个请求里一起用。
+- 语音（含实时语音）、图片、视频、OCR 和 embeddings，需要安装扩展。
+- MCP 工具，也可连接需要登录的远程服务器（[`yunshu mcp add`](docs/guides/MCP.md)）。
+
+### 引擎
+
+- 支持的 Qwen 模型回答更快：引擎先猜后面几个词，再一次性验证。
+- 长对话和代理循环从内存与硬盘上的缓存接着做，不用从头计算。
+- 多个请求同时进行，不用排队等前一个。
+- 内存不足时，请求会等待或说明原因后拒绝，Mac 不会开始 swap。
+- 不收集使用分析，诊断信息不含你的提示词。
 
 ## 安装
 
@@ -55,7 +69,13 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-服务监听 `http://127.0.0.1:8000`。不带模型的 `yunshu serve` 会提供你下载过的所有模型，每个在第一次请求时加载。任何 OpenAI 客户端都可以直接使用：
+然后在浏览器里打开控制台，发第一条消息：
+
+```bash runnable
+open http://127.0.0.1:8100/console/
+```
+
+服务器监听 `http://127.0.0.1:8000`。不带模型的 `yunshu serve` 会提供你下载过的所有模型，每个在首次请求时加载。在程序里可以用任何 OpenAI 客户端：
 
 ```python
 from openai import OpenAI
@@ -135,33 +155,9 @@ Yunshu 在热缓存 TTFT 和 128K 提示词之后的解码速度上领先 oMLX�
 Splash 在解码和内存上领先两者。完整的 18 项表格和测试方法见 [0.1.8 更新日志](CHANGELOG.md)。
 其他结果和复现方法见[性能基准](docs/BENCHMARKS.md)。
 
-## Console
-
-`yunshu serve` 会同时在 8100 端口启动网页控制台，支持英文、繁体中文和简体中文。
-
-```bash runnable
-yunshu serve -m <model>
-```
-
-那个终端留给服务器。请在另一个终端打开控制台，或把网址粘贴到浏览器：
-
-```bash
-open http://127.0.0.1:8100/console/
-```
-
-打开就是对话。侧边栏可以到：
-
-- **对话**：带引用来源的联网搜索、图片和文档，用 `@` 指定工具、连接器、编程代理、笔记或文件。
-- **生成**：图像、视频、语音、转录、识别图中文字，以及全部作品。
-- **代理**：Claude Code、Codex、opencode、pi、Qwen Code、Gemini CLI、Goose、Kimi Code 或 Mistral Vibe 在你的文件夹里干活，改动任何东西前先问你。代理需要自行安装。
-- **项目、群组、笔记**：带自己指令的文件夹、一段对话里的多个模型，以及可互相链接的笔记。
-- **引擎**：实时请求、每秒 token 数、缓存命中、模型、下载、日志和 API 密钥。引擎重启时历史记录照常保留。
-
-对话、作品和笔记都保存在你的浏览器里。见[控制台指南](docs/CONSOLE.md)和 [Agent 指南](docs/guides/EMBEDDED_AGENT.md)。
-
 ## 文档
 
-- [从 0.1.x 升级](frontend/docs/getting-started/upgrade.mdx)
+- [从 0.1.x 升级](frontend/docs/getting-started/upgrade.zh-CN.mdx)
 - [首次运行](docs/guides/FIRST_RUN.md)、[命令行](docs/guides/CLI.md)、[客户端](docs/guides/CLIENTS.md)、[故障排查](docs/guides/TROUBLESHOOTING.md)
 - [模型支持](docs/guides/MODEL_SUPPORT.md)、[推理功能](docs/guides/INFERENCE.md)、[多模态](docs/guides/MULTIMODAL.md)
 - [API 覆盖范围](docs/guides/API_SURFACE.md)、[API 扩展](docs/guides/API_EXTENSIONS.md)、[API 参考](docs/API.md)
