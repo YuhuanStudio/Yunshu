@@ -286,6 +286,15 @@ Historical external-PLE prototype measurements (including pre-fused-kernel runs)
 
 A cold prefill beyond roughly 32K needs about 83-85 GB at its peak (the extra is prefill working memory); the same prompt served from the SSD prompt cache stays near 81 GB. Decode uses fused hyper-connection and router/expert Metal kernels (vendored lane matmul kernel, MIT; see THIRD_PARTY_NOTICES.md), 65 tok/s without speculation at 1K and 55 at 8K; MTP adds 8% at 1K and 20% at 8K because every extra verify row reads more experts. Thinking-mode MMLU-Pro (300 questions, greedy): 261/300 = 0.870 (0 parse failures; the 27B oQ4e gate protocol gives 0.833).
 
+## Picture models: what the maker promises and is not done here
+
+Sizes, options and limits per model: [IMAGE.md](IMAGE.md).
+
+| Model | The maker's card says | Not done here |
+|---|---|---|
+| FLUX.2-klein-4B | drawing and instruction editing in one model, several reference pictures, consumer GPUs of about 13 GB | LoRA, masks / inpainting, halfway previews, guidance and negative prompts; more than 4 references; sides past 2048 |
+| SeedVR2-3B | one-step restoration of **video** at high resolution (image upscaling is not on the maker's card) | video: single pictures only; the 7B and the "sharp" weights, and FP8, are not loaded; sides past 2048. The maker warns that it can over-sharpen lightly degraded input |
+
 ## Omni (audio, image, video in; speech out)
 
 | Checkpoint | Serves | Real-server evidence (2026-10-06, `omnismall` jobs; M5 until the M3 allowlist reaches the queue daemon) |
