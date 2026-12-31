@@ -13,6 +13,8 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Hardening: a stdio MCP server no longer inherits the whole environment of `yunshu serve`. It gets `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations and its `env`; name anything else it needs (a proxy, its own token) in the new `env_vars` list of its entry.
+
 - Configured MCP servers can now be selected by name in Responses, Messages and Chat Completions, streaming or not, alongside web search and client tools. Admin rights and the outward gate apply. The operator's `auto_approve` is a ceiling; Messages and Chat withhold tools needing approval. Original results reach clients (Chat: `x_yunshu.mcp`), while model context is limited to 16000 characters by default, including URL servers (previously 100000). Per-server concurrency defaults to 4; early repeated polls return without waiting, and unknown action results are never resent by the loop.
 
 - Pre-registered MCP OAuth clients now require their matching `auth.issuer`. The sign-in callback, waiting files, credential refresh and logout are hardened against stale or repeated attempts. MCP configuration changes apply without restarting; admin HTTP routes share the CLI editor and support sign-in by pasted callback across restarts. Stdio management remains behind `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS`.
