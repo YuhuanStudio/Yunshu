@@ -167,7 +167,7 @@ const work = {
     "指令只能寫入專案和暫存檔。支援 Claude Code 和 Qwen Code，其他代理沒有這個開關。",
   "general.subagents": "子代理",
   "general.subagentsHelp":
-    "代理可以把工作分給其他代理。關閉對 Codex、Claude Code、Qwen Code、Kimi Code 有效；opencode 和 Gemini CLI 在這裡本來就不使用。",
+    "代理可以把工作分給其他代理。關閉對 Codex、Claude Code、Qwen Code 有效；opencode 和 Gemini CLI 在這裡本來就不使用。",
   "general.map": "專案地圖",
   "general.mapHelp": "在第一個請求附上專案的資料夾清單。只有 Gemini CLI 支援。",
   "general.chat": "對話",
@@ -275,8 +275,7 @@ const work = {
   "general.default.effort": "推理等級",
   "general.default.mode": "模式",
   "general.default.steps": "單次任務步數上限",
-  "general.default.stepsHelp":
-    "支援 Gemini CLI、Qwen Code、Goose、Claude Code、Kimi Code。",
+  "general.default.stepsHelp": "支援 Gemini CLI、Qwen Code、Claude Code。",
   "mode.label": "工作模式",
   "mode.build": "實作",
   "mode.plan": "規劃",

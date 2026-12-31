@@ -135,7 +135,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Fill-in-the-middle: `suffix` on `/v1/completions` for models whose tokenizer declares it.
 - Codex's remote compaction (a `compaction_trigger` item) is answered with one compaction item.
 - Console: live conversation, started from the chat's or the agent's message box, hands-free or while a key is held, with captions, camera and screen, and work handed to the background; its choices are in **Settings → Live conversation**.
-- Console: Qwen Code, Gemini CLI, Goose, Kimi Code and Mistral Vibe beside the four agents above. Each writes and runs only after you allow it; a project's own settings cannot allow anything. The engine's tools can be lent to an agent for a session.
+- Console: Qwen Code and Gemini CLI beside the four agents above. Each writes and runs only after you allow it; a project's own settings cannot allow anything. The engine's tools can be lent to an agent for a session.
 - Console: `@` names a tool, a skill, a note or a file in the message box; sound and video can be attached; an answer can be translated, read aloud, kept as a note or taken to another page; your own message can be copied or gone back to; search finds words inside chats.
 - Console: pages for projects, groups of models that talk together, notes, and all works.
 - Downloads can be paused, resumed and moved to the front, in the console and through the API.
