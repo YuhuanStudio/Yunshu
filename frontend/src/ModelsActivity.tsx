@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { FishAudioNotice } from "./FishAudioNotice";
 import { Button, Card, EmptyValue, StatusIndicator } from "@yuhuanowo/yunui";
 import { Play, Square } from "lucide-react";
@@ -112,6 +113,7 @@ export function RateList({
                 )}
               </span>
             }
+            labels={rowLabels()}
           />
         ))}
       </DetailList>

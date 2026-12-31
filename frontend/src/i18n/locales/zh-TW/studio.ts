@@ -55,6 +55,7 @@ const studio = {
     "輸出帶透明通道的圖，僅支援 RGBA 模型；不會顯示逐步預覽。",
   "image.step": "第 {step}／{total} 步",
   "image.previewAlt": "目前步驟的預覽",
+  "image.refsFull": "這個模型能收的圖片已經放滿了。",
   "image.useRef": "作為參考圖",
   "image.variation": "產生變體",
   "speech.failed": "語音沒有產生成功。",

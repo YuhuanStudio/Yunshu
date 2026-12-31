@@ -261,7 +261,11 @@
    "SmolVLM"
   ]
  ],
- "hub_orgs": {
+ "picture_names": {
+    "FLUX.2-klein-4B": "FLUX.2 klein 4B",
+    "SeedVR2-3B": "SeedVR2 3B"
+  },
+  "hub_orgs": {
   "qwen": "Qwen",
   "google": "Google",
   "zai-org": "Z.ai",

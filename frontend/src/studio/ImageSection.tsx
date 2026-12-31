@@ -357,10 +357,16 @@ export function ImageSection({
           },
           signal,
         );
-        await keep(of(r), t("studio.image.upscaled", { size: target }), {
-          size: target,
-          upscale: factor,
-        });
+        await keep(
+          of(r),
+          t("studio.image.upscaled", {
+            size: target.replace("x", " × "),
+          }),
+          {
+            size: target,
+            upscale: factor,
+          },
+        );
         return;
       }
       if (editing) {
@@ -453,10 +459,13 @@ export function ImageSection({
         (x) => x.id === id || x.meta.source === id,
       );
       if (!e) return;
-      setMode("generate");
       setShown([e.id]);
       setPicked(e.id);
-      reuse(e);
+      // an enlarged picture was made from a picture, not from a description
+      if (e.meta.upscale === undefined) {
+        setMode("generate");
+        reuse(e);
+      }
       window.history.replaceState(null, "", "#/studio/image");
     };
     ask();
@@ -962,6 +971,11 @@ export function ImageSection({
                           size="sm"
                           variant="outline"
                           disabled={refs.length >= maxRefs}
+                          disabledReason={
+                            refs.length >= maxRefs
+                              ? t("studio.image.refsFull")
+                              : undefined
+                          }
                           onClick={() =>
                             current.blob && addRefs([current.blob])
                           }
@@ -969,23 +983,27 @@ export function ImageSection({
                           <ImagePlus className="size-4" />
                           {t("studio.image.useRef")}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!model}
-                          onClick={() => void go(current)}
-                        >
-                          <Shuffle className="size-4" />
-                          {t("studio.image.variation")}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => reuse(current)}
-                        >
-                          <RotateCcw className="size-4" />
-                          {t("studio.reuse")}
-                        </Button>
+                        {current.meta.upscale === undefined && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={!model}
+                              onClick={() => void go(current)}
+                            >
+                              <Shuffle className="size-4" />
+                              {t("studio.image.variation")}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => reuse(current)}
+                            >
+                              <RotateCcw className="size-4" />
+                              {t("studio.reuse")}
+                            </Button>
+                          </>
+                        )}
                         <Button
                           size="sm"
                           variant="outline"

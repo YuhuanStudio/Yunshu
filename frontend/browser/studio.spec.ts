@@ -314,6 +314,22 @@ test("image: a model that only makes pictures bigger has its own place, with no 
   expect(body.model).toBe("SeedVR2-3B");
   expect(body.size).toBe("640x384");
   expect(body.prompt).toBeUndefined();
+  // an enlarged picture has no description: nothing offers to reuse one or to draw it again
+  await expect(page.getByText("放大到 640 × 384").first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "下載" }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /沿用這次的描述|產生變體/ }),
+  ).toHaveCount(0);
+  // the button's strip is the panel's own colour, not the window's grey
+  const colours = await page.evaluate(() => [
+    getComputedStyle(
+      document.querySelector('[data-yunui="generation-action"]')!,
+    ).backgroundColor,
+    getComputedStyle(document.querySelector(".shell-panel")!).backgroundColor,
+  ]);
+  expect(colours[0]).toBe(colours[1]);
 });
 
 test("a model that cannot be loaded says why where the picture would be", async ({

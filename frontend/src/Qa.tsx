@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { CodeBlock } from "./LazyCodeBlock";
@@ -223,13 +224,23 @@ function AbSection({
                     {d.base ? d.base.slice(0, 8) : t("qa.ab.unknownBase")}
                   </span>
                 }
+                labels={rowLabels()}
               />
               <DetailRow
                 label={t("qa.ab.candidate")}
                 value={short(d.candidate, d.runId)}
+                labels={rowLabels()}
               />
-              <DetailRow label={t("qa.ab.suite")} value={d.suite ?? "—"} />
-              <DetailRow label={t("qa.ab.label")} value={d.label ?? "—"} />
+              <DetailRow
+                label={t("qa.ab.suite")}
+                value={d.suite ?? "—"}
+                labels={rowLabels()}
+              />
+              <DetailRow
+                label={t("qa.ab.label")}
+                value={d.label ?? "—"}
+                labels={rowLabels()}
+              />
               <DetailRow
                 label={t("qa.ab.gpu")}
                 value={
@@ -237,10 +248,12 @@ function AbSection({
                     ? "—"
                     : t("qa.ab.minutes", { n: number(d.gpuS / 60, 1) })
                 }
+                labels={rowLabels()}
               />
               <DetailRow
                 label={t("qa.ab.loads")}
                 value={d.loads == null ? "—" : number(d.loads, 0)}
+                labels={rowLabels()}
               />
             </DetailList>
             {d.comparison.map((st) => (
