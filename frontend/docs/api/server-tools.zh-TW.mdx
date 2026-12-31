@@ -235,12 +235,12 @@ Ollama 和 Gemini 使用單次生成管線，不會進入這個迴圈。Realtime
 
 ## 限制與尚未支援的部分
 
-- 託管的記憶工具、檔案搜尋、圖片生成與 OpenAI 託管連接器皆無法使用。程式碼執行（Anthropic `code_execution_*`、OpenAI `code_interpreter` 與託管 `shell`）需手動開啟（見上）；OpenAI 的 `programmatic_tool_calling` 與容器 skills 尚未實作。
+- 託管的記憶工具與 OpenAI 託管連接器無法使用。Responses 的 `file_search`（搜尋上傳的檔案）與 `image_generation` 可以使用，見 [Responses](/docs/api/responses)。程式碼執行（Anthropic `code_execution_*`、OpenAI `code_interpreter` 與託管 `shell`）需手動開啟（見上）；OpenAI 的 `programmatic_tool_calling` 與容器 skills 尚未實作。
 - `web_fetch` 不讀取 PDF 或圖片，也無法執行 JavaScript。
 - 網路搜尋品質取決於你設定的提供者；免金鑰的預設值是盡力而為。
 - Responses API 沒有網頁擷取工具；請使用 `mcp` 的 fetch 伺服器，或改走 Anthropic 路由。
-- 同一個 Responses 請求中，伺服器端工具不能與 `custom`、`local_shell`、`tool_search` 或 `computer` 工具混用（`400`）。一般的函式工具可以與伺服器端工具並用；函式呼叫會回傳給你的用戶端。
-- Responses 請求中，`background: true` 不能與 `web_search` 或 `mcp` 並用（`400`）。
+- 同一個 Responses 請求中，用戶端工具（`custom`、`local_shell`、`tool_search`、`computer`）與函式工具可以和伺服器端工具並用；用戶端工具的呼叫會回傳給你的用戶端。
+- Responses 請求中，`background: true` 可以搭配 `web_search` 與 `mcp`。
 
 ## 支援狀況
 

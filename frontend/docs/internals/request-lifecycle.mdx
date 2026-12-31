@@ -57,7 +57,7 @@ The diagram shows the ordering of the hand-offs for a streamed request; a non-st
 | Setting | Default | Effect |
 |---|---|---|
 | `YUNSHU_RATE_LIMIT_RPM` | `0` | Requests per minute limit; the middleware is only installed above 0 |
-| `YUNSHU_AUTH_TOKEN` | unset | Admin token; auth is enforced only when set (named API keys are separate) |
+| `YUNSHU_AUTH_TOKEN` | unset | Admin token; auth is enforced once it is set or a named API key exists |
 
 ## Limits
 

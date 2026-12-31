@@ -11,7 +11,7 @@ Yunshu is one process: a FastAPI gateway in front of an MLX-based engine on Appl
 
 - **One serving path.** Every model (`Engine`), text-only checkpoints included, is loaded through `mlx-vlm` and served by the batch runner (`batch_runner.py`, built by `runner_build.build_batch_runner`), which hosts the round driver (`round_driver/`). Each request is a row, on the packed Qwen3.5, Qwen4, dense or generic layer.
 - **One MLX thread.** All GPU work runs on a single-worker executor that owns the Metal stream. Nothing touches MLX arrays from the event loop.
-- **One quality rule.** A change to caching, drafting or kernels ships only when `yunshu-verify quality` shows no loss against an fp32 reference. Some paths are also bit-equal (a cache hit to a miss, drafting on to off); their pages say which.
+- **One quality rule.** A change to caching, drafting or kernels ships only when `yunshu-verify quality` shows no loss against an fp32 reference. Some paths are also bit-equal (a prompt-checkpoint hit to a miss, drafting on to off); their pages say which.
 
 ## Why (design decision)
 
@@ -34,9 +34,9 @@ The map above shows where each internals page sits on the path of a request.
 
 | Rule | Page |
 |---|---|
-| A prefix-cache hit returns the same tokens as a cold prefill | [Prefix cache](/docs/internals/prefix-cache) |
+| A hit on a stored prompt checkpoint matches a cold prefill. By default the next turn also reuses the reply's decode cache, which can differ numerically from a cold recompute | [Prefix cache](/docs/internals/prefix-cache) |
 | Greedy output with speculative decoding on equals output with it off | [Speculative decoding](/docs/internals/speculative-decoding) |
-| Next-turn rehearsal and prompt piece sizes do not change outputs | [Prefill and rehearsal](/docs/internals/prefill-and-rehearsal) |
+| Prompt piece sizes do not change outputs on the packed Qwen3.5 layer | [Prefill and rehearsal](/docs/internals/prefill-and-rehearsal) |
 
 ## Knobs
 

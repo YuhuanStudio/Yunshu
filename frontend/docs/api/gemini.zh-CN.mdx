@@ -8,6 +8,8 @@ Yunshu 在 `/v1beta` 下提供 Gemini API，因此为它编写的工具（`googl
 <Endpoint method="POST" path="/v1beta/models/{model}:generateContent" />
 <Endpoint method="POST" path="/v1beta/models/{model}:streamGenerateContent" />
 <Endpoint method="POST" path="/v1beta/models/{model}:countTokens" />
+<Endpoint method="POST" path="/v1beta/models/{model}:embedContent" />
+<Endpoint method="POST" path="/v1beta/models/{model}:batchEmbedContents" />
 <Endpoint method="GET" path="/v1beta/models" />
 <Endpoint method="GET" path="/v1beta/models/{model}" />
 
@@ -22,6 +24,7 @@ Yunshu 在 `/v1beta` 下提供 Gemini API，因此为它编写的工具（`googl
 | `POST .../{model}:generateContent` | <Support status="supported">真实</Support> | `contents` 支持 `text`、`thought`、`inlineData`（图片、音频、视频）、`fileData`（http(s) 与 data URI）、`functionCall`、`functionResponse`；`systemInstruction`；`tools.functionDeclarations`；`toolConfig.functionCallingConfig`（`AUTO`、`NONE`、`ANY`，指定单个允许名称则强制调用该函数）；`generationConfig`（`temperature`、`topP`、`topK`、`maxOutputTokens`、`stopSequences`、`seed`、`presencePenalty`、`frequencyPenalty`、`responseMimeType` 搭配 `responseSchema` 或 `responseJsonSchema`、`responseLogprobs`、`thinkingConfig.thinkingBudget`、`thinkingLevel`、`includeThoughts`）。`usageMetadata` 将思考 token 与候选分开计算。 |
 | `POST .../{model}:streamGenerateContent` | <Support status="supported">真实</Support> | 相同请求，以 `GenerateContentResponse` 分块流式返回。 |
 | `POST .../{model}:countTokens` | <Support status="supported">真实</Support> | 按聊天模板计算 `contents`（及 `generateContentRequest`）的 token 数。 |
+| `POST .../{model}:embedContent`、`:batchEmbedContents` | <Support status="supported">真实支持</Support> | 返回嵌入向量；需要嵌入模型。 |
 | `GET /v1beta/models`、`GET /v1beta/models/{model}` | <Support status="supported">真实</Support> | `name`、`baseModelId`、`inputTokenLimit`、`supportedGenerationMethods`。 |
 | `candidateCount` 不为 1 | <Support status="unsupported">400</Support> | 每个请求只有一个候选。 |
 | `safetySettings` | <Support status="partial">接受但忽略</Support> | 不运行安全分类器，因此不会返回 `safetyRatings`。 |

@@ -9,7 +9,7 @@ description: The OpenAI Chat Completions endpoint, with tools, structured output
 <Endpoint method="POST" path="/v1/completions" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. See [API overview](/docs/api/overview). In single-model mode the `model` value is advisory; in multi-model mode it selects the model.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. See [API overview](/docs/api/overview). In single-model mode the `model` value is advisory; in multi-model mode it selects the model.
 </Callout>
 
 ## Request
@@ -24,7 +24,7 @@ Unknown top-level fields are ignored, so a client can keep sending OpenAI fields
 | `messages` | array | yes | Conversation. Must contain at least one `user` message with content. See [Messages](#messages). | supported |
 | `stream` | boolean | no | Server-sent events. Default `false`. | supported |
 | `stream_options` | object | no | Only valid with `stream: true`. `include_usage` adds a final usage chunk. `continuous_usage_stats` (a vLLM extension) puts a running `usage` on every chunk. | supported |
-| `max_tokens` | integer | no | Completion limit, `0` to `1048576`. Omitted: the model's output limit (262144, the Qwen3.8 card's thinking-mode figure; the OpenAI reference says "up to the model's limit"), lowered only by the operator cap `YUNSHU_DEFAULT_MAX_TOKENS`. The context window still clamps it; `x_yunshu.budget` reports the effective value and its source (`max_tokens_source`: `request`, `model_limit`, `operator_cap`). | supported |
+| `max_tokens` | integer | no | Completion limit, `1` to `1048576`. Omitted: the model's output limit (262144, the Qwen3.8 card's thinking-mode figure; the OpenAI reference says "up to the model's limit"), lowered only by the operator cap `YUNSHU_DEFAULT_MAX_TOKENS`. The context window still clamps it; `x_yunshu.budget` reports the effective value and its source (`max_tokens_source`: `request`, `model_limit`, `operator_cap`). | supported |
 | `max_completion_tokens` | integer | no | OpenAI's newer name. Wins over `max_tokens` when both are set. | supported |
 | `n` | integer | no | Number of choices, `1` to `128`. With `stream: true` every chunk carries its choice `index`; the choices stream one after another (one request at a time on the text path; concurrently on vision-language models) and `seed` derives a per-choice seed (`seed + index`) exactly as without streaming. Usage in the final chunk is the prompt once plus all completions. | supported |
 | `stop` | string or array | no | Up to 16 stop sequences. Empty strings are dropped. | supported |
@@ -36,9 +36,11 @@ Unknown top-level fields are ignored, so a client can keep sending OpenAI fields
 
 ### Sampling
 
+A sampling field you leave out takes the value the model's makers recommend, then the one in its `generation_config.json`, then the default in this table. `YUNSHU_SAMPLING_DEFAULTS=api` uses the table only.
+
 | Parameter | Type | Default | Description | Status |
 | --- | --- | --- | --- | --- |
-| `temperature` | number | `0.7` | `0` to `2`. Note the default differs from OpenAI's `1.0`. | supported |
+| `temperature` | number | `1.0` | `0` to `2`. See the note above for what an omitted value takes. | supported |
 | `top_p` | number | `1.0` | `0` to `1`. | supported |
 | `top_k` | integer | `0` | `0` disables. | supported |
 | `min_p` | number | `0.0` | `0` to `1`. | supported |
@@ -55,7 +57,7 @@ Unknown top-level fields are ignored, so a client can keep sending OpenAI fields
 | `stop_token_ids` | array of integer | none | Up to 16 token ids that end generation. | extension |
 | `spec_decode` | boolean | `false` | Ask for speculative decoding on this request. Takes effect only where the model and path have a drafter; otherwise ignored. | partial |
 | `lora_adapter` | string | none | LoRA adapter id for this request. Text models only; a VLM answers `400`. | partial |
-| `logits_processors` | array | none | Custom logits processors. A VLM answers `400`. | partial |
+| `logits_processors` | array | none | Python functions cannot be sent over HTTP: a non-empty value is a `400`. | unsupported |
 
 ### Messages
 
@@ -89,7 +91,7 @@ A model that does not accept the modality of a part answers `400` naming the par
 | `tool_choice` | string or object | `auto`, `none`, `required`, or `{"type": "function", "function": {"name": "..."}}`. `required` and a named function need a non-empty `tools`, and the name must be in `tools`. The `allowed_tools` form is folded into `tools` plus a mode. | supported |
 | `parallel_tool_calls` | boolean | Default `true`. With `false`, at most one call is returned. | supported |
 
-When the model's chat template renders tools natively, Yunshu hands the tools to the template; otherwise it injects a tool prompt and parses the calls from the output. `yunshu.contract.tools.mode` on the model card says which (`template` or `prompt`). Calls come back in `message.tool_calls` with `finish_reason: "tool_calls"`. After generation the server enforces `tool_choice: "none"` (no calls are returned), a named function (calls to other functions are dropped) and `parallel_tool_calls: false` (only the first call is kept). A call the model did not make is never invented. String argument values are coerced to the types in your `parameters` schema. On a VLM, tools cannot be combined with `response_format` or `grammar`; that request is a `400`.
+When the model's chat template renders tools natively, Yunshu hands the tools to the template; otherwise it injects a tool prompt and parses the calls from the output. `yunshu.contract.tools.mode` on the model card says which (`template` or `prompt`). Calls come back in `message.tool_calls` with `finish_reason: "tool_calls"`. After generation the server enforces `tool_choice: "none"` (no calls are returned), a named function (calls to other functions are dropped) and `parallel_tool_calls: false` (only the first call is kept). A call the model did not make is never invented. String argument values are coerced to the types in your `parameters` schema. Tools can be combined with a JSON schema. A `regex`, `choice` or `cfg` grammar next to tools under `tool_choice: "auto"` is a `400`, and so is `structural_tag` with a forced choice.
 
 Without thinking, a model sometimes answers a question that needs a tool in plain text. Two ways are dependable: leave thinking on, or send `tool_choice: "required"` when you know that a call is needed (it then always calls). Measured on Qwen4-35B-A3B with one short question and one tool: 128 of 128 answers called with either, 121 of 128 with thinking off.
 
@@ -100,7 +102,7 @@ Without thinking, a model sometimes answers a question that needs a tool in plai
 | `response_format` | `{"type": "text"}`, `{"type": "json_object"}` or `{"type": "json_schema", "json_schema": {"name", "schema", "strict"}}`. `json_schema` requires the `json_schema` object. With `strict: true`, `additionalProperties: false` is added to object schemas. Any other `type` is a `400`. | supported |
 | `grammar` | Native constraint: `{"type": "json", "schema": {...}}`, `{"type": "regex", "pattern": "..."}`, `{"type": "choice", "choices": [...]}` or `{"type": "cfg", "grammar": "..."}`. Wins over `response_format`. | extension |
 | `guided_json`, `guided_regex`, `guided_choice`, `guided_grammar` | vLLM spellings of the same constraints. `guided_regex` is limited to 2048 characters and `guided_grammar` to 32768. | extension |
-| `structured_outputs` | vLLM object with exactly one of `json`, `regex`, `choice`, `grammar`, `json_object`. `structural_tag` is not supported. | extension |
+| `structured_outputs` | vLLM object with exactly one of `json`, `regex`, `choice`, `grammar`, `json_object` or `structural_tag`. | extension |
 
 Constrained decoding masks the logits, so output that matches the schema is produced from the first token. A schema or pattern the engine cannot compile is a `400`. See [Structured output](/docs/guides/structured-output).
 
@@ -389,7 +391,7 @@ Chunks have `object: "chat.completion.chunk"`. Between chunks the server may sen
 | `store`, `metadata` | <Support status="supported">see Stored completions</Support> |
 | `user`, `service_tier`, `modalities`, `prediction` | <Support status="unsupported">accepted and ignored</Support> |
 | Audio output (`audio` request field) | <Support status="unsupported">not supported; use the audio routes</Support> |
-| LoRA and custom logits processors on a VLM | <Support status="unsupported">400</Support> |
+| LoRA on a VLM; custom logits processors over HTTP | <Support status="unsupported">400</Support> |
 
 ## Legacy text completions
 

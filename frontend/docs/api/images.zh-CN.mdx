@@ -12,7 +12,7 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 <Endpoint method="POST" path="/v1/ocr" />
 
 <Callout type="info">
-只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。图像生成需要先加载图像模型（见[模型](/docs/getting-started/models)）；选用的 `imagegen` extra 会提供额外的依赖包。
+配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。图像生成需要先加载图像模型（见[模型](/docs/getting-started/models)）；选用的 `imagegen` extra 会提供额外的依赖包。
 </Callout>
 
 ## 图像生成

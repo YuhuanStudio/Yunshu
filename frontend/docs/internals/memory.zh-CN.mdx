@@ -9,7 +9,7 @@ description: Yunshu 如何为统一内存做预算、记账与归还：缓存预
 
 四种机制协同工作，都不会改变模型输出。
 
-- **预算**限制会增长的缓存：VLM 前缀缓存（APC）的 RAM 与 SSD、预填步骤之间保留的 MLX 已释放缓冲池，以及纯文本模型的前缀缓存与 SSD 缓存。
+- **预算**限制会增长的缓存：RAM 与 SSD 上的前缀缓存（APC），以及预填步骤之间保留的 MLX 已释放缓冲池。
 - **记账**回答“谁占着内存”。`GET /v1/yunshu/memory` 返回一份占用者账本（`yunshu_gateway/memory_ledger.py`），只使用进程本来就在维护的计数器。没有来源的数字为 `null`，通过相减推算出的占用者会标记 `estimated: true`。
 - **闲置归还**（`yunshu_engine/idle_memory.py`）在 runner 排空后归还内存：先做一次循环垃圾回收，再修剪 MLX 的缓冲池与空闲的 malloc 页。
 - **压力控制**拒绝会让进程耗尽内存的新工作，并在多模型模式下淘汰模型（`ModelManager`，由唯一的 `MemoryLedger` 驱动）。

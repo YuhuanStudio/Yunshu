@@ -25,7 +25,7 @@ Every request is translated to the same engine path as [Chat Completions](/docs/
 <Endpoint method="DELETE" path="/v1/conversations/{conversation_id}/items/{item_id}" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. In single-model mode the `model` field is advisory: the loaded model answers under any name and the response echoes the name you sent. In multi-model mode an unknown model is a `404`.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. In single-model mode the `model` field is advisory: the loaded model answers under any name and the response echoes the name you sent. In multi-model mode an unknown model is a `404`.
 </Callout>
 
 ## Request
@@ -58,8 +58,8 @@ When the summary can be written as the conversation's own next turn, the engine 
 | Parameter | Type | Required | Description | Status |
 | --- | --- | --- | --- | --- |
 | `max_output_tokens` | integer | no | 1 to 1048576. Omitted (Codex sends none): the model's output limit including reasoning tokens (262144), clamped to the context window; the operator cap `YUNSHU_DEFAULT_MAX_TOKENS` can lower it. `x_yunshu.budget.max_tokens_source` says which applied. `max_completion_tokens` is accepted as an alias. | supported |
-| `temperature` | number | no | 0 to 2, default 1.0. | supported |
-| `top_p` | number | no | 0 to 1, default 1.0. | supported |
+| `temperature` | number | no | 0 to 2. Omitted: the model makers' recommended value, then its `generation_config.json`, then 1.0. | supported |
+| `top_p` | number | no | 0 to 1. Omitted: the model makers' recommended value, then its `generation_config.json`, then 1.0. | supported |
 | `top_k`, `min_p`, `top_n_sigma`, `repetition_penalty`, `frequency_penalty`, `presence_penalty`, `xtc_probability`, `xtc_threshold` | number | no | Extra sampling controls, same ranges as Chat Completions. | extension |
 | `seed` | integer | no | Deterministic sampling seed. | supported |
 | `stop`, `stop_token_ids` | array | no | Up to 16 non-empty stop strings (a single string is accepted). | extension |
@@ -70,7 +70,7 @@ When the summary can be written as the conversation's own next turn, the engine 
 | `response_format`, `grammar` | object | no | Chat-style structured output and grammar constraints (`json`, `regex`, `choice`, `cfg`). | extension |
 | `stream` | boolean | no | Server-Sent Events. | supported |
 | `stream_options` | object | no | Accepted. Usage always arrives in the final event. | accepted and ignored |
-| `timeout`, `lora_adapter`, `spec_decode` | various | no | Engine controls shared with the other routes. `lora_adapter` and custom `logits_processors` are rejected for vision-language models. | extension |
+| `timeout`, `lora_adapter`, `spec_decode` | various | no | Engine controls shared with the other routes. `lora_adapter` is rejected for vision-language models. Custom `logits_processors` cannot be sent over HTTP (`400`). | extension |
 
 ### Tools
 
@@ -93,7 +93,9 @@ Supported tool types:
 | `web_search`, `web_search_preview` | The server. See [Server tools](/docs/api/server-tools). | supported |
 | `mcp` | The server connects to the MCP server you name. See [Server tools](/docs/api/server-tools). | partial |
 | `code_interpreter`, hosted `shell` | The server, in a sandbox on this machine. Opt-in. See [Server tools](/docs/api/server-tools). | partial |
-| `file_search`, `image_generation` and other hosted tools | Not available. | not supported |
+| `file_search` | The server. Searches files you uploaded (text and PDF) by file id; there is no vector store. | supported |
+| `image_generation` | The server, with an image model. | supported |
+| Other hosted tools | Not available. | not supported |
 
 Client tools (`custom`, `local_shell`, `tool_search`, `computer`) can be combined with `web_search` and `mcp` in one request: the server runs its own tools inside the loop and hands a client tool call back to you, ending the response like any client tool call.
 
@@ -410,7 +412,8 @@ Errors use the OpenAI envelope `{"error": {"message", "type", "param", "code"}}`
 | `computer` tool | <Support status="partial">client-executed; the server never runs actions</Support> |
 | `web_search`, `mcp` | <Support status="supported">supported, server-side</Support> |
 | `code_interpreter`, hosted `shell` | <Support status="partial">server-side in srt, opt-in (`YUNSHU_CODE_EXECUTION`)</Support> |
-| `reasoning.summary` generation, hosted `tool_search`, `file_search`, `image_generation` | <Support status="unsupported">not supported</Support> |
+| `reasoning.summary` generation, hosted `tool_search` | <Support status="unsupported">not supported</Support> |
+| `file_search` over uploaded files, `image_generation` | <Support status="supported">supported, server-side</Support> |
 | Resuming a background stream (`starting_after`) | <Support status="supported">supported (events kept in memory, lost on restart)</Support> |
 | WebSocket mode | <Support status="supported">supported</Support> |
 

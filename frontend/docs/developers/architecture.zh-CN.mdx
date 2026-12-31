@@ -22,7 +22,7 @@ client ── HTTP ──> middleware ──> router ──> engine dispatch
                                               │
                     ┌─────────────────────────┴───────────────────────┐
                     │ batch runner: round driver rows                 │
-                    │ (every model, mlx-vlm and text-only mlx-lm)     │
+                    │ (every model, loaded through mlx-vlm)           │
                     └─────────────────────────┬───────────────────────┘
                                               ▼
                               one MLX thread, one Metal stream
@@ -61,9 +61,9 @@ Runner 只产出 token id。解码成文本、stop 字符串、思考状态与�
 
 ## 推测解码
 
-对 batch runner 上的 Qwen3.5 家族（model type 为 `qwen3_5`、`qwen3_6` 与 `qwen3_5_moe`），解码可以先起草数个 token，再用一次前向传递验证：
+对 batch runner 上的 Qwen3.5 家族（model type 为 `qwen3_5`、`qwen3_6`、`qwen3_5_moe`，以及 Qwen4 的 `qwen4_moe` 与 `qwen4_exp`），解码可以先起草数个 token，再用一次前向传递验证：
 
-- **MTP**：使用检查点自带的 multi-token-prediction head 起草。这是缺省（`YUNSHU_MTP`），缺省区块大小为 6 个 token（`YUNSHU_MTP_BLOCK_SIZE`）。
+- **MTP**：使用检查点自带的 multi-token-prediction head 起草。这是缺省（`YUNSHU_MTP`），默认区块大小为 6 个 token（Qwen4 为 2 个）（`YUNSHU_MTP_BLOCK_SIZE`）。
 - **DFlash**：使用外部的 block-diffusion 起草器。`YUNSHU_DRAFT` 可指向起草器目录、强制使用 `mtp`，或设为 `off` 关闭起草；未配置时，会使用在模型目录或 Hugging Face 缓存中找到的相符起草器。
 
 Packed 列并行执行推测解码；generic 与 dense layer 可使用符合资格、明确启用的草稿，取决于快取与处理器契约。

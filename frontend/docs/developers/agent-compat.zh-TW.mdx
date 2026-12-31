@@ -104,7 +104,7 @@ description: Claude Code、Codex CLI 與 opencode 實際會呼叫什麼、Yunshu
 | 聊天範本丟棄的明確 `cache_control` 標記 | 請求不帶明確檢查點照常處理，日誌會指出該標記；標記只是提示，絕不造成失敗 |
 | `"temperature": null`、`"max_tokens": null`、`"stream": null`（LangChain、LiteLLM、Vercel AI SDK、Zed） | 在所有生成路由上，明確的 null 視為未設定（`schemas/nulls.py`） |
 | `top_k: -1` | 負的 `top_k` 表示停用 |
-| 省略 `max_tokens` | 由 `YUNSHU_DEFAULT_MAX_TOKENS` 決定（預設 32768）；上下文預算仍會對它設限 |
+| 省略 `max_tokens` | 採用模型的輸出上限；`YUNSHU_DEFAULT_MAX_TOKENS` 設為正值時會調低。上下文預算仍會設限 |
 | 聊天的 `tool_choice: {"type": "allowed_tools"}` 與 Responses 的形式 | 兩條路由都折疊為 `tools` 加上一個模式 |
 | Responses 的 `usage.input_tokens_details` | 包含 `cache_write_tokens`，如目前 `openai` 的 `Response` 型別所要求（真實寫入量在 `x_yunshu` 中） |
 | 串流開始後發生範本或引擎錯誤 | 在 Messages、聊天與 Responses 上送出 `error` 事件，絕不回傳空的成功回覆 |
@@ -149,7 +149,7 @@ description: Claude Code、Codex CLI 與 opencode 實際會呼叫什麼、Yunshu
 
 | 設定或選項 | 預設 | 效果 |
 |---|---|---|
-| `YUNSHU_DEFAULT_MAX_TOKENS` | 32768 | 請求省略 `max_tokens` 時的完成長度 |
+| `YUNSHU_DEFAULT_MAX_TOKENS` | 0 | 限制省略 `max_tokens` 的請求的完成長度；`0` 表示採用模型的輸出上限 |
 | `scripts/dev/agentcompat --stages` | `census,m3` | 執行哪些驗證階段 |
 | `scripts/dev/agentcompat --model` | `Qwen3.5-9B-MLX-4bit` | M3 階段所服務的模型 |
 

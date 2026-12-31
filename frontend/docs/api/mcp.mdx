@@ -29,7 +29,7 @@ Calling remote MCP servers from a Messages or Responses request (the `mcp_server
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/logout" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set; send `Authorization: Bearer <token>` or `x-api-key`. An authentication or permission failure on `POST /v1/mcp` is returned as a JSON-RPC error object (code `-32600`) with the HTTP status, so MCP clients can parse it. Keys that are restricted to certain models are also checked for the `generate`, `synthesize_speech` and `generate_image` tools.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists; send `Authorization: Bearer <token>` or `x-api-key`. An authentication or permission failure on `POST /v1/mcp` is returned as a JSON-RPC error object (code `-32600`) with the HTTP status, so MCP clients can parse it. Keys that are restricted to certain models are also checked for the `generate`, `synthesize_speech` and `generate_image` tools.
 </Callout>
 
 ## The MCP server

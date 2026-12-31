@@ -29,7 +29,7 @@ Yunshu 在兩個方向上支援 Model Context Protocol。
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/logout" />
 
 <Callout type="info">
-只有在設定了 `YUNSHU_AUTH_TOKEN` 時才會強制驗證；請送出 `Authorization: Bearer <token>` 或 `x-api-key`。`POST /v1/mcp` 上的驗證或權限失敗，會以 JSON-RPC 錯誤物件（code `-32600`）加上 HTTP 狀態碼回傳，讓 MCP 用戶端能解析。限定只能使用特定模型的金鑰，在使用 `generate`、`synthesize_speech` 與 `generate_image` 工具時也會被檢查。
+設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證；請送出 `Authorization: Bearer <token>` 或 `x-api-key`。`POST /v1/mcp` 上的驗證或權限失敗，會以 JSON-RPC 錯誤物件（code `-32600`）加上 HTTP 狀態碼回傳，讓 MCP 用戶端能解析。限定只能使用特定模型的金鑰，在使用 `generate`、`synthesize_speech` 與 `generate_image` 工具時也會被檢查。
 </Callout>
 
 ## MCP 伺服器

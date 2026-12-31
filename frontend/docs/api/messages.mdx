@@ -19,7 +19,7 @@ Requests are translated to the same engine path as [Chat Completions](/docs/api/
 <Endpoint method="GET" path="/v1/messages/batches/{batch_id}/results" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. The Anthropic SDK sends its key as `x-api-key`, which the server accepts in place of `Authorization: Bearer`. In single-model mode the `model` field is advisory: the loaded model answers under any name (for example `claude-sonnet-4-5`) and the response echoes the name you sent. In multi-model mode `YUNSHU_MODEL_ALIASES` can map such names onto a served model.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. The Anthropic SDK sends its key as `x-api-key`, which the server accepts in place of `Authorization: Bearer`. In single-model mode the `model` field is advisory: the loaded model answers under any name (for example `claude-sonnet-4-5`) and the response echoes the name you sent. In multi-model mode `YUNSHU_MODEL_ALIASES` can map such names onto a served model.
 </Callout>
 
 ## Headers
@@ -39,10 +39,10 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. The Anthropic S
 | --- | --- | --- | --- | --- |
 | `model` | string | yes | Model id; advisory in single-model mode. | supported |
 | `messages` | array | yes | Non-empty list of `{role, content}`. `content` is a string or a list of blocks. A leading or in-conversation `system` role entry is lifted into the system prompt. | supported |
-| `max_tokens` | integer | no | 1 to 1048576. Required, as in the Anthropic API: omitting it is a `400` `invalid_request_error` (`max_tokens: Field required`). | supported |
+| `max_tokens` | integer | yes | 1 to 1048576. Required, as in the Anthropic API: omitting it is a `400` `invalid_request_error` (`max_tokens: Field required`). | supported |
 | `system` | string or array of text blocks | no | System prompt. Blocks may carry `cache_control`. | supported |
-| `temperature` | number | no | 0 to 2. Default 0.7 when omitted. | supported |
-| `top_p`, `top_k` | number, integer | no | `top_p` 0 to 1 (default 1.0); `top_k` 0 disables. | supported |
+| `temperature` | number | no | 0 to 2. Omitted: the model makers' recommended value, then its `generation_config.json`, then 1.0. | supported |
+| `top_p`, `top_k` | number, integer | no | `top_p` 0 to 1 (omitted: chosen as for `temperature`); `top_k` 0 disables. | supported |
 | `stop_sequences` | array of string | no | Up to 16 non-empty strings. A match ends the turn with `stop_reason: "stop_sequence"` and the matched string in `stop_sequence`. | supported |
 | `stream` | boolean | no | Server-Sent Events. | supported |
 | `metadata` | object | no | Accepted. | accepted and ignored |
@@ -269,7 +269,7 @@ print(n.input_tokens)
 
 ### Count tokens
 
-`POST /v1/messages/count_tokens` takes the same body as `POST /v1/messages` and returns `{"input_tokens": N}`. It renders the prompt like generation does (system prompt including lifted `system` messages, tools, thinking instructions, documents, files) through the chat template, so the count matches the `input_tokens` of the real call. Each image is counted with a fixed estimate of 576 tokens.
+`POST /v1/messages/count_tokens` takes the same body as `POST /v1/messages` and returns `{"input_tokens": N}`. It renders the prompt like generation does (system prompt including lifted `system` messages, tools, thinking instructions, documents, files) through the chat template, so the count matches the `input_tokens` of the real call. Each image is counted from its size, as the model's image processing would (576 tokens when that cannot be told).
 
 ### Message batches
 

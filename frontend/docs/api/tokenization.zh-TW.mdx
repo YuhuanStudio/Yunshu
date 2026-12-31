@@ -14,7 +14,7 @@ description: 以 vLLM 風格的 tokenize、detokenize 與 apply-template 路由�
 <Endpoint method="GET" path="/v1/props" />
 
 <Callout type="info">
-只有在設定 `YUNSHU_AUTH_TOKEN` 時才會強制驗證，見 [API 總覽](/docs/api/overview)。若要用 Anthropic 風格計算 token，請使用 `POST /v1/messages/count_tokens`，說明在 [Messages](/docs/api/messages) 頁面。
+設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證，見 [API 總覽](/docs/api/overview)。若要用 Anthropic 風格計算 token，請使用 `POST /v1/messages/count_tokens`，說明在 [Messages](/docs/api/messages) 頁面。
 </Callout>
 
 ## 選擇 tokenizer

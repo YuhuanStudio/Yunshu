@@ -34,7 +34,7 @@ scripts/dev/yunshu-verify gate --stages install,serve-27b        # 指定階段
 
 1. 用 `scripts/dev/ci-local <sha>` 在本機執行等同 CI 的檢查：lint、格式、mypy、前端檢查、單元測試、套件建置、`twine` 驗證與 wheel 安裝冒煙測試。
 2. 在同一個 commit 上執行完整關卡與其他發版檢查。需要模型的代理基準測試另外收集，僅供參考，不會阻擋發版。
-3. 為 commit 打上 tag（`v<version>`）並推送。發版工作流程會檢查 tag 與 `pyproject.toml` 及 changelog 一致，在 Apple Silicon runner 上執行 lint、型別檢查、控制台建置與單元測試，建置 sdist 與 wheel，執行 `twine check`，把 wheel 安裝到乾淨環境，等待維護者在 `pypi` environment 核准，以 trusted publishing 發布到 PyPI（不儲存任何 token），並開啟一個草稿 GitHub release 供審閱。
+3. 為 commit 打上 tag（`v<version>`）並推送。發版工作流程會檢查 tag 與 `pyproject.toml` 及 changelog 一致，在 Apple Silicon runner 上執行 lint、型別檢查、控制台建置與單元測試，建置 sdist 與 wheel，執行 `twine check`，把 wheel 安裝到乾淨環境，透過 `pypi` environment 以 trusted publishing 發布到 PyPI（沒有核准步驟，不儲存任何 token），並開啟一個草稿 GitHub release 供審閱。
 
 如果在發布步驟之前失敗，就沒有發布任何東西：刪除 tag、修正問題後重新打 tag。版本號以小步前進；patch 帶來修正與改進，minor 代表真正的能力躍進。完整流程見儲存庫中的 `RELEASING.md`。
 

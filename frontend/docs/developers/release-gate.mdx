@@ -34,7 +34,7 @@ The version lives in `pyproject.toml` and each release needs a dated `CHANGELOG.
 
 1. Run CI-equivalent checks locally with `scripts/dev/ci-local <sha>`: lint, format, mypy, frontend checks, unit tests, package build, `twine` validation and a wheel-install smoke test.
 2. Run the full gate and the other release checks on the same commit. The model-backed agent benchmark is collected separately and is informational, not a release blocker.
-3. Tag the commit (`v<version>`) and push the tag. The release workflow checks that the tag matches `pyproject.toml` and the changelog, runs lint, type checks, the console build and unit tests on an Apple Silicon runner, builds the sdist and wheel, runs `twine check`, installs the wheel into a clean environment, waits for a maintainer's approval on the `pypi` environment, publishes to PyPI with trusted publishing (no token is stored) and opens a draft GitHub release for review.
+3. Tag the commit (`v<version>`) and push the tag. The release workflow checks that the tag matches `pyproject.toml` and the changelog, runs lint, type checks, the console build and unit tests on an Apple Silicon runner, builds the sdist and wheel, runs `twine check`, installs the wheel into a clean environment, publishes to PyPI through the `pypi` environment with trusted publishing (no approval step, no stored token) and opens a draft GitHub release for review.
 
 If something fails before the publish step, nothing was published: delete the tag, fix the problem and tag again. Versions go up in small steps; a patch carries fixes and improvements and a minor marks a real capability jump. The full procedure is in `RELEASING.md` in the repository.
 

@@ -8,7 +8,7 @@ description: POST /v1/ocr 会用 OCR 模型把上传的图片转成文本；没�
 <Endpoint method="POST" path="/v1/ocr" />
 
 <Callout type="info">
-只有设置了 `YUNSHU_AUTH_TOKEN` 才会强制验证。使用 API 密钥时，该密钥需要推理权限，并且能访问最终实际服务此请求的模型。
+设置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。使用 API 密钥时，该密钥需要推理权限，并且能访问最终实际服务此请求的模型。
 </Callout>
 
 ## 请求

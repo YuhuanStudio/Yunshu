@@ -22,7 +22,7 @@ client ── HTTP ──> middleware ──> router ──> engine dispatch
                                               │
                     ┌─────────────────────────┴───────────────────────┐
                     │ batch runner: round driver rows                 │
-                    │ (every model, mlx-vlm and text-only mlx-lm)     │
+                    │ (every model, loaded through mlx-vlm)           │
                     └─────────────────────────┬───────────────────────┘
                                               ▼
                               one MLX thread, one Metal stream
@@ -61,9 +61,9 @@ Runner 只產出 token id。解碼成文字、stop 字串、思考狀態與交�
 
 ## 推測解碼
 
-對 batch runner 上的 Qwen3.5 家族（model type 為 `qwen3_5`、`qwen3_6` 與 `qwen3_5_moe`），解碼可以先草擬數個 token，再用一次前向傳遞驗證：
+對 batch runner 上的 Qwen3.5 家族（model type 為 `qwen3_5`、`qwen3_6`、`qwen3_5_moe`，以及 Qwen4 的 `qwen4_moe` 與 `qwen4_exp`），解碼可以先草擬數個 token，再用一次前向傳遞驗證：
 
-- **MTP**：使用檢查點自帶的 multi-token-prediction head 草擬。這是預設（`YUNSHU_MTP`），預設區塊大小為 6 個 token（`YUNSHU_MTP_BLOCK_SIZE`）。
+- **MTP**：使用檢查點自帶的 multi-token-prediction head 草擬。這是預設（`YUNSHU_MTP`），預設區塊大小為 6 個 token（Qwen4 為 2 個）（`YUNSHU_MTP_BLOCK_SIZE`）。
 - **DFlash**：使用外部的 block-diffusion 草擬器。`YUNSHU_DRAFT` 可指向草擬器目錄、強制使用 `mtp`，或設為 `off` 關閉草擬；未設定時，會使用在模型目錄或 Hugging Face 快取中找到的相符草擬器。
 
 Packed 列並行執行推測解碼；generic 與 dense layer 可使用符合資格、明確啟用的草稿，取決於快取與處理器契約。

@@ -77,7 +77,7 @@ On the Qwen3.5 packed rows (MTP and DFlash) the same constraint object serves bo
 
 - Regex support is a subset; `UnsupportedRegexError` names what is outside it. Context-free grammars need llguidance.
 - A schema neither engine can enforce is rejected, not approximated.
-- On the VLM path, tools combined with an ordinary JSON or grammar constraint are rejected, and a forced tool choice combined with structural tags is rejected, so independent contracts cannot silently override each other.
+- With `tool_choice: "auto"`, tools combine with a JSON schema; a regex, choice or context-free grammar next to tools is rejected, and so is a structural tag with a forced tool choice.
 - Constraints add per-token CPU work. They are not free on small models.
 
 ## How to verify

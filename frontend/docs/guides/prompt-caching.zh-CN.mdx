@@ -9,15 +9,15 @@ description: Yunshu 如何重用共同提示词前缀的 KV 缓存、命中如�
 
 ## 缓存如何运作
 
-只有一条服务路径：batch runner 服务所有模型，并维护前缀缓存。
+所有模型都用同一种方式服务，共用一套前缀缓存。
 
 | 服务路径 | 服务对象 | 前缀缓存 | 说明 |
 |---|---|---|---|
-| batch runner | 所有模型（视觉语言与纯文本模型），包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精确检查点 | 以提示词 token 为键；视觉与音频输入另以媒体内容为键。缺省打开，有 RAM 预算与 SSD 层 |
+| 引擎 | 所有模型（视觉语言与纯文本模型），包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精确检查点 | 以提示词 token 为键；视觉与音频输入另以媒体内容为键。缺省打开，有 RAM 预算与 SSD 层 |
 
-命中的条件是新提示词必须以缓存中的 token 完全相同地开头。提示词前段任何变动（例如每一轮都会变的 system reminder）都会让之后的内容位移，降低重用率。对含有循环层的模型（Qwen3.5 家族混用注意力与 GatedDeltaNet 层），batch runner 保存的是精确检查点，同时包含某个 token 位置的注意力 KV 与循环状态，所以命中时还原的状态与冷启动预填产生的完全一致。
+命中的条件是新提示词必须以缓存中的 token 完全相同地开头。提示词前段任何变动（例如每一轮都会变的 system reminder）都会让之后的内容位移，降低重用率。对含有循环层的模型（Qwen3.5 家族混用注意力与 GatedDeltaNet 层），引擎保存的是精确检查点，同时包含某个 token 位置的注意力 KV 与循环状态，所以命中时还原的状态与冷启动预填产生的完全一致。
 
-除了对话本身的检查点，batch runner 也会为 system 回合的结尾（system prompt 加工具清单）保留一个检查点，因此以相同 system prompt 与工具开始的新工作阶段可以重用这个开头。对话变长时，较新的检查点会取代作为其前缀的旧检查点，所以一段长对话只会保留一份，而不是每轮一份。
+除了对话本身的检查点，引擎也会为 system 回合的结尾（system prompt 加工具清单）保留一个检查点，因此以相同 system prompt 与工具开始的新工作阶段可以重用这个开头。对话变长时，较新的检查点会取代作为其前缀的旧检查点，所以一段长对话只会保留一份，而不是每轮一份。
 
 同时到达、开头同样很长的请求（并行的 agent、对同一份文档的批量处理）只读一次开头：后到的请求在第一个请求仍在推进、且等待比自己读更快时，等它的检查点，然后从那里继续。
 
@@ -102,7 +102,7 @@ print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
 需要知道的行为：
 
 - 标记只是提示，请求不会因为标记而被拒绝。如果模型的聊天模板丢掉或重复了标记（Qwen 模板会移除先前回合的推理内容，所以放在思考区块上的标记会消失），请求会在没有明确检查点的情况下处理，并在服务器日志中写明原因。
-- 在 batch runner 上，标记会经由实际的聊天模板（包含原生工具定义）对应，`cache_creation_input_tokens` 与 `cache_read_input_tokens` 报告的是真实的检查点写入与读取。
+- 在引擎上，标记会经由实际的聊天模板（包含原生工具定义）对应，`cache_creation_input_tokens` 与 `cache_read_input_tokens` 报告的是真实的检查点写入与读取。
 
 ### OpenAI `prompt_cache_*`
 
@@ -111,9 +111,9 @@ Chat Completions 与 Responses 都接受 OpenAI 风格的字段。
 | 字段 | 行为 |
 |---|---|
 | `prompt_cache_key` | <Support status="partial">接受并传递，但不会路由或分割缓存。是否重用只由提示词 token 决定</Support> |
-| `prompt_cache_retention` | <Support status="partial">接受；在 batch runner 上作为 `prompt_cache_options` 的缺省 `ttl`</Support> |
-| `prompt_cache_options` | <Support status="supported">batch runner：</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供时应用缺省的自动重用 |
-| 文本内容片段上的 `prompt_cache_breakpoint` | <Support status="supported">batch runner：</Support>在该片段结尾配置明确断点，必须放在文本片段上 |
+| `prompt_cache_retention` | <Support status="partial">接受；在引擎上作为 `prompt_cache_options` 的缺省 `ttl`</Support> |
+| `prompt_cache_options` | <Support status="supported">支持</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供时应用缺省的自动重用 |
+| 文本内容片段上的 `prompt_cache_breakpoint` | <Support status="supported">支持</Support>在该片段结尾配置明确断点，必须放在文本片段上 |
 
 ## 隔开不同客户端：`cache_salt`
 
@@ -125,13 +125,13 @@ Chat Completions 与 Responses 都接受 OpenAI 风格的字段。
 
 ## 哪些模型不支持
 
-前缀重用需要能在前缀边界恢复的检查点。batch runner 已有特定模型的精确窗口支持（Gemma 4 有具日期的命中／未命中一致性验证），但不代表所有 rotating cache 模型均支持。请查阅[模型支持](/docs/guides/model-support)及已加载模型的能力契约。
+前缀重用需要能在前缀边界恢复的检查点。引擎已有特定模型的精确窗口支持（Gemma 4 有具日期的命中／未命中一致性验证），但不代表所有 rotating cache 模型均支持。请查阅[模型支持](/docs/guides/model-support)及已加载模型的能力契约。
 
 ## 内存与保存选项
 
 所有配置都在配置注册表中，完整列表见[配置](/docs/guides/configuration)。
 
-### batch runner（APC）
+### 自动前缀缓存（APC）
 
 | 配置 | 缺省 | 说明 |
 |---|---|---|
@@ -177,9 +177,9 @@ yunshu cache gc --apply    # 删除它们并修剪到容量上限
 | 自动前缀重用 | <Support status="supported">支持</Support> |
 | usage 中的 `cached_tokens` 与 `cache_read_input_tokens` | <Support status="supported">支持</Support> |
 | `system` 区块上的 `cache_control` | <Support status="supported">支持</Support> |
-| 消息区块与工具上的 `cache_control` | <Support status="partial">仅 batch runner</Support> |
+| 消息区块与工具上的 `cache_control` | <Support status="partial">以聊天模板保留的标记为限</Support> |
 | `prompt_cache_key` | <Support status="partial">接受，无作用</Support> |
-| `prompt_cache_options`、`prompt_cache_breakpoint` | <Support status="partial">仅 batch runner</Support> |
+| `prompt_cache_options`、`prompt_cache_breakpoint` | <Support status="partial">文本片段上的显式断点</Support> |
 | 滑动窗口模型的前缀缓存 | <Support status="partial">缓存能精确还原时支持（例如 Gemma 4）</Support> |
 | 具名的缓存内容对象（Gemini 风格的 `cachedContents`） | <Support status="unsupported">不提供</Support> |
 

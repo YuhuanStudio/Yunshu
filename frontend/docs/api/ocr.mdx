@@ -8,7 +8,7 @@ description: POST /v1/ocr turns an uploaded image into text with an OCR model or
 <Endpoint method="POST" path="/v1/ocr" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. With API keys, the key needs inference permission and access to the model that ends up serving the request.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. With API keys, the key needs inference permission and access to the model that ends up serving the request.
 </Callout>
 
 ## Request

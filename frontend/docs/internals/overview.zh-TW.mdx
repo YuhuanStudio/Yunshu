@@ -11,7 +11,7 @@ description: 引擎內部地圖：服務模型、請求路徑、前綴快取、�
 
 - **一條服務路徑。** 每個模型（`Engine`），包括純文字 checkpoint，都經由 `mlx-vlm` 載入，並由 batch runner 服務（`batch_runner.py`，由 `runner_build.build_batch_runner` 建立，並承載 round driver `round_driver/`）。每個請求是一個 row，走打包的 Qwen3.5 層、Qwen4 層、dense 層或通用層。
 - **單一 MLX 執行緒。** 所有 GPU 工作都在擁有 Metal stream 的單一 worker 執行器上執行，事件迴圈不會碰 MLX 陣列。
-- **一條品質規則。** 快取、推測或核心的改動，只有在 `yunshu-verify quality` 對 fp32 參考顯示沒有損失時才會發布。部分路徑同時逐位元一致（快取命中與未命中、推測開與關），對應頁面會寫明。
+- **一條品質規則。** 快取、推測或核心的改動，只有在 `yunshu-verify quality` 對 fp32 參考顯示沒有損失時才會發布。部分路徑同時逐位元一致（提示檢查點命中與未命中、推測開與關），對應頁面會寫明。
 
 ## 為什麼這樣設計
 
@@ -34,9 +34,9 @@ flowchart TD
 
 | 規則 | 頁面 |
 |---|---|
-| 前綴快取命中回傳的 token 與冷預填相同 | [前綴快取](/docs/internals/prefix-cache) |
+| 命中已儲存的提示檢查點時，結果與冷預填相同。預設下一回合還會重用回覆的解碼快取，數值可能與冷重算不同 | [前綴快取](/docs/internals/prefix-cache) |
 | 開啟推測解碼的 greedy 輸出與關閉時相同 | [推測解碼](/docs/internals/speculative-decoding) |
-| 下一輪預演與提示分段大小不會改變輸出 | [預填與預演](/docs/internals/prefill-and-rehearsal) |
+| 在 Qwen3.5 家族上，提示分段大小不會改變輸出 | [預填與預演](/docs/internals/prefill-and-rehearsal) |
 
 ## 設定
 

@@ -17,7 +17,7 @@ Audio models come from the optional `audio` extra (`pip install "yunshu[audio]"`
 <Endpoint method="POST" path="/v1/audio/voice_consents" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. When it is set, send `Authorization: Bearer <token>` (or `x-api-key`). Without a token, inference routes such as these are open on the bound address.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. Send `Authorization: Bearer <token or key>` (or `x-api-key`). With neither a token nor keys, inference routes such as these are open on the bound address.
 </Callout>
 
 ## Model selection

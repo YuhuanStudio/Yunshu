@@ -235,12 +235,12 @@ Ollama 和 Gemini 使用单次生成管线，不会进入这个循环。Realtime
 
 ## 限制与暂不支持的部分
 
-- 托管的记忆工具、文件搜索、图片生成与 OpenAI 托管连接器均无法使用。代码执行（Anthropic `code_execution_*`、OpenAI `code_interpreter` 与托管 `shell`）需手动开启（见上）；OpenAI 的 `programmatic_tool_calling` 与容器 skills 尚未实现。
+- 托管的记忆工具与 OpenAI 托管连接器无法使用。Responses 的 `file_search`（搜索上传的文件）与 `image_generation` 可以使用，见 [Responses](/docs/api/responses)。代码执行（Anthropic `code_execution_*`、OpenAI `code_interpreter` 与托管 `shell`）需手动开启（见上）；OpenAI 的 `programmatic_tool_calling` 与容器 skills 尚未实现。
 - `web_fetch` 不读取 PDF 或图片，也无法执行 JavaScript。
 - 网络搜索品质取决于你配置的提供者；免密钥的默认值是尽力而为。
 - Responses API 没有网页抓取工具；请使用 `mcp` 的 fetch 服务器，或改走 Anthropic 路由。
-- 同一个 Responses 请求中，服务器端工具不能与 `custom`、`local_shell`、`tool_search` 或 `computer` 工具混用（`400`）。一般的函数工具可以与服务器端工具并用；函数调用会返回给你的客户端。
-- Responses 请求中，`background: true` 不能与 `web_search` 或 `mcp` 并用（`400`）。
+- 同一个 Responses 请求中，客户端工具（`custom`、`local_shell`、`tool_search`、`computer`）与函数工具可以和服务器端工具并用；客户端工具的调用会返回给你的客户端。
+- Responses 请求中，`background: true` 可以搭配 `web_search` 与 `mcp`。
 
 ## 支持状况
 

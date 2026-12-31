@@ -23,7 +23,7 @@ run 在服务器进程内于背景运行。采样与以模型评分的评分器�
 <Endpoint method="GET" path="/v1/evals/{eval_id}/runs/{run_id}/output_items/{output_item_id}" />
 
 <Callout type="info">
-只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。run 会把创建它的请求中的 `Authorization` 或 `x-api-key` 标头只保留在内存里（不会写入磁盘），供内部调用使用。
+配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。run 会把创建它的请求中的 `Authorization` 或 `x-api-key` 标头只保留在内存里（不会写入磁盘），供内部调用使用。
 </Callout>
 
 ## 创建 eval

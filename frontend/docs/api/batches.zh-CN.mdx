@@ -11,7 +11,7 @@ description: OpenAI Batch API，由单一的 loopback 背景工作进程把每�
 <Endpoint method="POST" path="/v1/batches/{batch_id}/cancel" />
 
 <Callout type="info">
-只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。背景工作进程调用服务器时会沿用该 token，所以批量的验证、模型路由、前缀缓存与工具行为都和一般请求相同。
+配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。背景工作进程调用服务器时会沿用该 token，所以批量的验证、模型路由、前缀缓存与工具行为都和一般请求相同。
 </Callout>
 
 使用 API 密钥时，每个密钥只能看到、列出、取消自己的批处理；服务器 token 和 admin 密钥能看到全部。

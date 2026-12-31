@@ -11,7 +11,7 @@ description: List and inspect served models with cards that speak the OpenAI, An
 <Endpoint method="POST" path="/v1/models/unload/{model_id}" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. Listing and retrieving models are open without a token. Loading and unloading are operational routes: they need a configured token (or `YUNSHU_AUTH_DISABLED=true`); see [Load and unload](#load-and-unload).
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. With neither, listing and retrieving models are open, and loading and unloading work from this Mac only; see [Load and unload](#load-and-unload).
 </Callout>
 
 ## List models
@@ -180,7 +180,7 @@ A request that uses what the contract rules out gets a `400` that names the fiel
 ## Load and unload
 
 <Callout type="warn">
-These routes change what is in memory. They need authentication: with no `YUNSHU_AUTH_TOKEN` set (and `YUNSHU_AUTH_DISABLED` not true) they answer `401` with `No authentication configured. Set YUNSHU_AUTH_TOKEN or YUNSHU_AUTH_DISABLED=true.` With a token set, send it as for any route.
+These routes change what is in memory. With no token and no API keys they work from this Mac only: a remote caller gets `401`, and so does every caller when `YUNSHU_BEHIND_PROXY` is on. With a token or keys, send an admin credential.
 </Callout>
 
 ### Load a model

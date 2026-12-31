@@ -104,7 +104,7 @@ These are behaviors that failed against real SDKs and clients, fixed and now cov
 | An explicit `cache_control` marker that the chat template drops | The request is served without explicit checkpoints and the log names the marker; markers are hints, never a failure |
 | `"temperature": null`, `"max_tokens": null`, `"stream": null` (LangChain, LiteLLM, Vercel AI SDK, Zed) | An explicit null means unset on all generation routes (`schemas/nulls.py`) |
 | `top_k: -1` | A negative `top_k` means disabled |
-| Omitted `max_tokens` | `YUNSHU_DEFAULT_MAX_TOKENS` (default 32768) is the default; the context budget still clamps it |
+| Omitted `max_tokens` | The model's output limit; a positive `YUNSHU_DEFAULT_MAX_TOKENS` lowers it. The context budget still clamps it |
 | Chat `tool_choice: {"type": "allowed_tools"}` and the Responses form | Folded into `tools` plus a mode on both routes |
 | Responses `usage.input_tokens_details` | Includes `cache_write_tokens` as the current `openai` `Response` type requires (real writes are in `x_yunshu`) |
 | A template or engine error after the stream started | An `error` event on Messages, chat and Responses, never an empty successful reply |
@@ -149,7 +149,7 @@ Search queries leave the machine. Model-generated query text can contain convers
 
 | Setting or option | Default | Effect |
 |---|---|---|
-| `YUNSHU_DEFAULT_MAX_TOKENS` | 32768 | Completion length when a request omits `max_tokens` |
+| `YUNSHU_DEFAULT_MAX_TOKENS` | 0 | Caps the completion length of a request that omits `max_tokens`; `0` means the model's output limit |
 | `scripts/dev/agentcompat --stages` | `census,m3` | Which verification stages run |
 | `scripts/dev/agentcompat --model` | `Qwen3.5-9B-MLX-4bit` | Model served for the M3 stage |
 

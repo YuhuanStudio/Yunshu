@@ -12,7 +12,7 @@ Use it for routing, classification, guardrail checks and scoring, where you want
 `POST /v1/systemone` is a second wire format for the same engine, described under [Extensions](/docs/api/extensions).
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. The route is stateless and non-streaming.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. The route is stateless and non-streaming.
 </Callout>
 
 ## Decision models

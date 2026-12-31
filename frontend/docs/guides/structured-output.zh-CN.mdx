@@ -20,7 +20,7 @@ Yunshu 能在解码的过程中，强制模型的输出符合指定的形状。�
 `grammar` 字段与 vLLM 风格的别名是 Yunshu 与 vLLM 兼容用的扩充。凡是接受别名的地方，别名都会折叠成同一个限制：
 
 - `POST /v1/chat/completions` 与 `POST /v1/completions` 上的 `guided_json`、`guided_regex`、`guided_choice` 与 `guided_grammar`。
-- `structured_outputs`（vLLM 的字段），必须恰好给定 `json`、`regex`、`choice`、`grammar` 或 `json_object` 其中之一，可用于 chat、completions、Responses 与 Messages 路由。不支持 `structural_tag`。
+- `structured_outputs`（vLLM 的字段），必须恰好给定 `json`、`regex`、`choice`、`grammar`、`json_object` 或 `structural_tag` 其中之一，可用于 chat、completions、Responses 与 Messages 路由。Messages 路由不接受 `structural_tag`。
 - 你以原生字段配置的值优先于别名。`grammar` 也接受 `{"type": "json", "schema": {...}}`。
 
 <Callout type="info">
@@ -358,7 +358,7 @@ Ollama 没有 `tool_choice` 字段；工具参数以对象返回，而不是字�
 | 通过 `grammar` 使用 `regex`、`choice` | <Support status="supported">chat、completions、Responses、Messages</Support> |
 | 上下文无关文法（Lark） | <Support status="partial">需要 `llguidance`；请查看 `contract.structured_output.grammar`</Support> |
 | `guided_*` 别名 | <Support status="extension">chat 与 completions</Support> |
-| `structured_outputs`（vLLM） | <Support status="extension">四条生成路由；不支持 `structural_tag`</Support> |
+| `structured_outputs`（vLLM） | <Support status="extension">四条生成路由；`structural_tag` 在 Messages 上不可用</Support> |
 | 对非文本模型使用限制 | <Support status="unsupported">`400`</Support> |
 | `tool_choice` 的 `auto`、`none`、`required`、指定函数 | <Support status="supported">支持</Support> |
 | 强制 `tool_choice` 的保证 | <Support status="supported">受限解码</Support> |

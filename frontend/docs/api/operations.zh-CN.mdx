@@ -20,7 +20,7 @@ description: 健康检查探针、Prometheus 指标、即时请求查看与取�
 
 ## 哪些路由需要 token
 
-只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。配置后，下列路径仍然公开，让探针与文档可以继续运作：`/health`、`/health/live`、`/health/ready`、`/version`、`/docs`、`/redoc`、`/openapi.json`、`/` 与控制台的静态资源。其余一切，包含 `/metrics`、`/props` 与请求相关路由，都需要 `Authorization: Bearer <token>` 或 `x-api-key`。
+配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。强制验证时，下列路径仍然公开，让探针与文档可以继续运作：`/health`、`/health/live`、`/health/ready`、`/version`、`/docs`、`/redoc`、`/openapi.json`、`/` 与控制台的静态资源。其余一切，包含 `/metrics`、`/props` 与请求相关路由，都需要 `Authorization: Bearer <token>` 或 `x-api-key`。
 
 ## 健康检查探针
 

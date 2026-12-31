@@ -19,7 +19,7 @@ Yunshu 在 `POST /v1/messages`（也可用 `POST /messages`）提供 Anthropic M
 <Endpoint method="GET" path="/v1/messages/batches/{batch_id}/results" />
 
 <Callout type="info">
-只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。Anthropic SDK 以 `x-api-key` 发送密钥，服务器接受它来取代 `Authorization: Bearer`。单模型模式下 `model` 字段仅供参考：已加载的模型会响应任何名称（例如 `claude-sonnet-4-5`），响应中会原样带回你发送的名称。多模型模式下，可用 `YUNSHU_MODEL_ALIASES` 把这类名称对应到实际提供的模型。
+配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。Anthropic SDK 以 `x-api-key` 发送密钥，服务器接受它来取代 `Authorization: Bearer`。单模型模式下 `model` 字段仅供参考：已加载的模型会响应任何名称（例如 `claude-sonnet-4-5`），响应中会原样带回你发送的名称。多模型模式下，可用 `YUNSHU_MODEL_ALIASES` 把这类名称对应到实际提供的模型。
 </Callout>
 
 ## 标头
@@ -39,10 +39,10 @@ Yunshu 在 `POST /v1/messages`（也可用 `POST /messages`）提供 Anthropic M
 | --- | --- | --- | --- | --- |
 | `model` | string | 是 | 模型 id；单模型模式下仅供参考。 | 支持 |
 | `messages` | array | 是 | 非空的 `{role, content}` 列表。`content` 是字符串或区块列表。位于开头或对话中的 `system` 角色条目会被提升到系统提示。 | 支持 |
-| `max_tokens` | integer | 否 | 1 到 1048576。与 Anthropic API 相同为必填：省略会返回 `400` `invalid_request_error`（`max_tokens: Field required`）。 | 支持 |
+| `max_tokens` | integer | 是 | 1 到 1048576。与 Anthropic API 相同为必填：省略会返回 `400` `invalid_request_error`（`max_tokens: Field required`）。 | 支持 |
 | `system` | string 或文本区块数组 | 否 | 系统提示。区块可带 `cache_control`。 | 支持 |
-| `temperature` | number | 否 | 0 到 2。省略时默认 0.7。 | 支持 |
-| `top_p`、`top_k` | number、integer | 否 | `top_p` 为 0 到 1（默认 1.0）；`top_k` 为 0 表示禁用。 | 支持 |
+| `temperature` | number | 否 | 0 到 2。省略时依次采用模型作者的建议值、`generation_config.json`、1.0。 | 支持 |
+| `top_p`、`top_k` | number、integer | 否 | `top_p` 为 0 到 1（省略时的取值方式同 `temperature`）；`top_k` 为 0 表示禁用。 | 支持 |
 | `stop_sequences` | array of string | 否 | 最多 16 个非空字符串。命中时回合结束，`stop_reason` 为 `"stop_sequence"`，命中的字符串放在 `stop_sequence`。 | 支持 |
 | `stream` | boolean | 否 | Server-Sent Events。 | 支持 |
 | `metadata` | object | 否 | 接受。 | 接受但忽略 |
@@ -269,7 +269,7 @@ print(n.input_tokens)
 
 ### 计算 token
 
-`POST /v1/messages/count_tokens` 接受与 `POST /v1/messages` 相同的正文，返回 `{"input_tokens": N}`。它的提示渲染方式与生成时相同（系统提示含被提升的 `system` 消息、工具、思考指示、文档、文件），并通过聊天模板计算，因此数字会与实际调用的 `input_tokens` 一致。每张图片以固定估计值 576 个 token 计算。
+`POST /v1/messages/count_tokens` 接受与 `POST /v1/messages` 相同的正文，返回 `{"input_tokens": N}`。它的提示渲染方式与生成时相同（系统提示含被提升的 `system` 消息、工具、思考指示、文档、文件），并通过聊天模板计算，因此数字会与实际调用的 `input_tokens` 一致。每张图片按其尺寸依模型的图片处理方式估算（无法判断时按 576 个 token 计）。
 
 ### 消息批量
 

@@ -18,6 +18,7 @@ description: "讓家裡的手機和筆電以 HTTPS 使用 Yunshu：主控台自�
 ## 兩種做法都要先做
 
 - 建立 API 金鑰（`yunshu keys create NAME`，要遠端管理伺服器時加 `--scope admin`）。沒有金鑰時，遠端裝置可以使用模型，但用不到你儲存的檔案、對話與付費工具（[其他機器能做什麼](/docs/guides/auth-and-keys)）。
+- 告知前面有代理：`yunshu config set behind_proxy 1`。之後任何呼叫者的位址都不會讓它成為這台 Mac 的擁有者，所以金鑰、設定、模型檔案與程式代理都要求管理員 token 或 admin 金鑰，在這台 Mac 自己的瀏覽器裡也一樣（程式代理另需 `agent_from_lan`）。
 - 把其他裝置使用的名稱加入 `YUNSHU_ALLOWED_HOSTS`：監聽回送位址的伺服器會拒絕其他 `Host` 名稱。之後重新啟動引擎與主控台。
 
 ## Tailscale serve
@@ -61,9 +62,9 @@ yunshu status --url https://mymac.local
 
 ## 信任哪些轉送標頭
 
-引擎與主控台都接受來自 `127.0.0.1` 上代理的 `X-Forwarded-For` 與 `X-Forwarded-Proto`，並把其中的位址當作呼叫者。因此代理後面的瀏覽器是遠端呼叫者：它需要你的金鑰，主控台不會把本機自己的憑證借給它。請求的 `Host` 與 `Origin` 必須指向同一個伺服器，這兩種代理都會保留。
+引擎與主控台都接受來自 `127.0.0.1` 上代理的 `X-Forwarded-For` 與 `X-Forwarded-Proto`，並把其中的位址當作呼叫者。因此代理後面的瀏覽器是遠端呼叫者：它需要你的金鑰，主控台不會把本機自己的憑證借給它。帶有任何只有代理才會加上的標頭（`Via`、`X-Forwarded-Proto`、CDN 的標頭）的請求，一律不算是坐在這台 Mac 前的人。請求的 `Host` 與 `Origin` 必須指向同一個伺服器，這兩種代理都會保留。
 
-<Callout type="warn">不加上 `X-Forwarded-For` 的轉送器（`ssh -L`、`socat`、純 TCP 代理）會讓每個呼叫者看起來像這台 Mac。不要用它把 Yunshu 開放給別人。</Callout>
+<Callout type="warn">不加任何標頭的轉送器（`ssh -R`、`socat`、純 TCP 代理或通道）會讓每個呼叫者看起來像這台 Mac。沒有設定 `behind_proxy` 時，不要把 8000 或 8100 連接埠放在這類轉送器後面，也不要放在任何代理後面。</Callout>
 
 ## 主控台需要什麼
 
