@@ -71,3 +71,40 @@ def test_the_reason_of_a_failure_reaches_the_caller(monkeypatch):
     out, _ = _run(monkeypatch, {"prompt": "x"}, error=MemoryError("needs 9 GiB more"))
     assert out.error_code == "insufficient_memory"
     assert "needs 9 GiB more" in out.text and "do not say it was done" in out.text
+
+
+def test_an_upscaler_is_not_loaded_to_look_for_a_picture_model(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from yunshu_gateway.routers import _api_common
+
+    loaded = []
+
+    async def load(manager, name):
+        loaded.append(name)
+        return _Engine()
+
+    def entry(model_id):
+        folder = tmp_path / model_id
+        folder.mkdir()
+        return SimpleNamespace(
+            model_id=model_id,
+            model_path=str(folder),
+            model_type=SimpleNamespace(name="IMAGE_GEN"),
+            is_loaded=False,
+            engine=None,
+        )
+
+    entries = [entry("SeedVR2-3B-mflux-8bit"), entry("Z-Image-Turbo-mflux-4bit")]
+    registry = SimpleNamespace(
+        model_manager=SimpleNamespace(list_entries=lambda: entries),
+        get_engine=lambda: None,
+    )
+    monkeypatch.setattr(_api_common, "load_media_engine", load)
+
+    async def first():
+        async for found in media_service._engines(registry, None):
+            return found
+
+    assert asyncio.run(first()) is not None
+    assert loaded == ["Z-Image-Turbo-mflux-4bit"]

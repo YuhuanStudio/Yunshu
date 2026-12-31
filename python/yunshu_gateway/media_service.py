@@ -16,6 +16,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from yunshu_engine.arch.formats.picture_families import family_for_path
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,6 +61,15 @@ def _decode(data: str) -> bytes | None:
         return None
 
 
+def _upscales(model_path: str) -> bool:
+    """What the folder says it is: an upscaler draws nothing from words, so it is not loaded to find that out."""
+    try:
+        family = family_for_path(model_path)
+    except ValueError:
+        return False  # loading it says what is wrong with the folder
+    return family is not None and family.operation == "upscale"
+
+
 async def _engines(registry: Any, model: str | None):
     """The picture engines that may serve: a loaded one first, else the registered ones as they load."""
     from .routers._api_common import load_media_engine
@@ -73,7 +84,9 @@ async def _engines(registry: Any, model: str | None):
     names = sorted(
         e.model_id
         for e in manager.list_entries()
-        if e.model_type.name == "IMAGE_GEN" and not e.is_loaded
+        if e.model_type.name == "IMAGE_GEN"
+        and not e.is_loaded
+        and not _upscales(e.model_path)
     )
     if model in names:
         names = [model]
