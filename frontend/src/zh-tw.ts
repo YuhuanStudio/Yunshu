@@ -35,7 +35,7 @@ const KANA = /[\u3040-\u30ff]/;
 
 /** Code blocks, inline code, link addresses and bare addresses stand as they are. */
 const KEEP =
-  /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|\]\([^)\n]*\)|<?https?:\/\/[^\s<>)\]，。、；！？「」『』（）]+>?)/g;
+  /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|``[\s\S]*?(?:``|$)|`[^`\n]*(?:`|(?=\n)|$)|\]\([^)\n]*(?:\)|$)|<?https?:\/\/[^\s<>)\]，。、；！？「」『』（）]+>?)/g;
 
 const toConvert = (text: string) => HAN.test(text) && !KANA.test(text);
 
