@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
+from yunshu_engine.model_manager import WouldUnloadError, keeping_loaded
 from yunshu_engine.voice_catalog import voices_of
 
 from ..auth_guard import check_permission as _check_permission
@@ -290,7 +291,18 @@ async def _preview(body: PreviewRequest, request: Request) -> Response:
             engine = registry.get_engine()
         else:
             _needs_load(manager, name, body.load)
-            engine = await load_media_engine(manager, name)
+            try:
+                # what is free on the Mac is judged by the load itself: without a yes it unloads nothing either
+                with contextlib.nullcontext() if body.load else keeping_loaded():
+                    engine = await load_media_engine(manager, name)
+            except WouldUnloadError as e:
+                raise _refuse(
+                    409,
+                    "preview_needs_load",
+                    f"'{name}' is not loaded. Send load=true to load it for this preview.",
+                    would_unload=e.names,
+                    needed_bytes=manager.fit_check(name)["needed_bytes"],
+                ) from None
         if engine is None:
             raise _refuse(404, "model_not_found", f"Model '{name}' not found.")
         from yunshu_engine.tts_engine import TTSEngine

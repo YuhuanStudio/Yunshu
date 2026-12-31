@@ -305,3 +305,52 @@ def test_what_a_preset_tells_the_model_is_what_the_list_says():
     request = SimpleNamespace(instruct=None, voice="chelsie")
     said = _speech_instruct(request, SimpleNamespace())
     assert said == voice_catalog.PRESET_DESCRIPTIONS["chelsie"]
+
+
+def test_what_the_load_itself_would_push_out_is_asked_too(served):
+    """The dry run knows the residency budget only; what is free on the Mac is judged by the load."""
+    client, manager = served(loaded=False)
+
+    async def refuses(name, *_a):
+        from yunshu_engine.model_manager import WouldUnloadError
+
+        raise WouldUnloadError(name, ["chat"])
+
+    manager.get_engine = refuses
+    r = _preview(client)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "preview_needs_load"
+    assert r.json()["error"]["x_yunshu"]["would_unload"] == ["chat"]
+
+
+def test_two_samples_asked_at_once_are_made_one_after_the_other(served):
+    import asyncio
+
+    import httpx
+
+    client, manager = served()
+    state = {"now": 0, "most": 0}
+
+    async def slow(cancel_event=None, **kw):
+        state["now"] += 1
+        state["most"] = max(state["most"], state["now"])
+        await asyncio.sleep(0.05)
+        state["now"] -= 1
+        return _wav()
+
+    manager.engine.synthesize = slow
+
+    async def both():
+        transport = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://x") as c:
+            return await asyncio.gather(
+                *(
+                    c.post(
+                        "/v1/audio/voices/preview",
+                        json={"model": "kokoro", "voice": v},
+                    )
+                    for v in ("af_heart", "zf_xiaoni")
+                )
+            )
+
+    assert [r.status_code for r in asyncio.run(both())] == [200, 200]
+    assert state["most"] == 1

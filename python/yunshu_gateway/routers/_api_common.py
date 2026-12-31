@@ -141,11 +141,12 @@ async def load_media_engine(manager, model: str):
         ServingPausedError,
     )
     from yunshu_engine.memory_admission import MemoryBusyError
+    from yunshu_engine.model_manager import WouldUnloadError
 
     model = resolved_model_id(manager, model)
     try:
         return await manager.get_engine(model)
-    except (ServingPausedError, MemoryBusyError):
+    except (ServingPausedError, MemoryBusyError, WouldUnloadError):
         raise
     except (MemoryError, EngineMemoryError) as e:
         logger.error("loading %r: %s", model, e)
