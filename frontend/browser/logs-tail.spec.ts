@@ -162,7 +162,7 @@ for (const [width, height] of [
   [1280, 720],
   [390, 844],
 ] as const)
-  test(`the lines take the window at ${width}x${height}`, async ({ page }) => {
+  test(`the lines take the height of the window at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await mock(page);
     await page.goto(LOGS_URL);
@@ -179,15 +179,13 @@ for (const [width, height] of [
         over: scroll.scrollHeight - scroll.clientHeight,
         empty:
           scroll.getBoundingClientRect().bottom - box("logs-redaction").bottom,
-        beside: scroll.clientWidth - box("logs-viewer").width,
       };
     });
     if (process.env.SHOTS)
       await page.screenshot({ path: `${process.env.SHOTS}/logs-${width}.png` });
-    // nothing below but the status islands, nothing beside but the page's own edge
+    // nothing below but the status islands; the width is that of every engine page
     expect(at.empty).toBeLessThan(110);
     expect(at.over).toBeLessThanOrEqual(1);
-    expect(at.beside).toBeLessThan(90);
   });
 
 test("the engine's pages ask for the admin key once, together", async ({

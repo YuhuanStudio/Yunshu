@@ -384,7 +384,7 @@ export default function Logs({ connection }: { connection: Connection }) {
   }
 
   return (
-    <DashboardPage width="7xl" className="max-w-none!" data-testid="logs">
+    <DashboardPage width="7xl" data-testid="logs">
       <PageHead
         title={t("logs.page.title")}
         description={t("logs.page.description")}

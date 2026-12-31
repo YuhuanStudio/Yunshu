@@ -1176,7 +1176,7 @@ export default function App() {
                                           ? ""
                                           : undefined
                                       }
-                                      className={`${leaving ? "motion-exit" : "yunui-fade-in"} mx-auto w-full ${page === "projects" ? "max-w-4xl" : page === "logs" ? "" : "max-w-7xl"} ${
+                                      className={`${leaving ? "motion-exit" : "yunui-fade-in"} mx-auto w-full ${page === "projects" ? "max-w-4xl" : "max-w-7xl"} ${
                                         engine.phase === "offline" &&
                                         engine.status != null &&
                                         DIM_PAGES.has(page)
