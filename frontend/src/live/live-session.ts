@@ -235,6 +235,7 @@ export class LiveSession {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private micRms = 0;
   private loudAt = 0;
+  private spoke = 0;
   private speechStartedMs = 0;
   private barge: ReturnType<typeof setTimeout> | null = null;
   private drain: ReturnType<typeof setTimeout> | null = null;
@@ -267,6 +268,11 @@ export class LiveSession {
 
   /** 0..1 of the person's voice and of the model's, each on its own: both may sound at once. */
   micLevel = () => (this.muted ? 0 : meterLevel(this.micRms));
+  /**
+   * How many times the person has said or typed something. Counted here: a call need not write down the person's words,
+   * so the captions cannot be counted.
+   */
+  spokenTimes = () => this.spoke;
   voiceLevel = () => this.speaker?.level() ?? 0;
 
   get stream(): unknown {
@@ -449,6 +455,7 @@ export class LiveSession {
   /** Words or pictures given by hand during the conversation; the reply is asked for at once. */
   type(text: string, images: readonly string[] = []): boolean {
     if (!this.ready || (!text.trim() && !images.length)) return false;
+    this.spoke++;
     this.cut();
     const frame = this.view?.grab();
     const id = `item_typed_${++this.typed}`;
@@ -650,7 +657,11 @@ export class LiveSession {
 
   private onMic(samples: Float32Array) {
     this.micRms = this.muted ? 0 : rmsOf(samples);
-    if (this.micRms > LOUD) this.loudAt = this.now();
+    if (this.micRms > LOUD) {
+      // a voice after a quiet stretch is one more thing the person said
+      if (this.now() - this.loudAt >= QUIET_MS) this.spoke++;
+      this.loudAt = this.now();
+    }
     if (!this.ready || this.muted || (this.hold && !this.holding)) return;
     if (this.holding) this.heldMs += (samples.length / 24000) * 1000;
     this.send({

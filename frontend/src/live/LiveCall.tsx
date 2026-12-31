@@ -126,6 +126,9 @@ export default function LiveCall({
     new Map<string, { id: string; turns: number; kind: string }>(),
   );
 
+  /** Times the person spoke in earlier sessions of this conversation. */
+  const spoken = useRef(0);
+
   /** The words said so far, for a task to understand what is meant. */
   const dialogue = () =>
     [...before.current, ...(current.current?.getSnapshot().turns ?? [])]
@@ -137,6 +140,7 @@ export default function LiveCall({
     const mine = ++attempt.current;
     const { choice, models } = setup;
     const earlier = current.current?.getSnapshot().turns ?? [];
+    spoken.current += current.current?.spokenTimes() ?? 0;
     current.current?.end();
     current.current = null;
     setSession(null);
@@ -160,11 +164,7 @@ export default function LiveCall({
         look: () => current.current?.look() ?? false,
         offerPage: setOffered,
         handed: handed.current,
-        turns: () =>
-          [
-            ...before.current,
-            ...(current.current?.getSnapshot().turns ?? []),
-          ].filter((x) => x.role === "user").length,
+        turns: () => spoken.current + (current.current?.spokenTimes() ?? 0),
         notes: {
           take: (title, text) =>
             setWritten({ ...takeNote(title, text), kind: "note" }),

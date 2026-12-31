@@ -585,3 +585,20 @@ test("news cut before it sounded is said again; once it sounds it is delivered",
     mock.timers.reset();
   }
 });
+
+test("what the person says is counted without any caption: a task may then be asked for again", async () => {
+  const r = rig();
+  await r.open();
+  assert.equal(r.session.spokenTimes(), 0);
+  r.later(5000);
+  r.mic(true);
+  r.later(40);
+  r.mic(true); // the same utterance
+  assert.equal(r.session.spokenTimes(), 1);
+  r.mic(false);
+  r.later(QUIET_MS);
+  r.mic(true);
+  assert.equal(r.session.spokenTimes(), 2);
+  r.session.type("and again");
+  assert.equal(r.session.spokenTimes(), 3);
+});

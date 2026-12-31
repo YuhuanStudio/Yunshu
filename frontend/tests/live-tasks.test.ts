@@ -196,3 +196,16 @@ test("the same thing is not handed over again until the person speaks", async ()
   assert.equal((await ask("Draw a red fox in the snow")).status, "started");
   assert.equal((await ask("Draw a blue boat on a lake")).status, "started");
 });
+
+test("the hand-over says that the task hears none of the talk", () => {
+  const bus = new TaskBus({ search: worker().executor });
+  const tool = taskTools({
+    bus,
+    context: () => [],
+    look: () => false,
+    handed: new Map(),
+    offerPage: () => {},
+    turns: () => 0,
+  }).find((t) => t.name === "delegate_task")!;
+  assert.match(tool.description, /hears none of this talk/);
+});
