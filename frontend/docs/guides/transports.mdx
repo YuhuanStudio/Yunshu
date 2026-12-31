@@ -97,13 +97,22 @@ Server to client:
 ### Python client
 
 ```python
+import asyncio
+
 from yunshu_client import YunshuStream
 
-async with YunshuStream("ws://127.0.0.1:8000/v1/stream", token=None) as conn:
-    async for m in conn.chat({"model": "m", "messages": [...]}, id="a", with_done=True):
-        ...                      # events, then the done message
-    await conn.cancel("a")       # from any task
+
+async def main():
+    async with YunshuStream("ws://127.0.0.1:8000/v1/stream", token=None) as conn:
+        request = {"model": "local", "messages": [{"role": "user", "content": "Hello"}], "max_tokens": 32}
+        async for message in conn.chat(request, id="a", with_done=True):
+            print(message)
+
+
+asyncio.run(main())
 ```
+
+`await conn.cancel("a")`, from any task, cancels the request with that id.
 
 `examples/ws_stream.py` streams two chats on one socket and cancels one.
 
