@@ -98,8 +98,14 @@ class ModalityEngine(ActiveRequestMixin):
     def _idle_owner(self) -> str:
         return f"{type(self).__name__}:{self.model_name}:{id(self):x}"
 
+    def _fetch_sync(self) -> None:
+        """Files the load needs from the network. Runs before ``_load_sync``, on a plain thread: a download on the
+        MLX thread would hold up every other model."""
+
     async def _load_async(self) -> None:
         from .memory_ledger import run_load
+
+        await asyncio.to_thread(self._fetch_sync)
 
         await run_load(
             self._executor, self._load_sync, on_mlx=self.placement.device == "gpu"

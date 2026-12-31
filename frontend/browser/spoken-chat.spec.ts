@@ -133,7 +133,7 @@ test("the switch is there although the cards come after the status and the engin
     await new Promise((later) => setTimeout(later, 1500));
     await r.fulfill({ json: real.models });
   });
-  await quietFeed(page, real.status);
+  await quietFeed(page);
   await page.goto("/console/#/playground");
   await page.waitForTimeout(8000);
   await plus(page).click();
