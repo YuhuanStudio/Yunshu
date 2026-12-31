@@ -44,6 +44,7 @@ class Captions:
         self.speaking = False
         self.stretches: asyncio.Queue[tuple[str, bytes]] = asyncio.Queue()
         self.worker: asyncio.Task | None = None
+        self.current: str | None = None
 
     async def feed(self, pcm: bytes) -> None:
         """The 16 kHz PCM16 the talk was just given."""
@@ -99,6 +100,7 @@ class Captions:
     async def _work(self) -> None:
         while not self.stretches.empty():
             item_id, sound = self.stretches.get_nowait()
+            self.current = item_id
             try:
                 await self._write(item_id, sound)
             except asyncio.CancelledError:
@@ -107,6 +109,7 @@ class Captions:
                 logger.warning("live captions failed: %s", exc, exc_info=True)
                 with contextlib.suppress(Exception):
                     await self._failed(item_id, "transcription_failed", str(exc)[:200])
+            self.current = None
 
     async def _write(self, item_id: str, sound: bytes) -> None:
         from .session import _asr_call, _wav_seconds
@@ -151,11 +154,21 @@ class Captions:
             with contextlib.suppress(OSError):
                 os.unlink(path)
 
-    async def close(self) -> None:
+    async def close(self, *, notify: bool = False) -> None:
         if self.worker is not None:
             self.worker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self.worker
+        unfinished = [self.current] if self.current is not None else []
+        while not self.stretches.empty():
+            item_id, _ = self.stretches.get_nowait()
+            unfinished.append(item_id)
+        self.current = None
+        if notify:
+            for item_id in unfinished:
+                await self._failed(
+                    item_id, "captions_changed", "Caption configuration changed"
+                )
         self.heard.clear()
         self.lead.clear()
         self.rest.clear()

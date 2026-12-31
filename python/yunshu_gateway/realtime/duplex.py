@@ -702,6 +702,13 @@ async def handle(session, event):
                 raise ValueError("Duplex tool_choice supports auto or none")
             if cfg.modalities != ["audio"]:
                 raise ValueError("Duplex output modalities must be [audio]")
+            if (
+                cfg.input_audio_transcription
+                != session.session.input_audio_transcription
+                and live.captions is not None
+            ):
+                await live.captions.close(notify=True)
+                live.captions = None
             session.session = cfg
             notice = (
                 await session._start_asr_load("session.updated")
