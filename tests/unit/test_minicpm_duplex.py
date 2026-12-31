@@ -830,3 +830,30 @@ def test_a_cancel_during_the_second_that_opens_a_turn_cuts_it(monkeypatch):
     backend.interrupt()
     drain(work)
     assert session.cut
+
+
+def test_spoken_answers_and_the_live_talk_share_one_voice_in_memory(
+    tmp_path, monkeypatch
+):
+    from yunshu_engine.arch import speakers
+    from yunshu_engine.arch.minicpm_o import speaker as module
+
+    made = []
+
+    class Native:
+        def __init__(self, model, processor, runner, checkpoint, prepare=None):
+            made.append(self)
+            self.prepare_served = prepare
+
+    monkeypatch.setattr(module, "NativeSpeaker", Native)
+    runner = SimpleNamespace()
+    live_talk = speakers.native_speaker("model", "processor", runner, tmp_path)
+    spoken = speakers.for_model(
+        SimpleNamespace(config=SimpleNamespace(tts_config={"layers": 1})),
+        "processor",
+        runner,
+        tmp_path,
+        prepare="the served preparation",
+    )
+    assert spoken is live_talk and len(made) == 1
+    assert live_talk.prepare_served == "the served preparation"

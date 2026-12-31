@@ -2646,7 +2646,7 @@ class BatchRunner(SliceHost):
             self._fail_all(EngineStoppedError(_STOPPED))
         self.drafter = None
         self.head_drafter = None
-        self.__dict__.pop("duplex_speaker", None)
+        self.__dict__.pop("native_speaker", None)
         self.model = None
         # both reach the engine, and a job left over from a slice can still hold this runner
         self._apc_admit = None

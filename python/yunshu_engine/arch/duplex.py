@@ -7,15 +7,11 @@ def for_model(engine, voice, instructions, tools, temperature):
         raise ValueError("This checkpoint has no duplex slot protocol")
     from ..duplex_session import context_tokens
     from .minicpm_o.live import LiveBackend
-    from .minicpm_o.speaker import NativeSpeaker
+    from .speakers import native_speaker
 
-    runner = engine._batch_runner
-    speaker = getattr(runner, "duplex_speaker", None)
-    if speaker is None:
-        speaker = NativeSpeaker(
-            engine._model, engine._processor, runner, engine._model_path
-        )
-        runner.duplex_speaker = speaker
+    speaker = native_speaker(
+        engine._model, engine._processor, engine._batch_runner, engine._model_path
+    )
     return LiveBackend(
         engine._model,
         engine._processor,
