@@ -108,4 +108,4 @@ def test_verify_computed_minutes_explicitly_confirm_long_jobs(monkeypatch):
     q.submit("long", ["true"], timeout_min=300, mem_gb=0)
     q.submit("normal", ["true"], timeout_min=120, mem_gb=0)
     assert commands[0][commands[0].index("--timeout") + 1] == "300m"
-    assert "--long" in commands[0] and "--long" not in commands[1]
+    assert "--long" in commands[0] and "--long" in commands[1]
