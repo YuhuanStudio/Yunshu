@@ -207,7 +207,5 @@ def test_a_picture_model_is_called_what_its_maker_calls_it(
 ):
     path = tmp_path / folder
     path.mkdir()
-    (path / "model_index.json").write_text(
-        '{"yunshu_image_family": "%s"}' % family
-    )
+    (path / "model_index.json").write_text(json.dumps({"yunshu_image_family": family}))
     assert identity(folder, model_path=path)["display_name"] == name
