@@ -1,9 +1,19 @@
 ---
 title: HTTPS for your home network
-description: "Reach Yunshu from other devices over HTTPS with Tailscale serve or Caddy: what to set, what is trusted, and what the console needs behind a proxy."
+description: "HTTPS for a phone or a laptop on the home network: the console brings its own, or a proxy (Tailscale serve, Caddy) with a certificate every device trusts."
 ---
 
-Yunshu speaks plain HTTP and has no TLS option. To use it from another device, keep the engine and the console on `127.0.0.1` and put an HTTPS front end on the same Mac. Both forms below proxy to the console (port 8100), which serves the web console and passes the API on to the engine, so one address does both. For the API alone, proxy to port 8000 instead.
+## HTTPS from the console itself
+
+A console that listens on your network (`--host 0.0.0.0`) also answers in HTTPS, on the port after its own: 8101 beside 8100. Browsers of other devices give the microphone, the camera and notifications only to a page from HTTPS, so a live talk from a phone or a laptop needs it. In **Settings → Network**, *Open over HTTPS* changes over and takes the chats, notes and settings of this browser along.
+
+The certificate is made by this Mac. The first visit shows a warning: continue, or install the certificate from the same page (on iOS and iPadOS also turn on full trust in *Settings → General → About → Certificate Trust Settings*). It is valid only for `.local` names and private addresses, and its key stays in `~/.yunshu/https`. `YUNSHU_CONSOLE_HTTPS_PORT` names another port, `0` turns it off.
+
+The two ways below are for a certificate every device trusts by itself, or for reaching the Mac from outside.
+
+## A certificate every device trusts
+
+The engine itself speaks plain HTTP. For a front end that brings its own certificate, keep the engine and the console on `127.0.0.1` and put an HTTPS front end on the same Mac. Both forms below proxy to the console (port 8100), which serves the web console and passes the API on to the engine, so one address does both. For the API alone, proxy to port 8000 instead.
 
 ## Before either form
 

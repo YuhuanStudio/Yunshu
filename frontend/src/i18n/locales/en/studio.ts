@@ -293,6 +293,9 @@ const studio: Shape<typeof zh> = {
   "live.state.hold": "Hold the button to talk",
   "live.problem.insecure":
     "The browser gives no microphone to an insecure page. Open the console over HTTPS or on this Mac (localhost).",
+  "live.secure.open": "Open over HTTPS",
+  "live.secure.why":
+    "Browsers give the microphone and the camera only to a page from HTTPS. The button below changes to HTTPS and takes your chats, notes and settings along. The first time the browser warns that this Mac made the certificate itself: choose to continue.",
   "live.problem.denied":
     "The microphone was not allowed. Allow it in the browser's site settings, then try again.",
   "live.problem.nomic": "No microphone was found.",

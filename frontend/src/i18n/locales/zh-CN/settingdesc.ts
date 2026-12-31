@@ -403,6 +403,8 @@ const settingdesc = {
     "历史 API 元数据的保留天数；0 表示不按时间过滤。",
   YUNSHU_CONSOLE:
     "`yunshu serve` 同时以并行进程启动主控台进程（网页主控台、文档、历史记录器）。它不加载 MLX，引擎重启或崩溃时仍持续运行。`--no-console` 可关闭。",
+  YUNSHU_CONSOLE_HTTPS_PORT:
+    "主控台同时以 HTTPS 提供的端口，证书由主控台自己制作。从其他设备打开时，浏览器只在 HTTPS 网页提供麦克风、摄像头和通知。未设置：主控台对局域网开放时使用下一个端口；0 为关闭。",
   YUNSHU_CONSOLE_PORT:
     "主控台进程的端口。8100 避开引擎的 8000 与常见的开发服务器。",
   YUNSHU_HOST:

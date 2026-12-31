@@ -121,6 +121,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- The console answers in HTTPS too when it listens on the network, with a certificate it makes itself, so a phone or a laptop can use the microphone and the camera. Changing over takes chats, notes and settings along.
 - **Live talk in full duplex** with MiniCPM-o 5.5: it listens while it speaks, you can cut in, it sees your camera or screen second by second, uses tools and hands long work to an agent while the talk goes on. In the console and over `/v1/realtime` with an ordinary OpenAI client.
 - MiniCPM-o 5.5: chat with text, pictures and recordings, and spoken answers in Chinese and English. `/v1/chat/completions` with `modalities: ["text", "audio"]`, `/v1/omni/speech/stream` and the Realtime API speak while the answer is being written: the first sound comes 0.75 s after the request (median of 40 short answers on an M5 Max). Traditional Chinese is shown as written and spoken correctly. `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` prepare a checkpoint. Its live mode (listening while it talks) is not served yet.
 - `POST /v1/chat/completions` returns spoken answers of Qwen3-Omni and MiniCPM-o 5.5: WAV or PCM for a complete reply, PCM in the stream.

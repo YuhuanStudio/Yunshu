@@ -43,6 +43,7 @@ import { modelLabel, useMinWidth } from "../ui";
 import { BrandMark } from "../BrandMark";
 import { clock } from "../studio/studio-lib";
 import { screenShareAvailable } from "./live-audio";
+import { openSecure, useHttpsPort } from "../move-origin.ts";
 import type { Written } from "./live-memory";
 import { chatPrefs } from "../chat-prefs.ts";
 import { useLocalStore } from "../local-store.ts";
@@ -223,6 +224,10 @@ export function Call({
   const last = useTaiwan(turns.at(-1)?.text ?? "", taiwan);
   const prior = useTaiwan(turns.at(-2)?.text ?? "", taiwan);
   const stopped = now.state === "error";
+  // opened over plain HTTP from another device: the same console answers in HTTPS, where the browser gives the microphone
+  const insecure = now.problem === "insecure";
+  const port = useHttpsPort(insecure);
+  const secure = insecure ? port : null;
   const picture = stopped ? null : now.picture;
   const waiting = tasks.filter((x) => x.state === "waiting");
 
@@ -396,19 +401,31 @@ export function Call({
           variant="error"
           className="w-full"
           actions={
-            <Button
-              size="sm"
-              onClick={onReconnect}
-              data-testid="voice-reconnect"
-            >
-              {now.problem === "lost"
-                ? t("studio.live.reconnect")
-                : t("studio.live.retry")}
-            </Button>
+            secure ? (
+              <Button
+                size="sm"
+                onClick={() => openSecure(secure)}
+                data-testid="voice-https"
+              >
+                {t("studio.live.secure.open")}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                onClick={onReconnect}
+                data-testid="voice-reconnect"
+              >
+                {now.problem === "lost"
+                  ? t("studio.live.reconnect")
+                  : t("studio.live.retry")}
+              </Button>
+            )
           }
         >
           {/* i18n-keys: studio.live.problem. */}
-          {t(`studio.live.problem.${now.problem}`)}
+          {secure
+            ? t("studio.live.secure.why")
+            : t(`studio.live.problem.${now.problem}`)}
         </Alert>
       )}
       {now.idle && !stopped && (

@@ -49,6 +49,12 @@ const service = {
   "network.exposure": "可連線範圍",
   "network.exposureHelp":
     "僅本機表示只有這台電腦能連；區域網路表示同網路的其他裝置也能連。",
+  "network.https": "其他裝置的 HTTPS 位址",
+  "network.httpsHelp":
+    "手機和其他電腦要用麥克風、鏡頭或通知時，用這個位址。第一次會看到憑證警告；安裝憑證就不會再出現。",
+  "network.httpsOpen": "用 HTTPS 開啟",
+  "network.httpsInstall": "安裝憑證",
+  "network.httpsScope": "憑證只能用在區域網路的位址。",
   "network.loopback": "僅本機",
   "network.lan": "區域網路可連線",
   "network.cmdLocal": "改為僅本機",
