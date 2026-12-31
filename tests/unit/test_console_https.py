@@ -66,3 +66,19 @@ def test_only_a_console_beyond_this_mac_answers_in_https(monkeypatch):
 def test_without_openssl_the_console_goes_on(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(https, "_OPENSSL", str(tmp_path / "none"))
     assert https.prepare(tmp_path) is None and "no HTTPS" in caplog.text
+
+
+def test_both_entrances_of_the_console_hand_over_the_same_arguments(monkeypatch):
+    """`yunshu console` crashed on an argument that only `python -m yunshu_console` had (12-31)."""
+    from typer.testing import CliRunner
+
+    from yunshu_cli import app
+
+    got = []
+    monkeypatch.setattr(cli, "run", got.append)
+    monkeypatch.setattr(cli, "port_busy", lambda host, port: False)
+    done = CliRunner().invoke(app, ["console", "--https-port", "9443"])
+    assert done.exit_code == 0, done.output
+    [args] = got
+    assert args.https_port == 9443
+    assert vars(args).keys() == vars(cli.parser().parse_args([])).keys()

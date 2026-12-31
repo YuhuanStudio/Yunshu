@@ -371,7 +371,7 @@ def serve(model: str, port: int, env: dict, log: Path) -> subprocess.Popen:
                 str(port),
                 "--no-console",
             ],
-            env=env,
+            env=_hermetic.server_env(declared=env),
             stdout=out,
             stderr=subprocess.STDOUT,
             start_new_session=True,

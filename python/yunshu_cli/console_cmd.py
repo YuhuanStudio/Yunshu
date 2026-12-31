@@ -35,6 +35,12 @@ def console_command(
     port: int | None = typer.Option(
         None, "--port", "-p", help="Bind port (default 8100; YUNSHU_CONSOLE_PORT)."
     ),
+    https_port: int | None = typer.Option(
+        None,
+        "--https-port",
+        help="Port of the same console over HTTPS, which browsers of other devices need for the microphone and the "
+        "camera. Default: the next port, when the console listens beyond this Mac; 0 turns it off.",
+    ),
     engine_token: str | None = typer.Option(
         None,
         "--engine-token",
@@ -66,6 +72,7 @@ def console_command(
             engine=engine,
             host=host,
             port=port,
+            https_port=https_port,
             engine_token=engine_token,
             config=config,
             no_history=no_history,
