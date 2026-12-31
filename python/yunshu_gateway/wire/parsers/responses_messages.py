@@ -11,6 +11,8 @@ from yunshu_common.big_text import BODY_MIN, decode_base64
 from yunshu_engine.serving.lease_scope import clear_with_request
 
 from ...reasoning_token import reasoning_text_of
+from ..request import RequestError
+from .openai_messages import video_url_of
 
 if TYPE_CHECKING:
     from .responses import ResponsesRequest
@@ -131,6 +133,26 @@ def input_file_text(block: dict) -> str:
     return f"[file: {name} ({mime}) cannot be read as text by this model]"
 
 
+#: Content part types of a Responses ``input`` item: OpenAI's, then audio and video as vLLM and mlx-vlm spell them.
+_INPUT_PART_TYPES = (
+    "input_text",
+    "output_text",
+    "summary_text",
+    "refusal",
+    "text",
+    "input_image",
+    "image_url",
+    "computer_screenshot",
+    "input_file",
+    "input_audio",
+    "audio_url",
+    "input_video",
+    "video_url",
+    "video",
+    "video_file",
+)
+
+
 def extract_input_text(content) -> str | list:
     """Flatten OpenAI Responses content blocks to text.
 
@@ -162,15 +184,15 @@ def extract_input_text(content) -> str | list:
             multimodal.append({"type": "text", "text": s})
             continue
         btype = block.get("type", "")
-        if btype in ("input_text", "text", "output_text"):
-            t = block.get("text", "")
+        if btype in ("input_text", "text", "output_text", "summary_text", "refusal"):
+            t = block.get("refusal" if btype == "refusal" else "text", "")
             if t:
                 text_parts.append(t)
                 part = {"type": "text", "text": t}
                 if block.get("prompt_cache_breakpoint"):
                     part["prompt_cache_breakpoint"] = block["prompt_cache_breakpoint"]
                 multimodal.append(part)
-        elif btype == "input_image":
+        elif btype in ("input_image", "image_url", "computer_screenshot"):
             has_media = True
             # Unwrap a nested {"url": ...} (clients reusing the chat shape) — a raw
             # dict would crash _extract_images' url.startswith or be dropped.
@@ -187,6 +209,24 @@ def extract_input_text(content) -> str | list:
             has_media = True
             multimodal.append(
                 {"type": "input_audio", "input_audio": block.get("input_audio", block)}
+            )
+        elif btype == "audio_url":
+            has_media = True
+            multimodal.append(
+                {"type": "audio_url", "audio_url": block.get("audio_url", {})}
+            )
+        elif btype in ("input_video", "video_url", "video"):
+            has_media = True
+            multimodal.append(
+                {"type": "video_url", "video_url": {"url": video_url_of(block)}}
+            )
+        elif btype == "video_file":
+            has_media = True
+            multimodal.append(block)
+        else:
+            raise RequestError(
+                f"input: invalid content part type {btype!r}. Supported values are: "
+                f"{', '.join(repr(t) for t in _INPUT_PART_TYPES)}"
             )
     if has_media or any(p.get("prompt_cache_breakpoint") for p in multimodal):
         return multimodal
@@ -304,14 +344,7 @@ def convert_to_messages(req: ResponsesRequest) -> list[dict]:
                         else extract_input_text(_out)
                         if isinstance(_out, list)
                         and any(
-                            isinstance(p, dict)
-                            and p.get("type")
-                            in (
-                                "input_text",
-                                "input_image",
-                                "input_file",
-                                "input_audio",
-                            )
+                            isinstance(p, dict) and p.get("type") in _INPUT_PART_TYPES
                             for p in _out
                         )
                         else json.dumps(_out, ensure_ascii=False),

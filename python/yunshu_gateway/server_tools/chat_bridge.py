@@ -35,6 +35,8 @@ def _part(role: str, p: dict) -> dict | None:
         return {"type": "input_image", "image_url": url}
     if t == "input_audio":
         return {"type": "input_audio", "input_audio": p.get("input_audio") or {}}
+    if t in ("audio_url", "video_url", "video_file"):
+        return p
     if t == "file":
         return {"type": "input_file", **(p.get("file") or {})}
     from fastapi import HTTPException

@@ -534,9 +534,17 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     messages, _tok = await rd.fit_prompt(req, messages, engine)
 
     # Check for VLM/audio routing
-    from ._chat_shared import messages_have_audio, messages_have_images
+    from ._chat_shared import (
+        messages_have_audio,
+        messages_have_images,
+        messages_have_video,
+    )
 
-    has_media = messages_have_images(messages) or messages_have_audio(messages)
+    has_media = (
+        messages_have_images(messages)
+        or messages_have_audio(messages)
+        or messages_have_video(messages)
+    )
     from yunshu_engine.engine import Engine
 
     # A streamed media turn on the VLM engine takes the token-streaming path below: the
