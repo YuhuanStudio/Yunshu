@@ -15,6 +15,10 @@ import struct
 from pathlib import Path
 
 LAYERS = ("generic", "qwen3_5", "qwen3_5_moe", "flash_next")
+REPLAYING = (
+    "qwen3_5",
+    "qwen3_5_moe",
+)  # Flash-Next declines: its tail depends on the cut (REPLAY_SLOTS)
 GLOBAL_STATES = (
     "ragged_kv._STATE",
     "batch_invariant._STATE",
@@ -59,6 +63,11 @@ def _layer_for(name, model):
     from yunshu_engine.round_driver.layer import language_model
 
     family = {"qwen3_5_moe": "qwen3_5"}.get(name, name)
+    if family == "qwen3_5":  # what the family's load hook registers in a server
+        from yunshu_engine.arch.qwen35 import tree_verify
+        from yunshu_engine.kernels import int8_tile
+
+        int8_tile.register_tree_verify(tree_verify)
     return layer(family, language_model(model))
 
 
@@ -755,8 +764,10 @@ def _capture(layer, model=None, tokens=8, device="gpu"):
                 ]
             )
             replayed = replay.stats()["replayed"]
-            if layer != "generic":
+            if layer in REPLAYING:
                 assert replayed > 0, "APC hit did not exercise tail replay"
+            else:
+                assert replayed == 0, "a layer that declines replay replayed a tail"
             cache_cells[-1]["replayed"] = replayed
             replay.clear()
     import importlib.metadata
@@ -810,7 +821,7 @@ def _capture(layer, model=None, tokens=8, device="gpu"):
             "apc_unavailable_reason": "stock dense generic selects block strategy; current driver admits checkpoints only"
             if layer == "generic"
             else None,
-            "replay": layer != "generic",
+            "replay": layer in REPLAYING,
             "int8": bool(int8),
             "media": "embedding-equivalence",
         },

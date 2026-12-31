@@ -24,7 +24,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-OPENSSL = "/usr/bin/openssl"
+_OPENSSL = "/usr/bin/openssl"
 _CA_DAYS = 3650
 _DAYS = 397  # the longest Apple's systems accept
 _RENEW_S = 30 * 86400
@@ -70,7 +70,7 @@ def names_of_this_mac() -> tuple[list[str], list[str]]:
 
 def _openssl(*args: str, cwd: Path) -> None:
     done = subprocess.run(
-        [OPENSSL, *args], cwd=cwd, capture_output=True, text=True, timeout=30
+        [_OPENSSL, *args], cwd=cwd, capture_output=True, text=True, timeout=30
     )
     if done.returncode:
         raise RuntimeError(f"openssl {args[0]}: {done.stderr.strip()[-300:]}")

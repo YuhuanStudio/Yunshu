@@ -4,6 +4,8 @@
  "console GET /": "none",
  "console GET /console/api/docs/state": "console+local",
  "console GET /console/api/engines": "console",
+ "console GET /console/authority.crt": "none",
+ "console GET /console/https.json": "none",
  "console GET /v1/yunshu/agent/harnesses": "agent",
  "console GET /v1/yunshu/agent/projects": "agent",
  "console GET /v1/yunshu/agent/sessions": "agent",

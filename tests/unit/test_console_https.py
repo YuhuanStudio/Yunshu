@@ -10,13 +10,13 @@ import pytest
 from yunshu_console import cli, https
 
 pytestmark = pytest.mark.skipif(
-    not Path(https.OPENSSL).exists(), reason="needs macOS's openssl"
+    not Path(https._OPENSSL).exists(), reason="needs macOS's openssl"
 )
 
 
 def _verify(ca: Path, cert: Path) -> str:
     done = subprocess.run(
-        [https.OPENSSL, "verify", "-CAfile", str(ca), str(cert)],
+        [https._OPENSSL, "verify", "-CAfile", str(ca), str(cert)],
         capture_output=True,
         text=True,
     )
@@ -57,8 +57,12 @@ def test_only_a_console_beyond_this_mac_answers_in_https(monkeypatch):
     assert (
         cli.https_port(None, "0.0.0.0", 7000) is None
     )  # taken: said, and HTTP goes on
+    monkeypatch.setenv("YUNSHU_CONSOLE_HTTPS_PORT", "9000")
+    assert cli.https_port(None, "127.0.0.1", 8100) == 9000
+    monkeypatch.setenv("YUNSHU_CONSOLE_HTTPS_PORT", "0")
+    assert cli.https_port(None, "0.0.0.0", 8100) is None
 
 
 def test_without_openssl_the_console_goes_on(tmp_path, monkeypatch, caplog):
-    monkeypatch.setattr(https, "OPENSSL", str(tmp_path / "none"))
+    monkeypatch.setattr(https, "_OPENSSL", str(tmp_path / "none"))
     assert https.prepare(tmp_path) is None and "no HTTPS" in caplog.text
