@@ -296,7 +296,9 @@ def test_two_persistent_rows_advance_round_robin_with_a_chat_round(live):
     second.append(np.zeros(16000, np.float32))
     for _ in range(20):
         driver.step()
-    assert len(chat) == 10
+    assert (
+        len(chat) >= 10
+    )  # every other turn, and every turn once the live rows have nothing to do
     assert backend.log == ["start", "second"]
     assert second.backend.log == ["start", "second"]
     held = rows.nbytes
@@ -752,10 +754,15 @@ def test_a_session_closed_before_it_began_closes(live):
     session.close()
 
 
-def test_a_live_row_alone_is_stepped_without_resting_between_advances(live):
+def test_a_live_row_alone_is_stepped_without_resting_between_advances(
+    live, monkeypatch
+):
     from tests.support.driver_runner import driver_runner
     from tests.support.round_driver_generic_support import TinyLM
 
+    from yunshu_engine.round_driver import driver as driver_module
+
+    monkeypatch.setattr(driver_module, "LIVE_SLICE_S", 0.0)  # one advance a turn
     runner = driver_runner(TinyLM())
     row = DuplexRow(lambda: Backend(live), lambda: None)
     runner.add_duplex(row)
@@ -979,3 +986,25 @@ def test_typed_words_and_app_events_reach_the_model_with_the_next_second(live):
     fed.clear()
     drain(live.step(np.zeros(16000, np.float32)))
     assert not any(live.ids["standalone"] in ids for ids in fed)
+
+
+def test_live_rows_get_a_slice_of_time_between_chat_steps():
+    class Row(DuplexRow):
+        def __init__(self):
+            self.done = 0
+            self.closed = None
+
+        ready = property(lambda self: self.done < 6)
+
+        def advance(self):
+            self.done += 1
+
+    rows = DuplexRows()
+    first, second = Row(), Row()
+    rows.add(first)
+    rows.add(second)
+    rows.step_for(5.0)
+    assert (first.done, second.done) == (6, 6)
+    first.done = second.done = 0
+    rows.step_for(0.0)
+    assert first.done + second.done == 1

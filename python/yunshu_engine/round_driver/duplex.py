@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import queue
 import threading
+import time
 from collections import deque
 from typing import Any
 
@@ -294,6 +295,14 @@ class DuplexRows:
             if row.ready:
                 row.advance()
                 return
+
+    def step_for(self, budget):
+        """Advances of the live rows in turn until ``budget`` seconds have passed or none has work: an advance is a
+        few milliseconds, and one for each turn of the chat left two talks behind real time."""
+        until = time.perf_counter() + budget
+        self.step()
+        while time.perf_counter() < until and self.ready:
+            self.step()
 
     def reclaim(self, want):
         freed = 0

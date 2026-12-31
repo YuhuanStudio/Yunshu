@@ -113,6 +113,8 @@ from .stage_profile import RoundProfile
 
 logger = logging.getLogger(__name__)
 
+LIVE_SLICE_S = 0.02  # how long live rows run between two turns of the other rows
+
 MAX_DECODE_TOKENS = MAX_WINDOW  # pending token + up to 7 drafts
 FINISH_STEPS = (
     4  # extra prefill steps a step may run for rows within a chunk of their end
@@ -3016,7 +3018,7 @@ class RoundDriver:
             live = self.__dict__.get("duplex")
             if live is not None and live.ready and (not self.rows or not live.served):
                 live.served = True
-                live.step()
+                live.step_for(LIVE_SLICE_S)
                 return []
             if live is not None:
                 live.served = False
