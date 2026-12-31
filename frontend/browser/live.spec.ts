@@ -44,7 +44,11 @@ interface Mock {
   of: (type: string) => Event[];
 }
 
-async function live(page: Page, models = COMBO): Promise<Mock> {
+async function live(
+  page: Page,
+  models = COMBO,
+  created: object = {},
+): Promise<Mock> {
   await installStudio(page);
   const mock: Mock = {
     sent: [],
@@ -98,7 +102,7 @@ async function live(page: Page, models = COMBO): Promise<Mock> {
     return route.fulfill({ json: { ok: true } });
   });
   await page.routeWebSocket(/\/v1\/realtime/, (ws) => {
-    ws.send(JSON.stringify({ type: "session.created", session: {} }));
+    ws.send(JSON.stringify({ type: "session.created", session: created }));
     ws.onClose(() => mock.closed++);
     ws.onMessage((m) => {
       const e = JSON.parse(String(m)) as Event;
@@ -746,6 +750,40 @@ test("a coding agent's approval is answered only by the button", async ({
     .click();
   await expect.poll(() => answers).toEqual([{ decision: "once" }]);
 });
+
+for (const width of [1440, 390])
+  test(`a full-duplex call says under the orb that only the model is written down, over its words, at ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const mock = await live(page, COMBO, { x_yunshu_duplex: {} });
+    await chat(page);
+    await callButton(page).click();
+    await expect
+      .poll(() => mock.of("session.update").length)
+      .toBeGreaterThan(0);
+    mock.say({ type: "x_yunshu.duplex.ready" });
+    mock.say({ type: "response.created", response: { id: "d1" } });
+    mock.say({
+      type: "response.output_audio_transcript.delta",
+      response_id: "d1",
+      item_id: "i1",
+      delta: "好的，彩虹是陽光穿過水珠分開的顏色。",
+    });
+    const note = page.getByTestId("voice-duplex-captions");
+    const said = page.getByText("彩虹是陽光").first();
+    await expect(note).toBeVisible();
+    await expect(said).toBeVisible();
+    if (process.env.OUT)
+      await page.screenshot({ path: `${process.env.OUT}/duplex-${width}.png` });
+    const a = (await note.boundingBox())!,
+      b = (await said.boundingBox())!;
+    // one column: the note over the words, both on the middle line
+    expect(a.y + a.height).toBeLessThanOrEqual(b.y);
+    expect(
+      Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)),
+    ).toBeLessThanOrEqual(2);
+  });
 
 for (const width of [1440, 1100, 390])
   test(`the task panel keeps one left edge and a margin at ${width}`, async ({
