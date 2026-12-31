@@ -43,7 +43,7 @@ curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/jso
   "messages": [{"role": "user", "content": "Say hello and count to five."}]}'
 ```
 
-`voice` 可选 `zh` 或 `en`。`stream: true` 时，声音以 24 kHz PCM16 在回答生成的同时发送。`/v1/omni/speech/stream` 和 Realtime API 使用相同的声音。
+`voice` 可选 `zh` 或 `en`；控制台把它们列为中文与英文参考声音，都可以试听。`stream: true` 时，声音以 24 kHz PCM16 在回答生成的同时发送。`/v1/omni/speech/stream` 和 Realtime API 使用相同的声音。
 
 ## 工具与前缀缓存
 

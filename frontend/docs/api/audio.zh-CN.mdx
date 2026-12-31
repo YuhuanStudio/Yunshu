@@ -12,6 +12,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 <Endpoint method="POST" path="/v1/audio/speech" />
 <Endpoint method="POST" path="/v1/audio/speech/stream" />
 <Endpoint method="GET" path="/v1/audio/voices" />
+<Endpoint method="POST" path="/v1/audio/voices/preview" />
 <Endpoint method="POST" path="/v1/audio/voices" />
 <Endpoint method="POST" path="/v1/audio/voice_consents" />
 
@@ -90,7 +91,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | --- | --- | --- | --- | --- |
 | `model` | string | 是 | TTS 模型 id。 | 支持 |
 | `input` | string | 是 | 要朗读的文本。不可为空，最多 32768 个字符。 | 支持 |
-| `voice` | string 或 object | 否 | 语音名称（默认 `alloy`），或以 `POST /v1/audio/voices` 注册的自定义语音 `{"id": "voice_..."}`。内置名称以 `GET /v1/audio/voices` 为准；备选列表为 `alloy`、`chelsie`、`ethan`、`aiden`。 | 支持 |
+| `voice` | string 或 object | 否 | 语音名称（默认 `alloy`），或以 `POST /v1/audio/voices` 注册的自定义语音 `{"id": "voice_..."}`。内置名称以 `GET /v1/audio/voices` 为准；没有自己声音的模型不列任何内置名称。 | 支持 |
 | `response_format` | string | 否 | `mp3`、`opus`、`aac`、`flac`、`wav`、`pcm`。默认为 `mp3`，与 OpenAI API 相同。可用 `format` 作为别名。 | 支持 |
 | `speed` | number | 否 | 0.25 到 4.0，默认 1.0。 | 支持 |
 | `temperature` | number | 否 | 0 到 2。 | 支持 |
@@ -138,6 +139,27 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 
 `done` 或 `error` 之后，流式以 `data: [DONE]` 结束。`cancelled` 事件会直接结束流式，不会再送 `[DONE]`。
 
+## 列出声音
+
+`GET /v1/audio/voices` 返回 `{"object": "list", "data": [...]}`：先是已加载语音模型的声音，然后是你保存的声音。`?model=名称` 只列该模型的声音，模型未加载也可以；自己开口回答的聊天模型（MiniCPM-o、Qwen3-Omni）也一样。`id`、`object` 是 OpenAI 的字段，其余为附加字段，不知道的就省略。
+
+| 字段 | 含义 |
+| --- | --- |
+| `model`、`name` | 模型与显示名称。 |
+| `kind` | `builtin`、`reference`（依模型自带的参考录音发声）、`preset`（给 VoiceDesign 模型的声音描述）、`alias`（`alias_of` 指向的声音）或 `custom`。 |
+| `languages`、`speaks` | BCP-47 代码：声音本身的语言，以及多语声音会说的所有语言。 |
+| `gender`、`grade`、`dialect`、`description` | 原厂文档写的内容（`source` 是出处）。`description` 是 `{"code", "text"}`。 |
+| `pitch` | `{"band": "low" \| "medium" \| "high", "hz", "measured": true}`：从声音量出来的。 |
+| `preview` | 能否生成试听。 |
+
+说话人是抽样或靠录音复制的模型（Fish S2 Pro、VoxCPM、Qwen3-TTS Base）没有内置声音。
+
+## 试听声音
+
+`POST /v1/audio/voices/preview` 发送 `{"model", "voice", "language"}`，返回 WAV：模型用该声音与语言说一句固定的话。试听会留在内存里，下一次立即响应（`X-Yunshu-Preview: cached`）。
+
+模型未加载时，若它很小（含工作空间 2 GiB 以内）且不需要卸载任何东西，就直接加载。否则返回 `409`，`error.code` 是 `"preview_needs_load"`，`error.x_yunshu` 有 `needed_bytes` 与 `would_unload`；发送 `"load": true` 才会加载。Realtime 对话开着时，还没生成过的试听返回 `409 live_talk_running`。自己保存的声音只有拥有它的密钥能试听，并且经由模型说出来。
+
 ## 自定义语音
 
 自定义语音只存在本地。录音存放在有上限的 Files 存储区，因此 Files 的配额与到期规则同样适用，请见[文件](/docs/api/files)。注册流程会保存一份同意录音，但不会验证说话者身份。
@@ -171,7 +193,6 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 
 使用自定义语音需要支持参考音频的 TTS 模型，否则语音合成请求会返回 `400`。Qwen3-TTS 必须是 Base 模型，且需要逐字稿（注册时的 `ref_text` 或语音合成请求中的 `ref_text`）；CustomVoice 与 VoiceDesign 变体会被拒绝。
 
-`GET /v1/audio/voices` 返回 `{"object": "list", "data": [{"id": "alloy", "object": "voice"}, ...]}`，先列出已加载 TTS 模型的内置名称，再接上已注册的自定义语音（完整语音对象）。
 
 ## 范例
 
