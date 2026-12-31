@@ -105,7 +105,8 @@ def test_status_row_names_a_retrieval_checkpoint_by_what_it_is(monkeypatch, tmp_
     monkeypatch.setattr(registry(), "model_manager", manager)
     (row,) = yunshu._models(registry())
     assert row["kind"] == "embedding"
-    assert row["display_name"] == "Qwen3 Embedding 0.6B" and "card_kind" not in row
+    assert row["display_name"] == "Qwen3 Embedding 0.6B"
+    assert row["card_kind"] == "embedding"  # the row says what the model is
 
 
 def test_an_audio_codec_is_not_a_chat_model(tmp_path):
