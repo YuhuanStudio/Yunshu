@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from acp import PROTOCOL_VERSION, RequestError, connect_to_agent
 from acp.schema import (
@@ -336,7 +336,8 @@ class AcpProcess(HarnessProcess):
         if self._closed:
             await stop_tree(self.proc)
             raise HarnessError("The session was closed while the agent was starting.")
-        self.conn = connect_to_agent(self, self.proc.stdin, self.proc.stdout)
+        # only the calls this class takes: the SDK answers the others (files, terminals) itself
+        self.conn = connect_to_agent(cast(Any, self), self.proc.stdin, self.proc.stdout)
         self._tasks.append(
             asyncio.create_task(
                 read_lines(self.proc.stderr, self._on_stderr), name="acp-stderr"
