@@ -227,6 +227,13 @@ const playground: Shape<typeof zh> = {
   "code.shortened":
     "The image data is shortened here. Replace it with a real file.",
   "code.noJson": "Messages has no JSON mode, so it is not sent.",
+  "speak.switch": "Speak the reply",
+  "speak.note":
+    "The reply is heard while it is written, and can be played again.",
+  "speak.noTools": "A spoken reply uses no tools.",
+  "speak.voice": "Voice: {name}",
+  "speak.keep": "Keep the sound in Works",
+  "speak.kept": "Kept in Works.",
   "model.loadAction": "Load {name} ({size})",
   "model.loadingNow": "Loading {name}…",
   "compare.specNote":

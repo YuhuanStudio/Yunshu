@@ -51,6 +51,8 @@ export interface CompletionBody {
   mcpTools?: Record<string, string[]>;
   /** Let the server search the web before it answers: each dialect gets its own web search switch. */
   webSearch?: boolean;
+  /** Chat only: the reply is also spoken, in this voice (`modalities: ["text","audio"]`). */
+  speak?: { voice: string };
   /** Messages only: the server fetches pages the model asks for (`web_fetch_20250910`). */
   webFetch?: boolean;
   /** Responses and Messages: the server runs the model's code in a sandbox. */
@@ -131,6 +133,8 @@ export interface CompletionDelta {
   finishReason?: string;
   usage?: CompletionUsage;
   search?: SearchProgress;
+  /** A spoken reply's next piece of sound, base64 PCM16. */
+  audio?: string;
   /** A picture being drawn, or drawn. */
   image?: GeneratedImage;
   /** An MCP tool call, or a request to approve one. */
@@ -317,12 +321,20 @@ export function buildPayload(
     mcpReplay,
     toolChoice,
     mcpTools,
+    speak,
     ...rest
   } = body;
   const plain = {
     ...rest,
     messages: rest.messages.map(({ items: _, ...m }) => m),
   };
+  if (dialect === "chat" && speak)
+    return {
+      ...plain,
+      stream: true,
+      modalities: ["text", "audio"],
+      audio: { voice: speak.voice, format: "pcm16" },
+    };
   if (dialect === "chat")
     return {
       ...plain,
@@ -1064,6 +1076,8 @@ export async function streamCompletion(
     const deltaRecord = delta as Record<string, unknown>;
     const web = chatSearchDelta(record, deltaRecord);
     if (web) onDelta(web);
+    const sound = obj(deltaRecord.audio)?.data;
+    if (typeof sound === "string") onDelta({ audio: sound });
     const content =
       typeof deltaRecord.content === "string" ? deltaRecord.content : undefined;
     const reasoningValue =

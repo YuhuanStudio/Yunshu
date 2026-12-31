@@ -21,6 +21,8 @@ export interface ModelSays {
   output?: readonly string[];
   /** The picture model redraws from a source picture by a strength, rather than following an instruction. */
   redraws?: boolean;
+  /** The voices a model that speaks can be asked for. */
+  voices?: readonly string[];
 }
 
 let cards: ReadonlyMap<string, ModelSays> = new Map();
@@ -48,6 +50,7 @@ export function readCards(body: unknown): Map<string, ModelSays> {
           input: list(y.input_modalities),
           output: list(y.output_modalities),
           redraws: !!y.request_parameters?.denoise_strength,
+          voices: list(y.audio?.voices),
         },
       ];
     }),

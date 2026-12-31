@@ -212,6 +212,12 @@ const playground = {
   "code.keyNote": "以環境變數 YUNSHU_AUTH_TOKEN 帶入權杖，不會寫入範例。",
   "code.shortened": "圖片內容已縮短顯示，請換成實際檔案。",
   "code.noJson": "Messages 沒有 JSON 模式，未送出。",
+  "speak.switch": "朗讀回答",
+  "speak.note": "回答邊寫邊唸出來，之後可以重播。",
+  "speak.noTools": "用聲音回答時不使用工具。",
+  "speak.voice": "聲音：{name}",
+  "speak.keep": "把聲音收進作品",
+  "speak.kept": "已收進作品。",
   "model.loadAction": "載入 {name}（{size}）",
   "model.loadingNow": "正在載入 {name}…",
   "compare.specNote":

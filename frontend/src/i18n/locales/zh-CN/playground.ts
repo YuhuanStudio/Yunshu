@@ -215,6 +215,12 @@ const playground: Shape<typeof zh> = {
   "code.keyNote": "通过环境变量 YUNSHU_AUTH_TOKEN 传入令牌，不会写入示例。",
   "code.shortened": "图片内容已缩短显示，请换成实际文件。",
   "code.noJson": "Messages 没有 JSON 模式，未发送。",
+  "speak.switch": "朗读回答",
+  "speak.note": "回答边写边读出来，之后可以重播。",
+  "speak.noTools": "用声音回答时不使用工具。",
+  "speak.voice": "声音：{name}",
+  "speak.keep": "把声音收进作品",
+  "speak.kept": "已收进作品。",
   "model.loadAction": "加载 {name}（{size}）",
   "model.loadingNow": "正在加载 {name}…",
   "compare.specNote":
