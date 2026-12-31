@@ -57,11 +57,17 @@ test("what was picked here, else the default", () => {
 });
 
 test("the starting default is written down once and then stays", () => {
-  assert.equal(modelFor("x", "chat", models, cards).model!.id, "a");
-  assert.equal(savedDefault("x", "chat"), "a");
+  // "b" stands loaded: it is not passed over for one that would have to be loaded
+  assert.equal(modelFor("x", "chat", models, cards).model!.id, "b");
+  assert.equal(savedDefault("x", "chat"), "b");
   const more = [row("new", "llm", true), ...models];
   const all = new Map([...cards, ["new", { endpoints: [chat] }]]);
-  assert.equal(modelFor("x", "chat", more, all).model!.id, "a");
+  assert.equal(modelFor("x", "chat", more, all).model!.id, "b");
+});
+
+test("with nothing loaded the first that can is the starting default", () => {
+  const cold = models.map((m) => ({ ...m, loaded: false }));
+  assert.equal(modelFor("cold", "chat", cold, cards).model!.id, "a");
 });
 
 test("nothing is written before the cards are read", () => {
