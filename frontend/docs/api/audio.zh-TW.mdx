@@ -17,7 +17,7 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 <Endpoint method="POST" path="/v1/audio/voice_consents" />
 
 <Callout type="info">
-只有在設定了 `YUNSHU_AUTH_TOKEN` 時才會強制驗證。設定後請送出 `Authorization: Bearer <token>`（或 `x-api-key`）。未設定 token 時，這類推論路由對綁定的位址是開放的。
+設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證。此時請送出 `Authorization: Bearer <token 或金鑰>`（或 `x-api-key`）。沒有 token 也沒有金鑰時，這類推論路由對綁定的位址是開放的。
 </Callout>
 
 ## 模型選擇
@@ -85,7 +85,7 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 
 上游 API 將 `input` 上限設為 4096 字元。本機不像上游那樣逐要求計量，因此本地上限較寬——32768 字元，超過後長文會按 `segment_size` 切段依序合成——所以在這裡合法的請求，送到上游可能被拒。
 
-**上游這些形式有結束日期。** 這條路由背後的語音模型排定於 **2027-01-06** 停用，`/v1/audio/translations` 則為 **2027-02-26**（上游 deprecations 頁面）。這些路由在本機以本地 API 的形式提供，使用任何已載入的模型，因此越過這些日期用戶仍能使用。
+**上游這些形式有結束日期。** 這條路由背後的語音模型排定於 **2027-01-06** 停用，`/v1/audio/translations` 則為 **2027-02-26**（上游 deprecations 頁面）。這些路由在本機以本地 API 的形式提供，使用任何已載入的模型，因此越過這些日期用戶端仍能使用。
 
 | 參數 | 型別 | 必填 | 說明 | 狀態 |
 | --- | --- | --- | --- | --- |

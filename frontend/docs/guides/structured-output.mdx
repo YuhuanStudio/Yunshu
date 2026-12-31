@@ -20,7 +20,7 @@ Constrained decoding is available for text and vision-language models. A model t
 The `grammar` field and the vLLM-style aliases are Yunshu and vLLM compatibility extensions. Where an alias is accepted, it folds into the same constraint:
 
 - `guided_json`, `guided_regex`, `guided_choice` and `guided_grammar` on `POST /v1/chat/completions` and `POST /v1/completions`.
-- `structured_outputs` (vLLM's field) with exactly one of `json`, `regex`, `choice`, `grammar` or `json_object`, on the chat, completions, Responses and Messages routes. `structural_tag` is not supported.
+- `structured_outputs` (vLLM's field) with exactly one of `json`, `regex`, `choice`, `grammar`, `json_object` or `structural_tag`, on the chat, completions, Responses and Messages routes. The Messages route does not take `structural_tag`.
 - A field you set natively wins over an alias. `grammar` with `{"type": "json", "schema": {...}}` is also accepted.
 
 <Callout type="info">
@@ -358,7 +358,7 @@ Ollama has no `tool_choice` field; tool arguments come back as objects, not stri
 | `regex`, `choice` through `grammar` | <Support status="supported">chat, completions, Responses, Messages</Support> |
 | Context-free grammar (Lark) | <Support status="partial">needs `llguidance`; check `contract.structured_output.grammar`</Support> |
 | `guided_*` aliases | <Support status="extension">chat and completions</Support> |
-| `structured_outputs` (vLLM) | <Support status="extension">all four generation routes; no `structural_tag`</Support> |
+| `structured_outputs` (vLLM) | <Support status="extension">all four generation routes; `structural_tag` except on Messages</Support> |
 | Constraints on a non-text model | <Support status="unsupported">`400`</Support> |
 | `tool_choice` `auto`, `none`, `required`, a named function | <Support status="supported">supported</Support> |
 | Forced `tool_choice` guarantee | <Support status="supported">constrained decoding</Support> |

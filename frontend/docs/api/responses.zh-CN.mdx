@@ -25,7 +25,7 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周边路由
 <Endpoint method="DELETE" path="/v1/conversations/{conversation_id}/items/{item_id}" />
 
 <Callout type="info">
-只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。单模型模式下 `model` 字段仅供参考：已加载的模型会响应任何名称，响应中会原样带回你发送的名称。多模型模式下，未知的模型会得到 `404`。
+配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。单模型模式下 `model` 字段仅供参考：已加载的模型会响应任何名称，响应中会原样带回你发送的名称。多模型模式下，未知的模型会得到 `404`。
 </Callout>
 
 ## 请求
@@ -58,19 +58,19 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周边路由
 | 参数 | 类型 | 必填 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
 | `max_output_tokens` | integer | 否 | 1 到 1048576。省略时（Codex 不发送）为模型的输出上限（含推理 token，262144），并受上下文窗口限缩；运维者上限 `YUNSHU_DEFAULT_MAX_TOKENS` 可调低。`x_yunshu.budget.max_tokens_source` 说明采用哪一个。也接受别名 `max_completion_tokens`。 | 支持 |
-| `temperature` | number | 否 | 0 到 2，默认 1.0。 | 支持 |
-| `top_p` | number | 否 | 0 到 1，默认 1.0。 | 支持 |
+| `temperature` | number | 否 | 0 到 2。省略时依次采用模型作者的建议值、`generation_config.json`、1.0。 | 支持 |
+| `top_p` | number | 否 | 0 到 1。省略时依次采用模型作者的建议值、`generation_config.json`、1.0。 | 支持 |
 | `top_k`、`min_p`、`top_n_sigma`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`xtc_probability`、`xtc_threshold` | number | 否 | 额外的采样控制，范围与 Chat Completions 相同。 | 扩展 |
 | `seed` | integer | 否 | 决定性采样的种子。 | 支持 |
 | `stop`、`stop_token_ids` | array | 否 | 最多 16 个非空停止字符串（可传单一字符串）。 | 扩展 |
 | `min_tokens`、`ignore_eos`、`suppress_tokens`、`logit_bias`、`logprobs`、`top_logprobs`、`n` | 各种 | 否 | 传给引擎。`logit_bias` 的值必须是有限数且介于 -100 到 100。`stream: true` 时不接受大于 1 的 `n`。 | 扩展 |
-| `reasoning` | object | 否 | `{"effort": "low\|medium\|high"}` 对应到模板的推理强度。不会读取 `summary`。 | 部分支持 |
+| `reasoning` | object | 否 | `{"effort": "none\|minimal\|low\|medium\|high\|xhigh\|max"}` 对应到模板的推理强度；`none` 与 `minimal` 会关闭思考。不会读取 `summary`。 | 部分支持 |
 | `reasoning_effort`、`enable_thinking`、`thinking_budget` | 各种 | 否 | `reasoning` 的扁平等效字段。 | 扩展 |
 | `text` | object | 否 | `text.format` 为 `json_schema` 或 `json_object` 时会变成受限解码；默认为 `text`。 | 支持 |
 | `response_format`、`grammar` | object | 否 | Chat 风格的结构化输出与语法限制（`json`、`regex`、`choice`、`cfg`）。 | 扩展 |
 | `stream` | boolean | 否 | Server-Sent Events。 | 支持 |
 | `stream_options` | object | 否 | 接受。用量一律出现在最后的事件中。 | 接受但忽略 |
-| `timeout`、`lora_adapter`、`spec_decode` | 各种 | 否 | 与其他路由共用的引擎控制。视觉语言模型会拒绝 `lora_adapter` 与自订 `logits_processors`。 | 扩展 |
+| `timeout`、`lora_adapter`、`spec_decode` | 各种 | 否 | 与其他路由共用的引擎控制。视觉语言模型会拒绝 `lora_adapter`。自定义 `logits_processors` 无法通过 HTTP 传送（`400`）。 | 扩展 |
 
 ### 工具
 
@@ -93,7 +93,9 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周边路由
 | `web_search`、`web_search_preview` | 服务器。见[服务器端工具](/docs/api/server-tools)。 | 支持 |
 | `mcp` | 服务器连接到你指定的 MCP 服务器。见[服务器端工具](/docs/api/server-tools)。 | 部分支持 |
 | `code_interpreter`、托管 `shell` | 由服务器在本机沙盒中执行，需手动开启。见[服务器端工具](/docs/api/server-tools)。 | 部分支持 |
-| `file_search`、`image_generation` 等托管工具 | 无法使用。 | 暂不支持 |
+| `file_search` | 服务器。按文件 id 搜索你上传的文件（文本与 PDF）；没有 vector store。 | 支持 |
+| `image_generation` | 服务器，需要图片模型。 | 支持 |
+| 其他托管工具 | 无法使用。 | 暂不支持 |
 
 客户端工具（`custom`、`local_shell`、`tool_search`、`computer`）可以与 `web_search`、`mcp` 在同一个请求中并用：服务器在循环内执行自己的工具，客户端工具调用则交还给你，并像一般客户端工具调用一样结束该响应。
 
@@ -410,7 +412,8 @@ with client.responses.connect() as conn:
 | `computer` 工具 | <Support status="partial">由客户端执行；服务器从不执行动作</Support> |
 | `web_search`、`mcp` | <Support status="supported">支持，由服务器执行</Support> |
 | `code_interpreter`、托管 `shell` | <Support status="partial">由服务器在 srt 内执行，需手动开启（`YUNSHU_CODE_EXECUTION`）</Support> |
-| `reasoning.summary` 生成、托管式 `tool_search`、`file_search`、`image_generation` | <Support status="unsupported">暂不支持</Support> |
+| `reasoning.summary` 生成、托管式 `tool_search` | <Support status="unsupported">暂不支持</Support> |
+| 搜索上传文件的 `file_search`、`image_generation` | <Support status="supported">支持，在服务器端执行</Support> |
 | 恢复背景流式（`starting_after`） | <Support status="supported">支持（事件保存在内存，重启后消失）</Support> |
 | WebSocket 模式 | <Support status="supported">支持</Support> |
 

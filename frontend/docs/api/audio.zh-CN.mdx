@@ -17,7 +17,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 <Endpoint method="POST" path="/v1/audio/voice_consents" />
 
 <Callout type="info">
-只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。配置后请发送 `Authorization: Bearer <token>`（或 `x-api-key`）。未配置 token 时，这类推理路由对绑定的地址是开放的。
+配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。此时请发送 `Authorization: Bearer <token 或密钥>`（或 `x-api-key`）。没有 token 也没有密钥时，这类推理路由对绑定的地址是开放的。
 </Callout>
 
 ## 模型选择

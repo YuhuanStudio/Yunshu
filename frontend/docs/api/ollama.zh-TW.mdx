@@ -20,7 +20,7 @@ Yunshu 在 `/api` 下提供 Ollama 原生 API，因此為 Ollama 寫的工具（
 <Endpoint method="POST" path="/api/push" />
 
 <Callout type="info">
-預設連接埠是 8000，不是 Ollama 的 11434，所以請明確設定主機（例如 `http://localhost:8000`）。只有在設定了 `YUNSHU_AUTH_TOKEN` 時才會強制驗證；`Authorization` 標頭會轉送到內部請求。錯誤使用 Ollama 的格式 `{"error": "message"}`，HTTP 狀態碼為底層失敗的狀態碼。模型名稱以 Yunshu 的名稱為準：`:latest` 後綴會被接受並忽略，回應會原樣帶回你送出的名稱。
+預設連接埠是 8000，不是 Ollama 的 11434，所以請明確設定主機（例如 `http://localhost:8000`）。設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證；`Authorization` 標頭會轉送到內部請求。錯誤使用 Ollama 的格式 `{"error": "message"}`，HTTP 狀態碼為底層失敗的狀態碼。模型名稱以 Yunshu 的名稱為準：`:latest` 後綴會被接受並忽略，回應會原樣帶回你送出的名稱。
 </Callout>
 
 ## 哪些是真實的
@@ -58,9 +58,10 @@ Ollama 的 blob 上傳與存在檢查路由完全不提供。Ollama 的 OpenAI �
 | `think` | 兩者 | 支援 | `true`／`false` 切換思考；`"low"`、`"medium"`、`"high"` 設定推理強度。推理內容放在 `message.thinking`（chat）或 `thinking`（generate）。 |
 | `options.temperature`、`top_p`、`top_k`、`min_p`、`seed`、`presence_penalty`、`frequency_penalty` | 兩者 | 支援 | 傳給引擎。 |
 | `options.repeat_penalty` | 兩者 | 支援 | 對應到 `repetition_penalty`。 |
+| `options.typical_p`、`mirostat`、`mirostat_tau`、`mirostat_eta` | 兩者 | 支援 | 傳給引擎，見[擴充功能](/docs/api/extensions)。 |
 | `options.num_predict` | 兩者 | 支援 | 正數即為 token 上限。`-1`（不限）、`-2`（填滿上下文）或省略時，與其他路由一樣生成到模型輸出上限或上下文視窗為止。 |
 | `options.stop` | 兩者 | 支援 | 字串或清單。 |
-| `options.num_ctx`、`num_batch`、`num_gpu`、`mirostat*`、`typical_p`、`penalize_newline`、`use_mmap` 與其他執行器選項 | 兩者 | 接受但忽略 | 上下文大小是已載入模型本身的屬性。 |
+| `options.num_ctx`、`num_batch`、`num_gpu`、`penalize_newline`、`use_mmap` 與其他執行器選項 | 兩者 | 接受但忽略 | 上下文大小是已載入模型本身的屬性。 |
 | `keep_alive` | 兩者 | 設定模型保持載入的時間 | 僅限管理員呼叫者（多模型模式）；其他人的值會被忽略，見 API 金鑰。 |
 | `template`、`raw`、`context`、`suffix`、`truncate` | generate／chat | 接受但忽略 | 提示範本一律使用模型自己的聊天範本。 |
 
@@ -143,7 +144,7 @@ curl http://localhost:8000/api/chat -d '{
 
 - `GET /api/tags` 回傳 `{"models": [{name, model, modified_at, size, digest, details}]}`。`size` 在已知時取自模型資訊卡的權重大小。`digest` 是模型 id 的雜湊，不是檔案內容的雜湊。
 - `POST /api/show` 接受 `model`（或 `name`），以 Ollama 格式回傳模型資訊卡（`details`、`model_info`、`capabilities`、`modelfile`、`parameters`、`template`、`modified_at`）。未知的模型是 `404`。
-- `GET /api/ps` 回傳已載入的模型，`expires_at` 一律是 `0001-01-01T00:00:00Z`（不會到期）。
+- `GET /api/ps` 回傳已載入的模型；`expires_at` 是閒置卸載會釋放它的時間，常駐的模型則是約 100 年後的日期。
 - `POST /api/embed` 回傳 `{"model", "embeddings": [[...]], "total_duration", "load_duration", "prompt_eval_count"}`；`POST /api/embeddings` 回傳 `{"embedding": [...]}`。兩者都需要嵌入模型，且與[嵌入](/docs/api/embeddings)使用同一個引擎。
 
 ## 模型管理

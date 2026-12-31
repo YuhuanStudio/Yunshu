@@ -22,7 +22,7 @@ client ── HTTP ──> middleware ──> router ──> engine dispatch
                                               │
                     ┌─────────────────────────┴───────────────────────┐
                     │ batch runner: round driver rows                 │
-                    │ (every model, mlx-vlm and text-only mlx-lm)     │
+                    │ (every model, loaded through mlx-vlm)           │
                     └─────────────────────────┬───────────────────────┘
                                               ▼
                               one MLX thread, one Metal stream
@@ -61,9 +61,9 @@ The shared runner reuses the KV cache of an earlier prompt that shares a prefix 
 
 ## Speculative decoding
 
-For the Qwen3.5 family on the batch runner (model types `qwen3_5`, `qwen3_6` and `qwen3_5_moe`), decoding can draft several tokens and verify them in one forward pass:
+For the Qwen3.5 family on the batch runner (model types `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, and the Qwen4 types `qwen4_moe` and `qwen4_exp`), decoding can draft several tokens and verify them in one forward pass:
 
-- **MTP**: draft with the checkpoint's own multi-token-prediction head. This is the default (`YUNSHU_MTP`), with a default block of 6 tokens (`YUNSHU_MTP_BLOCK_SIZE`).
+- **MTP**: draft with the checkpoint's own multi-token-prediction head. This is the default (`YUNSHU_MTP`), with a default block of 6 tokens (2 for Qwen4) (`YUNSHU_MTP_BLOCK_SIZE`).
 - **DFlash**: draft with an external block-diffusion drafter. `YUNSHU_DRAFT` points at a drafter directory, forces `mtp`, or turns drafting `off`; when unset, a matching drafter found in the models directory or the Hugging Face cache is used.
 
 Speculative decoding runs on the round driver's packed rows, so concurrent requests draft too. Generic and dense layers can use eligible opt-in drafters; their cache and processor contracts decide whether a row drafts.

@@ -20,7 +20,7 @@ These routes are for running Yunshu as a service: probes for a service manager o
 
 ## Which routes need the token
 
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. When it is set, these paths stay public so probes and docs keep working: `/health`, `/health/live`, `/health/ready`, `/version`, `/docs`, `/redoc`, `/openapi.json`, `/` and the console assets. Everything else, including `/metrics`, `/props` and the request routes, needs `Authorization: Bearer <token>` or `x-api-key`.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. When it is enforced, these paths stay public so probes and docs keep working: `/health`, `/health/live`, `/health/ready`, `/version`, `/docs`, `/redoc`, `/openapi.json`, `/` and the console assets. Everything else, including `/metrics`, `/props` and the request routes, needs `Authorization: Bearer <token>` or `x-api-key`.
 
 ## Health probes
 

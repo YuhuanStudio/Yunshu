@@ -11,7 +11,7 @@ description: The OpenAI Batch API, backed by a single loopback worker that repla
 <Endpoint method="POST" path="/v1/batches/{batch_id}/cancel" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. The worker re-uses that token when it calls the server, so a batch runs with the same auth, model routing, prefix cache and tools as a normal request.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. The worker re-uses that token when it calls the server, so a batch runs with the same auth, model routing, prefix cache and tools as a normal request.
 </Callout>
 
 With API keys, each key sees, lists and cancels only its own batches; the server token and admin keys see all.

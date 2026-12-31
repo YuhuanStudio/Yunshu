@@ -9,7 +9,7 @@ Memory is the first constraint of a local engine: weights, the KV cache, the pre
 
 Four mechanisms cooperate. None of them changes model output.
 
-- **Budgets** cap the caches that can grow: the VLM prefix cache (APC) in RAM and on SSD, the MLX freed-buffer pool kept across prefill steps, and, for text models, the prefix cache and SSD cache.
+- **Budgets** cap the caches that can grow: the prefix cache (APC) in RAM and on SSD, and MLX's pool of freed buffers kept across prefill steps.
 - **Accounting** answers "who holds the memory". `GET /v1/yunshu/memory` returns a ledger of owners (`yunshu_gateway/memory_ledger.py`) built only from counters the process already keeps. A figure with no source is `null`, and an owner attributed by subtraction is marked `estimated: true`.
 - **Idle return** (`yunshu_engine/idle_memory.py`) gives memory back after the runner drains: a cycle-garbage collection, then a trim of MLX's buffer pool and free malloc pages.
 - **Pressure control** refuses new work that would run the process out of memory, and in multi-model mode evicts models (`ModelManager`, driven by the one `MemoryLedger`).

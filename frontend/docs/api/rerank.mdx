@@ -16,7 +16,7 @@ A chat model cannot be used for these routes; they answer `400` with a message t
 <Endpoint method="POST" path="/v1/classify" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. See [API overview](/docs/api/overview). In multi-model mode `model` selects the scoring model; in single-model mode the loaded model itself must be one.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. See [API overview](/docs/api/overview). In multi-model mode `model` selects the scoring model; in single-model mode the loaded model itself must be one.
 </Callout>
 
 ## Rerank

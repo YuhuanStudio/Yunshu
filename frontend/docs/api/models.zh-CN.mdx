@@ -11,7 +11,7 @@ description: 列出并查询提供服务的模型，模型卡同时涵盖 OpenAI
 <Endpoint method="POST" path="/v1/models/unload/{model_id}" />
 
 <Callout type="info">
-只有在设置 `YUNSHU_AUTH_TOKEN` 时才会强制认证。列出与查询模型在没有 token 时是开放的。加载与卸载属于运维路由：需要已配置的 token（或 `YUNSHU_AUTH_DISABLED=true`），见[加载与卸载](#加载与卸载)。
+设置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制认证。两者都没有时，列出与查询模型是开放的，加载与卸载只限本机使用，见[加载与卸载](#加载与卸载)。
 </Callout>
 
 ## 列出模型
@@ -103,7 +103,7 @@ for (const m of models.data) console.log(m.id);
 | 方言 | 字段 |
 | --- | --- |
 | OpenAI | `id`、`object`（`"model"`）、`created`、`owned_by`（`"yunshu"`） |
-| Anthropic | `type`（`"model"`）、`display_name`、`created_at`、`max_input_tokens`、`max_tokens`、`capabilities` |
+| Anthropic | `type`（`"model"`）、`display_name`、`created_at`、`lifecycle`、`max_input_tokens`、`max_tokens`、`capabilities` |
 | OpenRouter | `name`、`canonical_slug`、`description`、`context_length`、`architecture`（`modality`、`input_modalities`、`output_modalities`、`tokenizer`）、`pricing`（全是 `"0"`）、`top_provider`、`supported_parameters`、`default_parameters` |
 | vLLM | `root`, `parent`, `max_model_len`, `permission` |
 | LM Studio | `publisher`, `model_type` |
@@ -180,7 +180,7 @@ Anthropic 的 `capabilities` 对象包含 Anthropic SDK 模型要求的所有键
 ## 加载与卸载
 
 <Callout type="warn">
-这些路由会改变内存中的内容，因此需要认证：没有设置 `YUNSHU_AUTH_TOKEN`（且 `YUNSHU_AUTH_DISABLED` 不是 true）时会返回 `401`，消息为 `No authentication configured. Set YUNSHU_AUTH_TOKEN or YUNSHU_AUTH_DISABLED=true.` 设置 token 后，与其他路由一样发送它即可。
+这些路由会改变内存中的内容。没有 token 也没有 API 密钥时，只限本机使用：远程调用方会得到 `401`；开启 `YUNSHU_BEHIND_PROXY` 时，所有调用方都会得到 `401`。配置了 token 或密钥时，请发送管理员凭证。
 </Callout>
 
 ### 加载模型

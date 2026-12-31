@@ -77,7 +77,7 @@ flowchart TD
 
 - Regex 支援的是子集；`UnsupportedRegexError` 會指出哪些在範圍之外。上下文無關文法需要 llguidance。
 - 兩個引擎都無法強制執行的 schema 會被拒絕，而不是近似處理。
-- 在 VLM 路徑上，工具搭配一般 JSON 或文法約束會被拒絕，強制工具選擇搭配結構標籤也會被拒絕，這樣彼此獨立的契約就不會悄悄互相覆蓋。
+- `tool_choice: "auto"` 時，工具可以搭配 JSON schema；工具搭配 regex、choice 或上下文無關文法會被拒絕，structural tag 搭配強制的工具選擇也會被拒絕。
 - 約束會增加每個 token 的 CPU 工作量。在小型模型上並非沒有成本。
 
 ## 如何驗證

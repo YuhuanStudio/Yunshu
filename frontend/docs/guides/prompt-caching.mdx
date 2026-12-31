@@ -9,15 +9,15 @@ Reuse is **automatic**. The dialect-specific fields below (`cache_control`, `pro
 
 ## How the cache works
 
-There is one serving path: the batch runner serves every model and keeps the prefix cache.
+Every model is served the same way, with one prefix cache.
 
 | Serving path | Serves | Prefix cache | Notes |
 |---|---|---|---|
-| batch runner | every model (vision-language and text-only), including the Qwen3.5 family | APC (automatic prefix cache) with exact checkpoints | keyed by the prompt tokens and, for vision and audio input, by the media content. On by default with a RAM budget and an SSD tier |
+| Engine | every model (vision-language and text-only), including the Qwen3.5 family | APC (automatic prefix cache) with exact checkpoints | keyed by the prompt tokens and, for vision and audio input, by the media content. On by default with a RAM budget and an SSD tier |
 
-A hit requires the new prompt to begin with exactly the cached tokens. Changing anything early in the prompt (for example a system reminder that varies per turn) moves everything after it and reduces reuse. For models with recurrent layers (the Qwen3.5 family mixes attention with GatedDeltaNet layers), the batch runner stores exact checkpoints that hold both the attention KV and the recurrent state at one token position, so a hit restores precisely the state a cold prefill would have produced.
+A hit requires the new prompt to begin with exactly the cached tokens. Changing anything early in the prompt (for example a system reminder that varies per turn) moves everything after it and reduces reuse. For models with recurrent layers (the Qwen3.5 family mixes attention with GatedDeltaNet layers), the engine stores exact checkpoints that hold both the attention KV and the recurrent state at one token position, so a hit restores precisely the state a cold prefill would have produced.
 
-The batch runner keeps a checkpoint for the end of the system turn (system prompt plus tool list) in addition to checkpoints for the conversation, so a new session that starts with the same system prompt and tools reuses that head. When a conversation grows, the newer checkpoint replaces earlier ones that are prefixes of it, so a long session holds one copy rather than one per turn.
+The engine keeps a checkpoint for the end of the system turn (system prompt plus tool list) in addition to checkpoints for the conversation, so a new session that starts with the same system prompt and tools reuses that head. When a conversation grows, the newer checkpoint replaces earlier ones that are prefixes of it, so a long session holds one copy rather than one per turn.
 
 Requests that arrive together with the same long opening (parallel agents, a batch over one document) read it once: the later ones wait for the first one's checkpoint while it keeps moving and the wait is shorter than reading it themselves, then continue from it.
 
@@ -102,7 +102,7 @@ print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
 Behavior to know:
 
 - Markers are hints. A request is never rejected because of one. If the model's chat template drops or repeats a marker (Qwen templates remove the reasoning of earlier turns, so a marker on a thinking block disappears), the request is served without explicit checkpoints and the server log names the reason.
-- On the batch runner, markers are mapped through the actual chat template, including native tool definitions, and `cache_creation_input_tokens` and `cache_read_input_tokens` report real checkpoint writes and reads.
+- Markers are mapped through the actual chat template, including native tool definitions, and `cache_creation_input_tokens` and `cache_read_input_tokens` report real checkpoint writes and reads.
 
 ### OpenAI `prompt_cache_*`
 
@@ -111,9 +111,9 @@ The OpenAI-style fields are accepted on Chat Completions and Responses.
 | Field | Behavior |
 |---|---|
 | `prompt_cache_key` | <Support status="partial">accepted and passed through; it does not route or partition the cache. Reuse is decided by the prompt tokens alone</Support> |
-| `prompt_cache_retention` | <Support status="partial">accepted; on the batch runner it supplies the default `ttl` for `prompt_cache_options`</Support> |
-| `prompt_cache_options` | <Support status="supported">batch runner:</Support> `{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`. Without it, the default automatic reuse applies |
-| `prompt_cache_breakpoint` on a text content part | <Support status="supported">batch runner:</Support> an explicit breakpoint at the end of that part. It must be on a text part |
+| `prompt_cache_retention` | <Support status="partial">accepted; it supplies the default `ttl` for `prompt_cache_options`</Support> |
+| `prompt_cache_options` | <Support status="supported">supported</Support> `{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`. Without it, the default automatic reuse applies |
+| `prompt_cache_breakpoint` on a text content part | <Support status="supported">supported</Support> an explicit breakpoint at the end of that part. It must be on a text part |
 
 ## Keep clients apart: `cache_salt`
 
@@ -125,13 +125,13 @@ With this header a request still reuses what is cached, but leaves nothing of it
 
 ## Which models are excluded
 
-Prefix reuse requires a restorable checkpoint at a prefix boundary. The batch runner has checkpoint-specific exact-window support (Gemma 4 has dated hit/miss parity receipts); this does not certify every rotating-cache model. See [model support](/docs/guides/model-support) and the loaded model contract.
+Prefix reuse requires a restorable checkpoint at a prefix boundary. The engine has checkpoint-specific exact-window support (Gemma 4 has dated hit/miss parity receipts); this does not certify every rotating-cache model. See [model support](/docs/guides/model-support) and the loaded model contract.
 
 ## Memory and storage options
 
 All settings are in the settings registry; see [Configuration](/docs/guides/configuration) for the full list.
 
-### batch runner (APC)
+### Automatic prefix cache (APC)
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -177,9 +177,9 @@ Reuse of an exact checkpoint, from RAM or from SSD, gives the same state a cold 
 | Automatic prefix reuse | <Support status="supported">supported</Support> |
 | `cached_tokens` and `cache_read_input_tokens` in usage | <Support status="supported">supported</Support> |
 | `cache_control` on `system` blocks | <Support status="supported">supported</Support> |
-| `cache_control` on message blocks and tools | <Support status="partial">batch runner only</Support> |
+| `cache_control` on message blocks and tools | <Support status="partial">as far as the chat template keeps the marker</Support> |
 | `prompt_cache_key` | <Support status="partial">accepted, no effect</Support> |
-| `prompt_cache_options`, `prompt_cache_breakpoint` | <Support status="partial">batch runner only</Support> |
+| `prompt_cache_options`, `prompt_cache_breakpoint` | <Support status="partial">explicit breakpoints on text parts</Support> |
 | Prefix cache for sliding-window models | <Support status="partial">where the cache restores exactly (for example Gemma 4)</Support> |
 | Named cached-content objects (Gemini-style `cachedContents`) | <Support status="unsupported">not provided</Support> |
 

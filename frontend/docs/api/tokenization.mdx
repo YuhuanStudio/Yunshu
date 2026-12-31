@@ -14,7 +14,7 @@ These routes expose the loaded model's tokenizer and chat template. Use them to 
 <Endpoint method="GET" path="/v1/props" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. See [API overview](/docs/api/overview). For Anthropic-style token counting use `POST /v1/messages/count_tokens`, described on the [Messages](/docs/api/messages) page.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. See [API overview](/docs/api/overview). For Anthropic-style token counting use `POST /v1/messages/count_tokens`, described on the [Messages](/docs/api/messages) page.
 </Callout>
 
 ## Choosing the tokenizer

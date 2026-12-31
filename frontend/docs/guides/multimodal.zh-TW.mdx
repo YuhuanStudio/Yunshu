@@ -3,7 +3,7 @@ title: 多模態與檢索端點
 description: 哪些路由提供圖片、音訊、影片、語音、Realtime 語音、OCR、圖片生成、embeddings 與 rerank，各需要哪些 extra，以及限制在哪裡。
 ---
 
-選用的 extra 會安裝所需的相依套件：`pip install 'yunshu[audio]'`、`[vision]`、`[imagegen]`、`[embeddings]` 與 `[omni]`。每個路由都需要支援它的模型；`GET /v1/models` 會告訴你哪些可用。請求格式請見下方連結的 API 參考頁面。
+選用的 extra 會安裝所需的相依套件：`pip install 'yunshu[audio]'`、`[vision]`、`[imagegen]`、`[embeddings]` 與 `[omni]`；`[audio-ja]` 加入 Kokoro 的日語語音（字典約 250 MB）。每個路由都需要支援它的模型；`GET /v1/models` 會告訴你哪些可用。請求格式請見下方連結的 API 參考頁面。
 
 <Callout type="info">
 語音、ASR、TTS、圖片生成與 OCR 是支援的能力，不是調校的主要路徑。功能依 checkpoint 而異，並逐模型驗證：請見[模型支援](/docs/guides/model-support)。

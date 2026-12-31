@@ -9,7 +9,7 @@ description: Yunshu 如何編列、記帳並歸還統一記憶體：快取預算
 
 四個機制彼此配合，都不會改變模型輸出。
 
-- **預算**限制可能持續成長的快取：RAM 與 SSD 上的 VLM 前綴快取（APC）、預填步驟之間保留的 MLX 已釋放緩衝池，以及純文字模型的前綴快取與 SSD 快取。
+- **預算**限制會增長的快取：RAM 與 SSD 上的前綴快取（APC），以及預填步驟之間保留的 MLX 已釋放緩衝池。
 - **記帳**回答「誰持有記憶體」。`GET /v1/yunshu/memory` 會回傳持有者帳本（`yunshu_gateway/memory_ledger.py`），只由行程本來就維護的計數器建立。沒有來源的數字為 `null`，以相減推算出歸屬的持有者會標示 `estimated: true`。
 - **閒置歸還**（`yunshu_engine/idle_memory.py`）在 runner 清空工作後歸還記憶體：先做循環垃圾回收，再修剪 MLX 的緩衝池與空閒的 malloc 分頁。
 - **壓力控制**會拒絕可能讓行程記憶體耗盡的新工作，並在多模型模式下淘汰模型（`ModelManager`，由唯一的 `MemoryLedger` 驅動）。

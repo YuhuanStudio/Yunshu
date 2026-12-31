@@ -20,7 +20,7 @@ Yunshu answers the Ollama native API under `/api`, so tools written for Ollama (
 <Endpoint method="POST" path="/api/push" />
 
 <Callout type="info">
-The default port is 8000, not Ollama's 11434, so set the host explicitly (for example `http://localhost:8000`). Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set; the `Authorization` header is forwarded on the internal request. Errors use Ollama's shape, `{"error": "message"}`, with the HTTP status of the underlying failure. Models are named as Yunshu names them: a `:latest` suffix is accepted and ignored, and the response echoes the name you sent.
+The default port is 8000, not Ollama's 11434, so set the host explicitly (for example `http://localhost:8000`). Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists; the `Authorization` header is forwarded on the internal request. Errors use Ollama's shape, `{"error": "message"}`, with the HTTP status of the underlying failure. Models are named as Yunshu names them: a `:latest` suffix is accepted and ignored, and the response echoes the name you sent.
 </Callout>
 
 ## What is real
@@ -58,9 +58,10 @@ Both routes accept these fields.
 | `think` | both | supported | `true`/`false` toggles thinking; `"low"`, `"medium"`, `"high"` set the reasoning effort. Reasoning comes back as `message.thinking` (chat) or `thinking` (generate). |
 | `options.temperature`, `top_p`, `top_k`, `min_p`, `seed`, `presence_penalty`, `frequency_penalty` | both | supported | Passed to the engine. |
 | `options.repeat_penalty` | both | supported | Mapped to `repetition_penalty`. |
+| `options.typical_p`, `mirostat`, `mirostat_tau`, `mirostat_eta` | both | supported | Passed to the engine; see [Extensions](/docs/api/extensions). |
 | `options.num_predict` | both | supported | Positive values are the token limit. `-1` (no limit), `-2` (fill the context) or omitted run to the model's output limit or the context window, like the other routes. |
 | `options.stop` | both | supported | String or list. |
-| `options.num_ctx`, `num_batch`, `num_gpu`, `mirostat*`, `typical_p`, `penalize_newline`, `use_mmap` and other runner options | both | accepted and ignored | The context size is a property of the loaded model. |
+| `options.num_ctx`, `num_batch`, `num_gpu`, `penalize_newline`, `use_mmap` and other runner options | both | accepted and ignored | The context size is a property of the loaded model. |
 | `keep_alive` | both | sets how long the model stays loaded | Admin callers only (multi-model mode); ignored from others, see API keys. |
 | `template`, `raw`, `context`, `suffix`, `truncate` | generate/chat | accepted and ignored | Prompt templating always uses the model's own chat template. |
 
@@ -143,7 +144,7 @@ With `stream` true (the default) the response is NDJSON, one JSON object per lin
 
 - `GET /api/tags` returns `{"models": [{name, model, modified_at, size, digest, details}]}`. `size` is the weight size from the model card when known. `digest` is a hash of the model id, not of file contents.
 - `POST /api/show` takes `model` (or `name`) and returns the model card in Ollama's shape (`details`, `model_info`, `capabilities`, `modelfile`, `parameters`, `template`, `modified_at`). An unknown model is `404`.
-- `GET /api/ps` returns loaded models with `expires_at` always `0001-01-01T00:00:00Z` (they do not expire).
+- `GET /api/ps` returns loaded models with `expires_at`, the time the idle unload would free each one; a model that stays loaded has a date about 100 years ahead.
 - `POST /api/embed` returns `{"model", "embeddings": [[...]], "total_duration", "load_duration", "prompt_eval_count"}`; `POST /api/embeddings` returns `{"embedding": [...]}`. Both need an embedding model and use the same engine as [Embeddings](/docs/api/embeddings).
 
 ## Model management

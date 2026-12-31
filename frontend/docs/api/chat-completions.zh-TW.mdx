@@ -9,7 +9,7 @@ description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、l
 <Endpoint method="POST" path="/v1/completions" />
 
 <Callout type="info">
-只有在設定 `YUNSHU_AUTH_TOKEN` 時才會強制驗證，請見 [API 總覽](/docs/api/overview)。單模型模式下 `model` 的值僅供參考；多模型模式下它用來選擇模型。
+設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證，請見 [API 總覽](/docs/api/overview)。單模型模式下 `model` 的值僅供參考；多模型模式下它用來選擇模型。
 </Callout>
 
 ## 請求
@@ -24,7 +24,7 @@ description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、l
 | `messages` | array | 是 | 對話內容。至少要有一則內容不為空的 `user` 訊息。見[訊息](#訊息)。 | 支援 |
 | `stream` | boolean | 否 | 使用 Server-Sent Events。預設 `false`。 | 支援 |
 | `stream_options` | object | 否 | 僅能搭配 `stream: true`。`include_usage` 會在最後加一個 usage 區塊；`continuous_usage_stats`（vLLM 擴充）會在每個區塊都附上累計的 `usage`。 | 支援 |
-| `max_tokens` | integer | 否 | 生成長度上限，`0` 至 `1048576`。省略時為模型的輸出上限（262144，Qwen3.8 模型卡的思考模式數值；OpenAI 規格為「直到模型上限」），只能由營運者上限 `YUNSHU_DEFAULT_MAX_TOKENS` 調低。上下文視窗仍會限縮；`x_yunshu.budget` 回報實際值與來源（`max_tokens_source`：`request`、`model_limit`、`operator_cap`）。 | 支援 |
+| `max_tokens` | integer | 否 | 生成長度上限，`1` 至 `1048576`。省略時為模型的輸出上限（262144，Qwen3.8 模型卡的思考模式數值；OpenAI 規格為「直到模型上限」），只能由營運者上限 `YUNSHU_DEFAULT_MAX_TOKENS` 調低。上下文視窗仍會限縮；`x_yunshu.budget` 回報實際值與來源（`max_tokens_source`：`request`、`model_limit`、`operator_cap`）。 | 支援 |
 | `max_completion_tokens` | integer | 否 | OpenAI 較新的名稱。兩者同時設定時以它為準。 | 支援 |
 | `n` | integer | 否 | 回傳的選項數，`1` 至 `128`。搭配 `stream: true` 時，每個區塊都帶有所屬選項的 `index`；各選項依序串流（文字路徑一次處理一個請求，視覺語言模型則並行），`seed` 與非串流相同，會衍生出每個選項的種子（`seed + index`）。最後一個 usage 區塊是提示詞計一次、所有補全加總。 | 支援 |
 | `stop` | string 或 array | 否 | 最多 16 個停止序列。空字串會被丟棄。 | 支援 |
@@ -36,9 +36,11 @@ description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、l
 
 ### 取樣
 
+省略的取樣欄位依序採用模型作者的建議值、模型的 `generation_config.json`、本表的預設值。`YUNSHU_SAMPLING_DEFAULTS=api` 則只採用本表。
+
 | 參數 | 型別 | 預設 | 說明 | 狀態 |
 | --- | --- | --- | --- | --- |
-| `temperature` | number | `0.7` | `0` 至 `2`。注意預設值與 OpenAI 的 `1.0` 不同。 | 支援 |
+| `temperature` | number | `1.0` | `0` 至 `2`。省略時採用的值見上方說明。 | 支援 |
 | `top_p` | number | `1.0` | `0` 至 `1`。 | 支援 |
 | `top_k` | integer | `0` | `0` 表示停用。 | 支援 |
 | `min_p` | number | `0.0` | `0` 至 `1`。 | 支援 |
@@ -55,7 +57,7 @@ description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、l
 | `stop_token_ids` | array of integer | 無 | 最多 16 個會結束生成的 token id。 | 擴充 |
 | `spec_decode` | boolean | `false` | 要求此請求使用推測解碼。只有在模型與路徑具備 drafter 時才生效，否則忽略。 | 部分支援 |
 | `lora_adapter` | string | 無 | 此請求使用的 LoRA adapter id。僅限文字模型；VLM 會回應 `400`。 | 部分支援 |
-| `logits_processors` | array | 無 | 自訂 logits processor。VLM 會回應 `400`。 | 部分支援 |
+| `logits_processors` | array | 無 | Python 函式無法透過 HTTP 傳送：非空值會回 `400`。 | 尚未支援 |
 
 ### 訊息
 
@@ -89,7 +91,7 @@ description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、l
 | `tool_choice` | string 或 object | `auto`、`none`、`required`，或 `{"type": "function", "function": {"name": "..."}}`。`required` 與指定函式都需要非空的 `tools`，且名稱必須在 `tools` 內。`allowed_tools` 形式會被摺疊成 `tools` 加上模式。 | 支援 |
 | `parallel_tool_calls` | boolean | 預設 `true`。設為 `false` 時最多回傳一個呼叫。 | 支援 |
 
-模型的聊天模板若原生支援 tools，Yunshu 會把 tools 交給模板；否則會注入一段工具提示並從輸出解析呼叫。模型卡上的 `yunshu.contract.tools.mode` 會告訴你是哪一種（`template` 或 `prompt`）。呼叫會出現在 `message.tool_calls`，並帶 `finish_reason: "tool_calls"`。生成之後，伺服器會強制執行 `tool_choice: "none"`（不回傳任何呼叫）、指定函式（丟棄其他函式的呼叫）以及 `parallel_tool_calls: false`（只保留第一個呼叫）。模型沒有發出的呼叫不會被憑空捏造。字串型態的引數值會依你 `parameters` 結構描述中的型別轉換。在 VLM 上，tools 不能與 `response_format` 或 `grammar` 並用，否則回應 `400`。
+模型的聊天模板若原生支援 tools，Yunshu 會把 tools 交給模板；否則會注入一段工具提示並從輸出解析呼叫。模型卡上的 `yunshu.contract.tools.mode` 會告訴你是哪一種（`template` 或 `prompt`）。呼叫會出現在 `message.tool_calls`，並帶 `finish_reason: "tool_calls"`。生成之後，伺服器會強制執行 `tool_choice: "none"`（不回傳任何呼叫）、指定函式（丟棄其他函式的呼叫）以及 `parallel_tool_calls: false`（只保留第一個呼叫）。模型沒有發出的呼叫不會被憑空捏造。字串型態的引數值會依你 `parameters` 結構描述中的型別轉換。工具可以搭配 JSON schema。`tool_choice: "auto"` 時，工具搭配 `regex`、`choice` 或 `cfg` 文法會回 `400`；`structural_tag` 搭配強制的工具選擇也一樣。
 
 關閉思考時，模型有時會用文字回答需要工具的問題。有兩種可靠的做法：保持思考開啟；或在確定需要呼叫時送出 `tool_choice: "required"`（此時一定會呼叫）。在 Qwen4-35B-A3B 上以一個簡短問題和一個工具測量：兩種做法都是 128 次回答呼叫 128 次，關閉思考時為 121 次。
 
@@ -100,7 +102,7 @@ description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、l
 | `response_format` | `{"type": "text"}`、`{"type": "json_object"}` 或 `{"type": "json_schema", "json_schema": {"name", "schema", "strict"}}`。`json_schema` 必須提供 `json_schema` 物件。`strict: true` 時，物件結構會加上 `additionalProperties: false`。其他 `type` 一律 `400`。 | 支援 |
 | `grammar` | 原生約束：`{"type": "json", "schema": {...}}`、`{"type": "regex", "pattern": "..."}`、`{"type": "choice", "choices": [...]}` 或 `{"type": "cfg", "grammar": "..."}`。優先於 `response_format`。 | 擴充 |
 | `guided_json`、`guided_regex`、`guided_choice`、`guided_grammar` | 同樣約束的 vLLM 寫法。`guided_regex` 上限 2048 字元，`guided_grammar` 上限 32768。 | 擴充 |
-| `structured_outputs` | vLLM 物件，恰好帶 `json`、`regex`、`choice`、`grammar`、`json_object` 其中一個。不支援 `structural_tag`。 | 擴充 |
+| `structured_outputs` | vLLM 物件，恰好帶 `json`、`regex`、`choice`、`grammar`、`json_object`、`structural_tag` 其中一個。 | 擴充 |
 
 約束式解碼會遮蔽 logits，因此從第一個 token 起就能產生符合結構的輸出。引擎無法編譯的 schema 或 pattern 會回應 `400`。見[結構化輸出](/docs/guides/structured-output)。
 
@@ -389,7 +391,7 @@ print(resp.usage.completion_tokens_details.reasoning_tokens)
 | `store`、`metadata` | <Support status="supported">見儲存的 completions</Support> |
 | `user`、`service_tier`、`modalities`、`prediction` | <Support status="unsupported">接受但忽略</Support> |
 | 音訊輸出（`audio` 請求欄位） | <Support status="unsupported">尚未支援；請使用音訊路由</Support> |
-| VLM 上的 LoRA 與自訂 logits processor | <Support status="unsupported">400</Support> |
+| VLM 上的 LoRA；透過 HTTP 的自訂 logits processor | <Support status="unsupported">400</Support> |
 
 ## 舊版文字補全
 

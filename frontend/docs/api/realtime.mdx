@@ -21,7 +21,7 @@ Open a WebSocket to `ws://localhost:8000/v1/realtime?model=local`. The `model` q
 | GA (default) | `WS /v1/realtime` without a beta header | What `client.realtime.connect()` speaks: nested `audio.input` / `audio.output` session, `response.output_text.delta` style event names. |
 | Beta | `OpenAI-Beta: realtime=v1` on `WS /v1/realtime`, or always on `WS /realtime` | Flat session (`modalities`, `voice`, `input_audio_format`, ...), `response.text.delta` style names, plus `conversation.created`. |
 
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. Then the socket needs one of:
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. Then the socket needs one of:
 
 - an `Authorization: Bearer <token>` header,
 - the browser subprotocol `openai-insecure-api-key.<token>` (send `realtime` as a second subprotocol),
@@ -46,7 +46,7 @@ Send `session.update` with a `session` object. Shown in the GA shape, with the b
 | `audio.input.noise_reduction` (`input_audio_noise_reduction`) | `{"type": "near_field"}` or `far_field`, or `null`. | supported |
 | `tools`, `tool_choice` | Function tools; `tool_choice` is `auto`, `none`, `required` or a named function. | supported |
 | `max_output_tokens` (`max_response_output_tokens`) | Integer. | supported |
-| `temperature` | Sampling temperature, default 0.7. | supported |
+| `temperature` | Sampling temperature. Unset, the model's own default is used (the session still reports 0.7). | supported |
 | `audio.input.transcription` | `{"model", "language"}`. `model` picks which loaded ASR engine transcribes committed audio (the first loaded one otherwise); `language` is passed to engines that take a hint. With native Omni realtime the Thinker that hears the audio writes it down and the transcript arrives as `conversation.item.input_audio_transcription.completed` (or `.failed`). | supported |
 | `top_p`, `top_k`, `min_p`, `repetition_penalty`, `frequency_penalty`, `presence_penalty`, `logit_bias`, `seed`, `enable_thinking` | Yunshu sampling extensions, passed through. | extension |
 | `tracing`, `include`, `type` | Ignored. | accepted and ignored |

@@ -13,7 +13,7 @@ Set `store: true` on a chat completion request and Yunshu keeps the finished com
 <Endpoint method="GET" path="/v1/chat/completions/{completion_id}/messages" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set; these routes then need the token like every other inference route. See [API overview](/docs/api/overview).
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists; these routes then need the token like every other inference route. See [API overview](/docs/api/overview).
 </Callout>
 
 With API keys, each key sees, lists and cancels only its own stored completions; the server token and admin keys see all.

@@ -23,7 +23,7 @@ Runs execute inside the server process in the background. Sampling and model-bas
 <Endpoint method="GET" path="/v1/evals/{eval_id}/runs/{run_id}/output_items/{output_item_id}" />
 
 <Callout type="info">
-Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. A run keeps the `Authorization` or `x-api-key` header of the request that created it in memory only (never written to disk) and uses it for its internal calls.
+Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. A run keeps the `Authorization` or `x-api-key` header of the request that created it in memory only (never written to disk) and uses it for its internal calls.
 </Callout>
 
 ## Create an eval

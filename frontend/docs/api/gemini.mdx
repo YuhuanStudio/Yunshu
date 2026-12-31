@@ -8,6 +8,8 @@ Yunshu answers the Gemini API under `/v1beta`, so tools written for it (the `goo
 <Endpoint method="POST" path="/v1beta/models/{model}:generateContent" />
 <Endpoint method="POST" path="/v1beta/models/{model}:streamGenerateContent" />
 <Endpoint method="POST" path="/v1beta/models/{model}:countTokens" />
+<Endpoint method="POST" path="/v1beta/models/{model}:embedContent" />
+<Endpoint method="POST" path="/v1beta/models/{model}:batchEmbedContents" />
 <Endpoint method="GET" path="/v1beta/models" />
 <Endpoint method="GET" path="/v1beta/models/{model}" />
 
@@ -22,6 +24,7 @@ Send the key as `x-goog-api-key`, `Authorization: Bearer ...` or, on Gemini path
 | `POST .../{model}:generateContent` | <Support status="supported">real</Support> | `contents` with `text`, `thought`, `inlineData` (image, audio, video), `fileData` (http(s) and data URIs), `functionCall` and `functionResponse` parts; `systemInstruction`; `tools.functionDeclarations`; `toolConfig.functionCallingConfig` (`AUTO`, `NONE`, `ANY`, one allowed name forces that function); `generationConfig` (`temperature`, `topP`, `topK`, `maxOutputTokens`, `stopSequences`, `seed`, `presencePenalty`, `frequencyPenalty`, `responseMimeType` with `responseSchema` or `responseJsonSchema`, `responseLogprobs`, `thinkingConfig.thinkingBudget`, `thinkingLevel`, `includeThoughts`). `usageMetadata` counts thoughts apart from candidates. |
 | `POST .../{model}:streamGenerateContent` | <Support status="supported">real</Support> | The same request, streamed as `GenerateContentResponse` chunks. |
 | `POST .../{model}:countTokens` | <Support status="supported">real</Support> | The chat template's token count of `contents` (and `generateContentRequest`). |
+| `POST .../{model}:embedContent`, `:batchEmbedContents` | <Support status="supported">real</Support> | Embedding vectors; needs an embedding model. |
 | `GET /v1beta/models`, `GET /v1beta/models/{model}` | <Support status="supported">real</Support> | `name`, `baseModelId`, `inputTokenLimit`, `supportedGenerationMethods`. |
 | `candidateCount` other than 1 | <Support status="unsupported">400</Support> | One candidate per request. |
 | `safetySettings` | <Support status="partial">accepted and ignored</Support> | No safety classifier runs, so no `safetyRatings` come back. |

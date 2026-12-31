@@ -235,12 +235,12 @@ The first response for a server includes an `mcp_list_tools` item; a later reque
 
 ## Limits and what is not supported
 
-- The hosted memory tool, file search, image generation and OpenAI-hosted connectors are not available. Code execution (Anthropic `code_execution_*`, OpenAI `code_interpreter` and hosted `shell`) is opt-in (see above); OpenAI `programmatic_tool_calling` and container skills are not implemented.
+- The hosted memory tool and OpenAI-hosted connectors are not available. Responses `file_search` (over uploaded files) and `image_generation` do run here; see [Responses](/docs/api/responses). Code execution (Anthropic `code_execution_*`, OpenAI `code_interpreter` and hosted `shell`) is opt-in (see above); OpenAI `programmatic_tool_calling` and container skills are not implemented.
 - `web_fetch` does not read PDFs or images and cannot execute JavaScript.
 - Web search quality depends on the provider you configure; the keyless defaults are best effort.
 - The Responses API has no web fetch tool; use an `mcp` fetch server or the Anthropic route.
-- Server tools cannot be mixed with `custom`, `local_shell`, `tool_search` or `computer` tools in one Responses request (`400`). Ordinary function tools can be combined with server tools; function calls are returned to your client.
-- `background: true` is not supported together with `web_search` or `mcp` in a Responses request (`400`).
+- Client tools (`custom`, `local_shell`, `tool_search`, `computer`) and function tools can be combined with server tools in one Responses request; a client tool call is returned to your client.
+- `background: true` works with `web_search` and `mcp` in a Responses request.
 
 ## Support
 

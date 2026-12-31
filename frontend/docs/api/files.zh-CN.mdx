@@ -14,7 +14,7 @@ Yunshu 把上传的文件存放在同一个本地存储区（默认 `~/.yunshu/f
 <Endpoint method="DELETE" path="/v1/files/{file_id}" />
 
 <Callout type="info">
-配置静态 token 或 API 密钥后会强制验证。这里只有单一拥有者：出示 token 的人（未配置 token 时则是任何人）看得到所有文件。
+配置了静态 token 或 API 密钥时会强制认证。每个密钥只能看到自己的文件；服务器 token 与 admin 密钥可以看到全部。未配置任何认证时，能连到服务器的人都能看到所有文件。
 </Callout>
 
 ## 限制与保存

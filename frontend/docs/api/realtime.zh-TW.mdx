@@ -21,7 +21,7 @@ Yunshu 提供 OpenAI Realtime 協定：一條長連線的 WebSocket（或 WebRTC
 | GA（預設） | `WS /v1/realtime`，不帶 beta 標頭 | `client.realtime.connect()` 使用的格式：巢狀的 `audio.input` / `audio.output` session，事件名稱如 `response.output_text.delta`。 |
 | Beta | 在 `WS /v1/realtime` 帶 `OpenAI-Beta: realtime=v1`，或直接使用 `WS /realtime` | 扁平的 session（`modalities`、`voice`、`input_audio_format` 等），事件名稱如 `response.text.delta`，另外會送出 `conversation.created`。 |
 
-只有在設定了 `YUNSHU_AUTH_TOKEN` 時才會強制驗證。設定後，連線需要下列其中一種：
+設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證。設定後，連線需要下列其中一種：
 
 - `Authorization: Bearer <token>` 標頭，
 - 瀏覽器用的子協定 `openai-insecure-api-key.<token>`（同時帶上 `realtime` 作為第二個子協定），
@@ -46,7 +46,7 @@ Yunshu 提供 OpenAI Realtime 協定：一條長連線的 WebSocket（或 WebRTC
 | `audio.input.noise_reduction`（`input_audio_noise_reduction`） | `{"type": "near_field"}`、`far_field` 或 `null`。 | 支援 |
 | `tools`、`tool_choice` | 函式工具；`tool_choice` 為 `auto`、`none`、`required` 或指定函式。 | 支援 |
 | `max_output_tokens`（`max_response_output_tokens`） | 整數。 | 支援 |
-| `temperature` | 取樣溫度，預設 0.7。 | 支援 |
+| `temperature` | 取樣溫度。未設定時採用模型本身的預設值（工作階段仍顯示 0.7）。 | 支援 |
 | `audio.input.transcription` | `{"model", "language"}`。`model` 指定由哪個已載入的 ASR 引擎轉寫提交的音訊（未指定則用第一個已載入的）；`language` 會傳給支援語言提示的引擎。原生 Omni 即時會話由聽到音訊的 Thinker 寫出文字，轉寫以 `conversation.item.input_audio_transcription.completed`（或 `.failed`）送達。 | 支援 |
 | `top_p`、`top_k`、`min_p`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`logit_bias`、`seed`、`enable_thinking` | Yunshu 的取樣擴充，會直接傳遞。 | 擴充 |
 | `tracing`、`include`、`type` | 忽略。 | 接受但忽略 |

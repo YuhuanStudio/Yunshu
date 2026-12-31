@@ -16,7 +16,7 @@ description: 以 embedding 模型、cross-encoder reranker 与序列分类检查
 <Endpoint method="POST" path="/v1/classify" />
 
 <Callout type="info">
-只有在设置 `YUNSHU_AUTH_TOKEN` 时才会强制认证，见 [API 概览](/docs/api/overview)。多模型模式下 `model` 用来选择打分模型；单模型模式下，加载的模型本身就必须是打分模型。
+设置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制认证，见 [API 概览](/docs/api/overview)。多模型模式下 `model` 用来选择打分模型；单模型模式下，加载的模型本身就必须是打分模型。
 </Callout>
 
 ## Rerank
