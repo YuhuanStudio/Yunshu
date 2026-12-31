@@ -9,6 +9,7 @@ and returns a handle whose ``restore`` puts the original modules back.
 
 from __future__ import annotations
 
+import weakref
 from typing import Any, cast
 
 import mlx.nn as nn
@@ -63,7 +64,9 @@ class _Wrapper(nn.Module):
             wrapped.pop(key, None)
 
 
-_SIGNATURES: dict[Any, tuple[bool, frozenset[str]] | None] = {}
+_SIGNATURES: weakref.WeakKeyDictionary[type, tuple[bool, frozenset[str]] | None] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def _takes_keywords(block: Any, kw: dict) -> bool:

@@ -16,9 +16,7 @@ from typing import Any, cast
 
 from ..kernels import install_registry
 
-_CLASSES: weakref.WeakValueDictionary[tuple[type, type], type] = (
-    weakref.WeakValueDictionary()
-)
+_derived_attr = "_yunshu_derived"  # the subclasses made of a class, kept on it
 _binding_attr = "_yunshu_binding_base"
 _bridge_attr = "_yunshu_bridge"  # a class ``bind_globals`` made, for one module
 _base_attr = "_yunshu_owned_base"  # the attribute that names the model's own class on an owned subclass
@@ -85,21 +83,35 @@ def is_owned(module: Any) -> bool:
     return any(_base_attr in cls.__dict__ for cls in type(module).__mro__)
 
 
-def owned_class(base: type, mixin: type) -> type:
-    """The subclass of ``base`` (same ``__name__`` / ``__module__``) that adds ``mixin`` in front; cached per pair."""
-    key = (base, mixin)
-    cls = _CLASSES.get(key)
+def derived_class(
+    base: type, mixin: type, *, name: str | None = None, namespace: dict | None = None
+) -> type:
+    """The one subclass of ``base`` with ``mixin`` in front, under ``base``'s own name unless ``name`` says otherwise.
+
+    It is remembered ON ``base``: a model's modules have private classes (``instance_class``), and a cache outside them
+    would hold every one of them, with what its methods close over, long after the model is gone.
+    """
+    made = base.__dict__.get(_derived_attr)
+    if made is None:
+        made = {}
+        setattr(base, _derived_attr, made)
+    cls = made.get(mixin)
     if cls is None:
-        cls = _CLASSES[key] = type(
-            base.__name__,
+        cls = made[mixin] = type(
+            name or base.__name__,
             (mixin, base),
             {
                 "__module__": base.__module__,
-                "__qualname__": base.__qualname__,
-                _base_attr: base,
+                "__qualname__": name or base.__qualname__,
+                **(namespace or {}),
             },
         )
     return cls
+
+
+def owned_class(base: type, mixin: type) -> type:
+    """``derived_class`` marked as owned: ``base_class`` maps it back to the model's own class."""
+    return derived_class(base, mixin, namespace={_base_attr: base})
 
 
 def own(module: Any, mixin: type) -> bool:

@@ -13,13 +13,12 @@ from typing import Any
 
 import mlx.core as mx
 
-from ..blocks.owned import ClassSwaps
+from ..blocks.owned import ClassSwaps, derived_class
 from . import install_registry
 
 _SWAPS = ClassSwaps()  # the decoder layers this module tapped, for ``uninstall``
 
 _SINK: dict[int, mx.array] = {}
-_CLASSES: dict[type, type] = {}
 
 
 class _TapMixin:
@@ -39,12 +38,7 @@ def install(language_model: Any, ids: list[int]) -> list[int]:
         layer = layers[i]
         cls = type(layer)
         if not issubclass(cls, _TapMixin):
-            tapped = _CLASSES.get(cls)
-            if tapped is None:
-                tapped = _CLASSES[cls] = type(
-                    f"Tap{cls.__name__}", (_TapMixin, cls), {}
-                )
-            _SWAPS.swap(layer, tapped)
+            _SWAPS.swap(layer, derived_class(cls, _TapMixin, name=f"Tap{cls.__name__}"))
             install_registry.touched("kernels.hc_tap")
         layer._yunshu_tap = i
     return list(ids)

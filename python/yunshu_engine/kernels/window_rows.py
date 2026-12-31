@@ -34,7 +34,6 @@ from __future__ import annotations
 import contextlib
 import importlib
 import types
-import weakref
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -56,9 +55,6 @@ _PATCHES = (
 )
 # the modules mark() swapped to an owning subclass; uninstall() puts their own class back
 _SWAPS = ClassSwaps()
-_CLASSES: weakref.WeakValueDictionary[tuple[type, type], type] = (
-    weakref.WeakValueDictionary()
-)
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
 _HELPERS: dict[
@@ -205,21 +201,9 @@ def _switch_bases() -> list[type]:
 def _owned_by_window(mixin: type, own_class: type) -> type:
     """The subclass of ``own_class`` (the module's current class) with ``mixin`` in front; same ``__name__`` / ``__module__``, and the
     model's own class behind ``blocks.owned.base_class`` so every strict class gate keeps working."""
-    from ..blocks.owned import _base_attr
+    from ..blocks.owned import owned_class
 
-    key = (own_class, mixin)
-    cls = _CLASSES.get(key)
-    if cls is None:
-        cls = _CLASSES[key] = type(
-            own_class.__name__,
-            (mixin, own_class),
-            {
-                "__module__": own_class.__module__,
-                "__qualname__": own_class.__qualname__,
-                _base_attr: own_class,
-            },
-        )
-    return cls
+    return owned_class(own_class, mixin)
 
 
 def _own_call(module: Any, base: type, mixin: type, attr: str) -> bool:
