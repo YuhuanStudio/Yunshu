@@ -199,7 +199,7 @@ export default function LiveCall({
       });
       answered.current = config.model;
       setNames(
-        (choice.mode === "omni" || choice.mode === "duplex"
+        (choice.mode === "omni"
           ? [config.model]
           : [config.model, choice.tts]
         ).filter(Boolean),

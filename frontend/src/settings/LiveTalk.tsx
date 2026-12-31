@@ -17,6 +17,7 @@ import {
   CASCADE_VOICES,
   MODES,
   draws,
+  duplexes,
   modelsFor,
   resolveChoice,
   rolesOf,
@@ -61,6 +62,10 @@ export default function Live({
       live = false;
     };
   }, [connection]);
+  // a model that listens while it speaks takes the turns itself: there is no button to hold
+  const duplex =
+    choice.mode === "omni" &&
+    duplexes(models.find((m) => m.id === choice.omni));
   const unavailable =
     (probe.state === "error" || probe.state === "closed") &&
     probe.firstEventMs == null;
@@ -176,10 +181,15 @@ export default function Live({
             }
           />
         )}
-        <Voice connection={connection} setup={setup} facts={probe.session} />
+        <Voice
+          connection={connection}
+          setup={setup}
+          facts={probe.session}
+          duplex={duplex}
+        />
       </SettingsGroup>
       <SettingsGroup title={t("studio.live.turns")}>
-        {choice.mode !== "duplex" && (
+        {!duplex && (
           <SettingRow
             title={t("studio.live.turns")}
             control={
@@ -225,7 +235,9 @@ function Voice({
   connection,
   setup,
   facts,
+  duplex,
 }: {
+  duplex: boolean;
   connection: Connection;
   setup: LiveSetupState;
   /** What a Realtime session says of itself (`session.created`). */
@@ -245,7 +257,6 @@ function Voice({
     };
   }, [connection]);
   // the engine's own list where it gives one: the duplex checkpoint's voices, the chosen speech model's voices
-  const duplex = choice.mode === "duplex";
   const said = duplex
     ? names_(
         (facts?.x_yunshu_duplex as { voices?: unknown } | undefined)?.voices,
@@ -253,20 +264,19 @@ function Voice({
     : facts?.x_yunshu_speech_model === choice.tts
       ? names_(facts?.x_yunshu_voices)
       : [];
-  const own = omni || duplex;
   const names = said.length
     ? said
-    : omni
-      ? voices.filter((v) => !v.custom).map((v) => v.id)
-      : duplex
-        ? ["alloy"]
+    : duplex
+      ? ["alloy"]
+      : omni
+        ? voices.filter((v) => !v.custom).map((v) => v.id)
         : [...CASCADE_VOICES];
   const offered = [
     ...(names.length ? names : ["alloy"]).map((id) => ({
       value: id,
       label: capital(id),
     })),
-    ...(own ? [] : voices.filter((v) => v.custom)).map((v) => ({
+    ...(omni ? [] : voices.filter((v) => v.custom)).map((v) => ({
       value: v.id,
       label: voiceLabel(v),
     })),

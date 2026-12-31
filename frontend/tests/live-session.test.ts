@@ -15,6 +15,7 @@ import {
   toUnload,
   missingRoles,
   waysFor,
+  duplexes,
 } from "../src/live/live-models.ts";
 
 type Event = Record<string, unknown>;
@@ -627,7 +628,7 @@ test("a session the engine calls full duplex is configured as one, with no voice
   assert.deepEqual(ended.notice, { kind: "engine", detail: "context is full" });
 });
 
-test("a model the engine serves as full duplex gets its own way, and not the omni one", () => {
+test("a model the engine serves as full duplex is an omni model like any other", () => {
   const talks = {
     id: "mc",
     kind: "vlm",
@@ -636,16 +637,13 @@ test("a model the engine serves as full duplex gets its own way, and not the omn
     output_modalities: ["text", "audio"],
     checkpoint_modalities: { full_duplex: true, not_served: [] as string[] },
   };
-  assert.deepEqual(waysFor([talks]), ["duplex"]);
+  assert.deepEqual(waysFor([talks]), ["omni"]);
   const choice = resolveChoice({}, [talks]);
-  assert.deepEqual(
-    [choice.mode, choice.duplex, choice.omni],
-    ["duplex", "mc", ""],
-  );
-  // not served yet: it is an omni model like any other
+  assert.deepEqual([choice.mode, choice.omni], ["omni", "mc"]);
+  assert.equal(duplexes(talks), true);
   const later = {
     ...talks,
     checkpoint_modalities: { full_duplex: true, not_served: ["full duplex"] },
   };
-  assert.deepEqual(waysFor([later]), ["omni"]);
+  assert.equal(duplexes(later), false);
 });

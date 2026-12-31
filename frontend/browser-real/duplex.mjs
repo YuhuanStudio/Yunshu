@@ -97,8 +97,8 @@ try {
     (choice) =>
       localStorage.setItem("yunshu.live.choice", JSON.stringify(choice)),
     {
-      mode: "duplex",
-      duplex: plan.model,
+      mode: "omni",
+      omni: plan.model,
       voice: "zh",
       web: false,
       draw: false,
