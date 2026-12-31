@@ -219,6 +219,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A message waiting for one agent session is sent to that session only, not to another one opened meanwhile, and Stop works while a session is being started.
 - Stop in a group, and cancelling a film right after it was ordered, stop the work in the engine too. A film that was stopped or deleted does not come back.
 - A text model asked to answer in speech is refused and leaves the voice of the other models alone; a spoken answer with web search is refused instead of coming back silent; a loaded upscaler no longer hides a loaded picture model.
+- The console sees an engine that comes back after an outage. When the feed was there before the next question, the page went on saying offline until it was reloaded.
 - A page the search tool opened is shown with its address, not as a search for nothing.
 - `yunshu service restart` brings a login service that an older version installed up to date and keeps its options: after `brew upgrade` it named a Python that was gone, and it cut a stop short.
 - `yunshu service install` takes the host from the settings file when `--host` is not given.

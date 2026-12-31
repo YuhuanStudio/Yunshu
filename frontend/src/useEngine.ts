@@ -652,7 +652,13 @@ export function useEngine(connection: Connection): UseEngineResult {
     const poll = async (fromPush = false) => {
       if (disposed || document.visibilityState !== "visible") return;
       // While the change feed is healthy it wakes this hook; the timer stays idle (no request).
-      if (fromPush || !pushLive(apiConnection, "status")) await refresh();
+      // After a failure it asks all the same: a feed that came back first would leave the page offline for good.
+      if (
+        fromPush ||
+        failuresRef.current > 0 ||
+        !pushLive(apiConnection, "status")
+      )
+        await refresh();
       schedule();
     };
     const offPush = subscribePush(apiConnection, "status", () => {
