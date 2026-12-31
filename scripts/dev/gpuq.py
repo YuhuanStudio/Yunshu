@@ -7,7 +7,7 @@ then FIFO order, each under a timeout, with output in a log file. Waiting is a
 plain local process (``wait``), so whoever submitted can block on completion
 without polling anything else.
 
-    gpuq submit [--label L] [--timeout MIN] [--priority N] [--gate] [--short] [--serving-ok] [--mem-gb G] -- cmd args...
+    gpuq submit [--label L] [--timeout MIN|90m|2h] [--long] [--priority N] [--gate] [--short] [--serving-ok] [--mem-gb G] -- cmd args...
     gpuq wait [--max-seconds N] ID [ID ...]  # exit 0 verified / 1 failed / 2 unfinished / 3 contended perf
     gpuq run [opts] -- cmd ...   # submit + wait (drop-in for the old gpu_run.sh)
     gpuq status                  # queue table (paused / waiting-idle / waiting-mem columns)
@@ -213,6 +213,27 @@ def _keep_served() -> None:
     _ensure_daemon()
 
 
+def timeout_minutes(value: str) -> float:
+    """CLI durations: bare values retain the historical minutes unit."""
+    match = re.fullmatch(r"\s*(\d+(?:\.\d*)?|\.\d+)\s*([mh]?)\s*", value)
+    if not match:
+        raise argparse.ArgumentTypeError("timeout must be positive minutes, 90m or 2h")
+    minutes = float(match[1]) * (60 if match[2] == "h" else 1)
+    if not math.isfinite(minutes) or minutes <= 0:
+        raise argparse.ArgumentTypeError("timeout must be finite and positive")
+    return minutes
+
+
+def check_timeout(minutes: float, long: bool) -> None:
+    if not math.isfinite(minutes) or minutes <= 0:
+        raise ValueError("timeout must be finite and positive")
+    if minutes > 240 and not long:
+        raise ValueError(
+            f"timeout {minutes:g} minutes = {minutes / 60:g} hours exceeds 240 minutes (4 hours); "
+            "use --long to confirm, or specify units such as --timeout 90m / --timeout 2h"
+        )
+
+
 def submit(
     cmd: list[str],
     label: str,
@@ -231,7 +252,9 @@ def submit(
     precheck: str | None = None,
     allow_spaced_args: bool = False,
     workload: str | None = None,
+    long: bool = False,
 ) -> str:
+    check_timeout(timeout_min, long)
     if (
         not _daemon_running()
     ):  # before the record is written: a refused submit leaves no job behind
@@ -378,6 +401,12 @@ def submit(
     )
     if short and timeout_s > SHORT_MIN * 60:
         timeout_s, timeout_note = SHORT_MIN * 60, "capped at the short-lane limit"
+    check_timeout(timeout_s / 60, long)
+    print(
+        f"gpuq: timeout {timeout_s / 3600:g} hours ({timeout_s / 60:g} minutes; "
+        f"requested {timeout_min / 60:g} hours)",
+        file=sys.stderr,
+    )
     if timeout_note:
         print(f"gpuq: timeout {timeout_note}", file=sys.stderr)
     with open(paths.root / "submit.lock", "a") as lock:
@@ -1748,7 +1777,15 @@ def main() -> int:
         p.add_argument("--label", default="job")
         p.add_argument("--device", choices=("m5", "m3", "any"), default="m5")
         p.add_argument(
-            "--timeout", type=float, default=20.0, help="minutes (default 20)"
+            "--timeout",
+            type=timeout_minutes,
+            default=20.0,
+            help="minutes, or an explicit duration such as 90m / 2h (default 20m); above 4 hours requires --long",
+        )
+        p.add_argument(
+            "--long",
+            action="store_true",
+            help="confirm a timeout above 240 minutes (4 hours)",
         )
         p.add_argument("--priority", type=int, default=0, help="higher runs first")
         p.add_argument(
@@ -1929,6 +1966,7 @@ def main() -> int:
                 precheck=a.precheck,
                 allow_spaced_args=a.allow_spaced_args,
                 workload=a.workload,
+                long=a.long,
             )
         except ValueError as e:
             print(f"gpuq: {e}", file=sys.stderr)
