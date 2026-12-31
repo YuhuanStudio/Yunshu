@@ -676,10 +676,12 @@ class DuplexSession:
             if self.seconds < when + SAME_CALL_SECONDS
         }
         self._make_room()
+        if picture is not None:
+            self._forget_pictures()
+        # what leaves moves the end of the cache: this second's place is read after it
         self.unit_start = self._offset()
         parts = [self._embed([ids["unit"]])]
         if picture is not None:
-            self._forget_pictures()
             parts.append(self._see(picture, max_slices))
             seen = self.unit_start + 1  # after the start of the second
             self.pictures.append((seen, seen + parts[-1][0].shape[1]))
