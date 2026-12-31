@@ -11,15 +11,17 @@
 
 <!-- API/CLI/settings changes, dependency floors, changed defaults and migration steps; or none. -->
 
-## Performance evidence (when relevant)
+## Pictures (when a page looks different)
 
-<!-- Machine, macOS, checkpoint/revision, quantization, source SHA, cold/warm/turn-2,
-     repetitions, before/after, output checks and regressions. Link BENCHMARKS/receipts.
-     Doc-only changes need no performance run. -->
+<!-- Before and after: light and dark, a wide window and a phone. -->
+
+## Speed or memory (when it changes)
+
+<!-- Mac, macOS, model, before and after, how many runs, and that the answers are as good as before. -->
 
 ## Checklist
 
-- [ ] Change fits local, single-node Apple Silicon inference scope
+- [ ] It fits an AI workbench that runs on one Mac
 - [ ] Lint, formatting and unit tests pass; results and limitations are recorded
 - [ ] Changed behavior has a regression test and user documentation
 - [ ] Public behavior changes are listed in CHANGELOG's Unreleased section
