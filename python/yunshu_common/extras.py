@@ -2,7 +2,7 @@
 
 #: The picture engines' code. Not a published requirement: it asks for an older MLX than Yunshu runs, so
 #: ``yunshu install imagegen`` adds it without its requirements (the ``imagegen`` extra names those).
-MFLUX = "mflux==0.24.0"
+MFLUX = "mflux==0.25.0"
 AFTER_IMAGEGEN = "yunshu install imagegen"
 
 

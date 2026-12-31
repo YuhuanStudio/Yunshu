@@ -182,7 +182,7 @@ MIN_VERSIONS = {
     "mlx": "0.33.0",
     "mlx-lm": "0.32.2",
     "mlx-vlm": "0.8.6",
-    "mlx-audio": "0.6.10",
+    "mlx-audio": "0.6.13",
     "llguidance": "1.9.1",
 }
 

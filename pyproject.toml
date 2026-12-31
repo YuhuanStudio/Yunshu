@@ -146,10 +146,10 @@ imagegen = [
     # mflux asks for mlx<0.33 and Yunshu runs 0.33, so a published build leaves this line out
     # (scripts/release/release_metadata.py) and `yunshu install imagegen` adds mflux without its requirements.
     # A source checkout gets it from here (tool.uv overrides the mlx bound).
-    "mflux==0.24.0",
-    # What mflux 0.24.0 requires, without mlx. huggingface-hub, numpy, tokenizers and transformers are above.
+    "mflux==0.25.0",
+    # What mflux 0.25.0 requires, without mlx. huggingface-hub, numpy, tokenizers and transformers are above.
     "anyio>=4.14.2,<5",
-    "filelock>=3.20.1",
+    "filelock>=4.3.0",
     "fonttools>=4.60.2",
     "fsspec>=2026.6.0",
     "hf-transfer>=0.1.9,<1",
@@ -174,7 +174,7 @@ audio = [
     "misaki[en,zh]>=0.9.4,<1",
     # pulled in by misaki's text packages; named only to stay on the tested minor
     "torch>=2.1.0,<2.16",
-    "mlx-audio>=0.6.10",
+    "mlx-audio>=0.6.13",
     # Voice enrollment decodes recordings directly; mlx-audio no longer pulls this in.
     "soundfile>=0.12",
     # In-process mp3 / opus / aac / flac encoding and video audio-track extraction (wheels bundle the codecs).
