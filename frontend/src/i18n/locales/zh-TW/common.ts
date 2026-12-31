@@ -89,7 +89,8 @@ const common = {
   "voice.askLoad": "{model} 尚未載入，試聽需要先載入（約 {gb} GB）。",
   "voice.askUnload": "這會卸載 {models}。",
   "voice.load": "載入並試聽",
-  "voice.sources": "音高是從聲音量出來的；描述與評級來自原廠。",
+  "voice.measured": "音高是從聲音量出來的。",
+  "voice.sources": "描述與評級來自原廠。",
   "voice.said.qwen3_omni.chelsie":
     "蜜一般、絲絨般的嗓音，帶著溫柔暖意與清亮通透",
   "voice.said.qwen3_omni.ethan": "明亮開朗、活力感染人，溫暖好親近",

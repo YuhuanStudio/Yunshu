@@ -23,6 +23,23 @@ PRESET_DESCRIPTIONS = {
 }
 PRESET_VOICES = ["alloy", "chelsie", "ethan", "aiden"]
 
+# OpenAI's stock voice names, mapped onto the closest Kokoro voice pack
+OPENAI_VOICE_ALIASES = {
+    "alloy": "af_alloy",
+    "echo": "am_echo",
+    "fable": "bm_fable",
+    "onyx": "am_onyx",
+    "nova": "af_nova",
+    "shimmer": "af_sky",
+    "ash": "am_adam",
+    "ballad": "bf_emma",
+    "coral": "af_bella",
+    "sage": "af_sarah",
+    "verse": "am_michael",
+    "marin": "af_sky",
+    "cedar": "am_adam",
+}
+
 # model types whose speaker is whatever they sample unless given a recording
 _SAMPLED = ("fish_qwen3_omni", "fish_drama3", "voxcpm", "voxcpm2")
 
@@ -106,6 +123,9 @@ def _entry(voice: str, family: str, table: dict[str, Any] | None) -> dict[str, A
         "kind": "builtin",
         "name": display_name(voice, family),
     }
+    if family == "kokoro":
+        if names := [k for k, v in OPENAI_VOICE_ALIASES.items() if v == voice]:
+            out["aliases"] = names
     if not table:
         return out
     known = table["voices"].get(voice.lower())

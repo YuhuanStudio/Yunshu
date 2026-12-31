@@ -94,8 +94,8 @@ const common: Shape<typeof zh> = {
     "{model} is not loaded. A sample needs it loaded first (about {gb} GB).",
   "voice.askUnload": "This unloads {models}.",
   "voice.load": "Load and play",
-  "voice.sources":
-    "Pitch is measured from the sound; descriptions and grades are the maker's.",
+  "voice.measured": "Pitch is measured from the sound.",
+  "voice.sources": "Descriptions and grades are the maker's.",
   "voice.said.qwen3_omni.chelsie":
     "A honeyed, velvety voice that carries a gentle warmth and luminous clarity.",
   "voice.said.qwen3_omni.ethan":

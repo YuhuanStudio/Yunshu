@@ -240,6 +240,7 @@ function Voice({
   return (
     <div data-testid="voice-voice">
       <SettingRow
+        stack
         title={t("studio.live.voice")}
         description={
           own && main && names.length ? (
@@ -253,6 +254,7 @@ function Voice({
         }
         control={
           <VoicePicker
+            align="end"
             className={WIDE}
             connection={connection}
             model={(own ? main?.id : choice.tts) ?? ""}

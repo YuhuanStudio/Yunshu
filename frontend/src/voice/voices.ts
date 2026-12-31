@@ -16,6 +16,8 @@ export interface Voice {
   /** The maker's own words about the voice, with the code a page words them by. */
   description?: { code: string; text: string };
   aliasOf?: string;
+  /** Other names the engine takes for this voice (OpenAI's). */
+  aliases: string[];
   preview: boolean;
 }
 
@@ -51,6 +53,7 @@ export function parseVoices(payload: unknown): Voice[] {
           ? { code: text(said.code) ?? "", text: words }
           : undefined,
         aliasOf: text(v.alias_of),
+        aliases: list(v.aliases),
         preview: v.preview === true,
       },
     ];
@@ -66,7 +69,9 @@ export const chosen = (
   voices: readonly Voice[],
   id: string,
 ): Voice | undefined => {
-  const hit = voices.find((v) => v.id === id);
+  const hit =
+    voices.find((v) => v.id === id) ??
+    voices.find((v) => v.aliases.includes(id));
   return hit?.aliasOf ? voices.find((v) => v.id === hit.aliasOf) : hit;
 };
 
@@ -150,6 +155,7 @@ export const bare = (id: string): Voice => ({
   kind: id.startsWith("voice_") ? "custom" : "builtin",
   languages: [],
   speaks: [],
+  aliases: [],
   preview: true,
 });
 

@@ -92,7 +92,8 @@ const common: Shape<typeof zh> = {
   "voice.askLoad": "{model} 尚未加载，试听需要先加载（约 {gb} GB）。",
   "voice.askUnload": "这会卸载 {models}。",
   "voice.load": "加载并试听",
-  "voice.sources": "音高是从声音量出来的；描述与评级来自原厂。",
+  "voice.measured": "音高是从声音量出来的。",
+  "voice.sources": "描述与评级来自原厂。",
   "voice.said.qwen3_omni.chelsie":
     "蜜一般、丝绒般的嗓音，带着温柔暖意与清亮通透",
   "voice.said.qwen3_omni.ethan": "明亮开朗、活力感染人，温暖好亲近",

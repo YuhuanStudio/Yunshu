@@ -217,6 +217,8 @@ function Voice({
   const gone = chosen(voices, now.gone ?? "") ? undefined : now.gone;
   return (
     <SettingRow
+      // on a narrow window it stands under its words, as the model fields beside it do
+      stack
       title={<span data-testid="default-voice">{t("defaults.voice")}</span>}
       description={
         gone ? (
@@ -229,6 +231,7 @@ function Voice({
       }
       control={
         <VoicePicker
+          align="end"
           className="w-full @md:w-64"
           connection={connection}
           model={model}

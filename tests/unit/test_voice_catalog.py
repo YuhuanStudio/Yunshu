@@ -64,8 +64,14 @@ def test_a_kokoro_voice_says_language_gender_and_the_makers_grade(tmp_path):
         ),
     }
     assert by_id["zf_xiaoni"]["languages"] == ["zh"]
+    assert "nova" not in str(by_id["af_heart"].get("aliases"))
     # a pack the maker's list does not have: its name and nothing read off it
     assert by_id["af_new"] == {"id": "af_new", "kind": "builtin", "name": "New"}
+
+
+def test_an_openai_name_is_on_the_pack_that_answers_to_it(tmp_path):
+    root = _folder(tmp_path, "Kokoro-x", {"istftnet": True}, ["af_alloy"])
+    assert voices_of(root)[0]["aliases"] == ["alloy"]
 
 
 def test_a_model_that_samples_its_speaker_lists_no_voice(tmp_path):

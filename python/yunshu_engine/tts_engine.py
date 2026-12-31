@@ -35,7 +35,7 @@ from .tts_language import (
     set_language,
 )
 from .types import EngineConfig
-from .voice_catalog import PRESET_VOICES, named_voices
+from .voice_catalog import OPENAI_VOICE_ALIASES, PRESET_VOICES, named_voices
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
 # to it; 0.6+ defaults ``max_tokens=None`` -> the checkpoint's generation_config.json, else
@@ -298,22 +298,7 @@ class TTSEngine(ModalityEngine):
     def _release(self) -> None:
         self._model = None
 
-    # OpenAI's stock voice names, mapped onto the closest Kokoro voice pack
-    OPENAI_VOICE_ALIASES = {
-        "alloy": "af_alloy",
-        "echo": "am_echo",
-        "fable": "bm_fable",
-        "onyx": "am_onyx",
-        "nova": "af_nova",
-        "shimmer": "af_sky",
-        "ash": "am_adam",
-        "ballad": "bf_emma",
-        "coral": "af_bella",
-        "sage": "af_sarah",
-        "verse": "am_michael",
-        "marin": "af_sky",
-        "cedar": "am_adam",
-    }
+    OPENAI_VOICE_ALIASES = OPENAI_VOICE_ALIASES
 
     def clone_blocker(self, ref_text: str | None) -> str | None:
         """Why this model cannot clone a voice from a reference recording right now, else None."""

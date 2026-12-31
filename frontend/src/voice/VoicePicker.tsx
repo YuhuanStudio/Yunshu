@@ -89,6 +89,7 @@ export function VoicePicker({
   className = "w-full",
   variant = "outline",
   size,
+  align = "start",
 }: {
   connection: Connection;
   /** The model that speaks; "" leaves the samples off. */
@@ -101,6 +102,8 @@ export function VoicePicker({
   className?: string;
   variant?: "outline" | "ghost";
   size?: "sm";
+  /** Which edge of the control the list lines up with. */
+  align?: "start" | "end";
 }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
@@ -152,6 +155,16 @@ export function VoicePicker({
     }
   };
   useEffect(() => stopSample, [model]);
+  // the chosen voice is in view when the list opens, wherever its language stands
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() =>
+      list.current
+        ?.querySelector("[aria-current]")
+        ?.scrollIntoView({ block: "center" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
 
   // arrows go from voice to voice, left and right between a voice and its play button
   const step = (e: KeyboardEvent) => {
@@ -198,9 +211,6 @@ export function VoicePicker({
               close(false);
             }}
           >
-            <span className="flex w-4 shrink-0 justify-center">
-              {picked && <Check size={14} aria-hidden />}
-            </span>
             <span className="min-w-0 flex-1">
               <span id={what} className="text-ui block truncate">
                 {name}
@@ -214,6 +224,7 @@ export function VoicePicker({
                 </span>
               )}
             </span>
+            {picked && <Check size={14} aria-hidden className="shrink-0" />}
           </ListItem>
           {model && v.preview && (
             <IconButton
@@ -238,7 +249,7 @@ export function VoicePicker({
             />
           )}
         </div>
-        <div role="status" className="text-2xs pl-8 pr-2">
+        <div role="status" className="text-2xs px-2">
           {state?.status === "loading" && (
             <span className="sr-only">{t("common.voice.making")}</span>
           )}
@@ -282,22 +293,26 @@ export function VoicePicker({
 
   return (
     <Popover open={open} onOpenChange={close}>
-      <PopoverTrigger asChild>
-        <Button
-          variant={variant}
-          size={size}
-          className={`${className} justify-between gap-2`}
-          aria-label={title ? `${label}: ${title}` : label}
-          data-testid="voice-picker"
-        >
-          <span className="min-w-0 truncate">
-            {title || t("common.voice.none")}
-          </span>
-          <ChevronDown size={14} aria-hidden className="shrink-0" />
-        </Button>
-      </PopoverTrigger>
+      {/* the box a settings row and a form size, as they size the other fields */}
+      <div className={className}>
+        <PopoverTrigger asChild>
+          <Button
+            variant={variant}
+            size={size}
+            // a field beside the console's other fields, not a button
+            className={`w-full justify-between gap-2 ${variant === "outline" ? "bg-card text-sm font-medium" : ""}`}
+            aria-label={title ? `${label}: ${title}` : label}
+            data-testid="voice-picker"
+          >
+            <span className="min-w-0 truncate">
+              {title || t("common.voice.none")}
+            </span>
+            <ChevronDown size={14} aria-hidden className="shrink-0" />
+          </Button>
+        </PopoverTrigger>
+      </div>
       <PopoverContent
-        align="end"
+        align={align}
         className="flex w-[min(22rem,calc(100vw-1rem))] flex-col gap-2 p-2"
         data-testid="voice-list"
         onKeyDown={step}
@@ -306,6 +321,7 @@ export function VoicePicker({
         {long && (
           <div className="flex flex-col gap-2">
             <SearchInput
+              size="sm"
               value={query}
               onChange={setQuery}
               clearLabel={t("common.voice.clearSearch")}
@@ -358,9 +374,15 @@ export function VoicePicker({
             {t("common.voice.live")}
           </p>
         )}
-        {all.some((v) => v.pitch || v.grade) && (
+        {all.some((v) => v.pitch || v.grade || v.description) && (
           <p className="text-muted-foreground text-2xs m-0 px-2">
-            {t("common.voice.sources")}
+            {[
+              all.some((v) => v.pitch) && t("common.voice.measured"),
+              all.some((v) => v.grade || v.description) &&
+                t("common.voice.sources"),
+            ]
+              .filter(Boolean)
+              .join(t("common.sentenceGap"))}
           </p>
         )}
       </PopoverContent>

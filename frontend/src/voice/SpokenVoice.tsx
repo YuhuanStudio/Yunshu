@@ -22,6 +22,7 @@ export default function SpokenVoice({
   return (
     <VoicePicker
       variant="ghost"
+      align="end"
       size="sm"
       className="max-w-40"
       connection={connection}

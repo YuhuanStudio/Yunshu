@@ -15,7 +15,7 @@ const listed = parseVoices({
     { id: "en", kind: "reference", languages: ["en"], speaks: ["zh", "en"] },
     { id: "zh", kind: "reference", languages: ["zh"], speaks: ["zh", "en"] },
     { id: "jf_alpha", languages: ["ja"], pitch: { band: "high", hz: 230 } },
-    { id: "chelsie", speaks: ["en", "zh"], preview: true },
+    { id: "chelsie", speaks: ["en", "zh"], preview: true, aliases: ["nova"] },
     { id: "voice_ab", name: "Mine" },
     { nothing: true },
   ],
@@ -31,6 +31,7 @@ test("an entry without an id is dropped and a saved voice is custom", () => {
 test("an alias is not a second choice and stands for its voice", () => {
   assert.ok(!offered(listed).some((v) => v.id === "alloy"));
   assert.equal(chosen(listed, "alloy")?.id, "en");
+  assert.equal(chosen(listed, "nova")?.id, "chelsie");
   assert.equal(chosen(listed, "nobody"), undefined);
 });
 
