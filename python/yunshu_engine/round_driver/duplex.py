@@ -13,6 +13,16 @@ import threading
 from collections import deque
 from typing import Any
 
+BACKLOG_PIECES = (
+    8  # pieces of sound, about a second each, that may wait for a slow client
+)
+BACKLOG_STEPS = 32  # step reports that may wait
+STUCK = 1024  # events a client that reads nothing may leave before the session ends
+
+
+def _kind(value):
+    return value[0] if isinstance(value, tuple) and value else None
+
 
 class DuplexClosedError(RuntimeError):
     pass
@@ -32,7 +42,7 @@ class DuplexRow:
         self.work: Any = None
         self.inputs: deque = deque()
         self.results: deque = deque()
-        self.output: queue.Queue = queue.Queue(maxsize=16)
+        self.output: queue.Queue = queue.Queue()
         self.lock = threading.Lock()
         self.closed: str | None = None
         self.interrupted = threading.Event()
@@ -117,13 +127,30 @@ class DuplexRow:
         with self.lock:
             if self.closed or (self.interrupted.is_set() and not self.control(value)):
                 return
-            try:
-                self.output.put_nowait((self.epoch, value))
-                return
-            except queue.Full:
-                self.end_reason = "Duplex output overflow: the client is too slow"
-        if not self.advancing:
-            self.close(self.end_reason)
+            self.output.put_nowait((self.epoch, value))
+            self._shed()
+            stuck = self.output.qsize() > STUCK
+        if stuck:
+            self.end_reason = "Duplex output overflow: the client reads nothing"
+            if not self.advancing:
+                self.close(self.end_reason)
+
+    def _shed(self):
+        """A client slower than the talk loses the oldest sound first; turns, tool calls and usage are never
+        dropped."""
+        with self.output.mutex:
+            waiting = self.output.queue
+            sounds = [
+                i
+                for i, (_, v) in enumerate(waiting)
+                if _kind(v) == "speech" and v[2] is not None and len(v[2])
+            ]
+            for i in sounds[: max(0, len(sounds) - BACKLOG_PIECES)]:
+                epoch, (kind, step, sound) = waiting[i]
+                waiting[i] = (epoch, (kind, step, sound[:0]))
+            steps = [i for i, (_, v) in enumerate(waiting) if _kind(v) == "step"]
+            for i in reversed(steps[: max(0, len(steps) - BACKLOG_STEPS)]):
+                del waiting[i]
 
     def advance(self):
         """One yield, on the shared MLX thread; failures belong to this session."""

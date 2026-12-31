@@ -29,6 +29,7 @@ from . import voice as voices
 from .conversation import ConversationItem
 from .session_config import _is_valid_realtime_voice
 
+SEND_TIMEOUT_S = 10.0  # a socket write that takes this long ends the session
 MODEL_RATE = 16000  # what the model hears
 INPUT_RATES = (8000, 16000, 24000, 44100, 48000)
 _G711 = {
@@ -173,9 +174,11 @@ class DuplexRealtime:
         self.admitted = False
 
     async def send(self, kind, **words):
-        # A slow transport must not pin a model indefinitely. The model mailbox
-        # is separately bounded, so the executor never waits on a socket write.
-        await asyncio.wait_for(self.s.send_event(events._event(kind, **words)), 2.0)
+        # A slow transport must not pin a model indefinitely. The model never waits on a socket write; while one
+        # takes long the row sheds the oldest sound.
+        await asyncio.wait_for(
+            self.s.send_event(events._event(kind, **words)), SEND_TIMEOUT_S
+        )
 
     async def ensure(self):
         if self.closed:

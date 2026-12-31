@@ -972,5 +972,10 @@
   "yunshu_engine/duplex_session.py:CONTEXT_CAP": "The live context one talk reserves: the reference session's 32768 tokens, less when the model is shorter.",
   "yunshu_engine/video_sound.py:RATE": "The sound rate every speech model here hears: 16000 Hz.",
   "yunshu_engine/video_sound.py:MAX_UNITS": "MiniCPM-o's release bound on the frames of one video (64); longer videos get longer pieces.",
-  "yunshu_gateway/realtime/duplex.py:MODEL_RATE": "The sound rate the live models hear: 16000 Hz."
+  "yunshu_gateway/realtime/duplex.py:MODEL_RATE": "The sound rate the live models hear: 16000 Hz.",
+  "yunshu_engine/arch/minicpm_o/duplex.py:MAX_CALL_TOKENS": "The longest tool call a live talk writes out before it drops it (the fork reference's 4096).",
+  "yunshu_engine/round_driver/duplex.py:BACKLOG_PIECES": "Sound a slow client may be behind, about a second a piece, before the oldest goes.",
+  "yunshu_engine/round_driver/duplex.py:BACKLOG_STEPS": "Step reports that may wait for a slow client; they are diagnostics.",
+  "yunshu_engine/round_driver/duplex.py:STUCK": "Events a client that reads nothing may leave before the session ends: far above any healthy backlog.",
+  "yunshu_gateway/realtime/duplex.py:SEND_TIMEOUT_S": "A socket write of one event that takes this long means the client is gone."
 }

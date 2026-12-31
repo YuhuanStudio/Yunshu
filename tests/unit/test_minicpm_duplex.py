@@ -310,10 +310,27 @@ def test_slow_client_and_input_flood_are_bounded(live):
         row.append(np.zeros(16000, np.float32))
     row.advance()
     assert row.nbytes > 0
-    for i in range(row.output.maxsize + 1):
+    for i in range(1025):
         row.emit(i)
-    assert row.closed and "too slow" in row.closed
+    assert row.closed and "reads nothing" in row.closed
     assert row.nbytes == 0 and not row.inputs
+
+
+def test_a_slow_client_loses_old_sound_and_no_turn_or_call():
+    row = DuplexRow(lambda: None, lambda: None)
+    step = SimpleNamespace(turn_end=False)
+    for i in range(20):
+        row.emit(("speech", step, np.full(4, i, np.float32)))
+        row.emit(("tool", f"call {i}", None))
+        row.emit(("usage", (1, 1), None))
+        row.emit(("step", {"index": i}, None))
+    waiting = [value for _, value in row.output.queue]
+    sound = [v[2] for v in waiting if v[0] == "speech"]
+    assert len(sound) == 20 and [len(s) for s in sound] == [0] * 12 + [4] * 8
+    assert sound[-1][0] == 19
+    for kind in ("tool", "usage"):
+        assert sum(v[0] == kind for v in waiting) == 20
+    assert not row.closed
 
 
 def test_tool_events_are_escaped_and_consumed_once_at_the_next_second(live):
@@ -386,7 +403,7 @@ def test_overflow_from_inside_a_forward_closes_after_the_yield(live):
     backend = Backend(live)
 
     def second(sound, picture, emit):
-        for i in range(17):
+        for i in range(1025):
             emit(i)
         yield
 
@@ -890,3 +907,29 @@ def test_usage_counts_what_leaves_the_cache_too_and_a_retracted_call_frees_its_r
     drain(live._feed(live._embed([1, 2, 3])))
     live._back_to(mark)
     assert live.kept_tokens == kept and live.fed_tokens == used + 3
+
+
+def test_a_call_that_does_not_end_is_dropped_and_the_talk_goes_on(live, monkeypatch):
+    from yunshu_engine.arch.minicpm_o import duplex as module
+
+    tool = dict(type="function", function=dict(name="clock", parameters={}))
+    session = DuplexSession(
+        live.model,
+        live.processor,
+        config=DuplexConfig(temperature=0, max_tokens_per_second=5, tools=[tool]),
+    )
+    drain(session.reset())
+    monkeypatch.setattr(module, "MAX_CALL_TOKENS", 3)
+    decision(session, False)
+    ids = session.ids
+    scores = mx.full((256,), -100.0)
+    scores[ids["call"]] = 20
+    scores[live.tokenizer.vocab["a"]] = 10
+    scores[ids["listen"]] = 10
+    session._logits = lambda hidden: mx.array(scores)
+    step = drain(session.step(np.zeros(16000, np.float32)))
+    [call] = step.tool_calls
+    assert "dropped" in call.error and session.wire is None
+    decision(session, False)
+    assert not drain(session.step(np.zeros(16000, np.float32))).speaking
+    session.close()

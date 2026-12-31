@@ -461,6 +461,7 @@ async def test_blocked_socket_times_out_and_releases_row(session, monkeypatch):
         await asyncio.Future()
 
     monkeypatch.setattr(socket, "send_json", blocked)
+    monkeypatch.setattr(duplex, "SEND_TIMEOUT_S", 0.5)
     engine.row.emit(("speech", step(), np.zeros(24000, np.float32)))
     # One timed-out data write followed by the attempted terminal notification.
     await asyncio.wait_for(s._duplex.task, 5)

@@ -35,6 +35,7 @@ FIRST_SAMPLES = 16480
 FIRST_PADDING = 560
 SPEECH_TOKENS_PER_SECOND = 25
 SAME_CALL_SECONDS = 5
+MAX_CALL_TOKENS = 4096
 CONTEXT_FULL, CONTEXT_KEPT = (
     0.85,
     0.6,
@@ -452,8 +453,17 @@ class DuplexSession:
                         call.error = "The same call was made just now."
                     step.tool_calls.append(self._start_call(call))
                 else:
-                    if len(self.wire) >= 4096:
-                        raise ValueError("Duplex tool call exceeded 4096 tokens")
+                    if len(self.wire) >= MAX_CALL_TOKENS:
+                        # the call is dropped, the talk goes on
+                        self.wire = None
+                        self.calls += 1
+                        step.tool_calls.append(
+                            ToolCall(
+                                f"fc_call_{self.calls:06d}",
+                                error=f"A tool call over {MAX_CALL_TOKENS} tokens was dropped.",
+                            )
+                        )
+                        return [ids["silent_full"], ids["silent_end"]]
                     self.wire.append(token)
             hidden = yield from self._feed(self._embed([token]))
         self.silent_open = self.wire is None
