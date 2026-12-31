@@ -35,6 +35,7 @@ from .tts_language import (
     set_language,
 )
 from .types import EngineConfig
+from .voice_catalog import PRESET_VOICES, named_voices
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
 # to it; 0.6+ defaults ``max_tokens=None`` -> the checkpoint's generation_config.json, else
@@ -84,9 +85,7 @@ class SpeechWav(bytes):
 
 # ── Voice catalogue ───────────────────────────────────────────────────────────
 
-# Built-in voice names for VoiceDesign-style models.  When mlx-audio or a
-# loaded TTS model exposes its own voice list we return that instead.
-DEFAULT_VOICES: list[str] = ["alloy", "chelsie", "ethan", "aiden"]
+DEFAULT_VOICES: list[str] = list(PRESET_VOICES)
 
 
 def list_voices(engines: Iterable[Any] = ()) -> list[str]:
@@ -893,6 +892,9 @@ class TTSEngine(ModalityEngine):
             model_voices = getattr(self._model, "voices", None)
             if isinstance(model_voices, (list, tuple)) and model_voices:
                 return list(model_voices)
+        named = named_voices(self._model_path) if self._model_path else None
+        if named is not None:
+            return named  # empty for a model whose speaker is sampled or cloned
         return self._speakers() or self._voice_packs() or list(DEFAULT_VOICES)
 
     def get_stats(self) -> dict:

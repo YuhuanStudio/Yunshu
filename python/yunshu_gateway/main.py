@@ -221,6 +221,9 @@ def create_app() -> FastAPI:
     from .routers import voices
 
     app.include_router(voices.router, prefix="/v1")
+    from .routers import voice_preview
+
+    app.include_router(voice_preview.router, prefix="/v1")
     from .routers import omni as omni_mod
 
     app.include_router(completions.router, prefix="/v1")

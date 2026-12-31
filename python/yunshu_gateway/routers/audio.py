@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from yunshu_engine.media_facts import translates
 from yunshu_engine.tts_engine import list_voices as _engine_list_voices
+from yunshu_engine.voice_catalog import PRESET_DESCRIPTIONS
 
 from ..large_body import LargeBodyRoute
 from ..model_guards import wrong_modality_detail
@@ -321,12 +322,6 @@ def _split_text_segments(text: str, max_chars: int = 300) -> list[str]:
 
 # ── TTS (Text-to-Speech) ──
 
-_VOICE_DESCRIPTIONS = {
-    "chelsie": "A cheerful young female voice with clear pronunciation",
-    "ethan": "A calm young male voice with warm tone",
-    "aiden": "A neutral young voice with moderate pace",
-}
-
 
 def _speech_instruct(req: Any, engine: Any) -> str | None:
     """The request's own voice description; without one, a default from the voice name (VoiceDesign models need
@@ -334,7 +329,7 @@ def _speech_instruct(req: Any, engine: Any) -> str | None:
     own: str | None = req.instruct
     if own is not None or not getattr(engine, "takes_default_instruct", True):
         return own
-    return _VOICE_DESCRIPTIONS.get(
+    return PRESET_DESCRIPTIONS.get(
         req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
     )
 
@@ -1358,18 +1353,56 @@ async def _list_custom_as(request, fn):
 
 
 @router.get("/audio/voices")
-async def list_voices(request: Request) -> dict:
-    """List available TTS voices."""
+async def list_voices(request: Request, model: str | None = None) -> dict:
+    """The voices of ``model``, or of the loaded speech model, and the caller's saved ones. Beside OpenAI's ``id``
+    and ``object`` each built-in voice carries what is known of it: ``name``, ``languages``, ``gender``, ``grade``,
+    ``description``, ``pitch`` (measured), ``preview``. A model that is not loaded answers from its folder."""
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
+    from .voice_preview import described, model_folder
     from .voices import list_custom_voices
 
     _check_permission(request, "can_infer")
-    return {
-        "object": "list",
-        "data": [{"id": v, "object": "voice"} for v in _list_tts_voices(registry)]
-        + await _list_custom_as(request, list_custom_voices),
-    }
+    facts: list[dict] | None = None
+    if model:
+        from .models import check_model_access
+
+        check_model_access(request, model)
+        found = model_folder(registry, model)
+        if found is None:
+            raise HTTPException(404, detail=f"Model '{model}' not found.")
+        facts = await asyncio.to_thread(described, *found)
+    data = facts
+    if data is None:
+        speaking = _speech_model(registry, model)
+        by_id = {v["id"]: v for v in (described(*speaking) if speaking else None) or ()}
+        data = [
+            by_id.get(v, {"id": v, "object": "voice"})
+            for v in _list_tts_voices(registry)
+        ]
+    custom = [
+        {**v, "custom": True, "kind": "custom", "preview": True}
+        for v in await _list_custom_as(request, list_custom_voices)
+    ]
+    return {"object": "list", "data": data + custom}
+
+
+def _speech_model(
+    registry: EngineRegistry, model: str | None
+) -> tuple[str, str] | None:
+    """``(id, folder)`` of the loaded speech engine whose voices an unnamed list shows."""
+    from pathlib import Path
+
+    from yunshu_engine.tts_engine import TTSEngine
+
+    manager = registry.model_manager
+    if manager is not None:
+        for e in manager.list_entries():
+            if e.is_loaded and isinstance(e.engine, TTSEngine):
+                return e.model_id, e.model_path
+        return None
+    path = getattr(registry.get_engine(), "_model_path", None)
+    return (Path(path).name, path) if path else None
 
 
 def _normalize_verbose_segments(segments: list) -> list[dict]:

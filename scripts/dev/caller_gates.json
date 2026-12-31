@@ -211,6 +211,7 @@
  "engine POST /v1/audio/translations": "infer",
  "engine POST /v1/audio/voice_consents": "infer",
  "engine POST /v1/audio/voices": "infer",
+ "engine POST /v1/audio/voices/preview": "infer",
  "engine POST /v1/batches": "infer",
  "engine POST /v1/batches/{batch_id}/cancel": "infer",
  "engine POST /v1/cancel": "infer",

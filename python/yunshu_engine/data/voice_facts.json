@@ -1,0 +1,586 @@
+{
+ "kokoro": {
+  "source": "https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md",
+  "voices": {
+   "af_heart": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "A"
+   },
+   "af_alloy": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "C"
+   },
+   "af_aoede": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "C+"
+   },
+   "af_bella": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "A-"
+   },
+   "af_jessica": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "D"
+   },
+   "af_kore": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "C+"
+   },
+   "af_nicole": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "B-"
+   },
+   "af_nova": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "C"
+   },
+   "af_river": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "D"
+   },
+   "af_sarah": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "C+"
+   },
+   "af_sky": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "female",
+    "grade": "C-"
+   },
+   "am_adam": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "F+"
+   },
+   "am_echo": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "am_eric": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "am_fenrir": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "C+"
+   },
+   "am_liam": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "am_michael": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "C+"
+   },
+   "am_onyx": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "am_puck": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "C+"
+   },
+   "am_santa": {
+    "languages": [
+     "en-US"
+    ],
+    "gender": "male",
+    "grade": "D-"
+   },
+   "bf_alice": {
+    "languages": [
+     "en-GB"
+    ],
+    "gender": "female",
+    "grade": "D"
+   },
+   "bf_emma": {
+    "languages": [
+     "en-GB"
+    ],
+    "gender": "female",
+    "grade": "B-"
+   },
+   "bf_isabella": {
+    "languages": [
+     "en-GB"
+    ],
+    "gender": "female",
+    "grade": "C"
+   },
+   "bf_lily": {
+    "languages": [
+     "en-GB"
+    ],
+    "gender": "female",
+    "grade": "D"
+   },
+   "bm_daniel": {
+    "languages": [
+     "en-GB"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "bm_fable": {
+    "languages": [
+     "en-GB"
+    ],
+    "gender": "male",
+    "grade": "C"
+   },
+   "bm_george": {
+    "languages": [
+     "en-GB"
+    ],
+    "gender": "male",
+    "grade": "C"
+   },
+   "bm_lewis": {
+    "languages": [
+     "en-GB"
+    ],
+    "gender": "male",
+    "grade": "D+"
+   },
+   "jf_alpha": {
+    "languages": [
+     "ja"
+    ],
+    "gender": "female",
+    "grade": "C+"
+   },
+   "jf_gongitsune": {
+    "languages": [
+     "ja"
+    ],
+    "gender": "female",
+    "grade": "C"
+   },
+   "jf_nezumi": {
+    "languages": [
+     "ja"
+    ],
+    "gender": "female",
+    "grade": "C-"
+   },
+   "jf_tebukuro": {
+    "languages": [
+     "ja"
+    ],
+    "gender": "female",
+    "grade": "C"
+   },
+   "jm_kumo": {
+    "languages": [
+     "ja"
+    ],
+    "gender": "male",
+    "grade": "C-"
+   },
+   "zf_xiaobei": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "female",
+    "grade": "D"
+   },
+   "zf_xiaoni": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "female",
+    "grade": "D"
+   },
+   "zf_xiaoxiao": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "female",
+    "grade": "D"
+   },
+   "zf_xiaoyi": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "female",
+    "grade": "D"
+   },
+   "zm_yunjian": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "zm_yunxi": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "zm_yunxia": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "zm_yunyang": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "male",
+    "grade": "D"
+   },
+   "ef_dora": {
+    "languages": [
+     "es"
+    ],
+    "gender": "female"
+   },
+   "em_alex": {
+    "languages": [
+     "es"
+    ],
+    "gender": "male"
+   },
+   "em_santa": {
+    "languages": [
+     "es"
+    ],
+    "gender": "male"
+   },
+   "ff_siwis": {
+    "languages": [
+     "fr"
+    ],
+    "gender": "female",
+    "grade": "B-"
+   },
+   "hf_alpha": {
+    "languages": [
+     "hi"
+    ],
+    "gender": "female",
+    "grade": "C"
+   },
+   "hf_beta": {
+    "languages": [
+     "hi"
+    ],
+    "gender": "female",
+    "grade": "C"
+   },
+   "hm_omega": {
+    "languages": [
+     "hi"
+    ],
+    "gender": "male",
+    "grade": "C"
+   },
+   "hm_psi": {
+    "languages": [
+     "hi"
+    ],
+    "gender": "male",
+    "grade": "C"
+   },
+   "if_sara": {
+    "languages": [
+     "it"
+    ],
+    "gender": "female",
+    "grade": "C"
+   },
+   "im_nicola": {
+    "languages": [
+     "it"
+    ],
+    "gender": "male",
+    "grade": "C"
+   },
+   "pf_dora": {
+    "languages": [
+     "pt-BR"
+    ],
+    "gender": "female"
+   },
+   "pm_alex": {
+    "languages": [
+     "pt-BR"
+    ],
+    "gender": "male"
+   },
+   "pm_santa": {
+    "languages": [
+     "pt-BR"
+    ],
+    "gender": "male"
+   }
+  }
+ },
+ "qwen3_tts": {
+  "source": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "speaks": [
+   "zh",
+   "en",
+   "ja",
+   "ko",
+   "de",
+   "fr",
+   "ru",
+   "pt",
+   "es",
+   "it"
+  ],
+  "voices": {
+   "vivian": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "female",
+    "description": {
+     "code": "qwen3_tts.vivian",
+     "text": "Bright, slightly edgy young female voice."
+    }
+   },
+   "serena": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "female",
+    "description": {
+     "code": "qwen3_tts.serena",
+     "text": "Warm, gentle young female voice."
+    }
+   },
+   "uncle_fu": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "male",
+    "description": {
+     "code": "qwen3_tts.uncle_fu",
+     "text": "Seasoned male voice with a low, mellow timbre."
+    }
+   },
+   "dylan": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "male",
+    "description": {
+     "code": "qwen3_tts.dylan",
+     "text": "Youthful Beijing male voice with a clear, natural timbre."
+    },
+    "dialect": "beijing"
+   },
+   "eric": {
+    "languages": [
+     "zh"
+    ],
+    "gender": "male",
+    "description": {
+     "code": "qwen3_tts.eric",
+     "text": "Lively Chengdu male voice with a slightly husky brightness."
+    },
+    "dialect": "sichuan"
+   },
+   "ryan": {
+    "languages": [
+     "en"
+    ],
+    "gender": "male",
+    "description": {
+     "code": "qwen3_tts.ryan",
+     "text": "Dynamic male voice with strong rhythmic drive."
+    }
+   },
+   "aiden": {
+    "languages": [
+     "en"
+    ],
+    "gender": "male",
+    "description": {
+     "code": "qwen3_tts.aiden",
+     "text": "Sunny American male voice with a clear midrange."
+    }
+   },
+   "ono_anna": {
+    "languages": [
+     "ja"
+    ],
+    "gender": "female",
+    "description": {
+     "code": "qwen3_tts.ono_anna",
+     "text": "Playful Japanese female voice with a light, nimble timbre."
+    }
+   },
+   "sohee": {
+    "languages": [
+     "ko"
+    ],
+    "gender": "female",
+    "description": {
+     "code": "qwen3_tts.sohee",
+     "text": "Warm Korean female voice with rich emotion."
+    }
+   }
+  }
+ },
+ "qwen3_omni": {
+  "source": "https://huggingface.co/Qwen/Qwen3-Omni-30B-A3B-Instruct",
+  "speaks": [
+   "en",
+   "zh",
+   "fr",
+   "de",
+   "ru",
+   "it",
+   "es",
+   "pt",
+   "ja",
+   "ko"
+  ],
+  "voices": {
+   "chelsie": {
+    "gender": "female",
+    "description": {
+     "code": "qwen3_omni.chelsie",
+     "text": "A honeyed, velvety voice that carries a gentle warmth and luminous clarity."
+    }
+   },
+   "ethan": {
+    "gender": "male",
+    "description": {
+     "code": "qwen3_omni.ethan",
+     "text": "A bright, upbeat voice with infectious energy and a warm, approachable vibe."
+    }
+   },
+   "aiden": {
+    "gender": "male",
+    "description": {
+     "code": "qwen3_omni.aiden",
+     "text": "A warm, laid-back American voice with a gentle, boyish charm."
+    }
+   }
+  }
+ },
+ "orpheus": {
+  "source": "https://github.com/canopyai/Orpheus-TTS",
+  "voices": {
+   "tara": {
+    "languages": [
+     "en"
+    ]
+   },
+   "leah": {
+    "languages": [
+     "en"
+    ]
+   },
+   "jess": {
+    "languages": [
+     "en"
+    ]
+   },
+   "leo": {
+    "languages": [
+     "en"
+    ]
+   },
+   "dan": {
+    "languages": [
+     "en"
+    ]
+   },
+   "mia": {
+    "languages": [
+     "en"
+    ]
+   },
+   "zac": {
+    "languages": [
+     "en"
+    ]
+   },
+   "zoe": {
+    "languages": [
+     "en"
+    ]
+   }
+  }
+ },
+ "csm": {
+  "source": "mlx_audio/tts/models/sesame (prompts of sesame/csm-1b)",
+  "voices": {
+   "conversational_a": {
+    "languages": [
+     "en"
+    ]
+   },
+   "conversational_b": {
+    "languages": [
+     "en"
+    ]
+   }
+  }
+ }
+}
