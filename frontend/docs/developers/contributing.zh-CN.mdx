@@ -9,7 +9,7 @@ Yunshu 的源代码在 [github.com/YuhuanStudio/Yunshu](https://github.com/Yuhua
 
 - 搭载 Apple Silicon 的 Mac，以及原生 arm64 的 Python。Yunshu 需要 macOS。
 - Python 3.13 或更新版本。
-- [uv](https://github.com/astral-sh/uv)，这是本项目唯一使用的 Python 套件管理器。
+- [uv](https://github.com/astral-sh/uv)，这是本项目唯一使用的 Python 包管理器。
 - [just](https://github.com/casey/just) 作为命令运行器（`brew install just`）。
 
 ## 创建环境
@@ -57,14 +57,14 @@ just dev-multi                              # 多模型模式，模型放在 ./m
 | 路径 | 内容 |
 |---|---|
 | `python/yunshu_gateway/` | FastAPI gateway：路由、schema、middleware、服务器端工具 |
-| `python/yunshu_engine/` | 推论引擎：服务路径、采样、推测解码、前缀缓存、kernel、配置注册表 |
+| `python/yunshu_engine/` | 推理引擎：服务路径、采样、推测解码、前缀缓存、kernel、配置注册表 |
 | `python/yunshu_cli/` | `yunshu` CLI |
 | `tests/` | `unit/`、`integration/` 与 `e2e/` 测试 |
 | `scripts/` | 工具：`gen_config_docs.py`、`dev/`（验证与发布辅助）、`vendor/`、`release/` |
 | `docs/` | 参考指南 |
 | `frontend/` | Web 控制台，也包含这份文档（`frontend/docs/`，三种语言的 MDX） |
 
-各套件如何组合见[架构](/docs/developers/architecture)。Metal kernel 在运行期编译（`mx.fast.metal_kernel`），所以没有独立的 kernel 构建步骤。
+各个包如何组合见[架构](/docs/developers/architecture)。Metal kernel 在运行期编译（`mx.fast.metal_kernel`），所以没有独立的 kernel 构建步骤。
 
 ## 配置注册表规则
 
@@ -83,11 +83,11 @@ just dev-multi                              # 多模型模式，模型放在 ./m
 
 4. 若该配置改变了默认值、API 或 CLI 行为，请记在 `CHANGELOG.md` 的 Unreleased 区段，用户需要动作时附上迁移步骤。
 
-值的解析优先级由高到低为：`yunshu serve --set KEY=VALUE` 与具类型的 `serve` 旗标、进程环境变量、配置档（`~/.yunshu/config.toml`，由 `yunshu config set` 写入），最后是登录的默认值。`yunshu config` 会印出生效的值与其来源。
+值的解析优先级由高到低为：`yunshu serve --set KEY=VALUE` 与具类型的 `serve` 标志、进程环境变量、配置档（`~/.yunshu/config.toml`，由 `yunshu config set` 写入），最后是登录的默认值。`yunshu config` 会印出生效的值与其来源。
 
-### 实验性旗标是暂时的
+### 实验性标志是暂时的
 
-配置可以标记为 `stability="experimental"`。每一个都必须写明将用哪项量测来决定它（`decide=`）与加入时间（`added=`），而且同时最多只能有八个。量测完成后，胜出的做法成为缺省，旗标与落败的程序路径一并删除。只有**无损**的优化（版面配置、kernel、调度器，也就是不改变输出的改动）可以这样取代缺省；若选择退出的开关确有价值，可以保留。**有损**的选项（KV int8、权重量化，以及任何改变输出质量的做法）是缺省为无损的稳定用户选项，单靠基准测试不会让它们成为缺省。
+配置可以标记为 `stability="experimental"`。每一个都必须写明将用哪项量测来决定它（`decide=`）与加入时间（`added=`），而且同时最多只能有八个。量测完成后，胜出的做法成为默认，标志与落败的程序路径一并删除。只有**无损**的优化（版面配置、kernel、调度器，也就是不改变输出的改动）可以这样取代默认；若选择退出的开关确有价值，可以保留。**有损**的选项（KV int8、权重量化，以及任何改变输出质量的做法）是默认为无损的稳定用户选项，单靠基准测试不会让它们成为默认。
 
 ## 热路径的改动
 
@@ -121,11 +121,11 @@ uv run python scripts/gen_config_docs.py --check
 uv run python scripts/dev/api_coverage.py
 ```
 
-`scripts/dev/ci-local <commit-sha>` 会在干净的 Python 3.13 checkout 中重现发布的构建检查，不使用任何模型：lint、格式、mypy、单元测试、套件构建、`twine` 验证与 wheel 安装冒烟测试。
+`scripts/dev/ci-local <commit-sha>` 会在干净的 Python 3.13 checkout 中重现发布的构建检查，不使用任何模型：lint、格式、mypy、单元测试、软件包构建、`twine` 验证与 wheel 安装冒烟测试。
 
 ## 范围
 
-Yunshu 是单节点推论引擎。分布式或多节点服务，以及多租户控制平面，不在范围内。单节点的解码与优化工作（推测解码、受限解码、量化、缓存、kernel）在范围内且欢迎参与，让真实客户端的行为与对照厂商 API 时一致的兼容性工作也是。
+Yunshu 是单节点推理引擎。分布式或多节点服务，以及多租户控制平面，不在范围内。单节点的解码与优化工作（推测解码、受限解码、量化、缓存、kernel）在范围内且欢迎参与，让真实客户端的行为与对照厂商 API 时一致的兼容性工作也是。
 
 ## 相关页面
 

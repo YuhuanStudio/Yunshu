@@ -190,19 +190,19 @@ client = openai.OpenAI(
 - `scripts/dev/realtime_conformance.py` 以官方 SDK 检查 Realtime（使用假引擎的单元测试）；`scripts/dev/transport_smoke.py` 是真实模型的冒烟测试。
 - WebRTC 信令、音频分帧、队列上限与清理由 `tests/unit/test_respfeat.py` 覆盖。
 
-## 语音输入与串流朗读
+## 语音输入与流式朗读
 
-`YUNSHU_REALTIME_TURN_MODEL` 指向已转换的 Fish ATD 检查点时，`semantic_vad` 使用它判断轮次与附和；未设定时使用能量 VAD，忽略 `eagerness`。`YUNSHU_REALTIME_TURN_SESSIONS` 限制 ATD 工作阶段数；超出的改用能量 VAD，并收到 `x_yunshu_notice`。
+`YUNSHU_REALTIME_TURN_MODEL` 指向已转换的 Fish ATD 检查点时，`semantic_vad` 使用它判断轮次与附和；未设置时使用能量 VAD，忽略 `eagerness`。`YUNSHU_REALTIME_TURN_SESSIONS` 限制 ATD 工作阶段数；超出的改用能量 VAD，并收到 `x_yunshu_notice`。
 
-`YUNSHU_REALTIME_AUDIO_INPUT=direct`（或工作阶段的 `input_audio_mode: "direct"`）把录音而非转录文字交给可接受音讯的聊天模型。`auto` 目前选择转录文字。纯文字模型仍走 ASR 串接。音讯历史有上限；较旧轮次退回使用转录文字。
+`YUNSHU_REALTIME_AUDIO_INPUT=direct`（或工作阶段的 `input_audio_mode: "direct"`）把录音而非转录文字交给可接受音频的聊天模型。`auto` 目前选择转录文字。纯文字模型仍走 ASR 串接。音频历史有上限；较旧轮次退回使用转录文字。
 
-Qwen3-TTS、Orpheus、CSM 与 Drama-3 依 `YUNSHU_TTS_STREAM_INTERVAL` 串流区块。CSM 与 Drama-3 一次处理一个语音请求。Kokoro 按句回传；Chatterbox、Echo-TTS、Irodori、Higgs Audio v3 与 MOSS-TTS-Nano 回传完整片段。模型不支援的速度调整也需要完整片段。
+Qwen3-TTS、Orpheus、CSM 与 Drama-3 依 `YUNSHU_TTS_STREAM_INTERVAL` 流式区块。CSM 与 Drama-3 一次处理一个语音请求。Kokoro 按句返回；Chatterbox、Echo-TTS、Irodori、Higgs Audio v3 与 MOSS-TTS-Nano 返回完整片段。模型不支持的速度调整也需要完整片段。
 
-Fish 检查点由使用者提供，完全选用。转换后权重保留原授权与声明；使用前请查阅 `THIRD_PARTY_NOTICES.md` 与检查点授权。转换指令见下文；请求字段与声音登记请见[音讯](/docs/api/audio)。MiniCPM-o 全双工使用另外的[即时对话协定](/docs/guides/live-talk)。
+Fish 检查点由使用者提供，完全选用。转换后权重保留原授权与声明；使用前请查阅 `THIRD_PARTY_NOTICES.md` 与检查点授权。转换指令见下文；请求字段与声音登记请见[音频](/docs/api/audio)。MiniCPM-o 全双工使用另外的[即时对话协定](/docs/guides/live-talk)。
 
 ## 转换选用的 Fish 检查点
 
-在原始码专案中使用自己提供的检查点执行。Yunshu 不附带或预设选择 Fish 权重。转换后保留来源授权与 Notice；请阅读检查点附带的授权与[第三方声明](https://github.com/YuhuanStudio/Yunshu/blob/main/THIRD_PARTY_NOTICES.md)。
+在源代码项目中使用自己提供的检查点执行。Yunshu 不附带或默认选择 Fish 权重。转换后保留来源授权与 Notice；请阅读检查点附带的授权与[第三方声明](https://github.com/YuhuanStudio/Yunshu/blob/main/THIRD_PARTY_NOTICES.md)。
 
 ```bash
 python scripts/convert_fish_atd.py <realtime1-mini-atd> --output <models>/atd-8 --bits 8
@@ -210,10 +210,10 @@ python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/t
 python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4
 ```
 
-语音转换需要 PyTorch。ATD 的 8-bit 权重约 4.7 GiB；Thinker 的 4-bit 约 21 GiB、8-bit 约 37 GiB；Drama-3 约 21 GiB。这些是权重大小，不是总工作记忆体。Thinker 仍属实验性：短对话可能重新预填而非重用前缀。它的 mel 校准来自 ATD 的 `mel_calibration.json`。
+语音转换需要 PyTorch。ATD 的 8-bit 权重约 4.7 GiB；Thinker 的 4-bit 约 21 GiB、8-bit 约 37 GiB；Drama-3 约 21 GiB。这些是权重大小，不是总工作内存。Thinker 仍属实验性：短对话可能重新预填而非重用前缀。它的 mel 校准来自 ATD 的 `mel_calibration.json`。
 
 ```bash
 yunshu serve --models-dir <models> --set YUNSHU_REALTIME_TURN_MODEL=<models>/atd-8
 ```
 
-不希望 ATD 出现在模型清单时，把它放在服务模型目录以外。工作阶段选择 `turn_detection: {"type":"semantic_vad"}`。Drama-3 没有具名声音：使用 `alloy`、省略声音，或透过[声音 API](/docs/api/audio)登录录音。朗读提示写在文字里；模型不套用 `instruct` 与 `speed`。
+不希望 ATD 出现在模型清单时，把它放在服务模型目录以外。工作阶段选择 `turn_detection: {"type":"semantic_vad"}`。Drama-3 没有具名声音：使用 `alloy`、省略声音，或通过[声音 API](/docs/api/audio)登录录音。朗读提示写在文字里；模型不套用 `instruct` 与 `speed`。

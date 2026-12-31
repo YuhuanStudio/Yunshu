@@ -3,7 +3,7 @@ title: Round driver
 description: "服务所有 mlx-vlm 模型的 packed-row 引擎：每一步对所有解码中的 row 做一次 forward、row 不变的运算，以及同时为多个 row 做成本感知的 MTP 或 DFlash 草稿。"
 ---
 
-Round driver（`python/yunshu_engine/round_driver/`）服务所有透过 `mlx-vlm` 载入的语言与视觉语言模型。每个请求是一列，由模型结构选择 packed Qwen3.5、packed Flash-Next、dense text 或 generic layer。Packed 列使用宣告的 MTP 或 DFlash 草稿；generic 与 dense 列可明确启用符合资格的草稿。并行列共用同一 driver。Apple Paravirtual Metal 使用 generic layer，不启用 APC 或推测。
+Round driver（`python/yunshu_engine/round_driver/`）服务所有通过 `mlx-vlm` 加载的语言与视觉语言模型。每个请求是一列，由模型结构选择 packed Qwen3.5、packed Flash-Next、dense text 或 generic layer。Packed 列使用宣告的 MTP 或 DFlash 草稿；generic 与 dense 列可明确启用符合资格的草稿。并行列共用同一 driver。Apple Paravirtual Metal 使用 generic layer，不启用 APC 或推测。
 
 每个模型家族是 `python/yunshu_engine/arch/<family>/` 下的一个架构包，以 manifest 声明它的能力（每项功能是支持，或附理由拒绝：MTP、prompt-copy 草稿、int8 KV、split-invariant prefill、row adapter、upstream row），并绑定 `python/yunshu_engine/blocks/` 中共用的优化块。Driver 从 manifest 读取这些能力，而不是比对层的名称。
 
@@ -37,7 +37,7 @@ flowchart LR
 
 ### 路由
 
-`runner_build.build_batch_runner` 在模型载入时选择模型层：
+`runner_build.build_batch_runner` 在模型加载时选择模型层：
 
 - **Apple Paravirtual Metal**：generic 层，不使用 APC，也不做推测。
 - **Qwen3.5 系列或 Qwen4 模型**（其 manifest 声明了 drafter 的架构，`registry.is_spec_model_type`），且 packed 层支持其语言模型（`LoadHooks.wants_round_driver`）：使用 packed Qwen3.5 层，Qwen4 则使用 Flash-Next 层。量化的 Qwen3.5 checkpoint 若 lane 运算自我测试失败，则改用 generic 层。
@@ -47,7 +47,7 @@ flowchart LR
 
 所有请求（文本或多媒体）都是同一个 driver 的 row。多媒体 prompt 携带自己的 prompt features（packed 层为 `BatchRunner._media_request`，generic 层为 `_generic_request`）。row 只有在其 processor 允许时才会做草稿（见下文）。
 
-## 排程
+## 调度
 
 列可加入或离开，不需先排空批次。预填片段在解码步骤之间执行；执行中的回复过了前 48 个 token 后，`YUNSHU_DECODE_TAIL_SHARE` 分配解码时间给它们。背景列让位给互动工作。请见[请求等级](/docs/developers/request-classes)。
 
@@ -55,8 +55,8 @@ flowchart LR
 
 依设计，row 的运算不取决于哪些 row 共用该步、其他 row 验证多少草稿，或它自己是否做草稿。改动能否上线的判据不是逐位相同，而是质量闸门（`yunshu-verify quality`：以 fp32 参考比较逐 token 的 KLD、regret 与 top-1，并与基准配对；见[验证](/docs/developers/verification)）。在不增加成本时保留 row 不变的 kernel；下文说两次运行相同之处，都是指在小型模型上的单元测试。
 
-- **投影**（所有目标线性层与 LM head）使用 lane matmul（`kernels/tensorfold/lane_qmm.py`，MIT）：1 到 128 个 row 时，每个 row 的位元只取决于权重形状而非 row 数；更宽的调用会切成 128-row 的片段。
-- **解码与验证 attention**（`T <= 8` 个 token）使用 ragged token-tile kernel：每个 token 的位元不取决于 `T` 或其他 row。
+- **投影**（所有目标线性层与 LM head）使用 lane matmul（`kernels/tensorfold/lane_qmm.py`，MIT）：1 到 128 个 row 时，每个 row 的逐位结果只取决于权重形状而非 row 数；更宽的调用会切成 128-row 的片段。
+- **解码与验证 attention**（`T <= 8` 个 token）使用 ragged token-tile kernel：每个 token 的逐位结果不取决于 `T` 或其他 row。
 - **GDN** 以一次 launch 处理所有 row 的状态；只保留窗口一部分的 row 会从保存的中间状态继续（`DecodeBatch.commit`）。
 - **Prefill** 遵循只由 prompt 决定的 atom 计划，因此重复的 prompt，或从网格上 checkpoint 还原的 row，会用与冷运行相同的 atom 做 prefill：APC 命中与未命中逐 token 相同。
 - **贪婪 row**：打开与关闭推测的结果相同，单独运行的 row 与在任何 batch 或加入顺序下的同一个 row 结果也相同。**采样 row** 使用 `keyed_sampling.KeyedSampler`（种子与生成索引），所以索引 `g` 的 token 是该 row 的 logits、种子与 `g` 的纯函数。
@@ -64,7 +64,7 @@ flowchart LR
 
 在 packed 层上，草稿使用 checkpoint 的 MTP head（或选定时的 DFlash2 草稿模型），对每个可做草稿的 row 都适用。head 的 KV 每一步都会更新，所以任何 row 在任何一步都能开始做草稿。每个 row 的草稿深度来自 `round_driver/allocate.py`（衍生代码，MIT；见 THIRD_PARTY_NOTICES.md）：以 EMA 追踪每个深度的接受率，依边际期望 token 数贪婪地分配草稿，并选择每毫秒期望提交 token 数最大的分配，forward 成本是在运行中在线测量的。不使用以 row 数为准的门槛。
 
-每个快取元件都可快照、复制与还原时，列透过 `APCCoordinator` 使用模型的 `APCManager`，包含已支援的视窗与池化快取。模型与处理器身分会加入键（`BatchRunner._driver_extra_hash`）。预设的解码快取回复重用与精确提示检查点，对冷重算有不同保证；请见[前缀快取](/docs/internals/prefix-cache)。
+每个缓存组件都可快照、复制与还原时，列通过 `APCCoordinator` 使用模型的 `APCManager`，包含已支持的窗口与池化缓存。模型与处理器身分会加入键（`BatchRunner._driver_extra_hash`）。默认的解码缓存回复重用与精确提示检查点，对冷重算有不同保证；请见[前缀缓存](/docs/internals/prefix-cache)。
 
 ## 设置
 
@@ -85,4 +85,4 @@ flowchart LR
 - `tests/unit/test_round_driver.py`（随机小型 Qwen3.5 上的贪婪不变性）、`tests/unit/test_round_driver_apc.py`（命中等于未命中）、`tests/unit/test_round_driver_routing.py`（模型层与草稿路由），以及 `tests/unit/test_round_driver_generic.py`（generic 层）。
 - `scripts/research/sweep_round_driver.py` 在真实 checkpoint 上（单独、batch、错开加入与自回归的一致性）。这些需要 GPU 队列；见[验证](/docs/developers/verification)。
 
-较早的详细测量与实作笔记保留在[参考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/ROUND_DRIVER_2026-12-31.md)。目前行为请以本页的设定和指令为准。
+较早的详细测量与实作笔记保留在[参考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/ROUND_DRIVER_2026-12-31.md)。目前行为请以本页的设置和指令为准。

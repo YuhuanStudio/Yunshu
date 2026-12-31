@@ -310,7 +310,7 @@ for ev in client.responses.retrieve(job_id, stream=True, starting_after=12):
 }
 ```
 
-下一个请求把 `output` 当作 `input` 传回去即可。`encrypted_content` 是摘要的 base64 封装，并非加密；它只是让客户端把该条目当成不透明数据处理。
+下一个请求把 `output` 当作 `input` 返回去即可。`encrypted_content` 是摘要的 base64 封装，并非加密；它只是让客户端把该条目当成不透明数据处理。
 
 ## 对话
 

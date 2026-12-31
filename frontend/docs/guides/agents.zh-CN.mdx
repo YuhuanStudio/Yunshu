@@ -29,11 +29,11 @@ yunshu launch codex --dry-run           # 只印出配置，不写入任何文�
 
 | 选项 | 说明 |
 |---|---|
-| `--model`, `-m` | 要使用的模型 id。缺省：`GET /v1/models` 中第一个看起来像已知聊天模型家族的模型，否则取列表第一个 |
-| `--url`, `-u` | 服务器网址。缺省 `http://localhost:8000`，或环境变量 `YUNSHU_GATEWAY_URL` |
+| `--model`, `-m` | 要使用的模型 id。默认：`GET /v1/models` 中第一个看起来像已知聊天模型家族的模型，否则取列表第一个 |
+| `--url`, `-u` | 服务器网址。默认 `http://localhost:8000`，或环境变量 `YUNSHU_GATEWAY_URL` |
 | `--api-key`, `-k` | 交给工具的 API key |
 | `--effort` | 仅 Claude Code：配置 `CLAUDE_CODE_EFFORT_LEVEL` |
-| `--statusline` / `--no-statusline` | 仅 Claude Code：加入（缺省）或略过 Yunshu 状态栏 |
+| `--statusline` / `--no-statusline` | 仅 Claude Code：加入（默认）或略过 Yunshu 状态栏 |
 | `--dry-run` | 印出将写入或导出的内容后结束 |
 
 启动器会先检查 `GET /health`，没有服务器回应时会给出提示并结束。工具未安装时也会失败（`--dry-run` 不检查这点）。
@@ -259,18 +259,18 @@ yunshu launch opencode
 
 其他需要知道的事：
 
-- 流式开始后发生的失败，会以流式内的错误报告（Messages 为 SSE `error` 事件，Responses 为 `response.failed`，chat 为错误 chunk），而不是一个空的成功回应。
+- 流式开始后发生的失败，会以流式内的错误报告（Messages 为 SSE `error` 事件，Responses 为 `response.failed`，chat 为错误 chunk），而不是一个空的成功响应。
 - 明确的 `cache_control` 标记只是提示。如果聊天模板丢掉了标记（Qwen 模板会移除先前回合的推理内容），请求会在没有明确检查点的情况下照常处理，而不会失败。见[提示词缓存](/docs/guides/prompt-caching)。
 - `temperature`、`max_tokens`、`stream` 等字段的 JSON `null` 视为「未配置」并被接受，因为有数个 SDK 会提交 `null`。
 - Responses 流式会以 `data: [DONE]` 结尾，这一点与真正的 API 不同。官方 SDK 与 Codex 遇到它都会正常停止。
-- 请求模型已知的缺口：已弃用的 chat `functions` / `function_call` 字段、chat 中的 custom tools、Responses 的 `prompt` 范本，以及没有 `input` 的 Responses 请求。
+- 请求模型已知的缺口：已弃用的 chat `functions` / `function_call` 字段、chat 中的 custom tools、Responses 的 `prompt` 模板，以及没有 `input` 的 Responses 请求。
 - Claude Code 的 `/model` 仍会列出它内置的模型列，那是客户端自己的目录。它实际使用的 context window 是真实值（可用 `/context` 确认）。
 - 代理每一轮都会提交大量重复的长提示。Yunshu 的前缀缓存会重用共同的部分，所以第一轮之后只需预填添加的 token。
 - 带图片的长会话也能像纯文本一样压缩：任务所依据的最新图片保留在提示中，图片和 PDF 按模型实际成本计入触发阈值。
 
 ## SDK 配置
 
-以下四段范例都使用占位 key。若同时服务多个模型，请把 `local` 换成模型 id。
+以下四段示例都使用占位 key。若同时服务多个模型，请把 `local` 换成模型 id。
 
 <Tabs items={["OpenAI Python", "OpenAI JavaScript", "Anthropic Python", "Anthropic JavaScript"]}>
 <Tab value="OpenAI Python">
@@ -340,7 +340,7 @@ console.log(msg.content);
 
 OpenAI SDK 的 base URL 以 `/v1` 结尾；Anthropic SDK 的则不含 `/v1`。流式（`stream=True`）、工具、`response_format`、`stop`、`logprobs` 与 `seed` 都可通过官方 SDK 使用。推理模型的思考内容会与答案分开流式（chat 为 `delta.reasoning_content`）。
 
-若要从其他机器或容器连接，请以 `--host 0.0.0.0 --auth-token <secret>` 启动服务器，并把该密码当作 key。缺省绑定地址是 `127.0.0.1`。
+若要从其他机器或容器连接，请以 `--host 0.0.0.0 --auth-token <secret>` 启动服务器，并把该密码当作 key。默认绑定地址是 `127.0.0.1`。
 
 ## 相关页面
 

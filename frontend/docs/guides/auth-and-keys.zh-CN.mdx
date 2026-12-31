@@ -62,7 +62,7 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 对密钥使用 `PATCH` 与 `DELETE` 可编辑与移除，`POST /v1/yunshu/keys/{id}/rotate` 会重新签发。超过配额时，会以该路由自己的错误格式返回 `429` 并附 `Retry-After`。这些路由列于 [Yunshu 扩展](/docs/api/extensions)与[运维](/docs/api/operations)。
 
-密钥不是租户。infer 密钥只看得到自己创建的对象（文件、对话、已保存的 completions 与回应、视频、evals；其他密钥的对象返回 404）；静态 token、关闭验证模式与 admin 密钥看得到全部。没有 RBAC。加载、卸载与固定模型（加载与卸载路由、warmup、`keep_alive`）仅限管理员：其他调用者的 `keep_alive` 会被忽略、请求照常处理，而 Ollama 的卸载请求（空提示加 `keep_alive: 0`）会被拒绝。在 Realtime WebSocket 上，每个回应都算一次密钥配额的请求，转录会话的每一轮也是。
+密钥不是租户。infer 密钥只看得到自己创建的对象（文件、对话、已保存的 completions 与响应、视频、evals；其他密钥的对象返回 404）；静态 token、关闭验证模式与 admin 密钥看得到全部。没有 RBAC。加载、卸载与固定模型（加载与卸载路由、warmup、`keep_alive`）仅限管理员：其他调用者的 `keep_alive` 会被忽略、请求照常处理，而 Ollama 的卸载请求（空提示加 `keep_alive: 0`）会被拒绝。在 Realtime WebSocket 上，每个响应都算一次密钥配额的请求，转录会话的每一轮也是。
 
 **一旦存在 admin 密钥**，决定谁能调用引擎、引擎运行什么的写入在本机上也要求该密钥：密钥、设置、CORS 来源、模型注册与下载。控制台每个标签页询问一次。`yunshu keys` 与 `yunshu config` 直接写文件，不需要密钥，所以丢失密钥不会把自己锁在外面。没有 admin 密钥时，本机用户可以直接做这些写入。
 
@@ -123,10 +123,10 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 - `YUNSHU_RATE_LIMIT_RPM`（默认 `0`，关闭）限制每个客户端每分钟的请求数；当服务器暴露给其他机器时请设置。
 - 不会发送任何使用分析数据。本机会采样什么，请见[主机遥测](/docs/guides/telemetry)。
 
-## 代理、通道与本机存取
+## 代理、通道与本机访问
 
-把引擎或主控台放在代理或通道后面之前，先设定 `YUNSHU_BEHIND_PROXY=1`。此时不会依呼叫者位址给予本机操作者权限：敏感写入和 coding agent 在任何位置都需要管理员凭证；网页搜寻、程式码执行和 MCP 工具都需要金钥。Coding agent 还需要 `YUNSHU_AGENT_FROM_LAN=1`。
+把引擎或主控台放在代理或通道后面之前，先设置 `YUNSHU_BEHIND_PROXY=1`。此时不会按调用方地址给予本机操作者权限：敏感写入和 coding agent 在任何位置都需要管理员凭证；网页搜索、代码执行和 MCP 工具都需要密钥。Coding agent 还需要 `YUNSHU_AGENT_FROM_LAN=1`。
 
-未设定时，直接从这台 Mac 连线的程式都是本机操作者，包含其他使用者帐号。带代理标头的请求没有这项权限。通道可能完全不加标头，不能只靠标头辨识。`YUNSHU_ALLOWED_HOSTS` 和转送标头的设定请见 [HTTPS](/docs/guides/https)。
+未设置时，直接从这台 Mac 连接的程序都是本机操作者，包含其他使用者账号。带代理标头的请求没有这项权限。通道可能完全不加标头，不能只靠标头辨识。`YUNSHU_ALLOWED_HOSTS` 和转送标头的设置请见 [HTTPS](/docs/guides/https)。
 
-主控台分页要求管理员金钥时，在引擎所在的 Mac 执行 `yunshu keys create console --scope admin --copy`。主控台会显示该安装环境的指令，并向该引擎检查金钥。`yunshu keys create` 也能用来修复损坏的金钥档。
+主控台分页要求管理员密钥时，在引擎所在的 Mac 执行 `yunshu keys create console --scope admin --copy`。主控台会显示该安装环境的指令，并向该引擎检查密钥。`yunshu keys create` 也能用来修复损坏的密钥档。

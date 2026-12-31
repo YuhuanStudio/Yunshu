@@ -101,7 +101,7 @@ Yunshu 加载 MLX 检查点。它会根据文件夹中的文件和 `config.json`
 
 默认是 `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp`（磁盘 77 GB，n-gram embedding 从 SSD 读取）；`Jundot/Qwen3.8-Flash-Next-oQ3e-mtp`（86 GB）精度更高。`yunshu prepare <model>` 把该表重新封装一次，加快冷启动。内存与速度见[性能实测](/docs/guides/benchmarks)。
 
-较早的 MiniCPM 速度与记忆体结果、Flash-Next 储存测量和 Omni 快取记录保留于[模型验证参考](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/MODEL_SUPPORT_2026-12-31.md)，以各自记载的检查点与测试限制为准。
+较早的 MiniCPM 速度与内存结果、Flash-Next 存储测量和 Omni 缓存记录保留于[模型验证参考](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/MODEL_SUPPORT_2026-12-31.md)，以各自记载的检查点与测试限制为准。
 
 ## 相关页面
 
@@ -144,7 +144,7 @@ Yunshu 加载 MLX 检查点。它会根据文件夹中的文件和 `config.json`
 
 ## 逐检查点测试
 
-这是已记录的真实伺服器测试，并非对所有功能的保证。`not run` 表示没有完成测试，`untested` 表示模型未宣告该能力。MiniCPM 列测于 2026-12-30，其他列为较早的记录。
+这是已记录的真实服务器测试，并非对所有功能的保证。`not run` 表示没有完成测试，`untested` 表示模型未宣告该能力。MiniCPM 列测于 2026-12-30，其他列为较早的记录。
 
 | Checkpoint | Family and path | Load | Chat | Stream | Tools | Vision | Notes |
 |---|---|---|---|---|---|---|---|
@@ -167,4 +167,4 @@ Yunshu 加载 MLX 检查点。它会根据文件夹中的文件和 `config.json`
 | `MiniCPM-V-4.6-4bit` | `minicpmv4_6` (generic layer) | pass | pass | pass | pass | pass |  |
 | `MiniCPM-V-4.7-1B-4bit` | `minicpmv4_7` (generic layer) | pass | pass | pass | pass | pass |  |
 
-Gemma 4 E2B 4-bit 未通过强制工具测试；E4B 接受 `auto`，但拒绝强制 `tool_choice`。Lance-3B 在该次测试未就绪。Gemma 4 E4B 4-bit 音讯输入请把文字放在录音之前：40 段 LibriSpeech 测得文字在前的字错率为 0.052，音讯在前为 0.126；原生 mlx-vlm 也相近。
+Gemma 4 E2B 4-bit 未通过强制工具测试；E4B 接受 `auto`，但拒绝强制 `tool_choice`。Lance-3B 在该次测试未就绪。Gemma 4 E4B 4-bit 音频输入请把文字放在录音之前：40 段 LibriSpeech 测得文字在前的字错率为 0.052，音频在前为 0.126；原生 mlx-vlm 也相近。

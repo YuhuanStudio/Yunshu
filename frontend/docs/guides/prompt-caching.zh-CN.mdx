@@ -13,7 +13,7 @@ description: Yunshu 如何重用共同提示词前缀的 KV 缓存、命中如�
 
 | 服务路径 | 服务对象 | 前缀缓存 | 说明 |
 |---|---|---|---|
-| 引擎 | 所有模型（视觉语言与纯文本模型），包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精确检查点 | 以提示词 token 为键；视觉与音频输入另以媒体内容为键。缺省打开，有 RAM 预算与 SSD 层 |
+| 引擎 | 所有模型（视觉语言与纯文本模型），包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精确检查点 | 以提示词 token 为键；视觉与音频输入另以媒体内容为键。默认打开，有 RAM 预算与 SSD 层 |
 
 命中的条件是新提示词必须以缓存中的 token 完全相同地开头。提示词前段任何变动（例如每一轮都会变的 system reminder）都会让之后的内容位移，降低重用率。对含有循环层的模型（Qwen3.5 家族混用注意力与 GatedDeltaNet 层），引擎保存的是精确检查点，同时包含某个 token 位置的注意力 KV 与循环状态，所以命中时还原的状态与冷启动预填产生的完全一致。
 
@@ -44,7 +44,7 @@ description: Yunshu 如何重用共同提示词前缀的 KV 缓存、命中如�
 }
 ```
 
-Yunshu 另外加入一个 `x_yunshu` 对象（非流式回应还有 `X-Yunshu-Cached-Tokens`、`X-Yunshu-Cache-Tier` 与 `X-Yunshu-Cache-Reload-Ms` 标头），说明命中来自哪一层。这些是附加字段，SDK 会直接忽略。
+Yunshu 另外加入一个 `x_yunshu` 对象（非流式响应还有 `X-Yunshu-Cached-Tokens`、`X-Yunshu-Cache-Tier` 与 `X-Yunshu-Cache-Reload-Ms` 标头），说明命中来自哪一层。这些是附加字段，SDK 会直接忽略。
 
 ```json
 "x_yunshu": {
@@ -81,7 +81,7 @@ for question in ["What is this about?", "Summarize it in one line."]:
 
 ### Anthropic `cache_control`
 
-在 `POST /v1/messages` 上，`cache_control: {"type": "ephemeral"}` 可标记 system 区块、消息内容区块或工具上的缓存断点；顶层的 `cache_control` 也会被接受，作为自动标记。`ttl` 可为 `"5m"`（缺省）或 `"1h"`；最多支持四个断点。
+在 `POST /v1/messages` 上，`cache_control: {"type": "ephemeral"}` 可标记 system 区块、消息内容区块或工具上的缓存断点；顶层的 `cache_control` 也会被接受，作为自动标记。`ttl` 可为 `"5m"`（默认）或 `"1h"`；最多支持四个断点。
 
 ```python
 import anthropic
@@ -111,8 +111,8 @@ Chat Completions 与 Responses 都接受 OpenAI 风格的字段。
 | 字段 | 行为 |
 |---|---|
 | `prompt_cache_key` | <Support status="partial">接受并传递，但不会路由或分割缓存。是否重用只由提示词 token 决定</Support> |
-| `prompt_cache_retention` | <Support status="partial">接受；在引擎上作为 `prompt_cache_options` 的缺省 `ttl`</Support> |
-| `prompt_cache_options` | <Support status="supported">支持</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供时应用缺省的自动重用 |
+| `prompt_cache_retention` | <Support status="partial">接受；在引擎上作为 `prompt_cache_options` 的默认 `ttl`</Support> |
+| `prompt_cache_options` | <Support status="supported">支持</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供时应用默认的自动重用 |
 | 文本内容片段上的 `prompt_cache_breakpoint` | <Support status="supported">支持</Support>在该片段结尾配置明确断点，必须放在文本片段上 |
 
 ## 隔开不同客户端：`cache_salt`
@@ -133,7 +133,7 @@ Chat Completions 与 Responses 都接受 OpenAI 风格的字段。
 
 ### 自动前缀缓存（APC）
 
-| 配置 | 缺省 | 说明 |
+| 配置 | 默认 | 说明 |
 |---|---|---|
 | `YUNSHU_APC_MEMORY_GB` | auto | 前缀缓存内存（GiB），所有已加载模型共用；`0` 关闭。未设置：在 SSD 层前面 1 GiB；没有 SSD 层时最多剩余内存的一半，上限 32 GiB |
 | `YUNSHU_APC_DISK` | 开 | SSD 层：被 RAM 淘汰的检查点（以及关机时仍在 RAM 的检查点）会写到磁盘，下次直接读回而不重新计算。位精确、无损；缓存可跨重启保留。设为 `0` 则只用 RAM |
@@ -161,13 +161,13 @@ yunshu cache gc --apply    # 删除它们并修剪到容量上限
 
 `yunshu doctor` 也会印出缓存目录、大小与剩余空间。
 
-## 缺省无损，有损由你选择
+## 默认无损，有损由你选择
 
-从 RAM 或 SSD 重用精确检查点，得到的状态与冷启动预填完全相同。下列选项则以输出质量换取内存。它们是缺省为无损的用户选项，不会被自动激活。
+从 RAM 或 SSD 重用精确检查点，得到的状态与冷启动预填完全相同。下列选项则以输出质量换取内存。它们是默认为无损的用户选项，不会被自动激活。
 
 | 配置 | 效果 |
 |---|---|
-| `YUNSHU_KV_PRECISION` | Qwen3.5 家族 packed 层的 row：`int8` 以 int8 编码加每组缩放值保存 KV，内存与读取带宽约减半。缺省 `bf16`。Flash-Next 与 generic 层模型在加载时拒绝它 |
+| `YUNSHU_KV_PRECISION` | Qwen3.5 家族 packed 层的 row：`int8` 以 int8 编码加每组缩放值保存 KV，内存与读取带宽约减半。默认 `bf16`。Flash-Next 与 generic 层模型在加载时拒绝它 |
 | `YUNSHU_APC_WARM` = `int8` 或 `int4` | 被淘汰的检查点以量化形式留在 RAM；命中时还原的是反量化的 K/V，输出可能与冷启动预填不同。SSD 层仍保存精确状态 |
 
 ## 支持状况

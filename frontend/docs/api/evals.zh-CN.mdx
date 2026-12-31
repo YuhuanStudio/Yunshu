@@ -118,7 +118,7 @@ run 的 `status` 有：`queued`、`in_progress`、`completed`、`canceled`、`fa
 - `DELETE /v1/evals/{eval_id}/runs/{run_id}` 取消并删除，返回 `{"object": "eval.run.deleted", "deleted": true, "run_id": ...}`。
 - `GET .../output_items` 列出项目，`status` 可筛选 `pass` 或 `fail`。`GET .../output_items/{output_item_id}` 取得单一项目。
 
-output item 范例：
+output item 示例：
 
 ```json
 {
@@ -146,7 +146,7 @@ output item 范例：
 
 所有评分器都通过时 `status` 为 `pass`，至少一个未通过为 `fail`，该条数据本身出错（例如模板引用的字段不存在，或模型调用失败）则为 `error`，错误消息在 `sample.error`。`error` 项目会计入 `result_counts.errored`，且不会出现在 `pass` / `fail` 的筛选结果中。
 
-## 范例
+## 示例
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">

@@ -33,7 +33,7 @@ client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="not-need
 
 认证是可选的，由两个配置控制。
 
-- 没有 token 与 API 金钥时，推论开放；维运路由只回应这台 Mac 的本机操作者，远端呼叫者需要管理员凭证。代理部署需要 `YUNSHU_BEHIND_PROXY=1`。请见[验证](/docs/guides/auth-and-keys)。
+- 没有 token 与 API 密钥时，推理开放；维运路由只回应这台 Mac 的本机操作者，远程调用方需要管理员凭证。代理部署需要 `YUNSHU_BEHIND_PROXY=1`。请见[验证](/docs/guides/auth-and-keys)。
 - 设置了 `YUNSHU_AUTH_TOKEN`：除了一份很短的公开列表之外，所有请求都需要有效的 token 或 API 密钥。公开路径为 `/health`、`/health/live`、`/health/ready`、`/version`、`/docs`、`/openapi.json`、`/redoc`、`/`、`/console` 与静态资源前缀。
 - `YUNSHU_AUTH_DISABLED=true` 会完全关闭认证，连运维路由也不例外。仅限本地开发使用。
 
@@ -46,7 +46,7 @@ curl http://localhost:8000/v1/models -H "x-api-key: $YUNSHU_AUTH_TOKEN"
 
 两个请求头都存在时，采用 `Authorization: Bearer` 的值。比较采用常数时间。缺少 token 时返回 `401`，消息为 `Missing or invalid Authorization header`；token 错误时返回 `401`，消息为 `Invalid or missing API key`。两者都会带 `WWW-Authenticate: Bearer` 头。
 
-具名金钥使用相同标头。`infer` 与 `admin` 范围限制存取；到期或撤销的金钥会失败，超过配额回 `429`。Infer 金钥只看得到自己拥有的档案、对话、已储存完成与回应、影片及 evals；管理员凭证可见全部。
+具名密钥使用相同标头。`infer` 与 `admin` 范围限制访问；到期或撤销的密钥会失败，超过配额回 `429`。Infer 密钥只看得到自己拥有的文件、对话、已存储的补全与响应、视频及 evals；管理员凭证可见全部。
 
 <Callout type="info">
 没有设置 token 与 API 密钥时，SDK 发送的密钥会被忽略，所以 `not-needed` 或 `sk-local` 之类的任何占位字符串都可以。要让服务器对外网开放之前，请保持默认的 localhost 绑定，或先设置 token。
@@ -188,7 +188,7 @@ Yunshu 是本地推理引擎，专为运行托管服务而存在的 API 没有�
 | `/v1/fine_tuning/jobs` | OpenAI | 此服务器不做训练。可用 `mlx-lm` 工具生成 LoRA adapter，并在引擎支持时以 `lora_adapter` 加载。 |
 | `/v1/moderations` | OpenAI | 没有托管的内容审核模型。 |
 | `/v1/assistants`、`/v1/threads`、`/v1/threads/{id}/runs` | OpenAI（旧版） | 已由 Yunshu 提供的 Responses API 取代。 |
-| `/v1/vector_stores` | OpenAI | 不提供托管向量库。Responses 的 `file_search` 可搜寻已上传文字与 PDF；向量检索请搭配 embeddings 与自己的索引。 |
+| `/v1/vector_stores` | OpenAI | 不提供托管向量库。Responses 的 `file_search` 可搜索已上传文字与 PDF；向量检索请搭配 embeddings 与自己的索引。 |
 | `/v1/uploads` | OpenAI | 未实现分块的 multipart 上传。`POST /v1/files` 接受单次上传。 |
 | `/v1/organizations/*`、`/v1/skills` | Anthropic | 账号与托管技能的管理在本地不存在。 |
 | computer use 与 memory 工具 | Anthropic 与 OpenAI | 托管工具，在本地没有意义。客户端的 function tools 可正常使用。 |

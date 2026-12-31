@@ -17,7 +17,7 @@ description: 由决策头模型在单次前向传递中回答类型化问题（�
 
 ## 决策模型
 
-此路由需要决策 checkpoint，也就是骨干模型加上训练好的决策头。Yunshu 加载 MLX 格式的 Cloudflare Clef 联合 schema 头，包含 Clef-flash。checkpoint 会依文件内容自动侦测；加载后它会被归类为决策模型，而不是聊天模型。
+此路由需要决策 checkpoint，也就是骨干模型加上训练好的决策头。Yunshu 加载 MLX 格式的 Cloudflare Clef 联合 schema 头，包含 Clef-flash。checkpoint 会依文件内容自动检测；加载后它会被归类为决策模型，而不是聊天模型。
 
 ```bash
 yunshu pull abenzerps/Clef-MLX
@@ -98,7 +98,7 @@ yunshu serve -m abenzerps/Clef-MLX
 
 如果决策头对某个问题返回非有限值，该答案会是 `{"type": "refusal", "name": ...}`，不会编造几率。`usage.input_tokens` 是 prefill 长度，`cached_tokens` 一律为 0。
 
-## 范例
+## 示例
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">

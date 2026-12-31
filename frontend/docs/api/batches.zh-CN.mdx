@@ -101,7 +101,7 @@ description: OpenAI Batch API，由单一的 loopback 背景工作进程把每�
 
 `POST /v1/batches/{batch_id}/cancel` 会把 `validating` 或 `in_progress` 的批量改成 `cancelling`；工作进程会在下一行之前停止，批量以 `cancelled` 结束。对已在 `cancelling` 的批量再次取消会原样返回。其他状态返回 `409`，code 为 `invalid_state`。已经完成的行会保留结果。
 
-## 范例
+## 示例
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">

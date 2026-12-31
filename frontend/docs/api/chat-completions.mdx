@@ -26,7 +26,7 @@ Unknown top-level fields are ignored, so a client can keep sending OpenAI fields
 | `stream_options` | object | no | Only valid with `stream: true`. `include_usage` adds a final usage chunk. `continuous_usage_stats` (a vLLM extension) puts a running `usage` on every chunk. | supported |
 | `max_tokens` | integer | no | Completion limit, `1` to `1048576`. Omitted: the model's output limit (262144, the Qwen3.8 card's thinking-mode figure; the OpenAI reference says "up to the model's limit"), lowered only by the operator cap `YUNSHU_DEFAULT_MAX_TOKENS`. The context window still clamps it; `x_yunshu.budget` reports the effective value and its source (`max_tokens_source`: `request`, `model_limit`, `operator_cap`). | supported |
 | `max_completion_tokens` | integer | no | OpenAI's newer name. Wins over `max_tokens` when both are set. | supported |
-| `n` | integer | no | Number of choices, `1` to `128`. With `stream: true` every chunk carries its choice `index`; the choices stream one after another (one request at a time on the text path; concurrently on vision-language models) and `seed` derives a per-choice seed (`seed + index`) exactly as without streaming. Usage in the final chunk is the prompt once plus all completions. | supported |
+| `n` | integer | no | Number of choices, `1` to `128`. With `stream: true` every chunk carries its choice `index`; the choices are generated concurrently, so chunks of different choices are interleaved, and `seed` derives a per-choice seed (`seed + index`) exactly as without streaming. Usage in the final chunk is the prompt once plus all completions. | supported |
 | `stop` | string or array | no | Up to 16 stop sequences. Empty strings are dropped. | supported |
 | `user` | string | no | Logged with the request id. No other effect. | accepted and ignored |
 | `store` | boolean | no | Keep the finished completion for retrieval. See [Stored completions](/docs/api/stored-completions). | supported |
@@ -129,7 +129,7 @@ Reasoning text is returned in `message.reasoning_content`, separate from `conten
 
 | Parameter | Description | Status |
 | --- | --- | --- |
-| `prompt_cache_key`, `prompt_cache_retention`, `prompt_cache_options` | OpenAI prompt-cache hints. Used on the vision-language path; accepted and ignored on text-only models, whose prefix cache is automatic. | partial |
+| `prompt_cache_key`, `prompt_cache_retention`, `prompt_cache_options` | OpenAI prompt-cache hints, on every model. `prompt_cache_options` (and `prompt_cache_retention`, its `ttl`) shape the cache breakpoints; `prompt_cache_key` is accepted and has no effect. See [Prompt caching](/docs/guides/prompt-caching). | partial |
 
 ## Examples
 

@@ -295,7 +295,7 @@ const overview: Shape<typeof zh> = {
   "lane.prefilling": "预填中",
   "stats.noneYet": "尚无完成请求",
   "health.paused": "已暂停",
-  "health.reconnecting": "重新连线中",
+  "health.reconnecting": "重新连接中",
   "health.pausedDetail": "控制台因测量暂停；恢复后会重新判断健康状态。",
   "health.reconnectingDetail": "引擎没有响应；恢复连接后会重新判断健康状态。",
   "resume.action": "恢复服务",

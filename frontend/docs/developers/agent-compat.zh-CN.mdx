@@ -177,7 +177,7 @@ scripts/dev/agentcompat --stages install,census,m3
 
 `python/` 中的规范偏差由 `tests/unit/test_spec_field_inventory.py` 覆盖：已安装的 `openai` 与 `anthropic` SDK 请求类型的每个参数，要么是请求模型的字段，要么附理由列出，因此新的 SDK 版本新增字段时会让 CI 失败，而不是被默默丢弃。Agent 兼容性是 `scripts/dev/release_check` 的拦截性检查之一；见[发布就绪](/docs/developers/release-readiness)。
 
-较早的详细测量与实作笔记保留在[参考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/AGENT_COMPAT_2026-12-31.md)。目前行为请以本页的设定和指令为准。
+较早的详细测量与实作笔记保留在[参考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/AGENT_COMPAT_2026-12-31.md)。目前行为请以本页的设置和指令为准。
 
 ## 相关页面
 

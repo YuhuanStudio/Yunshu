@@ -31,7 +31,7 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 | `control_image` | string | 否 | 作为控制信号的 base64 图片（可带 `data:` URL 前缀）。 | 扩展 |
 | `control_scale` | number | 否 | 0 到 2；不设时用模型自己的值（Z-Image 0.9，Qwen-Image 0.8）。仅在有 `control_image` 时使用。 | 扩展 |
 | `preview_interval` | integer | 否 | 仅流式路由：每 N 步输出一张解码后的预览（0 表示关闭）。 | 扩展 |
-| `embed_metadata` | boolean | 否 | 把生成这张图的设置（prompt、负向 prompt、seed、steps、guidance、尺寸、模型、LoRA）写进图档本身：`parameters` 文字区块加上精确设置的 JSON，`jpeg` / `webp` 则写在 EXIF。默认关闭——这段文字会跟着文件被分享出去。`YUNSHU_IMAGE_METADATA` 可改默认值。 | 扩展 |
+| `embed_metadata` | boolean | 否 | 把生成这张图的设置（prompt、负向 prompt、seed、steps、guidance、尺寸、模型、LoRA）写进图片文件本身：`parameters` 文字区块加上精确设置的 JSON，`jpeg` / `webp` 则写在 EXIF。默认关闭——这段文字会跟着文件被分享出去。`YUNSHU_IMAGE_METADATA` 可改默认值。 | 扩展 |
 | `output_format` | string | 否 | `png`（默认）、`jpeg` 或 `webp`；后两者可加 `output_compression`（0 到 100）。 | 支持 |
 | `quality` | string | 否 | `low` 到 `max`：未指定步数时按比例调整模型的步数。 | 支持 |
 | `stream`、`partial_images` | boolean、integer | 否 | 按 OpenAI 的方式流式返回图片事件；模型能解码时给出中间图。 | 支持 |
@@ -94,7 +94,7 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 | `file` | file | 是 | 图片，最大 10 MB。可读取 PNG、JPEG、WebP、TIFF、BMP；文件会以 Pillow 验证，不是图片时返回 `400`。 |
 | `model` | string | 否 | OCR 或 VLM 模型 id。留空表示使用第一个已加载的 OCR 引擎。 |
 | `task` | string | 否 | `text`（默认）、`formula` 或 `table`。 |
-| `language` | string | 否 | 引导输出语言的提示。不会做语言侦测。 |
+| `language` | string | 否 | 引导输出语言的提示。不会做语言检测。 |
 
 引擎选择：优先使用已加载的 OCR 类模型（例如 GLM-OCR checkpoint）。没有的话，会退而使用已加载的视觉语言模型，搭配文本辨识提示词。两者都没有时，服务器返回 `503`。
 
@@ -118,7 +118,7 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 
 `confidence` 一律为 `null`：两条路径都不产生置信度分数。走 VLM 回退时 `language` 会原样返回你给的提示，走 OCR 引擎时为 `null`。
 
-## 范例
+## 示例
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">

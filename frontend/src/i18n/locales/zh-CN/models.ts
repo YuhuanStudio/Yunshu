@@ -190,7 +190,7 @@ const models: Shape<typeof zh> = {
   "detail.waitingCalm": "引擎忙碌或重新启动中，响应后会立即列出模型。",
   "prepare.title": "加速冷启动",
   "prepare.description":
-    "一次性重新排列 Flash-Next 的 n-gram 表（PLE），冷启动首个回应更快，输出完全相同。",
+    "一次性重新排列 Flash-Next 的 n-gram 表（PLE），冷启动首个响应更快，输出完全相同。",
   "prepare.prepared": "已准备",
   "prepare.notPrepared": "尚未准备",
   "prepare.storage": "当前存储方式：{storage}",
@@ -241,10 +241,10 @@ const models: Shape<typeof zh> = {
   "profile.fit.fits": "放得下（权重加 KV 预留）",
   "profile.fit.tight": "偏紧（权重加 KV 预留）",
   "profile.fit.wontFit": "以常驻权重计超出预算",
-  "profile.fit.loaded": "当前已载入",
-  "profile.fit.unknown": "未载入时才能预先检查",
+  "profile.fit.loaded": "当前已加载",
+  "profile.fit.unknown": "未加载时才能预先检查",
   "profile.fit.streamNote":
-    "这个估算把所有权重都算成常驻。专家流式加载设为自动时，引擎仍可能以从磁盘流式加载专家的方式载入放不下的混合专家模型（首字与解码较慢）。",
+    "这个估算把所有权重都算成常驻。专家流式加载设为自动时，引擎仍可能以从磁盘流式加载专家的方式加载放不下的混合专家模型（首字与解码较慢）。",
   "profile.stream.auto": "自动：仅在权重加 KV 放不下时流式加载",
   "profile.stream.never": "从不：所有专家都常驻",
   "profile.stream.share": "固定：每层 {percent}% 的专家常驻",
@@ -272,13 +272,13 @@ const models: Shape<typeof zh> = {
   "options.off": "关闭",
   "options.applies": "生效时机：{when}",
   "options.applies.live": "立即",
-  "options.applies.reload": "模型重新载入后",
+  "options.applies.reload": "模型重新加载后",
   "options.applies.restart": "重新启动后",
   "options.source": "来源：{source}",
   "options.change": "到设置页修改",
   "options.kvPrecision.name": "KV 缓存精度（解码）",
   "options.kvPrecision.help":
-    "int8 约占 0.53 倍 KV 内存，注意力有小幅误差。仅封装 Qwen3.5 层支持；设置后其他层会拒绝载入。",
+    "int8 约占 0.53 倍 KV 内存，注意力有小幅误差。仅封装 Qwen3.5 层支持；设置后其他层会拒绝加载。",
   "options.resident.name": "专家常驻比例设置",
   "options.resident.help":
     "适用于混合专家模型。流式加载以首字与解码速度换内存，输出不变。",
@@ -431,7 +431,7 @@ const models: Shape<typeof zh> = {
   "detail.descDisclaimer":
     "摘要取自此检查点的 README，非官方说明，不保证准确。",
   "detail.descOriginal": "摘自原模型 {repo} 的 README；不保证正确。",
-  "detail.banner.loading": "正在把此模型载入内存。",
+  "detail.banner.loading": "正在把此模型加载内存。",
   "detail.perf.title": "性能",
   "detail.perf.hint":
     "由引擎对此模型自己的请求实测。闲置时，每张卡片保留最后一次实测值及距今时间。",
@@ -452,7 +452,7 @@ const models: Shape<typeof zh> = {
     "此模型在统一内存中占用的各部分，以该模型自己的总量为比例。",
   "detail.mem.other": "工作区与其他",
   "detail.mem.unified": "占统一内存",
-  "detail.mem.weightsIfLoaded": "载入后的权重",
+  "detail.mem.weightsIfLoaded": "加载后的权重",
   "detail.recent.hint":
     "此模型最近完成的请求（来自引擎的请求记录）。点列标题排序。",
   "detail.caps.title": "能力与优化",
@@ -474,13 +474,13 @@ const models: Shape<typeof zh> = {
   "detail.cap.image_generation": "图像生成",
   "detail.cap.ocr": "OCR",
   "detail.cap.decision": "决策",
-  "detail.tryNeedsLoad": "先载入模型才能在对话中试用。",
-  "detail.perf.subRequests": "最近 {s} 秒 · 载入后共 {n}",
+  "detail.tryNeedsLoad": "先加载模型才能在对话中试用。",
+  "detail.perf.subRequests": "最近 {s} 秒 · 加载后共 {n}",
   "detail.caps.none": "目前没有启用的项目：引擎尚未上报此模型的优化。",
   "detail.caps.why.layer": "引擎用来服务此模型的层。",
   "detail.caps.why.drafter":
     "草稿模型提出 token、由模型验证；输出与不使用时相同。",
-  "detail.caps.why.drafterPlan": "模型载入后，引擎计划使用这个草稿模型。",
+  "detail.caps.why.drafterPlan": "模型加载后，引擎计划使用这个草稿模型。",
   "detail.caps.why.prefix": "共用前缀的提示会重用已算好的缓存，不必重算。",
   "detail.caps.why.streaming": "专家权重从磁盘流式读取，只有一部分常驻内存。",
   "detail.caps.why.tier": "此模型在支持表中的位置。",

@@ -26,7 +26,7 @@ description: OpenAI Chat Completions 端点，支持 tools、结构化输出、l
 | `stream_options` | object | 否 | 仅能配合 `stream: true`。`include_usage` 会在最后加一个 usage 块；`continuous_usage_stats`（vLLM 扩展）会在每个块都附上累计的 `usage`。 | 支持 |
 | `max_tokens` | integer | 否 | 生成长度上限，`1` 至 `1048576`。省略时为模型的输出上限（262144，Qwen3.8 模型卡的思考模式数值；OpenAI 规范为“直到模型上限”），只能由运维者上限 `YUNSHU_DEFAULT_MAX_TOKENS` 调低。上下文窗口仍会限缩；`x_yunshu.budget` 报告实际值与来源（`max_tokens_source`：`request`、`model_limit`、`operator_cap`）。 | 支持 |
 | `max_completion_tokens` | integer | 否 | OpenAI 较新的名称。两者同时设置时以它为准。 | 支持 |
-| `n` | integer | 否 | 返回的选项数，`1` 至 `128`。配合 `stream: true` 时，每个块都带有所属选项的 `index`；各选项依次流式发送（文本路径一次处理一个请求，视觉语言模型则并行），`seed` 与非流式相同，会派生出每个选项的种子（`seed + index`）。最后一个 usage 块是提示词计一次、所有补全加总。 | 支持 |
+| `n` | integer | 否 | 返回的选项数，`1` 至 `128`。配合 `stream: true` 时，每个块都带有所属选项的 `index`；各选项并行生成，因此不同选项的块会交错送达；`seed` 与非流式相同，会派生出每个选项的种子（`seed + index`）。最后一个 usage 块是提示词计一次、所有补全加总。 | 支持 |
 | `stop` | string 或 array | 否 | 最多 16 个停止序列。空字符串会被丢弃。 | 支持 |
 | `user` | string | 否 | 只会连同请求 ID 写入日志，没有其他作用。 | 接受但忽略 |
 | `store` | boolean | 否 | 保留完成的 completion 供日后查询。见[已存储的 completions](/docs/api/stored-completions)。 | 支持 |
@@ -129,7 +129,7 @@ description: OpenAI Chat Completions 端点，支持 tools、结构化输出、l
 
 | 参数 | 说明 | 状态 |
 | --- | --- | --- |
-| `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options` | OpenAI 的提示词缓存提示。在视觉语言路径上使用；纯文本模型会接受但忽略，因为它们的前缀缓存是自动的。 | 部分支持 |
+| `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options` | OpenAI 的提示缓存参数，适用于所有模型。`prompt_cache_options`（以及作为其 `ttl` 的 `prompt_cache_retention`）决定缓存断点；`prompt_cache_key` 会接受但没有作用。见[提示缓存](/docs/guides/prompt-caching)。 | 部分支持 |
 
 ## 示例
 
