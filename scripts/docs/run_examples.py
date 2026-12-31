@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -199,7 +200,7 @@ def run_block(
 # single command lines, so that one unfit line does not hide the others of its block
 CLI_LINE = re.compile(
     r"^yunshu (keys (create|list|revoke)|config( set| unset| path)?$|config (set|unset) |model (list|info)|cache (status|gc)\b|"
-    r"mcp (add|list|remove)|completion |service install .*--dry-run|launch \S+ .*--dry-run|doctor|--version|version)"
+    r"mcp (add|list|remove)|completion |diagnose bundle|service install .*--dry-run|launch \S+ .*--dry-run|doctor|--version|version)"
 )
 # which extra model answers a line
 KINDS = {
@@ -291,12 +292,37 @@ def extra_runs(a, every: list[Block], env: dict, work: Path) -> tuple[int, int]:
             failed += not run_line(where, line, a.model, a.port, env, work)
     finally:
         stop(server)
+    # the key examples need a server that asks for a token
+    token = env | {
+        "HOME": str(work / "token-home"),
+        "YUNSHU_AUTH_TOKEN": "docs-examples-token-0123",
+    }
+    (work / "token-home").mkdir()
+    server = serve(a.model, a.port, token, work / "token.log")
+    try:
+        for b in every:
+            if why_skipped(b) == "needs a server with a token":
+                ran += 1
+                ok, said = run_block(b, a.port, token, work, a.model)
+                failed += not ok
+                print(
+                    f"{'PASS' if ok else 'FAIL'}  {b.where}  (with a token)  {said[:140]}",
+                    flush=True,
+                )
+    finally:
+        stop(server)
     for kind in ("speech", "listen", "picture", "ocr", "embed", "rerank"):
         model = getattr(a, kind)
         if not model:
             print(f"NOT RUN  no --{kind} model given", flush=True)
             continue
-        server = serve(model, a.port, env, work / f"{kind}.log")
+        try:
+            server = serve(model, a.port, env, work / f"{kind}.log")
+        except SystemExit as e:
+            ran += 1
+            failed += 1
+            print(f"FAIL  --{kind}: {e}", flush=True)
+            continue
         try:
             for where, line in chosen(KINDS[kind], every):
                 ran += 1
@@ -342,8 +368,23 @@ def serve(model: str, port: int, env: dict, log: Path) -> subprocess.Popen:
                     return server
         except OSError:
             time.sleep(2)
+    said = ""
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/health/ready", timeout=5)
+    except urllib.error.HTTPError as e:
+        said = e.read().decode(errors="replace")[:600]
+    except OSError:
+        pass
     stop(server)
-    raise SystemExit(f"server not ready; log tail:\n{log.read_text()[-2000:]}")
+    faults = [
+        x
+        for x in log.read_text().splitlines()
+        if re.search(r"ERROR|FATAL|Error:|Traceback", x)
+    ]
+    raise SystemExit(
+        f"server not ready: {said}\n"
+        + "\n".join(faults[-12:] or log.read_text().splitlines()[-12:])
+    )
 
 
 def stop(server: subprocess.Popen) -> None:
