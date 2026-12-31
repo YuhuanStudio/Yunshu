@@ -24,14 +24,14 @@ public-facing multi-tenant service. Its defaults reflect that:
 
 - **Inference endpoints are open by default** (no auth) so a local client works
   out of the box. **Admin endpoints** (model load/unload, profiling, sleep/wake,
-  dashboard) are **denied** until `YUNSHU_AUTH_TOKEN` is set.
+  dashboard) answer only this Mac until a token or an API key exists; then they ask for one.
 - `YUNSHU_AUTH_DISABLED=1` removes auth entirely — local convenience only.
 - It binds to the host/port you give it and does not sandbox model code.
 
 **If you expose Yunshu beyond localhost**, you are responsible for the perimeter:
 
-- Put it behind a reverse proxy / firewall and require auth (set `YUNSHU_AUTH_TOKEN`).
-- Restrict `YUNSHU_CORS_ORIGINS` (defaults to `*`).
+- Put it behind a reverse proxy / firewall, set `YUNSHU_BEHIND_PROXY=1`, and require a token or an API key.
+- Keep `YUNSHU_CORS_ORIGINS` to the pages you use (default: this Mac's ports 3000 and 8000).
 - Only load models you trust — `trust_remote_code` paths execute model-supplied code,
   and local-file inputs (image/audio paths) read from the server's filesystem.
 
@@ -76,9 +76,9 @@ A file or web page an agent reads can contain the same tag, and the model may fo
 
 ## LAN credentials and stored data
 
-The current server accepts one shared `YUNSHU_AUTH_TOKEN`; it does not provide
-per-key isolation or quotas. Authenticated clients share Files, stored chats and
-Evals data. Protect these directories like prompts; diagnostics redaction is not
+Besides the one `YUNSHU_AUTH_TOKEN` there are API keys with scopes and quotas; an
+`infer` key sees only what it made itself, the token and `admin` keys see everything.
+Protect these directories like prompts; diagnostics redaction is not
 encryption. Configuration writes use owner-only (0600) files. The static token is
 stored as plaintext when configured in TOML, because the engine must read it;
 protect environment variables and launchd configuration too.

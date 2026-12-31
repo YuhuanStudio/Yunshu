@@ -224,6 +224,10 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     from ..server_tools.chat_bridge import chat_with_web_search, wants_web_search
 
     if wants_web_search(req) or req.mcp_servers:
+        if "audio" in (req.modalities or ()):
+            raise HTTPException(
+                400, "Audio output does not support: web search or mcp_servers"
+            )
         resp = await chat_with_web_search(req, messages, request)
     else:
         resp = await handle_vlm_chat(req, messages, request, json_schema=json_schema)

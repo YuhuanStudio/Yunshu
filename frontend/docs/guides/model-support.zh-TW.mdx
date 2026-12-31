@@ -59,7 +59,7 @@ Yunshu 載入 MLX 檢查點。它會根據資料夾中的檔案與 `config.json`
 | 重排序與評分 | Cross-encoder 重排序模型、序列分類頭 | `POST /v1/rerank`、`POST /v1/classify`、`POST /v1/score` | 視模型而定（`embeddings` 或 `vision`） | <Support status="supported">支援</Support> |
 | 影像生成 | Z-Image、Qwen-Image、FLUX.2 klein、SeedVR2 | `POST /v1/images/generations`、`POST /v1/images/edits`、`POST /v1/images/variations` | `imagegen` | <Support status="supported">支援</Support> |
 | 型別化決策 | Clef / Clef-flash 聯合 schema 頭 | `POST /v1/decisions` | `vision` | <Support status="partial">部分支援</Support> |
-| 影片生成 | MiniMax-H3 | `POST /v1/videos` | 無 | <Support status="supported">支援</Support> |
+| 影片生成 | MiniMax-H3 | `POST /v1/videos` | `audio` | <Support status="supported">支援</Support> |
 | 獨立的語音對語音 | 語音轉換、語音增強模型 | 無 | | <Support status="unsupported">尚未支援</Support> |
 
 關於部分支援的列：

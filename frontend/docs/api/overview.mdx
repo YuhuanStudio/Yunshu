@@ -190,7 +190,6 @@ Yunshu is a local inference engine, so APIs that exist to run hosted services ha
 | `/v1/assistants`, `/v1/threads`, `/v1/threads/{id}/runs` | OpenAI (legacy) | Superseded by the Responses API, which Yunshu serves. |
 | `/v1/vector_stores` | OpenAI | No hosted vector store. Responses `file_search` searches uploaded text and PDF files; use embeddings with your own index for vector retrieval. |
 | `/v1/uploads` | OpenAI | Multipart chunked uploads are not implemented. `POST /v1/files` accepts a single upload. |
-
 | `/v1/organizations/*`, `/v1/skills` | Anthropic | Account and hosted-skill management does not exist locally. |
 | Computer use and memory tools | Anthropic and OpenAI | Hosted tools with no local meaning. Client-side function tools work. |
 

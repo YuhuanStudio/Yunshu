@@ -253,6 +253,11 @@ def get_omni_engine(registry: EngineRegistry, *, served=None, model_id=None):
     _drop_unloaded()
     if served is None:
         served, model_id = _speakable_engine(registry)
+    elif not _speaks(served):
+        # before anything is replaced: the voice of the others would be this model's from here on
+        raise HTTPException(
+            400, f"{model_id or 'This model'} has no voice: it cannot answer in audio."
+        )
     # a shared model that was reloaded or evicted is no longer the one the singleton holds
     if (
         _omni_engine is not None

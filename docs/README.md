@@ -23,7 +23,7 @@ Coming from 0.1.x? Read [Upgrading](../frontend/docs/getting-started/upgrade.mdx
 |---|---|
 | [Coding agents, SDKs, Open WebUI](../frontend/docs/guides/clients.mdx) | Claude Code, Codex, opencode and others; [what was tested](../frontend/docs/developers/agent-compat.mdx) |
 | [API overview](../frontend/docs/api/overview.mdx) | every endpoint; [coverage route by route](guides/API_SURFACE.md), [what Yunshu adds](../frontend/docs/api/extensions.mdx) |
-| [Gemini and Ollama APIs](../frontend/docs/api/gemini.mdx) | |
+| [Gemini](../frontend/docs/api/gemini.mdx) and [Ollama](../frontend/docs/api/ollama.mdx) APIs | |
 | [MCP](../frontend/docs/api/mcp.mdx) | tools for the model, and Yunshu as a tool for others |
 | [Speech, pictures, OCR, embeddings](../frontend/docs/guides/multimodal.mdx) | |
 | [Typed decisions](../frontend/docs/api/decisions.mdx), [evals](../frontend/docs/api/evals.mdx), [code execution](../frontend/docs/guides/code-execution.mdx), [Tavily API](../frontend/docs/guides/tavily.mdx) | |

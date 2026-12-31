@@ -90,7 +90,7 @@ In detail:
   Messages. There is no setting that restores the old behaviour.
 - `YUNSHU_FILES_TTL_DAYS`, when set, now also deletes finished batches and their results (Message Batches included)
   that many days after they ended. Unset (the default) deletes nothing.
-- `/v1/images/edits` with a `mask` is a 400: it was dropped and the whole image changed.
+- `/v1/images/edits` with a `mask` is a 400 on a model that cannot use one: it was dropped and the whole image changed.
 - A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
   function the client declared.
 - `yunshu eval` has no accuracy any more: `--json` drops `accuracy`, `average_accuracy` and `category_scores` (it says `smoke_check`, `correct`, `total`), and `--quick` is gone.
@@ -150,7 +150,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Fill-in-the-middle: `suffix` on `/v1/completions` for models whose tokenizer declares it.
 - Codex's remote compaction (a `compaction_trigger` item) is answered with one compaction item.
 - Console: live conversation, started from the chat's or the agent's message box, hands-free or while a key is held, with captions, camera and screen, and work handed to the background; its choices are in **Settings → Live conversation**.
-- Console: Qwen Code and Gemini CLI beside the four agents above. Each writes and runs only after you allow it; a project's own settings cannot allow anything. The engine's tools can be lent to an agent for a session.
+- Console: Qwen Code and Gemini CLI beside opencode, Codex, Claude Code and pi. Each writes and runs only after you allow it; a project's own settings cannot allow anything. The engine's tools can be lent to an agent for a session.
 - Console: `@` names a tool, a skill, a note or a file in the message box; sound and video can be attached; an answer can be translated, read aloud, kept as a note or taken to another page; your own message can be copied or gone back to; search finds words inside chats.
 - Console: pages for projects, groups of models that talk together, notes, and all works.
 - Downloads can be paused, resumed and moved to the front, in the console and through the API.
@@ -243,7 +243,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A message with a picture, video or sound reaches the chat template with its text parts as they were sent, as the model maker's own processor does: the engine no longer joins neighbouring parts or adds a space after the medium.
 - A console updated while it runs no longer tells the new page that a newer version exists.
 - A turn that follows its own reply no longer reads a checkpoint of the conversation from the SSD first and then throws it away: the held reply reaches farther (about 250 ms of a turn a few seconds after the last at 150K tokens).
-- A chat that arrives while a background request (a worker agent, a batch) is at work no longer waits for that turn: on the packed Qwen3.5 layer the background turn reads its prompt in short steps and looks for it between them (9B at 200K tokens: median first token 196 ms before, about 100 ms now), and does not start a new one within 1.5 seconds of the last chat (`YUNSHU_BACKGROUND_LINGER_S`). `queue_wait_ms` now includes the wait for the GPU thread before the request could be submitted. A job outside the server (gpuq) is stopped when a request is counted, not up to two seconds later.
+- A chat that arrives while a background request (a worker agent, a batch) is at work no longer waits for that turn: on the packed Qwen3.5 layer the background turn reads its prompt in short steps and looks for it between them (9B at 200K tokens: median first token 196 ms before, about 100 ms now), and does not start a new one within 1.5 seconds of the last chat (`YUNSHU_BACKGROUND_LINGER_S`). `queue_wait_ms` now includes the wait for the GPU thread before the request could be submitted. A job outside the server is stopped when a request is counted, not up to two seconds later.
 - A prefix cache on the SSD is no longer shared between two values of `YUNSHU_QUANT_CONFIG` (weights quantized in memory), nor between two shares of the ANE feed-forward split.
 - Voice cloning: a relative `ref_audio` path names a file under `YUNSHU_MEDIA_DIR` only; it was opened below the directory the server runs in. A recording that cannot be decoded leaves no temporary file, and a long one no longer stops the server while it is read.
 - A long conversation with a picture no longer holds the server before each reply: its prompt was read once for every stored turn (2.4 s seen).
