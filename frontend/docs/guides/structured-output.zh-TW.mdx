@@ -170,6 +170,12 @@ r = client.chat.completions.create(
 ```python
 import anthropic
 
+schema = {
+    "type": "object",
+    "properties": {"city": {"type": "string"}, "population": {"type": "integer"}},
+    "required": ["city", "population"],
+}
+
 client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="sk-local")
 
 msg = client.messages.create(
