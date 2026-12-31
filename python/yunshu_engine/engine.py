@@ -3304,6 +3304,31 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         """Whether ``start`` ran and ``stop`` has not."""
         return bool(self._running)
 
+    def can_duplex(self) -> bool:
+        """The served gate, promoted by the lead after the live-model qualification."""
+        from .arch.formats.senses import of
+
+        return of(self._config).served_full_duplex
+
+    def duplex_voices(self) -> list[str]:
+        """Local reference voices; alloy selects the checkpoint's first voice."""
+        voices = (self._config.get("yunshu_speech") or {}).get("voices") or {}
+        return ["alloy", *sorted(name.lower() for name in voices)]
+
+    async def open_duplex(
+        self, *, voice="alloy", instructions="", tools=None, temperature=0.7
+    ):
+        """Internal qualification and Realtime entry: one persistent round-driver row."""
+        from .duplex_session import open_session
+
+        return await open_session(
+            self,
+            voice=voice,
+            instructions=instructions,
+            tools=tools or [],
+            temperature=temperature,
+        )
+
     @property
     def is_embedding_only(self) -> bool:
         """Whether this checkpoint only serves embeddings (read once from its files)."""

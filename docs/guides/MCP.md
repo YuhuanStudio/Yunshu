@@ -37,8 +37,11 @@ The tools exposed are:
 | `generate` | Text generation. The `model` argument names the served model; every authenticated inference key shares the same model set. Output is capped at 8192 tokens. |
 | `synthesize_speech` | Text to speech. |
 | `generate_image` | Image generation. |
+| `edit_image` | Change a picture (`image` base64, `prompt`, optional `mask`). An image-to-image model only redraws from it, and the result says so. |
+| `transcribe_audio` | The words of an audio or video file (`audio` base64, `format`, optional `language`). |
+| `read_image_text` | OCR of a picture (`image` base64). |
 
-All three are annotated read-only, not destructive, closed-world; `generate` also returns structured content (`text`, `finish_reason`, token counts). Connect with `claude mcp add --transport http yunshu http://127.0.0.1:8000/v1/mcp`, or a `[mcp_servers.yunshu]` `url` in Codex.
+The media tools load a model of their kind when none is loaded; `model` names one. All are annotated read-only, not destructive, closed-world; `generate` also returns structured content (`text`, `finish_reason`, token counts). Connect with `claude mcp add --transport http yunshu http://127.0.0.1:8000/v1/mcp`, or a `[mcp_servers.yunshu]` `url` in Codex.
 
 Auth follows the rest of the server: with `YUNSHU_AUTH_TOKEN` set, send `Authorization: Bearer <token>`. An
 MCP permission or auth denial comes back as a JSON-RPC error object (with the denial's HTTP status), not an OpenAI-style error envelope.
@@ -84,6 +87,7 @@ array is used only when the file does not exist. File changes apply within about
 |---|---|
 | `transport` | `stdio`, `sse` or `streamable_http`. Without it: `streamable_http` for an entry with a `url`, else `stdio`. `type`, as other programs write it, is read too. |
 | `command`, `args`, `env` | stdio: the program, its arguments, and variables added to its environment. |
+| `env_vars` | stdio: names of variables of the server's own environment to pass on, e.g. `["HTTPS_PROXY", "GITHUB_TOKEN"]`. A program gets only `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations, `env` and these. |
 | `url`, `headers` | HTTP: the address and fixed headers. |
 | `auth` | HTTP, optional: how to sign in, see below. |
 | `enabled` | Default `true`. |

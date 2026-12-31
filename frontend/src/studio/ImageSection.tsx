@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Field,
@@ -63,7 +63,13 @@ import ContinueMenu from "../chat/ContinueMenu";
 import { useHandoff } from "../handoff.ts";
 import { CanWaitSwitch, useCanWait } from "./can-wait";
 import { newId, type StudioEntry } from "./studio-history";
-import { IMAGE_SIZES, imageStreamStep, pngHasAlpha } from "./studio-lib";
+import {
+  imageStreamStep,
+  pngHasAlpha,
+  sizesWithin,
+  upscaleSize,
+} from "./studio-lib";
+import { useModelCards } from "../model-takes.ts";
 import { postJson, postStream } from "./studio-net";
 
 const Lightbox = lazyPart(() =>
@@ -132,10 +138,35 @@ export function ImageSection({
   engine: Engine;
   visible?: boolean;
 }) {
-  const models = useServing(connection, engine, "draw");
-  const [model, setModel] = useChosenModel(models, connection.baseUrl, "draw");
+  const [mode, setMode] = useState<"generate" | "edit" | "upscale">("generate");
+  const drawers = useServing(connection, engine, "draw");
+  const editors = useServing(connection, engine, "edit");
+  const cards = useModelCards(connection, engine.status?.models);
+  // a model that only makes pictures bigger has its own place
+  const upscalers = useMemo(
+    () => editors.filter((m) => cards.get(m.id)?.upscales),
+    [editors, cards],
+  );
+  const painters = useMemo(
+    () => drawers.filter((m) => !cards.get(m.id)?.upscales),
+    [drawers, cards],
+  );
+  const models = mode === "upscale" ? upscalers : painters;
+  // the default of "draw" never names an upscaler: that place keeps its own choice
+  const [painter, setPainter] = useChosenModel(
+    painters,
+    connection.baseUrl,
+    "draw",
+  );
+  const [bigger, setBigger] = useState("");
+  const model =
+    mode === "upscale"
+      ? (upscalers.find((m) => m.id === bigger)?.id ?? upscalers[0]?.id ?? "")
+      : painter;
+  const setModel = mode === "upscale" ? setBigger : setPainter;
   const takes = useTakes(connection, model);
-  const [mode, setMode] = useState<"generate" | "edit">("generate");
+  const [factor, setFactor] = useState(2);
+  const [softness, setSoftness] = useState<number | null>(null);
   const [prompt, setPrompt] = useState("");
   const [negative, setNegative] = useState("");
   const [size, setSize] = useState("1024x1024");
@@ -176,15 +207,19 @@ export function ImageSection({
   );
 
   const editing = mode === "edit";
-  const maxRefs = takes?.input_references?.max ?? MAX_REFS;
+  const upscaling = mode === "upscale";
+  const maxRefs = upscaling ? 1 : (takes?.input_references?.max ?? MAX_REFS);
+  const sizes = sizesWithin(takes?.size?.max);
+  // an upscaler has one step: nothing to choose
+  const stepped = takes?.num_inference_steps?.max !== 1;
   // without a card every field stands, and the engine refuses by name what the model cannot use
   const guided = !takes || !!takes.guidance_scale;
 
   const addRefs = (files: (File | Blob)[]) => {
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (!images.length) return;
-    setRefs((prev) => [...prev, ...images.map(asRef)].slice(0, maxRefs));
-    setMode("edit");
+    setRefs((prev) => [...prev, ...images.map(asRef)].slice(-maxRefs));
+    setMode((m) => (m === "upscale" ? m : "edit"));
   };
   const removeRef = (id: string) => {
     const gone = refs.find((r) => r.id === id);
@@ -217,7 +252,10 @@ export function ImageSection({
 
   const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
   const canGo =
-    !!model && prompt.trim() !== "" && (!editing || refs.length > 0);
+    !!model &&
+    (upscaling
+      ? refs.length > 0
+      : prompt.trim() !== "" && (!editing || refs.length > 0));
 
   const go = (variationOf?: StudioEntry) =>
     run.start(async (signal) => {
@@ -291,6 +329,38 @@ export function ImageSection({
           signal,
         );
         await keep(of(r), variationOf.title, { variation: true });
+        return;
+      }
+      if (upscaling) {
+        const source = refs[0].file;
+        const picture = await createImageBitmap(source);
+        const target = upscaleSize(
+          picture.width,
+          picture.height,
+          factor,
+          takes?.size?.max,
+        );
+        picture.close();
+        const r = await postJson<Made>(
+          connection,
+          "/images/edits",
+          {
+            json: {
+              image: await blobToB64(source),
+              model,
+              size: target,
+              response_format: "b64_json",
+              ...(softness !== null ? { softness } : {}),
+              ...(num(seed) !== undefined ? { seed: num(seed) } : {}),
+            },
+            headers: wait.headers(),
+          },
+          signal,
+        );
+        await keep(of(r), t("studio.image.upscaled", { size: target }), {
+          size: target,
+          upscale: factor,
+        });
         return;
       }
       if (editing) {
@@ -431,16 +501,20 @@ export function ImageSection({
           ? undefined
           : !model
             ? t("studio.noModel")
-            : !prompt.trim()
+            : !upscaling && !prompt.trim()
               ? t("studio.why.prompt")
-              : editing && !refs.length
+              : (editing || upscaling) && !refs.length
                 ? t("studio.why.file")
                 : undefined
       }
       onClick={() => void go()}
       data-testid="image-go"
     >
-      {editing ? t("studio.image.runEdit") : t("studio.image.run")}
+      {upscaling
+        ? t("studio.image.runUpscale")
+        : editing
+          ? t("studio.image.runEdit")
+          : t("studio.image.run")}
     </Button>
   );
   const controls = (
@@ -452,6 +526,14 @@ export function ImageSection({
         options={[
           { value: "generate", label: t("studio.image.generate") },
           { value: "edit", label: t("studio.image.edit") },
+          ...(upscalers.length
+            ? [
+                {
+                  value: "upscale" as const,
+                  label: t("studio.image.upscale"),
+                },
+              ]
+            : []),
         ]}
       />
       <StudioModelField
@@ -460,243 +542,298 @@ export function ImageSection({
         onChange={setModel}
         label={t("studio.model")}
       />
-      <Field label={t("studio.image.prompt")}>
-        <Textarea
-          autoGrow
-          maxRows={16}
-          rows={4}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canGo) {
-              e.preventDefault();
-              void go();
-            }
-          }}
-          placeholder={
-            editing
-              ? t("studio.image.editPlaceholder")
-              : t("studio.image.placeholder")
-          }
-          data-testid="image-prompt"
-        />
-      </Field>
-      <Field label={t("studio.style.label")}>
-        <Picker
-          className="w-full"
-          aria-label={t("studio.style.label")}
-          value=""
-          searchable={false}
-          options={STYLES.map((key) => ({
-            value: key,
-            // i18n-keys: studio.style.
-            label: tr(`studio.style.${key}.name`),
-            description: tr(`studio.style.${key}.words`),
-          }))}
-          labels={{ placeholder: t("studio.style.add") }}
-          onChange={(key: string) => {
-            // the words go into the prompt, where they can be read and changed
-            const words = tr(`studio.style.${key}.words`);
-            setPrompt((p) => (p.trim() ? `${p.trim()}, ${words}` : words));
-          }}
-        />
-      </Field>
-      {editing && (
+      {upscaling && (
         <>
-          <Field
-            label={t("studio.image.refs", { n: refs.length, max: maxRefs })}
-            hint={t("studio.image.refsHint")}
-          >
+          <Field label={t("studio.image.source")}>
             <div data-testid="image-refs">
               <FileDropzone
                 accept="image/*"
-                multiple
-                maxFiles={maxRefs}
                 labels={dropLabels()}
                 icon={<ImagePlus />}
                 label={t("studio.image.drop")}
-                hint={t("studio.image.dropHint")}
                 items={refs.map((r, i) => listed(r, String(i + 1)))}
                 onFiles={addRefs}
                 onRemove={removeRef}
               />
             </div>
           </Field>
-        </>
-      )}
-      <Field label={t("studio.image.size")}>
-        <Select value={size} onValueChange={setSize}>
-          <SelectTrigger aria-label={t("studio.image.size")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {IMAGE_SIZES.map((s) => (
-              <SelectItem key={s} value={s}>
-                {s.replace("x", " × ")}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <Field label={t("studio.image.count")}>
-        <SegmentedTray
-          aria-label={t("studio.image.count")}
-          value={String(count)}
-          onChange={(v) => setCount(Number(v))}
-          options={[1, 2, 3, 4].map((n) => ({
-            value: String(n),
-            label: String(n),
-          }))}
-        />
-      </Field>
-      <MoreSettings>
-        {takes?.lora && (
-          <p className="m-0 text-xs text-muted-foreground">
-            {t("studio.image.loraHint")}
-          </p>
-        )}
-        {guided && (
-          <Field
-            label={t("studio.image.negative")}
-            hint={takes ? undefined : t("studio.image.guidedOnly")}
-          >
-            <Textarea
-              autoGrow
-              maxRows={8}
-              rows={2}
-              value={negative}
-              onChange={(e) => setNegative(e.target.value)}
+          <Field label={t("studio.image.factor")}>
+            <SegmentedTray
+              aria-label={t("studio.image.factor")}
+              value={String(factor)}
+              onChange={(v) => setFactor(Number(v))}
+              options={[2, 3, 4].map((n) => ({
+                value: String(n),
+                label: `${n}×`,
+              }))}
             />
           </Field>
-        )}
-        {editing && (
-          <>
-            {takes?.mask && (
-              <Field
-                label={t("studio.image.mask")}
-                hint={t("studio.image.maskHint")}
-              >
-                <FileDropzone
-                  accept="image/png,image/webp"
-                  labels={dropLabels()}
-                  label={t("studio.image.drop")}
-                  items={mask ? [listed(mask, "mask")] : []}
-                  onFiles={(f) => one(setMask, f[0] ?? null)}
-                  onRemove={() => one(setMask, null)}
-                />
-              </Field>
-            )}
-            {takes?.denoise_strength && (
-              <Field
-                label={t("studio.image.strength", {
-                  x:
-                    strength === null
-                      ? t("studio.engineDefault")
-                      : strength.toFixed(2),
-                })}
-                hint={t("studio.image.strengthHint")}
-              >
-                <Slider
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={[
-                    strength ?? Number(takes.denoise_strength.default ?? 0.6),
-                  ]}
-                  onValueChange={(v) => setStrength(v[0] ?? null)}
-                  label={t("studio.image.strength", {
-                    x: (strength ?? 0).toFixed(2),
-                  })}
-                />
-              </Field>
-            )}
-          </>
-        )}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t("studio.steps")}>
-            <NumberInput
-              allowEmpty
-              steppers={false}
-              min={1}
-              max={100}
-              value={steps === "" ? undefined : Number(steps)}
-              onChange={(v) => setSteps(v === undefined ? "" : String(v))}
-              placeholder={String(
-                takes?.num_inference_steps?.default ??
-                  t("studio.engineDefault"),
-              )}
-            />
-          </Field>
-          {guided && (
-            <Field label={t("studio.image.guidance")}>
-              <NumberInput
-                allowEmpty
-                steppers={false}
-                min={0}
-                max={30}
-                step={0.5}
-                value={guidance === "" ? undefined : Number(guidance)}
-                onChange={(v) => setGuidance(v === undefined ? "" : String(v))}
-                placeholder={t("studio.engineDefault")}
-              />
-            </Field>
-          )}
-        </div>
-        <Field label={t("studio.seed")}>
-          <SeedField value={seed} onChange={setSeed} />
-        </Field>
-        {!editing && takes?.control_image && (
           <Field
-            label={t("studio.image.control")}
-            hint={t("studio.image.controlHint")}
-          >
-            <FileDropzone
-              accept="image/png,image/jpeg,image/webp"
-              labels={dropLabels()}
-              label={t("studio.image.drop")}
-              items={control ? [listed(control, "control")] : []}
-              onFiles={(f) => one(setControl, f[0] ?? null)}
-              onRemove={() => one(setControl, null)}
-            />
-          </Field>
-        )}
-        {!editing && takes?.control_image && control && (
-          <Field
-            label={t("studio.image.controlScale", {
-              x:
-                controlScale === null
-                  ? t("studio.engineDefault")
-                  : controlScale.toFixed(2),
+            label={t("studio.image.softness", {
+              x: (softness ?? Number(takes?.softness?.default ?? 0)).toFixed(2),
             })}
+            hint={t("studio.image.softnessHint")}
           >
             <Slider
               min={0}
-              max={2}
+              max={1}
               step={0.05}
-              value={[controlScale ?? 1]}
-              onValueChange={(v) => setControlScale(v[0] ?? null)}
-              label={t("studio.image.controlScale", {
-                x: (controlScale ?? 1).toFixed(2),
+              value={[softness ?? Number(takes?.softness?.default ?? 0)]}
+              onValueChange={(v) => setSoftness(v[0] ?? null)}
+              label={t("studio.image.softness", {
+                x: (softness ?? 0).toFixed(2),
               })}
             />
           </Field>
-        )}
-        <Field
-          layout="row"
-          label={t("studio.image.transparent")}
-          hint={t("studio.image.transparentHint")}
-        >
-          <Switch checked={transparent} onCheckedChange={setTransparent} />
-        </Field>
-        <Field
-          layout="row"
-          label={t("studio.image.metadata")}
-          hint={t("studio.image.metadataHint")}
-        >
-          <Switch checked={metadata} onCheckedChange={setMetadata} />
-        </Field>
-        <CanWaitSwitch wait={wait} />
-      </MoreSettings>
+        </>
+      )}
+      {!upscaling && (
+        <>
+          <Field label={t("studio.image.prompt")}>
+            <Textarea
+              autoGrow
+              maxRows={16}
+              rows={4}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canGo) {
+                  e.preventDefault();
+                  void go();
+                }
+              }}
+              placeholder={
+                editing
+                  ? t("studio.image.editPlaceholder")
+                  : t("studio.image.placeholder")
+              }
+              data-testid="image-prompt"
+            />
+          </Field>
+          <Field label={t("studio.style.label")}>
+            <Picker
+              className="w-full"
+              aria-label={t("studio.style.label")}
+              value=""
+              searchable={false}
+              options={STYLES.map((key) => ({
+                value: key,
+                // i18n-keys: studio.style.
+                label: tr(`studio.style.${key}.name`),
+                description: tr(`studio.style.${key}.words`),
+              }))}
+              labels={{ placeholder: t("studio.style.add") }}
+              onChange={(key: string) => {
+                // the words go into the prompt, where they can be read and changed
+                const words = tr(`studio.style.${key}.words`);
+                setPrompt((p) => (p.trim() ? `${p.trim()}, ${words}` : words));
+              }}
+            />
+          </Field>
+          {editing && (
+            <>
+              <Field
+                label={t("studio.image.refs", { n: refs.length, max: maxRefs })}
+                hint={t("studio.image.refsHint")}
+              >
+                <div data-testid="image-refs">
+                  <FileDropzone
+                    accept="image/*"
+                    multiple
+                    maxFiles={maxRefs}
+                    labels={dropLabels()}
+                    icon={<ImagePlus />}
+                    label={t("studio.image.drop")}
+                    hint={t("studio.image.dropHint")}
+                    items={refs.map((r, i) => listed(r, String(i + 1)))}
+                    onFiles={addRefs}
+                    onRemove={removeRef}
+                  />
+                </div>
+              </Field>
+            </>
+          )}
+          <Field label={t("studio.image.size")}>
+            <Select value={size} onValueChange={setSize}>
+              <SelectTrigger aria-label={t("studio.image.size")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sizes.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s.replace("x", " × ")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label={t("studio.image.count")}>
+            <SegmentedTray
+              aria-label={t("studio.image.count")}
+              value={String(count)}
+              onChange={(v) => setCount(Number(v))}
+              options={[1, 2, 3, 4].map((n) => ({
+                value: String(n),
+                label: String(n),
+              }))}
+            />
+          </Field>
+        </>
+      )}
+      {!upscaling && (
+        <MoreSettings>
+          {takes?.lora && (
+            <p className="m-0 text-xs text-muted-foreground">
+              {t("studio.image.loraHint")}
+            </p>
+          )}
+          {guided && (
+            <Field
+              label={t("studio.image.negative")}
+              hint={takes ? undefined : t("studio.image.guidedOnly")}
+            >
+              <Textarea
+                autoGrow
+                maxRows={8}
+                rows={2}
+                value={negative}
+                onChange={(e) => setNegative(e.target.value)}
+              />
+            </Field>
+          )}
+          {editing && (
+            <>
+              {takes?.mask && (
+                <Field
+                  label={t("studio.image.mask")}
+                  hint={t("studio.image.maskHint")}
+                >
+                  <FileDropzone
+                    accept="image/png,image/webp"
+                    labels={dropLabels()}
+                    label={t("studio.image.drop")}
+                    items={mask ? [listed(mask, "mask")] : []}
+                    onFiles={(f) => one(setMask, f[0] ?? null)}
+                    onRemove={() => one(setMask, null)}
+                  />
+                </Field>
+              )}
+              {takes?.denoise_strength && (
+                <Field
+                  label={t("studio.image.strength", {
+                    x:
+                      strength === null
+                        ? t("studio.engineDefault")
+                        : strength.toFixed(2),
+                  })}
+                  hint={t("studio.image.strengthHint")}
+                >
+                  <Slider
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={[
+                      strength ?? Number(takes.denoise_strength.default ?? 0.6),
+                    ]}
+                    onValueChange={(v) => setStrength(v[0] ?? null)}
+                    label={t("studio.image.strength", {
+                      x: (strength ?? 0).toFixed(2),
+                    })}
+                  />
+                </Field>
+              )}
+            </>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            {stepped && (
+              <Field label={t("studio.steps")}>
+                <NumberInput
+                  allowEmpty
+                  steppers={false}
+                  min={1}
+                  max={100}
+                  value={steps === "" ? undefined : Number(steps)}
+                  onChange={(v) => setSteps(v === undefined ? "" : String(v))}
+                  placeholder={String(
+                    takes?.num_inference_steps?.default ??
+                      t("studio.engineDefault"),
+                  )}
+                />
+              </Field>
+            )}
+            {guided && (
+              <Field label={t("studio.image.guidance")}>
+                <NumberInput
+                  allowEmpty
+                  steppers={false}
+                  min={0}
+                  max={30}
+                  step={0.5}
+                  value={guidance === "" ? undefined : Number(guidance)}
+                  onChange={(v) =>
+                    setGuidance(v === undefined ? "" : String(v))
+                  }
+                  placeholder={t("studio.engineDefault")}
+                />
+              </Field>
+            )}
+          </div>
+          <Field label={t("studio.seed")}>
+            <SeedField value={seed} onChange={setSeed} />
+          </Field>
+          {!editing && takes?.control_image && (
+            <Field
+              label={t("studio.image.control")}
+              hint={t("studio.image.controlHint")}
+            >
+              <FileDropzone
+                accept="image/png,image/jpeg,image/webp"
+                labels={dropLabels()}
+                label={t("studio.image.drop")}
+                items={control ? [listed(control, "control")] : []}
+                onFiles={(f) => one(setControl, f[0] ?? null)}
+                onRemove={() => one(setControl, null)}
+              />
+            </Field>
+          )}
+          {!editing && takes?.control_image && control && (
+            <Field
+              label={t("studio.image.controlScale", {
+                x:
+                  controlScale === null
+                    ? t("studio.engineDefault")
+                    : controlScale.toFixed(2),
+              })}
+            >
+              <Slider
+                min={0}
+                max={2}
+                step={0.05}
+                value={[controlScale ?? 1]}
+                onValueChange={(v) => setControlScale(v[0] ?? null)}
+                label={t("studio.image.controlScale", {
+                  x: (controlScale ?? 1).toFixed(2),
+                })}
+              />
+            </Field>
+          )}
+          <Field
+            layout="row"
+            label={t("studio.image.transparent")}
+            hint={t("studio.image.transparentHint")}
+          >
+            <Switch checked={transparent} onCheckedChange={setTransparent} />
+          </Field>
+          <Field
+            layout="row"
+            label={t("studio.image.metadata")}
+            hint={t("studio.image.metadataHint")}
+          >
+            <Switch checked={metadata} onCheckedChange={setMetadata} />
+          </Field>
+          <CanWaitSwitch wait={wait} />
+        </MoreSettings>
+      )}
     </>
   );
 

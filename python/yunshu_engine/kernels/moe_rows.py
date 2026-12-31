@@ -30,7 +30,7 @@ import logging
 import re
 from typing import Any
 
-from ..blocks.owned import ClassSwaps, unbound_class
+from ..blocks.owned import ClassSwaps, derived_class, unbound_class
 from . import install_registry
 
 logger = logging.getLogger(__name__)
@@ -38,7 +38,6 @@ logger = logging.getLogger(__name__)
 MAX_ROWS = 8
 SORT_AT = 64  # SwitchGLU sorts the routes of a call once indices.size reaches this (upstream constant)
 _SWAPS = ClassSwaps()
-_CLASSES: dict[tuple[type, type], type] = {}
 _ACTIVE = {"rows": 0}  # rows of the batched call being run (0: none)
 STATS = {
     "calls": 0,
@@ -386,14 +385,7 @@ def _swap(module: Any, mixin: type) -> bool:
     cls = type(module)
     if issubclass(cls, mixin):
         return False
-    swapped = _CLASSES.get((cls, mixin))
-    if swapped is None:
-        swapped = _CLASSES[(cls, mixin)] = type(
-            cls.__name__,
-            (mixin, cls),
-            {"__module__": cls.__module__, "__qualname__": cls.__qualname__},
-        )
-    _SWAPS.swap(module, swapped)
+    _SWAPS.swap(module, derived_class(cls, mixin))
     install_registry.touched("kernels.moe_rows")
     return True
 

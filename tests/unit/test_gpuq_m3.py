@@ -1284,14 +1284,32 @@ def test_job_env_drops_agent_session_credentials():
     env = mod._job_env(
         {
             "PATH": "/bin",
-            "HF_TOKEN": "keep",
+            "HOME": "/h",
+            "YUNSHU_DRAFT": "off",
+            "TFB_OUT": "/o",
+            "YUNSHU_AUTH_DISABLED": "true",
+            "HF_HUB_OFFLINE": "1",
+            "HF_TOKEN": "secret",
+            "YUNSHU_AUTH_TOKEN": "secret",
+            "ANTHROPIC_AUTH_TOKEN": "secret",
+            "ANTHROPIC_CUSTOM_HEADERS": "secret",
+            "OPENAI_API_KEY": "secret",
             "CLAUDE_CODE_MESSAGING_TOKEN": "secret",
-            "CLAUDE_CODE_ENTRYPOINT": "cli",
+            "XDG_SESSION_ID": "1",
             "GIT_ASKPASS": "/x",
-            "VSCODE_GIT_ASKPASS_MAIN": "/y",
+            "SOMETHING_ELSE": "1",
         }
     )
-    assert env == {"PATH": "/bin", "HF_TOKEN": "keep"}
+    assert env == {
+        "PATH": "/bin",
+        "HOME": "/h",
+        "YUNSHU_DRAFT": "off",
+        "TFB_OUT": "/o",
+        "YUNSHU_AUTH_DISABLED": "true",
+        "HF_HUB_OFFLINE": "1",
+    }
+    asked = mod._job_env({"SOMETHING_ELSE": "1", "GPUQ_ENV_PASS": "SOMETHING_ELSE"})
+    assert asked == {"SOMETHING_ELSE": "1", "GPUQ_ENV_PASS": "SOMETHING_ELSE"}
 
 
 def test_failed_remote_collection_still_records_device(queue, monkeypatch, tmp_path):

@@ -888,3 +888,47 @@ async def test_long_arguments_keep_flowing_through_every_api(
             e for e in events if e["type"] == "response.function_call_arguments.delta"
         ]
     assert len(pieces) >= len(updates)
+
+
+# The model ends its turn by itself inside a call (natural stop, no limit): a call is sent with what was
+# written out or not at all, never with a number cut short or with arguments made up.
+_STOP_TOOLS = [
+    TOOLS[0],
+    {
+        "name": "Bash",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string"},
+                "timeout": {"type": "integer"},
+            },
+        },
+    },
+]
+_STOP_ARGS = {"command": "rm -rf /w/build/output", "timeout": 600}
+
+
+@pytest.mark.parametrize("name", ALL)
+def test_a_call_the_model_stopped_writing_is_never_sent_with_other_arguments(name):
+    fmt, case = _format(name)
+    formats = (fmt, *tf.fallback_formats())
+    done = case.head + case.block(*FIRST) + case.sep
+    second = case.block("Bash", _STOP_ARGS)
+    allowed = [_STOP_ARGS]
+    if name == "upstream:qwen3_coder":
+        # a closed parameter with nothing open behind it is a finished call without its closer
+        allowed.append({"command": _STOP_ARGS["command"]})
+    for cut in range(1, len(second) + 1):
+        text = done + second[:cut]
+        st = ToolCallStreamer(formats, tools=_STOP_TOOLS)
+        outs = []
+        for i in range(0, len(text), 3):
+            outs += st.process_token(text[i : i + 3])
+        outs += st.flush(cut=False)
+        whole, _ = tf.parse_tool_output(text, formats, _STOP_TOOLS)
+        for got in (
+            _calls(outs),
+            [(c["name"], json.loads(c["arguments"])) for c in whole],
+        ):
+            assert all(a in allowed for n, a in got if n == "Bash"), (second[:cut], got)
+            assert got[:1] == [FIRST], (second[:cut], got)

@@ -6,6 +6,8 @@ import ipaddress
 
 from fastapi import Request
 
+from yunshu_engine import settings
+
 from .net.loopback import is_this_machine_name, is_this_machine_peer
 
 _READS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -13,6 +15,53 @@ CROSS_ORIGIN_MESSAGE = (
     "Refused: this page was not served from the address it is writing to (its Origin differs from Host), so it "
     "does not count as the person at this Mac. Use the console's own page, or send an admin key."
 )
+
+
+# headers only a proxy adds. ``X-Forwarded-For`` and ``X-Real-IP`` are read below: the console adds the first.
+_PROXY_HEADERS = frozenset(
+    {
+        "via",
+        "cf-connecting-ip",
+        "cf-ray",
+        "cf-visitor",
+        "true-client-ip",
+        "x-client-ip",
+        "x-cluster-client-ip",
+        "x-original-forwarded-for",
+        "x-envoy-external-address",
+        "fastly-client-ip",
+        "tailscale-user-login",
+    }
+)
+
+
+def came_through_proxy(headers) -> bool:
+    """A header says a proxy passed this request on, so the peer's address says nothing about who sent it."""
+    for name in headers:
+        key = name.lower()
+        if key in _PROXY_HEADERS:
+            return True
+        if key.startswith("x-forwarded-") and key != "x-forwarded-for":
+            return True
+    return False
+
+
+def owner_rule() -> str:
+    """One line for the start log and ``yunshu doctor``: who counts as the owner of this server."""
+    if settings.get("YUNSHU_BEHIND_PROXY"):
+        return (
+            "Owner: only a caller with the admin token or an admin key "
+            "(YUNSHU_BEHIND_PROXY is on: no address makes an owner)."
+        )
+    token = (
+        "the admin token or an admin key; the console lends the token to "
+        if settings.get("YUNSHU_AUTH_TOKEN")
+        else ""
+    )
+    return (
+        f"Owner: {token}any program or account on this Mac that connects directly. "
+        "Behind a proxy or tunnel set YUNSHU_BEHIND_PROXY=1."
+    )
 
 
 def cross_origin_write(conn) -> bool:
@@ -65,13 +114,18 @@ def this_machine(request: Request) -> bool:
     True only when the socket peer is this machine (loopback, or one of its own addresses: its browser using the
     LAN address), every address of the forwarded-for chain (the console process adds the browser's) is too, and
     Host and Origin name this machine. A LAN or remote browser behind the console, or a hostile web page, is not.
-    No header can turn a remote peer into this machine."""
+    No header can turn a remote peer into this machine. A request a proxy passed on is not this machine, and
+    with ``YUNSHU_BEHIND_PROXY`` none is: there the address is the proxy's."""
     from urllib.parse import urlsplit
 
+    if settings.get("YUNSHU_BEHIND_PROXY"):
+        return False
     client = getattr(request, "client", None)
     if client is None or not is_this_machine_peer(client.host):
         return False
     headers = request.headers
+    if came_through_proxy(headers):
+        return False
     xff = headers.get("x-forwarded-for")
     if xff and not all(is_this_machine_peer(h.strip()) for h in xff.split(",")):
         return False
@@ -114,7 +168,9 @@ def is_guarded_write(path: str, method: str) -> bool:
     path = path.rstrip("/")
     if method == "POST" and path == "/v1/yunshu/downloads":
         guarded = True  # a finished download registers the model by itself
-    elif path in ("/v1/yunshu/config", "/v1/yunshu/cors"):
+    elif path in ("/v1/yunshu/config", "/v1/yunshu/cors") or path.startswith(
+        "/v1/yunshu/session-secrets"
+    ):
         guarded = True
     else:
         guarded = any(

@@ -49,12 +49,19 @@ interface Plan {
   /** How many tool calls of a reply fail. */
   failures?: number;
   drawFails?: string;
+  /** The chat model takes a video itself and hears it. */
+  watches?: boolean;
 }
 
 async function open(page: Page, plan: Plan = {}) {
   const sent: Sent[] = [];
   const models = [
-    row("seer", "llm", ["text", "image"], ["text"]),
+    row(
+      "seer",
+      "llm",
+      ["text", "image", ...(plan.watches ? ["audio", "video"] : [])],
+      ["text"],
+    ),
     row(
       "painter",
       "image_gen",
@@ -67,7 +74,12 @@ async function open(page: Page, plan: Plan = {}) {
     row("voice", "tts", ["text"], ["audio"]),
   ];
   const cards = [
-    card("seer", CHAT, true),
+    card(
+      "seer",
+      CHAT,
+      true,
+      plan.watches ? { audio: { video_sound: true } } : {},
+    ),
     card("painter", ["/v1/images/generations", "/v1/images/edits"], false, {
       request_parameters: { denoise_strength: {} },
     }),
@@ -317,6 +329,18 @@ test("a video goes as pictures and the words of its sound", async ({
   const body = sent.find((s) => s.path === "/v1/responses")!.body;
   expect(body.match(/"input_image"/g)).toHaveLength(8);
   expect(body).toContain("Its sound track, written down");
+});
+
+test("a model that takes video is sent the video itself", async ({ page }) => {
+  const sent = await open(page, { watches: true });
+  await attach(page, "clip.webm", "video/webm", WEBM);
+  await expect(page.getByTestId("media-reach")).toContainText("影片");
+  await box(page).fill("what is in it?");
+  await send(page).click();
+  await expect(page.getByTestId("playground")).toContainText("word5");
+  const body = sent.find((s) => s.path === "/v1/responses")!.body;
+  expect(body.match(/"input_video"/g)).toHaveLength(1);
+  expect(body).not.toContain('"input_image"');
 });
 
 test('"@read aloud" speaks with one request and the reply plays', async ({

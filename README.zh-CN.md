@@ -36,7 +36,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve
 ```
 
-打开 <http://127.0.0.1:8100/console/>，点消息框下方的**加载**，就可以开始输入。上面的模型适合 16 GB 及以上内存的 Mac。`yunshu doctor` 检查你的 Mac，`yunshu doctor -m <model>` 告诉你某个模型放不放得下。
+打开 <http://127.0.0.1:8100/console/>，发出第一条消息；如果控制台让你加载模型，点**加载**。上面的模型适合 16 GB 及以上内存的 Mac。`yunshu doctor` 检查你的 Mac，`yunshu doctor -m <model>` 告诉你某个模型放不放得下。
 
 从 0.1.x 升级？请先看[有哪些变化](frontend/docs/getting-started/upgrade.zh-CN.mdx)：这是一个全新的应用，旧控制台存在浏览器里的对话不会迁移过来。
 
@@ -124,7 +124,7 @@ flowchart TB
 | 更强的对话与代理 | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
 | 长时间的代理任务 | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
 | 我们调优过的最大模型 | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen 社区许可 |
-| 能听、能看、能说（在你的 Mac 上转换） | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
+| 能听、能看、能说（[在你的 Mac 上转换](docs/guides/MINICPM_O.md)） | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
 | 生成图片 | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
 | 生成带声音的视频 | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | 见[指南](docs/guides/VIDEO.md) | MiniMax H3：欧盟、英国、韩国、美国不可使用 |
 | 把语音写成文字 | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |

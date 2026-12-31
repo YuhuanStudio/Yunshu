@@ -310,8 +310,12 @@ test("tools tester: invalid definitions block the send with a reason; a tool rou
   await headerMenu(page, "工具測試");
   const dialog = page.getByTestId("tools-tester");
   await dialog.getByLabel("工具定義 (JSON)").fill("[");
-  await expect(dialog.getByTestId("defs-status")).toContainText("不是合法 JSON");
-  await expect(dialog.getByRole("button", { name: "送出第一輪" })).toBeDisabled();
+  await expect(dialog.getByTestId("defs-status")).toContainText(
+    "不是合法 JSON",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "送出第一輪" }),
+  ).toBeDisabled();
   await dialog.getByLabel("工具定義 (JSON)").fill(
     JSON.stringify([
       {
@@ -321,7 +325,10 @@ test("tools tester: invalid definitions block the send with a reason; a tool rou
           parameters: {
             type: "object",
             required: ["city"],
-            properties: { city: { type: "string" }, unit: { enum: ["c", "f"] } },
+            properties: {
+              city: { type: "string" },
+              unit: { enum: ["c", "f"] },
+            },
           },
         },
       },
@@ -335,10 +342,21 @@ test("tools tester: invalid definitions block the send with a reason; a tool rou
   await expect(call).toContainText("$.city required");
   await dialog.getByLabel("回傳給 get_weather 的結果").fill('{"temp": 20}');
   await dialog.getByRole("button", { name: "送回結果並繼續" }).click();
-  await expect(dialog.getByTestId("tool-final")).toContainText("It is 20 degrees.");
-  const second = bodies[1] as { messages: { role: string; content?: string; tool_call_id?: string }[] };
-  expect(second.messages.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
-  expect(second.messages[2]).toMatchObject({ tool_call_id: "call_1", content: '{"temp": 20}' });
+  await expect(dialog.getByTestId("tool-final")).toContainText(
+    "It is 20 degrees.",
+  );
+  const second = bodies[1] as {
+    messages: { role: string; content?: string; tool_call_id?: string }[];
+  };
+  expect(second.messages.map((m) => m.role)).toEqual([
+    "user",
+    "assistant",
+    "tool",
+  ]);
+  expect(second.messages[2]).toMatchObject({
+    tool_call_id: "call_1",
+    content: '{"temp": 20}',
+  });
 });
 
 test("structured output tester tells JSON from schema violations", async ({
@@ -349,12 +367,20 @@ test("structured output tester tells JSON from schema violations", async ({
     r.fulfill({ json: { object: "list", data: [{ id: "Qwen3.5-9B" }] } }),
   );
   await page.route("**/v1/chat/completions", (route) => {
-    const body = route.request().postDataJSON() as { response_format?: { type?: string } };
+    const body = route.request().postDataJSON() as {
+      response_format?: { type?: string };
+    };
     expect(body.response_format?.type).toBe("json_schema");
     return route.fulfill({
       json: {
         choices: [
-          { message: { role: "assistant", content: '{"city":"Taipei","temperature_c":"hot"}' }, finish_reason: "stop" },
+          {
+            message: {
+              role: "assistant",
+              content: '{"city":"Taipei","temperature_c":"hot"}',
+            },
+            finish_reason: "stop",
+          },
         ],
       },
     });

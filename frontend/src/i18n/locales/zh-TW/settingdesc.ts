@@ -13,7 +13,8 @@ const settingdesc = {
   YUNSHU_MODELS_DIR:
     "多模型模式的模型資料夾目錄（資料夾名稱即模型 id）；未設定時為 `~/.yunshu/models`，也是 `yunshu pull` 的下載位置。",
   YUNSHU_ICON_LOOKUP: "從公開網站取得缺少的模型和供應商圖示，並快取於本機。",
-  YUNSHU_HUB_LOOKUP: "到 Hugging Face Hub 查詢本機模型：誰用什麼方式做的，以及原模型的介紹、授權和語言。只送出公開的倉庫名稱。",
+  YUNSHU_HUB_LOOKUP:
+    "到 Hugging Face Hub 查詢本機模型：誰用什麼方式做的，以及原模型的介紹、授權和語言。只送出公開的倉庫名稱。",
   YUNSHU_HF_CACHE_MODELS:
     "多模型模式：同時提供 Hugging Face 快取中已有的模型（名稱衝突時以模型目錄為準）；`yunshu serve -m org/name` 無論如何都會使用快取副本。",
   YUNSHU_MODEL_TTL_SECONDS:
@@ -414,6 +415,8 @@ const settingdesc = {
     "狀態目錄：API 金鑰、主控台權杖、已儲存的物件、日誌與設定。第二個實例使用自己的值時不會動到第一個的資料。未設定：~/.yunshu。",
   YUNSHU_OPEN_LAN_TOOLS:
     "沒有權杖也沒有 API 金鑰時：允許其他機器使用付費網頁搜尋、程式碼執行與 MCP 伺服器。關閉（預設）：僅限這台 Mac。",
+  YUNSHU_BEHIND_PROXY:
+    "引擎或主控台前面有反向代理或通道時開啟：任何來源位址都不算擁有者，金鑰、設定、模型檔與程式代理在這台 Mac 上也要管理員權杖或管理員金鑰。關閉（預設）：這台 Mac 上直接連入的呼叫者就是擁有者。",
   YUNSHU_AGENT_FROM_LAN:
     "允許其他機器以管理員憑證操作主控台的程式代理。關閉（預設）：代理只回應這台 Mac，它會在這裡改檔案、執行指令。",
   YUNSHU_AGENT_ROOTS:

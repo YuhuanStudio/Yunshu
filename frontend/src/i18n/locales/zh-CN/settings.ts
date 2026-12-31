@@ -71,7 +71,7 @@ const settings: Shape<typeof zh> = {
   "appearance.languageHelp": "保存在此浏览器中；切换后立即生效。",
   "permissions.title": "模型操作权限",
   "permissions.description":
-    "加载与卸载需要服务允许的权限；若出现 401，请使用服务配置的 YUNSHU_AUTH_TOKEN。此页不会修改引擎启动参数或关闭验证。",
+    "加载与卸载需要服务允许的权限；若出现 401，请输入管理员密钥。此页不会修改引擎启动参数或关闭验证。",
   "admin.cancel": "取消",
   "admin.dismiss": "关闭",
   "admin.error.network": "连不上引擎，请确认服务仍在运行。",

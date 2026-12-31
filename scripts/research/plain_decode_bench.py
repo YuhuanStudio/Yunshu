@@ -58,7 +58,6 @@ def rate(first: float, last: float, tokens: int) -> float:
 
 def main() -> int:
     import httpx
-
     from lone_decode_bench import free_port
 
     ap = argparse.ArgumentParser()

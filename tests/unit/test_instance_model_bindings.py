@@ -58,7 +58,7 @@ def load(family, dtype, bits, chunked):
         from mlx_vlm.models.qwen3_5.config import TextConfig
         from mlx_vlm.models.qwen3_5.language import LanguageModel
 
-        from yunshu_engine.arch.qwen35.bindings import prepare
+        from yunshu_engine.kernels.model_bindings import prepare
 
         lm = LanguageModel(
             TextConfig(

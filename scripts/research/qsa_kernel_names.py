@@ -19,6 +19,7 @@ CODE = "Write a complete Python module that implements a thread-safe LRU cache w
 async def main(a) -> int:
     sys.path.insert(0, str(Path(a.src) / "python"))
     import mlx.core as mx
+
     from yunshu_engine import settings
     from yunshu_engine.arch.qwen4 import flashnext as fn
     from yunshu_engine.engine import Engine

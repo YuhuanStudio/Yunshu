@@ -14,7 +14,8 @@ const settingdesc = {
     "Directory of model folders for multi-model mode (folder name is the model id). Unset: `~/.yunshu/models`, which is also where `yunshu pull` downloads to.",
   YUNSHU_ICON_LOOKUP:
     "Fetch missing model and provider icons from public sites and cache them locally.",
-  YUNSHU_HUB_LOOKUP: "Look local models up on the Hugging Face Hub: who made each build and how, and the original model’s introduction, licence and languages. Only public repository names are sent.",
+  YUNSHU_HUB_LOOKUP:
+    "Look local models up on the Hugging Face Hub: who made each build and how, and the original model’s introduction, licence and languages. Only public repository names are sent.",
   YUNSHU_HF_CACHE_MODELS:
     "Multi-model mode: also offer models already in the Hugging Face cache (the models directory wins on name clashes). `yunshu serve -m org/name` uses a cached copy either way.",
   YUNSHU_MODEL_TTL_SECONDS:
@@ -434,6 +435,8 @@ const settingdesc = {
     "State directory: API keys, console tokens, stored objects, logs and config. A second instance with its own value leaves the first one's alone. Unset: ~/.yunshu.",
   YUNSHU_OPEN_LAN_TOOLS:
     "With no token and no API key: let callers from other machines use paid web search, code execution and MCP servers. Off (default): this Mac only.",
+  YUNSHU_BEHIND_PROXY:
+    "A reverse proxy or tunnel stands in front of the engine or the console: no address makes a caller the owner, and keys, settings, model files and the coding agent ask for the admin token or an admin key, also from this Mac. Off (default): a direct caller on this Mac is the owner.",
   YUNSHU_AGENT_FROM_LAN:
     "Let another machine drive the console's coding agent with an admin credential. Off (default): the agent answers only this Mac, where it edits files and runs commands.",
   YUNSHU_AGENT_ROOTS:

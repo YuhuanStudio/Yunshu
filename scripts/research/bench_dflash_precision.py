@@ -104,7 +104,7 @@ def main():
 
     model, processor = load(a.model)
     lm, tok = model.language_model, processor.tokenizer
-    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.model_bindings import prepare
 
     omlx.apply(lm, prepare(lm))
     lane_linear.convert(lm)

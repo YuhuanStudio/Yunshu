@@ -134,14 +134,27 @@ async def register_local(req: RegisterLocalRequest, request: Request) -> dict:
         raise HTTPException(409, "Model already registered")
 
     def validate():
+        from yunshu_engine.model_discovery import estimate_model_size, model_type_of
+
         path = Path(req.path).expanduser().resolve(strict=True)
-        config = json.loads((path / "config.json").read_text())
+        # as given too: a folder of the Hugging Face cache is named by its place there, not by where it links to
+        asked = Path(req.path).expanduser().absolute()
+        config_file = path / "config.json"
+        config = json.loads(config_file.read_text()) if config_file.exists() else {}
+        if not isinstance(config, dict):
+            raise ValueError("config.json must be an object")
         if (
-            not isinstance(config, dict)
-            or not isinstance(config.get("model_type"), str)
-            or not config["model_type"].strip()
+            not isinstance(config.get("model_type"), str)
+            or not str(config["model_type"]).strip()
         ):
-            raise ValueError("config.json requires a model_type")
+            # speech and picture models often name none (Kokoro), or have no config at all (mflux folders): the
+            # rule that finds them in the models directory decides
+            if model_type_of(asked).name not in ("TTS", "ASR", "IMAGE_GEN"):
+                raise ValueError("config.json requires a model_type")
+            complete, reason = weights_complete(path)
+            if not complete:
+                raise ValueError(reason)
+            return asked, estimate_model_size(path)
         weight_files = list(path.glob("*.safetensors"))
         index = path / "model.safetensors.index.json"
         if index.exists():

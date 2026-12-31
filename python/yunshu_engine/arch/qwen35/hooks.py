@@ -39,7 +39,7 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
         return {} if factor == 1 else {"yarn_factor": factor}
 
     def exact_speculative_verifier(self, lm=None) -> object:
-        from .bindings import prepare
+        from yunshu_engine.kernels.model_bindings import prepare
 
         if lm is None:
             from mlx_vlm.models.qwen3_5.speculative_verifier import (

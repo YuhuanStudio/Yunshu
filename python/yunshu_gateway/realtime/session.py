@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
+from yunshu_engine.arch.formats import senses
 from yunshu_engine.exceptions import MemoryError as EngineMemoryError
 from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_engine.model_manager import ModelType
@@ -33,6 +34,7 @@ from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs
 from . import (
     audio_codec,
+    duplex,
     events,
     executor,
     heard_audio,
@@ -47,7 +49,7 @@ from . import voice as voices
 from .conversation import Conversation, ConversationItem
 from .events import RealtimeEvent, _ResponseCancel
 from .live_transcript import LiveTurn
-from .session_config import SessionConfig
+from .session_config import Ask, SessionConfig
 from .speech_stream import SentenceFeed, heard, speakable
 
 if TYPE_CHECKING:
@@ -234,6 +236,8 @@ class RealtimeSession:
         # the flat schema (OpenAI-Beta: realtime=v1, and the legacy /realtime path).
         self.dialect = dialect
         self.session = SessionConfig()
+        self.session.extra_voices = Ask(self._speech_voices)
+        self.session.facts = Ask(self._model_facts)
         # Advertise the available output modality in session.created and session.updated.
         if dialect == "ga":
             if self._voice_available():
@@ -607,6 +611,8 @@ class RealtimeSession:
                 await self.ws.send_json(event)
         except Exception as e:
             logger.warning(f"Failed to send realtime event: {e}")
+            if self.__dict__.get("_duplex") is not None:
+                raise  # a vanished live client must release its persistent row
 
     # Lock to prevent interleaving of cancel-done events and new response events
     _send_lock: asyncio.Lock | None = None
@@ -631,16 +637,83 @@ class RealtimeSession:
         return getattr(getattr(entry, "model_type", None), "name", "")
 
     def _speech_entry(self) -> Any:
-        """The loaded model that speaks for this session."""
+        """The loaded model that speaks for this session: the one ``x_yunshu_speech_model`` names, else the first."""
         manager = getattr(self.registry, "model_manager", None)
-        return next(
+        want = getattr(getattr(self, "session", None), "x_yunshu_speech_model", None)
+        entries = [
+            e
+            for e in (manager.list_entries() if manager is not None else ())
+            if e.is_loaded and hasattr(e.engine, "synthesize")
+        ]
+        named = [e for e in entries if getattr(e, "model_id", None) == want]
+        return next(iter(named or entries), None)
+
+    def _speech_voices(self) -> list[str]:
+        engine = getattr(self._speech_entry(), "engine", None)
+        listed = getattr(engine, "list_voices", None)
+        return list(listed()) if callable(listed) else []
+
+    def _model_facts(self) -> dict[str, Any]:
+        """What the session says about its models: whether the one that answers hears the call itself and can talk
+        full duplex (the model card's words), which model speaks and with which voices."""
+        manager = getattr(self.registry, "model_manager", None)
+        engine = next(
             (
-                e
+                e.engine
                 for e in (manager.list_entries() if manager is not None else ())
-                if e.is_loaded and hasattr(e.engine, "synthesize")
+                if e.is_loaded and getattr(e, "model_id", None) == self.session.model
             ),
             None,
-        )
+        ) or getattr(self, "_initial_engine", None)
+        if engine is None:
+            get = getattr(self.registry, "get_engine", None)
+            engine = get() if callable(get) else None
+        config = getattr(engine, "_config", None)
+        duplex = False
+        if isinstance(config, dict):
+            has = senses.of(config)
+            duplex = has.full_duplex and has.served_full_duplex
+        facts: dict[str, Any] = {
+            "x_yunshu_model": {
+                "hears_directly": response_omni._omni_realtime_active(self.registry)
+                or heard_audio.audio_mode(engine) is not None,
+                "full_duplex": duplex,
+            }
+        }
+        if (speaker := self._speech_entry()) is not None:
+            facts["x_yunshu_speech_model"] = getattr(speaker, "model_id", None)
+            facts["x_yunshu_voices"] = self._speech_voices()
+        return facts
+
+    async def _choose_speech_model(self, data: dict) -> dict:
+        """``data`` of a session.update with its speech model loaded and set first, so that its voices are known
+        when the update's ``voice`` is checked. A model that cannot speak is refused."""
+        name = data.get("x_yunshu_speech_model")
+        manager = getattr(self.registry, "model_manager", None)
+        if not isinstance(name, str) or not name:
+            return data
+        rest = {k: v for k, v in data.items() if k != "x_yunshu_speech_model"}
+        entry = None
+        if manager is not None:
+            resolve = getattr(manager, "resolve_model_id", None)
+            name = (resolve(name) if callable(resolve) else None) or name
+            entry = manager.get_entry(name)
+        why = None
+        if manager is None or entry is None or self._kind_of(name) != "TTS":
+            why = f"'{name}' is not a speech model of this server"
+        elif not entry.is_loaded:
+            try:
+                await manager.get_engine(name)
+            except Exception as exc:  # noqa: BLE001 - said to the client
+                logger.warning("speech model %s did not load", name, exc_info=True)
+                why = f"Speech model '{name}' failed to load ({type(exc).__name__})"
+        if why:
+            await self._client_error(
+                why, code="model_not_found", param="session.x_yunshu_speech_model"
+            )
+            return rest
+        self.session.x_yunshu_speech_model = name
+        return rest
 
     def _transcriber_entry(self) -> Any:
         """The loaded model that transcribes for this session: the one ``input_audio_transcription.model`` names, else the
@@ -740,8 +813,11 @@ class RealtimeSession:
             for e in manager.list_entries()
             if chat is not None and e.engine is chat and e.is_loaded
         ]
-        audio = answers and "audio" in self.session.modalities
-        if audio or self.session.input_audio_transcription or not mine:
+        native_duplex = self.session.__dict__.get("duplex", False)
+        audio = answers and "audio" in self.session.modalities and not native_duplex
+        if not native_duplex and (
+            audio or self.session.input_audio_transcription or not mine
+        ):
             mine.append(self._transcriber_entry())
         if audio:
             mine.append(self._speech_entry())
@@ -762,6 +838,7 @@ class RealtimeSession:
 
     async def run(self) -> None:
         """Main event loop for the WebSocket session."""
+        duplex.configure(self)
         # Send session.created
         await self.send_event(
             events._event(
@@ -850,6 +927,8 @@ class RealtimeSession:
         finally:
             reader.cancel()
             idle_models.cancel()
+            if live := self.__dict__.get("_duplex"):
+                await live.close()
             self._cancel_idle_timer()
             if self._draining is not None:
                 self._draining[1].cancel()
@@ -918,6 +997,12 @@ class RealtimeSession:
             and isinstance(sess, dict)
             and sess.get("type") == "realtime"
         )
+        if wants_transcription and self.session.__dict__.get("duplex"):
+            await self._client_error(
+                "A duplex session cannot become a transcription session; reconnect",
+                code="session_type_immutable",
+            )
+            return
         if wants_realtime and self._secret_kind == "transcription":
             await self._client_error(
                 "A transcription session cannot become a realtime session",
@@ -932,6 +1017,8 @@ class RealtimeSession:
                 updated_type="transcription_session.updated",
             ):
                 self._secret_kind = previous
+            return
+        if await duplex.handle(self, event):
             return
         if self.dialect == "ga":
             event = wire_ga.from_ga(event)
@@ -1026,6 +1113,8 @@ class RealtimeSession:
             "transcription",
         ):
             session_data = {k: v for k, v in session_data.items() if k != "type"}
+        if isinstance(session_data, dict):
+            session_data = await self._choose_speech_model(session_data)
         previous = self.session.voice
         self.session.update(session_data)
         if self.session.voice != previous and voices.is_saved(self.session.voice):

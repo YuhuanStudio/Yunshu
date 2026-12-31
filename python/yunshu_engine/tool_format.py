@@ -1772,6 +1772,36 @@ def _complete_calls(body: str, fmt: ToolFormat, tools: Any) -> list[Call]:
     return []
 
 
+def _arguments_unwritten(tail: str) -> bool:
+    """Whether a body the model ended by itself, without its end marker, stops before the call's arguments are
+    written out: JSON arguments that do not decode, or an XML function with no closed parameter and no closer.
+    Such a call is not sent: what it would run with is not what the model meant to write."""
+    text = tail.strip().removeprefix("<|python_tag|>").strip()
+    for marker in ("[ARGS]", "<|message|>"):
+        if marker in text:
+            return not _decodes(text.split(marker, 1)[1])
+    if text.startswith(("{", "[")):
+        if _decodes(text):
+            return False
+        found = _SPLIT_ARGS.search(text)
+        return found is None or not _decodes(text[found.end() :])
+    if text.startswith("<function="):
+        return "</parameter>" not in text and "</function>" not in text
+    return False
+
+
+def _decodes(text: str) -> bool:
+    """Whether ``text`` starts with one complete JSON object or array."""
+    text = text.lstrip()
+    if not text.startswith(("{", "[")):
+        return False
+    try:
+        json.JSONDecoder().raw_decode(text)
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
 def _cut_call_text(body: str, tools: Any) -> bool:
     """Whether an unfinished body is tool markup (else prose that merely mentions a marker)."""
     head = body.strip()
@@ -1869,7 +1899,12 @@ def parse_block(
                 continue
             tail = text[body_start:]
             # (raw values: an end that never came cannot be told from a closer quoted in a value)
-            if cut or fmt.span.values or _open_value(tail):
+            if (
+                cut
+                or fmt.span.values
+                or _open_value(tail)
+                or _arguments_unwritten(tail)
+            ):
                 done = _only_declared(_complete_calls(tail, fmt, tools), tools)
                 if done:
                     if lost is not None:

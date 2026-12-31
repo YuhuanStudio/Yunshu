@@ -96,3 +96,30 @@ def test_allowed_tools_restricts_tools_chat_and_responses():
         },
     )
     assert q.tool_choice == "auto" and [x.name for x in q.tools] == ["b"]
+
+
+def test_allowed_tools_keeps_only_the_hosted_tools_it_names():
+    r = ResponsesRequest(
+        model="m",
+        input="x",
+        tools=[
+            {"type": "function", "name": "a", "parameters": {}},
+            {"type": "image_generation"},
+            {"type": "web_search_preview"},
+            {"type": "mcp", "server_label": "s"},
+            {"type": "mcp", "server_label": "other"},
+        ],
+        tool_choice={
+            "type": "allowed_tools",
+            "mode": "auto",
+            "tools": [
+                {"type": "web_search"},
+                {"type": "mcp", "server_label": "s", "name": "read"},
+            ],
+        },
+    )
+    assert [(t.type, getattr(t, "server_label", None)) for t in r.tools] == [
+        ("web_search_preview", None),
+        ("mcp", "s"),
+    ]
+    assert r.tools[1].allowed_tools == ["read"]

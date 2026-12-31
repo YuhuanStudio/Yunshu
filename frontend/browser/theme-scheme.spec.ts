@@ -51,7 +51,9 @@ test("the stock dropdown switches among all choices and remembers it", async ({
   page,
 }) => {
   await open(page, "light", "light");
-  const trigger = page.locator("[data-yunui=app-shell] > header [data-theme-toggle] button");
+  const trigger = page.locator(
+    "[data-yunui=app-shell] > header [data-theme-toggle] button",
+  );
   for (const [label, cls, scheme] of [
     ["純黑", "true-black", "dark"],
     ["Zinc 深色", "dark", "dark"],

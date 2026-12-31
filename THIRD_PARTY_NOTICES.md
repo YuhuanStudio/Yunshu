@@ -22,6 +22,7 @@ comment. Summary of upstreams and licenses:
 | Qwen/Qwen4-35B-A3B (official release files) | Apache-2.0 | vendored `_vendor/qwen4/encoding.py` (the chat protocol encoder); derived `arch/qwen4/qwen4_chat.py`; inspired `arch/qwen4/tokenizer_compat.py` (tokenizer.json from tiktoken.model) |
 | huggingface/transformers | Apache-2.0 | inspired EmbeddingGemma 2 text tower (`embedding_gemma2.py`; the vision / audio towers are imported from mlx-vlm gemma4); patched `remote_code.py` (checkpoint code is imported only with `YUNSHU_TRUST_REMOTE_CODE`), `template_limit.py` (time limit on chat-template rendering) |
 | ggml-org/llama.cpp | MIT | inspired n-gram hash pool |
+| BurntToastGPT/mlx-vlm (branch `minicpm-o-5.5-live`), after OpenBMB/MiniCPM-o-5_5 | MIT (Copyright © 2025 Prince Canuma, the mlx-vlm license) AND Apache-2.0 (Copyright 2026 The OpenBMB Team) | derived `arch/minicpm_o/duplex.py`: one-second slot protocol, streaming mel, listen/speak and concurrent tool-call state, from `mlx_vlm/models/minicpmo5_5/duplex.py` at e172004a1a37 |
 | waybarrios/vllm-mlx | Apache-2.0 | inspired warm-prompt preloading (`warm_prompts.py`) |
 | incoai/splash | Apache-2.0 | inspired lossless (batch-invariant) speculative decoding; credited inside the vendored oMLX kernels |
 | bstnxbt/dflash-mlx, youssofal/MTPLX | Apache-2.0 | credited inside the vendored oMLX kernels |

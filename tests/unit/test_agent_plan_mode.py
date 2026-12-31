@@ -21,10 +21,7 @@ def test_only_agents_with_an_enforced_plan_mode_offer_it():
         "pi": ("build", "plan"),
         "qwen": ("build", "plan"),
         "gemini": ("build", "plan"),
-        "goose": ("build",),
         "claude": ("build",),
-        "kimi": ("build",),
-        "vibe": ("build",),
     }
 
 
@@ -34,7 +31,7 @@ async def test_a_harness_without_a_plan_mode_never_starts_in_one(tmp_path, monke
     with pytest.raises(HarnessError, match="no plan mode"):
         await mgr.create(
             {
-                "harness": "vibe",
+                "harness": "claude",
                 "project": str(tmp_path),
                 "model": "m",
                 "engine_url": "http://127.0.0.1:1",

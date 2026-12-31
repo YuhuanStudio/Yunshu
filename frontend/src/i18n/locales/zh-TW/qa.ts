@@ -29,6 +29,7 @@ const qa = {
   "runs.cells": "{green} / {total}",
   "cells.title": "沒有通過的項目",
   "cells.description": "執行 {run}：沒有通過的項目與原因。",
+  "cells.none": "這次執行沒有記錄任何項目。",
   "cells.allGreen": "{count} 個項目全部通過。",
   "coverage.title": "覆蓋率",
   "coverage.description": "每個來源種類最近的結果（取自最近 {runs} 次執行）。",

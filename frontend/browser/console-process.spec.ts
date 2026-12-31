@@ -65,9 +65,12 @@ async function until<T>(
   throw new Error(`timed out waiting for ${what}${last ? `: ${last}` : ""}`);
 }
 
+/** Ten ports for this spec's two servers; a machine that keeps 18990-18999 for something else names others. */
+const PORT_BASE = Number(process.env.YUNSHU_TEST_PORT_BASE ?? 18990);
+
 async function freePort(not = 0, fromTop = false): Promise<number> {
   for (let i = 0; i < 10; i++) {
-    const port = fromTop ? 18999 - i : 18990 + i;
+    const port = fromTop ? PORT_BASE + 9 - i : PORT_BASE + i;
     if (port === not) continue;
     // A bind test alone is not enough: Node binds with SO_REUSEADDR, so 127.0.0.1 binds even when a server already
     // listens on 0.0.0.0 at that port (the resident console on 18999). Something that accepts a connection is in use.
@@ -84,7 +87,7 @@ async function freePort(not = 0, fromTop = false): Promise<number> {
     });
     if (free) return port;
   }
-  throw new Error("no free port in 18990-18999");
+  throw new Error(`no free port in ${PORT_BASE}-${PORT_BASE + 9}`);
 }
 
 const json = async (url: string, init?: RequestInit) =>
@@ -145,7 +148,7 @@ test.beforeAll(async ({}, info) => {
       stdio: ["ignore", "ignore", "inherit"],
     },
   );
-  // Server ports for agents are 18990-18999; other jobs use some of them, so take two that are free.
+  // Other jobs use some of the ten ports, so take two that are free.
   // The Chromium and the WebKit shard reach this file at the same moment: one looks from the top, the other from the
   // bottom, else both use one engine and see each other's requests. Chosen after the build: a port free before it may
   // be taken by the time it ends.

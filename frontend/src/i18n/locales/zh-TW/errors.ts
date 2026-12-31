@@ -5,6 +5,18 @@ const errors = {
   "status.404": "找不到資源，此引擎版本可能尚未提供這個介面。",
   "status.missing": "引擎沒有要求的模型或介面。",
   "status.413": "請求太大。請縮短內容或移除附件。",
+  "field.temperature": "溫度",
+  "field.topP": "Top P",
+  "field.topK": "Top K",
+  "field.minP": "Min P",
+  "field.maxTokens": "最大輸出 tokens",
+  "field.repetitionPenalty": "重複懲罰",
+  "refused.atLeast": "「{field}」至少要是 {n}。",
+  "refused.atMost": "「{field}」最多只能是 {n}。",
+  "refused.value": "引擎不接受「{field}」的這個值。",
+  "refused.part": "引擎不接受這一類內容：{type}。",
+  "refused.memory":
+    "處理到一半時這台 Mac 的記憶體不夠了。請再試一次，或先卸載其他模型。",
   "status.503": "引擎目前無法受理這個請求，可以稍後重試。",
   "status.507":
     "記憶體或儲存空間不足以處理這個請求。請縮短內容，或卸載其他模型後重試。",
@@ -41,6 +53,8 @@ const errors = {
   "address.protocol": "引擎位址必須使用 HTTP 或 HTTPS。",
   "address.credentials": "引擎位址不可包含帳號或密碼。",
   "address.query": "引擎位址不可包含查詢參數或錨點。",
+  agentKeyRequired:
+    "雲樞在代理伺服器後面，無法確認你就在這台 Mac 前。請到「設定」輸入管理員金鑰，才能使用程式代理。",
   "address.path": "無效的 API 路徑。",
   "stream.interrupted": "生成中斷，引擎回報了錯誤。",
   "stream.failed": "生成失敗",

@@ -83,6 +83,8 @@ TRAITS: dict[str, Traits] = {
     # banded_additive_mask) and a second copy when it appends the sink column: a 2048-token chunk against 131K keys is
     # 24 heads x 2048 x 131K x 2 B = 12.9 GB twice. The atom size bounds that transient (measured 11-30, see HANDOFF).
     "inkling": Traits(prefill_chunk=512),
+    # MiniCPM-o 5.5 has MiniCPM-V's video processor, and a template that refuses a video part
+    "minicpmo5_5": Traits(video_as_frames=True, video_with_sound=True),
     # Qwen3.5: the backbone the Clef joint schema head is defined on; its VLM checkpoints load the Qwen3-VL processor
     "qwen3_5": Traits(joint_head=True, frame_time_pattern=QWEN_FRAME_TIME),
     # DeepSeek V4: the official 0731 chat encoder replaces the template and owns message shaping

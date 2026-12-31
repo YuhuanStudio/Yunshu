@@ -196,6 +196,7 @@ def test_the_token_drawn_behind_an_accepted_dead_end_is_not_sent_as_text(tree):
             failures=0,
             key_draws=0,
             ahead=None,
+            speech_tap=None,
         )
         row.req.prompt_logprobs = None
         driver = RoundDriver.__new__(RoundDriver)
@@ -242,6 +243,7 @@ def _dead_end_runner(guide=None):
         failures=0,
         key_draws=0,
         ahead=None,
+        speech_tap=None,
     )
     driver = RoundDriver.__new__(RoundDriver)
     driver.stop_tokens, driver.head, driver.rows = set(), None, [row]

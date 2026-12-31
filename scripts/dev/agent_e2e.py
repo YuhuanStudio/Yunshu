@@ -86,6 +86,7 @@ async def run(args: argparse.Namespace) -> int:
             print("create failed:", made.status_code, made.text)
             return 2
         sid = made.json()["id"]
+        approve = {"x-yunshu-approval-secret": made.json()["approval_secret"]}
         print("session", sid, flush=True)
         await c.post(
             f"/v1/yunshu/agent/sessions/{sid}/messages", json={"text": args.prompt}
@@ -118,6 +119,7 @@ async def run(args: argparse.Namespace) -> int:
                         a = await c.post(
                             f"/v1/yunshu/agent/sessions/{sid}/approvals/{ev['id']}",
                             json={"decision": "once"},
+                            headers=approve,
                         )
                         answered += 1
                         print("   answered once:", a.status_code, flush=True)

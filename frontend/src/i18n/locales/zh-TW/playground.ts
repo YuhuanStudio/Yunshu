@@ -212,6 +212,12 @@ const playground = {
   "code.keyNote": "以環境變數 YUNSHU_AUTH_TOKEN 帶入權杖，不會寫入範例。",
   "code.shortened": "圖片內容已縮短顯示，請換成實際檔案。",
   "code.noJson": "Messages 沒有 JSON 模式，未送出。",
+  "speak.switch": "朗讀回答",
+  "speak.note": "回答邊寫邊唸出來，之後可以重播。",
+  "speak.noTools": "用聲音回答時不使用工具。",
+  "speak.voice": "聲音：{name}",
+  "speak.keep": "把聲音收進作品",
+  "speak.kept": "已收進作品。",
   "model.loadAction": "載入 {name}（{size}）",
   "model.loadingNow": "正在載入 {name}…",
   "compare.specNote":
@@ -439,6 +445,9 @@ const playground = {
   "media.sendsFrames":
     "模型只收到 {s} 秒影片的 {n} 張畫面，沒有聲音；看不到畫面之間的事。",
   "media.sendsWordsOnly": "模型只收到聲音的文字，沒有畫面。",
+  "media.sendsVideo": "影片連聲音一起交給模型。",
+  "media.sendsVideoWords": "影片交給模型，聲音改用文字稿。",
+  "media.sendsVideoSilent": "影片交給模型，不含聲音。",
   "media.sendsNothing":
     "這支影片沒有任何內容能給模型。請選看得懂圖的模型，或下載語音辨識模型。",
   "media.noFrames": "瀏覽器打不開這支影片，所以沒有擷取畫面。",

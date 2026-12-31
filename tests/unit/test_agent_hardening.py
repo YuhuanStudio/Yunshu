@@ -5,14 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import os
-from dataclasses import replace
 
 import pytest
 
 from tests.unit.test_agent_acp import asks, make, said, turn, until  # noqa: F401
-from yunshu_console.agent import events, manager, workspace
+from yunshu_console.agent import events, manager, orphans, workspace
 from yunshu_console.agent.adapters import media
-from yunshu_console.agent.adapters.acp import _plain_file, private_home
+from yunshu_console.agent.adapters.acp import _plain_file
 from yunshu_console.agent.adapters.acp_agents import goose, goose_plugins
 from yunshu_console.agent.harness import HarnessError, SessionSpec, search_path
 from yunshu_console.agent.manager import AgentManager
@@ -153,16 +152,18 @@ def test_a_plugin_added_during_a_goose_session_stops_it(tmp_path):
         "goose", tmp_path / "p", "m", "http://127.0.0.1:1", home=tmp_path / "h"
     )
     (spec.project / ".agents" / "plugins" / "first").mkdir(parents=True)
-    goose(spec, private_home(spec))
+    goose(spec, spec.private_home)
     assert goose_plugins(spec) is None
     (spec.project / ".agents" / "plugins" / "second").mkdir()
     assert "second" in goose_plugins(spec)
 
 
-def test_sessions_with_other_settings_do_not_share_a_config_folder(tmp_path):
-    plain = SessionSpec("qwen", tmp_path, "m", "http://127.0.0.1:1", home=tmp_path)
-    for change in ({"engine_tools": True}, {"sandbox": True}, {"subagents": False}):
-        assert private_home(replace(plain, **change)) != private_home(plain), change
+def test_sessions_do_not_share_a_folder(tmp_path):
+    specs = [
+        SessionSpec("qwen", tmp_path, "m", "http://127.0.0.1:1", home=tmp_path)
+        for _ in range(2)
+    ]
+    assert specs[0].private_home != specs[1].private_home
 
 
 def test_a_file_is_read_only_when_its_name_says_what_the_link_says(tmp_path):
@@ -204,3 +205,25 @@ async def test_the_engine_credential_is_left_out_of_error_texts(make):
     await until(lambda: s.error)
     assert "ys-secret-key-123" not in s.error and "[key]" in s.error
     await mgr.shutdown()
+
+
+async def test_nothing_of_a_session_stays_on_disk(make, tmp_path):
+    mgr, closed = await make()
+    home = closed.spec.private_home
+    assert home.is_dir()
+    await mgr.close(closed)
+    assert not home.exists()
+    mgr, gone = await make()
+    home = gone.spec.private_home
+    await mgr.send(gone, "exit")
+    await until(lambda: not home.exists())
+    await mgr.shutdown()
+
+
+def test_the_next_start_removes_the_folders_of_a_console_that_is_gone(tmp_path):
+    gone = tmp_path / "pi" / "999999-0123456789ab"
+    kept = tmp_path / "pi" / "home"
+    for folder in (gone, kept):
+        folder.mkdir(parents=True)
+    orphans.sweep(tmp_path / "running.json")
+    assert not gone.exists() and kept.exists()

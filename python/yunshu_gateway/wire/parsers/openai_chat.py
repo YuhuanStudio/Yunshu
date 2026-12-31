@@ -211,8 +211,9 @@ class ChatCompletionRequest(RequestCommon):
     def _after_clean(cls, data):
         from ...chat_tool_compat import fold_legacy
         from ...schemas.nulls import fold_allowed_tools
+        from .history_parts import fold_history
 
-        return fold_allowed_tools(fold_legacy(data))
+        return fold_history(fold_allowed_tools(fold_legacy(data)))
 
     @model_validator(mode="after")
     def validate_request(self):

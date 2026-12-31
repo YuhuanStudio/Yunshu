@@ -71,7 +71,10 @@ export async function installEngine(
             ? input.toString()
             : input.url;
       const url = new URL(raw, location.href);
-      if (!url.pathname.endsWith("/v1/chat/completions") || (init.method ?? "GET") !== "POST")
+      if (
+        !url.pathname.endsWith("/v1/chat/completions") ||
+        (init.method ?? "GET") !== "POST"
+      )
         return nativeFetch(input, init);
       const p = w.__plan;
       const signal = init.signal as AbortSignal | undefined;

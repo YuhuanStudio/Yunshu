@@ -54,7 +54,15 @@ test("logprobs: a certain token (logprob 0) is kept (FE-16)", () => {
 test("logprobs: valid entries kept with runner-ups, malformed ones dropped, never 0", () => {
   const tokens = parseLogprobs({
     content: [
-      { token: "a", logprob: -0.1, top_logprobs: [{ token: "a", logprob: -0.1 }, { token: "b", logprob: -2.3 }, { token: 5 }] },
+      {
+        token: "a",
+        logprob: -0.1,
+        top_logprobs: [
+          { token: "a", logprob: -0.1 },
+          { token: "b", logprob: -2.3 },
+          { token: 5 },
+        ],
+      },
       { token: "b" },
       { logprob: -1 },
       null,

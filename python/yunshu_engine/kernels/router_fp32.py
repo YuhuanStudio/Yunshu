@@ -24,13 +24,12 @@ import logging
 from typing import Any
 
 from .. import engagement
-from ..blocks.owned import ClassSwaps
+from ..blocks.owned import ClassSwaps, derived_class
 from . import install_registry, moe_rows
 
 logger = logging.getLogger(__name__)
 
 _SWAPS = ClassSwaps()
-_CLASSES: dict[tuple[type, type], type] = {}
 _CELLS: dict[str, list[int]] = {}
 _W32 = "_router_w32"  # per-module cache: (weight it was made from, fp32 weight, fp32 bias or None)
 
@@ -132,18 +131,7 @@ def _swap(module: Any, mixin: type) -> None:
     cls = type(module)
     if issubclass(cls, mixin):
         return
-    swapped = _CLASSES.get((cls, mixin))
-    if swapped is None:
-        swapped = _CLASSES[(cls, mixin)] = type(
-            cls.__name__,
-            (mixin, cls),
-            {
-                "__module__": cls.__module__,
-                "__qualname__": cls.__qualname__,
-                "_router_fp32_base": cls,
-            },
-        )
-    _SWAPS.swap(module, swapped)
+    _SWAPS.swap(module, derived_class(cls, mixin, namespace={"_router_fp32_base": cls}))
     install_registry.touched("kernels.router_fp32")
 
 

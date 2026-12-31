@@ -31,8 +31,7 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
     await page.goto("/console/#/docs");
     const title =
       locale === "en" ? "Ask AI" : locale === "zh-TW" ? "AI 問答" : "AI 问答";
-    await page.getByTestId("docs-ask-open")
-      .click();
+    await page.getByTestId("docs-ask-open").click();
     const dialog = page.getByTestId("docs-ask");
     // a cold dev server compiles the docs on the first visit
     await expect(dialog).toBeVisible({ timeout: 20_000 });
@@ -126,14 +125,11 @@ test("no engine and paused states show clear guidance; palette opens Ask AI", as
   await expect(page.getByTestId("docs-ask")).toContainText(
     "Start an engine to ask the docs.",
   );
-  await expect(page.getByTestId("docs-ask")).toContainText(
-    "yunshu serve",
-  );
+  await expect(page.getByTestId("docs-ask")).toContainText("yunshu serve");
   await expect(page.getByTestId("docs-ask").locator("textarea")).toBeDisabled();
   await page.keyboard.press("Escape");
   code = "measurement_paused";
-  await page.getByTestId("docs-ask-open")
-    .click();
+  await page.getByTestId("docs-ask-open").click();
   await expect(page.getByTestId("docs-ask")).toContainText(
     "Ask AI is paused during measurement.",
   );
@@ -159,8 +155,7 @@ test("stop cancels a pending answer and prevents a second request in the tab", a
     await route.abort().catch(() => {});
   });
   await page.goto("/console/#/docs");
-  await page.getByTestId("docs-ask-open")
-    .click();
+  await page.getByTestId("docs-ask-open").click();
   const dialog = page.getByTestId("docs-ask");
   const input = dialog.locator("textarea");
   await input.fill("How do I start?");
@@ -204,8 +199,7 @@ for (const theme of ["light", "dark"]) {
       }),
     );
     await page.goto("/console/#/docs");
-    await page.getByTestId("docs-ask-open")
-      .click();
+    await page.getByTestId("docs-ask-open").click();
     const dialog = page.getByTestId("docs-ask");
     await expect(dialog.locator("textarea")).toBeDisabled();
     ready = true;
@@ -238,7 +232,8 @@ test("the command palette lists doc pages before the Ask AI entry and seeds the 
   // Ask AI (a docs command) and the docs hits are one group: two runs of it rendered two sections with one key.
   const keyWarnings: string[] = [];
   page.on("console", (m) => {
-    if (m.type() === "error" && /same key/.test(m.text())) keyWarnings.push(m.text());
+    if (m.type() === "error" && /same key/.test(m.text()))
+      keyWarnings.push(m.text());
   });
   await page.goto("/console/#/overview");
   await page
@@ -258,7 +253,9 @@ test("the command palette lists doc pages before the Ask AI entry and seeds the 
   await page.getByPlaceholder("Search pages, models and actions…").fill("ask");
   await expect(options.filter({ hasText: "Ask AI" }).first()).toBeVisible();
   await page.waitForTimeout(500);
-  await page.getByPlaceholder("Search pages, models and actions…").fill("prompt caching");
+  await page
+    .getByPlaceholder("Search pages, models and actions…")
+    .fill("prompt caching");
   await options.filter({ hasText: "Ask AI" }).last().click();
   await expect(page.getByTestId("docs-ask")).toBeVisible();
   expect(keyWarnings).toEqual([]);

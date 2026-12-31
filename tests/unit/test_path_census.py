@@ -444,6 +444,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/speculative.py": "7 speculative",
     "yunshu_engine/kernels/attn_prefill.py": "1 attention",
     "yunshu_engine/kernels/batch_invariant.py": "4 linear",
+    "yunshu_engine/kernels/model_bindings.py": "other",  # a model's own verifier and helper namespace (infrastructure)
     "yunshu_engine/kernels/arming.py": "other",
     "yunshu_engine/kernels/scope.py": "other",
     "yunshu_engine/kernels/buffer_cache.py": "other",

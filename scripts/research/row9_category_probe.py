@@ -176,10 +176,10 @@ async def main(args) -> int:
         # The PREFILL spans run the model's PLAIN forward (evidence: rsi jobs 1212-000956/8/1000
         # captured zen_select+attend but NOT the batch-invariant singleton's _qsa_attention),
         # so the brackets go on the plain-path classes.
+        import mlx_vlm.models.qwen3_5.language as q35_chk
+
         from yunshu_engine.arch.qwen4.kernels import qwen4_gdn as qwen4_gdn_chk
         from yunshu_engine.blocks import gdn_window as gdn_window_chk
-
-        import mlx_vlm.models.qwen3_5.language as q35_chk
 
         targets = {
             "Qwen4ExpModel.__call__": getattr(ql.Qwen4ExpModel, "__call__", None),
@@ -321,10 +321,10 @@ async def main(args) -> int:
     # leaves are the window recurrence, the qwen4_gdn kernel entry, and the qwen3_5 recurrence
     # wrapper (its __call__ calls gated_delta_update as a module global). Bracket all three;
     # whichever fires is the path.
+    import mlx_vlm.models.qwen3_5.language as q35_lang
+
     from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
     from yunshu_engine.blocks import gdn_window
-
-    import mlx_vlm.models.qwen3_5.language as q35_lang
 
     patch(gdn_window.GDNWindowRecurrence, "__call__", "gdn_window")
     patch(qwen4_gdn, "gated_delta", "gdn_kernel")

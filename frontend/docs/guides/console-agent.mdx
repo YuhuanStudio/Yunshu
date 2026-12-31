@@ -26,7 +26,7 @@ A session's project must be inside `YUNSHU_AGENT_ROOTS` (default `~/Projects`, c
 
 ## Who may say yes
 
-Only a browser on the Mac may drive an agent; `YUNSHU_AGENT_FROM_LAN=1` allows other machines, which need the admin credential. The browser that starts a session keeps a secret for it, so an agent's own commands cannot approve themselves; another browser can watch or stop the session but not allow. The agent gets a key for inference only, removed when the session ends.
+Only a browser on the Mac may drive an agent; `YUNSHU_AGENT_FROM_LAN=1` allows other machines, which need the admin credential. The browser that starts a session keeps a secret for it, so an agent's own commands cannot approve themselves; another browser can watch or stop the session but not allow. The agent gets a credential for inference only. It is held in the engine's memory, is not an API key, and lapses when the session ends.
 
 A project's own agent settings, plugins, hooks and MCP servers are not loaded; where an agent cannot be told not to load them, it does not start in that project and says why. The instruction file (`AGENTS.md`, `CLAUDE.md`) is read.
 

@@ -1,6 +1,7 @@
 import type { GeneratedImage } from "./chat/generated-image.ts";
 import { contentText, mcpItemEvent, type McpEvent } from "./mcp-events.ts";
 import { failureMessage, statusMessage } from "./errors.ts";
+import { refusalWords } from "./refusal.ts";
 import { t } from "./i18n/index.ts";
 import { randomId } from "./secure-context.ts";
 
@@ -17,6 +18,7 @@ export interface CompletionMessage {
         | { type: "text"; text: string }
         | { type: "image_url"; image_url: { url: string } }
         | { type: "file"; file: { filename: string; file_data: string } }
+        | { type: "video_url"; video_url: { url: string } }
         | { type: "input_audio"; input_audio: { data: string; format: string } }
       )[];
   /** Responses only: items of this turn (a drawn picture's call) that stand before the message. */
@@ -51,6 +53,8 @@ export interface CompletionBody {
   mcpTools?: Record<string, string[]>;
   /** Let the server search the web before it answers: each dialect gets its own web search switch. */
   webSearch?: boolean;
+  /** Chat only: the reply is also spoken, in this voice (`modalities: ["text","audio"]`). */
+  speak?: { voice: string };
   /** Messages only: the server fetches pages the model asks for (`web_fetch_20250910`). */
   webFetch?: boolean;
   /** Responses and Messages: the server runs the model's code in a sandbox. */
@@ -131,6 +135,8 @@ export interface CompletionDelta {
   finishReason?: string;
   usage?: CompletionUsage;
   search?: SearchProgress;
+  /** A spoken reply's next piece of sound, base64 PCM16. */
+  audio?: string;
   /** A picture being drawn, or drawn. */
   image?: GeneratedImage;
   /** An MCP tool call, or a request to approve one. */
@@ -317,12 +323,20 @@ export function buildPayload(
     mcpReplay,
     toolChoice,
     mcpTools,
+    speak,
     ...rest
   } = body;
   const plain = {
     ...rest,
     messages: rest.messages.map(({ items: _, ...m }) => m),
   };
+  if (dialect === "chat" && speak)
+    return {
+      ...plain,
+      stream: true,
+      modalities: ["text", "audio"],
+      audio: { voice: speak.voice, format: "pcm16" },
+    };
   if (dialect === "chat")
     return {
       ...plain,
@@ -358,16 +372,21 @@ export function buildPayload(
                         }
                       : part.type === "input_audio"
                         ? part
-                        : part.type === "file"
+                        : part.type === "video_url"
                           ? {
-                              type: "input_file",
-                              filename: part.file.filename,
-                              file_data: part.file.file_data,
+                              type: "input_video",
+                              video_url: part.video_url.url,
                             }
-                          : {
-                              type: "input_image",
-                              image_url: part.image_url.url,
-                            },
+                          : part.type === "file"
+                            ? {
+                                type: "input_file",
+                                filename: part.file.filename,
+                                file_data: part.file.file_data,
+                              }
+                            : {
+                                type: "input_image",
+                                image_url: part.image_url.url,
+                              },
                   ),
           };
           // a reply that was only a picture has no words to send
@@ -432,6 +451,8 @@ export function buildPayload(
               // Messages has no sound: the chat sends it through another format
               if (part.type === "input_audio")
                 return { type: "text", text: "[sound not passed on]" };
+              if (part.type === "video_url")
+                return { type: "text", text: "[video not passed on]" };
               const match = IMAGE_DATA_URL.exec(part.image_url.url);
               return match
                 ? {
@@ -507,6 +528,16 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** A refusal that arrived in a stream, already in the person's words; `detail` keeps the engine's. */
+export class Refused extends Error {
+  readonly detail: string;
+  constructor(said: string, detail: string) {
+    super(said);
+    this.name = "Refused";
+    this.detail = detail;
+  }
+}
+
 /** The engine's "no memory yet" refusal says how long to wait (`x_yunshu.retry_after_s`). */
 export class MemoryBusy extends Error {
   readonly retryAfterS: number;
@@ -527,6 +558,8 @@ function busyAfter(error: unknown): number | undefined {
 
 function streamError(error: unknown, fallback: string): Error {
   const message = `OpenAI stream error: ${errorMessage(error, fallback)}`;
+  const said = refusalWords(error);
+  if (said) return new Refused(said, message);
   const after = busyAfter(error);
   return after === undefined
     ? new Error(message)
@@ -588,6 +621,7 @@ export function imageEvent(
     return;
   if (!done) return { id: item.id, status: "running" };
   const data = typeof item.result === "string" ? item.result : "";
+  const why = obj(obj(item.x_yunshu)?.error)?.message;
   return {
     id: item.id,
     status: item.status === "completed" && data ? "done" : "failed",
@@ -596,6 +630,8 @@ export function imageEvent(
       : {}),
     ...(typeof item.size === "string" ? { size: item.size } : {}),
     ...(data ? { url: `data:image/png;base64,${data}` } : {}),
+    ...(item.action === "edit" ? { edited: true } : {}),
+    ...(typeof why === "string" && why ? { reason: why } : {}),
   };
 }
 
@@ -874,15 +910,18 @@ export class StreamHttpError extends Error {
     statusText: string,
     detail: string,
     retryAfterS: number | null = null,
+    /** The refusal in the person's words, where the engine names what it refused. */
+    said: string | null = null,
   ) {
     // A refusal says why in the server's words; a fault (500) keeps them behind the details.
     super(
       [
         // a chat request's 404 is a missing model, not an old engine
-        status === 404 && detail
-          ? t("errors.status.missing")
-          : statusMessage(status),
-        SAYS_WHY.has(status) ? detail : "",
+        said ??
+          (status === 404 && detail
+            ? t("errors.status.missing")
+            : statusMessage(status)),
+        !said && SAYS_WHY.has(status) ? detail : "",
         retryAfterS ? t("errors.status.retryAfter", { s: retryAfterS }) : "",
       ]
         .filter(Boolean)
@@ -904,7 +943,7 @@ export function describeStreamError(error: unknown): {
   message: string;
   detail?: string;
 } {
-  if (error instanceof StreamHttpError)
+  if (error instanceof StreamHttpError || error instanceof Refused)
     return { message: error.message, detail: error.detail };
   if (error instanceof TypeError)
     return { message: failureMessage("network"), detail: error.message };
@@ -918,6 +957,7 @@ export function describeStreamError(error: unknown): {
 async function httpError(response: Response): Promise<Error> {
   let detail = "";
   let busy: number | undefined;
+  let said: string | null = null;
   try {
     const text = await response.text();
     if (text) {
@@ -927,6 +967,7 @@ async function httpError(response: Response): Promise<Error> {
           const record = payload as Record<string, unknown>;
           const error = record.error;
           busy = busyAfter(error);
+          said = refusalWords(error);
           if (typeof error === "string") detail = error;
           else if (
             error &&
@@ -952,6 +993,7 @@ async function httpError(response: Response): Promise<Error> {
     response.statusText,
     detail,
     Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+    said,
   );
 }
 
@@ -1061,6 +1103,8 @@ export async function streamCompletion(
     const deltaRecord = delta as Record<string, unknown>;
     const web = chatSearchDelta(record, deltaRecord);
     if (web) onDelta(web);
+    const sound = obj(deltaRecord.audio)?.data;
+    if (typeof sound === "string") onDelta({ audio: sound });
     const content =
       typeof deltaRecord.content === "string" ? deltaRecord.content : undefined;
     const reasoningValue =

@@ -13,7 +13,8 @@ const settingdesc = {
   YUNSHU_MODELS_DIR:
     "多模型模式的模型文件夹目录（文件夹名称即模型 id）；未设置时为 `~/.yunshu/models`，也是 `yunshu pull` 的下载位置。",
   YUNSHU_ICON_LOOKUP: "从公开网站获取缺少的模型和供应商图标，并缓存在本地。",
-  YUNSHU_HUB_LOOKUP: "到 Hugging Face Hub 查询本机模型：谁用什么方式做的，以及原模型的介绍、许可和语言。只发送公开的仓库名称。",
+  YUNSHU_HUB_LOOKUP:
+    "到 Hugging Face Hub 查询本机模型：谁用什么方式做的，以及原模型的介绍、许可和语言。只发送公开的仓库名称。",
   YUNSHU_HF_CACHE_MODELS:
     "多模型模式：同时提供 Hugging Face 缓存中已有的模型（名称冲突时以模型目录为准）；`yunshu serve -m org/name` 无论如何都会使用缓存副本。",
   YUNSHU_MODEL_TTL_SECONDS:
@@ -414,6 +415,8 @@ const settingdesc = {
     "状态目录：API 密钥、控制台令牌、已保存的对象、日志与配置。第二个实例使用自己的值时不会动到第一个的数据。未设置：~/.yunshu。",
   YUNSHU_OPEN_LAN_TOOLS:
     "没有令牌也没有 API 密钥时：允许其他机器使用付费网页搜索、代码执行与 MCP 服务器。关闭（默认）：仅限这台 Mac。",
+  YUNSHU_BEHIND_PROXY:
+    "引擎或控制台前面有反向代理或隧道时开启：任何来源地址都不算所有者，密钥、设置、模型文件与编程代理在这台 Mac 上也要管理员令牌或管理员密钥。关闭（默认）：这台 Mac 上直接连入的调用者就是所有者。",
   YUNSHU_AGENT_FROM_LAN:
     "允许其他机器以管理员凭证操作控制台的编程代理。关闭（默认）：代理只响应这台 Mac，它会在这里改文件、运行命令。",
   YUNSHU_AGENT_ROOTS:

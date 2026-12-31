@@ -47,8 +47,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 from gpuq_pause import total_paused  # noqa: E402
+
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 MAIN = Path(os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT))
 WORDS = [

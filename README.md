@@ -36,7 +36,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve
 ```
 
-Open <http://127.0.0.1:8100/console/>, press **Load** under the message box, and write. The model above suits a Mac with 16 GB or more. `yunshu doctor` checks your Mac, and `yunshu doctor -m <model>` says whether a model fits.
+Open <http://127.0.0.1:8100/console/> and write your first message; if the console asks you to load the model, press **Load**. The model above suits a Mac with 16 GB or more. `yunshu doctor` checks your Mac, and `yunshu doctor -m <model>` says whether a model fits.
 
 Coming from 0.1.x? Read [what changes](frontend/docs/getting-started/upgrade.mdx) first: this is a new application, and conversations kept in the old console's browser storage are not moved.
 
@@ -124,7 +124,7 @@ Speed compared with others, with method and date, also where we are slower: [Ben
 | Stronger chat and agents | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
 | Long agent work | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
 | The largest we tune | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen community licence |
-| Hears, sees and speaks (converted on your Mac) | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
+| Hears, sees and speaks ([converted on your Mac](docs/guides/MINICPM_O.md)) | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
 | Makes pictures | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
 | Makes video with sound | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | see the [guide](docs/guides/VIDEO.md) | MiniMax H3: not for the EU, UK, South Korea or US |
 | Writes down speech | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |

@@ -20,11 +20,15 @@ from yunshu_engine import paths
 
 from ..auth_guard import check_permission as _check_permission
 from ..local_operator import this_machine
-from ..security import key_store
+from ..security import key_store, session_secrets
 
 router = APIRouter(tags=["yunshu-keys"])
 
 _FIELDS = ("requests", "prompt_tokens", "completion_tokens", "cached_tokens", "errors")
+
+
+class SessionSecret(BaseModel):
+    secret: str = Field(min_length=1, max_length=200)
 
 
 class KeyCreate(BaseModel):
@@ -104,6 +108,24 @@ async def _write(fn: Callable[..., Any], *args: Any) -> Any:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except KeyError as exc:  # removed by another process meanwhile
         raise HTTPException(status_code=404, detail="API key not found") from exc
+
+
+@router.post("/yunshu/session-secrets")
+async def register_session_secret(body: SessionSecret, request: Request) -> dict:
+    """Register, or extend, an inference-only credential held in memory (``security/session_secrets.py``)."""
+    _check_permission(request, "admin")
+    try:
+        expires = session_secrets.register(body.secret)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"object": "yunshu.session_secret", "expires": expires}
+
+
+@router.post("/yunshu/session-secrets/revoke")
+async def revoke_session_secret(body: SessionSecret, request: Request) -> dict:
+    _check_permission(request, "admin")
+    session_secrets.forget(body.secret)
+    return {"object": "yunshu.session_secret", "deleted": True}
 
 
 @router.get("/yunshu/key-help")

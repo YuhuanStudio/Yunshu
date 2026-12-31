@@ -2,21 +2,40 @@
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
     <!-- The shared YuhuanStudio icon set (scripts/brand-icons.mjs): multi-size ico, the iOS touch icon and a
          manifest with maskable 192/512 icons. Vite prefixes the base (/console/) to these public paths. The
          theme-color follows the OS here and the console's own theme switch at runtime. -->
     <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="icon" href="/web-app-manifest-192x192.png" sizes="192x192" type="image/png" />
+    <link
+      rel="icon"
+      href="/web-app-manifest-192x192.png"
+      sizes="192x192"
+      type="image/png"
+    />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
     <!-- The console draws both themes itself; without this Safari's automatic dark appearance repaints the light theme. -->
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)" />
+    <meta
+      name="theme-color"
+      content="#f7f7f8"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#0b0b0d"
+      media="(prefers-color-scheme: dark)"
+    />
     <!-- Model text is rendered as Markdown, whose images load from any URL the model writes: a prompt-injected
          tracking pixel. The console shows only its own, attached (data:/blob:) images. -->
-    <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="img-src 'self' data: blob:"
+    />
     <!-- Pre-paint theme: the stored choice (light, dark, true-black; "system" or nothing follows the OS) becomes the
          class on <html> and the theme-color before the first paint; next-themes keeps it from there. -->
     <script>
@@ -24,10 +43,20 @@
         try {
           var d = document.documentElement,
             s = localStorage.getItem("yunshu.console.theme"),
-            t = /^(light|dark|true-black)$/.test(s) ? s : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-            c = { light: "#f7f7f8", dark: "#0b0b0d", "true-black": "#000000" }[t];
+            t = /^(light|dark|true-black)$/.test(s)
+              ? s
+              : matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light",
+            c = { light: "#f7f7f8", dark: "#0b0b0d", "true-black": "#000000" }[
+              t
+            ];
           d.classList.add(t);
-          document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = c; });
+          document
+            .querySelectorAll('meta[name="theme-color"]')
+            .forEach(function (m) {
+              m.content = c;
+            });
         } catch (e) {}
       })();
     </script>

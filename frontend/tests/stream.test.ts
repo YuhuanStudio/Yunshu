@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { imageEvent } from "../src/stream.ts";
 import { replayItems } from "../src/chat/generated-image.ts";
 import {
   buildPayload,
@@ -566,6 +567,46 @@ test("image generation is a Responses tool, and a drawn picture's call is sent b
   assert.equal(chat.tools, undefined);
   assert.equal(chat.imageGeneration, undefined);
   assert.ok(!JSON.stringify(chat).includes("image_generation_call"));
+});
+
+test("the newest picture goes back with its call, so that it can be changed", () => {
+  const [old, newest] = replayItems(
+    [
+      {
+        id: "ig_1",
+        status: "done",
+        prompt: "a cat",
+        url: "data:image/png;base64,AAA",
+      },
+      {
+        id: "ig_2",
+        status: "done",
+        prompt: "a hat",
+        url: "data:image/png;base64,BBB",
+        edited: true,
+      },
+    ],
+    true,
+  );
+  assert.equal(old!.result, null);
+  assert.equal(newest!.result, "BBB");
+  assert.equal(newest!.action, "edit");
+});
+
+test("a picture that was not drawn carries the engine's reason", () => {
+  const event = imageEvent(
+    {
+      type: "image_generation_call",
+      id: "ig_1",
+      status: "failed",
+      x_yunshu: {
+        error: { code: "no_image_model", message: "no picture model" },
+      },
+    },
+    true,
+  );
+  assert.equal(event?.status, "failed");
+  assert.equal(event?.reason, "no picture model");
 });
 
 test("image_generation_call events become a running and then a finished picture", async (t) => {

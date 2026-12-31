@@ -93,10 +93,7 @@ export function SpeechSection({
         const v = parseVoices(p);
         setVoices(v);
         const kept = defaultVoice(connection.baseUrl, v).voice;
-        setVoice(
-          (cur) =>
-            v.some((x) => x.id === cur) ? cur : (kept ?? ""),
-        );
+        setVoice((cur) => (v.some((x) => x.id === cur) ? cur : (kept ?? "")));
       })
       .catch(() => setVoices([]));
   useEffect(() => {

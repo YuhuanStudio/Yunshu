@@ -3,13 +3,15 @@
  * split it out of that page's first load, which has no room.
  */
 import type { AgentEvent, Harness, Project } from "../agent/api";
+import { keptFrom, secretHeaders } from "../agent/secret.ts";
 import { ApiError, buildUrl, requestJson, type Connection } from "../api";
 import { parseSse } from "../studio/studio-lib";
 
 const BASE = "/yunshu/agent";
-const post = <T>(c: Connection, path: string, body?: unknown) =>
+const post = <T>(c: Connection, path: string, body?: unknown, id = "") =>
   requestJson<T>(c, `${BASE}${path}`, {
     method: "POST",
+    headers: secretHeaders(id),
     ...(body === undefined ? {} : { body }),
     timeoutMs: 120_000,
   });
@@ -26,18 +28,24 @@ export const createSession = (
     model?: string;
     auto_approve_edits: boolean;
   },
-) => post<{ id: string }>(c, "/sessions", body);
+) =>
+  post<{ id: string; approval_secret?: string }>(c, "/sessions", body).then(
+    keptFrom,
+  );
 export const sendMessage = (c: Connection, id: string, text: string) =>
-  post(c, `/sessions/${id}/messages`, { text });
+  post(c, `/sessions/${id}/messages`, { text }, id);
 export const answerApproval = (
   c: Connection,
   id: string,
   approval: string,
   decision: "once" | "reject",
 ) =>
-  post(c, `/sessions/${id}/approvals/${encodeURIComponent(approval)}`, {
-    decision,
-  });
+  post(
+    c,
+    `/sessions/${id}/approvals/${encodeURIComponent(approval)}`,
+    { decision },
+    id,
+  );
 export const cancelSession = (c: Connection, id: string) =>
   post(c, `/sessions/${id}/cancel`);
 
