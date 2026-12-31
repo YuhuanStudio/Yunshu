@@ -735,6 +735,28 @@ def test_old_pictures_leave_a_long_conversation_and_the_rest_keeps_its_places(li
     assert live.pictures == [(held - 10, held - 6)]
 
 
+def test_pictures_that_leave_during_a_talk_do_not_move_the_places_of_new_ones(live):
+    """Old pictures left after the start of the second had been read: every later picture was looked for too far on, and
+    the second time pictures left (three and a half minutes with the camera) the talk ended."""
+    from PIL import Image
+
+    picture = Image.new("RGB", (56, 56), (200, 30, 30))
+    live.config.picture_tokens = 1
+    drain(live.step(np.zeros(16000, np.float32), picture=picture))
+    [(start, end)] = live.pictures
+    size = end - start
+    live.config.picture_tokens = 4 * size
+    for _ in range(14):
+        drain(live.step(np.zeros(16000, np.float32), picture=picture))
+        assert len(live.pictures) <= 5
+        for (_a, b), (c, _d) in zip(live.pictures, live.pictures[1:], strict=False):
+            assert b <= c
+        for a, b in live.pictures:
+            assert b - a == size
+            assert any(u < a and b < v for u, v in live.units), (a, b, live.units[-3:])
+        assert live.units[-1][1] == live._offset() == live.kept_tokens
+
+
 def test_a_second_after_a_whole_word_does_not_glue_the_next_one_to_it(live):
     scores = mx.zeros(256)
     letter = live.tokenizer.vocab["a"]

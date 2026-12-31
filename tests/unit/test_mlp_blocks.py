@@ -102,7 +102,8 @@ class Verifier:
 
 
 @pytest.mark.parametrize("mlp", [Dense(), Routed()], ids=["dense", "routed"])
-def test_verified_is_the_verifier_feed_forward(mlp):
+def test_verified_is_the_verifier_feed_forward(monkeypatch, mlp):
+    monkeypatch.delitem(blocks._PROVIDERS, "routed_rows", raising=False)
     v = Verifier()
     x = mx.ones((1, 2, 8 if isinstance(mlp, Dense) else 4))
     out = blocks.block_for(mlp).verified(v, x)

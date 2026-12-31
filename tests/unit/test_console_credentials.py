@@ -67,6 +67,20 @@ def test_an_admin_console_key_is_never_lent(keys):
     assert not reader.has_scope(lent, "admin") and creds.lent() == lent
 
 
+def test_a_browser_key_given_admin_scope_is_replaced_before_lending(keys):
+    store, path = keys
+    store.create("phone", ["infer"])
+    creds = credentials.Credentials(None, None)
+    original = creds.lent()
+    browser = next(k for k in store.list_keys() if k["name"] == "console-browser")
+    store.update(browser["id"], {"scopes": ["infer", "admin"]})
+    creds = credentials.Credentials(None, None)  # also happens after a console restart
+    lent = creds.lent()
+    reader = KeyFileReader(path)
+    assert lent != original
+    assert reader.has_scope(lent, "infer") and not reader.has_scope(lent, "admin")
+
+
 def test_the_console_goes_on_after_the_first_key_of_a_server_started_by_hand(keys):
     """Nothing configured, then `yunshu keys create phone`: every chat of the console was refused with 401."""
     store, path = keys

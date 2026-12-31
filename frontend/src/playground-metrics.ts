@@ -8,8 +8,9 @@ export interface RunTiming {
   /** First reasoning delta and the first answer delta after it: the client-measured think time. */
   thinkStart?: number;
   thinkEnd?: number;
-  /** Time the reply stood waiting for a tool (a search, a picture): neither thinking nor writing. */
-  toolMs?: number;
+  /** Tool waits overlapping decode and thinking, respectively. */
+  decodeToolMs?: number;
+  thinkToolMs?: number;
   /** A tool is at work since. */
   toolAt?: number;
   /** Number of content/reasoning deltas received (a token estimate). */
@@ -28,11 +29,18 @@ export interface RunStats {
   promptTokens?: number;
 }
 
+const overlap = (from: number, to: number, start?: number, end = to) =>
+  start === undefined
+    ? 0
+    : Math.max(0, Math.min(to, end) - Math.max(from, start));
+
 /** Something arrived at `t`: a tool's wait begins with its call and ends with the next words. */
 export function noteTool(t: RunTiming, now: number, tool: boolean) {
   if (tool) t.toolAt ??= now;
   else if (t.toolAt !== undefined) {
-    t.toolMs = (t.toolMs ?? 0) + now - t.toolAt;
+    t.decodeToolMs = (t.decodeToolMs ?? 0) + overlap(t.toolAt, now, t.firstAt);
+    t.thinkToolMs =
+      (t.thinkToolMs ?? 0) + overlap(t.toolAt, now, t.thinkStart, t.thinkEnd);
     t.toolAt = undefined;
   }
 }
@@ -41,14 +49,24 @@ export function noteTool(t: RunTiming, now: number, tool: boolean) {
 export const thinkTime = (t: RunTiming | undefined): number | undefined =>
   t?.thinkStart == null || t.thinkEnd == null
     ? undefined
-    : Math.max(0, t.thinkEnd - t.thinkStart - (t.toolMs ?? 0));
+    : Math.max(
+        0,
+        t.thinkEnd -
+          t.thinkStart -
+          (t.thinkToolMs ?? 0) -
+          (t.toolAt === undefined
+            ? 0
+            : overlap(t.toolAt, t.thinkEnd, t.thinkStart)),
+      );
 
 /** Compute stats at `now`; decode rate excludes the wait for the first token. */
 export function runStats(t: RunTiming, now: number): RunStats {
   const end = t.endAt ?? now;
   const latencyMs = Math.max(0, end - t.start);
   const tokens = t.usage?.completionTokens ?? t.chunks;
-  const waited = t.toolMs ?? 0;
+  const waited =
+    (t.decodeToolMs ?? 0) +
+    (t.toolAt === undefined ? 0 : overlap(t.toolAt, end, t.firstAt));
   const ttftMs =
     t.usage?.ttftMs ??
     (t.firstAt === undefined ? undefined : Math.max(0, t.firstAt - t.start));

@@ -944,19 +944,14 @@ class MCPClientManager:
             try:
                 signature = self._file_signature()
                 if signature != self._signature:
-                    self._signature = signature
-                    try:
-                        await self.reload()
-                    except (OSError, ValueError):
-                        logger.warning(
-                            "The changed MCP configuration is not readable JSON; keeping the last valid servers"
-                        )
+                    await self.reload()
             except Exception:  # noqa: BLE001 - later changes are still picked up
                 failed()
 
     async def reload(self) -> None:
         """Re-read the file, retaining unchanged connections and retiring changed/removed handles."""
         async with self._reload_lock:
+            signature = self._file_signature()
             configs = {
                 c.server_id: c for c in self._configs(self._config_path, strict=True)
             }
@@ -975,7 +970,7 @@ class MCPClientManager:
             }
             for conn in self._servers.values():
                 conn.start()
-            self._signature = self._file_signature()
+            self._signature = signature
 
     async def reconnect(self, name: str) -> None:
         """Try a server again now, dropping its old session without replaying a tool call."""

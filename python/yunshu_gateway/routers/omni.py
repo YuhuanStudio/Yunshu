@@ -25,6 +25,7 @@ import logging
 import os
 import tempfile
 import threading
+import weakref
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
@@ -177,22 +178,25 @@ AUDIO_SAMPLE_RATE = 24000  # Qwen3-Omni Talker output
 _omni_engine = None
 # (model manager, model id) of the loaded model the singleton adopted, so its unload can let it go
 _omni_source: tuple[Any, str] | None = None
+# Older wrappers may still be held by realtime sessions after another model becomes the singleton.
+_adopted: weakref.WeakKeyDictionary[Any, tuple[Any, str]] = weakref.WeakKeyDictionary()
 
 
 def _drop_unloaded() -> None:
     """Forget an adopted model the manager has unloaded: the voice path must not keep its weights alive (an
     unload would free nothing) or serve the next request from it."""
     global _omni_engine, _omni_source
-    if _omni_source is None:
-        return
-    manager, model_id = _omni_source
-    entry = manager.get_entry(model_id)
-    if entry is not None and entry.is_loaded:
-        return
-    held, _omni_engine, _omni_source = _omni_engine, None, None
-    if (
-        held is not None
-    ):  # also for a caller that still holds the object (a realtime session's last reply)
+    for held, (manager, model_id) in list(_adopted.items()):
+        entry = manager.get_entry(model_id)
+        if (
+            entry is not None
+            and entry.is_loaded
+            and getattr(entry.engine, "hf_model", None) is held.model
+        ):
+            continue
+        del _adopted[held]
+        if held is _omni_engine:
+            _omni_engine = _omni_source = None
         held.model = held.processor = held._runner = None
         held._native_speaker = held._prepare_served = None
 
@@ -259,6 +263,7 @@ def get_omni_engine(registry: EngineRegistry, *, served=None, model_id=None):
     if _omni_engine is None:
         from yunshu_engine.omni_engine import OmniEngine
 
+        _omni_source = None
         # Prefer reusing an already-served model (no second copy). Fall back to a separately-configured
         # YUNSHU_OMNI_MODEL only when nothing loaded can speak (e.g. a text-only main model + an omni model).
         path = settings.get("YUNSHU_OMNI_MODEL")
@@ -277,6 +282,8 @@ def get_omni_engine(registry: EngineRegistry, *, served=None, model_id=None):
                 lease=lease,
                 prepare=getattr(served, "_runner_input", None),
             )
+            if _omni_source is not None:
+                _adopted[_omni_engine] = _omni_source
         elif path:
             _omni_engine = OmniEngine(path)
         else:

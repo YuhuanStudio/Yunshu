@@ -5,6 +5,8 @@ import contextlib
 import logging
 import threading
 
+import pytest
+
 from yunshu_common.background import FailedTicks
 
 
@@ -101,3 +103,61 @@ def test_the_mcp_config_watcher_goes_on(monkeypatch, caplog):
     manager._file_signature = signature
     asyncio.run(manager._watch_file())
     assert len(seen) == 3 and len(messages(caplog)) == 1
+
+
+@pytest.mark.parametrize("error", [RuntimeError, OSError, ValueError])
+async def test_the_mcp_watcher_retries_a_reload_that_failed_without_another_edit(
+    monkeypatch, caplog, error
+):
+    from yunshu_engine import mcp_client
+
+    monkeypatch.setattr(mcp_client, "_SIGN_IN_LOOK_S", 0.001)
+    manager = mcp_client.MCPClientManager()
+    manager._signature = ("old",)
+    monkeypatch.setattr(manager, "_file_signature", lambda: ("new",))
+    attempts = []
+
+    async def reload():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise error("configuration reload failed")
+        manager._stop_watching.set()
+
+    monkeypatch.setattr(manager, "reload", reload)
+    task = asyncio.create_task(manager._watch_file())
+    try:
+        await asyncio.wait_for(manager._stop_watching.wait(), 0.2)
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    assert len(attempts) == 2 and len(messages(caplog)) == 1
+
+
+async def test_an_edit_during_mcp_retirement_is_not_marked_as_loaded(
+    tmp_path, monkeypatch
+):
+    from yunshu_engine import mcp_client
+
+    path = tmp_path / "mcp.json"
+    path.write_text('{"mcpServers": {}}')
+    manager = mcp_client.MCPClientManager()
+    manager._config_path = str(path)
+    old = mcp_client.MCPServerConnection(
+        mcp_client.MCPServerConfig("old", enabled=False)
+    )
+    manager._servers = {"old": old}
+
+    async def close():
+        path.write_text(
+            '{"mcpServers": {"new": {"command": "unused", "disabled": true}}}'
+        )
+
+    monkeypatch.setattr(old, "close", close)
+    await manager.reload()
+    assert not manager._servers  # the first edit was loaded
+    assert (
+        manager._signature != manager._file_signature()
+    )  # the second still needs a look
+    await manager.reload()
+    assert "new" in manager._servers

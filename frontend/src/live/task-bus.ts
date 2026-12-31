@@ -21,6 +21,8 @@ export type TaskState =
 export interface TaskQuestion {
   id: string;
   title: string;
+  /** The approval step alone, without the card's task and project context. */
+  step?: string;
   detail?: string;
   /** When it was put on screen: a press in the first moment after does not count. */
   askedAt?: number;

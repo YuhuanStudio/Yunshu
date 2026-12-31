@@ -131,6 +131,30 @@ export async function writeLibraryChanges(
   }
 }
 
+/** Add a handoff's missing records atomically; existing HTTPS edits always stay. */
+export async function copyMissingLibrary(
+  baseUrl: string,
+  library: Library,
+): Promise<boolean> {
+  try {
+    if (typeof indexedDB === "undefined") return false;
+    await transaction(async (store) => {
+      for (const [kind, entries] of [
+        ["h", library.history],
+        ["p", library.presets],
+      ] as const)
+        for (const entry of entries) {
+          const key = recordKey(baseUrl, kind, entry.id);
+          if ((await result(store.get(key))) === undefined)
+            store.put(entry, key);
+        }
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Service identities that have persisted Playground records. */
 export async function storedLibraryScopes(): Promise<string[]> {
   if (typeof indexedDB === "undefined")

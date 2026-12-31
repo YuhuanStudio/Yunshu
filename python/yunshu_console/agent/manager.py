@@ -209,6 +209,9 @@ class AgentManager:
                 await asyncio.to_thread(orphans.record, proc.pid)
                 # a harness that dies by itself must not leave its children until the session is closed
                 session.group_watch = process_group.watch(proc)
+        except asyncio.CancelledError:
+            await self._finish(session)
+            raise
         except Exception as e:
             session.emit(events.error(str(e)))
             session.emit(events.status("error"))

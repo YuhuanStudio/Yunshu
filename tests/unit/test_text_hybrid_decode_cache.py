@@ -15,6 +15,7 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
 import os
+import time
 from pathlib import Path
 
 from tests.support.cpu_models import session_dir
@@ -192,14 +193,17 @@ def test_text_hybrid_checkpoint_survives_a_restart_through_the_ssd_tier(monkeypa
         eng.load()
         return eng
 
-    messages = [{"role": "user", "content": "hello there, how are you today? " * 12}]
+    messages = [{"role": "user", "content": "hello there, how are you today? " * 60}]
     fallbacks.reset()
     first = engine()
     cold = chat(first, messages)
     assert cold["cached_tokens"] == 0
-    first._apc_backend.disk.flush()
-    assert list(disk_dir.rglob("*.safetensors")), "no checkpoint reached the SSD tier"
+    # kept in the idle moment after the reply (some hundred tokens at least: a shorter prompt is quicker read again)
+    deadline = time.monotonic() + 20
+    while not first._apc_backend._exact_cache and time.monotonic() < deadline:
+        time.sleep(0.1)
     asyncio.run(first.stop())
+    assert list(disk_dir.rglob("*.safetensors")), "no checkpoint reached the SSD tier"
 
     second = engine()  # a new manager: nothing in RAM
     again = chat(second, messages)

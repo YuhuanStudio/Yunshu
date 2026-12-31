@@ -241,3 +241,6 @@ and release apply to the live session.
 - The model decides for itself. While a slow tool is still running it has been seen to state an answer it did not have
   yet, such as a made-up time. Ask it in `instructions` to say that it is waiting, and check important answers against
   the tool's result.
+- Two tools that depend on each other are not reliable: asked to look up where somebody lives and then the weather there,
+  it called both at once and guessed the city. Give it one tool that does both.
+- Told that it can hand work over, it also hands over some easy questions, such as recommending three dishes.

@@ -14,15 +14,17 @@ export function mergeSearch(
   const open = (one: SearchProgress) =>
     one.status === "searching" &&
     (!next.kind || !one.kind || next.kind === one.kind);
+  const matching = list.findIndex(
+    (one) => open(one) && one.query === next.query,
+  );
   const at = next.id
     ? list.findIndex((one) => one.id === next.id)
-    : // the one with these words; else the newest that has none yet, or any when the news has none
-      Math.max(
-        list.findIndex((one) => open(one) && one.query === next.query),
-        last && open(last) && (!next.query || !last.query)
-          ? list.length - 1
-          : -1,
-      );
+    : // Prefer words that match; an unnamed call is only a fallback.
+      matching >= 0
+      ? matching
+      : last && open(last) && (!next.query || !last.query)
+        ? list.length - 1
+        : -1;
   const { at: now, ...news } = next;
   if (at >= 0) {
     const known = Object.entries(news).filter(([, v]) => v !== undefined);

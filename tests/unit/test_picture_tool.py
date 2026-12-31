@@ -4,6 +4,8 @@ says why nothing was drawn."""
 import asyncio
 import base64
 
+import pytest
+
 from yunshu_gateway import media_service
 from yunshu_gateway.server_tools.runtime import ServerToolDef, ServerToolRuntime
 
@@ -73,7 +75,10 @@ def test_the_reason_of_a_failure_reaches_the_caller(monkeypatch):
     assert "needs 9 GiB more" in out.text and "do not say it was done" in out.text
 
 
-def test_an_upscaler_is_not_loaded_to_look_for_a_picture_model(monkeypatch, tmp_path):
+@pytest.mark.parametrize("model", [None, "SeedVR2-3B-mflux-8bit", "missing-model"])
+def test_an_upscaler_is_not_loaded_to_look_for_a_picture_model(
+    monkeypatch, tmp_path, model
+):
     from types import SimpleNamespace
 
     from yunshu_gateway.routers import _api_common
@@ -103,8 +108,8 @@ def test_an_upscaler_is_not_loaded_to_look_for_a_picture_model(monkeypatch, tmp_
     monkeypatch.setattr(_api_common, "load_media_engine", load)
 
     async def first():
-        async for found in media_service._engines(registry, None):
+        async for found in media_service._engines(registry, model):
             return found
 
-    assert asyncio.run(first()) is not None
-    assert loaded == ["Z-Image-Turbo-mflux-4bit"]
+    assert (asyncio.run(first()) is not None) == (model is None)
+    assert loaded == (["Z-Image-Turbo-mflux-4bit"] if model is None else [])
