@@ -1,17 +1,23 @@
-# Native duplex over `/v1/realtime`
+# Live talk: full duplex over `/v1/realtime`
 
-This is the console wire contract for a checkpoint with a qualified native duplex
-implementation. The lead enables `served_full_duplex` in `arch/formats/senses.py`
-after the real-model checks below. That gate is **off in this change**. Do not show
-the duplex UI based only on a model's architectural `full_duplex` trait. A socket
-whose `session.created.session` contains `x_yunshu_duplex` uses this contract;
-otherwise it uses the existing Realtime cascade contract.
+A full-duplex model listens while it speaks. It hears one second of microphone audio at a time, with at most one camera
+or screen picture, and decides itself whether to listen or to talk. There is no voice activity detector, no
+transcription model and no separate voice model. MiniCPM-o 5.5 is such a model (see [MiniCPM-o](MINICPM_O.md)).
 
-The model receives one second of microphone audio and optionally one camera or
-screen picture at a time. Its own listen/speak decisions make responses. Keep
-sending microphone samples while receiving audio; no VAD, transcription model or
-separate voice model is needed. Duplex continuations are persistent rows advanced
-by the existing round driver, between chat decode rounds, on the single MLX thread.
+A socket whose `session.created.session` contains `x_yunshu_duplex` speaks this contract; any other model keeps the
+ordinary [Realtime](TRANSPORTS.md) behaviour. Offer a live-talk interface only when that field is there.
+
+## Try it
+
+```bash
+uv run yunshu serve -m /path/to/MiniCPM-o-5_5-4bit --port 8000
+uv run --with openai --with sounddevice --with numpy python examples/live_talk.py          # microphone, headphones
+uv run --with openai --with numpy python examples/live_talk.py --wav question.wav --out reply.wav
+```
+
+[`examples/live_talk.py`](../../examples/live_talk.py) uses OpenAI's own client library, offers a tool, and with
+`--image` shows the model a picture every second. Use headphones, or turn on the echo cancellation of your capture
+device: the server does not remove the model's own voice from the microphone.
 
 ## Connection and configuration
 
@@ -97,11 +103,9 @@ counts retained session tensors, not model weights or allocator cache. It is a
 diagnostic accounting value, not a process memory measurement. Extension events
 also have the usual `event_id`. They do not change GA audio event names.
 
-If the model falls behind, show the lag; do not grow a hidden microphone queue.
-An input backlog error is `duplex_invalid_event` and the rejected append can be
-retried once a step completes. Outbound events have a bounded 16-event mailbox.
-A full mailbox or a socket write blocked for two seconds ends the live row and
-releases its state. Reconnect after such a terminal error.
+If the model falls behind, show the lag; do not grow a hidden microphone queue. An input backlog error is
+`duplex_invalid_event` and the rejected append can be retried. A client too slow to take the answer loses the oldest
+sound first and never a turn, a tool call or usage; if a single write stays blocked for ten seconds the session ends.
 
 Before the audio append that completes a second, optionally send:
 
@@ -119,7 +123,7 @@ partial socket audio and pending picture, acknowledging `input_audio_buffer.clea
 complete seconds already accepted into the live row continue processing.
 
 Item ids must be unique, 1–64 characters. Input items append in arrival order;
-`previous_item_id`, text-message injection, past-item deletion and replay into a
+`previous_item_id`, past-item deletion and replay into a
 live cache are unavailable. Reconnect to reset history. `conversation.item.retrieve`
 returns retained wire items. Wire history is bounded independently of the model's
 finite cache, and microphone audio is not retained as a recording on the server.
@@ -215,50 +219,12 @@ live cache. Reconnect to start again. Opening/admission and invalid client event
 return `duplex_invalid_event`. The existing API-key admission, usage accounting
 and release apply to the live session.
 
-## Exact lead qualification
+## What it does not do yet
 
-The source and tiny CPU tests do not establish real-model latency or speech
-quality. Run the committed harness via gpuq with `--priority -3 --quiet`, declaring
-the measured peak plus 5 GB. Supply an existing local MiniCPM-o 5.5 conversion
-including speech assets, and a **human-recorded Traditional Chinese question** as
-mono PCM16 16 kHz WAV (a question, not the checkpoint's voice sample). Mark the question's actual end inside the
-recording:
-
-```bash
-scripts/dev/gpuq submit --priority -3 --quiet --label duplex-check --mem-gb PEAK_PLUS_5 -- \
-  uv run python scripts/realmodel/check_duplex.py \
-  --model LOCAL_CHECKPOINT --input-wav RECORDED_ZH.wav --question-end-ms 4200 \
-  --voice zh --measure-seconds 60 --seconds 600 --out LOCAL_RESULT_DIR
-```
-
-The harness starts its own hermetic loopback server on an ephemeral port, enables
-the duplex gate only in that disposable child, and loads one model. It uses no
-paid API, external service or production endpoint. It first measures two ordinary
-chat requests, then one live session plus continuous chat, two live sessions plus
-continuous chat, and a 600-second session plus chat. It replays the recorded
-question every 30 seconds (longer recordings get at least five seconds of silence).
-Input is paced by the wall clock; inability to keep up fails visibly rather than
-slowing the simulated microphone. Startup preparation is excluded from timing.
-
-`generation.json` contains each session's estimated question-end-to-first-sound
-latency, step RTF p50/p95/max, completion lag, ordinary-chat TTFT and duration,
-plus active-MLX/RSS memory min/max/change and slope after 30 seconds of live input.
-Compare one and two sessions, and inspect the ten-minute memory samples for a
-plateau. The onset estimate simulates FIFO playback and finds the first PCM sample
-above four integer units; it is **not an acoustic round-trip measurement**.
-No ASR runs alongside the duplex checkpoint. WAV replies, JSONL wire traces,
-five-second memory samples, chat results and the child server log are retained.
-
-Read those recordings back in a separate one-model queue job:
-
-```bash
-scripts/dev/gpuq submit --priority -3 --quiet --label duplex-readback --mem-gb ASR_PEAK_PLUS_5 -- \
-  uv run python scripts/realmodel/check_duplex.py \
-  --model LOCAL_ASR_CHECKPOINT --readback-from LOCAL_RESULT_DIR --out LOCAL_READBACK_DIR
-```
-
-`readback.json` records ASR text and Chinese character error rate against the
-committed spoken transcript. Listen to the Traditional Chinese WAV and compare it
-to the readback. The harness reports evidence and never promotes the production
-capability. The lead decides the latency, two-session throughput, memory and
-speech-quality checks before enabling `served_full_duplex`.
+- No user transcript is produced (`input_audio_transcription` is taken and answered with `null`).
+- Text-only output and per-response overrides are refused; the words always come with the sound.
+- No WebRTC and no SIP for live talk; no thinking channel; a tool result arrives whole, as one string.
+- A client cannot give its own voice recording; the local voices are those the checkpoint carries.
+- The model decides for itself. While a slow tool is still running it has been seen to state an answer it did not have
+  yet, such as a made-up time. Ask it in `instructions` to say that it is waiting, and check important answers against
+  the tool's result.
