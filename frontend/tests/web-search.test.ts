@@ -406,3 +406,19 @@ test("without ids, news of a search finds the one with its words", () => {
     ],
   );
 });
+
+test("query correlation takes precedence over the newest unnamed search", () => {
+  const pending = [
+    { status: "searching" as const, query: "first", startedAt: 1 },
+    { status: "searching" as const, startedAt: 2 },
+  ];
+  const merged = mergeSearch(pending, {
+    status: "completed",
+    query: "first",
+    at: 3,
+  });
+  assert.equal(merged[0].status, "completed");
+  assert.equal(merged[0].endedAt, 3);
+  assert.equal(merged[1].status, "searching");
+  assert.equal(merged[1].query, undefined);
+});
