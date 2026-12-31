@@ -383,3 +383,22 @@ test("image: a model with no halfway picture is drawn without the stream", async
   await expect(page.getByTestId("image-shown").locator("img")).toBeVisible();
   expect(asked).toEqual(["/v1/images/generations"]);
 });
+
+test("image: a refused drawing names the value under Details", async ({
+  page,
+}) => {
+  await installStudio(page);
+  const why = "stream: flux2-klein has no halfway-picture decoder";
+  await page.route("**/v1/images/generations**", (route) =>
+    route.fulfill({
+      status: 400,
+      json: { error: { message: why, type: "invalid_request_error" } },
+    }),
+  );
+  await open(page, "image");
+  await page.getByTestId("image-prompt").fill("x");
+  await page.getByTestId("image-go").click();
+  const result = page.getByTestId("image-result");
+  await result.getByText("Details").click();
+  await expect(result).toContainText(why);
+});
