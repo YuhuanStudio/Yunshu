@@ -66,6 +66,8 @@ Claude Code, Codex, opencode and others start in a folder of yours, on a model r
 
 Pictures from words, changes to pictures, video with sound, speech, transcripts and the text in photographs. Everything you made is in one collection ([pictures](docs/guides/IMAGE.md), [video](docs/guides/VIDEO.md)).
 
+Pictures need two more steps: install the `imagegen` extra, then run `yunshu install imagegen` ([how](docs/guides/IMAGE.md#install)).
+
 ### Keep it together
 
 <!-- picture: project page or notes graph -->

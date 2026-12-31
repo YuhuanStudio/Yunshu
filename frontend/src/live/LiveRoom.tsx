@@ -624,29 +624,39 @@ export function Call({
         status={words_}
         captions={
           captions ? (
-            <LiveCaptions
-              max={picture ? 1 : 2}
-              captions={turns.slice(-2).map((x, i, all) => ({
-                id: `${turns.length - all.length + i}:${x.id}`,
-                from: x.role === "user" ? "user" : "agent",
-                text: captionTail(
-                  (i === all.length - 1 ? last : prior) ||
-                    t("studio.live.spoken"),
-                  i === all.length - 1 ? room : 64,
-                ),
-                interrupted: x.cut,
-                live:
-                  i === all.length - 1 &&
-                  (x.role === "user"
-                    ? now.hearing
-                    : now.activity !== "listening"),
-              }))}
-              labels={{
-                user: t("studio.live.you"),
-                agent: modelLabel(model),
-                interrupted: t("studio.live.interrupted"),
-              }}
-            />
+            <>
+              {now.wordless && (
+                <p
+                  className="text-muted-foreground text-center text-xs"
+                  data-testid="voice-duplex-captions"
+                >
+                  {t("studio.live.duplexCaptions")}
+                </p>
+              )}
+              <LiveCaptions
+                max={picture ? 1 : 2}
+                captions={turns.slice(-2).map((x, i, all) => ({
+                  id: `${turns.length - all.length + i}:${x.id}`,
+                  from: x.role === "user" ? "user" : "agent",
+                  text: captionTail(
+                    (i === all.length - 1 ? last : prior) ||
+                      t("studio.live.spoken"),
+                    i === all.length - 1 ? room : 64,
+                  ),
+                  interrupted: x.cut,
+                  live:
+                    i === all.length - 1 &&
+                    (x.role === "user"
+                      ? now.hearing
+                      : now.activity !== "listening"),
+                }))}
+                labels={{
+                  user: t("studio.live.you"),
+                  agent: modelLabel(model),
+                  interrupted: t("studio.live.interrupted"),
+                }}
+              />
+            </>
           ) : undefined
         }
         picture={shown || undefined}
@@ -655,10 +665,10 @@ export function Call({
       />
       {beside && tasks.length > 0 && (
         <aside
-          className="w-80 shrink-0 overflow-y-auto py-4 pr-4"
+          className="w-80 shrink-0 overflow-y-auto p-4"
           aria-label={t("studio.live.task.title")}
         >
-          <h3 className="m-0 pb-3 text-sm font-semibold">
+          <h3 className="m-0 px-3 pb-3 text-sm font-semibold">
             {t("studio.live.task.title")}
           </h3>
           <LiveTasks bus={bus} tasks={tasks} />

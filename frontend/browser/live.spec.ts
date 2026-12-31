@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { quietFeed } from "./support/quiet-feed";
 import { installStudio } from "./support/studio-fixtures";
 
 type Event = Record<string, any>;
@@ -368,12 +369,11 @@ test("hold to talk commits and asks for the reply", async ({ page }) => {
   expect(mock.of("input_audio_buffer.commit").length).toBe(1);
 });
 
-test("a loaded omni model is named and unloaded before separate models start; a refusal is shown", async ({
+test("a loaded model that speaks for itself is named and unloaded before another starts; a refusal is shown", async ({
   page,
 }) => {
   const mock = await live(page, [...COMBO, model("Qwen3-Omni", "omni")]);
   await settings(page);
-  await page.getByTestId("voice-way-combo").click();
   await expect(page.getByTestId("voice-unload")).toContainText("Qwen3-Omni");
   mock.refuse = true;
   await callFromChat(page);
@@ -400,37 +400,87 @@ test("what is missing is said over the chat, which leads to settings, not downlo
   ).toHaveAttribute("href", "#/settings/live");
 });
 
-test("with no omni model there is a way to get one", async ({ page }) => {
+const chosen = (page: Page, choice: object) =>
+  page.addInitScript(
+    (c) => localStorage.setItem("yunshu.live.choice", JSON.stringify(c)),
+    choice,
+  );
+const HEARS = {
+  ...model("Some-Audio-Model", "vlm"),
+  input_modalities: ["text", "image", "audio"],
+} as any;
+
+test("only what the main model lacks is asked for", async ({ page }) => {
+  await chosen(page, { main: "Qwen3-4B-MLX-4bit" });
   await live(page);
   await settings(page);
-  await expect(page.getByTestId("voice-way-omni")).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
-  await expect(
-    page
-      .locator('[data-yunui="choice-card"]')
-      .filter({ has: page.getByTestId("voice-way-omni") })
-      .getByRole("link", { name: "去下載" }),
-  ).toBeVisible();
+  await expect(page.getByTestId("live-role-asr")).toBeVisible();
+  await expect(page.getByTestId("live-role-tts")).toBeVisible();
+  await expect(page.getByTestId("live-captions")).toHaveCount(0);
+  await expect(page.locator('[data-testid^="voice-way-"]')).toHaveCount(0);
 });
 
-test("a model that takes sound is offered to hear directly, with captions optional", async ({
+test("a model that hears gets the sound, with captions optional; a choice of the old ways is carried over", async ({
   page,
 }) => {
-  const mock = await live(page, [
-    {
-      ...model("Some-Audio-Model", "vlm"),
-      input_modalities: ["text", "image", "audio"],
-    } as any,
-    ...COMBO.slice(2),
-  ]);
+  await chosen(page, { mode: "hear", hear: "Some-Audio-Model" });
+  const mock = await live(page, [HEARS, ...COMBO.slice(2)]);
   await settings(page);
-  await page.getByTestId("voice-way-hear").click();
+  await expect(page.getByTestId("live-role-asr")).toHaveCount(0);
+  await expect(page.getByTestId("live-captions")).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem("yunshu.live.choice")),
+  ).not.toContain("hear");
   await callFromChat(page);
   await expect(page.getByTestId("voice-state")).toHaveText("請說話");
   const session = mock.of("session.update")[0].session;
   expect(session.input_audio_mode).toBe("direct");
+});
+
+test("on a quiet engine the voices follow the model's card when it arrives", async ({
+  page,
+}) => {
+  const talks = {
+    ...model("Talking-Model", "vlm"),
+    input_modalities: ["text", "image", "audio"],
+    output_modalities: ["text", "audio"],
+  } as any;
+  await chosen(page, { main: "Talking-Model" });
+  const mock = await live(page, [talks, ...COMBO.slice(2)]);
+  await quietFeed(page, {
+    object: "yunshu.status",
+    version: "fixture",
+    state: "ready",
+    uptime_s: 100,
+    load_error: null,
+    models: mock.models,
+    memory: { active_gb: 12, cache_gb: 2, peak_gb: 14, total_gb: 64 },
+    requests: { active: 0, queued: 0, prefill: 0, decode: 0, items: [] },
+    last: null,
+    throughput: { window_s: 60, requests: 0 },
+  });
+  await page.route(/\/v1\/models$/, async (route) => {
+    // late: the status is long drawn by then, and nothing else will redraw the page
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.fulfill({
+      json: {
+        object: "list",
+        data: [
+          {
+            id: "Talking-Model",
+            yunshu: {
+              input_modalities: talks.input_modalities,
+              output_modalities: talks.output_modalities,
+              audio: { task: "spoken_answers", voices: ["en", "zh"] },
+            },
+          },
+        ],
+      },
+    });
+  });
+  await settings(page);
+  await expect(page.getByTestId("voice-voice")).toContainText("En");
+  await expect(page.getByTestId("live-role-tts")).toHaveCount(0);
 });
 
 test("a refused microphone is said in plain words", async ({ page }) => {
@@ -694,6 +744,61 @@ test("a coding agent's approval is answered only by the button", async ({
     .click();
   await expect.poll(() => answers).toEqual([{ decision: "once" }]);
 });
+
+for (const width of [1440, 1100, 390])
+  test(`the task panel keeps one left edge and a margin at ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "yunshu.live.choice",
+        JSON.stringify({ draw: true }),
+      ),
+    );
+    const mock = await live(page, [...COMBO, model("Z-Image", "image_gen")]);
+    await page.route("**/v1/yunshu/models/*/fit", (route) =>
+      route.fulfill({ json: { verdict: "fits", would_evict: [] } }),
+    );
+    await page.route("**/v1/images/generations", (route) =>
+      route.fulfill({
+        json: {
+          data: [
+            {
+              b64_json:
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpXCQAAAABJRU5ErkJggg==",
+            },
+          ],
+        },
+      }),
+    );
+    await start(page);
+    call(mock, "delegate_task", { request: "a red fox", kind: "picture" });
+    const pill = page.getByTestId("voice-tasks-pill");
+    const task = page.getByTestId("voice-task");
+    await expect(task.or(pill).first()).toBeVisible();
+    if (!(await task.count())) await pill.click();
+    await expect(task).toHaveAttribute("data-state", "done");
+    const left = async (what: import("@playwright/test").Locator) =>
+      Math.round((await what.boundingBox())!.x);
+    const words = await left(task.getByText("a red fox").first());
+    const picture = await left(task.locator("img").first());
+    expect(Math.abs(words - picture)).toBeLessThanOrEqual(1);
+    const panel = page.locator("aside").filter({ has: task });
+    if (await panel.count()) {
+      // where its words begin, not its box
+      const heading = await panel
+        .locator("h3")
+        .evaluate((h) =>
+          Math.round(
+            h.getBoundingClientRect().x +
+              parseFloat(getComputedStyle(h).paddingLeft),
+          ),
+        );
+      expect(Math.abs(heading - words)).toBeLessThanOrEqual(1);
+      expect(heading - (await left(panel))).toBeGreaterThanOrEqual(12);
+    }
+  });
 
 test("a picture that was not made is a failed task, with the reason, and is not handed over again", async ({
   page,

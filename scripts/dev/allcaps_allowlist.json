@@ -76,6 +76,8 @@
   "yunshu_gateway/job_leases.py:REVOKE_TICK_S": "how often the host is read while a request waits for a job's memory (Ollama's convergence loop)",
   "yunshu_gateway/routers/yunshu/leases.py:POLL_S": "resolution of the lease long poll (a poll interval)",
   "yunshu_gateway/request_class.py:CLASS_HEADER": "the name of the request-class header (wire constant)",
+  "yunshu_common/extras.py:MFLUX": "the exact package `yunshu install imagegen` adds; raised only with its tests, not a tunable",
+  "yunshu_common/extras.py:AFTER_IMAGEGEN": "the command every hint about picture models names",
   "yunshu_common/keys.py:RELOAD_CHECK_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_common/keys.py:SECRET_PREFIX": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/store.py:CLOCK_SETTLE_S": "how long an implausibly late clock at start is given to be set right before the console history expires anything; not an engine tunable",

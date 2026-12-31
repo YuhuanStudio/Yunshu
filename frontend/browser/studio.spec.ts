@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   gradientPng,
   installStudio,
+  MODELS,
   sinePcm,
   wav,
 } from "./support/studio-fixtures";
@@ -313,4 +314,91 @@ test("image: a model that only makes pictures bigger has its own place, with no 
   expect(body.model).toBe("SeedVR2-3B");
   expect(body.size).toBe("640x384");
   expect(body.prompt).toBeUndefined();
+});
+
+test("a model that cannot be loaded says why where the picture would be", async ({
+  page,
+}) => {
+  await installStudio(page);
+  const why =
+    "Model 'Qwen-Image-2.1' failed to load: needs the mflux package. Install the extra: pip install yunshu[imagegen]";
+  await page.route("**/v1/yunshu/status", (route) =>
+    route.fulfill({
+      json: {
+        object: "yunshu.status",
+        version: "fixture",
+        state: "ready",
+        uptime_s: 9,
+        load_error: null,
+        models: MODELS.map((m) => ({ ...m, loaded: false })),
+        memory: { active_gb: 1, cache_gb: 0, peak_gb: 1, total_gb: 64 },
+        requests: { active: 0, queued: 0, prefill: 0, decode: 0, items: [] },
+        last: null,
+        throughput: {
+          window_s: 60,
+          requests: 0,
+          prompt_tokens: 0,
+          completion_tokens: 0,
+          live_decode_tps: null,
+          cold_prefill_tps: null,
+          window_decode_tps: null,
+        },
+      },
+    }),
+  );
+  await page.route("**/v1/models/load", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { message: why, type: "server_error" } },
+    }),
+  );
+  await open(page, "image");
+  await page.getByTestId("image-prompt").fill("x");
+  await page.getByTestId("image-go").click();
+  const result = page.getByTestId("image-result");
+  await result.getByText("Details").click();
+  await expect(result).toContainText("pip install yunshu[imagegen]");
+});
+
+test("image: a model with no halfway picture is drawn without the stream", async ({
+  page,
+}) => {
+  await installStudio(page);
+  const takes = { size: { min: 64, max: 2048 }, n: { min: 1, max: 10 } };
+  await page.route("**/v1/models/**", (route) =>
+    route.fulfill({
+      json: { id: "Qwen-Image-2.1", yunshu: { request_parameters: takes } },
+    }),
+  );
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/images/generations"))
+      asked.push(new URL(r.url()).pathname);
+  });
+  await open(page, "image");
+  await page.getByTestId("image-prompt").fill("a cat");
+  // the card is read after the page
+  await page.waitForTimeout(2500);
+  await page.getByTestId("image-go").click();
+  await expect(page.getByTestId("image-shown").locator("img")).toBeVisible();
+  expect(asked).toEqual(["/v1/images/generations"]);
+});
+
+test("image: a refused drawing names the value under Details", async ({
+  page,
+}) => {
+  await installStudio(page);
+  const why = "stream: flux2-klein has no halfway-picture decoder";
+  await page.route("**/v1/images/generations**", (route) =>
+    route.fulfill({
+      status: 400,
+      json: { error: { message: why, type: "invalid_request_error" } },
+    }),
+  );
+  await open(page, "image");
+  await page.getByTestId("image-prompt").fill("x");
+  await page.getByTestId("image-go").click();
+  const result = page.getByTestId("image-result");
+  await result.getByText("Details").click();
+  await expect(result).toContainText(why);
 });

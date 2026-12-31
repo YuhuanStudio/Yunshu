@@ -40,6 +40,7 @@ from ..auth_guard import check_permission as _check_permission
 from ..continuous_usage import update_usage, with_continuous_usage
 from ..error_envelope import EngineStreamError, server_error_body
 from ..large_body import LargeBodyRoute
+from ..registry import load_reason
 from ..streaming import (
     ClosingStreamingResponse,
     format_openai_done,
@@ -513,7 +514,7 @@ async def _prepare_vlm_chat(
         if load_error is not None:
             raise HTTPException(
                 status_code=503,
-                detail=f"Model '{req.model}' failed to load; see the server log",
+                detail=f"Model '{req.model}' failed to load{load_reason(load_error)}",
             )
         raise HTTPException(
             status_code=400,

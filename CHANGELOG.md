@@ -13,6 +13,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.24.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
 - Hardening: a request a proxy passed on (a `Via`, `X-Forwarded-Proto` / `-Host`, CDN or `Forwarded` header) no longer counts as the person at this Mac. With a reverse proxy or tunnel in front, set the new `YUNSHU_BEHIND_PROXY=1`: keys, settings, model files and the console's coding agent then ask for the admin token or an admin key from everywhere. Do not put ports 8000 or 8100 behind a proxy or tunnel without the setting. `yunshu serve`, the console and `yunshu doctor` say who counts as the owner.
 
 - Hardening: a stdio MCP server no longer inherits the whole environment of `yunshu serve`. It gets `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations and its `env`; name anything else it needs (a proxy, its own token) in the new `env_vars` list of its entry.
@@ -203,6 +204,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A model that is both in the models directory and in the Hugging Face cache is listed once. It could disappear from `yunshu model list`, hidden as a copy of itself.
 - A fetched web page starts with what it is about: menus, navigation and side columns are left out when the page marks them, so a model no longer reads thousands of tokens of links first (on a Wikipedia article the text began at character 20,000, now at 4,000).
 - `/v1/omni/speech/stream` takes `repetition_penalty`, `frequency_penalty`, `presence_penalty` and `logit_bias`, and refuses a field it does not have (`stop`, `response_format`, ...) instead of dropping it.
 - A speech request with a `seed` gives the same audio also when other work runs between two of its steps (before, a second synthesis moved the random state it drew from).
@@ -211,6 +213,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The built-in `image_generation` tool could not change a picture: asked to, it drew an unrelated one and the model said it was done. It now changes the conversation's latest picture (`action`, `input_image_mask`; a model that only redraws says so to the chat model), loads a picture model when none is loaded, stops drawing when the request is cancelled, and a failed call carries the reason in `x_yunshu.error`.
 - Our MCP server (`/v1/mcp`) draws and speaks without a model loaded beforehand, and has three new tools: `edit_image`, `transcribe_audio` and `read_image_text`.
 - Realtime sessions take a speech model (`x_yunshu_speech_model`) and that model's own voices (`af_heart` was refused), and say in `session.updated` whether the answering model hears the call itself and can talk full duplex.
+- A model that cannot load for want of a package says which and how to install it on every route that loads it: `/v1/models/load` answered 500 "Model loading failed", and chat only pointed at the log.
+- Picture models with no halfway decoder (FLUX.2 klein and others) no longer refuse streaming: `stream: true` on generations and edits, and the progress stream, answer with the finished picture; `partial_images` above 0 is accepted and none are sent.
 - A video sent to Responses (`input_video`) was left out and the model answered without it. It now reaches the model, as `input_video`, `video_url` or `video`, in Responses and Chat Completions. A content part of a type nothing reads is now a 400 that names it, in both, instead of being dropped. Histories with earlier thinking (`thinking`, `reasoning`, `reasoning_text`, `reasoning_content`) or Anthropic-style `tool_use` / `tool_result` parts are read as the reasoning, tool calls and tool results they mean.
 - A Gemini or Ollama stream whose client has gone away stops and releases what it held at once, not when Python later collects it.
 - A tool call the model stops writing half way, without any limit being reached, is no longer sent with made-up arguments: cut after the name it arrived as `{}`, and a number cut short (`600` as `6`) arrived as written so far. Calls whose arguments are complete are delivered as before.

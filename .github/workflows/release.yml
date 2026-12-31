@@ -103,10 +103,15 @@ jobs:
       - name: Check package metadata (twine)
         run: uvx twine check dist/*
 
+      # outside the checkout: inside it, tool.uv overrides resolve what a user's install cannot
       - name: Fresh resolve of the built wheel in an empty venv
         run: |
-          uv venv --python 3.14 "$RUNNER_TEMP/fresh"
-          uv pip install --python "$RUNNER_TEMP/fresh/bin/python" "$(ls dist/yunshu-*.whl)[all]"
+          uv venv --no-config --python 3.14 "$RUNNER_TEMP/fresh"
+          wheel="$PWD/$(ls dist/yunshu-*.whl)"
+          cd "$RUNNER_TEMP" && uv pip install --no-config --python "$RUNNER_TEMP/fresh/bin/python" "$wheel[all]"
+
+      - name: Every extra installs on its own, and the picture models after their command
+        run: python3 scripts/release/extras_check.py "$(ls dist/yunshu-*.whl)"
 
       - name: The resolved versions are the tested ones
         run: uv run --no-sync python scripts/release/release_metadata.py verify --python "$RUNNER_TEMP/fresh/bin/python"

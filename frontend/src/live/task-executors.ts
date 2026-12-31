@@ -9,10 +9,8 @@ import { buildPayload } from "../stream";
 import { postJson, postStream } from "../studio/studio-net";
 import type { Executor, ExecutorIO } from "./task-bus";
 import { draws, type LiveChoice, type LiveModel } from "./live-models";
+import { CAN_WAIT, CONTEXT_CHARS, withContext } from "./helper-executor.ts";
 import { fitOf } from "./live-fit";
-
-/** It runs only while nothing interactive is served: the voice goes first (docs/developers/request-classes). */
-export const CAN_WAIT = { "X-Yunshu-Class": "background" };
 
 export interface WorkerWords {
   searching(query: string): string;
@@ -68,21 +66,6 @@ async function imageModel(
   await loadModel(connection, chosen.id);
   return chosen.id;
 }
-
-/** What was said before, for the other side to understand what is meant; short, and no tool logs. */
-export const CONTEXT_CHARS = 2000;
-export const withContext = (
-  request: string,
-  context: readonly { role: string; text: string }[],
-) => {
-  const said = context
-    .map((x) => `${x.role}: ${x.text}`)
-    .join("\n")
-    .slice(-CONTEXT_CHARS);
-  return said
-    ? `${request}\n\nRecent conversation, for reference only:\n${said}`
-    : request;
-};
 
 /**
  * One picture: one request to `/v1/images/generations`, with the sentence handed over as the prompt. That route
@@ -162,7 +145,7 @@ export function searchExecutor(
           ? message
           : `${task.instructions}\n${task.result ? `Result so far: ${task.result.slice(0, 1000)}\n` : ""}${message}`;
       const body = buildPayload("responses", {
-        model: chosen.task || chosen.think || chosen.omni || "",
+        model: chosen.task || chosen.main || "",
         messages: [{ role: "user", content: withContext(request, context) }],
         temperature: 0.6,
         enable_thinking: false,

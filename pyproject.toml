@@ -143,9 +143,29 @@ vision = [
 # (MIT); Yunshu drives it one denoise step per engine task. Weights: Qwen Research License (non-commercial).
 # The upper bound is deliberate: mflux_layer.py stands on private names of mflux. Raise it with its tests.
 imagegen = [
-    "mflux>=0.24.0,<0.25",
-    # pulled in by mflux; named only to stay on the tested minor
-    "torch>=2.1.0,<2.16",
+    # mflux asks for mlx<0.33 and Yunshu runs 0.33, so a published build leaves this line out
+    # (scripts/release/release_metadata.py) and `yunshu install imagegen` adds mflux without its requirements.
+    # A source checkout gets it from here (tool.uv overrides the mlx bound).
+    "mflux==0.24.0",
+    # What mflux 0.24.0 requires, without mlx. huggingface-hub, numpy, tokenizers and transformers are above.
+    "anyio>=4.14.2,<5",
+    "filelock>=3.20.1",
+    "fonttools>=4.60.2",
+    "fsspec>=2026.6.0",
+    "hf-transfer>=0.1.9,<1",
+    "matplotlib>=3.9.2,<4",
+    "opencv-python>=4.10.0,<6",
+    "piexif>=1.1.3,<2",
+    "Pillow>=13.0.0",
+    "platformdirs>=4.0,<5",
+    "protobuf>=4.25.0,<8",
+    "pyyaml>=6.0,<7",
+    "requests>=2.33.0",
+    "sentencepiece>=0.2.1,<1",
+    "toml>=0.10.2,<1",
+    "torch>=2.13.0,<2.16",
+    "tqdm>=4.66.5,<5",
+    "urllib3>=2.8.0",
 ]
 # Audio: speech-to-text (ASR) + text-to-speech (TTS) via mlx-audio.
 # Also the backbone for the Realtime voice WebSocket.

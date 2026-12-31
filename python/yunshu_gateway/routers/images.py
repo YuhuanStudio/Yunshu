@@ -563,8 +563,6 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
             detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation engine available",
         )
-    if not getattr(img_engine, "supports_streaming", False):
-        raise HTTPException(400, f"stream: {req.model} has no halfway-picture decoder")
     _refuse_unused(img_engine, req.model, req)
 
     # Parse and validate size — reject malformed values rather than silently
@@ -612,19 +610,28 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
     # call, contradicting the _rand_seed contract (the n-identical fix).
     _stream_seed = req.seed if req.seed is not None else _rand_seed()
 
+    _stream_steps = req.num_inference_steps or getattr(img_engine, "default_steps", 4)
+    _stream_args = _generation_args(
+        img_engine, req, width, height, _stream_steps, _stream_seed
+    )
+
+    async def _chunks():
+        if getattr(img_engine, "supports_streaming", False):
+            async for chunk in img_engine.generate_image_stream(
+                **_stream_args,
+                preview_interval=req.preview_interval,
+                cancel_event=_cancel_event,
+            ):
+                yield chunk
+            return
+        # no halfway-picture decoder: the stream is the finished picture alone
+        png = await img_engine.generate_image(
+            **_stream_args, cancel_event=_cancel_event
+        )
+        yield {"image": png, "is_final": True, "step": _stream_steps}
+
     async def _progress_stream():
-        async for chunk in img_engine.generate_image_stream(
-            **_generation_args(
-                img_engine,
-                req,
-                width,
-                height,
-                req.num_inference_steps or getattr(img_engine, "default_steps", 4),
-                _stream_seed,
-            ),
-            preview_interval=req.preview_interval,
-            cancel_event=_cancel_event,
-        ):
+        async for chunk in _chunks():
             if _cancel_event is not None and _cancel_event.is_set():
                 yield f"data: {json.dumps({'type': 'cancelled'})}\n\n"
                 # emit the SSE terminator on cancel too. Every other terminal

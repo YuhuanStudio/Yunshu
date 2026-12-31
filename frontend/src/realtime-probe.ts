@@ -8,6 +8,8 @@ export interface RealtimeProbe {
   /** First server event (the engine sends `session.created`), ms after the attempt started. */
   firstEventMs: number | null;
   firstEventType: string | null;
+  /** The session the engine described in that event: its `x_yunshu_*` facts. */
+  session: Record<string, unknown> | null;
   /** The URL scheme actually used, so a plain ws on a LAN address is visible. */
   scheme: "ws" | "wss" | null;
   error: string | null;
@@ -18,6 +20,7 @@ export const IDLE_PROBE: RealtimeProbe = {
   openMs: null,
   firstEventMs: null,
   firstEventType: null,
+  session: null,
   scheme: null,
   error: null,
 };
@@ -103,9 +106,14 @@ export function probeRealtime(
     socket.onopen = () => set({ state: "open", openMs: now() - started });
     socket.onmessage = (ev) => {
       let type: string | null = null;
+      let session: Record<string, unknown> | null = null;
       try {
-        const parsed = JSON.parse(String(ev.data)) as { type?: unknown };
+        const parsed = JSON.parse(String(ev.data)) as {
+          type?: unknown;
+          session?: Record<string, unknown>;
+        };
         type = typeof parsed.type === "string" ? parsed.type : null;
+        session = parsed.session ?? null;
       } catch {
         /* not JSON: still an event */
       }
@@ -113,6 +121,7 @@ export function probeRealtime(
         state: "closed",
         firstEventMs: now() - started,
         firstEventType: type,
+        session,
       });
     };
     socket.onerror = () => finish({ state: "error", error: "socket" });

@@ -15,7 +15,7 @@ from fastapi import HTTPException
 
 from yunshu_engine import settings
 from yunshu_engine.engine_protocols import ModelPool
-from yunshu_engine.exceptions import ServingPausedError
+from yunshu_engine.exceptions import ModelLoadError, ServingPausedError
 from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_engine.model_manager import ModelManager
 
@@ -24,6 +24,14 @@ logger = logging.getLogger(__name__)
 # Any engine a model can be served by: Engine for every chat model, or a modality engine
 # (audio, image, OCR, embedding, ...).
 Engine = Any
+
+
+def load_reason(exc: BaseException, other: str = "; see the server log") -> str:
+    """The end of "Model 'x' failed to load": the reason where it is written for the person who asked (a load error, a
+    missing package with the command that installs it), else ``other``, since any other text may name host paths."""
+    if isinstance(exc, (ModelLoadError, ImportError)):
+        return f": {exc}"
+    return other
 
 
 class EngineRegistry:
@@ -124,7 +132,7 @@ class EngineRegistry:
         if isinstance(exc, MemoryError):  # it never fits: no "try again"
             return HTTPException(507, f"Model '{model_id}' cannot be served: {exc}")
         return HTTPException(
-            503, f"Model '{model_id}' failed to load; see the server log"
+            503, f"Model '{model_id}' failed to load{load_reason(exc)}"
         )
 
     async def get_engine_for_model(self, model_id: str) -> Engine:
