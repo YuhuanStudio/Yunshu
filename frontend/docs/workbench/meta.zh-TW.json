@@ -3,6 +3,7 @@
  "pages": [
   "../getting-started/console",
   "../guides/chat",
+  "../guides/live-talk",
   "../guides/console-agent",
   "../guides/studio",
   "../guides/pictures",

@@ -48,11 +48,9 @@ Coming from 0.1.x? Read [what changes](frontend/docs/getting-started/upgrade.mdx
 
 Ask with pictures, documents, recordings and video, when the model takes them. Search the web and see the sources. Type `@` to say what to use for this message: a tool, a connected service, a note, a file, an agent. Edit, branch, and compare two models side by side.
 
-<!-- when proved: Answers can be spoken while they are written. -->
+Answers can be spoken while they are written.
 
-<!-- when proved (live talk):
 **Talk out loud.** A conversation without a button: it listens while it speaks, you can cut in, show it your camera or your screen, and it keeps talking while a tool works. With one model that hears, sees and speaks, or with three you choose: one that listens, one that thinks, one that speaks.
--->
 
 ### Give work to an agent
 

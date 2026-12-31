@@ -273,8 +273,9 @@ A tool that cannot work now says why. An answer can be translated, read aloud or
 branched from any message. The chat's tools hold saved prompts and presets, image to text, the tool-call and
 structured-output tester and the side-by-side comparison.
 
-<!-- when proved: live conversation (hands-free or push to talk, captions, camera and screen, background work) and spoken answers. Set up by the main model: only what it lacks is asked for (speech recognition, speech
-model), filled from the default models; optional captions; a helper (agent or local model) for hard questions. -->
+**Live conversation and spoken answers.** Hands-free or push to talk, with captions, camera and screen, and work in the
+background. It is set up by the main model: only what it lacks is asked for (a recognition model, a speech model), filled
+from the default models. An agent can be the helper for hard questions.
 
 **Edit and resend.** The pencil under a sent message (or Up Arrow in an empty message box) opens it for editing; Save and send resends it. Cmd or Ctrl+Enter saves and Escape cancels.
 

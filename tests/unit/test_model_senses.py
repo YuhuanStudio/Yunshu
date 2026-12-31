@@ -190,4 +190,4 @@ def test_minicpm_o_speaks_once_its_voice_files_are_there():
     assert senses.of(CPM_O).missing() == ["audio output", "full duplex"]
     ready = senses.of({**CPM_O, "yunshu_speech": {"flow": "voice/x/flow.safetensors"}})
     assert ready.served_outputs == ("text", "audio")
-    assert ready.missing() == ["full duplex"]
+    assert ready.served_full_duplex and ready.missing() == []

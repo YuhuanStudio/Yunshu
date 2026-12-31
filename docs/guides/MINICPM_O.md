@@ -63,7 +63,7 @@ already computed.
 
 ## Limits
 
-- Listening while it talks (full duplex) is not served yet.
+- Speech is written down, not translated.
 - Only the two voices of the release.
 - One video gives at most eight frames; its sound is ignored.
 - Several independent conversations in one request are not offered: send the requests together, the server runs them

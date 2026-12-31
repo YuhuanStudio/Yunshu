@@ -3305,7 +3305,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         return bool(self._running)
 
     def can_duplex(self) -> bool:
-        """The served gate, promoted by the lead after the live-model qualification."""
+        """Whether a full-duplex talk can be opened on this checkpoint."""
         from .arch.formats.senses import of
 
         return of(self._config).served_full_duplex
