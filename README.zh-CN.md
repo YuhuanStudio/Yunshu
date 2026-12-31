@@ -2,10 +2,10 @@
 
 # Yunshu 云枢
 
-**在你自己的 Mac 上运行的 AI 工作台。**
+**一台 Mac，一整个 AI 工作台。**
 
-和模型对话、让代理在你的项目里干活、生成图片、视频和语音，把学到的东西留下来。
-模型跑在你的电脑上，你的其他程序也能用。
+开口和它聊天，让代理改你的项目，画一张图，把想法记下来。
+这些事可以同时进行，模型全部跑在你自己的电脑上。
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
 [![CI](https://github.com/YuhuanStudio/Yunshu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/YuhuanStudio/Yunshu/actions/workflows/ci.yml)
@@ -14,9 +14,19 @@
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md)
 
-<!-- picture: home, light and dark, wide -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/chat-dark.webp">
+  <img src="docs/images/readme/zh-CN/chat-light.webp" alt="对话页：查资料、附上来源的回答">
+</picture>
 
 </div>
+
+## 为什么用云枢
+
+- **真的能聊天。** 它边听边说，你可以插话、给它看摄像头或画面，还能一边聊一边交代工作。
+- **一台 Mac 同时做很多事。** 代理在改程序、后台在画图，你正在等的回答仍然优先。放不下的模型会说明原因，不会拖垮整台电脑。
+- **越用越省时间。** 长对话和代理的工作会接着上次算过的地方做，不必从头来。
+- **东西是你的。** 不用账号，不做使用追踪。家里的手机和其他电脑也能连进来用。
 
 ## 这是什么
 
@@ -44,23 +54,32 @@ yunshu serve
 
 ### 对话
 
-<!-- picture: chat with a picture, sources and a tool -->
-
 附上图片、文档、录音和视频提问（模型支持时）。联网搜索并查看来源。输入 `@` 指定这条消息要用什么：工具、连接的服务、笔记、文件或代理。可以编辑、分支，也能让两个模型并排对比。
 
 回答可以边生成边朗读。
 
 **开口聊天。** 不用按按钮的对话：它边说边听，你可以插话，让它看摄像头或屏幕，工具在忙时它也继续聊。可以用一个能听、能看、能说的模型，也可以自己挑三个：一个负责听、一个负责想、一个负责说。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/live-dark.webp">
+  <img src="docs/images/readme/zh-CN/live-light.webp" alt="实时对话：边听边说，字幕同步，还能交代工作">
+</picture>
+
 ### 把工作交给代理
 
-<!-- picture: agent with a permission card and a diff -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/agent-dark.webp">
+  <img src="docs/images/readme/zh-CN/agent-light.webp" alt="代理要改文件前，先给你看改了什么">
+</picture>
 
 Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，从你的文件夹开始干活。每一步、每处改动你都能看到，写入或执行前会先问你。代理需要自行安装（[指南](docs/guides/EMBEDDED_AGENT.md)）。
 
 ### 做出东西
 
-<!-- picture: studio, image -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/studio-dark.webp">
+  <img src="docs/images/readme/zh-CN/studio-light.webp" alt="工作室：用文字生成的图片">
+</picture>
 
 用文字生成图片、修改图片、生成带声音的视频、语音、转录，以及识别照片里的文字。你做过的东西都收在一处（[图片](docs/guides/IMAGE.md)、[视频](docs/guides/VIDEO.md)）。
 
@@ -68,9 +87,39 @@ Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，从�
 
 ### 整理到一起
 
-<!-- picture: project page or notes graph -->
+<table>
+<tr>
+<td width="50%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/groups-dark.webp">
+<img src="docs/images/readme/zh-CN/groups-light.webp" alt="群组：几个模型各有角色，一起讨论">
+</picture>
+</td>
+<td width="50%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/notes-dark.webp">
+<img src="docs/images/readme/zh-CN/notes-light.webp" alt="笔记关系图">
+</picture>
+</td>
+</tr>
+</table>
 
 项目收着文件夹、指令和相关对话。笔记相互链接。群组让几个模型坐在一张桌上，各有分工，由你决定谁来回答。
+
+### 手机也能用
+
+手机和家里其他电脑用浏览器就能连进来，也能用麦克风和摄像头（[做法](frontend/docs/guides/https.zh-CN.mdx)）。
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/phone-chat-dark.webp">
+    <img src="docs/images/readme/zh-CN/phone-chat-light.webp" alt="手机上的对话" width="38%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/phone-engine-dark.webp">
+    <img src="docs/images/readme/zh-CN/phone-engine-light.webp" alt="手机上的引擎总览" width="38%">
+  </picture>
+</p>
 
 ### 接上你的工具
 

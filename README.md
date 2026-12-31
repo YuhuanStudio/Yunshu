@@ -2,10 +2,10 @@
 
 # Yunshu 雲樞
 
-**An AI workbench that runs on your own Mac.**
+**One Mac, a whole AI workbench.**
 
-Talk with models, let agents work in your projects, make pictures, video and speech, and keep what you learn.
-The models run on your machine, and your other apps can use them too.
+Talk with it out loud, let an agent change your project, make a picture, keep the idea.
+All of it at the same time, on models that run on your own computer.
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
 [![CI](https://github.com/YuhuanStudio/Yunshu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/YuhuanStudio/Yunshu/actions/workflows/ci.yml)
@@ -14,9 +14,19 @@ The models run on your machine, and your other apps can use them too.
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-<!-- picture: home, light and dark, wide -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/chat-dark.webp">
+  <img src="docs/images/readme/en/chat-light.webp" alt="A conversation that looked things up, with its sources">
+</picture>
 
 </div>
+
+## Why Yunshu
+
+- **You can really talk to it.** It listens while it speaks. Cut in, show it your camera or your screen, and hand it work while you chat.
+- **One Mac, many jobs.** An agent edits code and a picture is being made, and the answer you are waiting for still comes first. A model that does not fit is refused with the reason, and the Mac stays usable.
+- **It gets quicker as you go.** Long conversations and agents go on from what was already computed.
+- **It is yours.** No account and no usage tracking. Your phone and the other computers at home can use it too.
 
 ## What it is
 
@@ -44,23 +54,32 @@ Coming from 0.1.x? Read [what changes](frontend/docs/getting-started/upgrade.mdx
 
 ### Talk
 
-<!-- picture: chat with a picture, sources and a tool -->
-
 Ask with pictures, documents, recordings and video, when the model takes them. Search the web and see the sources. Type `@` to say what to use for this message: a tool, a connected service, a note, a file, an agent. Edit, branch, and compare two models side by side.
 
 Answers can be spoken while they are written.
 
 **Talk out loud.** A conversation without a button: it listens while it speaks, you can cut in, show it your camera or your screen, and it keeps talking while a tool works. With one model that hears, sees and speaks, or with three you choose: one that listens, one that thinks, one that speaks.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/live-dark.webp">
+  <img src="docs/images/readme/en/live-light.webp" alt="Live talk: it listens while it speaks, with captions, and takes on work">
+</picture>
+
 ### Give work to an agent
 
-<!-- picture: agent with a permission card and a diff -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/agent-dark.webp">
+  <img src="docs/images/readme/en/agent-light.webp" alt="An agent shows its change before it writes the file">
+</picture>
 
 Claude Code, Codex, opencode and others start in a folder of yours, on a model running on your Mac. You see every step and every change, and they ask before they write or run something. You install the agent you want ([guide](docs/guides/EMBEDDED_AGENT.md)).
 
 ### Make things
 
-<!-- picture: studio, image -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/studio-dark.webp">
+  <img src="docs/images/readme/en/studio-light.webp" alt="The studio: a picture made from words">
+</picture>
 
 Pictures from words, changes to pictures, video with sound, speech, transcripts and the text in photographs. Everything you made is in one collection ([pictures](docs/guides/IMAGE.md), [video](docs/guides/VIDEO.md)).
 
@@ -68,9 +87,39 @@ Pictures need two more steps: install the `imagegen` extra, then run `yunshu ins
 
 ### Keep it together
 
-<!-- picture: project page or notes graph -->
+<table>
+<tr>
+<td width="50%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/groups-dark.webp">
+<img src="docs/images/readme/en/groups-light.webp" alt="A group: several models, each with a role, at one table">
+</picture>
+</td>
+<td width="50%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/notes-dark.webp">
+<img src="docs/images/readme/en/notes-light.webp" alt="The graph of linked notes">
+</picture>
+</td>
+</tr>
+</table>
 
 Projects hold a folder, instructions and their conversations. Notes link to each other. Groups put several models at one table, each with a role, and you decide who answers.
+
+### On your phone
+
+A phone and the other computers at home open it in a browser, with the microphone and the camera too ([how](frontend/docs/guides/https.mdx)).
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/phone-chat-dark.webp">
+    <img src="docs/images/readme/en/phone-chat-light.webp" alt="A conversation on a phone" width="38%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/phone-engine-dark.webp">
+    <img src="docs/images/readme/en/phone-engine-light.webp" alt="The engine on a phone" width="38%">
+  </picture>
+</p>
 
 ### Connect your tools
 
