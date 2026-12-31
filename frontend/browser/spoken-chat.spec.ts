@@ -83,8 +83,11 @@ test("a model that speaks: the reply is heard, kept with its words, in the chose
   await page.getByRole("menuitemcheckbox", { name: /朗讀回答/ }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await plus(page).click();
-  await page.getByRole("menuitem", { name: "聲音：default_male" }).click();
+  await composer(page).getByTestId("voice-picker").click();
+  await page
+    .getByTestId("voice-list")
+    .locator('[data-voice="default_male"]')
+    .click();
   await page.getByRole("textbox", { name: "訊息" }).fill("hello");
   await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(page.getByTestId("reply-sound")).toBeVisible();

@@ -62,10 +62,12 @@ export function useVoices(
   const [got, setGot] = useState<{ for: string; voices: Voice[] } | null>(null);
   useEffect(() => {
     let live = true;
-    const path = model
-      ? `/audio/voices?model=${encodeURIComponent(model)}`
-      : "/audio/voices";
-    getJson<unknown>(connection, path).then(
+    getJson<unknown>(
+      connection,
+      "/audio/voices",
+      undefined,
+      model ? { model } : {},
+    ).then(
       (p) => live && setGot({ for: model, voices: parseVoices(p) }),
       () => live && setGot({ for: model, voices: [] }),
     );

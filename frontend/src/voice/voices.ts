@@ -154,13 +154,14 @@ export const bare = (id: string): Voice => ({
 });
 
 /**
- * The voices of a model that speaks its own answers: what the engine's list says of them, else the card's names.
- * The person's saved voices are a speech model's, not this one's.
+ * The voices of a model that speaks its own answers: the card names them, the engine's list says what each is. The
+ * person's saved voices are a speech model's, not this one's.
  */
 export function ownVoices(
   listed: readonly Voice[] | null,
   names: readonly string[],
 ): Voice[] {
   const built = (listed ?? []).filter((v) => !v.custom);
-  return built.length ? built : names.map(bare);
+  if (!names.length) return built;
+  return names.map((id) => built.find((v) => v.id === id) ?? bare(id));
 }

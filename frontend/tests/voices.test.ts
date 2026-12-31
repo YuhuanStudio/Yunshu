@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  chosen,
+  grouped,
+  offered,
+  ownVoices,
+  parseVoices,
+  sampleLanguage,
+} from "../src/voice/voices.ts";
+
+const listed = parseVoices({
+  data: [
+    { id: "alloy", alias_of: "en", kind: "alias" },
+    { id: "en", kind: "reference", languages: ["en"], speaks: ["zh", "en"] },
+    { id: "zh", kind: "reference", languages: ["zh"], speaks: ["zh", "en"] },
+    { id: "jf_alpha", languages: ["ja"], pitch: { band: "high", hz: 230 } },
+    { id: "chelsie", speaks: ["en", "zh"], preview: true },
+    { id: "voice_ab", name: "Mine" },
+    { nothing: true },
+  ],
+});
+const byId = (id: string) => listed.find((v) => v.id === id)!;
+
+test("an entry without an id is dropped and a saved voice is custom", () => {
+  assert.equal(listed.length, 6);
+  assert.equal(byId("voice_ab").custom, true);
+  assert.equal(byId("jf_alpha").pitch, "high");
+});
+
+test("an alias is not a second choice and stands for its voice", () => {
+  assert.ok(!offered(listed).some((v) => v.id === "alloy"));
+  assert.equal(chosen(listed, "alloy")?.id, "en");
+  assert.equal(chosen(listed, "nobody"), undefined);
+});
+
+test("saved voices first, then the page's language, unnamed languages last", () => {
+  assert.deepEqual(
+    grouped(offered(listed), "zh-TW").map((g) => g.key),
+    ["custom", "zh", "ja", "en", "multi"],
+  );
+});
+
+test("a sample is in the voice's own language, else the page's", () => {
+  assert.equal(sampleLanguage(byId("jf_alpha"), "zh-TW"), "ja");
+  assert.equal(sampleLanguage(byId("zh"), "zh-TW"), "zh-TW");
+  assert.equal(sampleLanguage(byId("chelsie"), "zh-CN"), "zh-CN");
+  assert.equal(sampleLanguage(byId("chelsie"), "fr"), "en");
+});
+
+test("a speaking model's voices are its card's, described by the engine's list", () => {
+  const own = ownVoices(listed, ["en", "new"]);
+  assert.deepEqual(
+    own.map((v) => [v.id, v.kind]),
+    [
+      ["en", "reference"],
+      ["new", "builtin"],
+    ],
+  );
+  assert.equal(ownVoices(listed, []).length, 5);
+});

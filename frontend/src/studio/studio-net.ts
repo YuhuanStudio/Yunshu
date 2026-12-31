@@ -92,8 +92,11 @@ export async function getJson<T>(
   c: Connection,
   path: string,
   signal?: AbortSignal,
+  query: Record<string, string> = {},
 ): Promise<T> {
-  const r = await fetch(buildUrl(c, path), init(c, "GET", {}, signal));
+  const url = buildUrl(c, path);
+  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  const r = await fetch(url, init(c, "GET", {}, signal));
   if (!r.ok) throw await failure(r);
   return (await r.json()) as T;
 }
