@@ -14,7 +14,8 @@ const settingdesc = {
     "Directory of model folders for multi-model mode (folder name is the model id). Unset: `~/.yunshu/models`, which is also where `yunshu pull` downloads to.",
   YUNSHU_ICON_LOOKUP:
     "Fetch missing model and provider icons from public sites and cache them locally.",
-  YUNSHU_HUB_LOOKUP: "Look local models up on the Hugging Face Hub: who made each build and how, and the original model’s introduction, licence and languages. Only public repository names are sent.",
+  YUNSHU_HUB_LOOKUP:
+    "Look local models up on the Hugging Face Hub: who made each build and how, and the original model’s introduction, licence and languages. Only public repository names are sent.",
   YUNSHU_HF_CACHE_MODELS:
     "Multi-model mode: also offer models already in the Hugging Face cache (the models directory wins on name clashes). `yunshu serve -m org/name` uses a cached copy either way.",
   YUNSHU_MODEL_TTL_SECONDS:

@@ -347,3 +347,22 @@ export function floatToPcm16B64(samples: Float32Array): string {
     bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
+
+/** The sizes of the list that a model draws: none of them past its longest side. */
+export const sizesWithin = (max: number | undefined): string[] =>
+  IMAGE_SIZES.filter(
+    (s) => !max || s.split("x").every((side) => Number(side) <= max),
+  );
+
+/** The size of a picture made `factor` times as large: its shape, sides in steps of 64, none past `max`. */
+export function upscaleSize(
+  width: number,
+  height: number,
+  factor: number,
+  max = 2048,
+): string {
+  const scale = Math.min(factor, max / Math.max(width, height));
+  const side = (v: number) =>
+    Math.min(max, Math.max(64, Math.round((v * scale) / 64) * 64));
+  return `${side(width)}x${side(height)}`;
+}
