@@ -278,7 +278,9 @@ function Background({
 }) {
   const { saved, choice, change, models, agents } = setup;
   const list = thinkers(models);
-  const helpers = list.filter((m) => m.id !== choice.main);
+  // local models are not offered until a run has shown one answering beside a talk (the page sends its request as one
+  // that can wait, and a call that is being spoken holds such a request back); one already chosen stays shown
+  const helpers = list.filter((m) => m.id === choice.helper);
   const image = models.find(draws);
   // whether the picture model fits now is said before anything is asked of it
   const [fit, setFit] = useState<Fit | null>(null);

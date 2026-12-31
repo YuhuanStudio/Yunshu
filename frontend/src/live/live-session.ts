@@ -430,8 +430,8 @@ export class LiveSession {
   /** Attach the picture as it is now; false when nothing is shared. */
   look(): boolean {
     if (!this.view?.grab()) return false;
-    if (this.duplex) this.duplex.forgetFrame();
-    else this.sendPicture(true);
+    // a full-duplex talk is given the picture with each second
+    if (!this.duplex) this.sendPicture(true);
     return true;
   }
 
@@ -791,7 +791,6 @@ export class LiveSession {
     this.view?.stop();
     this.view = null;
     this.picture = null;
-    this.duplex?.forgetFrame();
     if (!kind) {
       this.deletePicture();
       this.sendTurnDetectionIfOmni();

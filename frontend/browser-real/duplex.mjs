@@ -4,6 +4,9 @@
  * scripts/realmodel/check_live_page.py through the GPU queue.
  *
  *   node browser-real/duplex.mjs <plan.json>
+ *
+ * Exit 2: the talk never became ready (no socket, a refused one, or a session that is not full duplex). The page's
+ * own words, a screenshot and what its sockets did are then written down, and no further talk is worth holding.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
@@ -21,11 +24,16 @@ const observe = () => {
       s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(s);
   };
+  const sockets = (window.__sockets = []);
   const Socket = window.WebSocket;
   window.WebSocket = class extends Socket {
     constructor(url, protocols) {
       super(url, protocols);
       if (!String(url).includes("/v1/realtime")) return;
+      const seen = { url: String(url), opened: false, closed: null };
+      sockets.push(seen);
+      this.addEventListener("open", () => (seen.opened = true));
+      this.addEventListener("close", (e) => (seen.closed = e.code));
       this.addEventListener("message", (m) =>
         log.push({ t: at(), got: JSON.parse(m.data) }),
       );
@@ -110,13 +118,34 @@ try {
   await page.getByRole("button", { name: "即時對話", exact: true }).click();
   const call = page.getByTestId("live-call");
   await call.waitFor({ timeout: 60_000 });
-  await page.waitForFunction(
-    () => window.__log.some((x) => x.got?.type === "x_yunshu.duplex.ready"),
-    null,
-    {
-      timeout: 600_000,
-    },
-  );
+  const ready = await page
+    .waitForFunction(
+      () => window.__log.some((x) => x.got?.type === "x_yunshu.duplex.ready"),
+      null,
+      {
+        timeout: 60_000,
+      },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!ready) {
+    result.notReady = {
+      page: (await call.innerText()).slice(0, 800),
+      sockets: await page.evaluate(() => window.__sockets),
+      events: await page.evaluate(() =>
+        window.__log
+          .filter((x) => x.got)
+          .map((x) => JSON.stringify(x.got).slice(0, 300))
+          .slice(0, 20),
+      ),
+    };
+    await page.screenshot({ path: `${plan.out}/${plan.name}-not-ready.png` });
+    console.log(`${plan.name}: NOT READY`, JSON.stringify(result.notReady));
+    throw new Error("the talk never became ready");
+  }
+  console.log(`${plan.name}: ready`);
   if (plan.share)
     await call.getByRole("button", { name: plan.share, exact: true }).click();
   // screenshots while the talk goes on: both themes, a desk and a telephone
@@ -150,3 +179,5 @@ try {
   writeFileSync(`${plan.out}/${plan.name}-page.json`, JSON.stringify(result));
   await browser.close();
 }
+console.log(`${plan.name}: over, ${result.errors.length} errors`);
+if (result.notReady) process.exit(2);

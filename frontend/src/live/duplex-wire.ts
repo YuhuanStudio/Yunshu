@@ -40,7 +40,7 @@ export interface DuplexHost {
   caption(id: string, delta: string): void;
   /** The person cut it: only the first part was heard. */
   markCut(id: string): void;
-  /** The frame now; the same string while nothing changed; null without a camera or screen. */
+  /** The frame now; null without a camera or screen. */
   frame(): string | null;
   /** Run a function the model called (the task bus and its approvals are behind this). */
   runTool(name: string, args: Json, callId: string): Promise<string>;
@@ -91,7 +91,6 @@ export class DuplexWire {
   private dropped = new Set<string>();
   private truncateLater: { itemId: string; ms: number } | null = null;
   private working = 0;
-  private lastFrame: string | null = null;
   /** Pictures given by hand, sent before the shared one. */
   private given: string[] = [];
   private frames = 0;
@@ -287,12 +286,10 @@ export class DuplexWire {
   }
 
   private picture(): void {
-    let frame = this.given.shift();
-    if (!frame) {
-      const shared = this.host.frame();
-      if (!shared || shared === this.lastFrame) return;
-      frame = this.lastFrame = shared;
-    }
+    // one with every second, changed or not: the model sees second by second, and one without a picture is a second
+    // in which it sees nothing (it then noticed nothing in the camera's view)
+    const frame = this.given.shift() ?? this.host.frame();
+    if (!frame) return;
     this.host.send({
       type: "conversation.item.create",
       item: {
@@ -307,11 +304,6 @@ export class DuplexWire {
   /** Pictures given by hand: one goes with each of the next seconds. */
   show(images: readonly string[]): void {
     this.given.push(...images);
-  }
-
-  /** Sharing stopped: the next one is new, even if it looks the same. */
-  forgetFrame(): void {
-    this.lastFrame = null;
   }
 
   // ── stopping ──

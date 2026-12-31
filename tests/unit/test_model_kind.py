@@ -66,6 +66,21 @@ def test_single_model_row_has_kind_and_no_class_name(monkeypatch):
     assert "type" not in row
 
 
+def test_single_model_row_carries_the_name(monkeypatch):
+    """A server started on one model has no manager; the console still needs the name."""
+    from yunshu_gateway.routers.yunshu import snapshot as yunshu
+
+    engine = SomethingElse()
+    engine.model_name = "MiniCPM-o-5_5-4bit"
+    engine.is_loaded = True
+    monkeypatch.setattr(registry(), "model_manager", None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "display_model_id", None)
+    (row,) = yunshu._models(registry())
+    assert row["id"] == "MiniCPM-o-5_5-4bit"
+    assert row["display_name"] == "MiniCPM-o 5.5"
+
+
 def test_status_row_names_a_retrieval_checkpoint_by_what_it_is(monkeypatch, tmp_path):
     """Qwen3-Embedding loads through the LLM engine (kind llm); the status row says embedding, from the checkpoint."""
     import json

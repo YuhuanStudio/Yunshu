@@ -1,6 +1,7 @@
 /** The browser's side of a live conversation: socket, microphone, speaker and camera. */
 import { nextStart } from "../studio/studio-lib.ts";
 import { microphoneAvailable } from "../secure-context.ts";
+import { pictureDistance } from "./picture-change.ts";
 import {
   meterLevel,
   rmsOf,
@@ -191,11 +192,7 @@ async function openPicture(
     if (!ctx) return true;
     ctx.drawImage(video, 0, 0, small.width, small.height);
     const now = ctx.getImageData(0, 0, small.width, small.height).data;
-    let sum = 0;
-    if (before)
-      for (let i = 0; i < now.length; i += 4)
-        sum += Math.abs(now[i + 1] - before[i + 1]);
-    const moved = !before || sum / (now.length / 4) > 3;
+    const moved = !before || pictureDistance(before, now) > 3;
     if (moved) before = now;
     return moved;
   };
