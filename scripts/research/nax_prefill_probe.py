@@ -218,7 +218,6 @@ def model(a, mx):
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.engine import Engine
-    from yunshu_engine.kernels import batch_invariant
     from yunshu_engine.mrope import clear_rope_state
 
     dispatch.install("base")

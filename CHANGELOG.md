@@ -13,6 +13,10 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Hardening: a request a proxy passed on (a `Via`, `X-Forwarded-Proto` / `-Host`, CDN or `Forwarded` header) no longer counts as the person at this Mac. With a reverse proxy or tunnel in front, set the new `YUNSHU_BEHIND_PROXY=1`: keys, settings, model files and the console's coding agent then ask for the admin token or an admin key from everywhere. Do not put ports 8000 or 8100 behind a proxy or tunnel without the setting. `yunshu serve`, the console and `yunshu doctor` say who counts as the owner.
+
+- Hardening: a stdio MCP server no longer inherits the whole environment of `yunshu serve`. It gets `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations and its `env`; name anything else it needs (a proxy, its own token) in the new `env_vars` list of its entry.
+
 - Configured MCP servers can now be selected by name in Responses, Messages and Chat Completions, streaming or not, alongside web search and client tools. Admin rights and the outward gate apply. The operator's `auto_approve` is a ceiling; Messages and Chat withhold tools needing approval. Original results reach clients (Chat: `x_yunshu.mcp`), while model context is limited to 16000 characters by default, including URL servers (previously 100000). Per-server concurrency defaults to 4; early repeated polls return without waiting, and unknown action results are never resent by the loop.
 
 - Pre-registered MCP OAuth clients now require their matching `auth.issuer`. The sign-in callback, waiting files, credential refresh and logout are hardened against stale or repeated attempts. MCP configuration changes apply without restarting; admin HTTP routes share the CLI editor and support sign-in by pasted callback across restarts. Stdio management remains behind `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS`.
@@ -176,6 +180,11 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `/v1/omni/speech/stream` takes `repetition_penalty`, `frequency_penalty`, `presence_penalty` and `logit_bias`, and refuses a field it does not have (`stop`, `response_format`, ...) instead of dropping it.
+- A speech request with a `seed` gives the same audio also when other work runs between two of its steps (before, a second synthesis moved the random state it drew from).
+- `tool_choice` naming a server tool was answered as `auto`: an MCP tool (`{"type": "mcp", ...}`) in Responses, and in `allowed_tools` the hosted and MCP entries. The named tool, or one of the named server's tools, is now called; a choice of a tool the request does not offer is a 400.
+- A video sent to Responses (`input_video`) was left out and the model answered without it. It now reaches the model, as `input_video`, `video_url` or `video`, in Responses and Chat Completions. A content part of a type nothing reads is now a 400 that names it, in both, instead of being dropped.
+- An agent turn that ended in a text answer lost its thinking when the client sent the conversation back without it (most OpenAI-compatible clients do): the model saw an empty think block where it had thought, and the prompt no longer matched what was generated. In conversations with tools the closing answer now gets its thinking back like the tool calls already did, on Chat, Messages and Responses.
 - Unloading a Qwen3.5 or Qwen3.8 model gives all of its memory back. In 0.1.9 about 14 GB of Qwen3.8-27B and 4 GB of Qwen3.5-9B stayed in memory with MTP drafting until the server was restarted.
 - Fish Audio's Realtime1 turn detector (published or converted) is a part of the realtime session that hears the call, not a chat model.
 - A message with a picture, video or sound reaches the chat template with its text parts as they were sent, as the model maker's own processor does: the engine no longer joins neighbouring parts or adds a space after the medium.

@@ -132,6 +132,8 @@ ALLOW = {
     # --user-words sizes the filler of each follow-up turn; no length is labelled. The results are the usage fields per turn
     # (prompt_tokens, cached_tokens) and their differences (recomputed, extra), so no served length is claimed
     "multiturn_hit_cost.py": "--user-words sizes the filler of each turn; the results are the response usage per turn (prompt, cached) and their differences, no length label",
+    # the matched strings are limits of the judge (sessions, errors, GiB, first-audio ms), not prompt lengths
+    "fish_soak.py": "voice soak: spoken turns of fixed recordings; its length-like options are the judge's limits",
     # --words sizes one fixed filler prompt repeated for warm-cache TTFT; rows record the served prompt_tokens and the
     # run asserts cached_tokens, so no length label is claimed
     "bigmoe_serve_probe.py": "the 1K..32K rungs are character-sized targets (about 3.6 characters per token); every row records the served prompt_tokens next to its rung, and the report quotes those, not the rung label",

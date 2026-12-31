@@ -84,6 +84,7 @@ array is used only when the file does not exist. File changes apply within about
 |---|---|
 | `transport` | `stdio`, `sse` or `streamable_http`. Without it: `streamable_http` for an entry with a `url`, else `stdio`. `type`, as other programs write it, is read too. |
 | `command`, `args`, `env` | stdio: the program, its arguments, and variables added to its environment. |
+| `env_vars` | stdio: names of variables of the server's own environment to pass on, e.g. `["HTTPS_PROXY", "GITHUB_TOKEN"]`. A program gets only `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations, `env` and these. |
 | `url`, `headers` | HTTP: the address and fixed headers. |
 | `auth` | HTTP, optional: how to sign in, see below. |
 | `enabled` | Default `true`. |

@@ -25,8 +25,8 @@ from yunshu_verify.hermetic import server_env  # noqa: E402
 _hermetic_sys.path.pop(0)
 
 import argparse
-import hashlib
 import concurrent.futures as cf
+import hashlib
 import json
 import os
 import random

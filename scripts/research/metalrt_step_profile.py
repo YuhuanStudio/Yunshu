@@ -247,7 +247,7 @@ def run_dense(a, mx, tracer):
     model, processor = load(str(a.model))
     lm = model.language_model
     if not a.stock:
-        from yunshu_engine.arch.qwen35.bindings import prepare
+        from yunshu_engine.kernels.model_bindings import prepare
 
         omlx.apply(lm, prepare(lm))
         install_invariant(

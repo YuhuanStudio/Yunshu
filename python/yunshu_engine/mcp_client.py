@@ -76,6 +76,7 @@ class MCPServerConfig:
     headers: dict = field(default_factory=dict)
     enabled: bool = True
     env: dict[str, str] = field(default_factory=dict)  # added to a stdio server's
+    env_vars: list[str] = field(default_factory=list)  # passed on from the engine's
     auth: dict | None = None  # {"type": "oauth", ...}: how to sign in
     allowed_tools: list[str] | None = None  # None: all of them
     auto_approve: list[str] = field(default_factory=list)
@@ -116,6 +117,7 @@ _FIELDS: dict[str, tuple[str, Any]] = {
     "headers": ("an object of strings", _string_map),
     "enabled": ("true or false", lambda v: isinstance(v, bool)),
     "env": ("an object of strings", _string_map),
+    "env_vars": ("a list of strings", _strings),
     "auth": (
         'an object with "type": "oauth"',
         lambda v: isinstance(v, dict) and v.get("type", "oauth") == "oauth",
@@ -192,6 +194,38 @@ def parse_servers(servers: Any) -> list[MCPServerConfig]:
         name = entry.get("id") or entry.get("name") if isinstance(entry, dict) else None
         configs.append(parse_server(str(name or f"server-{i}"), entry))
     return configs
+
+
+# what a stdio server inherits: enough to run programs, find its files and check certificates. The engine's own
+# environment holds its token and the search keys; a server gets another variable only when its entry names it.
+_INHERITED_ENV = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TERM",
+    "TMPDIR",
+    "LANG",
+    "LANGUAGE",
+    "XDG_CACHE_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    "npm_config_cache",
+    "NPM_CONFIG_CACHE",
+)
+
+
+def server_env(config: MCPServerConfig) -> dict[str, str]:
+    """The environment of a stdio server's process."""
+    names = (*_INHERITED_ENV, *config.env_vars)
+    env = {k: os.environ[k] for k in names if k in os.environ}
+    env.update((k, v) for k, v in os.environ.items() if k.startswith("LC_"))
+    return {**env, **config.env}
 
 
 class MCPServerConnection:
@@ -346,7 +380,7 @@ class MCPServerConnection:
                 # Never read, so a PIPE would block the server on its own logging once the OS buffer fills.
                 stderr=asyncio.subprocess.DEVNULL,
                 limit=_STDIO_LINE_LIMIT,
-                env={**os.environ, **self.config.env} if self.config.env else None,
+                env=server_env(self.config),
                 start_new_session=True,  # so the whole tree can be ended
             )
             self._group_watch = process_group.watch(self._process)

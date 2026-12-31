@@ -11,7 +11,8 @@ import json
 import statistics
 
 try:
-    from . import conc_probe, prompt_len, warm_ttft_probe as wp
+    from . import conc_probe, prompt_len
+    from . import warm_ttft_probe as wp
 except ImportError:  # run as a script
     import conc_probe
     import prompt_len

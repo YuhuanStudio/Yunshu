@@ -240,6 +240,13 @@ def install_error_handlers(app: FastAPI) -> None:
             headers=getattr(exc, "headers", None),
         )
 
+    from .wire.request import RequestError
+
+    @app.exception_handler(RequestError)
+    async def request_field_handler(request: Request, exc: RequestError):
+        """A field a parser could not read: the client's error, in the endpoint's own shape."""
+        return await http_error_handler(request, StarletteHTTPException(400, str(exc)))
+
     from yunshu_engine.context_budget import ContextBudgetError
 
     @app.exception_handler(ContextBudgetError)

@@ -88,6 +88,35 @@ def test_unclassified_clones(tmp_path):
     assert cu.unclassified_clones(tmp_path / "missing", manifest) == []
 
 
+def test_clone_inventory_is_local_to_each_checkout(tmp_path, monkeypatch):
+    monkeypatch.delenv("VENDOR_SCAN_DIR", raising=False)
+    first, second = tmp_path / "first", tmp_path / "second"
+    (first / "reference/new-clone/.git").mkdir(parents=True)
+    monkeypatch.setattr(cu, "ROOT", first)
+    assert cu.scan_dir() == first / "reference"
+    assert cu.unclassified_clones(cu.clone_dir("reference"), {"watch": []}) == [
+        "reference/new-clone"
+    ]
+    monkeypatch.setattr(cu, "ROOT", second)
+    assert cu.scan_dir() == second / "reference"
+    assert cu.clone_dir("reference/new-clone") == second / "reference/new-clone"
+    assert cu.unclassified_clones(cu.clone_dir("reference"), {"watch": []}) == []
+
+
+def test_shared_inventory_requires_explicit_selection(tmp_path, monkeypatch):
+    shared = tmp_path / "upstream-scan"
+    (shared / "new-clone/.git").mkdir(parents=True)
+    local = tmp_path / "checkout"
+    monkeypatch.setattr(cu, "ROOT", local)
+    monkeypatch.setenv("VENDOR_SCAN_DIR", str(shared))
+    assert cu.scan_dir() == shared
+    assert cu.clone_dir("reference/new-clone") == shared / "new-clone"
+    assert cu.clone_dir("reference/local-only") == local / "reference/local-only"
+    assert cu.unclassified_clones(cu.clone_dir("reference"), {"watch": []}) == [
+        "reference/new-clone"
+    ]
+
+
 def test_every_tracked_clone_is_watched():
     watched = {w["clone"] for w in MANIFEST["watch"]}
     for kind in cu.REGISTERED_KINDS:
