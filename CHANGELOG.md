@@ -132,7 +132,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - MCP servers have icons: their service's own, or one you choose (Settings → MCP servers → Change icon). Menus that list models and agents show icons too. The log page takes the height of the window. The engine's pages ask for the admin key once, for all of them. With opencode, the Agent page shows a change before it asks to allow it.
 - The console answers in HTTPS too when it listens on the network, with a certificate it makes itself, so a phone or a laptop can use the microphone and the camera. Changing over takes chats, notes and settings along.
 - **Live talk in full duplex** with MiniCPM-o 5.5: it listens while it speaks, you can cut in, it sees your camera or screen second by second, uses tools and hands long work to an agent while the talk goes on. In the console and over `/v1/realtime` with an ordinary OpenAI client.
-- MiniCPM-o 5.5: chat with text, pictures and recordings, and spoken answers in Chinese and English. `/v1/chat/completions` with `modalities: ["text", "audio"]`, `/v1/omni/speech/stream` and the Realtime API speak while the answer is being written: the first sound comes 0.75 s after the request (median of 40 short answers on an M5 Max). Traditional Chinese is shown as written and spoken correctly. `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` prepare a checkpoint. Its live mode (listening while it talks) is not served yet.
+- MiniCPM-o 5.5: chat with text, pictures and recordings, and spoken answers in Chinese and English. `/v1/chat/completions` with `modalities: ["text", "audio"]`, `/v1/omni/speech/stream` and the Realtime API speak while the answer is being written: the first sound comes 0.75 s after the request (median of 40 short answers on an M5 Max). Traditional Chinese is shown as written and spoken correctly. `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` prepare a checkpoint.
 - `POST /v1/chat/completions` returns spoken answers of Qwen3-Omni and MiniCPM-o 5.5: WAV or PCM for a complete reply, PCM in the stream.
 - A model says where its build comes from: the engine looks a local folder up on the Hugging Face Hub (proved by the sizes of its weight files, not by its name) and the model page shows the repository, who quantized it and with what, and the original model with its introduction, licence and languages. New: `GET /v1/yunshu/models/{id}/hub`. `YUNSHU_HUB_LOOKUP` turns it off; only public repository names are sent.
 - Messages streams mark cut blocks as incomplete when resumption is enabled.
@@ -186,9 +186,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - BGE-M3 sparse scores and ColBERT vectors at `/pooling`, in vLLM's task format.
 - Realtime voice: Fish Audio's Realtime1-Mini-Thinker and Drama-3 (you supply the checkpoints), saved voices over the Realtime socket and `/v1/audio/speech`, and, opt-in (`YUNSHU_REALTIME_AUDIO_INPUT=direct`), a chat model that hears the audio itself instead of a transcript.
 - Yunshu's own MCP server speaks the current protocol versions, and a client can wait for work that takes minutes instead of polling.
-<!-- Uncomment only when live talk has passed its release checks; then drop "Its live mode (listening while it talks) is not served yet." from the MiniCPM-o line.
 - MiniCPM-o 5.5 live talk on `/v1/realtime`: it listens while it speaks, can be interrupted by voice, takes camera or screen pictures and uses tools meanwhile. Chinese and English; no WebRTC, no voice of your own, no echo cancellation yet.
--->
 - While a request is being generated, the Mac does not idle-sleep (`YUNSHU_PREVENT_SLEEP`, on by default).
 
 ### Changed
