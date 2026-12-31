@@ -213,11 +213,6 @@ export function VideoSection({
           headers: wait.headers(),
         }),
       );
-      // the order went out whole: broken off, the engine would make the film and nobody could stop it
-      if (signal.aborted) {
-        await deleteJson(connection, `/videos/${encodeURIComponent(j.id)}`);
-        signal.throwIfAborted();
-      }
       const kept = await history.add({
         title: of.prompt,
         model: of.model,
@@ -235,7 +230,8 @@ export function VideoSection({
         } satisfies JobMeta,
         blob: null,
       });
-      // cancelled while the job was being written down
+      // Cancelled after the order went out, which it does whole: the job is on the list first, so that a stop that
+      // fails can be asked again.
       if (signal.aborted && kept) await stopJob(kept);
     }, t("studio.video.failed"));
 

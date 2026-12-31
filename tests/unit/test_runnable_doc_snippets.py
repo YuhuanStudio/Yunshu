@@ -239,7 +239,7 @@ def test_referenced_images_exist(name):
 def test_readme_screenshot_sets_match_across_languages():
     def norm(name):
         return {
-            re.sub(r"/console/(en|zh-CN|zh-TW)/", "/console/L/", r)
+            re.sub(r"/(console|readme)/(en|zh-CN|zh-TW)/", r"/\1/L/", r)
             for r in _images(ROOT / name)
         }
 
@@ -247,7 +247,9 @@ def test_readme_screenshot_sets_match_across_languages():
     # each language links its own screenshots
     for name, lang in zip(README_FILES, ("en", "zh-CN", "zh-TW"), strict=False):
         assert all(
-            f"/console/{lang}/" in r for r in _images(ROOT / name) if "/console/" in r
+            f"/{lang}/" in r
+            for r in _images(ROOT / name)
+            if re.search("/(console|readme)/", r)
         ), name
 
 

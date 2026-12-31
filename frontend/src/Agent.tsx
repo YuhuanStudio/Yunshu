@@ -360,12 +360,14 @@ export function Agent({
   }, [view.state]);
   // what waited goes when the turn ends
   const waits = extras.queue.length;
+  const deliverNow = useRef(deliver);
+  deliverNow.current = deliver;
   useEffect(() => {
     if (view.state !== "idle" || !waits) return;
     // a session just opened tells its story from the start: it is idle when nothing more comes
     const timer = setTimeout(() => {
       const head = extras.next();
-      if (head) deliver(head.text);
+      if (head) deliverNow.current(head.text);
     }, 250);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps

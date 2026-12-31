@@ -158,6 +158,8 @@ export async function followSession(
   let buffer = "";
   for (;;) {
     const { value, done } = await readTurn(reader);
+    // another session was opened before this piece had its turn: it is not that one's
+    if (signal.aborted) return;
     if (done) return;
     buffer += value;
     let at: number;

@@ -365,6 +365,7 @@ async function requestOnce<T>(
     try {
       payload = await readJson(response);
       await nextTurn();
+      options.signal?.throwIfAborted();
     } catch (error) {
       if (!response.ok && error instanceof ApiError) {
         throw new ApiError(

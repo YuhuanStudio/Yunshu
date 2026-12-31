@@ -214,7 +214,10 @@ test("video: cancelled before the engine has answered, the job is stopped all th
   await page.getByRole("button", { name: "取消", exact: true }).click();
   answer();
   await expect.poll(() => mock.videoDeleted.length).toBe(1);
-  await expect(page.getByTestId("video-job")).toHaveCount(0);
+  await expect(page.getByTestId("video-job")).toHaveAttribute(
+    "data-status",
+    "failed",
+  );
 });
 
 test("video: an answer that was on its way does not bring a stopped job back", async ({
