@@ -82,6 +82,5 @@ An allowed domain list does not inspect traffic. Allowing a broad host such as `
 ## Differences from Anthropic's container
 
 - macOS, not Linux x86_64. The Python is the interpreter Yunshu runs on (standard library only, no pandas or numpy).
-- No Content Credentials.
 - No Content Credentials, container skills or OpenAI `programmatic_tool_calling`.
 - The sandbox runs under macOS `sandbox-exec`, which Apple marks deprecated, and `srt` is a 0.0.x release (tested: 0.0.81).

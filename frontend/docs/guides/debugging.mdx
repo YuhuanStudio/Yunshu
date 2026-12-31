@@ -29,7 +29,3 @@ When the attached engine reports observe mode (`observe: true` in `/v1/yunshu/st
 - Diagnostics shows every group (host, requests, KV and prefix cache, decode, memory) and says that observe mode is on; if `/debug` cannot be read it says so instead of showing nothing.
 - The Requests page opens its **Debug data** section. For each in-flight request it shows, one above the other, what the page displays and what the engine's `/debug/requests` reports: phase, prefill progress in tokens, generated tokens, and the admit and first-token times. A value that disagrees is marked red; a request `/debug` does not know is greyed. The switch hides the section; your choice is remembered in this browser.
 - The speculation panel and the host panel read their counters from the same routes.
-
-## Harnesses
-
-`tfbench`, the agentic runner and `conc_probe` start or require an observing engine (`TFB_OBSERVE=0` and `AGENTIC_OBSERVE=0` keep a pure timing run clean; `conc_probe` refuses an engine that does not report observe unless `--allow-no-observe`). The old `yv` ran `smoke`, `identity` and `apc` with observe on and the timing stages with it off; `yunshu-verify ab` has no observe switch.

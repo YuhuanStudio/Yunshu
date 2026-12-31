@@ -1,6 +1,7 @@
 // Reads frontend/docs (MDX + meta.json) and builds what the console's 文件 section needs without
 // compiling MDX: the navigation tree, every page's title / description / headings, and a plain-text
 // body for search. Used by the Vite plugin (virtual modules), the link checker and the tests.
+import { posix } from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -137,7 +138,8 @@ export function buildToc(locale, dir = DOCS_DIR) {
     const m = readMeta(join(dir, folder), locale);
     const children = [];
     for (const name of m.pages ?? []) {
-      const slug = folder ? `${folder}/${name}` : name;
+      // a section may list a page or folder of another folder (`../guides/chat`): the page keeps its address
+      const slug = posix.normalize(folder ? `${folder}/${name}` : name);
       if (
         existsSync(join(dir, slug)) &&
         statSync(join(dir, slug)).isDirectory()

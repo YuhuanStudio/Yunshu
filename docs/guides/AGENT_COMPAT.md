@@ -78,7 +78,7 @@ Claude Code 2.1.358, Codex 0.180.0, opencode 1.19.6 (the newest published at tha
 | `/v1/responses` `input[].status` | Codex 0.166.0 (output items sent back with their `status`) | accepted and ignored on input items |
 | `/v1/responses` custom tool `tools[].format` (`tools[].format.type` `grammar`, `tools[].format.syntax` `lark` / `regex`, `tools[].format.definition`) | Codex 0.166.0 (`apply_patch` as a freeform tool) | supported: the grammar constrains the tool input; calls come back as `custom_tool_call` items |
 | headers `x-claude-code-session-id`, `x-app` | Claude Code 2.1.356 (captures of 2026-12-23, against a fake server) | ignored |
-| header `x-claude-code-request-class` (`main` / `subagent`) | Claude Code changelog after 2.1.336; not in the captures | ignored (B-531) |
+| header `x-claude-code-request-class` (`main` / `subagent`) | Claude Code changelog after 2.1.336; not in the captures | ignored |
 | headers `originator`, `session-id`, `thread-id`, `x-client-request-id`, `x-codex-window-id`, `x-codex-turn-metadata` | Codex 0.180.0 | ignored |
 | headers `x-codex-exclude`, `x-codex-exclude-stream-fields` | Codex 0.180.0 | ignored: the full response is sent |
 | header `x-codex-beta-features: remote_compaction_v2` (input item `compaction_trigger`) | Codex 0.180.0 | supported: the turn answers with one `compaction` item. Codex asks for it only from a provider named `OpenAI` (also when pointed here with `openai_base_url`), an Azure one, or one with `capabilities.remote_compaction = "v2"`; any other custom provider compacts itself |

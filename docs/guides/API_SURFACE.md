@@ -15,7 +15,7 @@ API). **The Verified column of each row is the evidence, and a row claims no mor
 The served path of every modality is verified on its own checkpoint (Qwen3-TTS, Qwen3-ASR, GLM-OCR, Z-Image-Turbo, Qwen3-Embedding; allowlisted on the M3). A check that only sees an absent-capability or error answer (a chat model asked for speech) is an error-path check and never counts as coverage: `route_checks.py` declares `served=True/False` per check and the gate needs one served check per route. Exempt (reviewed list): `POST /v1/omni/speech/stream` (Qwen3-Omni, omnismall line), `POST /v1/audio/translations` (Whisper-only), and Ollama registry uploads (`/api/push`, documented 501). Realtime is served here by a text turn on a chat model; voice in / out belongs to the omnismall line.
 
 **Route coverage gate.** `tests/unit/test_route_coverage.py` lists every route the gateway registers (websockets included) and fails when one
-has no SERVED check in `scripts/research/route_checks.py` (or a reasoned entry in its `EXEMPT` table: reviewed by the lead; the gate counts only checks that declare `served=True`). `scripts/dev/yunshu-verify m3sweep` (jobs
+has no SERVED check in `scripts/research/route_checks.py` (or a reasoned entry in its `EXEMPT` table: reviewed by the maintainer; the gate counts only checks that declare `served=True`). `scripts/dev/yunshu-verify m3sweep` (jobs
 `routes`, `wire`, `agent`, `units`) fails when a registered route was not verified by a passing check in the same run. Add a route, add a check.
 
 `model` is advisory in single-model mode (`yunshu serve -m`): the loaded model answers under any name

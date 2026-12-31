@@ -1,0 +1,726 @@
+{
+ "models": {
+  "object": "list",
+  "data": [
+   {
+    "id": "MiniCPM-o-5_5-4bit",
+    "object": "model",
+    "created": 1798653175,
+    "owned_by": "yunshu",
+    "type": "model",
+    "display_name": "MiniCPM-o 5.5",
+    "created_at": "2026-12-30T17:52:55Z",
+    "lifecycle": "active",
+    "max_input_tokens": 262144,
+    "max_tokens": 262144,
+    "capabilities": {
+     "async_tools": {
+      "supported": false
+     },
+     "batch": {
+      "supported": false
+     },
+     "citations": {
+      "supported": false
+     },
+     "code_execution": {
+      "supported": false
+     },
+     "server_tools": {
+      "supported": true,
+      "web_search": {
+       "supported": true
+      },
+      "code_execution": {
+       "supported": false
+      }
+     },
+     "context_management": {
+      "supported": true
+     },
+     "effort": {
+      "supported": false,
+      "low": {
+       "supported": false
+      },
+      "medium": {
+       "supported": false
+      },
+      "high": {
+       "supported": false
+      },
+      "xhigh": {
+       "supported": false
+      },
+      "max": {
+       "supported": false
+      }
+     },
+     "image_input": {
+      "supported": true
+     },
+     "pdf_input": {
+      "supported": false
+     },
+     "structured_outputs": {
+      "supported": true
+     },
+     "thinking": {
+      "supported": true,
+      "types": {
+       "adaptive": {
+        "supported": false
+       },
+       "between_tools": {
+        "supported": false
+       },
+       "disabled": {
+        "supported": true
+       },
+       "enabled": {
+        "supported": true
+       }
+      }
+     },
+     "completion_chat": true,
+     "completion_fim": false,
+     "function_calling": true,
+     "reasoning": true,
+     "fine_tuning": false,
+     "vision": true,
+     "ocr": false,
+     "classification": false,
+     "moderation": false,
+     "embedding": false,
+     "audio": true,
+     "audio_transcription": false,
+     "audio_transcription_realtime": false,
+     "audio_speech": false
+    },
+    "name": "MiniCPM-o 5.5",
+    "canonical_slug": "MiniCPM-o-5_5-4bit",
+    "description": "omni, MiniCPMO55, 35.9B params, mixed-4/8bit, 262144 ctx",
+    "context_length": 262144,
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image",
+      "audio",
+      "video"
+     ],
+     "tokenizer": "qwen3_5_moe_text",
+     "instruct_type": null,
+     "output_modalities": [
+      "text",
+      "audio"
+     ],
+     "modality": "text+image+audio+video->text+audio"
+    },
+    "pricing": {
+     "prompt": "0",
+     "completion": "0",
+     "request": "0",
+     "image": "0"
+    },
+    "top_provider": {
+     "context_length": 262144,
+     "max_completion_tokens": 262144,
+     "is_moderated": false
+    },
+    "supported_parameters": [
+     "max_tokens",
+     "max_completion_tokens",
+     "temperature",
+     "top_p",
+     "top_k",
+     "min_p",
+     "repetition_penalty",
+     "frequency_penalty",
+     "presence_penalty",
+     "logit_bias",
+     "seed",
+     "stop",
+     "logprobs",
+     "top_logprobs",
+     "response_format",
+     "structured_outputs",
+     "tools",
+     "tool_choice",
+     "parallel_tool_calls"
+    ],
+    "default_parameters": {
+     "temperature": 0.6,
+     "top_p": 0.95,
+     "top_k": 20
+    },
+    "root": "MiniCPM-o-5_5-4bit",
+    "max_model_len": 262144,
+    "permission": [
+     {
+      "id": "modelperm-523b2f4c7efc90e321d2247b960fa405",
+      "object": "model_permission",
+      "created": 1798653175,
+      "allow_create_engine": false,
+      "allow_sampling": true,
+      "allow_logprobs": true,
+      "allow_search_indices": false,
+      "allow_view": true,
+      "allow_fine_tuning": false,
+      "organization": "*",
+      "group": null,
+      "is_blocking": false
+     }
+    ],
+    "publisher": "OpenBMB",
+    "model_type": "chat",
+    "parent": null,
+    "yunshu": {
+     "id": "MiniCPM-o-5_5-4bit",
+     "display_name": "MiniCPM-o 5.5",
+     "kind": "omni",
+     "family": "qwen3_5_moe_text",
+     "developer": "OpenBMB",
+     "developer_hf_owner": "openbmb",
+     "family_name": "MiniCPM",
+     "architecture": "MiniCPMO55",
+     "parameters": 35944829138,
+     "quantization": {
+      "bits": 4,
+      "group_size": 64,
+      "mode": "affine",
+      "layer_groups": {
+       "8": 42
+      },
+      "weights_by_bits": {
+       "4": 33617346560,
+       "8": 1016578048
+      }
+     },
+     "dtype": "bf16",
+     "origin": {
+      "license": "apache-2.0",
+      "license_name": null,
+      "license_link": null,
+      "license_file": null,
+      "base_model": [],
+      "languages": [],
+      "description_from": null,
+      "lookup_tables": false
+     },
+     "input_modalities": [
+      "text",
+      "image",
+      "audio",
+      "video"
+     ],
+     "output_modalities": [
+      "text",
+      "audio"
+     ],
+     "checkpoint_modalities": {
+      "input": [
+       "text",
+       "image",
+       "audio",
+       "video"
+      ],
+      "output": [
+       "text",
+       "audio"
+      ],
+      "full_duplex": true,
+      "not_served": [
+       "full duplex"
+      ]
+     },
+     "context": {
+      "length": 262144,
+      "native": 262144,
+      "effective": 262144,
+      "source": "text_config.max_position_embeddings",
+      "rope_scaling": null
+     },
+     "max_output_tokens": 262144,
+     "reasoning": {
+      "supported": true,
+      "toggle": "enable_thinking",
+      "default_enabled": false,
+      "effort_levels": [],
+      "default_effort": null,
+      "effort_field": null,
+      "budget_field": "thinking_budget",
+      "output_field": "reasoning_content"
+     },
+     "tools": {
+      "supported": true,
+      "parallel": true,
+      "tool_choice": [
+       "auto",
+       "none",
+       "required",
+       "function"
+      ]
+     },
+     "structured_output": {
+      "json_object": true,
+      "json_schema": true,
+      "regex": true,
+      "grammar": true,
+      "choice": true
+     },
+     "logprobs": {
+      "supported": true,
+      "max_top_logprobs": 20
+     },
+     "embeddings": {
+      "dimensions": 2048,
+      "pooling": null,
+      "normalized": true
+     },
+     "audio": {
+      "task": "spoken_answers",
+      "voices": [
+       "en",
+       "zh"
+      ],
+      "video_sound": true
+     },
+     "image": null,
+     "request_parameters": {},
+     "speculative": {
+      "available": false,
+      "method": null,
+      "mtp_head": false,
+      "drafter": null,
+      "block_size": null,
+      "lossless": null,
+      "reason": "no drafting by default (measured: o55 speed2 / speed3 2026-12-30 (M5 Max, one request, 256 tokens; the community DFlash drafter against none): code 242.9 vs 156.2 tok/s, prose 129.2 vs 156.3, zh 84.9 vs 158.3; 8 requests 163 vs 369); YUNSHU_DRAFT=<drafter dir> turns it on"
+     },
+     "prefix_cache": {
+      "supported": true,
+      "kind": "apc",
+      "hybrid_checkpoints": true,
+      "media_keyed": true,
+      "reason": null
+     },
+     "support": {
+      "tier": "tuned_family",
+      "family": "Qwen3.5",
+      "label": "Tuned Qwen3.5 family"
+     },
+     "serving": {},
+     "state": {
+      "loaded": false,
+      "loading": false,
+      "pinned": false,
+      "error": null,
+      "status": "not-loaded"
+     },
+     "memory": {
+      "weights_bytes": 22612008836,
+      "estimated_bytes": 24873209719
+     },
+     "api": {
+      "endpoints": [
+       "/v1/chat/completions",
+       "/v1/responses",
+       "/v1/messages",
+       "/v1/messages/count_tokens",
+       "/v1/completions",
+       "/v1/embeddings",
+       "/v1/tokenize",
+       "/v1/detokenize",
+       "/v1/omni/speech/stream"
+      ],
+      "formats": [
+       "chat_completions",
+       "responses",
+       "messages",
+       "completions"
+      ],
+      "ollama": [
+       "/api/chat",
+       "/api/generate",
+       "/api/show",
+       "/api/embed"
+      ]
+     },
+     "contract": {
+      "tools": {
+       "supported": true,
+       "mode": "template",
+       "parallel": true,
+       "tool_choice": [
+        "auto",
+        "none",
+        "required",
+        "function"
+       ]
+      },
+      "structured_output": {
+       "json_object": true,
+       "json_schema": {
+        "supported": true,
+        "engines": [
+         "in-house",
+         "llguidance"
+        ]
+       },
+       "regex": true,
+       "choice": true,
+       "grammar": {
+        "supported": true,
+        "syntax": "lark",
+        "engine": "llguidance"
+       }
+      },
+      "logprobs": {
+       "supported": true,
+       "max_top_logprobs": 20,
+       "prompt": {
+        "supported": true,
+        "routes": {
+         "/v1/chat/completions": "non-streaming",
+         "/v1/completions": "streaming and non-streaming"
+        }
+       }
+      },
+      "embeddings": {
+       "supported": false,
+       "dimensions": null,
+       "pooling": null,
+       "normalized": false,
+       "dimensions_option": null,
+       "encoding_formats": []
+      },
+      "media": {
+       "input": [
+        "image",
+        "audio",
+        "video"
+       ],
+       "output": [
+        "audio"
+       ]
+      },
+      "reasoning": {
+       "supported": true,
+       "effort_levels": [],
+       "unsupported_policy": "accepted without effect"
+      },
+      "speculative": {
+       "mode": "none",
+       "lossless": null
+      },
+      "cache_tiers": [
+       {
+        "tier": "ram",
+        "kind": "apc"
+       },
+       {
+        "tier": "ssd",
+        "kind": "apc"
+       }
+      ],
+      "context": {
+       "length": 262144,
+       "max_output_tokens": 262144,
+       "policy": {
+        "prompt_overflow": "400",
+        "max_tokens": "clamped to the remaining window",
+        "silent_truncation": false
+       }
+      },
+      "seed": {
+       "supported": true,
+       "sampler": "position-keyed",
+       "scope": "same checkpoint and build",
+       "speculation_invariant": false
+      },
+      "admission": {
+       "queue_limit": 64,
+       "queue_full": {
+        "status": 429,
+        "retry_after": true
+       },
+       "memory_pressure": {
+        "status": 503,
+        "retry_after": true
+       },
+       "deadline": {
+        "header": "X-Yunshu-Deadline-Ms",
+        "status": 504
+       }
+      },
+      "unsupported_fields": "400"
+     },
+     "supported_parameters": [
+      "max_tokens",
+      "max_completion_tokens",
+      "temperature",
+      "top_p",
+      "top_k",
+      "min_p",
+      "top_n_sigma",
+      "repetition_penalty",
+      "frequency_penalty",
+      "presence_penalty",
+      "xtc_probability",
+      "xtc_threshold",
+      "typical_p",
+      "mirostat",
+      "mirostat_tau",
+      "mirostat_eta",
+      "dry_multiplier",
+      "dry_base",
+      "dry_allowed_length",
+      "dry_sequence_breakers",
+      "logit_bias",
+      "seed",
+      "stop",
+      "n",
+      "stream",
+      "logprobs",
+      "top_logprobs",
+      "prompt_logprobs",
+      "min_tokens",
+      "ignore_eos",
+      "suppress_tokens",
+      "stop_token_ids",
+      "spec_decode",
+      "timeout",
+      "response_format",
+      "tools",
+      "tool_choice",
+      "parallel_tool_calls",
+      "enable_thinking",
+      "thinking_budget",
+      "chat_template_kwargs",
+      "guided_regex",
+      "guided_choice",
+      "guided_grammar",
+      "guided_json"
+     ],
+     "generation_defaults": {
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "do_sample": true
+     },
+     "sampling_defaults": {
+      "policy": "model",
+      "default_mode": "non_thinking",
+      "profile": null,
+      "thinking": {
+       "temperature": {
+        "value": 0.6,
+        "source": "generation_config"
+       },
+       "top_p": {
+        "value": 0.95,
+        "source": "generation_config"
+       },
+       "top_k": {
+        "value": 20,
+        "source": "generation_config"
+       },
+       "min_p": {
+        "value": 0.0,
+        "source": "api_default"
+       },
+       "repetition_penalty": {
+        "value": 1.0,
+        "source": "api_default"
+       },
+       "presence_penalty": {
+        "value": 0.0,
+        "source": "api_default"
+       },
+       "frequency_penalty": {
+        "value": 0.0,
+        "source": "api_default"
+       }
+      },
+      "non_thinking": {
+       "temperature": {
+        "value": 0.6,
+        "source": "generation_config"
+       },
+       "top_p": {
+        "value": 0.95,
+        "source": "generation_config"
+       },
+       "top_k": {
+        "value": 20,
+        "source": "generation_config"
+       },
+       "min_p": {
+        "value": 0.0,
+        "source": "api_default"
+       },
+       "repetition_penalty": {
+        "value": 1.0,
+        "source": "api_default"
+       },
+       "presence_penalty": {
+        "value": 0.0,
+        "source": "api_default"
+       },
+       "frequency_penalty": {
+        "value": 0.0,
+        "source": "api_default"
+       }
+      }
+     },
+     "created": 1798653175,
+     "description": "MiniCPM-o 5.5 is the world's first native full-duplex omni-modal agent model. Built on a 35B-A3B MoE architecture, it moves from full-duplex conversation to full-duplex action—listening, watching, and speaking while thinking and acting, even locally on an M4 iPad.",
+     "capability_tags": [
+      "completion",
+      "chat",
+      "tools",
+      "tool_use",
+      "function_calling",
+      "vision",
+      "audio",
+      "thinking",
+      "reasoning",
+      "structured_output"
+     ],
+     "server_tools": {
+      "web_search": {
+       "available": true,
+       "provider": "metasearch"
+      },
+      "web_fetch": {
+       "available": true,
+       "private_addresses": false
+      },
+      "mcp_connector": {
+       "available": true
+      }
+     }
+    }
+   }
+  ],
+  "has_more": false,
+  "first_id": "Kokoro-82M-bf16",
+  "last_id": "whisper-small-mlx"
+ },
+ "status": {
+  "object": "yunshu.status",
+  "version": "0.1.9",
+  "boot_id": "b",
+  "requests_seq": 0,
+  "state": "running",
+  "serving_paused": null,
+  "bind_host": "127.0.0.1",
+  "uptime_s": 100,
+  "pid": 1,
+  "observe": false,
+  "load_error": null,
+  "models": [
+   {
+    "id": "MiniCPM-o-5_5-4bit",
+    "model": "MiniCPM-o-5_5-4bit",
+    "unload_in_flight_policy": "reject",
+    "kind": "vlm",
+    "card_kind": "omni",
+    "display_name": "MiniCPM-o 5.5",
+    "developer": "OpenBMB",
+    "developer_hf_owner": "openbmb",
+    "family_name": "MiniCPM",
+    "parameters": 35944829138,
+    "quantization": {
+     "bits": 4,
+     "group_size": 64
+    },
+    "input_modalities": [
+     "text",
+     "image",
+     "audio",
+     "video"
+    ],
+    "output_modalities": [
+     "text",
+     "audio"
+    ],
+    "checkpoint_modalities": {
+     "input": [
+      "text",
+      "image",
+      "audio",
+      "video"
+     ],
+     "output": [
+      "text",
+      "audio"
+     ],
+     "full_duplex": true,
+     "not_served": [
+      "full duplex"
+     ]
+    },
+    "support": {
+     "tier": "tuned_family",
+     "family": "Qwen3.5",
+     "label": "Tuned Qwen3.5 family"
+    },
+    "context_length": 262144,
+    "loaded": false,
+    "loading": false,
+    "waits_for": null,
+    "pinned": false,
+    "size_gb": 23.2,
+    "size_bytes": 24873209719,
+    "idle_s": null,
+    "keep_alive_s": null,
+    "expires_in_s": null,
+    "error": null
+   }
+  ],
+  "left_out": [],
+  "memory": {
+   "active_gb": 0.0,
+   "active_bytes": 1032,
+   "cache_gb": 0.0,
+   "cache_bytes": 0,
+   "peak_gb": 0.0,
+   "peak_bytes": 1032,
+   "total_gb": 128.0,
+   "total_bytes": 137438953472,
+   "pressure": 0.0,
+   "footprint_gb": 0.39,
+   "footprint_bytes": 414090368
+  },
+  "requests": {
+   "active": 0,
+   "queued": 0,
+   "prefill": 0,
+   "decode": 0,
+   "waiting": 0,
+   "items": [],
+   "finished_dropped": 0
+  },
+  "long_waits": [],
+  "last": null,
+  "orphans": {
+   "orphans": [],
+   "adopted_total": 0,
+   "expired_total": 0,
+   "saved_tokens": 0
+  },
+  "drafter_alarms": [],
+  "gpu": {},
+  "optimizations": {},
+  "fallbacks": {},
+  "throughput": {
+   "window_s": 60,
+   "requests": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "live_decode_tps": null,
+   "cold_prefill_tps": null,
+   "window_decode_tps": null
+  }
+ }
+}

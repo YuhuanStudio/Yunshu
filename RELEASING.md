@@ -22,36 +22,45 @@ built from `main` never claims an unreleased number. Prepare the release version
 `.devN` suffix) and the dated CHANGELOG entry, then commit them; after the tag, set `main` to the next `.dev0`.
 All verification must refer to that final commit; changes afterward need another check.
 
-Every push to `main` is a release (decided 2026-11-10):
+Every push to `main` is a release:
 
 - **Dev release** (`vX.Y.Z.devN`, every push between patch releases): bump `.devN` in `pyproject.toml`
   and `uv.lock`, run ci-local only, tag, push. PyPI publishes a pre-release (`pip install --pre`), the
   GitHub release is a prerelease built from `[Unreleased]`. No gate, M3 sweep or agentcompat.
 - **Patch release** (`vX.Y.Z`, about every 2-3 days): the full, optimized check below.
 
+Before a patch or minor release, freeze on one commit and check these first:
+
+- the console passes `pnpm exec yunui audit --strict` (the release workflow runs it) and its browser tests;
+- `pnpm audit --prod` in `frontend/` and a query of `uv.lock` against OSV find nothing that reaches us, or each finding
+  has a written reason;
+- the CHANGELOG entry carries the version and the real date, and the README and guides say what this version does.
+
 ```bash
 # Dev release
-scripts/dev/release_check main --dev --label-prefix dev018
-git tag -a v0.1.8.dev1 -m "Yunshu 0.1.8.dev1"
-git push origin main v0.1.8.dev1
+scripts/dev/release_check main --dev --label-prefix dev020
+git tag -a v0.2.1.dev1 -m "Yunshu 0.2.1.dev1"
+git push origin main v0.2.1.dev1
 
-# Patch release: CI first, then gate + M3 sweep + agent compatibility (+ agentbench at -3,
+# Patch or minor release: CI first, then gate + M3 sweep + agent compatibility (+ agentbench at -3,
 # informational). Checks that passed on an earlier commit with the same runtime code (only
 # docs/, tests/, .github/ or *.md changed since) are reused, not rerun.
-scripts/dev/release_check main --label-prefix release018
-# Preview only (no CI, no GPU jobs):
-scripts/dev/release_check main --dry-run
+scripts/dev/release_check <sha> --dry-run                       # preview only: no CI, no GPU jobs
+scripts/dev/release_check <sha> --label-prefix release020
 
-# Only after ci-local, gate, m3sweep and agentcompat PASS:
-git tag -a v0.1.8 -m "Yunshu 0.1.8"
-git push origin main v0.1.8
+# Only after ci-local, gate, m3sweep and agentcompat PASS: push main and wait for CI on GitHub to be green.
+git push origin main
+# Then tag the same commit. Pushing the tag publishes to PyPI without a further question.
+git tag -a v0.2.0 -m "Yunshu 0.2.0" <sha>
+git push origin v0.2.0
 ```
 
 Run the gate from the checkout of the commit being pushed. Never run `gate.sh`
 directly: `yunshu-verify gate` submits through gpuq and preserves successful stage evidence.
-`release_check` keeps its SHA-keyed evidence under `/Volumes/P5Plus/yunshu-build/release-check/` and pins a clean tree and prints the pending agentbench collect command;
-collect it later and record its quality/regression verdict even though it does not
-block the release. CPU-only workers use `--dry-run` exclusively.
+`release_check` keeps its evidence, keyed by commit, under `$YV_BUILD_ROOT/release-check/`, pins a clean tree and
+prints the pending agentbench collect command; collect it later and record its quality and regression verdict even
+though it does not block the release. CPU-only workers use `--dry-run` exclusively.
+Browser tests are not part of `release_check`: run them on the frozen commit, or rely on the CI run after the push.
 
 The release workflow then does the following:
 
@@ -62,56 +71,31 @@ The release workflow then does the following:
 5. Opens a **draft** GitHub release with the changelog section as its notes. Review the draft and
    publish it. Publishing the release also runs the macOS unit-test job in `ci.yml`.
 
+Before the tag is pushed, check that the commit has no private address or note in it:
+`git log origin/main..main --format='%ae' | sort -u` shows only the project's noreply address.
+
 If something fails before step 4, nothing was published. Delete the tag, fix the problem, and tag
 again:
 
 ```bash
-git push --delete origin v0.1.5 && git tag -d v0.1.5
+git push --delete origin v0.2.0 && git tag -d v0.2.0
 ```
 
 A version that reached PyPI cannot be re-uploaded. Fix forward with the next patch version.
 
-## Pinned upstream wheels (every release that moves a `[tool.uv.sources]` pin, and the first after a long gap)
+## What the published package requires
 
-**What `release.yml` does (2026-12-22):** before the build, `scripts/release/release_metadata.py pin` makes mlx-vlm,
-mlx-lm and mlx-audio exact (`==` their `uv.lock` versions) in the published metadata. After the build it installs the
-wheel from a fresh resolve into an empty venv, compares the installed MLX stack (mlx included) with `uv.lock`
-(`release_metadata.py verify`, fail closed) and serves a tiny model from that venv (`install_smoke.py`). While mlx is a
-git pin the published requirement is only `mlx>=0.32.5.dev0`, so the comparison FAILS and nothing is published: that is
-intended until the MLX requirement is decided. The pinned-wheel steps below are still run by hand.
-
-PyPI has no wheel for a pinned upstream commit and refuses direct-URL requirements, so the release ships its own
-(user decision 2026-11-22, design in `scripts/release/pinned_wheels.py`):
-
-```bash
-OUT=/Volumes/P5Plus/yunshu-build/pkg/wheels
-python scripts/release/pinned_wheels.py build  --out $OUT     # one wheel per pin (mlx: universal macosx_14_0 and NAX macosx_26_0)
-python scripts/release/pinned_wheels.py yunshu --out $OUT     # sdist + wheel with exact pins (see below)
-python scripts/release/pinned_wheels.py check  --out $OUT     # pins, wheel versions and requirements agree
-```
-
-The wheels go up as assets of a GitHub release tagged `deps-mlx-<sha8>` (they belong to the pin, not to a Yunshu
-version); users install with `--find-links https://github.com/YuhuanStudio/Yunshu/releases/expanded_assets/deps-mlx-<sha8>`
-and the Homebrew formula passes the same URL to its pip call. The exact `==X+sha` pin makes a missing find-links fail
-loudly instead of installing a different mlx. Uploading assets and publishing the Yunshu sdist need the maintainer's OK.
-
-Two mlx versions per pin: the universal wheel `X+<sha>` (macosx_14_0, no NAX) and the NAX wheel `X+<sha>.nax`
-(macosx_26_0 tag, deployment target 26.2). The NAX binaries carry minos 26.2, which dyld refuses on 26.0/26.1, and
-pip/uv cannot express a `macosx_26_2` tag, so the released requirement picks by marker:
-`mlx==X+<sha>.nax; platform_release >= '25.2'` and `mlx==X+<sha>; platform_release < '25.2'`.
-
-Released metadata also pins, from `uv.lock`, the exact version of every package `vendor.json` patches (mlx-lm,
-mlx-vlm, mlx-audio) and mlx-audio beside mlx-vlm in the vision/omni extras (mlx-vlm pulls it in): a release installs
-what the gate tested. `pyproject.toml` keeps ranges for development.
-
-Known risk: the marker assumes macOS 26.2 is Darwin 25.2 (Apple's macOS N = Darwin N-1 convention). It was checked
-only against the source and on a macOS 27 host, not on 26.x hardware. Before the first release, confirm on a 26.1 and
-a 26.2 Mac that the installer picks the universal and the NAX wheel respectively and that the mlx core module loads.
+mlx is the official PyPI release, exact in `pyproject.toml` (macOS 15 or newer: it ships no macOS 14 wheel). Before the
+build, `scripts/release/release_metadata.py pin` makes mlx-vlm, mlx-lm and mlx-audio exact (`==` their `uv.lock`
+versions) too. After the build `release.yml` installs the wheel from a fresh resolve into an empty venv, compares the
+installed MLX stack with `uv.lock` (`release_metadata.py verify`, fail closed) and serves a tiny model from that venv
+(`install_smoke.py`).
 
 ## After the release
 
-- Check that the install works: `uv tool install "yunshu[vision]"` in a clean shell, then
-  `yunshu doctor`.
+- Check that the published package installs: `uv tool install --python 3.13 "yunshu[vision]"` with an empty HOME,
+  then `yunshu --version` and `yunshu doctor`.
+- Publish the draft GitHub release after reading it (it starts the macOS unit-test matrix).
 - Update the Homebrew formula in the shared tap: the `sha256` of the sdist PyPI now serves, then
   copy `packaging/homebrew/yunshu.rb` to `Formula/yunshu.rb` in
   [YuhuanStudio/homebrew-tap](https://github.com/YuhuanStudio/homebrew-tap)
@@ -168,7 +152,7 @@ uses identical headings. Avoid implementation nicknames and unshipped claims.
 
   ```bash
   uv run pytest tests/unit/test_public_docs.py tests/unit/test_release_notes.py -q
-  uv run python scripts/release/notes.py 0.1.2 --output /path/to/review-notes.md
+  uv run python scripts/release/notes.py 0.2.0 --output /path/to/review-notes.md
   ```
 
 - [ ] Inspect the draft's install commands and comparison before publishing.

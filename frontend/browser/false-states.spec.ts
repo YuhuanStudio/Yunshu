@@ -233,7 +233,10 @@ test("a refused change asks for an admin key and is sent again (B-521)", async (
     .getByTestId("health-verdict")
     .getByRole("button", { name: "恢復服務" })
     .click();
-  await page.getByRole("dialog").getByRole("button", { name: "恢復服務" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "恢復服務" })
+    .click();
   const dialog = page.getByTestId("admin-key-dialog");
   // no key-help on this server: the dialog shows the command it falls back to
   await expect(dialog).toContainText(

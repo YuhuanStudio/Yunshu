@@ -12,7 +12,7 @@ Yunshu 是單節點、單一操作者的伺服器。存取控制分為三層，�
 | 狀態 | 推論路由 | 維運路由（載入／卸載模型、設定、金鑰、日誌、診斷） |
 |---|---|---|
 | 已設定 token | 需要 token | 需要 token |
-| 沒有 token 且沒有儲存的 API 金鑰 | 開放 | 拒絕 |
+| 沒有 token 且沒有儲存的 API 金鑰 | 開放 | 只限這台 Mac |
 | `YUNSHU_AUTH_DISABLED=1` | 開放 | 開放 |
 
 <Callout type="warn">

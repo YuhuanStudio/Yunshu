@@ -20,16 +20,21 @@ DOCS = (
 
 # Each position is a translated heading, not merely the same heading count.
 HEADINGS = [
-    ("Yunshu", "Yunshu", "Yunshu"),
-    ("Features", "功能特色", "功能特性"),
+    ("Yunshu 雲樞", "Yunshu 雲樞", "Yunshu 云枢"),
+    ("What it is", "這是什麼", "这是什么"),
     ("Install", "安裝", "安装"),
-    ("Quick start", "快速開始", "快速开始"),
-    ("Supported models", "支援的模型", "支持的模型"),
-    ("Performance", "效能", "性能"),
-    ("Console", "Console", "Console"),
-    ("Documentation", "文件", "文档"),
-    ("Contributing", "參與貢獻", "参与贡献"),
-    ("License and acknowledgements", "授權與致謝", "许可与致谢"),
+    ("What you can do", "可以做什麼", "可以做什么"),
+    ("Talk", "對話", "对话"),
+    ("Give work to an agent", "把工作交給代理", "把工作交给代理"),
+    ("Make things", "做出東西", "做出东西"),
+    ("Keep it together", "整理在一起", "整理到一起"),
+    ("Connect your tools", "接上你的工具", "接上你的工具"),
+    ("For your other apps", "給其他程式使用", "给其他程序使用"),
+    ("How it is built", "怎麼組成", "结构"),
+    ("Models", "模型", "模型"),
+    ("Your data", "你的資料", "你的数据"),
+    ("Where it is going", "接下來的方向", "接下来的方向"),
+    ("Taking part", "參與", "参与"),
 ]
 
 
@@ -50,6 +55,15 @@ def readme_structure(text):
     return headings, blocks
 
 
+def _examples(path):
+    """The fenced blocks every language shares; a diagram's labels are translated, so only its arrows are compared."""
+    blocks = re.findall(r"(?ms)^```[^\n]*\n.*?^```", path.read_text())
+    return [
+        re.sub(r'\["[^"]*"\]', "", b) if b.startswith("```mermaid") else b
+        for b in blocks
+    ]
+
+
 def test_readme_translated_structure_matches():
     structures = [readme_structure(p.read_text()) for p in READMES]
     for lang, (headings, blocks) in enumerate(structures):
@@ -58,9 +72,7 @@ def test_readme_translated_structure_matches():
             level for level, _ in structures[0][0]
         ]
         assert blocks == structures[0][1], READMES[lang].name
-        assert re.findall(
-            r"(?ms)^```[^\n]*\n.*?^```", READMES[lang].read_text()
-        ) == re.findall(r"(?ms)^```[^\n]*\n.*?^```", READMES[0].read_text()), (
+        assert _examples(READMES[lang]) == _examples(READMES[0]), (
             f"{READMES[lang].name}: code example drift"
         )
 

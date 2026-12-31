@@ -105,7 +105,11 @@ test("the card's support tier and a loaded engine's serving facts reach the prof
       serving: {
         layer: "qwen35",
         drafter: { in_use: true, kind: "dflash" },
-        expert_streaming: { active: true, resident_share: 0.25, resident_experts: 21 },
+        expert_streaming: {
+          active: true,
+          resident_share: 0.25,
+          resident_experts: 21,
+        },
       },
     },
   });
@@ -114,7 +118,9 @@ test("the card's support tier and a loaded engine's serving facts reach the prof
   assert.deepEqual(loaded?.serving?.drafter, { inUse: true, kind: "dflash" });
   assert.equal(loaded?.serving?.expertStreaming?.residentShare, 0.25);
   // an unloaded model has no serving block: null, never an invented layer
-  const idle = parseProfile({ yunshu: { support: { tier: "generic_text", label: "x" }, serving: {} } });
+  const idle = parseProfile({
+    yunshu: { support: { tier: "generic_text", label: "x" }, serving: {} },
+  });
   assert.equal(idle?.serving, null);
   assert.equal(idle?.support?.tier, "generic_text");
   // a server that does not report support

@@ -109,7 +109,7 @@ row mixed four binaries. The rules now are:
    marked as different weights; no Flash-Next GGUF exists locally, so `fn-llamacpp-mtp` is recorded as unrunnable.
 
    Also run `--self-check`, which runs gpuq's preflight on every job's submit argv and body without touching the queue.
-   The 2026-11-04 rule: the lead reads the dry run line by line before B1; no launch-then-fix.
+   The 2026-11-04 rule: the maintainer reads the dry run line by line before B1; no launch-then-fix.
 
 ## 3. Launch
 
@@ -290,7 +290,7 @@ Each lesson is one line, with the fix that now enforces it.
 | A skipped lmstudio cell was flagged by the audit | the audit is scoped to the planned cells (`audit_scope_rows`); root cause fixed in the driver (item 13) |
 | Spotlight load contaminated a host-bound decode run | `mds_stores` is not exempt from the single-holder quiet rule |
 | A run tied to an agent session could die with that session | launch detached in a new session; completion watcher armed at launch |
-| A dry run was not read before launch | section 2.2 table; the lead reads the dry run before B1 |
+| A dry run was not read before launch | section 2.2 table; the maintainer reads the dry run before B1 |
 | Earlier comparisons were not rigorous enough to trust | every published table is re-run through this procedure and the audit before it is used |
 
 ## 7. Tests

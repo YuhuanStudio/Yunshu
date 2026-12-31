@@ -61,6 +61,15 @@ export interface DuplexSettings {
 export const isDuplex = (created: Json) =>
   !!obj(created.session).x_yunshu_duplex;
 
+/** Something from beside the talk on its way into it. */
+interface News {
+  text: string;
+  said?: () => void;
+  state: "waiting" | "sent" | "taken";
+  /** The reply that began after the engine took it: hearing that one is hearing this. */
+  response?: string;
+}
+
 interface Reply {
   responseId: string;
   itemId: string;
@@ -97,6 +106,7 @@ export class DuplexWire {
   /** The sound at the microphone was not meant: it holds nothing again before this, unless it falls first. */
   private letGoUntil = 0;
   private typed = 0;
+  private news: News[] = [];
 
   constructor(settings: DuplexSettings, host: DuplexHost) {
     this.settings = settings;
@@ -243,15 +253,35 @@ export class DuplexWire {
     return true;
   }
 
-  /** Something from beside the talk that is no tool result, such as a background task that finished. */
-  tell(text: string): boolean {
-    if (!this.ready || this.dead || !text.trim()) return false;
-    this.host.send({
-      type: "x_yunshu.duplex.app_event",
-      kind: "task",
-      text: text.trim(),
-    });
-    return true;
+  /**
+   * Something from beside the talk that is no tool result, such as a background task that finished. It waits for the
+   * talk to be ready, is sent once, and `said` is called when a reply that began after the engine took it is heard.
+   * A talk that ends first never calls it, so whoever holds the news gives it to the next one.
+   */
+  tell(text: string, said?: () => void): void {
+    if (this.dead || !text.trim()) return;
+    this.news.push({ text: text.trim(), said, state: "waiting" });
+    this.deliver();
+  }
+
+  private deliver(): void {
+    if (!this.ready || this.dead) return;
+    for (const item of this.news) {
+      if (item.state !== "waiting") continue;
+      item.state = "sent";
+      this.host.send({
+        type: "x_yunshu.duplex.app_event",
+        kind: "task",
+        text: item.text,
+      });
+    }
+  }
+
+  private heardNews(responseId: string): void {
+    const heard = this.news.filter((item) => item.response === responseId);
+    if (!heard.length) return;
+    this.news = this.news.filter((item) => item.response !== responseId);
+    for (const item of heard) item.said?.();
   }
 
   private picture(): void {
@@ -336,7 +366,13 @@ export class DuplexWire {
         return;
       case "x_yunshu.duplex.ready":
         this.ready = true;
+        this.deliver();
         break;
+      case "x_yunshu.duplex.app_event.added": {
+        const item = this.news.find((x) => x.state === "sent");
+        if (item) item.state = "taken";
+        return;
+      }
       case "x_yunshu.duplex.step":
         // once a second: also how the view learns that the sound has run out
         this.takenSeconds = Number(e.index) || this.takenSeconds;
@@ -345,6 +381,8 @@ export class DuplexWire {
         // a new reply while the old one is held answers the person
         if (this.held !== null && this.reply) this.giveWay();
         this.generating = str(obj(e.response).id);
+        for (const item of this.news)
+          if (item.state === "taken") item.response ??= this.generating;
         break;
       case "response.output_audio.delta": {
         const responseId = str(e.response_id);
@@ -352,6 +390,7 @@ export class DuplexWire {
         if (this.reply?.responseId !== responseId)
           this.reply = { responseId, itemId: str(e.item_id), pieces: [] };
         this.reply.pieces.push(this.host.play(this.host.decode(str(e.delta))));
+        this.heardNews(responseId);
         break;
       }
       case "response.output_audio_transcript.delta":
@@ -364,6 +403,9 @@ export class DuplexWire {
         return;
       case "response.done": {
         const over = str(obj(e.response).id);
+        // a reply that was never heard told nothing: the next one may
+        for (const item of this.news)
+          if (item.response === over) item.response = undefined;
         if (this.generating === over) this.generating = null;
         const later = this.truncateLater;
         if (later) {

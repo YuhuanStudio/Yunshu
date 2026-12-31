@@ -437,14 +437,73 @@ def _read_rc(jid: str) -> int | None:
         return None
 
 
+# What a job may inherit. Job files are plain JSON on a shared disk, so the submitter's environment is not copied
+# whole: only these names, and the families our jobs and probes are steered with.
+_ENV_NAMES = frozenset(
+    [
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TERM",
+        "TZ",
+        "VIRTUAL_ENV",
+        "SDKROOT",
+        "DEVELOPER_DIR",
+        "CI",
+        "CI_LOCAL",
+        "GITHUB_ACTIONS",
+        "NO_PROXY",
+        "DYLD_INSERT_LIBRARIES",
+        "TRANSFORMERS_OFFLINE",
+        "TOKENIZERS_PARALLELISM",
+        "OMP_NUM_THREADS",
+        "PROBE_CHAIN_DEPTH",
+        "SAMPLE_OUT",
+        "FT_MORE",
+        "SNAP_DIR",
+        "VENDOR_SCAN_DIR",
+        "REPLAY_HOME",
+        "DIE_AT_START",
+        "AGX_RELAX_CDM_CTXSTORE_TIMEOUT",
+        "ZEROADAPT_REPRO_GPU",
+        "ISOLATION_MODES",
+        "PREFILL_CENSUS_FLAG",
+        "PHASE_MARK",
+        "M3_KEY",
+        "SSH_AUTH_SOCK",
+    ]  # paths to a key and to the agent socket, not secrets
+)
+_ENV_FAMILIES = (
+    "AGENTBENCH_", "AGENTCOMPAT_", "AGENTIC_", "APC_", "CAPTURE_", "CENSUS_", "COVAUDIT_", "CSPEC_", "DECOMP_",
+    "DOC_LIVE_", "EGEMMA2_", "FN80_", "FNPREFILL_", "FT_", "GAPTABLE_", "GENCMP_", "GPUQ_", "HF_", "HP_", "HWV_",
+    "ICON_", "KLD_", "M3RUN_", "M3_", "MEMG10_", "METAL_", "METALBUF_", "MLX_", "MMLU_", "MTL_", "MXPEAK_",
+    "PAIRED_", "PB2_", "PLAYWRIGHT_", "PROBE_", "PYTEST_", "PYTHON", "QG_", "QH_", "QWEN_", "REFSYNC_", "S34_",
+    "S48_", "SEARCHRANK_", "SHORTDECODE_", "SIGNAL_SENTINEL_", "STEPCAP_", "STREAM_AB_", "SVC_", "TFB_",
+    "TOOL_SILENCE_", "TRACE_", "TTFT_PROBE_", "UV_", "VERIFY_", "YUNSHU_", "YVP_", "YV_",
+)  # fmt: skip
+_ENV_SECRET = re.compile(
+    r"(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|_KEY|APIKEY|_AUTH|_HEADERS)$"
+)
+
+
 def _job_env(environ) -> dict:
-    """The submitter's environment, replayed at run time, minus the agent session's own credentials and IDE hooks:
-    a job never needs them, and job files are plain JSON on a shared disk (12-15: CLAUDE_CODE_MESSAGING_TOKEN sat in
-    every job record and was printed once while debugging a job)."""
+    """The names of the submitter's environment a job may inherit. A name that reads as a credential is dropped even
+    inside an allowed family. ``GPUQ_ENV_PASS=NAME,NAME`` carries further names, which is a choice made at submit."""
+    asked = {
+        n.strip() for n in environ.get("GPUQ_ENV_PASS", "").split(",") if n.strip()
+    }
     return {
         k: v
         for k, v in environ.items()
-        if not k.startswith("CLAUDE_CODE_") and "GIT_ASKPASS" not in k
+        if k in asked
+        or k in _ENV_NAMES
+        or (k.startswith(_ENV_FAMILIES) and not _ENV_SECRET.search(k))
     }
 
 

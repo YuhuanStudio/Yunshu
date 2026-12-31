@@ -251,6 +251,7 @@ def test_rerank_cuts_documents_and_joins_fields():
 
 class Guided(Pictures):
     supports_guidance = True
+    supports_negative_prompt = True
 
 
 @pytest.mark.asyncio

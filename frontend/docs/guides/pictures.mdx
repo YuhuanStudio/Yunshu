@@ -1,0 +1,46 @@
+---
+title: Pictures
+description: Draw, edit and upscale pictures on your Mac with FLUX.2 klein, SeedVR2, Z-Image and Qwen-Image.
+---
+
+Image models are served on `/v1/images/generations`, `/v1/images/edits` and `/v1/images/variations`, and in **Create** in the console.
+
+```bash
+uv tool install "yunshu[vision,imagegen]" --python 3.13
+yunshu pull mflux-community/flux2-klein-4b-mflux-q4
+yunshu serve
+```
+
+```bash
+curl http://127.0.0.1:8000/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "flux2-klein-4b-mflux-q4", "prompt": "a paper boat on a pond", "size": "1024x1024"}'
+```
+
+## Models
+
+| Model | Weights | What it does | Licence |
+|---|---|---|---|
+| FLUX.2 klein 4B | `mflux-community/flux2-klein-4b-mflux-q4` (4.6 GB) | generation, edits from up to four pictures | Apache-2.0 |
+| SeedVR2 3B | `numz/SeedVR2_comfyUI`, two files (7.3 GB) | makes a picture larger, no prompt | Apache-2.0 |
+| Z-Image Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit` (5.5 GB) | generation, image to image, mask, ControlNet, LoRA | Apache-2.0 |
+| Qwen-Image 2.1 | `Qwen/Qwen-Image-2.1` (31 GB) | generation, edits, transparency, mask, ControlNet, LoRA | Qwen Research License |
+
+A side is at most 2048 px, in multiples of 64. A request the Mac has no memory for is refused with the reason. Klein and SeedVR2 refuse options they do not have instead of ignoring them.
+
+## Make a picture larger
+
+SeedVR2 needs only two files of its repository:
+
+```bash
+hf download numz/SeedVR2_comfyUI seedvr2_ema_3b_fp16.safetensors ema_vae_fp16.safetensors \
+  --local-dir ~/.yunshu/models/seedvr2-3b
+```
+
+```json
+{"model": "seedvr2-3b", "image": "BASE64_IMAGE", "size": "1024x1024", "softness": 0.4}
+```
+
+Send it to `/v1/images/edits`, without `prompt`. The size keeps the source's proportions.
+
+Older Z-Image folders named `Z-Image-Turbo-MLX-4bit` are no longer read. The same seed also gives a different picture than in 0.1.x.

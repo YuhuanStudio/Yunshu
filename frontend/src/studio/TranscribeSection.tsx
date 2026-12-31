@@ -75,7 +75,11 @@ export function TranscribeSection({
 }) {
   const models = useServing(connection, engine, "transcribe");
   const translators = useServing(connection, engine, "translate");
-  const [model, setModel] = useChosenModel(models, connection.baseUrl, "transcribe");
+  const [model, setModel] = useChosenModel(
+    models,
+    connection.baseUrl,
+    "transcribe",
+  );
   const [task, setTask] = useState<"transcriptions" | "translations">(
     "transcriptions",
   );

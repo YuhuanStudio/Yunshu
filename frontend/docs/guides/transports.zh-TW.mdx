@@ -97,13 +97,22 @@ Yunshu 以多種傳輸方式提供同一個應用程式。每一種都派送到�
 ### Python 用戶端
 
 ```python
+import asyncio
+
 from yunshu_client import YunshuStream
 
-async with YunshuStream("ws://127.0.0.1:8000/v1/stream", token=None) as conn:
-    async for m in conn.chat({"model": "m", "messages": [...]}, id="a", with_done=True):
-        ...                      # events, then the done message
-    await conn.cancel("a")       # from any task
+
+async def main():
+    async with YunshuStream("ws://127.0.0.1:8000/v1/stream", token=None) as conn:
+        request = {"model": "local", "messages": [{"role": "user", "content": "Hello"}], "max_tokens": 32}
+        async for message in conn.chat(request, id="a", with_done=True):
+            print(message)
+
+
+asyncio.run(main())
 ```
+
+`await conn.cancel("a")` 可在任何 task 裡取消該 id 的請求。
 
 `examples/ws_stream.py` 在同一條 socket 上串流兩個聊天並取消其中一個。
 

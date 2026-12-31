@@ -220,8 +220,7 @@ def _quantized_head(bits):
     return head
 
 
-def test_adapt_head_swaps_only_a_head_the_exact_kernel_cannot_read(monkeypatch):
-    from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
+def _lane_head(monkeypatch):
     from yunshu_engine.blocks import linear as lane_linear
 
     swapped = object()
@@ -229,9 +228,65 @@ def test_adapt_head_swaps_only_a_head_the_exact_kernel_cannot_read(monkeypatch):
     monkeypatch.setattr(
         lane_linear.LaneLinear, "from_quantized", classmethod(lambda cls, m: swapped)
     )
+    return swapped
+
+
+def test_adapt_head_swaps_only_a_head_the_exact_kernel_cannot_read(monkeypatch):
+    from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
+
+    swapped = _lane_head(monkeypatch)
     six = SimpleNamespace(lm_head=_quantized_head(6))
     assert qwen4_mtp.adapt_head(six) is True and six.lm_head is swapped
     four = SimpleNamespace(lm_head=_quantized_head(4))
     head = four.lm_head
     assert qwen4_mtp.adapt_head(four) is False and four.lm_head is head
     assert qwen4_mtp.adapt_head(SimpleNamespace()) is False
+
+
+def test_a_head_upstream_reads_is_still_swapped_when_it_refuses_wide_rows(monkeypatch):
+    """mlx-vlm 0.8.6 reads a 6-bit head at any width yet its kernel refuses more than four tokens.
+
+    ``supports_optimized_affine_head`` then says the head is served, so a gate built on it alone leaves the
+    per-row singleton fallback in place: measured 6.6 ms a call at 8 rows against 1.1 ms of the lane matmul
+    (rsi/results/s148-1228/headshapes). Support is not speed."""
+    from mlx_vlm.models import quantized_verifier
+
+    from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
+
+    swapped = _lane_head(monkeypatch)
+    reads = lambda head: getattr(head, "bits", 0) in (2, 3, 4, 5, 6, 8)  # noqa: E731
+    monkeypatch.setattr(quantized_verifier, "supports_optimized_affine_head", reads)
+    assert reads(_quantized_head(6)) is True
+    for bits in (2, 3, 6):
+        lm = SimpleNamespace(lm_head=_quantized_head(bits))
+        assert qwen4_mtp.exact_head_serves_every_width(lm.lm_head) is False, bits
+        assert qwen4_mtp.adapt_head(lm) is True and lm.lm_head is swapped, bits
+    for bits in (4, 5, 8):
+        lm = SimpleNamespace(lm_head=_quantized_head(bits))
+        assert qwen4_mtp.exact_head_serves_every_width(lm.lm_head) is True, bits
+        assert qwen4_mtp.adapt_head(lm) is False and lm.lm_head.bits == bits, bits
+
+
+def test_a_head_upstream_cannot_read_at_all_is_swapped(monkeypatch):
+    from mlx_vlm.models import quantized_verifier
+
+    from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
+
+    swapped = _lane_head(monkeypatch)
+    monkeypatch.setattr(
+        quantized_verifier, "supports_optimized_affine_head", lambda head: False
+    )
+    lm = SimpleNamespace(lm_head=_quantized_head(4))
+    assert qwen4_mtp.exact_head_serves_every_width(lm.lm_head) is False
+    assert qwen4_mtp.adapt_head(lm) is True and lm.lm_head is swapped
+
+
+def test_a_head_lane_cannot_read_is_left_alone(monkeypatch):
+    from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
+    from yunshu_engine.blocks import linear as lane_linear
+
+    _lane_head(monkeypatch)
+    monkeypatch.setattr(lane_linear, "eligible", lambda module: False)
+    lm = SimpleNamespace(lm_head=_quantized_head(6))
+    head = lm.lm_head
+    assert qwen4_mtp.adapt_head(lm) is False and lm.lm_head is head

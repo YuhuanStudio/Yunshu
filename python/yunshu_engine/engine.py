@@ -28,6 +28,7 @@ import collections
 import contextlib
 import gc
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -1764,7 +1765,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         """
         from mlx_vlm.apc_adapters import ADAPTER_SCHEMA_VERSION
 
-        from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc.fingerprint import (
+            arithmetic_extra,
+            checkpoint_fingerprint,
+        )
         from yunshu_engine.apc.key_settings import numeric_settings_key
 
         prune = float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE"))
@@ -1790,6 +1794,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model_path,
             extra={
                 **pruned,
+                **arithmetic_extra(settings.get, os.environ),
                 **yarn,
                 **numeric_settings_key(),
                 "kv_precision": self._kv_format,

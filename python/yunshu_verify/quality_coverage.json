@@ -47,9 +47,47 @@
     "tests/unit/test_cache_fingerprint.py::test_adapter_extra_and_format_version"
   ],
   "yunshu_gateway/diagnostics/system.py:check_versions": [
-    "tests/unit/test_doctor_version_pep440.py::test_check_versions_accepts_the_final_release_of_a_dev_floor"
+    "tests/unit/test_upgrade_coverage.py::test_the_doctor_checks_versions_without_installed_metadata"
   ],
   "yunshu_gateway/diagnostics/system.py:min_versions": [
     "tests/unit/test_doctor_checks.py::test_minimums_come_from_the_dependency_metadata"
+  ],
+  "yunshu_engine/apc/disk_budget.py:DiskBudget._prune_window_dirs": [
+    "tests/unit/test_upgrade_coverage.py::test_a_drafter_window_directory_goes_with_its_namespace"
+  ],
+  "yunshu_engine/apc/fingerprint.py:_installed": [
+    "tests/unit/test_upgrade_coverage.py::test_the_runtime_versions_are_read_and_an_absent_package_is_named"
+  ],
+  "yunshu_engine/apc/fingerprint.py:_int8_qmm_on": [
+    "tests/unit/test_upgrade_coverage.py::test_int8_qmm_reads_the_variable_as_mlx_does"
+  ],
+  "yunshu_engine/apc/fingerprint.py:arithmetic_extra": [
+    "tests/unit/test_apc_arithmetic_key.py::test_the_default_key_carries_only_the_runtime_versions",
+    "tests/unit/test_apc_arithmetic_key.py::test_an_option_that_changes_kv_moves_the_key"
+  ],
+  "yunshu_engine/apc/fingerprint.py:_RUNTIME_PACKAGES": [
+    "tests/unit/test_apc_arithmetic_key.py::test_the_default_key_carries_only_the_runtime_versions"
+  ],
+  "yunshu_engine/arch/qwen4/mtp.py:exact_head_serves_every_width": [
+    "tests/unit/test_qwen4_mtp.py::test_a_head_upstream_reads_is_still_swapped_when_it_refuses_wide_rows",
+    "tests/unit/test_qwen4_mtp.py::test_a_head_upstream_cannot_read_at_all_is_swapped"
+  ],
+  "yunshu_engine/engine.py:Engine._apc_disk_namespace": [
+    "tests/unit/test_upgrade_coverage.py::test_another_mlx_build_is_another_prefix_cache_namespace"
+  ],
+  "yunshu_engine/kernels/gdn_qk_eps.py:REVIEWED_MLX_VLM": [
+    "tests/unit/test_upgrade_coverage.py::test_the_qk_norm_default_is_installed_only_for_a_reviewed_mlx_vlm"
+  ],
+  "yunshu_engine/settings.py:YUNSHU_MLX_INT8_QMM": [
+    "tests/unit/test_upgrade_coverage.py::test_the_int8_setting_reaches_the_variable_mlx_reads"
+  ],
+  "yunshu_gateway/diagnostics/system.py:check_platform": [
+    "tests/unit/test_upgrade_coverage.py::test_the_doctor_holds_the_macos_floor_of_mlx_033"
+  ],
+  "yunshu_gateway/diagnostics/system.py:MIN_MACOS": [
+    "tests/unit/test_upgrade_coverage.py::test_the_doctor_holds_the_macos_floor_of_mlx_033"
+  ],
+  "yunshu_gateway/diagnostics/system.py:MIN_VERSIONS": [
+    "tests/unit/test_upgrade_coverage.py::test_the_doctor_checks_versions_without_installed_metadata"
   ]
 }

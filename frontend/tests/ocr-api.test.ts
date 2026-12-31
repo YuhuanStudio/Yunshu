@@ -18,4 +18,3 @@ test("parseOcr: text and usage read, confidence ignored, unknown stays null", ()
   assert.equal(empty.promptTokens, null);
   assert.equal(parseOcr(null).text, "");
 });
-

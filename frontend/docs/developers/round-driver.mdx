@@ -17,7 +17,7 @@ Every request is a **row**. A row prefills on its own single-row caches (a `KVCa
 
 `RoundDriver` (`driver.py`) advances rows in **steps**, each one forward of one kind:
 
-- **Decode step**: every decoding row's window (the pending token plus `d >= 0` drafts), right-padded to the longest window. Norms, projections and the MLP run over the packed rows; attention writes all rows' keys with one scatter and reads them with one ragged-attention launch (`kernels/ragged_attention.py`); the GDN conv and recurrence are one batched launch (`kernels/gdn_rows.py`).
+- **Decode step**: every decoding row's window (the pending token plus `d >= 0` drafts), right-padded to the longest window. Norms, projections and the MLP run over the packed rows; attention writes all rows' keys with one scatter and reads them with one ragged-attention launch (`kernels/ragged_attention.py`); the GDN conv and recurrence are one batched launch.
 - **Prefill step**: waiting prompts' fixed-size **atoms** (`ROUND_PREFILL_CHUNK` in `engine.py`, 512 tokens; 2048 on Flash-Next), on a grid from the prompt start, cut at the prompt's checkpoints and end. One atom while rows decode; more consecutive full atoms together when no row decodes.
 
 While rows decode and prompts wait, prefill and decode steps alternate one to one. Steps stay single-kind: packing decode rows into the prefill forward measured no better than alternating at the same chunk size on Qwen3.8-27B (2026-09-29).
@@ -62,7 +62,7 @@ The driver is Yunshu's own loop (its lane matmul kernel and draft allocation rul
 
 By design a row's arithmetic does not depend on which rows share the step, how many drafts the others verify, or whether it drafts at all. The ship decision for a change is not bit identity but the quality gate (`yunshu-verify quality`: per-token KLD, regret and top-1 against an fp32 reference, paired with the base; see [Verification](/docs/developers/verification)). Row-invariant kernels are kept where they cost nothing, and a statement below that two runs are equal names a unit test on tiny models.
 
-- **Projections** (every target linear and the LM head) use a vendored lane matmul kernel (`kernels/tensorfold/lane_qmm.py`, MIT; see THIRD_PARTY_NOTICES.md): per-row bits follow the weight shape, not the row count, for 1 to 128 rows; wider calls are cut into 128-row pieces (`kernels/lane_linear.py`).
+- **Projections** (every target linear and the LM head) use a vendored lane matmul kernel (`kernels/tensorfold/lane_qmm.py`, MIT; see THIRD_PARTY_NOTICES.md): per-row bits follow the weight shape, not the row count, for 1 to 128 rows; wider calls are cut into 128-row pieces.
 - **Decode and verify attention** (`T <= 8` tokens) uses the ragged token-tile kernel: per-token bits do not depend on `T` or on other rows.
 - **GDN** runs as one launch over the rows' states; a row that keeps part of its window continues from the saved intermediate state (`DecodeBatch.commit`).
 - **Prefill** follows an atom plan that is a function of the prompt alone, so a repeated prompt, or a row restored from a checkpoint on the grid, prefills with the same atoms as a cold run: APC hit equals miss token for token.
@@ -90,4 +90,4 @@ Every row uses the model's `APCManager` prefix cache through `APCCoordinator` (c
 ## How to verify
 
 - `tests/unit/test_round_driver.py` (greedy invariance on a random small Qwen3.5), `tests/unit/test_round_driver_apc.py` (hit equals miss), `tests/unit/test_round_driver_routing.py` (layer and draft routing), and `tests/unit/test_round_driver_generic.py` (the generic layer).
-- `scripts/research/sweep_round_driver.py` on a real checkpoint (alone, batch, staggered and autoregressive parity) and `scripts/research/probe_span_bits.py` (identical hidden states and caches across prefill span sizes). These need the GPU queue; see [Verification](/docs/developers/verification).
+- `scripts/research/sweep_round_driver.py` on a real checkpoint (alone, batch, staggered and autoregressive parity). These need the GPU queue; see [Verification](/docs/developers/verification).

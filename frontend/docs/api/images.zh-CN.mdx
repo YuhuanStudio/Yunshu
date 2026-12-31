@@ -12,7 +12,7 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 <Endpoint method="POST" path="/v1/ocr" />
 
 <Callout type="info">
-只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。图像生成需要先加载图像模型（见[模型](/docs/getting-started/models)）；选用的 `generation` extra 会提供额外的依赖包。
+只有在配置了 `YUNSHU_AUTH_TOKEN` 时才会强制验证。图像生成需要先加载图像模型（见[模型](/docs/getting-started/models)）；选用的 `imagegen` extra 会提供额外的依赖包。
 </Callout>
 
 ## 图像生成
@@ -26,15 +26,19 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 | `n` | integer | 否 | 1 到 10，默认 1。图片依序逐张生成。 | 支持 |
 | `size` | string | 否 | `WIDTHxHEIGHT`，默认 `1024x1024`。两边都必须介于 64 到 2048，且为 64 的倍数。 | 支持 |
 | `response_format` | string | 否 | `b64_json`（默认）或 `url`。 | 支持 |
-| `num_inference_steps` | integer | 否 | 1 到 100，默认 4（针对 Turbo 模型调整）。 | 扩展 |
+| `num_inference_steps` | integer | 否 | 1 到 100。不填时用模型自己的默认值（Z-Image Turbo 4、Qwen-Image 40）。 | 扩展 |
 | `seed` | integer | 否 | 第 `i` 张使用 `seed + i`。未提供 seed 时，每张图各自使用新的随机 seed。 | 扩展 |
 | `control_image` | string | 否 | 作为控制信号的 base64 图片（可带 `data:` URL 前缀）。 | 扩展 |
 | `control_scale` | number | 否 | 0 到 2；不设时用模型自己的值（Z-Image 0.9，Qwen-Image 0.8）。仅在有 `control_image` 时使用。 | 扩展 |
 | `preview_interval` | integer | 否 | 仅流式路由：每 N 步输出一张解码后的预览（0 表示关闭）。 | 扩展 |
 | `embed_metadata` | boolean | 否 | 把生成这张图的设置（prompt、负向 prompt、seed、steps、guidance、尺寸、模型、LoRA）写进图档本身：`parameters` 文字区块加上精确设置的 JSON，`jpeg` / `webp` 则写在 EXIF。默认关闭——这段文字会跟着文件被分享出去。`YUNSHU_IMAGE_METADATA` 可改默认值。 | 扩展 |
-| `quality`、`style`、`background`、`output_format`、`moderation` | | 否 | 不在结构内的 OpenAI 字段，会被忽略。 | 接受但忽略 |
+| `output_format` | string | 否 | `png`（默认）、`jpeg` 或 `webp`；后两者可加 `output_compression`（0 到 100）。 | 支持 |
+| `quality` | string | 否 | `low` 到 `max`：未指定步数时按比例调整模型的步数。 | 支持 |
+| `stream`、`partial_images` | boolean、integer | 否 | 按 OpenAI 的方式流式返回图片事件；模型能解码时给出中间图。 | 支持 |
+| `background` | string | 否 | 带 alpha 通道的模型（Qwen-Image 2.1）可用 `transparent`。 | 支持 |
+| `style`、`input_fidelity` 等没有模型支持的字段 | | 否 | 返回 `400` 并指出字段名。 | 拒绝 |
 
-响应一律是 PNG 数据：
+除非 `output_format` 要求 `jpeg` 或 `webp`，响应是 PNG：
 
 ```json
 {
@@ -204,7 +208,7 @@ fs.writeFileSync("out.png", Buffer.from(img.data[0].b64_json!, "base64"));
 | 图像编辑与变体（图生图） | <Support status="supported">支持（含遮罩重绘）</Support> |
 | 代管的 `url` 链接 | <Support status="unsupported">仅提供 data URI</Support> |
 | 控制图引导 | <Support status="extension">Yunshu 扩展</Support> |
-| `gpt-image-1` 选项（`quality`、`background`、`output_format`） | <Support status="unsupported">被忽略</Support> |
+| `gpt-image-1` 选项（`quality`、`background`、`output_format`） | <Support status="supported">支持</Support> |
 | Lance/Wan 类图像 checkpoint | <Support status="unsupported">501</Support> |
 | 使用 OCR 模型或 VLM 回退的 OCR | <Support status="supported">支持</Support> |
 

@@ -61,8 +61,7 @@ The diagram shows the ordering of the hand-offs for a streamed request; a non-st
 
 ## Limits
 
-- Text-only `mlx-lm` requests are served one at a time.
-- LoRA adapters and custom logits processors are rejected for VLM models.
+- A `lora_adapter` request works on text-only checkpoints served by the generic or dense layer; other models refuse it. HTTP requests carry no custom logits processors.
 - Prefill admits one request at a time, interleaved with decode of the other rows.
 
 ## How to verify

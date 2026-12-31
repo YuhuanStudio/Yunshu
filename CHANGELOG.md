@@ -17,6 +17,8 @@ beside it.
 
 - Hardening: a stdio MCP server no longer inherits the whole environment of `yunshu serve`. It gets `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations and its `env`; name anything else it needs (a proxy, its own token) in the new `env_vars` list of its entry.
 
+- macOS 15 or newer is required (MLX 0.33.0 has no macOS 14 build). M5 Macs still need macOS 26.2 for the NAX kernels.
+- Dependencies move to the official MLX 0.33.0 and mlx-vlm 0.8.6 (a picture in a prompt of hundreds of thousands of tokens no longer overflows a 32-bit size; the community `mlx-community/Qwen4-35B-A3B-4bit` build loads, checked from its tensor headers). The published package asks for exactly these versions; in the repository MLX is pinned to that one build (the Metal kernels and the ports are qualified against it) and the rest are floors at the versions this release was tested with, which `yunshu doctor` fails below and the release build turns exact. Other direct dependencies stop below the minor version after the tested one, so a new install gets no library release the tests never ran. A kernel that was reviewed against one version of a package names those versions and stays off on any other. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
 - Configured MCP servers can now be selected by name in Responses, Messages and Chat Completions, streaming or not, alongside web search and client tools. Admin rights and the outward gate apply. The operator's `auto_approve` is a ceiling; Messages and Chat withhold tools needing approval. Original results reach clients (Chat: `x_yunshu.mcp`), while model context is limited to 16000 characters by default, including URL servers (previously 100000). Per-server concurrency defaults to 4; early repeated polls return without waiting, and unknown action results are never resent by the loop.
 
 - Pre-registered MCP OAuth clients now require their matching `auth.issuer`. The sign-in callback, waiting files, credential refresh and logout are hardened against stale or repeated attempts. MCP configuration changes apply without restarting; admin HTTP routes share the CLI editor and support sign-in by pasted callback across restarts. Stdio management remains behind `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS`.
@@ -84,10 +86,9 @@ beside it.
   function the client declared.
 - `yunshu eval` has no accuracy any more: `--json` drops `accuracy`, `average_accuracy` and `category_scores` (it says `smoke_check`, `correct`, `total`), and `--quick` is gone.
 - `yunshu status --json` replaces `system` and `engine` with `status`, `serving_paused` and `details_error`.
-
-- Dependencies move to MLX main 9898e9925 and mlx-vlm 0.8.4. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
 - Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 - Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
+- Four settings are gone: `YUNSHU_ALLOW_AUTO_LOAD` (an audio request now loads the model it names, as chat does), `YUNSHU_AUXILIARY_SCHEDULING` (background requests always give way to interactive ones), `YUNSHU_DIFFUSION_SCHEDULER` (a picture model uses the schedule it was made with) and `YUNSHU_SHARED_PREFIX`. A configuration that still names one starts anyway; the log says so.
 
 ### Highlights
 
@@ -164,6 +165,17 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `YUNSHU_REPEAT_STOP_TOKENS` (off by default) ends a reply that keeps repeating one block, with `x_yunshu.stopped_by: repeat`.
 - `/v1/images/edits` takes `mask` for Z-Image: the transparent areas are painted anew, the rest is kept.
 - Picture LoRAs in PEFT / diffusers key names and LyCORIS LoKr files are read.
+- Tool call names and arguments stream while the model is writing them, in Chat Completions, Responses and Messages. A call that is cut off is never run.
+- FLUX.2-klein-4B (generation and instruction edits) and SeedVR2-3B (upscaling) on the image routes, with the `imagegen` extra.
+- A picture model can be made smaller while it loads (`YUNSHU_IMAGE_QUANTIZE`), and a picture can carry the settings it was made with (`embed_metadata`, `YUNSHU_IMAGE_METADATA`). Both only when asked for.
+- MiniCPM5-2B (text) and MiniCPM-V 4.6 / 4.7 (pictures, several pictures, documents, video), with tool calls and thinking.
+- BGE-M3 sparse scores and ColBERT vectors at `/pooling`, in vLLM's task format.
+- Realtime voice: Fish Audio's Realtime1-Mini-Thinker and Drama-3 (you supply the checkpoints), saved voices over the Realtime socket and `/v1/audio/speech`, and, opt-in (`YUNSHU_REALTIME_AUDIO_INPUT=direct`), a chat model that hears the audio itself instead of a transcript.
+- Yunshu's own MCP server speaks the current protocol versions, and a client can wait for work that takes minutes instead of polling.
+<!-- Uncomment only when live talk has passed its release checks; then drop "Its live mode (listening while it talks) is not served yet." from the MiniCPM-o line.
+- MiniCPM-o 5.5 live talk on `/v1/realtime`: it listens while it speaks, can be interrupted by voice, takes camera or screen pictures and uses tools meanwhile. Chinese and English; no WebRTC, no voice of your own, no echo cancellation yet.
+-->
+- While a request is being generated, the Mac does not idle-sleep (`YUNSHU_PREVENT_SLEEP`, on by default).
 
 ### Changed
 
@@ -184,6 +196,10 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 - A compaction asks for its summary as the conversation's own next turn when it can, so the conversation is read from the prefix cache instead of being prefilled again.
 - The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
+- A picture, a video or an audio clip is keyed at its own place in the prefix cache, on models where the engine can show that this is safe: a new one later in a conversation no longer makes the whole conversation be read again, and an earlier one is not encoded twice.
+- Video is sampled over its whole length, and the model is told when each frame was.
+- Speech recognition with Cohere Transcribe is 1.4 to 2 times as fast, word for word the same.
+- Requests with `temperature` above 0 on models without a drafter also draft from text that repeats in the prompt, as greedy ones do.
 
 ### Fixed
 
@@ -306,6 +322,15 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A chat beside a 2048 px picture keeps answering. Longest stop on an idle M5 Max: 0.7 s beside Qwen-Image-2.1-Turbo (10 s before; the picture takes 93 s), 1.6 s beside Z-Image-Turbo (42 s). A Qwen picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
 - Z-Image ControlNet keeps the scene of the prompt at the strengths the model card names: the hints of the branch's refiner blocks now reach the main transformer too, as in the original; before, the background went flat grey. `control_scale` defaults to 0.9.
 - A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
+- A tool call the engine cannot read is returned as text, and the readable calls beside it are kept.
+- Reasoning is told apart from the answer by what the prompt and the model's markers say, not by the model family's name.
+- A forced tool call on Gemma 4 works with untyped, multi-typed and `$ref` parameters, and its system message keeps its own turn.
+- A sentence embedding model is pooled as its checkpoint declares, or refused with the reason; a model that takes one picture sees the newest one.
+- With several models loaded, a model's own kernel choices no longer change how another model answers.
+- Speech models read text in the right language, and a missing text package is named instead of a bare 500.
+- Realtime voice sessions: a full context window keeps answering, speech during a reply that is not interrupted is answered next, an interrupted reply is remembered only as far as it was played, and a tool call is not lost to a barge-in.
+- Stored conversations and batches: a half-written line no longer hides what was written after it, and finished batch answers are kept when the file store refuses the result.
+- The SSD cache gives its own files back when free space runs low, touches only folders it has marked, and the RAM cache gives entries back when the Mac is short of memory.
 
 ### Security
 
@@ -1448,7 +1473,7 @@ tested memory guidance for 128 GB and tight hosts. Outputs of speculation on and
   path; a missing `previous_response_id` ancestor is a `404`; a malformed Anthropic `tool_choice` is a `400`.
 - Removed: `YUNSHU_ROUND_DRIVER`, `YUNSHU_ROUND_PREFILL_CHUNK` and `YUNSHU_MTP_ROW_EXACT` (measured slower than the
   default), and unused dependencies; mlx-lm is now >= 0.32.2. New: `YUNSHU_GRAMMAR_PREWARM` (on; about 0.45 GiB per
-  mask width). Review notes and the per-path merge checklist: [handoff](docs/reports/HANDOFF_REVIEW_2026-10-26.md).
+  mask width). Review notes and the per-path merge checklist: [handoff](docs/archive/reviews/HANDOFF_REVIEW_2026-10-26.md).
 
 ### Performance
 
@@ -1645,7 +1670,7 @@ and cold 32K TTFT versus Splash 1.3.2.
   overflows the input buffer, and a cancelled reply stays in the conversation. Token budgets count natively rendered
   tool schemas. Grammar dead ends, full stream queues and failed admissions fail only their own request. The SSD
   prefix cache no longer keeps every written prompt in RAM. The serving paths carry the same fixes, with the
-  exceptions listed in the [handoff](docs/reports/HANDOFF_REVIEW_2026-10-26.md#what-a-unified-path-must-keep).
+  exceptions listed in the [handoff](docs/archive/reviews/HANDOFF_REVIEW_2026-10-26.md#what-a-unified-path-must-keep).
 
 ### Security
 

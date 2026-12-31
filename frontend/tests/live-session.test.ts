@@ -647,3 +647,54 @@ test("a model the engine serves as full duplex is an omni model like any other",
   };
   assert.equal(duplexes(later), false);
 });
+
+test("what the person says is counted without any caption: a task may then be asked for again", async () => {
+  const r = rig();
+  await r.open();
+  assert.equal(r.session.spokenTimes(), 0);
+  r.later(5000);
+  r.mic(true);
+  r.later(40);
+  r.mic(true); // the same utterance
+  assert.equal(r.session.spokenTimes(), 1);
+  r.mic(false);
+  r.later(QUIET_MS);
+  r.mic(true);
+  assert.equal(r.session.spokenTimes(), 2);
+  r.session.type("and again");
+  assert.equal(r.session.spokenTimes(), 3);
+});
+
+test("in a full-duplex talk, news from before the talk is ready is told later and counted when heard", async () => {
+  const r = rig();
+  await r.session.start();
+  let told = 0;
+  r.session.tell("the search is done", () => told++);
+  r.say({ type: "session.created", session: { x_yunshu_duplex: {} } });
+  r.say({ type: "session.updated", session: {} });
+  assert.equal(r.of("x_yunshu.duplex.app_event").length, 0);
+  r.say({ type: "x_yunshu.duplex.ready" });
+  assert.equal(r.of("x_yunshu.duplex.app_event").length, 1);
+  assert.equal(r.of("conversation.item.create").length, 0);
+  r.say({ type: "x_yunshu.duplex.app_event.added", kind: "task" });
+  assert.equal(told, 0);
+  r.reply(1);
+  assert.equal(told, 1);
+});
+
+test("the person's captions of a full-duplex talk are kept, for the eye and for a task", async () => {
+  const r = rig();
+  await r.session.start();
+  r.say({ type: "session.created", session: { x_yunshu_duplex: {} } });
+  r.say({ type: "session.updated", session: {} });
+  r.say({ type: "x_yunshu.duplex.ready" });
+  r.say({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "u1",
+    transcript: "book a room for Thursday",
+  });
+  assert.deepEqual(
+    r.session.getSnapshot().turns.map((x) => [x.role, x.text]),
+    [["user", "book a room for Thursday"]],
+  );
+});

@@ -255,7 +255,7 @@ yunshu launch opencode
 | Model picker and context window | from `/v1/models` and the launch environment | from the catalog | from `limit` | <Support status="supported">supported</Support> with `yunshu launch` |
 | Live engine state in the UI | `yunshu statusline` | not available | not available | <Support status="extension">Claude Code only</Support> |
 | Cost display | shows made-up numbers for an unknown model; nothing is billed | not applicable | not applicable | <Support status="unsupported">cannot be corrected server side</Support> |
-| Rate-limit headers | not sent: Yunshu has no quota | not sent | not sent | <Support status="unsupported">not provided</Support> |
+| Rate-limit headers | not sent; a key over its quota gets 429 with `Retry-After` | not sent | not sent | <Support status="unsupported">not provided</Support> |
 
 Other things to know:
 

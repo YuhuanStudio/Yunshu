@@ -12,7 +12,7 @@ Yunshu 是单节点、单一操作者的服务器。访问控制分为三层，�
 | 状态 | 推理路由 | 运维路由（加载／卸载模型、设置、密钥、日志、诊断） |
 |---|---|---|
 | 已设置 token | 需要 token | 需要 token |
-| 没有 token 且没有保存的 API 密钥 | 开放 | 拒绝 |
+| 没有 token 且没有保存的 API 密钥 | 开放 | 仅限这台 Mac |
 | `YUNSHU_AUTH_DISABLED=1` | 开放 | 开放 |
 
 <Callout type="warn">
@@ -25,7 +25,7 @@ token 是管理员凭证。`YUNSHU_AUTH_DISABLED=1` 会开放一切，只适用�
 
 ## 附配额的 API 密钥
 
-除了静态 token，操作者可以创建多把密钥。每把密钥有范围（`infer`、`admin`）、可选的到期时间，以及配额（`requests_per_day`、`tokens_per_day`、`max_concurrent`）。可在主控台的 Keys 页面管理、在这台 Mac 的终端里用 `yunshu keys list|create|revoke`（密钥丢失时的补救办法），或使用具 admin 范围的 API。
+除了静态 token，操作者可以创建多把密钥。每把密钥有范围（`infer`、`admin`）、可选的到期时间，以及配额（`requests_per_day`、`tokens_per_day`、`max_concurrent`）。可在控制台的 Keys 页面管理、在这台 Mac 的终端里用 `yunshu keys list|create|revoke`（密钥丢失时的补救办法），或使用具 admin 范围的 API。
 
 <Steps>
 <Step>
@@ -62,7 +62,7 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 密钥不是租户。infer 密钥只看得到自己创建的对象（文件、对话、已保存的 completions 与回应、视频、evals；其他密钥的对象返回 404）；静态 token、关闭验证模式与 admin 密钥看得到全部。没有 RBAC。加载、卸载与固定模型（加载与卸载路由、warmup、`keep_alive`）仅限管理员：其他调用者的 `keep_alive` 会被忽略、请求照常处理，而 Ollama 的卸载请求（空提示加 `keep_alive: 0`）会被拒绝。在 Realtime WebSocket 上，每个回应都算一次密钥配额的请求，转录会话的每一轮也是。
 
-**一旦存在 admin 密钥**，决定谁能调用引擎、引擎运行什么的写入在本机上也要求该密钥：密钥、设置、CORS 来源、模型注册与下载。主控台每个标签页询问一次。`yunshu keys` 与 `yunshu config` 直接写文件，不需要密钥，所以丢失密钥不会把自己锁在外面。没有 admin 密钥时，本机用户可以直接做这些写入。
+**一旦存在 admin 密钥**，决定谁能调用引擎、引擎运行什么的写入在本机上也要求该密钥：密钥、设置、CORS 来源、模型注册与下载。控制台每个标签页询问一次。`yunshu keys` 与 `yunshu config` 直接写文件，不需要密钥，所以丢失密钥不会把自己锁在外面。没有 admin 密钥时，本机用户可以直接做这些写入。
 
 ### 密钥可见与可用的范围
 
@@ -88,11 +88,11 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 `GET /v1/yunshu/config` 会列出每个设置的值、默认值、来源，以及变更何时生效（`live`、`reload` 或 `restart`）。`PATCH /v1/yunshu/config` 会验证并以原子方式保存变更（全部成功或全部不变，文件权限 0600）。环境变量或 CLI 的值仍然优先，并标示为 `overridden`。`dry_run` 可预览变更。
 
-需要重新启动的设置会被标记，让主控台提示你。只有在服务器由 launchd 运行时，`POST /v1/yunshu/service/restart` 才会重新启动服务器。主控台的设置页面提供相同功能，并有搜索框与逐项控制。所有设置请见[设置](/docs/guides/configuration)。
+需要重新启动的设置会被标记，让控制台提示你。只有在服务器由 launchd 运行时，`POST /v1/yunshu/service/restart` 才会重新启动服务器。控制台的设置页面提供相同功能，并有搜索框与逐项控制。所有设置请见[设置](/docs/guides/configuration)。
 
 ## CORS
 
-`GET` 与 `PATCH /v1/yunshu/cors`，以及主控台设置页面，都可即时编辑允许的来源。`YUNSHU_CORS_ORIGINS` 默认为 `http://localhost:3000,http://localhost:8000`。
+`GET` 与 `PATCH /v1/yunshu/cors`，以及控制台设置页面，都可即时编辑允许的来源。`YUNSHU_CORS_ORIGINS` 默认为 `http://localhost:3000,http://localhost:8000`。
 
 - 来源格式为 `scheme://host[:port]`，最多 50 个。
 - 通配符（`*`）需要明确确认，不能与其他来源并用，且会停用 credentials。会发送 cookie 或 authorization 标头的浏览器必须使用明确的来源。

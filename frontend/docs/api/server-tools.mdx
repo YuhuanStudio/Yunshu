@@ -36,7 +36,7 @@ Server tools are configured on the server through settings (see [Configuration](
 | `YUNSHU_WEB_FETCH_TIMEOUT` | 20 s | Per-page deadline. |
 | `YUNSHU_WEB_FETCH_MAX_TEXT_CHARS` | 40000 | Extracted text handed to the model is cut to this length. |
 | `YUNSHU_MCP_CONNECTOR` | on | Serve the MCP connector. |
-| `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` | on | Let the connector reach private and loopback MCP servers (local tool servers are the common case). Off: public addresses only. |
+| `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` | off | Off: a server named in a request must be public. On: private and loopback MCP servers are reachable. |
 | `YUNSHU_MCP_CONNECTOR_TIMEOUT` | 30 s | Per call (initialize, `tools/list`, `tools/call`). |
 | `YUNSHU_MCP_CONNECTOR_MAX_BYTES` | 8 MiB | Largest single reply from an MCP server. |
 | `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` | 8 | Most generate-run-continue rounds in one request. |

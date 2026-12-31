@@ -1,0 +1,46 @@
+---
+title: 圖片
+description: 用 FLUX.2 klein、SeedVR2、Z-Image 和 Qwen-Image 在 Mac 上畫圖、改圖與放大。
+---
+
+圖像模型在 `/v1/images/generations`、`/v1/images/edits`、`/v1/images/variations` 提供，主控台的**生成**也能用。
+
+```bash
+uv tool install "yunshu[vision,imagegen]" --python 3.13
+yunshu pull mflux-community/flux2-klein-4b-mflux-q4
+yunshu serve
+```
+
+```bash
+curl http://127.0.0.1:8000/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "flux2-klein-4b-mflux-q4", "prompt": "池塘上的紙船", "size": "1024x1024"}'
+```
+
+## 模型
+
+| 模型 | 權重 | 能做什麼 | 授權 |
+|---|---|---|---|
+| FLUX.2 klein 4B | `mflux-community/flux2-klein-4b-mflux-q4` (4.6 GB) | 生成，最多用四張參考圖修改 | Apache-2.0 |
+| SeedVR2 3B | `numz/SeedVR2_comfyUI` 的兩個檔案 (7.3 GB) | 把圖片放大，不需要提示詞 | Apache-2.0 |
+| Z-Image Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit` (5.5 GB) | 生成、以圖生圖、遮罩、ControlNet、LoRA | Apache-2.0 |
+| Qwen-Image 2.1 | `Qwen/Qwen-Image-2.1` (31 GB) | 生成、編輯、透明背景、遮罩、ControlNet、LoRA | Qwen Research License |
+
+邊長最多 2048 px，須為 64 的倍數。Mac 記憶體不夠的請求會附原因拒絕。Klein 和 SeedVR2 遇到不支援的選項會拒絕，不會默默忽略。
+
+## 把圖片放大
+
+SeedVR2 只需要儲存庫裡的兩個檔案：
+
+```bash
+hf download numz/SeedVR2_comfyUI seedvr2_ema_3b_fp16.safetensors ema_vae_fp16.safetensors \
+  --local-dir ~/.yunshu/models/seedvr2-3b
+```
+
+```json
+{"model": "seedvr2-3b", "image": "BASE64_IMAGE", "size": "1024x1024", "softness": 0.4}
+```
+
+送到 `/v1/images/edits`，不要帶 `prompt`。尺寸要維持原圖比例。
+
+舊的 `Z-Image-Turbo-MLX-4bit` 資料夾不再讀取。同一個 seed 畫出來的圖也和 0.1.x 不同。

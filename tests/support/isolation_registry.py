@@ -40,6 +40,8 @@ GATED: dict[str, str] = {
     "blocks/owned.py::swap": "per-instance class swap on the module passed (every in-place swap goes through ClassSwaps: hc_tap, dflash_tree, ple_scale, owned); restore puts it back, registered with install_registry",
     "blocks/owned.py::restore": "per-instance class restore of the modules this tracker swapped",
     "blocks/owned.py::disown": "per-instance class restore on the module passed",
+    "blocks/owned.py::bind_globals": "writes only to classes it made itself, each for one module; upstream classes and functions unchanged, "
+    "and binding what is bound does nothing (test_owned_release_scope)",
     "kernels/window_rows.py::mark": "per-instance mark",
     "kernels/norm_dtype.py::keep_input_dtype": "per-instance mark on the fp32 norms of a draft head, or of a target when YUNSHU_BF16_ACTIVATIONS asks",
     "kernels/window_ssm.py::mark": "per-instance mark",
@@ -251,6 +253,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     "blocks/owned.py::swap": (INSTANCE, "per-instance class swap"),
     "blocks/owned.py::restore": (INSTANCE, "per-instance class restore"),
     "blocks/owned.py::disown": (INSTANCE, "per-instance class restore"),
+    "blocks/owned.py::bind_globals": (
+        INSTANCE,
+        "a private class per module; another loaded model's classes are never written",
+    ),
     "ane/ffn_program.py::allocate": (INSTANCE, "ANE program instance state"),
     "upstream_fixes.py::install_indexer_topk": (
         STATELESS,

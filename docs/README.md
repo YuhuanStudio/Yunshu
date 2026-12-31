@@ -1,8 +1,8 @@
 # docs/ layout
 
-Yunshu is a local LLM and VLM inference server for Apple Silicon, compatible with the OpenAI and Anthropic APIs.
-It also serves Gemini and Ollama clients, speech, embeddings and images, and has a local web console.
-Start at the top-level [README](../README.md).
+Yunshu is an AI workbench on your own Mac: in the browser you chat, let agents work in your projects, make pictures,
+video and speech, and keep notes. Underneath is an inference engine for Apple Silicon that other programs use through
+the OpenAI, Anthropic, Gemini and Ollama APIs, with or without the workbench. Start at the [README](../README.md).
 
 The latest release is 0.1.9 (2026-12-17; see the [CHANGELOG](../CHANGELOG.md)). `main` holds the next development cycle.
 Benchmark pages state which source they were measured on, independent of the release.
@@ -11,12 +11,21 @@ Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B are the tuned first-tier model
 ## Start here
 
 - [Installation and quick start](../README.md#install)
+- [Upgrading from 0.1.x](../frontend/docs/getting-started/upgrade.mdx)
+
+## Use the workbench
+
+- [CONSOLE.md](CONSOLE.md): the web console, page by page
+- [guides/EMBEDDED_AGENT.md](guides/EMBEDDED_AGENT.md): the Agent page: coding agents working in a project, with approvals
+
+## Run the engine
+
+For those who want only the engine: it runs without the console (`yunshu serve --no-console`).
+
+- [guides/FIRST_RUN.md](guides/FIRST_RUN.md): install, choose a cached or small model, readiness, first chat/API request and upgrades
 - [Model support and validation](guides/MODEL_SUPPORT.md)
-
-## Use and configure
-
 - [guides/CLI.md](guides/CLI.md): first run, models, monitoring, JSON and shell completion
-- [guides/EMBEDDED_AGENT.md](guides/EMBEDDED_AGENT.md): the console's Agent page: opencode, pi, Codex and DeepSeek Harness working in a project, with approvals
+- [guides/CLIENTS.md](guides/CLIENTS.md): connecting OpenAI / Anthropic SDKs, coding agents and Open WebUI
 - [guides/ROUND_DRIVER.md](guides/ROUND_DRIVER.md): how every request is served: scheduling, batching and memory admission
 - [guides/MODEL_BRINGUP.md](guides/MODEL_BRINGUP.md): bringing up a new model family
 - [guides/EXPERT_STREAMING.md](guides/EXPERT_STREAMING.md): MoE expert streaming (experimental)
@@ -25,8 +34,6 @@ Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B are the tuned first-tier model
 - [guides/ANE_FFN_SPLIT.md](guides/ANE_FFN_SPLIT.md) and [guides/ANE_NATIVE.md](guides/ANE_NATIVE.md): the opt-in Neural Engine FFN split and its native runtime
 - [PRIOR_ART_FORMATS.md](PRIOR_ART_FORMATS.md): published retrieval and embedding formats Yunshu reads
 
-- [guides/FIRST_RUN.md](guides/FIRST_RUN.md): install, choose a cached or small model, readiness, first chat/API request and upgrades
-- [guides/CLIENTS.md](guides/CLIENTS.md): connecting OpenAI / Anthropic SDKs, coding agents and Open WebUI
 - [guides/GEMINI_OLLAMA.md](guides/GEMINI_OLLAMA.md): Gemini API (`/v1beta`, google-genai, Gemini CLI) and Ollama API (`/api`) clients
 - [guides/SERVICE.md](guides/SERVICE.md): running in the background (launchd), uninstalling
 - [guides/TROUBLESHOOTING.md](guides/TROUBLESHOOTING.md)
@@ -41,7 +48,6 @@ Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B are the tuned first-tier model
 - [guides/MCP.md](guides/MCP.md): MCP server at `/v1/mcp`, configured MCP tool servers and the request-named MCP connector
 - [guides/TELEMETRY.md](guides/TELEMETRY.md): local host power/thermal/memory sampling
 - [guides/API_SURFACE.md](guides/API_SURFACE.md) and [guides/API_EXTENSIONS.md](guides/API_EXTENSIONS.md): per-route coverage and Yunshu extensions
-- [CONSOLE.md](CONSOLE.md): the web console, page by page with screenshots
 - [feature_index.json](feature_index.json): every feature with its guide (machine-readable)
 - [API.md](API.md): endpoints
 - [CONFIGURATION.md](CONFIGURATION.md): every `YUNSHU_*` setting (generated)

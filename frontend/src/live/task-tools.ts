@@ -35,7 +35,7 @@ export interface ToolHost {
   look(): boolean;
   /** What was handed over in this conversation, and how many turns the person had taken then. */
   handed: Map<string, { id: string; turns: number; kind: string }>;
-  /** How many times the person has said or typed something. */
+  /** How many times the person has said or typed something, written down or not. */
   turns(): number;
   /** The person's notes; `remember` only while long-term memory is on. */
   notes?: {
@@ -82,7 +82,7 @@ export function taskTools(host: ToolHost): LiveTool[] {
   const kinds = bus.kinds();
   const delegate: LiveTool = {
     name: "delegate_task",
-    description: `Hand work to the background. Returns at once. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
+    description: `Hand work to the background. Returns at once. The task hears none of this talk and may be given none of the person's words, so the request must carry every name, number and detail they gave, in full sentences. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
     parameters: params(
       {
         kind: { type: "string", enum: kinds },

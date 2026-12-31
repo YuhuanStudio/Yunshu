@@ -23,6 +23,12 @@ export interface ModelSays {
   duplex?: boolean;
   /** The picture model redraws from a source picture by a strength, rather than following an instruction. */
   redraws?: boolean;
+  /** The picture model makes a picture bigger; it takes no words. */
+  upscales?: boolean;
+  /** The voices a model that speaks can be asked for. */
+  voices?: readonly string[];
+  /** A video sent to the model reaches it with its sound. */
+  videoSound?: boolean;
 }
 
 let cards: ReadonlyMap<string, ModelSays> = new Map();
@@ -59,6 +65,9 @@ export function readCards(body: unknown): Map<string, ModelSays> {
           output: list(y.output_modalities),
           duplex: servesDuplex(y.checkpoint_modalities),
           redraws: !!y.request_parameters?.denoise_strength,
+          upscales: !!y.request_parameters?.softness,
+          voices: list(y.audio?.voices),
+          videoSound: y.audio?.video_sound === true,
         },
       ];
     }),

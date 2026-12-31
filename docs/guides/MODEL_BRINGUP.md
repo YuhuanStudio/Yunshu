@@ -44,7 +44,7 @@ declares all eight `Block` values (`validate_blocks`). A block engaged by one ar
 (`manifest.outliers`). Choose a block only when the layer has the structure that block assumes; a `no` needs a reason.
 
 **Lossless default, lossy is an option.** A change that alters output quality is a user setting with a lossless
-default (for example `YUNSHU_KV_PRECISION`). A lossless optimization (layouts, kernels, schedulers; accuracy unchanged) may become the default once `yunshu-verify quality` is PASS against the base; bit identity is not the gate (user decision 2026-12-05). Experimental flags are
+default (for example `YUNSHU_KV_PRECISION`). A lossless optimization (layouts, kernels, schedulers; accuracy unchanged) may become the default once `yunshu-verify quality` is PASS against the base; bit identity is not the gate. Experimental flags are
 temporary (`CLAUDE.md`).
 
 **Prior art first.** Read the upstream source before writing code. Local reference clones are under

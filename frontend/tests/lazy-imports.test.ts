@@ -16,7 +16,10 @@ test("no module but lazy-page.ts calls React.lazy", () => {
   const bad = files(new URL("../src", import.meta.url).pathname).filter((f) => {
     if (f.endsWith("lazy-page.ts")) return false;
     const s = readFileSync(f, "utf8");
-    return /import\s*\{[^}]*\blazy\b[^}]*\}\s*from\s*"react"/.test(s) || /React\.lazy\(/.test(s);
+    return (
+      /import\s*\{[^}]*\blazy\b[^}]*\}\s*from\s*"react"/.test(s) ||
+      /React\.lazy\(/.test(s)
+    );
   });
   assert.deepEqual(bad, []);
 });

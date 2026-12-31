@@ -1,13 +1,13 @@
 # Yunshu console
 
 > Console docs: the maintained, translated version of this page is `/docs/getting-started/console` (source `frontend/docs/getting-started/console.mdx`). This file stays as the repository-side reference read by tooling.
-The console is a local web page for the engine. In the browser you can see what every request is doing, manage models, the
-prefix cache, API keys and settings, and try a model in a playground.
+The console is Yunshu's workbench, a web app on your own Mac. In the browser you can chat, create pictures and speech, run a coding agent,
+keep notes, and see and manage the engine: its requests, models, prefix cache, API keys and settings.
 
 It is a single-page app served by its own light process (`yunshu console`, see [The console process](#the-console-process)).
 That process keeps running and recording while the engine restarts or crashes.
-The console is a tool for operating one machine, not a chat product. It does not own the engine process; Settings can
-ask for an engine restart only when the engine runs under launchd.
+Conversations, presets, projects, groups, notes and works are kept in the browser, not on the server. The console does
+not own the engine process; Settings can ask for an engine restart only when the engine runs under launchd.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/overview-dark.webp">
@@ -179,10 +179,11 @@ avatar in chat (`src/BrandMark.tsx`). `browser/brand.spec.ts` measures the block
 
 ## Pages
 
-The console has eight pages, plus the docs link in the top bar: **Overview**, **Requests**, **Models** (tabs
-Models, Downloads, Cache), **Playground**, **Studio**, **Agent**, **Diagnostics** (tabs Diagnostics, Logs, Verification) and **Settings** (tabs
-Settings, Keys, API). A tab keeps its own address, so `#/downloads`, `#/cache`, `#/logs`, `#/qa`, `#/keys` and `#/api`
-still open and show the right tab. The sections below describe each tab.
+The console opens on the chat. The sidebar has **New chat**, **Chat**, **Create** (the Studio), **Projects**, **Agent**,
+**Groups** and **Notes**; below them are **Engine** and **Settings**. Engine holds the tabs Overview, Models, Downloads,
+Requests, Diagnostics, Logs, Verification and Cache; Settings holds the settings sections, Keys and API access.
+Every page keeps its own address, so `#/downloads`, `#/cache`, `#/logs`, `#/qa`, `#/keys` and `#/api` still open.
+Unused entries can be switched off under Settings, Features.
 
 ### Engine overview
 
@@ -232,7 +233,7 @@ Resource readouts (CPU, unified memory, Metal), health checks derived from real 
 
 ### Models
 
-Registered and loaded models with state, size and idle retention; load, unload, warm up and test in the playground; a fit check that says whether a model fits and what would be evicted; import a local or Hugging Face snapshot without copying weights; models found on disk but not registered; cancel an in-progress load. On a Qwen3.8-Flash-Next model's page, "Prepare (faster cold start)" runs the one-time PLE repack in the background (prepared badge, storage in use, progress with ETA, cancel, remove); it is the same job as `yunshu prepare`.
+Registered and loaded models with state, size and idle retention; load, unload, warm up and test in the chat; a fit check that says whether a model fits and what would be evicted; import a local or Hugging Face snapshot without copying weights; models found on disk but not registered; cancel an in-progress load. On a Qwen3.8-Flash-Next model's page, "Prepare (faster cold start)" runs the one-time PLE repack in the background (prepared badge, storage in use, progress with ETA, cancel, remove); it is the same job as `yunshu prepare`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/models-dark.webp">
@@ -257,14 +258,22 @@ Prefix cache (APC) per model: usage and cap of the RAM, WARM and SSD tiers, entr
   <img src="images/console/en/cache-light.webp" alt="Cache page">
 </picture>
 
-### Playground
+### Chat
 
-Chat with the loaded model and watch the answer stream in, with the reasoning shown separately. Answers that used the web cite their pages as numbered links with one collapsed "N sources" list under the reply. You can compare two to four models side by side, save presets, send images to vision models, test tool calls, see per-token confidence, and copy the same request as curl or SDK code.
+Chat with a loaded model and watch the answer stream in, with the reasoning shown separately. Answers that used the web cite their pages as numbered links with one collapsed "N sources" list under the reply. You can compare two to four models side by side, save presets, send images to vision models, test tool calls, see per-token confidence, and copy the same request as curl or SDK code.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/playground-dark.webp">
-  <img src="images/console/en/playground-light.webp" alt="Playground page">
+  <img src="images/console/en/playground-light.webp" alt="Chat page">
 </picture>
+
+**What `@` does.** Typing `@` in the message box names a tool (image generation, edit picture, web search, read a page,
+run code, read aloud, transcribe), a connector, a coding agent, a skill, a note or a file of the chat for that message.
+A tool that cannot work now says why. An answer can be translated, read aloud or kept as a note, and a chat can be
+branched from any message. The chat's tools hold saved prompts and presets, image to text, the tool-call and
+structured-output tester and the side-by-side comparison.
+
+<!-- when proved: live conversation (hands-free or push to talk, captions, camera and screen, background work) and spoken answers. -->
 
 **Edit and resend.** The pencil under a sent message (or Up Arrow in an empty message box) opens it for editing; Save and send resends it. Cmd or Ctrl+Enter saves and Escape cancels.
 
@@ -272,7 +281,7 @@ Chat with the loaded model and watch the answer stream in, with the reasoning sh
 
 **Several files.** Paste or drop images, PDFs and text files onto the message box, or pick several in the attach dialogs. Up to eight go with one message, and each can be removed before you send.
 
-**History.** Finished chats are kept in this browser. The History tab of Presets and history searches them by title and text, renames them (a name you type is kept), resumes them with their versions, and exports one chat as Markdown or JSON. The JSON imports back through Import.
+**History.** Finished chats are kept in this browser and listed in the sidebar. Search finds them by title and text, renames them (a name you type is kept), resumes them with their versions, and exports one chat as Markdown or JSON. The JSON imports back through Import.
 
 **Shortcuts.** Enter sends, Shift+Enter adds a line, Esc stops a reply, and `?` opens the shortcuts sheet.
 
@@ -282,7 +291,7 @@ Chat with the loaded model and watch the answer stream in, with the reasoning sh
 
 ### Studio
 
-One page with a section for every modality the engine serves, each a full flow with a model picker (only models of that kind, an unloaded one loads when you run), the request's real options, live progress, a cancel button, a result view and a history that stays in this browser (IndexedDB; **Clear history** empties it, and the page works without storage):
+The **Create** entry. A section for each modality, each a full flow with a model picker (only models of that kind, an unloaded one loads when you run), the request's real options, live progress, a cancel button, a result view and a history that stays in this browser (IndexedDB; **Clear history** empties it, and the page works without storage):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/studio-dark.webp">
@@ -294,25 +303,39 @@ One page with a section for every modality the engine serves, each a full flow w
 - **Speech**: text to speech that plays while it generates (or a whole WAV/MP3), a voice list with previews, a waveform, and voice cloning from a recording with the consent step. The engine does not design voices from a prompt.
 - **Transcribe**: record in the browser or upload, transcription or translation to English, segment and word timestamps, click a segment to jump there, export TXT, SRT and VTT.
 - **Read**: an image in, text out through `/v1/ocr` (images only; the route returns text without boxes).
-- **Voice**: hold a button to talk to a model over `/v1/realtime`, with live captions; availability comes from the same probe as Diagnostics.
 - **Search**: paste a query and documents and rank them by embedding similarity and by a reranker.
+
+### All works
+
+Every picture, clip and transcript made in the Studio, to search, reuse and delete. They are kept in this browser.
+
+### Projects, groups and notes
+
+A **project** keeps a folder path, a description and instructions that are sent first in its conversations. A **group**
+is several models in one conversation, with a lead or with everyone answering. **Notes** link with `[[title]]`, keep
+earlier versions and show how they connect. All three are kept only in the browser.
 
 ### Agent
 
-A coding agent that works in a project folder on your Mac, against the model you are serving. Pick opencode, Codex, pi, Qwen Code, Gemini CLI, Goose, Claude Code, Kimi Code or Mistral Vibe, pick a project, say what to do, and watch it read, edit and run commands. Before it changes a file or runs a command it shows what it will do (a diff for edits) and waits for **Allow**, **Allow edits this session** or **Deny**. In Codex, **Deny** also ends the turn.
+A coding agent that works in a project folder on your Mac, against the model you are serving. Pick opencode, Codex,
+Claude Code, pi, Qwen Code or Gemini CLI, pick a project, say what to do, and watch it read, edit and run commands.
+Before it changes a file or runs a command it shows what it will do (a diff for edits) and waits for **Allow**,
+**Allow edits this session** or **Deny**. In Codex, **Deny** also ends the turn. You install agents yourself; the page
+shows the command and the console downloads nothing. The console drives them through the
+[Agent Client Protocol](https://agentclientprotocol.com).
 
-The console talks to every agent the same way, through the [Agent Client Protocol](https://agentclientprotocol.com). You install agents yourself; the page shows the command and the console downloads nothing. Each runs with a private home under the console's own directory, so your own agent settings are not read, and a project's settings cannot approve anything. The project's instruction file (`AGENTS.md`, or the agent's own such as `CLAUDE.md`) is read. opencode does not start in a project that declares opencode plugins, because it would run them without asking. Plan mode is offered by opencode, Codex, pi, Qwen Code and Gemini CLI.
-
-You can attach up to four files of 8 MB each to a message. A file goes inside the message where the agent says it takes that kind, and otherwise as a link to a copy in the session's own folder; the page says which. Pictures and sound an agent sends back are shown; a web link is shown and not fetched. With **Engine tools** turned on before a session starts, opencode, Codex, pi, Qwen Code, Gemini CLI, Goose, Claude Code, Kimi Code and Mistral Vibe may ask the engine to draw a picture or speak, and each use asks first. Qwen Code and Gemini CLI offer it only in a project that carries no settings of their own to trust. This needs an engine that takes no credential, and the image model must already be loaded.
-
-Under **Settings, General**, the step limit works with Gemini CLI, Qwen Code, Goose, Claude Code and Kimi Code; the sandbox with Claude Code and Qwen Code; turning subagents off with Codex, Claude Code, Qwen Code and Kimi Code; the repo map with Gemini CLI.
+You can attach up to four files of 8 MB each to a message. With **Engine tools** turned on before a session starts, an
+agent may ask the engine to draw a picture or speak, and each use asks first; this needs an engine that takes no
+credential, with the image model already loaded.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/agent-dark.webp">
   <img src="images/console/en/agent-light.webp" alt="Agent page">
 </picture>
 
-It only works inside the folders listed in Settings under `YUNSHU_AGENT_ROOTS` (default `~/Projects`). Any signed-in admin can use it from any device: open the page on another device and the running session follows live, and either device can answer an approval. The harnesses are installed by you; the page lists what it finds, and says when an agent is installed but the program that connects it (`codex-acp`, `claude-agent-acp`, `pi-acp`) is not. The default folder is created if it is missing, and the folder picker can make a new, empty one inside it. Full details are in the [Agent guide](guides/EMBEDDED_AGENT.md).
+A session's project must be inside `YUNSHU_AGENT_ROOTS` (default `~/Projects`). That folder is where the agent starts,
+not a wall around it. By default only a browser on this Mac may drive an agent. Full details, including who may approve
+and what an agent can reach, are in the [Agent guide](guides/EMBEDDED_AGENT.md).
 
 ### API access
 
@@ -334,7 +357,7 @@ Create, edit, rotate, disable and delete API keys with scopes, expiry and daily 
 
 ### Settings
 
-Engine connection and token, appearance and language (English, Traditional and Simplified Chinese), model idle retention, **effective settings** (every registered `YUNSHU_*` setting with its value, source and when a change applies; edits that need a restart prompt, and a restart happens only under launchd), the launchd service state, network and a **CORS editor**, and keyboard shortcuts. The effective-settings section also lists the **web search providers**: each one's terms, whether it is on, its success rate and how many calls it took today, an on/off switch, a key field and a Test button ([Web search](guides/WEB_SEARCH.md)).
+General, default models (one for each job), live conversation, appearance, features, keyboard shortcuts, connectors, MCP and skills; then engine connection and token, appearance and language (English, Traditional and Simplified Chinese), model idle retention, **effective settings** (every registered `YUNSHU_*` setting with its value, source and when a change applies; edits that need a restart prompt, and a restart happens only under launchd), the launchd service state, network and a **CORS editor**, and keyboard shortcuts. The effective-settings section also lists the **web search providers**: each one's terms, whether it is on, its success rate and how many calls it took today, an on/off switch, a key field and a Test button ([Web search](guides/WEB_SEARCH.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/settings-dark.webp">

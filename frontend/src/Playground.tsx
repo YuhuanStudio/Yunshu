@@ -76,6 +76,8 @@ import {
   Trash2,
   Wrench,
   X,
+  Check,
+  Volume2,
 } from "lucide-react";
 import type {
   CompletionBody,
@@ -104,7 +106,7 @@ import type { CodeLanguage } from "./playground-code";
 import { modelFor } from "./default-models.ts";
 import { sayGone } from "./default-gone.ts";
 import { useEscStop } from "./use-esc-stop.ts";
-import { currentCards } from "./model-takes.ts";
+import { currentCards, useModelCards } from "./model-takes.ts";
 import { startCall } from "./live/call.ts";
 import { cancelRequest, loadModel, type Connection } from "./api";
 import {
@@ -148,6 +150,14 @@ import {
 import { readDefault } from "./playground-defaults.ts";
 import { chatPrefs } from "./chat-prefs.ts";
 import { wireSampling, type Sampling } from "./playground-sampling.ts";
+import {
+  createSpeaker,
+  readSpoken,
+  speaks,
+  voiceFor,
+  writeSpoken,
+  type SpokenChoice,
+} from "./chat/spoken.ts";
 import { formatTokens, usageLabels, usageOf } from "./usage.ts";
 import { openConversation } from "./open-chat.ts";
 import { useComposerExtras } from "./use-composer-extras.ts";
@@ -1035,11 +1045,25 @@ function PlaygroundPage({
     chosen = models.find((m) => m.id === model),
     chosenB = models.find((m) => m.id === modelB),
     compare = mode === "compare",
+    // one model: the engine loads it for the first message. A compare loads several, so each is asked for.
     runnable = (m: typeof chosen) =>
-      engine.phase === "online" && !!m?.loaded && supportsChat(m),
+      engine.phase === "online" &&
+      !!m &&
+      supportsChat(m) &&
+      (!compare || m.loaded),
     canSend = compare
       ? colModels.every((id) => runnable(models.find((m) => m.id === id)))
       : runnable(chosen);
+  /** What a reply that has no words yet is waiting for: its model, while the engine loads it. */
+  const loadingStatus = (run: Run, status: AgentChatStatus | undefined) => {
+    const id = run.model ?? model;
+    if (!status || run.content || run.reasoning) return status;
+    if (models.find((m) => m.id === id)?.loaded !== false) return status;
+    return {
+      ...status,
+      label: t("playground.model.loadingNow", { name: modelLabel(id) }),
+    };
+  };
   const listRef = useRef<ChatMessageListHandle>(null);
   /** The message a search of the words asked for, until its conversation is on the page. */
   const goTo = useRef<{ chat: string | null; at: number } | null>(null);
@@ -1253,13 +1277,46 @@ function PlaygroundPage({
   // the engine draws with its image models; a loaded one first
   const { editor: editModel, drawer: imageModel, noTools } = roles;
   const painter = editing ? editModel : imageModel;
+  // a model that speaks can sound its reply while it writes it; such a reply takes no tools
+  const [spoken, setSpoken] = useState(readSpoken);
+  const chooseSpoken = (next: SpokenChoice) => {
+    setSpoken(next);
+    writeSpoken(next);
+  };
+  // subscribed: a quiet engine's feed pushes nothing that would redraw the page when the cards arrive
+  const cards = useModelCards(
+    connection,
+    engine.status?.models,
+    engine.phase === "online",
+  );
+  const voicesHere = cards.get(model)?.voices ?? [];
+  const canSpeak = !compare && speaks(chosen, cards.get(model));
+  const speaking = canSpeak && spoken.on;
+  const voice = voiceFor(spoken.voice, voicesHere);
+  /** The voice a reply of `id` is spoken in; undefined when it is only written. */
+  const speakFor = (id: string, history: readonly Message[]) => {
+    const card = cards.get(id);
+    return !compare &&
+      spoken.on &&
+      !namedIn(history) &&
+      speaks(
+        models.find((m) => m.id === id),
+        card,
+      )
+      ? { voice: voiceFor(spoken.voice, card?.voices ?? []) }
+      : undefined;
+  };
   // a page fetch is another format's tool: chosen, it stands for that message instead of drawing
-  const drawing = imageTool && !!imageModel?.loaded && !noTools && !webFetch;
+  const drawing =
+    imageTool && !!imageModel?.loaded && !noTools && !webFetch && !speaking;
+  const watches = can(chosen, "video");
+  const videoSound = watches && !!cards.get(model)?.videoSound;
   const mediaUnready = files.some(
     (f) =>
       f.state === "working" ||
       (f.kind === "audio" && !hears && !f.transcript?.trim()) ||
       (f.kind === "video" &&
+        !watches &&
         !(supportsImage && f.frames?.length) &&
         !f.transcript?.trim()),
   );
@@ -1297,6 +1354,8 @@ function PlaygroundPage({
   const wireFor = (history: readonly Message[]): Dialect => {
     const choice = namedIn(history);
     if (choice) return choice.wire;
+    // sound comes with Chat Completions only
+    if (speaking) return "chat";
     // a tool only one format has brings that format with it
     const wire =
       drawing || history.some((m) => m.images?.length)
@@ -1306,10 +1365,14 @@ function PlaygroundPage({
           : running && dialect === "chat"
             ? "responses"
             : dialect;
-    // Messages has no sound
+    // Messages has no sound and no video
     return wire === "messages" &&
       history.some((m) =>
-        m.files?.some((f) => f.kind === "audio" && !f.transcript?.trim()),
+        m.files?.some(
+          (f) =>
+            (f.kind === "audio" && !f.transcript?.trim()) ||
+            (f.kind === "video" && watches),
+        ),
       )
       ? "chat"
       : wire;
@@ -1382,6 +1445,8 @@ function PlaygroundPage({
                         f,
                         can(target, "audio"),
                         can(target, "image"),
+                        can(target, "video"),
+                        !!cards.get(cfg.model)?.videoSound,
                       ) ?? []
                     );
                   }),
@@ -1397,13 +1462,17 @@ function PlaygroundPage({
       ...wireSampling(sampling),
       stream_options: { include_usage: true },
       ...thinkingFields(thinking),
-      ...(jsonMode === "json"
-        ? { response_format: { type: "json_object" as const } }
-        : {}),
-      ...(logprobs && via === "chat"
-        ? { logprobs: true, top_logprobs: 5 }
-        : {}),
-      ...tooling(history, via),
+      ...(speakFor(cfg.model, history)
+        ? { speak: speakFor(cfg.model, history) }
+        : {
+            ...(jsonMode === "json"
+              ? { response_format: { type: "json_object" as const } }
+              : {}),
+            ...(logprobs && via === "chat"
+              ? { logprobs: true, top_logprobs: 5 }
+              : {}),
+            ...tooling(history, via),
+          }),
       ...(mcpReplay ? { mcpReplay } : {}),
     };
   }
@@ -1518,6 +1587,15 @@ function PlaygroundPage({
     inflightId.current = requestId;
     // the engine lets a model call again and again: two failed drawings end the reply
     let failedDraws = 0;
+    const speaker =
+      !mcpReplay && speakFor(cfg.model, history) ? createSpeaker() : null;
+    const hush = () => speaker?.stop();
+    c.signal.addEventListener("abort", hush, { once: true });
+    /** The reply keeps what it was heard to say, to be played again. */
+    const keepSound = () => {
+      const sound = speaker?.sound();
+      if (sound && mounted.current) patch((m) => ({ ...m, sound }));
+    };
     const attempt = () =>
       streamCompletion(
         connection,
@@ -1525,6 +1603,7 @@ function PlaygroundPage({
         (delta) => {
           if (!mounted.current) return;
           const t = performance.now();
+          if (delta.audio) speaker?.push(delta.audio);
           const said = !!(delta.content || delta.reasoning);
           if (said || delta.search || delta.mcp || delta.image)
             noteTool(timing, t, !said);
@@ -1648,6 +1727,7 @@ function PlaygroundPage({
         patch((m) => ({ ...m, incomplete: true, timing: { ...timing } }));
       }
     } finally {
+      keepSound();
       if (inflightId.current === requestId) inflightId.current = null;
     }
   }
@@ -2452,6 +2532,29 @@ function PlaygroundPage({
       },
     },
   ];
+  if (canSpeak) {
+    if (speaking)
+      composerTools.forEach((tool) => {
+        tool.disabled = true;
+        tool.description = t("playground.speak.noTools");
+      });
+    composerTools.unshift({
+      id: "speak",
+      label: t("playground.speak.switch"),
+      description: t("playground.speak.note"),
+      icon: <Volume2 size={14} />,
+      active: speaking,
+      onToggle: () => chooseSpoken({ ...spoken, on: !spoken.on }),
+    });
+  }
+  const voiceRows = speaking
+    ? voicesHere.map((v) => ({
+        id: `voice-${v}`,
+        label: t("playground.speak.voice", { name: v }),
+        icon: v === voice ? <Check size={14} /> : <Volume2 size={14} />,
+        onSelect: () => chooseSpoken({ on: true, voice: v }),
+      }))
+    : undefined;
   const tools: Array<ToolAction & { key: string }> = [
     {
       key: "library",
@@ -2869,6 +2972,21 @@ function PlaygroundPage({
   const speaker = roles.speaker;
   const aloud = useReadAloud(connection);
   /** The bar under an answer: copy, try again (the last one), branch from here. */
+  /** A spoken reply, kept with the Studio's speech results. */
+  async function keepInWorks(m: Message) {
+    const { studioHistory, newId: workId } =
+      await import("./studio/studio-history.ts");
+    await studioHistory().put({
+      id: workId("speech"),
+      kind: "speech",
+      createdAt: Date.now(),
+      title: m.content.slice(0, 200),
+      model: m.model ?? model,
+      meta: {},
+      blob: await (await fetch(m.sound!)).blob(),
+    });
+    toast.success(t("playground.speak.kept"));
+  }
   const replyBar = (m: Message, i: number): AgentChatMessage["actionBar"] => {
     const last = lastId === m.id;
     const retry = !m.content && m.incomplete && last;
@@ -2926,6 +3044,16 @@ function PlaygroundPage({
               icon: <Download size={14} />,
               onSelect: () => downloadReply(m.content),
             },
+            ...(m.sound
+              ? [
+                  {
+                    id: "keep-sound",
+                    label: t("playground.speak.keep"),
+                    icon: <Volume2 size={14} />,
+                    onSelect: () => void keepInWorks(m),
+                  },
+                ]
+              : []),
             ...(last
               ? AGAIN.map(([how, Icon]) => ({
                   id: how,
@@ -3072,7 +3200,10 @@ function PlaygroundPage({
                     <SentSound src={m.sound} />
                   </Suspense>
                 ) : undefined,
-                status: replyStatus(m, loading && lastId === m.id, now),
+                status: loadingStatus(
+                  m,
+                  replyStatus(m, loading && lastId === m.id, now),
+                ),
                 badges: (
                   <>
                     <AnsweredWith model={m.model} />
@@ -3318,6 +3449,7 @@ function PlaygroundPage({
       if (last && !loading && canSend && !compare) setEditingId(last.id);
     },
     tools: composerTools,
+    addItems: voiceRows,
     connectors: compare ? undefined : mcp.connectors,
     // one picker for pictures and documents; a model that cannot see takes no pictures
     attach: compare
@@ -3349,7 +3481,7 @@ function PlaygroundPage({
               engine={engine}
               files={files}
               setFiles={setFiles}
-              reach={{ hears, sees: supportsImage }}
+              reach={{ hears, sees: supportsImage, watches, videoSound }}
               editing={editing}
               roles={roles}
               onCancelEdit={() => setEditing(null)}
@@ -3533,8 +3665,7 @@ function PlaygroundPage({
           />
         )}
       {/* one line per model that has to be loaded first */}
-      {!canSend &&
-        engine.phase === "online" &&
+      {engine.phase === "online" &&
         toLoad.map((m) => {
           const busy = loadingModels.has(m.id) || !!m.loading;
           return (
@@ -3632,6 +3763,7 @@ function PlaygroundPage({
           engine={engine}
           model={model}
           hears={hears}
+          heardVideo={videoSound}
           files={files}
           setFiles={setFiles}
           onRoles={setRoles}

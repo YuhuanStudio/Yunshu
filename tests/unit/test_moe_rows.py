@@ -11,6 +11,9 @@ pytest.importorskip("greenlet")
 from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.kernels import moe_rows, row_lockstep, window_rows  # noqa: E402
 
+# the routed expert gather takes bf16 weights on Metal only
+pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
+
 D, FF, E = 256, 128, 16
 
 

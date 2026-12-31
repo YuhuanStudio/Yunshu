@@ -215,6 +215,12 @@ const playground: Shape<typeof zh> = {
   "code.keyNote": "通过环境变量 YUNSHU_AUTH_TOKEN 传入令牌，不会写入示例。",
   "code.shortened": "图片内容已缩短显示，请换成实际文件。",
   "code.noJson": "Messages 没有 JSON 模式，未发送。",
+  "speak.switch": "朗读回答",
+  "speak.note": "回答边写边读出来，之后可以重播。",
+  "speak.noTools": "用声音回答时不使用工具。",
+  "speak.voice": "声音：{name}",
+  "speak.keep": "把声音收进作品",
+  "speak.kept": "已收进作品。",
   "model.loadAction": "加载 {name}（{size}）",
   "model.loadingNow": "正在加载 {name}…",
   "compare.specNote":
@@ -442,6 +448,9 @@ const playground: Shape<typeof zh> = {
   "media.sendsFrames":
     "模型只收到 {s} 秒视频的 {n} 张画面，没有声音；看不到画面之间的事。",
   "media.sendsWordsOnly": "模型只收到声音的文字，没有画面。",
+  "media.sendsVideo": "视频连声音一起交给模型。",
+  "media.sendsVideoWords": "视频交给模型，声音改用文字稿。",
+  "media.sendsVideoSilent": "视频交给模型，不含声音。",
   "media.sendsNothing":
     "这段视频没有任何内容能给模型。请选能看图的模型，或下载语音识别模型。",
   "media.noFrames": "浏览器打不开这段视频，所以没有截取画面。",

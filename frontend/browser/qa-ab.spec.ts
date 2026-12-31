@@ -282,7 +282,9 @@ test.describe("verification page: A/B, receipts, trend, coverage over runs", () 
     const qa = page.getByTestId("qa");
     await expect(qa.getByTestId("qa-chart").getByRole("img")).toBeVisible();
     // YunUI's SparklineTip: focusable, one sample per run; arrow keys read a run's label and value.
-    const tip = qa.getByTestId("qa-chart").locator("[data-yunui=sparkline-tip]");
+    const tip = qa
+      .getByTestId("qa-chart")
+      .locator("[data-yunui=sparkline-tip]");
     await expect(tip).toHaveCount(1);
     await tip.focus();
     await tip.press("ArrowLeft");

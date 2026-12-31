@@ -8,16 +8,16 @@ Coding agents and SDK clients can ask Yunshu to search the web or fetch a page w
 | Dialect | Tool types | Notes |
 |---|---|---|
 | Anthropic Messages (`POST /v1/messages`) | `web_search_*` (for example `web_search_20250305`), `web_fetch_*` (for example `web_fetch_20250910`) | results come back as `server_tool_use` and `web_search_tool_result` / `web_fetch_tool_result` blocks; text blocks carry `web_search_result_location` citations |
-| OpenAI Chat Completions (`POST /v1/chat/completions`) | `web_search_options` (`{}` is enough) | the reply's `message.annotations` carry `url_citation` entries indexing into `message.content`; a stream adds `x_yunshu.web_search` progress chunks. The Playground's Web search switch sends the right form for the API format selected |
+| OpenAI Chat Completions (`POST /v1/chat/completions`) | `web_search_options` (`{}` is enough) | the reply's `message.annotations` carry `url_citation` entries indexing into `message.content`; a stream adds `x_yunshu.web_search` progress chunks. |
 | OpenAI Responses (`POST /v1/responses`) | `web_search`, `web_search_preview` | results come back as `web_search_call` items; `open_page` and `find_in_page` actions work on pages the search already retrieved. `web_fetch` is not a Responses tool |
 
 See [Server tools](/docs/api/server-tools) for the request and response shapes, and [Coding agents and SDKs](/docs/guides/agents) for which agents use them.
 
-A Responses request may carry `web_search` together with the client's own freeform custom or namespace tools (every Codex request that enables web search). The server-tool loop reads such a round like any other Responses stream; it used to discard it and end the response with `response.failed` ("generation failed").
-
 <Callout type="warn">
 Web search is not offline inference. With the default settings the **query text, and your IP address, leave the machine** to reach the keyless sources (Wikipedia plus weather and news feeds) and any provider you configured. Queries are written by the model and can contain context from the conversation. Fetched URLs are visible to the origin sites. No conversation history and no client credentials are forwarded, and provider keys go only to their own search APIs. To keep everything local, set `YUNSHU_WEB_SEARCH_PROVIDER=none`.
 </Callout>
+
+Without a token or a key, another machine on your network can use the models but not paid search providers, code execution or MCP tools; `YUNSHU_OPEN_LAN_TOOLS=1` allows them.
 
 ## Choose a search provider
 
@@ -88,7 +88,7 @@ The URLs a fetch follows are chosen by the model, and so, through prompt injecti
 - Credentials are bound to the origin that received them. Authorization, API-key and cookie headers are dropped when a redirect changes origin.
 - Downloads are limited by `YUNSHU_WEB_FETCH_MAX_BYTES` and `YUNSHU_WEB_FETCH_TIMEOUT`. Only text-like content types (text, JSON, XML, XHTML, JavaScript) are accepted; other types return `unsupported_content_type`.
 
-The MCP connector has its own switch: `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` is on by default because local tool servers are the common case. See [Server tools](/docs/api/server-tools).
+The MCP connector has its own switch: `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` is off by default, so a server named in a request must be public. Servers in your own MCP configuration are not affected. See [Server tools](/docs/api/server-tools).
 
 Extracted pages are treated as untrusted data. The research enrichment removes hidden elements and invisible control characters and counts suspected instruction text in a metric, but these filters do not guarantee resistance to prompt injection.
 

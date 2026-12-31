@@ -17,7 +17,7 @@ Round driver（`python/yunshu_engine/round_driver/`）是所有經由 `mlx-vlm` 
 
 `RoundDriver`（`driver.py`）以**步（step）**推進各 row，每一步是一種 forward：
 
-- **解碼步**：每個解碼中 row 的視窗（待處理 token 加上 `d >= 0` 個草稿），右側補齊到最長視窗。norm、投影與 MLP 在 packed 的 row 上執行；attention 用一次 scatter 寫入所有 row 的 key，再用一次 ragged-attention launch 讀取（`kernels/ragged_attention.py`）；GDN 的 conv 與遞迴各是一次 batch launch（`kernels/gdn_rows.py`）。
+- **解碼步**：每個解碼中 row 的視窗（待處理 token 加上 `d >= 0` 個草稿），右側補齊到最長視窗。norm、投影與 MLP 在 packed 的 row 上執行；attention 用一次 scatter 寫入所有 row 的 key，再用一次 ragged-attention launch 讀取（`kernels/ragged_attention.py`）；GDN 的 conv 與遞迴各是一次 batch launch。
 - **Prefill 步**：等待中 prompt 的固定大小 **atom**（`engine.py` 中的 `ROUND_PREFILL_CHUNK`，512 token；Flash-Next 為 2048），從 prompt 起點對齊網格，在 prompt 的 checkpoint 與結尾處切開。有 row 在解碼時一次一個 atom；沒有 row 解碼時可把連續的完整 atom 一起執行。
 
 當有 row 在解碼且有 prompt 在等待時，prefill 步與解碼步一對一交替。每一步只做一種工作：在 Qwen3.8-27B 上，把解碼 row 併入 prefill forward，並不比相同 chunk 大小下的交替執行更好（2026-09-29）。
@@ -62,7 +62,7 @@ Driver 是 Yunshu 自己的迴圈（其 lane matmul kernel 與草稿分配規則
 
 依設計，row 的運算不取決於哪些 row 共用該步、其他 row 驗證多少草稿，或它自己是否做草稿。改動能否上線的判準不是逐位元相同，而是品質閘門（`yunshu-verify quality`：以 fp32 參考比較逐 token 的 KLD、regret 與 top-1，並與基準配對；見[驗證](/docs/developers/verification)）。在不增加成本時保留 row 不變的 kernel；下文說兩次執行相同之處，都是指在小型模型上的單元測試。
 
-- **投影**（所有目標線性層與 LM head）使用 lane matmul（`kernels/tensorfold/lane_qmm.py`，MIT）：1 到 128 個 row 時，每個 row 的位元只取決於權重形狀而非 row 數；更寬的呼叫會切成 128-row 的片段（`kernels/lane_linear.py`）。
+- **投影**（所有目標線性層與 LM head）使用 lane matmul（`kernels/tensorfold/lane_qmm.py`，MIT）：1 到 128 個 row 時，每個 row 的位元只取決於權重形狀而非 row 數；更寬的呼叫會切成 128-row 的片段。
 - **解碼與驗證 attention**（`T <= 8` 個 token）使用 ragged token-tile kernel：每個 token 的位元不取決於 `T` 或其他 row。
 - **GDN** 以一次 launch 處理所有 row 的狀態；只保留視窗一部分的 row 會從保存的中間狀態繼續（`DecodeBatch.commit`）。
 - **Prefill** 遵循只由 prompt 決定的 atom 計畫，因此重複的 prompt，或從網格上 checkpoint 還原的 row，會用與冷執行相同的 atom 做 prefill：APC 命中與未命中逐 token 相同。
@@ -90,4 +90,4 @@ Driver 是 Yunshu 自己的迴圈（其 lane matmul kernel 與草稿分配規則
 ## 如何驗證
 
 - `tests/unit/test_round_driver.py`（隨機小型 Qwen3.5 上的貪婪不變性）、`tests/unit/test_round_driver_apc.py`（命中等於未命中）、`tests/unit/test_round_driver_routing.py`（模型層與草稿路由），以及 `tests/unit/test_round_driver_generic.py`（generic 層）。
-- `scripts/research/sweep_round_driver.py` 在真實 checkpoint 上（單獨、batch、錯開加入與自迴歸的一致性），以及 `scripts/research/probe_span_bits.py`（不同 prefill 區段大小下隱藏狀態與快取相同）。這些需要 GPU 佇列；見[驗證](/docs/developers/verification)。
+- `scripts/research/sweep_round_driver.py` 在真實 checkpoint 上（單獨、batch、錯開加入與自迴歸的一致性）。這些需要 GPU 佇列；見[驗證](/docs/developers/verification)。

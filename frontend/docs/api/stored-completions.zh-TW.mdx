@@ -16,6 +16,8 @@ description: 以 store true 把 chat completion 保存在本機磁碟，再用 O
 只有在設定 `YUNSHU_AUTH_TOKEN` 時才會強制驗證；設定後，這些路由和其他推論路由一樣需要 token。見 [API 總覽](/docs/api/overview)。
 </Callout>
 
+使用 API 金鑰時，每把金鑰只看得到、列得出、取消得了自己的已儲存對話；伺服器 token 與 admin 金鑰看得到全部。
+
 ## 儲存的運作方式
 
 - 在 `POST /v1/chat/completions` 上送出 `store: true`（可再加 `metadata`）。沒有 `store` 就不會寫入任何東西。

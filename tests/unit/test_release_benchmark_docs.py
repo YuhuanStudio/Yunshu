@@ -44,7 +44,7 @@ def test_console_benchmark_pages_match_benchmarks_md():
 
 
 def test_release_015_history_rows_unchanged():
-    history = (ROOT / "docs/reports/RELEASE_015_BENCHMARKS.md").read_text()
+    history = (ROOT / "docs/archive/benchmarks/RELEASE_015_BENCHMARKS.md").read_text()
     assert len(table_rows(history)) == 68
     assert "no part_done (incomplete job)" in history
     assert "unusable: garbage output" in history

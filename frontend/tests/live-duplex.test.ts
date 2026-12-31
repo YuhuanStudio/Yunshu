@@ -241,13 +241,30 @@ test("a new reply while held answers the person", () => {
   assert.ok(r.log.includes("cut i1"));
 });
 
-test("typed words and app events go on the wire only when ready", () => {
+test("typed words go only when the talk is ready", () => {
   const r = rig();
   assert.equal(r.wire.type("hello"), false);
   r.go();
   assert.equal(r.wire.type("hello"), true);
   assert.equal(r.sent.at(-1).item.content[0].type, "input_text");
-  assert.equal(r.wire.tell("done"), true);
-  assert.equal(r.sent.at(-1).type, "x_yunshu.duplex.app_event");
-  assert.equal(r.sent.at(-1).kind, "task");
+});
+
+test("news waits for the talk, is sent once, and is told when a later reply is heard", () => {
+  const r = rig();
+  let told = 0;
+  const events = () =>
+    r.sent.filter((e) => e.type === "x_yunshu.duplex.app_event");
+  r.wire.tell("done", () => told++);
+  assert.equal(events().length, 0);
+  r.go();
+  assert.deepEqual([events().length, events()[0].kind, told], [1, "task", 0]);
+  speak(r.wire, "before", "i0"); // a reply already under way says nothing of it
+  done(r.wire, "before");
+  r.wire.event({ type: "x_yunshu.duplex.app_event.added" });
+  r.wire.event({ type: "response.created", response: { id: "silent" } });
+  done(r.wire, "silent");
+  assert.equal(told, 0);
+  speak(r.wire, "after", "i1");
+  speak(r.wire, "after", "i1");
+  assert.deepEqual([told, events().length], [1, 1]);
 });

@@ -54,15 +54,14 @@ test("server history opens, continues, and confirms deletion", async ({
       fullPage: true,
     });
   }
-  await page
-    .getByTestId("stored-chats")
-    .locator("[data-row]")
-    .click();
+  await page.getByTestId("stored-chats").locator("[data-row]").click();
   await expect(page.getByTestId("playground")).toContainText("stored question");
   await expect(page.getByTestId("playground")).toContainText("stored answer");
   await page.locator('[data-yunui="chat-composer"] textarea').fill("continue");
   await page.locator('[data-yunui="chat-composer"] textarea').press("Enter");
-  await expect(page.getByTestId("playground")).toContainText("word39", { timeout: 20_000 });
+  await expect(page.getByTestId("playground")).toContainText("word39", {
+    timeout: 20_000,
+  });
   await openLibrary(page);
   // one row of tabs: presets, the server (this browser's chats are in the history column)
   await page

@@ -24,7 +24,7 @@ Yunshu 的规则很简单：**无损**优化（与普通路径生成相同的 to
 - 普通语言模型就能当 draft，不需要训练过的 EAGLE head。
 - 只有带有 `spec_decode` 的贪婪单独 row 会这样起草，且 draft 必须与目标模型共用词表。
 - 输出不保证与普通解码逐 token 相同。
-- 当你有一个与大型文本模型相配的小型 draft，且重视速度胜过精确复现时才使用。要无损推测请用 n-gram 或 suffix 草稿（`YUNSHU_NGRAM_DEFAULT`、`YUNSHU_SPEC_PROPOSER`）或 Qwen3.5 系列 runner。
+- 当你有一个与大型文本模型相配的小型 draft，且重视速度胜过精确复现时才使用。要无损推测请用 n-gram 或 suffix 草稿（`YUNSHU_NGRAM_DEFAULT`）或 Qwen3.5 系列 runner。
 
 ## 有损内存选项
 

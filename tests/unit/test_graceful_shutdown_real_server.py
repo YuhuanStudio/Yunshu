@@ -43,6 +43,8 @@ def _start(drain: str, delay="0.2", n="15", cold="0"):
         **hermetic.scrub()[0],
         "YUNSHU_SCRIPTED_COLD_S": cold,
         "YUNSHU_DRAIN_TIMEOUT": drain,
+        # the scrub drops it, and the child chooses its device by it: its shutdown commits to the GPU otherwise
+        **{k: v for k, v in os.environ.items() if k == "YUNSHU_TEST_CPU"},
         "PYTHONPATH": os.pathsep.join(
             filter(None, (str(ROOT / "python"), os.environ.get("PYTHONPATH")))
         ),

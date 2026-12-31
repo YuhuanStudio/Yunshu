@@ -127,10 +127,10 @@ def test_prefill_retains_only_the_window():
 
     for n in (5, 5, 5, 5):
         pre.append(chunk(n))
-    # Newest chunks covering >= 8 positions stay: the last two (10 positions).
-    assert [c[0].shape[1] for c in pre.chunks] == [5, 5]
+    # Exactly the window stays: mlx-vlm 0.8.6 crops inside the oldest chunk for a DFlash2 drafter.
+    assert [c[0].shape[1] for c in pre.chunks] == [3, 5]
     out = pre.finish(chunk(3))
-    assert [h.shape[1] for h in out.hidden_states] == [13, 13]
+    assert [h.shape[1] for h in out.hidden_states] == [8, 8]
 
     # Other drafter kinds keep everything.
     mtp = SpeculativePrefill("mtp", d)

@@ -3,7 +3,7 @@ title: Chat completions
 description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、logprobs、推理、圖片／音訊／影片輸入與串流，並附上舊版文字補全端點。
 ---
 
-`POST /v1/chat/completions` 遵循 OpenAI Chat Completions 格式，因此官方 `openai` SDK、LangChain、LiteLLM 與多數 agent 工具只要改 base URL 就能使用。純文字的 `mlx-lm` 模型與視覺語言的 `mlx-vlm` 模型由同一個路由提供；請求中只要含有圖片、音訊或影片區塊，就會被導向 VLM。`POST /v1/completions` 是舊版的「給提示詞、回傳文字」端點，說明放在本頁最後。
+`POST /v1/chat/completions` 遵循 OpenAI Chat Completions 格式，因此官方 `openai` SDK、LangChain、LiteLLM 與多數 agent 工具只要改 base URL 就能使用。純文字模型與視覺語言模型由同一個路由提供；請求中只要含有圖片、音訊或影片區塊，就會被導向 VLM。`POST /v1/completions` 是舊版的「給提示詞、回傳文字」端點，說明放在本頁最後。
 
 <Endpoint method="POST" path="/v1/chat/completions" />
 <Endpoint method="POST" path="/v1/completions" />
@@ -54,7 +54,6 @@ description: OpenAI Chat Completions 端點，支援 tools、結構化輸出、l
 | `suppress_tokens` | array of integer | 無 | 永遠不會被產生的 token id。 | 擴充 |
 | `stop_token_ids` | array of integer | 無 | 最多 16 個會結束生成的 token id。 | 擴充 |
 | `spec_decode` | boolean | `false` | 要求此請求使用推測解碼。只有在模型與路徑具備 drafter 時才生效，否則忽略。 | 部分支援 |
-| `priority` | integer | `0` | `0` 至 `100`。以請求優先順序的形式轉交給引擎。 | 部分支援 |
 | `lora_adapter` | string | 無 | 此請求使用的 LoRA adapter id。僅限文字模型；VLM 會回應 `400`。 | 部分支援 |
 | `logits_processors` | array | 無 | 自訂 logits processor。VLM 會回應 `400`。 | 部分支援 |
 

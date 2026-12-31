@@ -24,7 +24,7 @@ The option in the first section (`YUNSHU_DRAFT_MODEL`) is a stable option, not a
 - An ordinary language model works as the draft; no trained EAGLE head is needed.
 - Only greedy lone rows with `spec_decode` draft this way, and the draft must share the target's vocabulary.
 - Output is not guaranteed to be token-identical to plain decode.
-- Use it when you have a well-matched small draft for a large text model and prefer speed over exact reproducibility. For lossless speculation use n-gram or suffix drafting (`YUNSHU_NGRAM_DEFAULT`, `YUNSHU_SPEC_PROPOSER`) or the Qwen3.5-family runner.
+- Use it when you have a well-matched small draft for a large text model and prefer speed over exact reproducibility. For lossless speculation use n-gram or suffix drafting (`YUNSHU_NGRAM_DEFAULT`) or the Qwen3.5-family runner.
 
 ## Lossy memory options
 
