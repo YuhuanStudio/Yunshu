@@ -3442,7 +3442,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -3456,7 +3456,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -3470,7 +3470,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -4119,7 +4119,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -4133,7 +4133,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -4147,7 +4147,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -4767,7 +4767,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -4781,7 +4781,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -4795,7 +4795,7 @@
           ],
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "and self.layer.caps.ngram"
+            "if not self.layer.caps.ngram:"
           ]
         ]
       },
@@ -5252,7 +5252,7 @@
             "_load_videos"
           ],
           [
-            "python/yunshu_engine/omni_engine.py",
+            "python/yunshu_engine/omni_talker.py",
             "pixel_values_videos"
           ]
         ],
