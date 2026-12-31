@@ -5,7 +5,10 @@ import { t } from "../i18n/index.ts";
 import { modelLabel } from "../ui";
 import {
   answering,
-  rolesOf,
+  duplexes,
+  hears,
+  needs,
+  ownVoice,
   toUnload,
   type LiveChoice,
   type LiveModel,
@@ -35,8 +38,9 @@ export async function prepareModels(
     }
   }
   // the engine uses only what is loaded, for the recognition and the voice as for the reply
-  const wanted = rolesOf(choice.mode).map((role) => choice[role]);
-  if (choice.mode === "hear" && choice.captions) wanted.push(choice.captions);
+  const main = models.find((m) => m.id === choice.main);
+  const wanted = needs(main).map((role) => choice[role]);
+  if (choice.captions) wanted.push(choice.captions);
   for (const id of wanted)
     if (!models.find((m) => m.id === id)?.loaded)
       await loadModel(connection, id);
@@ -45,6 +49,7 @@ export async function prepareModels(
 export function liveConfig(
   connection: Connection,
   choice: LiveChoice,
+  models: readonly LiveModel[],
   chat: {
     context?: LiveConfig["context"];
     system?: string;
@@ -52,16 +57,20 @@ export function liveConfig(
   } = {},
 ): LiveConfig {
   const target = realtimeTarget(connection);
-  const omni = choice.mode === "omni";
   const model = answering(choice);
+  const main = models.find((m) => m.id === model);
+  const omni = ownVoice(main);
+  const hear = !omni && hears(main);
   return {
     url: `${target.url}?model=${encodeURIComponent(model)}`,
     protocols: target.protocols,
     model,
     omni,
-    asr: omni ? "" : choice.mode === "hear" ? choice.captions : choice.asr,
+    asr: omni ? "" : hear ? choice.captions : choice.asr,
     speech: omni ? undefined : choice.tts,
-    hear: choice.mode === "hear",
+    hear,
+    // a full-duplex talk writes the person's words only when it is given a model for them
+    captions: duplexes(main) ? choice.captions : "",
     voice: choice.voice,
     instructions: [
       chat.system?.trim(),

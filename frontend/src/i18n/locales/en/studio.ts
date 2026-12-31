@@ -264,17 +264,17 @@ const studio: Shape<typeof zh> = {
   "live.unavailable": "Live voice is not available now ({reason}).",
   "live.start": "Start conversation",
   "live.preparing": "Getting the models ready…",
-  "live.way": "How it works",
-  "live.way.combo": "Separate models",
-  "live.way.omni": "One omni model",
+  "live.role.main": "Main model",
+  "live.missing.main": "No chat model yet.",
+  "live.asrWhy":
+    "The main model cannot hear: this one writes down what you say.",
+  "live.ttsWhy": "The main model has no voice: this one reads the answer out.",
+  "live.captionsWhy":
+    "The main model hears the sound itself and writes nothing down. Add a recognition model to see your words.",
   "live.role.asr": "Speech recognition",
-  "live.role.think": "Language model",
   "live.role.tts": "Speech model",
-  "live.role.omni": "Omni model",
   "live.missing.asr": "No speech recognition model yet.",
-  "live.missing.think": "No language model yet.",
   "live.missing.tts": "No speech model yet.",
-  "live.missing.omni": "No omni model yet.",
   "live.download": "Download one",
   "live.voice": "Voice",
   "live.turns": "How to talk",
@@ -341,7 +341,7 @@ const studio: Shape<typeof zh> = {
   "live.task.model": "Model for searches",
   "live.task.web": "Search the web",
   "live.task.draw": "Draw pictures",
-  "live.task.agent": "Agent",
+  "live.task.agent": "Helper",
   "live.task.project": "Project",
   "live.task.noAgent": "None",
   "live.task.agentOpen": "Open the agent page",
@@ -374,8 +374,7 @@ const studio: Shape<typeof zh> = {
   "live.task.tool": "Using {name}",
   "live.task.working": "The task model is working",
   "live.openPage": "Open {page}",
-  "live.way.hear": "Model hears",
-  "live.captionsModel": "Captions of what you say",
+  "live.captionsModel": "Your captions",
   "live.captionsNone": "Not written down",
   "live.spoken": "(spoken)",
   "live.task.noHarness":
@@ -385,12 +384,11 @@ const studio: Shape<typeof zh> = {
   "live.task.nothing":
     "Nothing can be handed over: turn on search or pictures, or set up an agent.",
   "live.task.who": "Who does it",
+  "live.task.kind.helper": "Helper",
   "live.task.kind.agent": "Agent",
   "live.task.kind.search": "Search",
   "live.task.kind.picture": "Picture",
   "live.task.state.cancelling": "Stopping",
-  "live.role.hear": "Model that hears",
-  "live.missing.hear": "No model that takes sound yet.",
   "live.state.idle": "Not listening",
   "live.idle.note":
     "Nobody has spoken for a while, so the microphone was let go. Background tasks go on.",
@@ -413,15 +411,6 @@ const studio: Shape<typeof zh> = {
   "live.memory.open": "Read and edit it in notes",
   "live.memory.about": "About you",
   "live.memory.facts": "Things remembered",
-  "live.wayAbout.combo":
-    "One model writes down what you say, another answers, and a speech model reads it aloud.",
-  "live.wayAbout.hear":
-    "The model listens to your voice itself; a speech model reads the answer aloud.",
-  "live.wayAbout.omni": "One model listens and answers out loud by itself.",
-  "live.wayNeeds.combo":
-    "Needs a speech recognition, a language and a speech model.",
-  "live.wayNeeds.hear": "No model here takes sound yet.",
-  "live.wayNeeds.omni": "No omni model yet.",
   "live.task.about":
     "Things that take a while are done in the background while you keep talking.",
   "live.cannotSee": "this model cannot see pictures",

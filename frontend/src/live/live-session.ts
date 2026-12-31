@@ -52,8 +52,10 @@ export interface LiveSnapshot {
   hearing: boolean;
   /** Stopped listening after a long silence. */
   idle: boolean;
-  /** The engine listens while it speaks: it takes the turns itself and writes no captions of the person. */
+  /** The engine listens while it speaks: it takes the turns itself. */
   duplex: boolean;
+  /** The person's words are not written down, and the view says so. */
+  wordless: boolean;
   /** The picture the model was last given. */
   seen: string | null;
   /** One word for the three, for the picture of the voice. */
@@ -148,6 +150,8 @@ export interface LiveConfig {
   /** The speech-recognition model; empty lets the engine choose (an omni model writes its own). */
   asr: string;
   voice: string;
+  /** The recognition model that writes the person's words in a full-duplex talk; empty: none. */
+  captions?: string;
   /** The speech model that reads the answers out; the engine's first loaded one without it. */
   speech?: string;
   instructions: string;
@@ -320,6 +324,7 @@ export class LiveSession {
       activity,
       hearing: this.userSpeaking,
       duplex: !!this.duplex,
+      wordless: !!this.duplex && !this.config.captions,
       idle: this.idle,
       seen: this.picture ? this.seen : null,
       state: this.mixed(activity),
@@ -1196,6 +1201,7 @@ export class LiveSession {
           .filter(Boolean)
           .join("\n\n"),
         voice: this.config.voice,
+        captions: this.config.captions,
         tools: (this.config.tools ?? []).map((tool) => ({
           name: tool.name,
           description: tool.description,

@@ -625,7 +625,7 @@ export function Call({
         captions={
           captions ? (
             <>
-              {now.duplex && (
+              {now.wordless && (
                 <p
                   className="text-muted-foreground text-center text-xs"
                   data-testid="voice-duplex-captions"

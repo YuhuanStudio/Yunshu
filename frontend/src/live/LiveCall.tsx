@@ -28,7 +28,7 @@ import {
   takeNote,
   type Written,
 } from "./live-memory";
-import { answering } from "./live-models";
+import { answering, ownVoice } from "./live-models";
 import { LiveSession, type LiveIO, type LiveTurn } from "./live-session";
 import { liveConfig, prepareModels } from "./live-start";
 import {
@@ -181,7 +181,7 @@ export default function LiveCall({
         .getSnapshot()
         .filter(isActive)
         .map((x) => `${x.id} "${x.title}"`);
-      const config = liveConfig(connection, choice, {
+      const config = liveConfig(connection, choice, models, {
         system: [
           system,
           choice.memory ? memoryInstructions() : "",
@@ -199,7 +199,7 @@ export default function LiveCall({
       });
       answered.current = config.model;
       setNames(
-        (choice.mode === "omni"
+        (ownVoice(models.find((m) => m.id === choice.main))
           ? [config.model]
           : [config.model, choice.tts]
         ).filter(Boolean),

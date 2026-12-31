@@ -54,6 +54,8 @@ export interface DuplexHost {
 export interface DuplexSettings {
   instructions: string;
   voice: string;
+  /** The recognition model that writes down the person's words; empty or absent: none. */
+  captions?: string;
   tools: readonly { name: string; description: string; parameters: Json }[];
 }
 
@@ -114,7 +116,7 @@ export class DuplexWire {
   }
 
   configure(): void {
-    const { instructions, voice, tools } = this.settings;
+    const { instructions, voice, tools, captions } = this.settings;
     this.host.send({
       type: "session.update",
       session: {
@@ -131,7 +133,7 @@ export class DuplexWire {
           input: {
             format: { type: "audio/pcm", rate: RATE },
             turn_detection: null,
-            transcription: null,
+            transcription: captions ? { model: captions } : null,
           },
           output: { voice },
         },

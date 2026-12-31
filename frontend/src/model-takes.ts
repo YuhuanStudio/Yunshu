@@ -21,6 +21,8 @@ export interface ModelSays {
   output?: readonly string[];
   /** The engine serves it as one that listens while it speaks. */
   duplex?: boolean;
+  /** Such a talk can also write down what the person says, with a recognition model beside it. */
+  duplexCaptions?: boolean;
   /** The picture model redraws from a source picture by a strength, rather than following an instruction. */
   redraws?: boolean;
   /** The picture model makes a picture bigger; it takes no words. */
@@ -64,6 +66,7 @@ export function readCards(body: unknown): Map<string, ModelSays> {
           input: list(y.input_modalities),
           output: list(y.output_modalities),
           duplex: servesDuplex(y.checkpoint_modalities),
+          duplexCaptions: y.checkpoint_modalities?.duplex_captions === true,
           redraws: !!y.request_parameters?.denoise_strength,
           upscales: !!y.request_parameters?.softness,
           voices: list(y.audio?.voices),

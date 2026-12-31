@@ -13,6 +13,8 @@ export const TASK_INSTRUCTIONS = `You have tools. For work that takes time, call
 const KIND_WORDS = {
   agent:
     "agent: an agent works in the person's project (anything with several steps, code, files)",
+  helper:
+    "helper: a stronger model thinks a hard question through and answers it",
   search: "search: one web search and its answer",
   picture: "picture: draw one picture",
 };

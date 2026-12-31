@@ -9,6 +9,7 @@ import {
   type ExecutorInput,
 } from "../src/live/task-bus.ts";
 import { newsText, taskTools } from "../src/live/task-tools.ts";
+import { helperExecutor } from "../src/live/helper-executor.ts";
 
 const tick = () => new Promise((done) => setImmediate(done));
 
@@ -208,4 +209,39 @@ test("the hand-over says that the task hears none of the talk", () => {
     turns: () => 0,
   }).find((t) => t.name === "delegate_task")!;
   assert.match(tool.description, /hears none of this talk/);
+});
+
+test("a local helper gets the whole request in one call, and its answer is the task's result", async () => {
+  const sent: any[] = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    sent.push({ url: String(url), body: JSON.parse(String(init.body)) });
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: " forty-two " } }] }),
+      { headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+  try {
+    const helper = helperExecutor(
+      () => ({ baseUrl: "http://engine", token: "" }) as never,
+      () => ({ helper: "big-model" }),
+      () => ({ working: "", noAnswer: "no answer" }) as never,
+    );
+    const bus = new TaskBus({ helper });
+    const task = bus.delegate({
+      title: "q",
+      instructions: "What is six times seven?",
+      kind: "helper",
+      context: [{ role: "user", text: "we were counting" }],
+    });
+    for (let i = 0; i < 20 && bus.get(task.id)!.state !== "done"; i++)
+      await tick();
+    assert.equal(bus.get(task.id)!.result, "forty-two");
+    assert.match(sent[0].url, /\/v1\/chat\/completions$/);
+    assert.equal(sent[0].body.model, "big-model");
+    assert.match(sent[0].body.messages[0].content, /six times seven/);
+    assert.match(sent[0].body.messages[0].content, /we were counting/);
+  } finally {
+    globalThis.fetch = was;
+  }
 });

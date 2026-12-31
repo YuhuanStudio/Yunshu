@@ -14,8 +14,9 @@ import {
   resolveChoice,
   toUnload,
   missingRoles,
-  waysFor,
-  duplexes,
+  needs,
+  wantsCaptions,
+  loadChoice,
 } from "../src/live/live-models.ts";
 
 type Event = Record<string, unknown>;
@@ -493,52 +494,99 @@ test("why there is no microphone is told apart", async () => {
   }
 });
 
-test("each way is offered only when the models can do it, and loaded ones in the way are named", () => {
-  const models = [
-    {
-      id: "omni",
-      kind: "omni",
-      loaded: true,
-      input_modalities: ["text", "audio"],
-      output_modalities: ["text", "audio"],
-    },
-    { id: "other", kind: "tts", loaded: true },
-    { id: "kokoro", kind: "tts", loaded: false },
-    { id: "asr", kind: "asr", loaded: false },
-    { id: "llm", kind: "llm", loaded: true, input_modalities: ["text"] },
-  ];
-  assert.deepEqual(waysFor(models), ["combo", "omni"]);
-  const hears = {
-    id: "lfm",
-    kind: "vlm",
-    loaded: false,
-    input_modalities: ["text", "image", "audio"],
-  };
-  assert.deepEqual(waysFor([...models, hears]), ["combo", "hear", "omni"]);
-  const combo = resolveChoice({ mode: "combo", tts: "kokoro" }, models);
+const card = (more: Record<string, unknown> = {}) => ({ ...more });
+const chat = (
+  id: string,
+  input: string[],
+  output: string[],
+  more: Record<string, unknown> = {},
+) => ({
+  id,
+  kind: "vlm",
+  loaded: false,
+  input_modalities: input,
+  output_modalities: output,
+  card: card(more),
+});
+const TEXT = chat("text", ["text", "image"], ["text"]);
+const HEARS = chat("hears", ["text", "audio"], ["text"]);
+const OMNI = chat("omni", ["text", "audio"], ["text", "audio"]);
+const DUPLEX = chat("duplex", ["text", "audio"], ["text", "audio"], {
+  duplex: true,
+  voices: ["en", "zh"],
+});
+const ASR = { id: "asr", kind: "asr", loaded: false };
+const TTS = { id: "kokoro", kind: "tts", loaded: true };
+
+test("only what the main model lacks is asked of another, by what the engine reports", () => {
+  assert.deepEqual(needs(TEXT), ["main", "asr", "tts"]);
+  assert.deepEqual(needs(HEARS), ["main", "tts"]);
+  assert.deepEqual(needs(OMNI), ["main"]);
+  assert.deepEqual(needs(DUPLEX), ["main"]);
+  assert.deepEqual(needs(undefined), ["main"]);
+  // captions: from another model where the main one hears and writes none of its own
   assert.deepEqual(
-    toUnload(combo, models).map((m) => m.id),
-    // the session names its speech model: the other one may stay loaded
+    [TEXT, HEARS, OMNI, DUPLEX].map((m) => wantsCaptions(m)),
+    [false, true, false, false],
+  );
+  const writes = chat("d2", ["text", "audio"], ["text", "audio"], {
+    duplex: true,
+    duplexCaptions: true,
+  });
+  assert.equal(wantsCaptions(writes), true);
+});
+
+test("default models fill what is missing; a voice the model has is used", () => {
+  const models = [TEXT, HEARS, DUPLEX, ASR, TTS];
+  const defaults = { chat: "text", speak: "kokoro", transcribe: "asr" };
+  const c = resolveChoice({}, models, defaults);
+  assert.deepEqual([c.main, c.asr, c.tts], ["text", "asr", "kokoro"]);
+  assert.deepEqual(missingRoles(c, models), []);
+  const d = resolveChoice({ main: "duplex" }, models, defaults);
+  assert.deepEqual([d.voice, d.captions], ["en", ""]);
+  assert.equal(
+    resolveChoice({ main: "duplex", voice: "zh" }, models).voice,
+    "zh",
+  );
+  // what is loaded and speaks for itself would answer in its place
+  const loaded = [{ ...OMNI, loaded: true }, ...models];
+  assert.deepEqual(
+    toUnload(c, loaded).map((m) => m.id),
     ["omni"],
   );
-  // what is loaded does not choose the way
-  assert.equal(resolveChoice({}, models).mode, "combo");
-  const omni = resolveChoice({ mode: "omni" }, models);
-  assert.deepEqual(toUnload(omni, models), []);
-  // the console's default stands where live conversation chose nothing of its own
-  const d = { speak: "kokoro", voice: "cedar" };
-  const follows = resolveChoice({ mode: "combo" }, models, d);
-  assert.deepEqual([follows.tts, follows.voice], ["kokoro", "cedar"]);
-  assert.equal(resolveChoice({ tts: "other" }, models, d).tts, "other");
+  const own = resolveChoice({ main: "omni" }, loaded);
+  assert.deepEqual(toUnload(own, loaded), []);
   // a named model that is gone leaves its place empty and is said
-  const lost = resolveChoice({ mode: "combo", tts: "old" }, models);
+  const lost = resolveChoice({ main: "text", tts: "old" }, models);
   assert.equal(lost.tts, "");
-  assert.deepEqual(goneFor("combo", { tts: "old" }, models), ["old"]);
-  assert.deepEqual(missingRoles(resolveChoice({}, [])), [
-    "asr",
-    "think",
-    "tts",
-  ]);
+  assert.deepEqual(goneFor({ main: "text", tts: "old" }, models), ["old"]);
+  assert.deepEqual(missingRoles(resolveChoice({}, []), []), ["main"]);
+});
+
+test("a choice saved with the three ways is carried over once, and the old words are gone", () => {
+  const store = new Map<string, string>();
+  const was = (globalThis as any).localStorage;
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    for (const [saved, main] of [
+      [{ mode: "combo", think: "a", hear: "b", omni: "c" }, "a"],
+      [{ mode: "hear", think: "a", hear: "b", omni: "c" }, "b"],
+      [{ mode: "omni", think: "a", hear: "b", omni: "c" }, "c"],
+      [{ omni: "c" }, "c"],
+    ] as const) {
+      store.set("yunshu.live.choice", JSON.stringify({ ...saved, voice: "x" }));
+      assert.deepEqual(loadChoice(), { voice: "x", main });
+      assert.deepEqual(JSON.parse(store.get("yunshu.live.choice")!), {
+        voice: "x",
+        main,
+      });
+    }
+  } finally {
+    (globalThis as any).localStorage = was;
+  }
 });
 
 test("a model that hears is sent the sound; without a recognition model the turn is still shown", async () => {
@@ -628,26 +676,6 @@ test("a session the engine calls full duplex is configured as one, with no voice
   assert.deepEqual(ended.notice, { kind: "engine", detail: "context is full" });
 });
 
-test("a model the engine serves as full duplex is an omni model like any other", () => {
-  const talks = {
-    id: "mc",
-    kind: "vlm",
-    loaded: false,
-    input_modalities: ["text", "image", "audio"],
-    output_modalities: ["text", "audio"],
-    checkpoint_modalities: { full_duplex: true, not_served: [] as string[] },
-  };
-  assert.deepEqual(waysFor([talks]), ["omni"]);
-  const choice = resolveChoice({}, [talks]);
-  assert.deepEqual([choice.mode, choice.omni], ["omni", "mc"]);
-  assert.equal(duplexes(talks), true);
-  const later = {
-    ...talks,
-    checkpoint_modalities: { full_duplex: true, not_served: ["full duplex"] },
-  };
-  assert.equal(duplexes(later), false);
-});
-
 test("what the person says is counted without any caption: a task may then be asked for again", async () => {
   const r = rig();
   await r.open();
@@ -697,4 +725,20 @@ test("the person's captions of a full-duplex talk are kept, for the eye and for 
     r.session.getSnapshot().turns.map((x) => [x.role, x.text]),
     [["user", "book a room for Thursday"]],
   );
+});
+
+test("a full-duplex talk given a model for captions asks for them, and says so when it has none", async () => {
+  for (const captions of ["asr", ""]) {
+    const r = rig({ captions });
+    await r.session.start();
+    r.say({ type: "session.created", session: { x_yunshu_duplex: {} } });
+    const update = r.sent[0] as {
+      session: { audio: { input: { transcription: unknown } } };
+    };
+    assert.deepEqual(
+      update.session.audio.input.transcription,
+      captions ? { model: captions } : null,
+    );
+    assert.equal(r.session.getSnapshot().wordless, !captions);
+  }
 });
