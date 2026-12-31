@@ -392,3 +392,17 @@ test("two searches at once are two rows, each ended by its own news", () => {
     { id: "b", status: "failed", query: "y", startedAt: 2, endedAt: 7 },
   ]);
 });
+
+test("without ids, news of a search finds the one with its words", () => {
+  let s = mergeSearch(undefined, { status: "searching", query: "x", at: 1 });
+  s = mergeSearch(s, { status: "searching", query: "y", at: 2 });
+  s = mergeSearch(s, { status: "completed", query: "x", at: 5 });
+  s = mergeSearch(s, { status: "completed", query: "y", at: 7 });
+  assert.deepEqual(
+    s.map((x) => [x.query, x.status, x.startedAt, x.endedAt]),
+    [
+      ["x", "completed", 1, 5],
+      ["y", "completed", 2, 7],
+    ],
+  );
+});

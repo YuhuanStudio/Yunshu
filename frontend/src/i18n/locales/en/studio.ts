@@ -417,6 +417,13 @@ const studio: Shape<typeof zh> = {
     "You are in a spoken conversation. Answer the way people talk: short, natural sentences, in the language the person spoke. Never use Markdown, lists, code blocks or emoji.",
   "live.prompt.tasks":
     "Answer small talk, common knowledge, recommendations, explanations and what you see yourself, briefly. Only for hard things such as careful calculation, looking something up, writing a long text, drawing or work on files, call delegate_task, and tell the person in one sentence that you handed it over; when the result comes back, say its gist in one or two sentences. A message starting with [Task ...] is from the system, not from the person. You can never approve anything; only the person can, with the buttons on screen.",
+  "live.news.question":
+    "[Task {id}: not finished, it waits for the person's permission] It wants to: {what}. Ask them now, in one sentence, to press Allow or Deny on the screen. Nothing has been done yet: do not say it is ready.",
+  "live.news.failed":
+    '[Task {id}: failed] "{title}" did not work: {why} Tell the person plainly that it failed and why. Do not hand it over again unless they ask.',
+  "live.news.done":
+    '[Task {id}: finished] This is the result of "{title}". Tell the person its gist in one or two sentences.{picture}',
+  "live.news.picture": " A picture is on the screen.",
   "live.noShare": "this browser cannot share the screen",
   "live.more": "More",
   "live.transcript.open": "Transcript",

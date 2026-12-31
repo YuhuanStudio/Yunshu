@@ -2,6 +2,7 @@ import { t } from "./i18n/index.ts";
 import { useRef, useState, type ReactNode } from "react";
 import {
   Button,
+  ToolbarItem,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -19,7 +20,7 @@ import {
   TooltipTrigger,
   Field,
 } from "@yuhuanowo/yunui";
-import { MoreHorizontal, Copy, Trash2 } from "lucide-react";
+import { Download, MoreHorizontal, Copy, Trash2 } from "lucide-react";
 import type { Connection } from "./api";
 import { copyModel, deleteModel, pullModel } from "./management-api";
 import type { Perform } from "./ModelActions";
@@ -163,18 +164,19 @@ export function ModelManagement({
           <Tooltip>
             <TooltipTrigger asChild>
               <span tabIndex={busy && disabledReason ? 0 : undefined}>
-                <Button
-                  variant="secondary"
-                  size="sm"
+                {/* it stands in the top bar, with the page's other actions */}
+                <ToolbarItem
+                  icon={<Download />}
+                  label={t("models.manage.import")}
+                  showLabel
+                  priority={6}
                   disabled={busy}
                   onClick={(event) => {
                     opener.current = event.currentTarget;
                     setRepository("");
                     setOperation("pull");
                   }}
-                >
-                  {t("models.manage.import")}
-                </Button>
+                />
               </span>
             </TooltipTrigger>
             {busy && disabledReason && (

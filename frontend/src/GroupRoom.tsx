@@ -133,6 +133,7 @@ const toolsLabels = () => ({
   running: t("groups.tools.running"),
   completed: t("groups.tools.done"),
   error: t("groups.tools.failed"),
+  cancelled: t("groups.tools.stopped"),
 });
 const toolRows = (calls: readonly McpCall[] | undefined) =>
   calls?.length

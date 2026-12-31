@@ -9,6 +9,7 @@ import {
   useState,
   type AnchorHTMLAttributes,
   type ReactNode,
+  useMemo,
 } from "react";
 import { BRAND_MARK_SRC } from "./BrandMark";
 import { lazyPage, warmPages, lazyPart } from "./lazy-page";
@@ -183,7 +184,6 @@ const Workbench = lazyPart(() => withWork(import("./Workbench"), "bench"));
 const FooterStatus = lazyPart(() =>
   import("./FooterStatus").then((m) => ({ default: m.FooterStatus })),
 );
-const EngineNav = lazyPart(() => import("./EngineNav"));
 const EngineSide = lazyPart(() => import("./EngineSide"));
 const Inspector = lazyPart(() => withWork(import("./Inspector"), "bench"));
 const SidebarLists = lazyPart(() =>
@@ -338,6 +338,8 @@ function startAtTop(el: HTMLElement | null) {
 }
 
 /** Pages that draw their own list into the sidebar. */
+/** The most actions an engine page has. */
+const BAR_ACTIONS = 4;
 const OWN_LIST = new Set<string>(["agent", "groups", "notes"]);
 /** Pages that need the engine to be useful: offline they say so and show the last data they have. */
 const ENGINE_PAGES = new Set<string>([
@@ -454,7 +456,21 @@ export default function App() {
     drawer: desk ? null : sideSlot,
     onNavigate: () => setMenu(false),
   };
-  const [engineSlot, setEngineSlot] = useState<HTMLElement | null>(null);
+  const [actionSlots, setActionSlots] = useState<readonly HTMLElement[] | null>(
+    null,
+  );
+  /** The places of the page's actions in the bar, in their order; an empty one is not seen. */
+  const placeAction = useMemo(() => {
+    const placed: (HTMLElement | null)[] = [];
+    return Array.from(
+      { length: BAR_ACTIONS },
+      (_, i) => (el: HTMLElement | null) => {
+        placed[i] = el;
+        const all = placed.filter((x) => x !== null);
+        setActionSlots(all.length === BAR_ACTIONS ? all : null);
+      },
+    );
+  }, []);
   const [askOpen, setAskOpen] = useState(false);
   const [askSeed, setAskSeed] = useState("");
   const [askMounted, setAskMounted] = useState(false);
@@ -896,8 +912,18 @@ export default function App() {
               </>
             }
             topEnd={
-              wide || chatting || page === "docs" ? (
+              wide || chatting || engineArea || page === "docs" ? (
                 <>
+                  {engineArea &&
+                    placeAction.map((ref, i) => (
+                      <span
+                        key={`action${i}`}
+                        ref={ref}
+                        data-bar-slot=""
+                        data-testid="page-action"
+                        className="flex min-w-0 items-center"
+                      />
+                    ))}
                   {chatting && (
                     <span
                       ref={setBarActions}
@@ -990,7 +1016,7 @@ export default function App() {
               >
                 <div className="relative flex min-h-0 flex-1 flex-row lg:gap-2">
                   <ActionSlot.Provider
-                    value={engineArea ? engineSlot : undefined}
+                    value={engineArea ? actionSlots : undefined}
                   >
                     <InSettings.Provider value={engineArea}>
                       <div
@@ -1156,15 +1182,6 @@ export default function App() {
                                           : ""
                                       }`}
                                     >
-                                      {engineArea && wide ? (
-                                        <Suspense
-                                          fallback={
-                                            <div className="mb-6 h-9" />
-                                          }
-                                        >
-                                          <EngineNav onSlot={setEngineSlot} />
-                                        </Suspense>
-                                      ) : null}
                                       {page === "projects" && <Projects />}
                                       {page === "diagnostics" && (
                                         <Diagnostics
