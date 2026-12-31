@@ -224,7 +224,8 @@ def search_path() -> str:
         str(home / ".npm-global/bin"),
         str(home / ".bun/bin"),
     ]
-    return os.pathsep.join(dict.fromkeys(p for p in parts if p))
+    # agents start in the project folder, where a relative entry would name the project's own programs
+    return os.pathsep.join(dict.fromkeys(p for p in parts if os.path.isabs(p)))
 
 
 def _version(argv: list[str], env: dict[str, str] | None = None) -> str | None:

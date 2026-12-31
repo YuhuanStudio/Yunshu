@@ -4,12 +4,13 @@ an agent cannot make the console do."""
 from __future__ import annotations
 
 import asyncio
+import os
 
 import pytest
 
 from tests.unit.test_agent_acp import asks, make, said, turn, until  # noqa: F401
 from yunshu_console.agent.adapters.acp import _plain_file
-from yunshu_console.agent.harness import HarnessError
+from yunshu_console.agent.harness import HarnessError, search_path
 
 
 async def test_an_edit_of_several_files_goes_unasked_only_when_all_are_plain(make):
@@ -95,3 +96,13 @@ async def test_stopping_a_closed_session_does_not_reopen_it(make):
     await mgr.close(s)
     await mgr.cancel(s)
     assert s.state == "closed"
+
+
+def test_programs_are_never_looked_up_relative_to_the_project(monkeypatch):
+    monkeypatch.setenv("PATH", os.pathsep.join([".", "node_modules/.bin", "/usr/bin"]))
+    monkeypatch.setenv("SHELL", "/bin/false")
+    search_path.cache_clear()
+    try:
+        assert all(os.path.isabs(p) for p in search_path().split(os.pathsep))
+    finally:
+        search_path.cache_clear()
