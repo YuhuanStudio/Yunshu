@@ -1,4 +1,4 @@
-"""Draw or change a picture for a caller that is not an images route (the built-in tool, the MCP server).
+"""Media for a caller that is not one of the media routes (the built-in picture tool, the MCP server).
 
 The one place such a caller meets the engines: it loads a picture model when none is loaded, makes the engine take the
 picture to change, and says why nothing was drawn.
@@ -95,6 +95,8 @@ async def draw(
     source: bytes | None = None,
     mask: str | None = None,
     background: str = "auto",
+    steps: int | None = None,
+    seed: int | None = None,
 ) -> Drawn:
     """A PNG from ``prompt``, or from ``source`` changed by it. Raises ``PictureError`` with the reason."""
     cancel = threading.Event()
@@ -109,13 +111,14 @@ async def draw(
                 "no_image_model",
                 "no picture model is loaded or installed; install one under Models",
             )
-        seed = secrets.randbits(31)
+        seed = secrets.randbits(31) if seed is None else seed
+        steps = steps or getattr(engine, "default_steps", 4)
         if source is None:
             png = await engine.generate_image(
                 prompt=prompt,
                 width=width,
                 height=height,
-                num_inference_steps=getattr(engine, "default_steps", 4),
+                num_inference_steps=steps,
                 seed=seed,
                 background=background,
                 cancel_event=cancel,
@@ -137,7 +140,7 @@ async def draw(
             source,
             width,
             height,
-            getattr(engine, "default_steps", 4),
+            steps,
             seed,
         )
         if req.mask:

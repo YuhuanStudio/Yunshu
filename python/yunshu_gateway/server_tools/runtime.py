@@ -824,7 +824,7 @@ class ServerToolRuntime:
         import base64
         import re as _re
 
-        from ..picture_service import PictureError, draw
+        from ..media_service import PictureError, draw
 
         prompt = args.get("prompt") if isinstance(args, dict) else None
         if not isinstance(prompt, str) or not prompt.strip():
@@ -878,7 +878,7 @@ class ServerToolRuntime:
 
     def picture(self) -> bytes | None:
         """The picture an edit changes: the one this request drew last, else the conversation's newest."""
-        from ..picture_service import latest_picture
+        from ..media_service import latest_picture
 
         return self.last_picture or latest_picture(self.picture_items)
 

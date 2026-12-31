@@ -4,7 +4,7 @@ says why nothing was drawn."""
 import asyncio
 import base64
 
-from yunshu_gateway import picture_service
+from yunshu_gateway import media_service
 from yunshu_gateway.server_tools.runtime import ServerToolDef, ServerToolRuntime
 
 _PNG = b"\x89PNG fake"
@@ -35,7 +35,7 @@ def _run(monkeypatch, args, items=(), engine=None, spec=None, error=None):
             raise error
         yield engine
 
-    monkeypatch.setattr(picture_service, "_engines", engines)
+    monkeypatch.setattr(media_service, "_engines", engines)
     tool = ServerToolDef(
         "image_generation", "image_generation", "", {}, spec=spec or {}
     )
