@@ -82,7 +82,6 @@ const Lightbox = lazyPart(() =>
 /** Reference images in all, when the model's card does not say (Qwen-Image-2.1 edits take this many). */
 const MAX_REFS = 10;
 
-
 interface Ref {
   id: string;
   file: File | Blob;

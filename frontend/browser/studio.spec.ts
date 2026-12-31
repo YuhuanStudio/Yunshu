@@ -61,6 +61,21 @@ test("image: generate shows the picture, history survives a reload", async ({
   ).toHaveCount(0);
 });
 
+test("image: a style is chosen by its picture, and its words go into the description", async ({
+  page,
+}) => {
+  await installStudio(page);
+  await open(page, "image");
+  const words = page.getByTestId("image-prompt");
+  await words.fill("湖邊的小屋");
+  await page.getByTestId("style-open").click();
+  const poster = page.getByTestId("style-poster");
+  await expect(poster.locator("img")).toHaveJSProperty("naturalWidth", 320);
+  await poster.getByRole("button").or(poster).first().click();
+  await expect(words).toHaveValue(/^湖邊的小屋, 復古旅遊海報插畫/);
+  await expect(poster).toBeHidden();
+});
+
 test("image: cancel while generating says so and frees the button", async ({
   page,
 }) => {
