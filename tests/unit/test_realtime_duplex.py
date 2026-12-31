@@ -652,3 +652,17 @@ async def test_typed_words_and_an_app_event_go_to_the_row(session, dialect):
         assert socket.sent[-1]["type"] == "error"
     assert len(engine.row.results) == 2
     await s._duplex.close()
+
+
+@pytest.mark.parametrize("dialect", ["beta", "ga"])
+@pytest.mark.asyncio
+async def test_the_session_it_was_given_can_be_sent_back(session, dialect):
+    """What the session says about its models is read only: sent back, it is ignored, not refused."""
+    s, engine, socket = session
+    s.dialect = dialect
+    await s._handle_event({"type": "session.update", "session": {}})
+    given = socket.sent[-1]["session"]
+    assert "x_yunshu_model" in given
+    await s._handle_event({"type": "session.update", "session": given})
+    assert socket.sent[-1]["type"] == "session.updated", socket.sent[-1]
+    await s._duplex.close()

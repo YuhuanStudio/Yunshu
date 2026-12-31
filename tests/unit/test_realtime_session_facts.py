@@ -3,6 +3,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from yunshu_gateway.realtime.session import RealtimeSession
 from yunshu_gateway.realtime.wire_ga import to_ga
 
@@ -77,3 +79,16 @@ def test_a_model_that_does_not_speak_and_a_voice_it_lacks_are_refused():
     assert any(e["type"] == "error" for e in sent)
     _update(session, {"voice": "af_heart"})  # the first model has no such voice
     assert session.session.voice != "af_heart"
+
+
+@pytest.mark.parametrize("dialect", ["beta", "ga"])
+def test_the_session_it_was_given_can_be_sent_back(dialect):
+    session, sent = _session()
+    session.dialect = dialect
+    _update(session, {"x_yunshu_speech_model": "kokoro"})
+    given = session.session.to_dict()
+    if dialect == "ga":
+        given = to_ga({"type": "session.updated", "session": given})[0]["session"]
+    sent.clear()
+    asyncio.run(session._handle_event({"type": "session.update", "session": given}))
+    assert [e["type"] for e in sent] == ["session.updated"], sent

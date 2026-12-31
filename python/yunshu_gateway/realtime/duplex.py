@@ -28,7 +28,7 @@ from yunshu_engine.round_driver.duplex import DuplexClosedError
 from . import audio_codec, events, response_text, wire_ga
 from . import voice as voices
 from .conversation import ConversationItem
-from .session_config import _is_valid_realtime_voice
+from .session_config import FACTS, _is_valid_realtime_voice
 
 SEND_TIMEOUT_S = 10.0  # a socket write that takes this long ends the session
 MODEL_RATE = 16000  # what the model hears
@@ -93,7 +93,14 @@ _DECIDED_HERE = frozenset(
 
 def effective(session, data: dict) -> dict:
     """``data`` of a session.update as far as a live talk takes it."""
-    data = {k: v for k, v in data.items() if k not in _DECIDED_HERE}
+    said = session.session.to_dict()  # a session sent back as it was given
+    data = {
+        k: v
+        for k, v in data.items()
+        if k not in _DECIDED_HERE
+        and k not in FACTS
+        and not (k in ("model", "x_yunshu_speech_model") and v == said.get(k))
+    }
     modalities = data.get("modalities")
     if isinstance(modalities, list) and "audio" in modalities:
         data["modalities"] = ["audio"]  # words always come with the sound

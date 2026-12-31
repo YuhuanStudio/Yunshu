@@ -114,6 +114,10 @@ def _coerce_max_response_tokens(value, fallback: int) -> int:
     return value
 
 
+#: what a session says about itself; a client that sends its session back changes nothing with these
+FACTS = ("x_yunshu_model", "x_yunshu_voices", "x_yunshu_duplex")
+
+
 class Ask:
     """A question put to the session that owns a config: a copy of the config (made to try an update) asks the same
     session, and the session itself is not copied with it."""
@@ -210,6 +214,7 @@ class SessionConfig:
             "tracing",
             "audio",
             "output_modalities",
+            *FACTS,
         }
     )
     UPDATABLE = frozenset(
