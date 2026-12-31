@@ -21,6 +21,8 @@ from typing import Any
 from yunshu_engine import paths
 from yunshu_gateway.stores._jsonstore import atomic_write_json
 
+from . import legacy
+
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()  # sessions start and stop on worker threads
 
@@ -95,6 +97,7 @@ def sweep(path: Path | None = None) -> int:
                 os.killpg(pid, signal.SIGKILL)
                 ended += 1
     _sweep_homes(path.parent)
+    legacy.remove_credentials(path.parent)
     if path.exists():
         _write(path, keep)
     if ended:
