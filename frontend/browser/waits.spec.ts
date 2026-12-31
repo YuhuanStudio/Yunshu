@@ -7,7 +7,9 @@ test("background requests are marked and can be filtered out", async ({
 }) => {
   await waitingEngine(page);
   await page.goto("/console/#/requests");
-  await expect(page.getByRole("img", { name: /可以等/ }).filter({ visible: true })).toHaveCount(1);
+  await expect(
+    page.getByRole("img", { name: /可以等/ }).filter({ visible: true }),
+  ).toHaveCount(1);
   await page.getByRole("button", { name: "全部類別" }).click();
   await page.getByRole("option", { name: "一般" }).click();
   await expect(page.getByRole("img", { name: /可以等/ })).toHaveCount(0);

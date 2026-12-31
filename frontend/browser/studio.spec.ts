@@ -77,13 +77,11 @@ test("image: edit takes a dropped reference and a paste", async ({ page }) => {
   await installStudio(page);
   await open(page, "image");
   await page.getByRole("tab", { name: "編輯" }).click();
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "a.png",
-      mimeType: "image/png",
-      buffer: gradientPng(32, 32),
-    });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "a.png",
+    mimeType: "image/png",
+    buffer: gradientPng(32, 32),
+  });
   await expect(page.getByTestId("image-refs").locator("img")).toHaveCount(1);
   await page.getByTestId("image-prompt").fill("make it blue");
   await page.getByTestId("image-go").click();
@@ -119,13 +117,11 @@ test("speech: the voice list shows engine and custom voices", async ({
 test("transcribe: segments, click to seek, SRT export", async ({ page }) => {
   await installStudio(page);
   await open(page, "transcribe");
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "clip.wav",
-      mimeType: "audio/wav",
-      buffer: wav(sinePcm(7)),
-    });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "clip.wav",
+    mimeType: "audio/wav",
+    buffer: wav(sinePcm(7)),
+  });
   await page.getByTestId("transcribe-go").click();
   const segs = page.getByTestId("transcribe-segments").getByRole("button");
   await expect(segs).toHaveCount(2);
@@ -146,13 +142,11 @@ test("transcribe: segments, click to seek, SRT export", async ({ page }) => {
 test("read: text appears beside the picture", async ({ page }) => {
   await installStudio(page);
   await open(page, "read");
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "scan.png",
-      mimeType: "image/png",
-      buffer: gradientPng(64, 64),
-    });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "scan.png",
+    mimeType: "image/png",
+    buffer: gradientPng(64, 64),
+  });
   await page.getByTestId("read-go").click();
   await expect(page.getByTestId("read-text")).toContainText("Total 128.00");
 });
