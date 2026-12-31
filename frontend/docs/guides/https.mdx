@@ -8,6 +8,7 @@ Yunshu speaks plain HTTP and has no TLS option. To use it from another device, k
 ## Before either form
 
 - Create an API key (`yunshu keys create NAME`, add `--scope admin` to manage the server from afar). Without one, a remote device can use the models but not your stored files, conversations or paid tools ([what other machines may do](/docs/guides/auth-and-keys)).
+- Say that there is a proxy in front: `yunshu config set behind_proxy 1`. No caller's address then makes it the owner of this Mac, so keys, settings, model files and the coding agent ask for the admin token or an admin key, also in the Mac's own browser (the agent also needs `agent_from_lan`).
 - List the name other devices use in `YUNSHU_ALLOWED_HOSTS`: a server on a loopback address refuses other `Host` names. Restart the engine and the console afterwards.
 
 ## Tailscale serve
@@ -51,9 +52,9 @@ yunshu status --url https://mymac.local
 
 ## Which forwarded headers are trusted
 
-Both the engine and the console accept `X-Forwarded-For` and `X-Forwarded-Proto` from a proxy on `127.0.0.1`, and treat the address in it as the caller. So a browser behind the proxy is a remote caller: it needs your key, and the console does not lend it this Mac's own credential. The `Host` and `Origin` of the request must name the same server, which both proxies preserve.
+Both the engine and the console accept `X-Forwarded-For` and `X-Forwarded-Proto` from a proxy on `127.0.0.1`, and treat the address in it as the caller. So a browser behind the proxy is a remote caller: it needs your key, and the console does not lend it this Mac's own credential. A request carrying any header only a proxy adds (`Via`, `X-Forwarded-Proto`, a CDN's) is never the person at this Mac. The `Host` and `Origin` of the request must name the same server, which both proxies preserve.
 
-<Callout type="warn">A forwarder that adds no `X-Forwarded-For` (`ssh -L`, `socat`, a plain TCP proxy) makes every caller look like this Mac. Do not use one to open Yunshu to other people.</Callout>
+<Callout type="warn">A forwarder that adds no header (`ssh -R`, `socat`, a plain TCP proxy or tunnel) makes every caller look like this Mac. Do not put ports 8000 or 8100 behind one, or behind any proxy, without `behind_proxy`.</Callout>
 
 ## What the console needs
 

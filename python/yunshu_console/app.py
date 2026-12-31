@@ -150,6 +150,33 @@ def _key_reader():
     return _KEYS
 
 
+AGENT_PREFIX = "/v1/yunshu/agent"
+AGENT_KEY_MESSAGE = (
+    "This console can be reached from other machines or through a proxy, so the coding agent asks for the "
+    "admin token or an API key with the admin scope."
+)
+
+
+def _agent_needs_key(bind_host: str) -> bool:
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import exposed_bind
+
+    return exposed_bind(bind_host) or bool(settings.get("YUNSHU_BEHIND_PROXY"))
+
+
+def _holds_agent_key(headers) -> bool:
+    from yunshu_common.token_compare import tokens_equal
+    from yunshu_engine import settings
+
+    presented = _presented(headers)
+    if not presented:
+        return False
+    token = settings.get("YUNSHU_AUTH_TOKEN")
+    if token and tokens_equal(presented, str(token)):
+        return True
+    return _key_reader().has_scope(presented, "admin")
+
+
 _VERDICT_TTL_S = 5.0
 _VERDICT_MAX = 256
 
@@ -160,6 +187,8 @@ async def _ask_engine(
     """What the engine this console follows says about the caller: ``(200, "")`` or ``(401|403|429, why)``;
     None when it cannot be asked. With a credential: may it read the key list (admin only)? Without one: is the
     engine open to this caller at all? A key is good only for the engine that answered."""
+    from yunshu_gateway.local_operator import came_through_proxy
+
     state = request.app.state
     cache: dict = state.verdicts
     slot = (
@@ -167,6 +196,7 @@ async def _ask_engine(
         hashlib.sha256((presented or "").encode("utf-8", "surrogatepass")).hexdigest(),
         request.client.host if request.client else "",
         request.headers.get("x-forwarded-for", ""),
+        came_through_proxy(request.headers),
     )
     now = _time.monotonic()
     held: tuple[float, tuple[int, str]] | None = cache.get(slot)
@@ -268,9 +298,16 @@ def proxy_headers(request: Request | WebSocket) -> list[tuple[str, str]]:
         chain.append(request.client.host)
     if chain:
         headers.append(("x-forwarded-for", ", ".join(chain)))
-    from yunshu_gateway.local_operator import cross_origin_write
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import came_through_proxy, cross_origin_write
 
-    if _unvouched_loopback(request) or cross_origin_write(request):
+    if (
+        _unvouched_loopback(request)
+        or cross_origin_write(request)
+        # a WebSocket carries only the two address headers on, so say what the others said
+        or came_through_proxy(request.headers)
+        or settings.get("YUNSHU_BEHIND_PROXY")
+    ):
         # A write or socket by a page of another origin is never this Mac, whatever key it claims: only the
         # engine can tell a real key from a made-up one. Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
         headers.append(("forwarded", "for=unknown"))
@@ -416,6 +453,19 @@ def create_app(
     from yunshu_gateway.middleware.host_guard import HostGuardMiddleware, origin_ok
 
     app.add_middleware(HostGuardMiddleware, bind=bind_host)
+
+    @app.middleware("http")
+    async def agent_credential(request: Request, call_next):
+        # The agent edits files and runs commands: where others can reach this console, or a proxy stands in
+        # front, no address is enough for it. Its routes go on to judge who the caller is.
+        if request.url.path.startswith(AGENT_PREFIX) and _agent_needs_key(bind_host):
+            if not _holds_agent_key(request.headers):
+                return JSONResponse(
+                    {"detail": AGENT_KEY_MESSAGE},
+                    status_code=403,
+                )
+        return await call_next(request)
+
     app.state.store = store
     app.state.poller = poller
     app.state.http = http

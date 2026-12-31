@@ -144,6 +144,9 @@ def run(args: argparse.Namespace) -> None:
         file=sys.stderr,
         flush=True,
     )
+    from yunshu_gateway.local_operator import owner_rule
+
+    print(owner_rule(), file=sys.stderr, flush=True)
     if bind_host not in ("127.0.0.1", "localhost", "::1") and not (
         settings.get("YUNSHU_AUTH_TOKEN") or KeyFileReader().has_keys()
     ):

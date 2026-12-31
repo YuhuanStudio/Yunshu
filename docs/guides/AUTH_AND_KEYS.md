@@ -76,6 +76,14 @@ the engine it follows, so a key is good for that engine only.
 
 Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there or with `yunshu keys create` (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
 
+### Who counts as you, and a proxy or tunnel in front
+
+Without a proxy, a program or a browser that connects from this Mac itself is treated as you: no key is needed for the console's pages, and settings and keys are writable until an admin key exists. That covers every account on the Mac. A request a proxy says it passed on (`Via`, `X-Forwarded-Proto` / `-Host`, a CDN header, `Forwarded`, or a remote address in `X-Forwarded-For`) is not.
+
+A proxy or tunnel may add no header at all, so **do not put ports 8000 or 8100 behind a reverse proxy or tunnel without `YUNSHU_BEHIND_PROXY=1`**. With it, no address makes a caller the owner: keys, settings, model files and the console's coding agent ask for the admin token or an admin key from everywhere, and web search, code execution and MCP tools ask for a key. The coding agent then also needs `YUNSHU_AGENT_FROM_LAN=1`. A console that listens beyond this Mac asks for the admin token or an admin key for the coding agent, from this Mac too.
+
+The engine, the console and the doctor command each print one line saying who counts as the owner.
+
 ### What other machines on your network can do
 
 With the engine and console bound beyond this Mac:
@@ -87,7 +95,7 @@ The console records history through its own routes with no key on this Mac, so t
 
 ## HTTPS
 
-There is no TLS option. Keep the engine and console on `127.0.0.1` and put `tailscale serve` or Caddy in front, as the console guide `/docs/guides/https` (source `frontend/docs/guides/https.mdx`) describes: it covers the keys, `YUNSHU_ALLOWED_HOSTS` and the forwarded headers.
+There is no TLS option. Keep the engine and console on `127.0.0.1`, set `YUNSHU_BEHIND_PROXY=1` and put `tailscale serve` or Caddy in front, as the console guide `/docs/guides/https` (source `frontend/docs/guides/https.mdx`) describes: it covers the keys, `YUNSHU_ALLOWED_HOSTS` and the forwarded headers.
 
 ## Writing settings
 
