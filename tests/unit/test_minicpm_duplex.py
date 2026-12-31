@@ -749,7 +749,7 @@ def test_pictures_that_leave_during_a_talk_do_not_move_the_places_of_new_ones(li
     for _ in range(14):
         drain(live.step(np.zeros(16000, np.float32), picture=picture))
         assert len(live.pictures) <= 5
-        for (a, b), (c, _d) in zip(live.pictures, live.pictures[1:], strict=False):
+        for (_a, b), (c, _d) in zip(live.pictures, live.pictures[1:], strict=False):
             assert b <= c
         for a, b in live.pictures:
             assert b - a == size
