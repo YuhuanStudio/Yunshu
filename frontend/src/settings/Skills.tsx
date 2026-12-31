@@ -1,3 +1,4 @@
+import { pickFiles } from "../pick-files.ts";
 import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
 import { useRef, useState, type ClipboardEvent } from "react";
 import {
@@ -50,12 +51,8 @@ export default function Skills() {
   const edit = (next: Partial<Skill>) =>
     setDraft((d) => (d ? { ...d, ...next } : d));
   const known = draft && list.some((x) => x.id === draft.id);
-  const files = useRef<HTMLInputElement>(null);
-  const folder = useRef<HTMLInputElement>(null);
   // a SKILL.md, or a folder that holds one: read here and copied, the file itself is not touched
-  const bring = async (input: HTMLInputElement) => {
-    const chosen = [...(input.files ?? [])];
-    input.value = "";
+  const bring = async (chosen: File[]) => {
     let texts: string[];
     // a folder that holds archives brings its SKILL.md files only; one chosen archive is opened
     const archive =
@@ -128,14 +125,26 @@ export default function Skills() {
                   desc={t("providers.skills.writeHelp")}
                 />
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => folder.current?.click()}>
+              <DropdownMenuItem
+                onSelect={() =>
+                  pickFiles({ folder: true }, (chosen) => void bring(chosen))
+                }
+              >
                 <Folder size={14} />
                 <MenuWords
                   label={t("providers.skills.fromFolder")}
                   desc={t("providers.skills.fromFolderHelp")}
                 />
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => files.current?.click()}>
+              <DropdownMenuItem
+                data-testid="skill-from-file"
+                onSelect={() =>
+                  pickFiles(
+                    { accept: ".md,.skill,.zip" },
+                    (chosen) => void bring(chosen),
+                  )
+                }
+              >
                 <FileText size={14} />
                 <MenuWords
                   label={t("providers.skills.fromFile")}
@@ -145,23 +154,6 @@ export default function Skills() {
             </DropdownMenuContent>
           </DropdownMenu>
         }
-      />
-
-      <input
-        ref={files}
-        type="file"
-        hidden
-        accept=".md,.skill,.zip"
-        data-testid="skill-file"
-        onChange={(e) => void bring(e.target)}
-      />
-      <input
-        ref={folder}
-        type="file"
-        hidden
-        // the folder picker: no standard attribute for it in React's types
-        {...{ webkitdirectory: "" }}
-        onChange={(e) => void bring(e.target)}
       />
 
       {list.length ? (

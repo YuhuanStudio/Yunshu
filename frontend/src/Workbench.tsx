@@ -1,3 +1,4 @@
+import { pickFiles } from "./pick-files.ts";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Button, IconButton, NavTabs, StateMessage } from "@yuhuanowo/yunui";
 import { SplitHandle } from "@yuhuanowo/yunui/patterns";
@@ -75,7 +76,6 @@ export default function Workbench({
   const [width, setWidth] = useState(420);
   const [max, setMax] = useState(false);
   const [quick, setQuick] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
   const room = useRoom(panel);
   // too little room beside the conversation: the panel lies over it instead
@@ -83,7 +83,8 @@ export default function Workbench({
   // a file tab left from before a reload has nothing to show
   const tabs = state.tabs.filter((x) => x.kind !== "file" || picked.has(x.id));
   const tab = tabs.find((x) => x.id === state.active) ?? tabs[0];
-  const pick = () => input.current?.click();
+  const pick = () =>
+    pickFiles({ multiple: true }, (files) => void openFiles(files));
   // too narrow for every name: a standing tab not in front shows its icon alone
   const iconOnly = (x: BenchTab) =>
     !max && width < 512 && x !== tab && isStanding(x);
@@ -229,18 +230,6 @@ export default function Workbench({
           />
         </Suspense>
       )}
-      <input
-        ref={input}
-        type="file"
-        multiple
-        hidden
-        data-testid="bench-pick"
-        onChange={(e) => {
-          const files = [...(e.target.files ?? [])];
-          e.target.value = "";
-          void openFiles(files);
-        }}
-      />
       {!tab ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-4">
           <StateMessage

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { HeldText } from "@yuhuanowo/yunui";
+import { HeldText, Pressable } from "@yuhuanowo/yunui";
 import {
   StatusIsland,
   StatusPill,
@@ -211,8 +211,7 @@ export function FooterStatus({
                   tone={p.tone}
                   dot={p.dot}
                 >
-                  <button
-                    type="button"
+                  <Pressable
                     data-island-capsule=""
                     aria-haspopup="dialog"
                     aria-expanded={open && openKey === p.key}
@@ -264,8 +263,7 @@ export function FooterStatus({
           ) : undefined
         }
       >
-        <button
-          type="button"
+        <Pressable
           ref={pill}
           data-island-capsule=""
           className="min-w-0 max-w-full overflow-hidden"

@@ -15,6 +15,7 @@ import {
   IconButton,
   SearchInput,
   Segmented,
+  Pressable,
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
@@ -75,14 +76,13 @@ function ProjectCard({
         <CardHeader>
           <div className="flex items-start gap-2">
             <CardTitle className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              <button
-                type="button"
+              <Pressable
                 data-testid="project-open"
                 className="text-left after:absolute after:inset-0 after:rounded-[inherit] focus-visible:underline"
                 onClick={() => showProject(project.id)}
               >
                 {project.name}
-              </button>
+              </Pressable>
             </CardTitle>
             {project.pinned && (
               <IconButton
