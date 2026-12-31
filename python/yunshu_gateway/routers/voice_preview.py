@@ -265,7 +265,9 @@ async def _preview(body: PreviewRequest, request: Request) -> Response:
 
         with file_access_for(request):
             await asyncio.to_thread(get_record, body.voice, "voice_")
-    elif listed is not None and body.voice not in [v["id"] for v in listed]:
+    elif listed is not None and not any(
+        body.voice == v["id"] or body.voice in v.get("aliases", ()) for v in listed
+    ):
         raise _refuse(400, "unknown_voice", f"'{name}' has no voice {body.voice!r}")
     language = sentence_language(body.language)
     key = (_fingerprint(path), body.voice, language)

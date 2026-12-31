@@ -18,7 +18,7 @@ import {
 } from "@yuhuanowo/yunui";
 import { AudioLines, Plus } from "lucide-react";
 import type { Connection } from "../api";
-import { t } from "../i18n/index.ts";
+import { getLocale, t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
 import {
@@ -42,8 +42,9 @@ import { StreamPlayer, blobPeaks } from "./studio-audio";
 import { floatToWav, pcm16ToFloat, peaks, voiceLabel } from "./studio-lib";
 import { postBlob, postStream } from "./studio-net";
 import { VoiceCloneDialog } from "./VoiceClone";
-import { useVoices, VoicePicker } from "../voice/VoicePicker";
-import { chosen, offered } from "../voice/voices.ts";
+import { useVoices } from "../voice/use-voices.ts";
+import { VoiceField } from "../voice/VoiceField";
+import { byPage, chosen } from "../voice/voices.ts";
 
 const BARS = 120;
 
@@ -88,11 +89,12 @@ export function SpeechSection({
 
   useEffect(() => {
     if (!listed) return;
-    const kept = defaultVoice(connection.baseUrl, offered(listed)).voice;
+    const ordered = byPage(listed, getLocale());
+    const kept = defaultVoice(connection.baseUrl, ordered).voice;
     setVoice((cur) =>
       chosen(listed, cur)
         ? cur
-        : (chosen(listed, kept ?? "")?.id ?? offered(listed)[0]?.id ?? ""),
+        : (chosen(listed, kept ?? "")?.id ?? ordered[0]?.id ?? ""),
     );
   }, [listed]);
   useEffect(
@@ -248,7 +250,8 @@ export function SpeechSection({
       <Field label={t("studio.speech.voice")}>
         <div className="flex gap-1">
           <div className="min-w-0 flex-1" data-testid="speech-voice">
-            <VoicePicker
+            <VoiceField
+              side="start"
               connection={connection}
               model={model}
               voices={voices}

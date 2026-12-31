@@ -13,9 +13,10 @@ import {
   Spinner,
 } from "@yuhuanowo/yunui";
 import { Waveform } from "@yuhuanowo/yunui/patterns";
-import { Play, Square } from "lucide-react";
+import { AudioLines, Check, Play, Square } from "lucide-react";
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -27,6 +28,7 @@ import { modelLabel } from "../ui";
 import {
   BARS,
   currentSample,
+  drawingOf,
   playSample,
   sampleKey,
   stopSample,
@@ -40,7 +42,6 @@ import {
   languageName,
   LONG,
   matches,
-  offered,
   sampleLanguage,
   type Voice,
 } from "./voices.ts";
@@ -72,6 +73,8 @@ function useSampleOf(
   return {
     state,
     talking,
+    // a sample made before keeps its own shape at rest
+    drawing: drawingOf(sampleKey(request)),
     sounding: state?.status === "playing" || state?.status === "loading",
     press: (load = false) => void playSample(connection, request, load),
   };
@@ -155,7 +158,13 @@ function Card({
       selected={picked}
       onClick={onPick}
       className="h-full"
-      title={name}
+      title={
+        // the tick stays where the card's outline does not (under the pointer)
+        <span className="flex items-center justify-between gap-2">
+          <span className="min-w-0 truncate">{name}</span>
+          {picked && <Check size={14} aria-hidden className="shrink-0" />}
+        </span>
+      }
       description={
         <span title={voiceNote(v, locale)}>{voiceLine(v, locale)}</span>
       }
@@ -164,7 +173,7 @@ function Card({
           <Waveform
             className="pointer-events-none w-full"
             height={28}
-            peaks={playing?.peaks ?? QUIET}
+            peaks={playing?.peaks ?? of?.drawing ?? QUIET}
             progress={playing?.progress ?? 0}
           />
         </span>
@@ -222,7 +231,7 @@ function VoiceSheet({
   const locale = useLocale();
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
-  const all = offered(voices);
+  const all = voices;
   const current = chosen(voices, value);
   const long = all.length > LONG;
   const groups = grouped(all, locale);
@@ -235,8 +244,11 @@ function VoiceSheet({
         : key === "other"
           ? t("common.voice.other")
           : languageName(key, locale);
-  // the page's language first; the person's choice of language after that
+  // it opens on the chosen voice's language, else the page's; the person's choice of language after that
   const first = (
+    languages.find(
+      (g) => current && g.voices.some((v) => v.id === current.id),
+    ) ??
     languages.find((g) => g.key.split("-")[0] === locale.split("-")[0]) ??
     languages[0]
   )?.key;
@@ -258,6 +270,19 @@ function VoiceSheet({
       ),
     }))
     .filter((g) => g.voices.length);
+  const body = useRef<HTMLDivElement>(null);
+  // the chosen card is in view when the sheet opens
+  useEffect(() => {
+    if (!open) return setPicked(null);
+    const wait = setTimeout(
+      () =>
+        body.current
+          ?.querySelector('[aria-pressed="true"][data-voice]')
+          ?.scrollIntoView({ block: "center" }),
+      320,
+    );
+    return () => clearTimeout(wait);
+  }, [open]);
   const options = languages.map((g) => ({
     value: g.key,
     label: heading(g.key),
@@ -275,38 +300,48 @@ function VoiceSheet({
         </Button>
       }
     >
-      <div className="flex flex-col gap-3 p-3" data-testid="voice-sheet">
+      {/* the sheet pads its body: nothing here adds to it, so edges line up with the title and the button */}
+      <div
+        ref={body}
+        className="flex flex-col gap-3 py-1"
+        data-testid="voice-sheet"
+      >
         {long && (
-          <SearchInput
-            value={query}
-            onChange={setQuery}
-            placeholder={t("common.voice.search")}
-            aria-label={t("common.voice.search")}
-            clearLabel={t("common.voice.clearSearch")}
-          />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1">
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                placeholder={t("common.voice.search")}
+                aria-label={t("common.voice.search")}
+                clearLabel={t("common.voice.clearSearch")}
+              />
+            </div>
+            {filtered &&
+              (options.length <= 5 ? (
+                <Segmented
+                  aria-label={t("common.voice.language")}
+                  value={language}
+                  onChange={setPicked}
+                  options={options}
+                  fillOnPhone
+                />
+              ) : (
+                <Picker
+                  className="sm:w-44"
+                  aria-label={t("common.voice.language")}
+                  value={language}
+                  onChange={(v: string) => setPicked(v)}
+                  options={options}
+                  searchable={false}
+                  panelWidth="anchor"
+                />
+              ))}
+          </div>
         )}
-        {filtered &&
-          (options.length <= 5 ? (
-            <Segmented
-              aria-label={t("common.voice.language")}
-              value={language}
-              onChange={setPicked}
-              options={options}
-              fillOnPhone
-            />
-          ) : (
-            <Picker
-              aria-label={t("common.voice.language")}
-              value={language}
-              onChange={(v: string) => setPicked(v)}
-              options={options}
-              searchable={false}
-              panelWidth="anchor"
-            />
-          ))}
         {shown.map((g) => (
           <section key={g.key} className="flex flex-col gap-2">
-            <h3 className="text-muted-foreground m-0 px-1 text-xs font-medium">
+            <h3 className="text-muted-foreground m-0 text-xs font-medium">
               {heading(g.key)}
             </h3>
             <div
@@ -337,48 +372,51 @@ function VoiceSheet({
   );
 }
 
-/** The closed row and the sheet it opens. */
-export function VoiceField({
-  connection,
-  model,
-  voices,
-  value,
-  onChange,
-  label,
-  className = "",
-}: {
+interface Choice {
   connection: Connection;
   /** The model that speaks; "" leaves the samples off. */
   model: string;
   voices: readonly Voice[];
   value: string;
   onChange: (id: string) => void;
+}
+
+/** The closed row and the sheet it opens. */
+export function VoiceField({
+  label,
+  className = "",
+  side = "end",
+  ...choice
+}: Choice & {
   /** Accessible name of the voice's place. */
   label: string;
   className?: string;
+  /** "end" in a settings row, where the words stand against the buttons; "start" in a form. */
+  side?: "start" | "end";
 }) {
+  const { connection, model, voices, value } = choice;
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const current = chosen(voices, value);
   const of = useSampleOf(connection, model, current);
-  // a name the list does not have is one the engine maps (an OpenAI name): it is shown as it is
+  // a name the list does not have is one the engine maps: it is shown as it is
   const title = current
     ? voiceTitle(current)
     : value.slice(0, 1).toUpperCase() + value.slice(1);
   const line = current ? voiceSummary(current, locale) : "";
   useEffect(() => stopSample, [model]);
-  const close = () => {
-    stopSample();
-    setOpen(false);
-  };
   return (
-    <div className={`flex min-w-0 flex-col items-end gap-1 ${className}`}>
+    <div
+      className={`flex min-w-0 flex-col gap-1 ${side === "end" ? "items-end" : "items-start"} ${className}`}
+    >
       <div
         role="group"
         aria-label={label}
         className="flex w-full min-w-0 items-center justify-end gap-2"
       >
-        <span className="min-w-0 flex-1 text-left @md:flex-initial @md:text-right">
+        <span
+          className={`min-w-0 flex-1 text-left ${side === "end" ? "@md:flex-initial @md:text-right" : ""}`}
+        >
           <span className="text-ui block truncate font-medium">
             {title || t("common.voice.none")}
           </span>
@@ -420,14 +458,45 @@ export function VoiceField({
       </div>
       {of && !open && <Said model={model} of={of} />}
       <VoiceSheet
-        connection={connection}
-        model={model}
-        voices={voices}
-        value={value}
-        onChange={onChange}
+        {...choice}
         open={open}
-        onClose={close}
+        onClose={() => {
+          stopSample();
+          setOpen(false);
+        }}
       />
     </div>
+  );
+}
+
+/** Beside a composer's tool chip: a small button that opens the same sheet. */
+export function VoiceButton(choice: Choice & { label: string }) {
+  const [open, setOpen] = useState(false);
+  const current = chosen(choice.voices, choice.value);
+  const name = `${choice.label}: ${current ? voiceTitle(current) : choice.value}`;
+  return (
+    <>
+      <IconButton
+        size="sm"
+        className="bg-selected text-foreground shrink-0 rounded-full"
+        label={name}
+        aria-haspopup="dialog"
+        icon={<AudioLines />}
+        onClick={() => setOpen(true)}
+        data-testid="voice-change"
+      />
+      <VoiceSheet
+        connection={choice.connection}
+        model={choice.model}
+        voices={choice.voices}
+        value={choice.value}
+        onChange={choice.onChange}
+        open={open}
+        onClose={() => {
+          stopSample();
+          setOpen(false);
+        }}
+      />
+    </>
   );
 }

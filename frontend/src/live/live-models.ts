@@ -1,3 +1,5 @@
+import { getLocale } from "../i18n/index.ts";
+import { byPage, chosen } from "../voice/voices.ts";
 /** Which models a live conversation uses, and which loaded ones would stand in their way. No React, no network. */
 import { canChat } from "../default-models.ts";
 import {
@@ -186,21 +188,31 @@ export function resolveChoice(
   const asr = pick("asr");
   const own = ownVoice(m);
   const listed = own ? (m?.card?.voices ?? []) : [];
+  const tts = pick("tts");
+  // what is known of the voices of whoever speaks: its card says
+  const facts =
+    (own ? m : models.find((x) => x.id === tts))?.card?.voiceFacts ?? [];
   const spoken = defaults.voice ?? "";
   // a separate speech model takes the realtime socket's names and the cloned voices only
   const offered =
     own ||
     spoken.startsWith("voice_") ||
+    !!chosen(facts, spoken) ||
     (CASCADE_VOICES as readonly string[]).includes(spoken);
-  let voice = saved.voice || (offered && spoken) || "alloy";
+  // nobody chose: a voice of the page's language, where the model has one
+  const first = byPage(facts, getLocale())[0]?.id;
+  let voice = saved.voice || (offered && spoken) || first || "alloy";
   // a model with voices of its own speaks in one of them
-  if (listed.length && !listed.includes(voice)) voice = listed[0];
+  if (listed.length && !listed.includes(voice))
+    voice =
+      chosen(facts, voice)?.id ??
+      (first && listed.includes(first) ? first : listed[0]!);
   const others = thinkers(models).filter((x) => x.id !== main);
   const task = saved.task || defaults.search || (own ? "" : main);
   return {
     main,
     asr,
-    tts: pick("tts"),
+    tts,
     captions: wantsCaptions(m)
       ? (saved.captions ?? (duplexes(m) ? "" : asr))
       : "",

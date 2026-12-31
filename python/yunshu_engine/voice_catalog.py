@@ -146,7 +146,7 @@ def _entry(voice: str, family: str, table: dict[str, Any] | None) -> dict[str, A
 
 
 def _reference_voices(path: Path, config: dict[str, Any]) -> list[dict[str, Any]]:
-    """A checkpoint that speaks after recordings it ships: one voice per recording, plus ``alloy`` for the first."""
+    """A checkpoint that speaks after recordings it ships: one voice per recording; ``alloy`` is the first one."""
     speech = config.get("yunshu_speech") or {}
     recordings = speech.get("reference_voices") or {}
     out: list[dict[str, Any]] = []
@@ -172,10 +172,7 @@ def _reference_voices(path: Path, config: dict[str, Any]) -> list[dict[str, Any]
                 entry["gender_measured"] = True
         out.append(entry)
     if out:
-        out.insert(
-            0,
-            {"id": "alloy", "kind": "alias", "name": "Alloy", "alias_of": out[0]["id"]},
-        )
+        out[0]["aliases"] = ["alloy"]  # OpenAI's default name: not a voice of its own
     return out
 
 

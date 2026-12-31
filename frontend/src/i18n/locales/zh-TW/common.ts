@@ -78,7 +78,6 @@ const common = {
   "voice.noMatch": "找不到符合的聲音",
   "voice.search": "搜尋聲音",
   "voice.language": "語言",
-  "voice.allLanguages": "所有語言",
   "voice.play": "試聽 {name}",
   "voice.stop": "停止試聽 {name}",
   "voice.making": "正在產生試聽…",

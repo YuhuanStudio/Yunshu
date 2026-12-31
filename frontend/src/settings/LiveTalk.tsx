@@ -38,8 +38,8 @@ import {
 } from "../realtime-probe";
 import { modelLabel, type Engine } from "../ui";
 import { VoiceField } from "../voice/VoiceField";
-import { useVoices } from "../voice/VoicePicker";
-import { bare, offered, ownVoices } from "../voice/voices.ts";
+import { useVoices } from "../voice/use-voices.ts";
+import { bare, ownVoices } from "../voice/voices.ts";
 import { voiceTitle } from "../voice/words.ts";
 
 const WIDE = "w-full @md:w-64";
@@ -237,7 +237,7 @@ function Voice({
       : listed?.length
         ? listed
         : CASCADE_VOICES.map(bare);
-  const names = offered(offers).map((v) => voiceTitle(v));
+  const names = offers.map((v) => voiceTitle(v));
   return (
     <div data-testid="voice-voice">
       <SettingRow

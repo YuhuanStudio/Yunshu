@@ -16,14 +16,15 @@ import {
   TASK_GROUPS,
   type Task,
 } from "../default-models.ts";
-import { t, tr, useLocale } from "../i18n/index.ts";
+import { getLocale, t, tr, useLocale } from "../i18n/index.ts";
 import { ModelPicker } from "../LazyModelPicker";
 import { useModelCards } from "../model-takes.ts";
 import { readDefault, writeDefault } from "../playground-defaults.ts";
 import { THINKING, thinkingOf } from "../playground-library.ts";
 import { modelLabel, type Engine } from "../ui";
-import { useVoices, VoicePicker } from "../voice/VoicePicker";
-import { chosen, offered } from "../voice/voices.ts";
+import { useVoices } from "../voice/use-voices.ts";
+import { VoiceField } from "../voice/VoiceField";
+import { byPage, chosen } from "../voice/voices.ts";
 
 /** What to search the download page for when no model can do the task. */
 const SEARCH: Record<Task, string> = {
@@ -212,7 +213,7 @@ function Voice({
   onChange: () => void;
 }) {
   const voices = useVoices(connection, model) ?? [];
-  const now = defaultVoice(connection.baseUrl, offered(voices));
+  const now = defaultVoice(connection.baseUrl, byPage(voices, getLocale()));
   // an alias of a voice in the list is that voice, not a voice that is gone
   const gone = chosen(voices, now.gone ?? "") ? undefined : now.gone;
   return (
@@ -230,9 +231,8 @@ function Voice({
         )
       }
       control={
-        <VoicePicker
-          align="end"
-          className="w-full @md:w-64"
+        <VoiceField
+          className="w-full @md:w-80"
           connection={connection}
           model={model}
           voices={voices}

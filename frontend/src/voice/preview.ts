@@ -27,6 +27,9 @@ export type Sample =
     }
   | { key: string; status: "failed"; code: string; reason: string };
 
+// the drawing of each sample made while the page is open
+const drawn = new Map<string, number[]>();
+export const drawingOf = (key: string) => drawn.get(key);
 /** Bars of a sample's drawing. */
 export const BARS = 36;
 const IDLE: Sample = { key: "", status: "idle" };
@@ -106,6 +109,7 @@ export async function playSample(
     const blob = await r.blob();
     const peaks = await audioPeaks(blob, BARS).catch(() => undefined);
     if (abort !== control) return;
+    if (peaks) drawn.set(key, peaks);
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     sound = { audio, url };

@@ -82,7 +82,6 @@ const common: Shape<typeof zh> = {
   "voice.noMatch": "No voice matches",
   "voice.search": "Search voices",
   "voice.language": "Language",
-  "voice.allLanguages": "All languages",
   "voice.play": "Play a sample of {name}",
   "voice.stop": "Stop the sample of {name}",
   "voice.making": "Making a sample…",

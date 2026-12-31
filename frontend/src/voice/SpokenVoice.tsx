@@ -1,7 +1,8 @@
-/** The voice of spoken answers in the chat, beside the model picker. */
+/** The voice of spoken answers in the chat, right behind the chip that turns them on. */
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
-import { useVoices, VoicePicker } from "./VoicePicker";
+import { useVoices } from "./use-voices.ts";
+import { VoiceButton } from "./VoiceField";
 import { ownVoices } from "./voices.ts";
 
 export default function SpokenVoice({
@@ -10,7 +11,6 @@ export default function SpokenVoice({
   names,
   value,
   onChange,
-  compact,
 }: {
   connection: Connection;
   model: string;
@@ -18,14 +18,10 @@ export default function SpokenVoice({
   names: readonly string[];
   value: string;
   onChange: (id: string) => void;
-  /** A phone: the icon alone. */
-  compact: boolean;
 }) {
   const listed = useVoices(connection, model);
   return (
-    <VoicePicker
-      chip={compact ? "icon" : "name"}
-      className="max-w-40"
+    <VoiceButton
       connection={connection}
       model={model}
       voices={ownVoices(listed, names)}

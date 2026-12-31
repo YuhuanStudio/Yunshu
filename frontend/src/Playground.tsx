@@ -1322,7 +1322,11 @@ function PlaygroundPage({
   const voicesHere = cards.get(model)?.voices ?? [];
   const canSpeak = !compare && speaks(chosen, cards.get(model));
   const speaking = canSpeak && spoken.on;
-  const voice = voiceFor(spoken.voice, voicesHere);
+  const voice = voiceFor(
+    spoken.voice,
+    voicesHere,
+    cards.get(model)?.voiceFacts,
+  );
   /** The voice a reply of `id` is spoken in; undefined when it is only written. */
   const speakFor = (id: string, history: readonly Message[]) => {
     const card = cards.get(id);
@@ -1333,7 +1337,9 @@ function PlaygroundPage({
         models.find((m) => m.id === id),
         card,
       )
-      ? { voice: voiceFor(spoken.voice, card?.voices ?? []) }
+      ? {
+          voice: voiceFor(spoken.voice, card?.voices ?? [], card?.voiceFacts),
+        }
       : undefined;
   };
   // a page fetch is another format's tool: chosen, it stands for that message instead of drawing
@@ -3419,7 +3425,6 @@ function PlaygroundPage({
             model={model}
             names={voicesHere}
             value={voice}
-            compact={phone}
             onChange={(v) => chooseSpoken({ on: true, voice: v })}
           />
         </Suspense>

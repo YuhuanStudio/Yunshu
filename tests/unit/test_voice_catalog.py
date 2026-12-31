@@ -97,8 +97,8 @@ def test_a_reference_voice_is_named_by_its_language_and_alloy_stands_for_the_fir
         "o",
         {"yunshu_speech": {"voices": {"zh": "a", "en": "b"}, "reference_voices": {}}},
     )
-    alias, en, zh = voices_of(root)
-    assert alias["id"] == "alloy" and alias["alias_of"] == "en"
+    en, zh = voices_of(root)
+    assert en["aliases"] == ["alloy"] and "aliases" not in zh
     assert en["languages"] == ["en"] and zh["languages"] == ["zh"]
     assert "gender" not in en  # no recording, nothing to measure
 
@@ -121,7 +121,7 @@ def test_a_recording_says_the_gender_only_when_its_pitch_leaves_no_doubt(
     )
     (root / "zh.wav").write_bytes(_wav())
     monkeypatch.setattr(voice_catalog, "_recorded_pitch", lambda *_a: hz)
-    assert voices_of(root)[1].get("gender") == gender
+    assert voices_of(root)[0].get("gender") == gender
 
 
 def test_pitch_is_the_fundamental_of_the_sound():
@@ -170,9 +170,7 @@ def test_every_voice_of_every_speech_model_on_disk_says_its_language():
         if family is None or family in no_language:
             continue
         for voice in voices_of(folder):
-            if voice["kind"] != "alias" and not (
-                voice.get("languages") or voice.get("speaks")
-            ):
+            if not (voice.get("languages") or voice.get("speaks")):
                 missing.append(f"{folder.name}: {voice['id']}")
     assert not missing
 
@@ -382,3 +380,12 @@ def test_two_samples_asked_at_once_are_made_one_after_the_other(served):
 
     assert [r.status_code for r in asyncio.run(both())] == [200, 200]
     assert state["most"] == 1
+
+
+def test_an_openai_name_is_played_as_the_voice_that_answers_to_it(served, tmp_path):
+    client, manager = served()
+    (Path(manager.entry.model_path) / "voices" / "af_alloy.safetensors").write_bytes(
+        b""
+    )
+    assert _preview(client, voice="alloy").status_code == 200
+    assert manager.engine.said[-1]["voice"] == "alloy"

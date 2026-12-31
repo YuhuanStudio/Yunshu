@@ -15,7 +15,6 @@ export interface Voice {
   pitch?: string;
   /** The maker's own words about the voice, with the code a page words them by. */
   description?: { code: string; text: string };
-  aliasOf?: string;
   /** Other names the engine takes for this voice (OpenAI's). */
   aliases: string[];
   preview: boolean;
@@ -52,7 +51,6 @@ export function parseVoices(payload: unknown): Voice[] {
         description: words
           ? { code: text(said.code) ?? "", text: words }
           : undefined,
-        aliasOf: text(v.alias_of),
         aliases: list(v.aliases),
         preview: v.preview === true,
       },
@@ -60,20 +58,12 @@ export function parseVoices(payload: unknown): Voice[] {
   });
 }
 
-/** The voices a list offers: an alias of another is not a second choice. */
-export const offered = (voices: readonly Voice[]): Voice[] =>
-  voices.filter((v) => !v.aliasOf);
-
-/** The entry a chosen id stands for. */
+/** The entry a chosen id stands for, by its own name or another the engine takes for it. */
 export const chosen = (
   voices: readonly Voice[],
   id: string,
-): Voice | undefined => {
-  const hit =
-    voices.find((v) => v.id === id) ??
-    voices.find((v) => v.aliases.includes(id));
-  return hit?.aliasOf ? voices.find((v) => v.id === hit.aliasOf) : hit;
-};
+): Voice | undefined =>
+  voices.find((v) => v.id === id) ?? voices.find((v) => v.aliases.includes(id));
 
 const main = (tag: string) => tag.toLowerCase().split("-")[0];
 
@@ -153,6 +143,21 @@ export function grouped(
           locale,
         ),
     );
+}
+
+/**
+ * The voices with those of the page's language first, the better ones ahead: where nobody has chosen, the first of
+ * this list is taken, and an English voice does not read Chinese.
+ */
+export function byPage(voices: readonly Voice[], locale: string): Voice[] {
+  const own = (v: Voice) =>
+    !v.custom && !!v.languages[0] && main(v.languages[0]) === main(locale);
+  return [
+    ...voices
+      .filter(own)
+      .sort((a, b) => gradeValue(b.grade) - gradeValue(a.grade)),
+    ...voices.filter((v) => !own(v)),
+  ];
 }
 
 /** The language a sample is spoken in: the voice's own, or the page's for a voice with none of its own. */

@@ -81,7 +81,6 @@ const common: Shape<typeof zh> = {
   "voice.noMatch": "找不到符合的声音",
   "voice.search": "搜索声音",
   "voice.language": "语言",
-  "voice.allLanguages": "所有语言",
   "voice.play": "试听 {name}",
   "voice.stop": "停止试听 {name}",
   "voice.making": "正在生成试听…",

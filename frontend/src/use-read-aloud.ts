@@ -20,12 +20,18 @@ export async function speechBody(
   words: string,
 ) {
   const { getJson } = await import("./studio/studio-net");
-  const { parseVoices } = await import("./studio/studio-lib");
-  const listed = await getJson<unknown>(connection, "/audio/voices").then(
-    parseVoices,
-    () => [],
+  const { byPage, parseVoices } = await import("./voice/voices.ts");
+  const { getLocale } = await import("./i18n/index.ts");
+  const listed = await getJson<unknown>(
+    connection,
+    "/audio/voices",
+    undefined,
+    { model },
+  ).then(parseVoices, () => []);
+  const { voice, gone } = defaultVoice(
+    connection.baseUrl,
+    byPage(listed, getLocale()),
   );
-  const { voice, gone } = defaultVoice(connection.baseUrl, listed);
   if (gone) {
     const { goneText } = await import("./default-gone.ts");
     throw new Error(goneText(gone));
