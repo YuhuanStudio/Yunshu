@@ -192,6 +192,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `/v1/omni/speech/stream` takes `repetition_penalty`, `frequency_penalty`, `presence_penalty` and `logit_bias`, and refuses a field it does not have (`stop`, `response_format`, ...) instead of dropping it.
+- A speech request with a `seed` gives the same audio also when other work runs between two of its steps (before, a second synthesis moved the random state it drew from).
+- An agent turn that ended in a text answer lost its thinking when the client sent the conversation back without it (most OpenAI-compatible clients do): the model saw an empty think block where it had thought, and the prompt no longer matched what was generated. In conversations with tools the closing answer now gets its thinking back like the tool calls already did, on Chat, Messages and Responses.
 - Unloading a Qwen3.5 or Qwen3.8 model gives all of its memory back. In 0.1.9 about 14 GB of Qwen3.8-27B and 4 GB of Qwen3.5-9B stayed in memory with MTP drafting until the server was restarted.
 - Fish Audio's Realtime1 turn detector (published or converted) is a part of the realtime session that hears the call, not a chat model.
 - A message with a picture, video or sound reaches the chat template with its text parts as they were sent, as the model maker's own processor does: the engine no longer joins neighbouring parts or adds a space after the medium.

@@ -1,5 +1,9 @@
 """Bounded tool-loop reasoning continuity, including clients that rename call IDs.
 
+In a conversation with tools every finished reply keeps its reasoning, the closing text answer as much as the calls:
+a turn replayed with an empty think block is a turn the model reads as one that did not think, and a prompt that no
+longer matches what was generated.
+
 Only complete successful replies are retained. Keys include the authenticated caller, its
 ``cache_salt``, model, tools and entire visible history, with IDs removed and JSON arguments
 canonicalized. An explicit reasoning field (even empty) always wins. A request with the cache store
@@ -33,6 +37,10 @@ from .body import (
 _TOOL_MARKERS = (b'"tools"', b'"tool_calls"', b'"tool_use"', b'"function_call"')
 
 
+# how a reply ends when it is whole (chat finish reasons, Messages stop reasons); a cut one is never kept
+_WHOLE = ("tool_calls", "stop", "tool_use", "end_turn", "stop_sequence")
+
+
 def _may_carry_tools(raw: bytes) -> bool:
     return any(marker in raw for marker in _TOOL_MARKERS) or b"\\u" in raw
 
@@ -46,7 +54,11 @@ def _canonical_message(message):
     }
     if m.get("role") == "assistant":
         m["content"] = m.get("content") or ""
-    if m.get("tool_calls"):
+    if not m.get("tool_calls"):
+        m.pop(
+            "tool_calls", None
+        )  # a streamed text reply holds an empty list no client sends back
+    else:
         calls = []
         for call in m["tool_calls"]:
             c = {k: v for k, v in call.items() if k != "id"}
@@ -171,7 +183,7 @@ class ToolReasoningCache:
         )
         history = [m for _i, m in _response_messages(body.get("input") or [])]
         reply = [m for _i, m in _response_messages(output)]
-        if reply and reply[-1].get("tool_calls"):
+        if reply and reply[-1].get("role") == "assistant":
             self.remember(
                 {**body, "messages": [*history, *reply[:-1]]},
                 reply[-1],
@@ -189,7 +201,7 @@ class ToolReasoningCache:
         add: dict[int, str] = {}
         for n, (i, message) in enumerate(_response_messages(items)):
             digest.update(_message_piece(message, n == 0, memo))
-            if not message.get("tool_calls"):
+            if message.get("role") != "assistant":
                 continue
             if i and (items[i - 1].get("type") == "reasoning"):
                 continue
@@ -222,9 +234,6 @@ class ToolReasoningCache:
                 continue
             content = message.get("content")
             anthropic = isinstance(content, list)
-            has_tools = message.get("tool_calls") or (
-                anthropic and any(b.get("type") == "tool_use" for b in content)
-            )
             explicit = (
                 message.get("reasoning_content") is not None
                 or message.get("reasoning") is not None
@@ -236,7 +245,7 @@ class ToolReasoningCache:
                     )
                 )
             )
-            if not has_tools or explicit:
+            if explicit:
                 continue
             prefix = digest.copy()
             prefix.update(b"]]")
@@ -320,7 +329,7 @@ class StreamFold:
                     fn = tc.get("function", {})
                     call["function"]["name"] += fn.get("name") or ""
                     call["function"]["arguments"].append(fn.get("arguments") or "")
-                if choice.get("finish_reason") == "tool_calls":
+                if choice.get("finish_reason") in _WHOLE:
                     self.finished.add(index)
             return
         t = event.get("type")
@@ -337,7 +346,7 @@ class StreamFold:
                 if src in d:
                     self.parts.setdefault((event["index"], dst), []).append(d[src])
         elif t == "message_delta":
-            self.complete = event.get("delta", {}).get("stop_reason") == "tool_use"
+            self.complete = event.get("delta", {}).get("stop_reason") in _WHOLE
         elif t == "message_stop":
             self.stopped = True
 
@@ -559,7 +568,7 @@ class ToolReasoningMiddleware:
                 if "choices" in result:
                     for choice in result["choices"]:
                         m = choice["message"]
-                        if m.get("tool_calls"):
+                        if m.get("tool_calls") or choice.get("finish_reason") in _WHOLE:
                             self.cache.remember(
                                 body,
                                 m,
@@ -567,7 +576,7 @@ class ToolReasoningMiddleware:
                                 caller,
                                 memo,
                             )
-                elif result.get("stop_reason") == "tool_use":
+                elif result.get("stop_reason") in _WHOLE:
                     m = {"role": "assistant", "content": result["content"]}
                     r = "\n".join(
                         b.get("thinking", "")

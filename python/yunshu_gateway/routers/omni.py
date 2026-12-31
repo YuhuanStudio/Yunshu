@@ -32,11 +32,12 @@ from urllib.parse import urlparse
 import numpy as np
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from yunshu_engine import model_manager, settings
 from yunshu_engine.paths import confine_local_media
 from yunshu_gateway.auth_guard import check_permission as _check_permission
+from yunshu_gateway.wire.request import validate_logit_bias
 from yunshu_gateway.x_yunshu import CACHE_STORE_HEADER, cache_store_off
 
 if TYPE_CHECKING:
@@ -313,6 +314,9 @@ class OmniHistoryTurn(BaseModel):
 
 
 class OmniSpeechRequest(BaseModel):
+    # a setting this route does not have is refused by name, never dropped
+    model_config = ConfigDict(extra="forbid")
+
     text: str = Field(..., min_length=1, max_length=8000)
     speaker: str | None = None  # Ethan | Chelsie | Aiden | ...
     thinker_max_new_tokens: int | None = Field(default=None, ge=0, le=512)
@@ -324,16 +328,36 @@ class OmniSpeechRequest(BaseModel):
     top_k: int | None = Field(default=None, ge=0)
     min_p: float | None = Field(default=None, ge=0.0, le=1.0)
     seed: int | None = None
+    repetition_penalty: float | None = Field(default=None, ge=0.0, le=2.0)
+    frequency_penalty: float | None = Field(default=None, ge=-2.0, le=2.0)
+    presence_penalty: float | None = Field(default=None, ge=-2.0, le=2.0)
+    logit_bias: dict[int, float] | None = None
     # Multimodal INPUT: a local file path, a data: URI (base64), or an http(s) URL.
     image_path: str | None = None
     audio_path: str | None = None
     video_path: str | None = None
 
-    def sampling(self) -> dict[str, float | int]:
+    @field_validator("logit_bias")
+    @classmethod
+    def _bias_in_range(cls, value: dict | None) -> dict | None:
+        validate_logit_bias(value)
+        return value
+
+    def sampling(self) -> dict[str, Any]:
         """The Thinker sampler the request asked for (only the fields it set)."""
         got = {
             k: getattr(self, k)
-            for k in ("temperature", "top_p", "top_k", "min_p", "seed")
+            for k in (
+                "temperature",
+                "top_p",
+                "top_k",
+                "min_p",
+                "seed",
+                "repetition_penalty",
+                "frequency_penalty",
+                "presence_penalty",
+                "logit_bias",
+            )
         }
         return {k: v for k, v in got.items() if v is not None}
 
