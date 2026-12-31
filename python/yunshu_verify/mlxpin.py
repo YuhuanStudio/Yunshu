@@ -26,6 +26,19 @@ def tree_pin(tree: Path) -> str | None:
     return str(rev) if rev else None
 
 
+def tree_release(tree: Path) -> str | None:
+    """The exact ``mlx==X`` requirement of the tree's pyproject.toml (a tree on the official release), else None."""
+    try:
+        data = tomllib.loads((tree / "pyproject.toml").read_text())
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    for req in data.get("project", {}).get("dependencies", []):
+        m = re.fullmatch(r"mlx==([0-9][0-9.a-z]*)", req.strip())
+        if m:
+            return m.group(1)
+    return None
+
+
 def venv_mlx(python: str | None = None) -> tuple[str | None, str | None]:
     """(version, build commit) of the MLX installed for ``python``, read from package metadata without importing MLX (no GPU).
     The commit is the local version suffix of a main build (``0.32.5.dev20261119+14dc9c673``), None for a release."""
@@ -57,6 +70,14 @@ def mismatch(
     version, built = venv if venv is not None else venv_mlx(python)
     if version is None:
         return None  # the venv has no readable MLX: not this check's business
+    release = tree_release(tree) if pin is None else None
+    if release:
+        if version == release:
+            return None
+        return (
+            f"{name} {commit[:9]} requires mlx=={release}; the venv it runs in has mlx {version}. Use an arm venv with the "
+            "matching mlx (own-venv marker; see docs/guides/VERIFICATION.md)"
+        )
     if pin is None and built is None:
         return None
     if pin and built and (pin.startswith(built) or built.startswith(pin[: len(built)])):

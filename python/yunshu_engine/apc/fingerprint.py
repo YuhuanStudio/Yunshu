@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +81,54 @@ def _update_tree(h: Any, label: str, root: Path) -> None:
         _update_file(
             h, str(p.relative_to(root)), p, content=p.suffix in (".json", ".jinja")
         )
+
+
+# The runtime whose kernels and model code computed a persisted K/V: a state written by another build may differ by rounding
+# (or more), so it is never read back.
+_RUNTIME_PACKAGES = ("mlx", "mlx-vlm")
+
+
+def _installed(name: str) -> str:
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def _int8_qmm_on(value: str | None) -> bool:
+    """MLX reads MLX_ENABLE_INT8_QMM as an integer; unset is off (the default of the required MLX)."""
+    try:
+        return int(value or 0) != 0
+    except ValueError:
+        return False
+
+
+def arithmetic_extra(
+    setting: Callable[[str], Any], environ: Mapping[str, str]
+) -> dict[str, Any]:
+    """The runtime versions, always, and every option that changes K/V values without changing the checkpoint,
+    only while it is on (the default key does not move for them). ``setting`` is ``settings.get``."""
+    extra: dict[str, Any] = {
+        name.replace("-", "_"): _installed(name) for name in _RUNTIME_PACKAGES
+    }
+    if _int8_qmm_on(environ.get("MLX_ENABLE_INT8_QMM")):
+        extra["int8_qmm"] = 1
+    quant = str(setting("YUNSHU_QUANT_MODE") or "")
+    if quant:
+        extra["quant_mode"] = quant
+        extra["quant_config"] = str(setting("YUNSHU_QUANT_CONFIG") or "")
+    decode_quant = str(setting("YUNSHU_DECODE_ATTN_QUANT") or "off")
+    if decode_quant != "off":
+        extra["decode_attn_quant"] = decode_quant
+    warm = str(setting("YUNSHU_APC_WARM") or "off")
+    if warm in ("int8", "int4"):
+        # a lossy warm restore can be extended and written back to the SSD under the run's namespace
+        extra["apc_warm"] = warm
+    if float(setting("YUNSHU_ESTREAM_PRUNE_COVERAGE") or 0) > 0:
+        extra["estream_prune_criterion"] = str(
+            setting("YUNSHU_ESTREAM_PRUNE_CRITERION")
+        )
+    return extra
 
 
 def checkpoint_fingerprint(

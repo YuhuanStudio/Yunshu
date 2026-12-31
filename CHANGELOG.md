@@ -13,6 +13,8 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- macOS 15 or newer is required (MLX 0.33.0 has no macOS 14 build). M5 Macs still need macOS 26.2 for the NAX kernels.
+- Dependencies move to the official MLX 0.33.0 and mlx-vlm 0.8.6 (a picture in a prompt of hundreds of thousands of tokens no longer overflows a 32-bit size; the community `mlx-community/Qwen4-35B-A3B-4bit` build loads, checked from its tensor headers). The published package asks for exactly these versions; in the repository MLX is pinned to that one build (the Metal kernels and the ports are qualified against it) and the rest are floors at the versions this release was tested with, which `yunshu doctor` fails below and the release build turns exact. A kernel that was reviewed against one version of a package names those versions and stays off on any other. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
 - Configured MCP servers can now be selected by name in Responses, Messages and Chat Completions, streaming or not, alongside web search and client tools. Admin rights and the outward gate apply. The operator's `auto_approve` is a ceiling; Messages and Chat withhold tools needing approval. Original results reach clients (Chat: `x_yunshu.mcp`), while model context is limited to 16000 characters by default, including URL servers (previously 100000). Per-server concurrency defaults to 4; early repeated polls return without waiting, and unknown action results are never resent by the loop.
 
 - Pre-registered MCP OAuth clients now require their matching `auth.issuer`. The sign-in callback, waiting files, credential refresh and logout are hardened against stale or repeated attempts. MCP configuration changes apply without restarting; admin HTTP routes share the CLI editor and support sign-in by pasted callback across restarts. Stdio management remains behind `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS`.
@@ -79,10 +81,7 @@ beside it.
 - A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
   function the client declared.
 - `yunshu eval` has no accuracy any more: `--json` drops `accuracy`, `average_accuracy` and `category_scores` (it says `smoke_check`, `correct`, `total`), and `--quick` is gone.
-- `yunshu status --json` replaces `system` and `engine` with `status`, `serving_paused` and `details_error`.
-
-- Dependencies move to MLX main 9898e9925 and mlx-vlm 0.8.4. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
-- Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
+- `yunshu status --json` replaces `system` and `engine` with `status`, `serving_paused` and `details_error`.- Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 - Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
 
 ### Highlights
