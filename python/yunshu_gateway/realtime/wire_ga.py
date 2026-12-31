@@ -124,6 +124,11 @@ def from_ga(event: dict) -> dict:
 
 def _session_to_ga(s: dict, session_type: str = "realtime") -> dict:
     duplex = s.get("x_yunshu_duplex")
+    facts = {
+        k: s[k]
+        for k in ("x_yunshu_model", "x_yunshu_speech_model", "x_yunshu_voices")
+        if k in s
+    }
     td = s.get("turn_detection")
     if isinstance(td, dict):
         td = {k: v for k, v in td.items() if k != "barge_in_min_ms"}
@@ -148,6 +153,7 @@ def _session_to_ga(s: dict, session_type: str = "realtime") -> dict:
     return {
         "type": "realtime",
         **({"x_yunshu_duplex": duplex} if duplex else {}),
+        **facts,
         "object": "realtime.session",
         "id": s.get("id") or "sess_yunshu",
         "model": s.get("model"),
