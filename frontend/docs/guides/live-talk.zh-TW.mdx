@@ -1,18 +1,17 @@
 ---
 title: 即時對話
-description: /v1/realtime 上的全雙工：邊聽邊說的模型，可看鏡頭或畫面，也能用工具。
+description: "/v1/realtime 上的全雙工：邊說邊聽的模型，可看鏡頭或螢幕畫面，也能用工具。"
 ---
 
-全雙工模型邊說邊聽。它每次聽一秒麥克風聲音，可附一張鏡頭或螢幕畫面，自己決定要繼續聽還是開口。不需要語音活動偵測、
-語音辨識模型或另外的語音合成模型。MiniCPM-o 5.5 就是這種模型（見 [MiniCPM-o](/docs/guides/minicpm-o)）。
+全雙工模型邊說邊聽。它每次聽一秒麥克風聲音，最多附一張鏡頭或螢幕畫面，自己決定要繼續聽還是開口。不需要語音活動偵測器、
+語音辨識模型或另外的語音模型。MiniCPM-o 5.5 就是這種模型（見 [MiniCPM-o](/docs/guides/minicpm-o)）。
 
 `session.created.session` 裡有 `x_yunshu_duplex` 的連線使用本頁的協定；其他模型沿用一般的
-[Realtime](/docs/guides/transports) 行為。只有出現這個欄位時才顯示即時對話的介面。完整的事件清單與欄位說明在
-[英文版](https://github.com/YuhuanStudio/Yunshu/blob/main/frontend/docs/guides/live-talk.mdx)。
+[Realtime](/docs/guides/transports) 行為。只有出現這個欄位時才提供即時對話的介面。
 
 ## 在主控台裡
 
-在**設定 → 即時對話**選主要模型，只列出它缺的：聽不到就選語音辨識模型，不會出聲就選語音合成模型；像 MiniCPM-o 5.5 這種邊聽邊說的模型兩者都不需要。想看自己說的話可以加一個辨識模型當字幕。**背景任務**裡選處理難題的幫手和專案資料夾。
+在**設定 → 即時對話**選擇主要模型。只會要求它缺少的部分：聽不到就選語音辨識模型，不會出聲就選語音合成模型。像 MiniCPM-o 5.5 這種邊說邊聽的模型兩者都不需要。想看自己說話的字幕，可以另外加一個辨識模型。在**背景任務**裡選擇處理難題的幫手和專案資料夾。
 
 ## 試用
 
@@ -22,74 +21,184 @@ uv run --with openai --with sounddevice --with numpy python examples/live_talk.p
 uv run --with openai --with numpy python examples/live_talk.py --wav question.wav --out reply.wav
 ```
 
-[`examples/live_talk.py`](https://github.com/YuhuanStudio/Yunshu/blob/main/examples/live_talk.py) 用的是 OpenAI 官方客戶端套件，附一個工具；加上 `--image`
-可讓模型每秒看一張圖。請戴耳機，或開啟收音裝置的回音消除：伺服器不會把模型自己的聲音從麥克風中去掉。
+[`examples/live_talk.py`](https://github.com/YuhuanStudio/Yunshu/blob/main/examples/live_talk.py) 使用 OpenAI 官方的用戶端函式庫，附一個工具；加上
+`--image` 可讓模型每秒看一張圖。請戴耳機，或開啟收音裝置的回音消除：伺服器不會從麥克風聲音中去掉模型自己的聲音。
 
-## 聲音與畫面
+## 連線與設定
 
-- 輸入與 OpenAI 相同：24000 Hz、單聲道、16 位元 PCM（base64）。GA 格式可宣告其他取樣率（8000、16000、24000、
-  44100、48000），或 G.711（`audio/pcmu`、`audio/pcma`）。實際送出的取樣率要與宣告一致。
-- 持續送麥克風聲音，安靜也要送：模型靠它回答與結束發言。全零的靜音會自動補上很小的底噪。
-- 依麥克風的速度送即可。工作階段開啟需要幾秒，機器忙碌時可能稍微落後，按時送出的客戶端不會因此被拒絕。
-- 每秒最多一張圖（base64 data URL，最大 4096×4096，超過 1024 會縮小）。
-- 輸出是 24000 Hz PCM，文字逐字稿跟隨已送出的聲音。
+以既有的 API 金鑰或 client secret 驗證方式連線到 `/v1/realtime?model=MODEL_ID`。以下使用 GA 的名稱。
+既有的 beta 格式也可以用：`response.output_audio.*` 改為 `response.audio.*`，
+`response.output_audio_transcript.*` 改為 `response.audio_transcript.*`。
 
-## 一般 Realtime 客戶端
-
-`turn_detection`、降噪、`speed` 等設定會被接受，`session.updated` 回報實際生效值
-（模型自己決定發言時機）。`alloy`、`marin` 等 OpenAI 聲音名稱代表檢查點的預設聲音（排序第一個，
-也就是英文聲音）；要用中文聲音請指定 `zh`。
-
-## 你說的話的字幕
-
-說話的模型只寫下自己說的話。要看使用者說了什麼，照平常的寫法指定語音辨識模型
-（`session.audio.input.transcription.model`，beta 為 `input_audio_transcription.model`，可加 `language`），由伺服器上的
-語音辨識在對話旁寫下來。每段話（約 0.7 秒安靜結束，最長 20 秒）成為一個使用者項目（`conversation.item.created`），
-接著是 `conversation.item.input_audio_transcription.delta` / `.completed`，失敗則為 `.failed` 並附原因；名稱不認得時用
-已載入的辨識模型，完全沒有時回報錯誤而對話繼續。辨識會在對話運算時讓路，所以字幕寧可落後也不會拖慢對話。
-沒有指定模型就沒有字幕。
-
-## 打字與應用程式事件
-
-對話進行中可以打字，應用程式也能告訴模型工具呼叫以外的事（計時器、感測器、背景工作完成）。兩者都隨下一秒聲音送達。
+工作階段包含這項擴充（聲音名稱與上下文大小取自已載入的檢查點與引擎的上下文上限）：
 
 ```json
-{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"改成星期四"}]}}
-{"type":"x_yunshu.duplex.app_event","kind":"timer","text":"十分鐘計時器時間到了。"}
+{"x_yunshu_duplex":{"input_sample_rate":24000,"output_sample_rate":24000,"step_ms":1000,"context_tokens":32768,"voices":["alloy","en","zh"]}}
 ```
 
-`kind` 可省略；文字 1 到 2000 字。模型看到事件後要不要開口、何時開口由它決定，請在 `instructions` 說明。
+開始之前，例如送出：
 
-## 工具
+```json
+{"type":"session.update","session":{"instructions":"請用繁體中文簡短回答。","audio":{"input":{"format":{"type":"audio/pcm","rate":24000},"turn_detection":null,"transcription":null},"output":{"format":{"type":"audio/pcm","rate":24000},"voice":"zh"}},"output_modalities":["audio"],"tool_choice":"auto","tools":[{"type":"function","name":"clock","description":"取得目前時間","parameters":{"type":"object","properties":{}}}]}}
+```
 
-使用標準的 Realtime 函式定義。收到 `response.function_call_arguments.done` 後執行一次，再送回：
+等到 `session.updated`，送出 `{"type":"response.create"}`，再等到
+`{"type":"x_yunshu.duplex.ready", ...}` 之後才開始麥克風計時。
+ready 表示工作階段的提示詞、參考聲音與快取都已備妥。開啟可能超過一秒，這段時間不計入穩定狀態的每步耗時。
+`response.create` 只是開啟即時對話，不會強迫模型開口。第一次附加聲音也能開啟，但先明確初始化可以避免開頭的輸入積壓。
+
+影響對話的工作階段設定是 `instructions`、`voice`、`temperature`、`tools`、
+`tool_choice`（`auto` 或 `none`）、聲音格式與 `x_yunshu_speak_threshold`。標準的 Realtime
+用戶端不必修改就能連線：`turn_detection`、降噪、`speed`、輸出長度、`truncation`、`include`、`tracing` 與 `prompt` 會被接受，
+`session.updated` 回報實際生效的值（`turn_detection: null`、speed 1）：發言時機由模型自己決定。`modalities` 中含有 `audio`
+就等於 `["audio"]`（文字一定隨聲音送出）。OpenAI 的聲音名稱（`alloy`、`marin` 等）代表檢查點的預設聲音，
+也就是公布的本機聲音依名稱排序的第一個（這裡是英文聲音；中文對話請指定 `zh`）。其他聲音名稱必須出現在公布的
+`voices` 清單中。工具使用標準的 Realtime 函式定義。強制的工具選擇、僅文字輸出與逐回覆覆寫設定會回傳錯誤。
+初始化之後，提示詞、工具、取樣與聲音就固定了，要修改請重新連線。被拒絕的更新不會動到原有設定。
+
+### 模型何時開口
+
+每過一秒，模型都會衡量要繼續聽還是開口。開口的機率超過門檻（預設 0.3）時，它會自己開始回覆。每個
+`x_yunshu.duplex.step` 都附上該秒的 `speak_probability`。在對話開始前或進行中，可用 `session.update` 設定
+`x_yunshu_speak_threshold`（0 到 1）：值越低，模型越容易主動開口（提醒、對看到的東西發表意見）；越高越會等待；
+`1` 讓它只聽不說。已經在說的回覆會繼續說完，要停止請送 `response.cancel`。要留意什麼、何時不出聲直接行動
+（呼叫工具），請寫在 `instructions` 裡。
+
+## 麥克風、畫面與積壓
+
+輸入聲音與 OpenAI 的 Realtime API 相同：**24000 Hz、單聲道、有號小端序 PCM16**，以 base64 編碼放在
+`input_audio_buffer.append.audio`，沒有 WAV 檔頭。GA 格式的用戶端可以在 `session.audio.input.format.rate`
+宣告其他取樣率（8000、16000、24000、44100 或 48000），或用 `audio/pcmu`／`audio/pcma` 送 G.711；beta 格式則是
+`g711_ulaw` 與 `g711_alaw`。伺服器會把串流重新取樣成模型的 16000 Hz，所以請宣告你實際送出的取樣率：與宣告不符的
+聲音聽起來會太慢或太快。模型每一步處理一秒；較短的附加會累積到湊滿一秒。
+安靜時也要持續送麥克風聲音：靜音讓模型能回答並結束回合。整秒的數位靜音（每個取樣都是零，例如麥克風靜音時）
+會加上 -60 dB 的安靜房間噪音後才讓模型聽：模型是用真實錄音訓練的，遇到全零會沒人問就自己說話。
+`input_audio_buffer.commit` 可有可無；它確認已完整的輸入，並拒絕未滿的一秒。它不會觸發語音活動偵測，也不會產生語音辨識逐字稿。
+
+依麥克風的速度送聲音，想從一開始就送也可以：工作階段開啟需要幾秒，機器忙碌時可能暫時落後，按時送出的用戶端不會因此
+被拒絕（最多可有 30 秒在等待）。只有超前即時進度兩秒以上的聲音會被拒絕；一次附加最多 64000 位元組的
+16 kHz 聲音（兩秒）。
+
+```json
+{"type":"x_yunshu.duplex.step","index":1,"input_audio_ms":1000,"elapsed_ms":760.2,"speaking":true,"owned_tensor_bytes":12345678}
+```
+
+`index` 從一開始計算完成的秒數。`elapsed_ms` 是該秒從開始到處理完成的實際經過時間，包含中途執行聊天或其他即時對話的時間。
+`elapsed_ms / 1000` 是這一步的即時倍率，不含在輸入佇列裡等待的時間。`owned_tensor_bytes` 是工作階段保留的張量大小，
+不含模型權重與配置器快取；它是診斷用的估算值，不是行程的記憶體量測。擴充事件也有一般的 `event_id`，
+不會改變 GA 的聲音事件名稱。
+
+如果模型跟不上，請把落後顯示出來，不要在背後累積麥克風佇列。輸入積壓的錯誤是 `duplex_invalid_event`，
+被拒絕的附加可以重送。來不及接收回答的用戶端會先丟失最舊的聲音，回合、工具呼叫與用量不會丟失；
+如果單次寫入卡住十秒，工作階段就會結束。
+
+在湊滿某一秒的那次聲音附加之前，可以選擇送出：
+
+```json
+{"type":"conversation.item.create","item":{"id":"frame_1","type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/jpeg;base64,..."}]}}
+```
+
+鏡頭或螢幕合計**每秒最多一張圖**。伺服器只接受 base64 的圖片 data URL：最大 4096×4096 像素（超過 1024 會縮小），
+data URL 最多 1400000 個字元（編碼前的圖片約 1 MiB）。建議用 JPEG 或 PNG。不會抓取外部圖片網址。
+前一張尚未用掉時，第二張會被拒絕。這張圖屬於下一個完整的輸入秒，之後就釋放。模型使用一個圖片切片。
+`input_audio_buffer.clear` 會移除尚未湊滿的聲音與待用的圖片，並回 `input_audio_buffer.cleared`；
+已經交給即時對話的完整秒數仍會處理。
+
+項目 id 必須唯一，長度 1 到 64 個字元。輸入項目依到達順序附加；無法使用 `previous_item_id`、刪除過去的項目，
+也不能重播到進行中的快取。要重置歷史請重新連線。`conversation.item.retrieve` 回傳保留的協定項目。
+協定上的歷史有自己的上限，與模型有限的快取無關；伺服器不會把麥克風聲音保存成錄音。
+
+## 輸出與工具
+
+輸出聲音是 **24000 Hz、單聲道、有號小端序 PCM16**，以 base64 傳送，沒有 WAV 檔頭。請依到達順序在 24 kHz
+的播放時間軸上播放。一個回覆依序使用：
+
+1. `response.created`、`response.output_item.added`、`response.content_part.added`。
+2. `response.output_audio.delta`，接著是同一段聲音的 `response.output_audio_transcript.delta`。每段大約一秒，
+   最後一段可能不同。逐字稿片段只在對應的聲音送出成功後才送。
+3. `response.output_audio_transcript.done`、`response.output_audio.done`、
+   `response.content_part.done`、`response.output_item.done`、
+   `conversation.item.created`，最後是 `response.done`。
+
+請使用事件裡的 `response_id`、`item_id`、`output_index` 與 `content_index`，不要假設聲音訊息一定是第零個輸出。
+同一個回覆裡，工具呼叫可能和語音交錯。每個呼叫會送出 `response.output_item.added`、
+`response.function_call_arguments.delta`、`response.function_call_arguments.done` 與 `response.output_item.done`。
+依 `call_id` 執行一次，然後送回：
 
 ```json
 {"type":"conversation.item.create","item":{"type":"function_call_output","call_id":"fc_call_000001","output":"現在是下午三點。"}}
 ```
 
-工具執行期間請持續送聲音，對話會繼續。
+結果會進入即時對話下一個開始處理的輸入秒；正在處理的那一秒會先完成。工具執行期間請持續送聲音。模型可以在工具呼叫
+還沒產生完之前就先說出應答。只有工具呼叫的回覆可以立刻完成。打斷會取消語音，已經產生的工具呼叫仍會送達，
+也仍接受結果。不認得或已回覆過的 `call_id` 會被拒絕。最多可有 32 個未回覆的呼叫與 32 個排隊中的結果；
+每個結果是最長 65536 個字元的字串。
 
-## 何時開口
+## 你說的話的字幕
 
-模型每秒比較「聽」與「說」的機率，超過門檻（預設 0.3）才自行開始回覆。用 `session.update` 的
-`x_yunshu_speak_threshold`（0 到 1）調整，對話中也可改；`1` 表示只聽不主動開口。每個 `x_yunshu.duplex.step`
-都附上該秒的 `speak_probability`。
+說話的模型只寫下自己說的話。工作階段以 `x_yunshu_duplex.captions` 表示它還能做字幕；列出全雙工能力（且沒有列在
+`not_served` 下）的模型卡也代表同樣的事，搭配任何語音辨識模型即可。要取得使用者說的話，照平常的寫法指定語音辨識模型
+（`session.audio.input.transcription.model`，beta 為 `input_audio_transcription.model`，可加 `language`）：
+伺服器的語音辨識會在對話旁把話寫下來。每段話（約 0.7 秒安靜後結束，最長 20 秒）成為一個使用者項目
+（`conversation.item.created`），接著是 `conversation.item.input_audio_transcription.delta`／`.completed`，
+失敗則是附原因的 `.failed`；名稱不認得時改用已載入的辨識模型，完全沒有時回報錯誤而對話繼續。
+辨識會在對話運算時等待，所以字幕寧可落後也不會拖慢對話。沒有指定模型就沒有字幕。
 
-## 打斷與長時間對話
+## 打字與應用程式事件
 
-- 打斷：客戶端先停止播放，再送 `response.cancel`（或 `output_audio_buffer.clear`）；也可以直接插話。
-- 長度：快取滿了（32768 個位置，約二十分鐘聲音）時，最舊的內容會離開，指示、工具、聲音與最近幾分鐘保留，
-  所以很久以前說過的話可能不記得。約三到四小時後工作階段會結束並說明原因，請重新連線。
-- 模型卸載、裝置錯誤或記憶體壓力會讓工作階段明確結束（`duplex_ended`）。
+對話進行中，使用者可以打字，應用程式也能告訴模型工具呼叫沒有要求的事。兩者都隨下一秒聲音送到模型，
+所以請持續送麥克風聲音（或靜音）。
+
+打字使用 OpenAI 原有的事件：
+
+```json
+{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"改成星期四"}]}}
+```
+
+應用程式事件（計時器、感測器、完成的背景任務）是 Yunshu 的事件：
+
+```json
+{"type":"x_yunshu.duplex.app_event","kind":"timer","text":"十分鐘計時器時間到了。"}
+```
+
+`kind` 可省略（預設 `event`），長度 1 到 32，可用字母、數字、`_`、`.` 或 `-`；`text` 和打字內容一樣是 1 到 2000 字元。
+伺服器回 `x_yunshu.duplex.app_event.added`。兩者內容裡的特殊標記不會有任何作用。最多可有 32 個工具結果、
+打字內容與事件等待下一秒。模型要不要、何時針對事件說話由它自己決定；請在 `instructions` 寫明哪種事件該做什麼。
+
+## 停止、截斷與關閉
+
+要打斷時，立即停止並清空用戶端的播放佇列，再送 `response.cancel`（或 `output_audio_buffer.clear`）。
+接收迴圈會丟棄排隊中的聲音，下一次推進會讓處理中的那一秒靜音。被取消的語音回覆只會有一個狀態為 `cancelled` 的
+`response.done`；工作階段繼續聽新的輸入。`output_audio_buffer.clear` 另外會回 `output_audio_buffer.cleared`。
+模型的下一秒會收到回合結束的標記。
+
+回報相對於助理聲音項目的實際播放位置：
+
+```json
+{"type":"conversation.item.truncate","item_id":"item_assistant_id","content_index":0,"audio_end_ms":1450}
+```
+
+伺服器停止說話，把該項目的逐字稿更新為在 1450 ms 之前（含）結束的完整聲音片段，並回
+`conversation.item.truncated`，附 `x_yunshu_transcript_alignment: "complete_audio_chunks"`。
+沒有逐字時間戳：只聽到一部分的片段裡的字會保守地省略。只送取消時，逐字稿保留所有已成功送出的聲音；
+截斷事件才提供實際播放到哪裡。快取裡的歷史不會倒轉，模型收到的是回合結束。截斷不保證取樣等級的文字對齊。
+
+對話長度沒有短的上限：快取滿了（32768 個位置，約二十分鐘聲音）時，最舊的幾秒會離開，指示、工具、聲音與最近幾分鐘
+保留，所以很久以前說過的話就不再知道了。位置會一直累計，模型共有 262144 個：大約交談三到四小時後，工作階段會以
+`duplex_ended` 和說明原因的訊息結束，請開一個新的。
+
+關閉 WebSocket 會歸還它擁有的所有快取。模型卸載、上下文用盡、裝置遺失與記憶體壓力回收也會明確結束對話。
+仍連線的用戶端會收到 `code: "duplex_ended"` 的 `error` 與原因；進行中的回覆以 `failed` 結束。
+引擎不會默默重置進行中的快取，要重新開始請重新連線。開啟／准入失敗與無效的用戶端事件回傳 `duplex_invalid_event`。
+即時對話同樣適用既有的 API 金鑰准入、用量計算與釋放。
 
 ## 目前還沒有
 
-- 不支援僅文字輸出與逐回覆覆寫設定。
-- 即時對話沒有 WebRTC／SIP；沒有思考通道；工具結果要整段一次送回。
-- 無法用自己的錄音當聲音。
-- 模型自己判斷：工具還沒回來時，曾出現模型自行編造答案（例如時間）的情況。請在 `instructions` 要求它先說正在等，
-  重要答案要對照工具結果。
-- 要先後使用兩個工具的事還不可靠：請它先查某人住哪裡、再查當地天氣，它會同時呼叫兩個並猜一個城市。
-  請改給它一個能一次做完的工具。
-- 可以把工作交給背景時，有些簡單問題（例如推薦三道小吃）它也會交出去。
+- 不接受僅文字輸出與逐回覆覆寫設定；文字一定隨聲音送出。
+- 即時對話沒有 WebRTC 與 SIP；沒有思考通道；工具結果以一個字串整段送達。
+- 用戶端不能提供自己的聲音錄音；本機聲音就是檢查點自帶的那些。
+- 模型自己做判斷。慢的工具還在執行時，曾見過它說出還沒拿到的答案，例如編造的時間。請在 `instructions`
+  要求它先說正在等待，重要的答案要對照工具結果。
+- 互相依賴的兩個工具還不可靠：請它查某人住在哪裡、再查當地天氣，它同時呼叫兩個並猜了城市。
+  請給它一個兩件事一起做完的工具。
+- 告訴它可以把工作交出去之後，它連一些簡單問題（例如推薦三道菜）也會交出去。
