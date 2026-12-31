@@ -32,7 +32,9 @@ class Batch:
 
 def test_windows_open_before_the_forward():
     b = Batch()
-    out = RoundDriver._forward(SimpleNamespace(batch=b), [Row("a"), Row("b")], [1, 3], None)
+    out = RoundDriver._forward(
+        SimpleNamespace(batch=b), [Row("a"), Row("b")], [1, 3], None
+    )
     assert out == "logits"
     assert b.events == [("begin", "a", 1), ("begin", "b", 3), ("forward", (1, 3))]
 
