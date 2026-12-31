@@ -1,5 +1,7 @@
 # Live talk: full duplex over `/v1/realtime`
 
+[繁體中文](REALTIME_DUPLEX.zh-TW.md)
+
 A full-duplex model listens while it speaks. It hears one second of microphone audio at a time, with at most one camera
 or screen picture, and decides itself whether to listen or to talk. There is no voice activity detector, no
 transcription model and no separate voice model. MiniCPM-o 5.5 is such a model (see [MiniCPM-o](MINICPM_O.md)).
