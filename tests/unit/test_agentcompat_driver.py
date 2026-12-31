@@ -2,6 +2,8 @@
 
 import sys
 
+import pytest
+
 from tests.support.harness_path import harness_path
 
 sys.path.insert(0, str(harness_path("agent_compat")))
@@ -96,3 +98,29 @@ def test_m3_log_tail_keeps_the_whole_job_log(tmp_path, monkeypatch):
     assert dest.read_text().endswith("l99") and seen[0][-2:] == ["log", "job-1"]
     R.stdout = ""
     assert ac.m3_log_tail("job-1", dest) == ["(the gpuq job log is empty)"]
+
+
+def test_local_serve_job_uses_this_mac_and_opens_no_ssh(tmp_path, monkeypatch):
+    calls = []
+
+    class R:
+        def __init__(self, returncode=0, stdout=""):
+            self.returncode, self.stdout, self.stderr = returncode, stdout, ""
+
+    def fake(cmd, **kw):
+        calls.append([str(c) for c in cmd])
+        if "submit" in calls[-1]:
+            return R(stdout="job-1\n")
+        return R(returncode=1, stdout="it stopped")  # over before it was ready
+
+    monkeypatch.setenv("AGENTCOMPAT_LOCAL", "1")
+    monkeypatch.setattr(ac, "run", fake)
+    monkeypatch.setattr(ac, "port_free", lambda p: True)
+    monkeypatch.setattr(
+        ac.subprocess, "Popen", lambda *a, **kw: pytest.fail("no second machine")
+    )
+    res = ac.with_m3_server(tmp_path, "replay", "tiny", 20, lambda *a: {"ok": True})
+    submit = next(c for c in calls if "submit" in c)
+    assert submit[submit.index("--device") + 1] == "m5"
+    assert submit[submit.index("--timeout") + 1] == "28"
+    assert res["ok"] is False and "laptop" not in res["why"]

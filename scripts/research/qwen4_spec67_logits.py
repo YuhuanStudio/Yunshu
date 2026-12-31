@@ -126,7 +126,6 @@ def swap_states(root: str) -> int:
     """The control, one pair of files at a time: each checkpoint takes the recurrent states (``arrays`` entries) of the next
     longer checkpoint on its tokens; chain ends are deleted so restores land on the changed files. Returns arrays changed."""
     import mlx.core as mx
-
     from qwen4_spec67_paths import next_checkpoints
 
     paths = sorted(str(p) for p in Path(root).rglob("exact_*.safetensors"))

@@ -32,11 +32,11 @@ PREFIX = "PREFILL_PHASE "
 
 
 def install() -> None:
+    import os
+
     import mlx.core as mx
 
     from yunshu_engine.round_driver import driver as drv
-
-    import os
 
     # experiment overrides of the driver's module constants (read at RoundDriver construction)
     for env, const in (

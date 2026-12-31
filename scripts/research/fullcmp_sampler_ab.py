@@ -41,7 +41,8 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify import hermetic, paths as host  # noqa: E402  (machine paths: one source)
+from yunshu_verify import hermetic  # noqa: E402  (machine paths: one source)
+from yunshu_verify import paths as host
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))

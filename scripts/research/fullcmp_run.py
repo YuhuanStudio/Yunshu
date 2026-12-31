@@ -69,13 +69,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 import bench_engines  # noqa: E402
 import fullcmp_checkout as fc  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402
 import fullcmp_quiet  # noqa: E402
 from fullcmp_profile import profile_env  # noqa: E402
+
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 SCRIPTS = Path(__file__).resolve().parent
 TFBENCH = SCRIPTS / "tfbench.py"

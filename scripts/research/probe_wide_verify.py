@@ -80,7 +80,7 @@ def setup(model_dir: str, lane_linear: bool = True):
 
     model, processor = load(model_dir)
     lm = model.language_model
-    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.model_bindings import prepare
 
     omlx.apply(lm, prepare(lm))
     if lane_linear:

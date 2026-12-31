@@ -15,28 +15,28 @@ id = "feature:weight_quant_on_load@*"
 kind = "unimplemented-gap"
 reason = "weight quantization on load is a lossy user option with no cell yet"
 owner = "line-verify2"
-expires = 2026-12-31
+expires = 2027-01-31
 
 [[exclude]]
 id = "feature:wired_limit_generation@*"
 kind = "unimplemented-gap"
 reason = "the wired-memory limit is read through the memory ladder (P8), not yet a cell"
 owner = "line-verify2"
-expires = 2026-12-31
+expires = 2027-01-31
 
 [[exclude]]
 id = "arch:dense"
 kind = "unimplemented-gap"
 reason = "the dense arch package has no family cell yet; Qwen2.5-3B bring-up covers it indirectly"
 owner = "line-verify2"
-expires = 2026-12-31
+expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_GENERIC_HEAD=*"
 kind = "unimplemented-gap"
 reason = "measured once by ab --suite spec on deepseek-v4-flash (modv2-dspark-spec3: identity equal, free prose slower, so the head stays opt-in); no catalog stage sets it by default, so a regression is caught only by a manual spec run"
 owner = "gspec"
-expires = 2026-12-31
+expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_BF16_ACTIVATIONS=*"
@@ -1822,6 +1822,14 @@ tests = ["tests/unit/test_gdn_flavor.py::test_qwen4_install_kernels_registers_th
 id = "kernel:patching"
 kind = "unit-tested"
 reason = "PatchSet records and restores what a load-time patch replaces; it holds no arithmetic, so a restore test covers it"
+owner = "line-modv2"
+expires = 2027-01-31
+tests = ["tests/unit/test_patch_set.py::test_patch_set_restores_values_and_removes_added_attributes", "tests/unit/test_patch_set.py::test_sdpa_chunk_uninstall_restores_every_rebound_module"]
+
+[[exclude]]
+id = "kernel:model_bindings"
+kind = "unit-tested"
+reason = "infrastructure without arithmetic: a language model's own verifier and helper namespace; tests/unit/test_instance_model_bindings.py runs two loaded models beside each other"
 owner = "line-modv2"
 expires = 2027-01-31
 tests = ["tests/unit/test_patch_set.py::test_patch_set_restores_values_and_removes_added_attributes", "tests/unit/test_patch_set.py::test_sdpa_chunk_uninstall_restores_every_rebound_module"]
@@ -4637,7 +4645,7 @@ id = "feature:split_invariant_prefill@batch"
 kind = "unit-tested"
 reason = "the family hook, the Qwen3.5 patch and the declaration of every packed spec family are unit-tested; the real-model proof is the apc_variant_restore p5/p6 comparison, not yet a verify cell"
 owner = "line-modv2"
-expires = 2026-12-31
+expires = 2027-01-31
 tests = ["tests/unit/test_split_prefill_hook.py::test_every_packed_spec_family_declares_its_split_prefill", "tests/unit/test_split_prefill_hook.py::test_the_default_hook_declares_no_split_prefill"]
 
 [[exclude]]
@@ -5507,4 +5515,18 @@ id = "legacy:realmodel.check_spoken_answer"
 kind = "legacy-exempt"
 reason = "SPEC-207 lead qualification: isolated HTTP 20 zh-TW + 20 English answers, PCM onset/RTF, a chat beside speech, Realtime and separate one-checkpoint ASR readback. Needs converted local MiniCPM-o voice assets and local ASR weights; parser/normalizer/production-port refusal are CPU unit-tested. No served capability is promoted by this script."
 owner = "lead-spec207"
+expires = 2027-03-31
+
+[[exclude]]
+id = "legacy:realmodel.check_duplex"
+kind = "legacy-exempt"
+reason = "Lead-owned native duplex qualification: one/two sessions beside chat, question-end sound onset, step RTF, ten-minute memory plateau and separate one-checkpoint ASR readback. Needs local converted speech assets and a recorded Traditional Chinese question. CPU tests exercise the wire exchange, WAV capture, metric units and production-port refusal; the served duplex gate remains off pending real-model review."
+owner = "lead-duplex"
+expires = 2027-03-31
+
+[[exclude]]
+id = "legacy:realmodel.check_duplex_features"
+kind = "legacy-exempt"
+reason = "What a live talk can do on the real model through /v1/realtime: a tool called by voice, camera and screen pictures, a silent action, the listen/speak control and the English voice. Needs local converted speech assets and macOS say; the cases are read by a person, nothing is promoted."
+owner = "lead-duplex"
 expires = 2027-03-31

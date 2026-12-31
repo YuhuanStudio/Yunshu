@@ -180,6 +180,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A fetched web page starts with what it is about: menus, navigation and side columns are left out when the page marks them, so a model no longer reads thousands of tokens of links first (on a Wikipedia article the text began at character 20,000, now at 4,000).
+- `/v1/omni/speech/stream` takes `repetition_penalty`, `frequency_penalty`, `presence_penalty` and `logit_bias`, and refuses a field it does not have (`stop`, `response_format`, ...) instead of dropping it.
+- A speech request with a `seed` gives the same audio also when other work runs between two of its steps (before, a second synthesis moved the random state it drew from).
 - `tool_choice` naming a server tool was answered as `auto`: an MCP tool (`{"type": "mcp", ...}`) in Responses, and in `allowed_tools` the hosted and MCP entries. The named tool, or one of the named server's tools, is now called; a choice of a tool the request does not offer is a 400.
 - Speech and picture models in the Hugging Face cache: Kokoro loads from it (it answered 500: the family was guessed from the snapshot folder's commit hash), picture folders saved by mflux (Z-Image) are listed, both can be registered from the console, and a Whisper checkpoint without a processor takes the base model's or fails to load with the reason instead of answering every transcription with 400.
 - The built-in `image_generation` tool could not change a picture: asked to, it drew an unrelated one and the model said it was done. It now changes the conversation's latest picture (`action`, `input_image_mask`; a model that only redraws says so to the chat model), loads a picture model when none is loaded, stops drawing when the request is cancelled, and a failed call carries the reason in `x_yunshu.error`.

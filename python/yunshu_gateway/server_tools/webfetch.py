@@ -143,18 +143,40 @@ def _is_hidden(attrs) -> bool:
     )
 
 
+#: What surrounds an article and is not it: menus, navigation, side columns. ``header`` / ``footer`` count only outside
+#: ``main`` and ``article``, where they are the site's and not the text's own.
+_CHROME_TAGS = {"nav", "aside", "menu"}
+_CHROME_ROLES = {
+    "navigation",
+    "banner",
+    "contentinfo",
+    "complementary",
+    "menu",
+    "menubar",
+    "search",
+}
+
+
 class _Extract(HTMLParser):
     def __init__(self, base: str):
         super().__init__(convert_charrefs=True)
         self.base = base
-        self.parts: list[str] = []
+        # (text, in the page's chrome, in main, in an article)
+        self.parts: list[tuple[str, bool, bool, bool]] = []
         self.title = ""
         self._skip = 0
         self._in_title = False
         self._href: list[str | None] = []
         self._pre = 0
-        self._open: list[tuple[str, bool]] = []  # open non-void elements, hidden or not
+        # open non-void elements: tag, hidden, chrome, main, article
+        self._open: list[tuple[str, bool, bool, bool, bool]] = []
         self._hidden = 0
+        self._chrome = 0
+        self._main = 0
+        self._article = 0
+
+    def add(self, text: str) -> None:
+        self.parts.append((text, self._chrome > 0, self._main > 0, self._article > 0))
 
     def handle_starttag(self, tag, attrs):
         if tag == "title":
@@ -164,16 +186,34 @@ class _Extract(HTMLParser):
             return
         if tag not in _VOID:
             hid = _is_hidden(attrs)
-            self._open.append((tag, hid))
+            role = (dict(attrs).get("role") or "").strip().lower()
+            main = tag == "main" or role == "main"
+            article = tag == "article" or role == "article"
+            chrome = (
+                tag in _CHROME_TAGS
+                or role in _CHROME_ROLES
+                or (tag in ("header", "footer") and not (self._main or self._article))
+                # a language switcher: a list item that is a link to the page in another language
+                or (
+                    tag == "a"
+                    and "hreflang" in dict(attrs)
+                    and bool(self._open)
+                    and self._open[-1][0] == "li"
+                )
+            )
+            self._open.append((tag, hid, chrome, main, article))
             self._hidden += hid
+            self._chrome += chrome
+            self._main += main
+            self._article += article
         if self._skip or self._hidden:
             return
         if tag in _BLOCK:
-            self.parts.append("\n")
+            self.add("\n")
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            self.parts.append("#" * int(tag[1]) + " ")
+            self.add("#" * int(tag[1]) + " ")
         elif tag == "li":
-            self.parts.append("- ")
+            self.add("- ")
         elif tag == "pre":
             self._pre += 1
         elif tag == "a":
@@ -186,7 +226,7 @@ class _Extract(HTMLParser):
         elif tag == "img":
             alt = dict(attrs).get("alt")
             if alt:
-                self.parts.append(f"[image: {alt}]")
+                self.add(f"[image: {alt}]")
 
     def handle_endtag(self, tag):
         if tag == "title":
@@ -194,22 +234,25 @@ class _Extract(HTMLParser):
         if tag in _SKIP and tag != "head":
             self._skip = max(0, self._skip - 1)
             return
+        if not (self._skip or self._hidden):
+            if tag == "a" and self._href:
+                href = self._href.pop()
+                if href:
+                    self.add(f" ({href})")
+            elif tag == "pre":
+                self._pre = max(0, self._pre - 1)
+            if tag in _BLOCK:
+                self.add("\n")
         # close the nearest open element of this name
         for i in range(len(self._open) - 1, -1, -1):
             if self._open[i][0] == tag:
-                self._hidden -= sum(h for _, h in self._open[i:])
+                for _, hidden, chrome, main, article in self._open[i:]:
+                    self._hidden -= hidden
+                    self._chrome -= chrome
+                    self._main -= main
+                    self._article -= article
                 del self._open[i:]
                 break
-        if self._skip or self._hidden:
-            return
-        if tag == "a" and self._href:
-            href = self._href.pop()
-            if href:
-                self.parts.append(f" ({href})")
-        elif tag == "pre":
-            self._pre = max(0, self._pre - 1)
-        if tag in _BLOCK:
-            self.parts.append("\n")
 
     def handle_data(self, data):
         if self._in_title:
@@ -217,23 +260,58 @@ class _Extract(HTMLParser):
             return
         if self._skip or self._hidden:
             return
-        self.parts.append(data if self._pre else re.sub(r"\s+", " ", data))
+        self.add(data if self._pre else re.sub(r"\s+", " ", data))
 
 
-def html_to_text(html: str, base_url: str = "") -> tuple[str, str]:
-    """Return (title, text). Block structure becomes newlines, links keep their target."""
+def _parse(html: str, base_url: str) -> _Extract:
     p = _Extract(base_url)
     try:
         p.feed(html)
         p.close()
     except Exception:
         pass
-    text = "".join(p.parts)
+    return p
+
+
+def _join(parts) -> str:
+    text = "".join(part[0] for part in parts)
     text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", text)
     text = re.sub(r"\n{2,}(?=- )", "\n", text)
-    return re.sub(r"\s+", " ", p.title).strip(), text.strip()
+    return text.strip()
+
+
+def _title(p: _Extract) -> str:
+    return re.sub(r"\s+", " ", p.title).strip()
+
+
+def html_to_text(html: str, base_url: str = "") -> tuple[str, str]:
+    """Return (title, text). Block structure becomes newlines, links keep their target."""
+    p = _parse(html, base_url)
+    return _title(p), _join(p.parts)
+
+
+def _no_empty_items(text: str) -> str:
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"(?m)^-[ \t]*(?:\n|$)", "", text)).strip()
+
+
+def page_text(html: str, base_url: str = "") -> tuple[str, str]:
+    """(title, what a reader came for): ``main``, else the articles, else the page without its menus and side
+    columns. When that leaves little of the page, the whole text, as :func:`html_to_text` gives it."""
+    p = _parse(html, base_url)
+    whole = _join(p.parts)
+    body = [part for part in p.parts if not part[1]]
+    rest = _no_empty_items(_join(body))
+    main = _no_empty_items(_join(part for part in body if part[2]))
+    if main and len(main) >= min(500, len(whole) // 5):
+        return _title(p), main
+    articles = _no_empty_items(_join(part for part in body if part[3]))
+    if articles and len(articles) >= len(rest) // 2:
+        return _title(p), articles
+    if rest and len(rest) >= min(500, len(whole) // 5):
+        return _title(p), rest
+    return _title(p), whole
 
 
 # ── fetch ─────────────────────────────────────────────────────────────────────
@@ -453,9 +531,7 @@ async def _fetch_url(
                 or "<html" in text[:2000].lower()
             ):
                 # off the event loop: parsing a large page must not stall other streams
-                extracted = await asyncio.to_thread(
-                    extractor or html_to_text, text, cur
-                )
+                extracted = await asyncio.to_thread(extractor or page_text, text, cur)
                 title, text = extracted[:2]
                 if len(extracted) > 2:
                     published_at = extracted[2]

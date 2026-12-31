@@ -151,8 +151,8 @@ def _key_reader():
     return _KEYS
 
 
-AGENT_PREFIX = "/v1/yunshu/agent"
-AGENT_KEY_MESSAGE = (
+_AGENT_PREFIX = "/v1/yunshu/agent"
+_AGENT_KEY_MESSAGE = (
     "Yunshu is behind a proxy, so it cannot tell that you are at this Mac. Enter an admin key or the admin "
     "token in the console's Settings to use the coding agent."
 )
@@ -168,7 +168,7 @@ class AgentKeyMiddleware:
 
     async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
         if scope["type"] in ("http", "websocket") and scope["path"].startswith(
-            AGENT_PREFIX
+            _AGENT_PREFIX
         ):
             headers = Headers(scope=scope)
             if _agent_needs_key(headers) and not _holds_agent_key(headers):
@@ -176,7 +176,7 @@ class AgentKeyMiddleware:
                     await send({"type": "websocket.close", "code": 1008})
                 else:
                     refused = JSONResponse(
-                        {"detail": AGENT_KEY_MESSAGE, "code": "agent_key_required"},
+                        {"detail": _AGENT_KEY_MESSAGE, "code": "agent_key_required"},
                         status_code=403,
                     )
                     await refused(scope, receive, send)

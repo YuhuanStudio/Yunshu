@@ -20,6 +20,8 @@ from typing import Any
 import mlx.core as mx
 import numpy as np
 
+from yunshu_engine.blocks import owned
+
 logger = logging.getLogger(__name__)
 TOP_K = 16  # candidates per position the tree may branch on (DFlash2's own default)
 
@@ -74,7 +76,7 @@ def read_mask_embedding(directory: str | Path, width: int) -> mx.array | None:
 def is_plain(drafter: Any) -> bool:
     from mlx_vlm.speculative.drafters.qwen3_dflash.dflash import DFlashDraftModel
 
-    return type(drafter) is DFlashDraftModel
+    return owned.unbound_class(type(drafter)) is DFlashDraftModel
 
 
 def adapt(drafter: Any, directory: str | Path) -> Any:

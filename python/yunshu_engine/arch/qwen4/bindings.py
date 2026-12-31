@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from yunshu_engine.arch.qwen4.family import qwen4_first_module
-from yunshu_engine.arch.qwen35.bindings import prepare as prepare_parent
 from yunshu_engine.blocks import owned
+from yunshu_engine.kernels.model_bindings import prepare as prepare_parent
 
 
 def prepare(lm: Any) -> tuple[Any, Any]:

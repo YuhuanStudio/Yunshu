@@ -33,6 +33,7 @@ from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs
 from . import (
     audio_codec,
+    duplex,
     events,
     executor,
     heard_audio,
@@ -607,6 +608,8 @@ class RealtimeSession:
                 await self.ws.send_json(event)
         except Exception as e:
             logger.warning(f"Failed to send realtime event: {e}")
+            if self.__dict__.get("_duplex") is not None:
+                raise  # a vanished live client must release its persistent row
 
     # Lock to prevent interleaving of cancel-done events and new response events
     _send_lock: asyncio.Lock | None = None
@@ -740,8 +743,11 @@ class RealtimeSession:
             for e in manager.list_entries()
             if chat is not None and e.engine is chat and e.is_loaded
         ]
-        audio = answers and "audio" in self.session.modalities
-        if audio or self.session.input_audio_transcription or not mine:
+        native_duplex = self.session.__dict__.get("duplex", False)
+        audio = answers and "audio" in self.session.modalities and not native_duplex
+        if not native_duplex and (
+            audio or self.session.input_audio_transcription or not mine
+        ):
             mine.append(self._transcriber_entry())
         if audio:
             mine.append(self._speech_entry())
@@ -762,6 +768,7 @@ class RealtimeSession:
 
     async def run(self) -> None:
         """Main event loop for the WebSocket session."""
+        duplex.configure(self)
         # Send session.created
         await self.send_event(
             events._event(
@@ -850,6 +857,8 @@ class RealtimeSession:
         finally:
             reader.cancel()
             idle_models.cancel()
+            if live := self.__dict__.get("_duplex"):
+                await live.close()
             self._cancel_idle_timer()
             if self._draining is not None:
                 self._draining[1].cancel()
@@ -918,6 +927,12 @@ class RealtimeSession:
             and isinstance(sess, dict)
             and sess.get("type") == "realtime"
         )
+        if wants_transcription and self.session.__dict__.get("duplex"):
+            await self._client_error(
+                "A duplex session cannot become a transcription session; reconnect",
+                code="session_type_immutable",
+            )
+            return
         if wants_realtime and self._secret_kind == "transcription":
             await self._client_error(
                 "A transcription session cannot become a realtime session",
@@ -932,6 +947,8 @@ class RealtimeSession:
                 updated_type="transcription_session.updated",
             ):
                 self._secret_kind = previous
+            return
+        if await duplex.handle(self, event):
             return
         if self.dialect == "ga":
             event = wire_ga.from_ga(event)

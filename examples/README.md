@@ -20,6 +20,18 @@ uv run --with sounddevice --with numpy --with websockets python examples/talk.py
 Each turn: **press Enter, speak, press Enter again** to send. The model replies
 out loud and the conversation remembers what was said. Ctrl-C to quit.
 
+## `live_talk.py` — full duplex, with OpenAI's client library
+
+The model listens while it speaks and decides itself when to answer (MiniCPM-o 5.5): microphone or a WAV file, a tool,
+and optionally a picture every second.
+
+```bash
+uv run --with sounddevice --with numpy python examples/live_talk.py          # microphone, use headphones
+uv run --with numpy python examples/live_talk.py --wav question.wav --out reply.wav
+```
+
+See [Native duplex over `/v1/realtime`](../docs/guides/REALTIME_DUPLEX.md).
+
 ## ⚡ `quickstart.py` — does my server work?
 
 No microphone. A 30-second HTTP tour: streams a spoken reply to `omni_out.wav`,
