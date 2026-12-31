@@ -287,7 +287,9 @@ def _models(
 
             rows[-1]["fish_audio_notice"] = fish_audio_notice(path) if path else None
             rows[-1]["memory"] = _model_memory(engine, None)
-            rows[-1]["activity"] = _activity_by_model(active, rows[-1]["kind"], mid)
+            rows[-1]["activity"] = _activity_by_model(
+                active, rows[-1]["kind"], mid or ""
+            )
             # B-362: which fast paths this model carries, in words (the status route)
             pstate = getattr(engine, "path_state", None)
             rows[-1]["paths"] = pstate() if callable(pstate) else None
