@@ -13,7 +13,7 @@ import {
   Spinner,
 } from "@yuhuanowo/yunui";
 import { Waveform } from "@yuhuanowo/yunui/patterns";
-import { AudioLines, Check, Play, Square } from "lucide-react";
+import { Check, Play, Speech, Square } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -481,7 +481,7 @@ export function VoiceButton(choice: Choice & { label: string }) {
         className="bg-selected text-foreground shrink-0 rounded-full"
         label={name}
         aria-haspopup="dialog"
-        icon={<AudioLines />}
+        icon={<Speech />}
         onClick={() => setOpen(true)}
         data-testid="voice-change"
       />
