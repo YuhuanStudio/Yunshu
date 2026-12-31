@@ -192,6 +192,20 @@ def run(args: argparse.Namespace) -> None:
         def capture_signals(self) -> Any:
             return contextlib.nullcontext()
 
+        async def serve(self, *a: Any, **kw: Any) -> None:
+            try:
+                await super().serve(*a, **kw)
+            except (OSError, SystemExit) as exc:
+                # Uvicorn exits on a bind failure. A port check cannot reserve the port,
+                # and an optional listener must not take the HTTP server down with it.
+                print(
+                    f"Warning: no HTTPS for the console: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            finally:
+                app.state.https = None
+
     class Server(uvicorn.Server):
         beside: asyncio.Task[None] | None = None
 
