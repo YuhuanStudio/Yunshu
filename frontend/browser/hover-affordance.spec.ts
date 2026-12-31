@@ -574,8 +574,6 @@ async function installHelpers(page: Page) {
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) return false;
       if (el.closest("[aria-hidden=true],[hidden],[inert]")) return false;
-      // behind an open menu the page takes no pointer, and WebKit says so with the cursor too
-      if (getComputedStyle(el).pointerEvents === "none") return false;
       for (let e: Element | null = el; e; e = e.parentElement) {
         const cs = getComputedStyle(e);
         if (cs.display === "none" || cs.visibility === "hidden") return false;
@@ -906,6 +904,10 @@ async function installHelpers(page: Page) {
           changed,
           keys,
           cursor: hit ? getComputedStyle(hit).cursor : "?",
+          onLink: !!hit?.closest("a[href]"),
+          behindWindow:
+            !!document.querySelector("[role=dialog]") &&
+            !hit?.closest("[role=dialog]"),
           hovered: el.matches(":hover"),
           disabled: isDisabled(el),
           selected:
@@ -1191,15 +1193,12 @@ async function auditPage(
           `${it.how}; cursor ${d.cursor}`,
         );
       // WebKit reports the UA-resolved cursor of links and text fields as "auto".
-      const uaResolved = textField || /^a(\[|\.|$)/.test(it.label);
+      const uaResolved = textField || d.onLink || /^a(\[|\.|$)/.test(it.label);
       const okCursor = uaResolved
         ? ["text", "pointer", "auto"].includes(d.cursor)
         : d.cursor === "pointer";
       // what lies behind an open window takes no pointer at all: it has no cursor to be wrong
-      const behind =
-        d.cursor === "auto" &&
-        it.how.startsWith("native") &&
-        /收合導覽|展開導覽/.test(it.label);
+      const behind = d.cursor === "auto" && d.behindWindow;
       if (!okCursor && !behind)
         add(
           "interactive-wrong-cursor",
