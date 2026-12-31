@@ -54,3 +54,112 @@ test("settings move under the new address; what is there already stays", () => {
     ],
   );
 });
+
+import { bringOver, openSecure } from "../src/move-origin.ts";
+import { setTimeout as delay } from "node:timers/promises";
+
+function browser(href: string) {
+  const events = new EventTarget();
+  const listeners = new Set<EventListener>();
+  const child = { postMessage: (...args: unknown[]) => replies.push(args) };
+  const replies: unknown[][] = [];
+  const storage = new Map<string, string>([["yunshu.notes", "private notes"]]);
+  const old = Object.getOwnPropertyDescriptors(globalThis);
+  const win = {
+    opener: child,
+    open: () => child,
+    addEventListener(type: string, listener: EventListener) {
+      listeners.add(listener);
+      events.addEventListener(type, listener);
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      listeners.delete(listener);
+      events.removeEventListener(type, listener);
+    },
+  };
+  for (const [key, value] of Object.entries({
+    window: win,
+    location: new URL(href),
+    history: { replaceState: () => {} },
+    localStorage: {
+      get length() {
+        return storage.size;
+      },
+      key: (i: number) => [...storage.keys()][i],
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    },
+  }))
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+  return {
+    child,
+    replies,
+    listeners,
+    win,
+    send(source: unknown, origin: string, data: unknown) {
+      const event = new Event("message");
+      Object.assign(event, { source, origin, data });
+      events.dispatchEvent(event);
+    },
+    restore() {
+      for (const key of ["window", "location", "history", "localStorage"])
+        if (old[key]) Object.defineProperty(globalThis, key, old[key]);
+        else Reflect.deleteProperty(globalThis, key);
+    },
+  };
+}
+
+test("only the window opened by this press can receive private data, once", async () => {
+  const b = browser("http://a:1/console/");
+  try {
+    openSecure(2);
+    b.send(
+      { postMessage: (...args: unknown[]) => b.replies.push(args) },
+      "https://a:2",
+      { type: "yunshu-bring" },
+    );
+    await delay(0);
+    assert.equal(b.replies.length, 0);
+    assert.equal(b.listeners.size, 1);
+    b.send(b.child, "https://a:2", { type: "yunshu-bring" });
+    b.send(b.child, "https://a:2", { type: "yunshu-bring" });
+    await delay(0);
+    assert.equal(b.replies.length, 1);
+    assert.equal(b.listeners.size, 0);
+  } finally {
+    b.restore();
+  }
+});
+
+test("a blocked popup leaves no transfer listener", () => {
+  const b = browser("http://a:1/console/");
+  b.win.open = () => null as never;
+  try {
+    openSecure(2);
+    assert.equal(b.listeners.size, 0);
+  } finally {
+    b.restore();
+  }
+});
+
+test("receiver removes its listener on timeout and on success", async () => {
+  const b = browser("https://a:2/console/?from=http%3A%2F%2Fa%3A1");
+  try {
+    await bringOver(5);
+    assert.equal(b.listeners.size, 0);
+    const pending = bringOver(100);
+    b.send({}, "http://a:1", {
+      type: "yunshu-brought",
+      data: { settings: {}, library: { history: [], presets: [] } },
+    });
+    assert.equal(b.listeners.size, 1);
+    b.send(b.child, "http://a:1", {
+      type: "yunshu-brought",
+      data: { settings: {}, library: { history: [], presets: [] } },
+    });
+    await pending;
+    assert.equal(b.listeners.size, 0);
+  } finally {
+    b.restore();
+  }
+});

@@ -72,14 +72,27 @@ async function carried(): Promise<Carried> {
 /** Opens the console over HTTPS and answers its question for what this browser holds. */
 export function openSecure(port: number): void {
   const to = `https://${location.hostname}:${port}`;
-  const answer = (e: MessageEvent) => {
-    if (e.origin !== to || e.data?.type !== ASK || !e.source) return;
-    void carried().then((data) =>
-      (e.source as Window).postMessage({ type: GIVE, data }, to),
-    );
+  let child: Window | null = null;
+  const stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener("message", answer);
   };
+  const answer = (e: MessageEvent) => {
+    if (e.origin !== to || e.source !== child || !child || e.data?.type !== ASK)
+      return;
+    stop();
+    void carried()
+      .then((data) => child?.postMessage({ type: GIVE, data }, to))
+      .catch(() => {});
+  };
+  const timer = setTimeout(stop, 60_000);
   window.addEventListener("message", answer);
-  window.open(secureAddress(port), "_blank");
+  try {
+    child = window.open(secureAddress(port), "_blank");
+    if (!child) stop();
+  } catch {
+    stop();
+  }
 }
 
 /** At the start of a page opened that way: take what the other page holds. Never longer than `waitMs`. */
@@ -97,14 +110,23 @@ export async function bringOver(waitMs = 4000): Promise<void> {
   const opener = window.opener as Window | null;
   if (!from || !opener) return;
   const data = await new Promise<Carried | null>((done) => {
-    const timer = setTimeout(() => done(null), waitMs);
-    window.addEventListener("message", (e) => {
+    const finish = (data: Carried | null) => {
+      clearTimeout(timer);
+      window.removeEventListener("message", receive);
+      done(data);
+    };
+    const receive = (e: MessageEvent) => {
       if (e.origin !== from || e.source !== opener || e.data?.type !== GIVE)
         return;
-      clearTimeout(timer);
-      done(e.data.data as Carried);
-    });
-    opener.postMessage({ type: ASK }, from);
+      finish(e.data.data as Carried);
+    };
+    const timer = setTimeout(() => finish(null), waitMs);
+    window.addEventListener("message", receive);
+    try {
+      opener.postMessage({ type: ASK }, from);
+    } catch {
+      finish(null);
+    }
   });
   if (!data) return;
   for (const [key, value] of settled(
