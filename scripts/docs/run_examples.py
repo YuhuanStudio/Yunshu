@@ -281,6 +281,15 @@ def extra_runs(a, every: list[Block], env: dict, work: Path) -> tuple[int, int]:
     ):  # the folders the completion lines write into
         (work / "cli-home" / folder).mkdir(parents=True)
     picture = work / "page.png"
+    from PIL import Image, ImageDraw
+
+    page = Image.new(
+        "RGB", (640, 200), "white"
+    )  # something to read, also without a picture model
+    ImageDraw.Draw(page).text(
+        (40, 80), "Meeting moved to Thursday, room 12", fill="black", font_size=32
+    )
+    page.save(picture)
     # the text server serves the lines that ask a running server (launch --dry-run, model list --url)
     server = serve(a.model, a.port, env, work / "server.log")
     try:
