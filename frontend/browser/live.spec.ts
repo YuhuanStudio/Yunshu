@@ -745,6 +745,61 @@ test("a coding agent's approval is answered only by the button", async ({
   await expect.poll(() => answers).toEqual([{ decision: "once" }]);
 });
 
+for (const width of [1440, 1100, 390])
+  test(`the task panel keeps one left edge and a margin at ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "yunshu.live.choice",
+        JSON.stringify({ draw: true }),
+      ),
+    );
+    const mock = await live(page, [...COMBO, model("Z-Image", "image_gen")]);
+    await page.route("**/v1/yunshu/models/*/fit", (route) =>
+      route.fulfill({ json: { verdict: "fits", would_evict: [] } }),
+    );
+    await page.route("**/v1/images/generations", (route) =>
+      route.fulfill({
+        json: {
+          data: [
+            {
+              b64_json:
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpXCQAAAABJRU5ErkJggg==",
+            },
+          ],
+        },
+      }),
+    );
+    await start(page);
+    call(mock, "delegate_task", { request: "a red fox", kind: "picture" });
+    const pill = page.getByTestId("voice-tasks-pill");
+    const task = page.getByTestId("voice-task");
+    await expect(task.or(pill).first()).toBeVisible();
+    if (!(await task.count())) await pill.click();
+    await expect(task).toHaveAttribute("data-state", "done");
+    const left = async (what: import("@playwright/test").Locator) =>
+      Math.round((await what.boundingBox())!.x);
+    const words = await left(task.getByText("a red fox").first());
+    const picture = await left(task.locator("img").first());
+    expect(Math.abs(words - picture)).toBeLessThanOrEqual(1);
+    const panel = page.locator("aside").filter({ has: task });
+    if (await panel.count()) {
+      // where its words begin, not its box
+      const heading = await panel
+        .locator("h3")
+        .evaluate((h) =>
+          Math.round(
+            h.getBoundingClientRect().x +
+              parseFloat(getComputedStyle(h).paddingLeft),
+          ),
+        );
+      expect(Math.abs(heading - words)).toBeLessThanOrEqual(1);
+      expect(heading - (await left(panel))).toBeGreaterThanOrEqual(12);
+    }
+  });
+
 test("a picture that was not made is a failed task, with the reason, and is not handed over again", async ({
   page,
 }) => {

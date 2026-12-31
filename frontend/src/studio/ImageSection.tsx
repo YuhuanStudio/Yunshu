@@ -387,8 +387,10 @@ export function ImageSection({
               ...(controlScale !== null ? { control_scale: controlScale } : {}),
             }
           : null;
-      // the step previews come on the stream route, which takes one picture without a control image
-      if (count === 1 && !transparent && !guide) {
+      // the step previews come on the stream route, which takes one picture without a control image, and only a
+      // model whose card says it has a halfway picture
+      const previews = !takes || !!takes.partial_images;
+      if (previews && count === 1 && !transparent && !guide) {
         let final: string | null = null;
         let err = "";
         await postStream(

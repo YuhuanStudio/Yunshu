@@ -27,6 +27,8 @@ export interface ModelSays {
   redraws?: boolean;
   /** The picture model makes a picture bigger; it takes no words. */
   upscales?: boolean;
+  /** The picture model can show a halfway picture, which the stream route needs. */
+  previews?: boolean;
   /** The voices a model that speaks can be asked for. */
   voices?: readonly string[];
   /** A video sent to the model reaches it with its sound. */
@@ -69,6 +71,9 @@ export function readCards(body: unknown): Map<string, ModelSays> {
           duplexCaptions: y.checkpoint_modalities?.duplex_captions === true,
           redraws: !!y.request_parameters?.denoise_strength,
           upscales: !!y.request_parameters?.softness,
+          previews: y.request_parameters
+            ? !!y.request_parameters.partial_images
+            : undefined,
           voices: list(y.audio?.voices),
           videoSound: y.audio?.video_sound === true,
         },
