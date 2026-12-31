@@ -4,7 +4,7 @@
 
 ``DIR`` is the console's frontend directory, built, with browser-real/duplex.mjs. The talks and what counts as passed
 are check_live_conversation.py's; what is judged is what the page played. Each talk writes a WAV of both sides, the
-page's log, screenshots and the verdict, and the time the page took to lower its sound when the person cut in.
+page's log, screenshots and the verdict, and the time the page took to lower and to stop its sound when the person cut in.
 Run through gpuq. Never connects to an external server.
 """
 
@@ -180,12 +180,21 @@ def judged(
             c[1] = [t + LEAD for t in c[1]]
     verdict = live.judge(record, checks)
     # the page only lowers its sound when the person cuts in: how long after their first word
-    lowered = {}
+    lowered, silent = {}, {}
     for p in person[1:]:
         hit = next((t for t, g in gains if g < 1 and t >= p["start"]), None)
         going = live.speaking_at(record["speech"], p["start"])
         if going:
             lowered[p["label"]] = None if hit is None else round(hit - p["start"], 3)
+            flush = next(
+                (
+                    row["t"] - first
+                    for row in log
+                    if "flush" in row and row["t"] - first >= p["start"]
+                ),
+                None,
+            )
+            silent[p["label"]] = None if flush is None else round(flush - p["start"], 3)
     length = int((spec["seconds"] + LEAD) * live.OUT_RATE)
     both = np.zeros((length, 2), np.float32)
     at = np.arange(length) * (RATE / live.OUT_RATE)
@@ -198,7 +207,11 @@ def judged(
         f.writeframes((np.clip(both, -1, 1) * 32767).astype("<i2").tobytes())
     (out / f"{name}.txt").write_text(live.timeline(record, verdict))
     return dict(
-        **verdict, page_lowered_after_s=lowered, errors=errors[:5], shots=page["shots"]
+        **verdict,
+        page_lowered_after_s=lowered,
+        page_stopped_after_s=silent,
+        errors=errors[:5],
+        shots=page["shots"],
     )
 
 
@@ -207,12 +220,20 @@ def main(argv=None):
     parser.add_argument("--model", required=True, type=Path)
     parser.add_argument("--frontend", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--talks", default="pause.tw-sum,interrupt.tw-sum,watch.tw-red")
+    parser.add_argument(
+        "--talks", default="interrupt,backchannel,pause.tw-sum,watch.tw-red"
+    )
     args = parser.parse_args(argv)
     if not args.model.is_dir():
         parser.error("model must be a local checkpoint (no downloads)")
     args.out.mkdir(parents=True, exist_ok=True)
-    specs = dict(live.chosen("pause,interrupt,watch", None))
+    specs = dict(live.chosen("pause,interrupt,backchannel,watch", None))
+    names = [
+        n
+        for t in args.talks.split(",")
+        for n in (specs if "." not in t else [t])
+        if n == t or n.startswith(t + ".")
+    ]
     port = 18995
     results = {}
     with live.server(args.model, args.out) as (url, model, _proc):
@@ -232,7 +253,7 @@ def main(argv=None):
         )
         try:
             time.sleep(8)
-            for name in args.talks.split(","):
+            for name in names:
                 spec = specs[name]
                 mic_path, person, mic = inputs(spec, args.out, name)
                 camera = args.out / f"{name}-camera.y4m"
