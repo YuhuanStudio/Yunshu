@@ -5,6 +5,15 @@ import { File, Link } from "lucide-react";
 import { t } from "../i18n/index.ts";
 import type { MediaItem } from "./view.ts";
 
+const playerLabels = () => ({
+  play: t("playground.media.play"),
+  pause: t("playground.media.pause"),
+  seek: t("playground.media.seek"),
+  error: t("playground.media.playError"),
+  retry: t("playground.error.retry"),
+  download: t("studio.download"),
+});
+
 /** What an agent sent besides words, in YunUI's own parts. A web link is fetched only when it is opened. */
 export default function Media({ items }: { items: readonly MediaItem[] }) {
   return (
@@ -25,9 +34,23 @@ export default function Media({ items }: { items: readonly MediaItem[] }) {
             />
           );
         if (url && item.kind === "audio")
-          return <AudioPlayer key={i} src={url} title={name} />;
+          return (
+            <AudioPlayer
+              key={i}
+              src={url}
+              title={name}
+              labels={playerLabels()}
+            />
+          );
         if (url && item.kind === "video")
-          return <VideoPlayer key={i} src={url} title={name} />;
+          return (
+            <VideoPlayer
+              key={i}
+              src={url}
+              title={name}
+              labels={playerLabels()}
+            />
+          );
         const web = item.kind === "link" && /^https?:/.test(item.uri ?? "");
         return (
           <ChatAttachmentList key={i} label={t("agent.media.files")}>

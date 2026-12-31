@@ -25,6 +25,7 @@ const playerLabels = () => ({
   pause: t("playground.media.pause"),
   seek: t("playground.media.seek"),
   error: t("playground.media.playError"),
+  retry: t("playground.error.retry"),
 });
 
 function reachLine(
