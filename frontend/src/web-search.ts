@@ -11,15 +11,18 @@ export function mergeSearch(
   const list = [...(searches ?? [])];
   const done = next.status !== "searching";
   const last = list[list.length - 1];
-  const belongs = (one: SearchProgress | undefined) =>
-    one?.status === "searching" &&
-    (!next.query || !one.query || next.query === one.query) &&
+  const open = (one: SearchProgress) =>
+    one.status === "searching" &&
     (!next.kind || !one.kind || next.kind === one.kind);
   const at = next.id
     ? list.findIndex((one) => one.id === next.id)
-    : belongs(last)
-      ? list.length - 1
-      : -1;
+    : // the one with these words; else the newest that has none yet, or any when the news has none
+      Math.max(
+        list.findIndex((one) => open(one) && one.query === next.query),
+        last && open(last) && (!next.query || !last.query)
+          ? list.length - 1
+          : -1,
+      );
   const { at: now, ...news } = next;
   if (at >= 0) {
     const known = Object.entries(news).filter(([, v]) => v !== undefined);

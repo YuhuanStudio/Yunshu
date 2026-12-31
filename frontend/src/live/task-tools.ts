@@ -1,4 +1,5 @@
 /** The functions the voice model is offered, and what a task's news is worded as for it. */
+import { t } from "../i18n/index.ts";
 import type { LiveTool } from "./live-session.ts";
 import {
   isActive,
@@ -266,13 +267,26 @@ export function taskTools(host: ToolHost): LiveTool[] {
   ];
 }
 
-/** What the voice is given about a task, to say in its own words. */
+/** What the voice is given about a task, to say in its own words: in the language of the page, as its instructions are. */
 export function newsText(task: Task, news: News): string {
-  const head = `[Task ${task.id} "${task.title}"`;
-  if (news === "question")
-    return `${head} needs the person's decision: ${task.question?.title ?? ""}. Ask them to press Allow or Deny on the screen.]`;
+  const { id, title } = task;
+  if (news === "question") {
+    // the card's line names the task and the folder too; what is waited for is the step alone
+    const asked = task.question?.title ?? "";
+    const step = asked.startsWith(`${title}: `)
+      ? asked.slice(title.length + 2)
+      : asked;
+    return t("studio.live.news.question", {
+      id,
+      what: step.replace(/ \([^()]*\)$/, "").slice(0, 160),
+    });
+  }
   if (news === "failed")
-    return `${head} failed: ${(task.error ?? "").slice(0, 200)} Tell the person plainly that it failed and why. Do not hand it over again unless they ask.]`;
-  const made = task.images?.length ? " A picture is on the screen." : "";
-  return `${head} is finished.${made}]\n${(task.result ?? "").slice(0, 1500)}`;
+    return t("studio.live.news.failed", {
+      id,
+      title,
+      why: (task.error ?? "").slice(0, 200),
+    });
+  const picture = task.images?.length ? t("studio.live.news.picture") : "";
+  return `${t("studio.live.news.done", { id, title, picture })}\n${(task.result ?? "").slice(0, 1500)}`;
 }

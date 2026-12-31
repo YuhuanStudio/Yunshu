@@ -179,6 +179,7 @@ const groups = {
   "tools.running": "執行中",
   "tools.done": "完成",
   "tools.failed": "失敗",
+  "tools.stopped": "已停止",
   "stat.in": "輸入",
   "stat.out": "輸出",
   "stat.ttft": "首字",
