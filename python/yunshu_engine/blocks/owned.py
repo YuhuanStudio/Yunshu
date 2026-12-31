@@ -21,6 +21,9 @@ _CLASSES: weakref.WeakValueDictionary[tuple[type, type], type] = (
 )
 _binding_attr = "_yunshu_binding_base"
 _base_attr = "_yunshu_owned_base"  # the attribute that names the model's own class on an owned subclass
+_bound_attr = (
+    "_yunshu_bound"  # the names ``bind_globals`` has bound on a class, and to what
+)
 
 
 class ClassSwaps:
@@ -190,9 +193,15 @@ def bind_globals(module: Any, replacements: dict[str, Any]) -> None:
     Bridges keep the original classes in the MRO: an upstream zero-argument
     super() therefore reaches the private parent before the upstream parent.
     Only methods that read a replaced name are copied. No upstream dictionary
-    or function's globals are mutated.
+    or function's globals are mutated. Binding what is already bound does nothing:
+    every driver built on a model binds again, and another layer of classes each
+    time would grow the bridge walk exponentially.
     """
     import types
+
+    bound = getattr(type(module), _bound_attr, {})
+    if all(k in bound and bound[k] is v for k, v in replacements.items()):
+        return
 
     def copied(fn):
         names = replacements.keys() & set(fn.__code__.co_names) & fn.__globals__.keys()
@@ -225,7 +234,24 @@ def bind_globals(module: Any, replacements: dict[str, Any]) -> None:
             },
         )
 
-    cls = bridge(type(module))
-    if cls is not type(module):
+    top = type(module)
+    if _bound_attr in top.__dict__:  # bound before, to something else: in place
+        for cls in top.__mro__:
+            if cls is top or _binding_attr in cls.__dict__:
+                for name, value in list(vars(cls).items()):
+                    if isinstance(value, types.FunctionType):
+                        setattr(cls, name, copied(value))
+        seen: set[str] = set()
+        for cls in top.__mro__:  # what resolves to an unbound class
+            for name, value in list(vars(cls).items()):
+                if name not in seen and isinstance(value, types.FunctionType):
+                    if (new := copied(value)) is not value:
+                        setattr(top, name, new)
+                seen.add(name)
+        setattr(top, _bound_attr, {**bound, **replacements})
+        return
+    cls = bridge(top)
+    if cls is not top:
+        setattr(cls, _bound_attr, {**bound, **replacements})
         _SWAPS.swap(module, cls)
         install_registry.touched("blocks.owned")
