@@ -521,6 +521,7 @@ def test_unhealthy_ssd_respects_explicit_budget(monkeypatch, explicit):
 
 def runner(manager):
     r = br.BatchRunner.__new__(br.BatchRunner)
+    r.driver = None  # "has work" and close() ask it
     r.apc_manager, r.memory_gate = manager, None
     r._driver_jobs, r._pending, r._ledger_owners = {}, [], []
     r._busy_token, r._idle_owner = "review", "review"
