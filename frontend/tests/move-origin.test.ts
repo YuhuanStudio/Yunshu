@@ -196,7 +196,11 @@ test("moving a setting's address never rewrites note text or a secret", () => {
   );
 });
 
-import { disk, installStorage } from "./support/fake-storage.ts";
+import {
+  disk,
+  installStorage,
+  settled as diskSettled,
+} from "./support/fake-storage.ts";
 import { readStoredLibrary } from "../src/library-store.ts";
 const chat = (id: string, content = id) => ({
   id,
@@ -285,6 +289,32 @@ test("a full local settings store does not prevent the IndexedDB handoff", async
     });
     await pending;
     assert.equal((await readStoredLibrary("https://a:2"))?.history.length, 1);
+  } finally {
+    b.restore();
+  }
+});
+
+test("the secure address preserves query switches and replaces only from", () => {
+  assert.equal(
+    secureAddress(
+      443,
+      at("http://[::1]:18999/console/?push=0&from=old#/playground"),
+    ),
+    "https://[::1]/console/?push=0&from=http%3A%2F%2F%5B%3A%3A1%5D%3A18999#/playground",
+  );
+});
+
+test("the standard HTTPS port is compared as a canonical message origin", async () => {
+  const b = browser("http://a:1/console/");
+  try {
+    openSecure(443);
+    b.send(b.child, "https://a", { type: "yunshu-bring" });
+    await diskSettled();
+    const received = b.replies.length;
+    // Also dispose the pre-repair listener if the canonical origin was rejected.
+    b.send(b.child, "https://a:443", { type: "yunshu-bring" });
+    await diskSettled();
+    assert.equal(received, 1);
   } finally {
     b.restore();
   }

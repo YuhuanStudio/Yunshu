@@ -4,7 +4,6 @@ import {
   type HistoryEntry,
   type Library,
   type LibraryChanges,
-  type Library,
 } from "./playground-library.ts";
 
 /**

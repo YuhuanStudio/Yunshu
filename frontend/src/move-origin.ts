@@ -20,8 +20,13 @@ export interface Carried {
 }
 
 /** The same page over HTTPS. */
-export const secureAddress = (port: number, at: Location = location) =>
-  `https://${at.hostname}:${port}${at.pathname}?${FROM}=${encodeURIComponent(at.origin)}${at.hash}`;
+export function secureAddress(port: number, at: Location = location): string {
+  const url = new URL(at.href);
+  url.protocol = "https:";
+  url.port = String(port);
+  url.searchParams.set(FROM, at.origin);
+  return url.href;
+}
 
 /** Only the plain-HTTP side of the very same host may hand anything over. */
 export function trustedFrom(from: string | null, at: Location = location) {
@@ -97,7 +102,8 @@ async function carried(): Promise<Carried> {
 
 /** Opens the console over HTTPS and answers its question for what this browser holds. */
 export function openSecure(port: number): void {
-  const to = `https://${location.hostname}:${port}`;
+  const address = secureAddress(port);
+  const to = new URL(address).origin;
   let child: Window | null = null;
   const stop = () => {
     clearTimeout(timer);
@@ -114,7 +120,7 @@ export function openSecure(port: number): void {
   const timer = setTimeout(stop, 60_000);
   window.addEventListener("message", answer);
   try {
-    child = window.open(secureAddress(port), "_blank");
+    child = window.open(address, "_blank");
     if (!child) stop();
   } catch {
     stop();
