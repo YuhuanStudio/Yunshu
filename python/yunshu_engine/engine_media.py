@@ -22,7 +22,7 @@ from typing import Any
 
 from yunshu_common.big_text import decode_base64
 
-from . import engagement, fallbacks, netguard, settings
+from . import engagement, fallbacks, netguard, settings, video_sound
 from .arch import registry
 from .paths import confine_local_media, private_media_dir
 from .video_input import (
@@ -632,6 +632,33 @@ class MediaMixin:
                 has_video = has_video or kind in ("video_url", "video_file")
                 has_image = has_image or kind == "image_url"
         return has_video and not has_image
+
+    async def _with_video_sound(self, messages: list[dict]) -> list[dict]:
+        """For a model that hears its videos, each video that has sound becomes pictures and sounds in turn, where it
+        stood; every other video goes on as it was."""
+        kind = (getattr(self, "_config", None) or {}).get("model_type")
+        if not registry.traits(kind).video_with_sound:
+            return messages
+        loop = asyncio.get_running_loop()
+        out = []
+        for message in messages:
+            content = message.get("content")
+            if isinstance(content, list):
+                pieces: list = []
+                for part in content:
+                    heard = None
+                    if isinstance(part, dict) and part.get("type") in (
+                        "video_url",
+                        "video_file",
+                    ):
+                        [path] = await self._video_file_paths([{"content": [part]}])
+                        heard = await loop.run_in_executor(
+                            None, video_sound.parts, path
+                        )
+                    pieces += heard if heard is not None else [part]
+                message = {**message, "content": pieces}
+            out.append(message)
+        return out
 
     async def _resolve_videos(
         self, messages: list[dict], image_paths: list[str]
