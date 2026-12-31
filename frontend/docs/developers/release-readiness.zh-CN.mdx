@@ -45,14 +45,14 @@ description: 发布的对外检查清单、哪些是证据而哪些只是能力�
 
 ### 一次性设置
 
-在 pypi.org 为项目 `yunshu` 添加 trusted publisher（owner `YuhuanStudio`、repository `Yunshu`、workflow `release.yml`、environment `pypi`）；不保存任何 API token。在仓库设置中创建 GitHub environment `pypi` 并指定必需的审核者，让每次发布都要等待批准。
+在 pypi.org 为项目 `yunshu` 添加 trusted publisher（owner `YuhuanStudio`、repository `Yunshu`、workflow `release.yml`、environment `pypi`）；不保存任何 API token。在仓库设置中创建 GitHub environment `pypi` 不指定审核者：推送 tag 就直接发布，没有人工批准步骤。
 
 </Step>
 <Step>
 
 ### 准备 commit
 
-两次发布之间，`main` 以 PEP 440 开发布本号（例如 `0.1.6.dev0`）承载下一个版本。在 `pyproject.toml` 中去掉 `.devN` 后缀，加入标有日期的 `CHANGELOG.md` 条目后提交。打完 tag 之后，把 `main` 设为下一个 `.dev0`。
+两次发布之间，`main` 以 PEP 440 开发布本号（例如 `0.2.1.dev0`）承载下一个版本。在 `pyproject.toml` 中去掉 `.devN` 后缀，加入标有日期的 `CHANGELOG.md` 条目后提交。打完 tag 之后，把 `main` 设为下一个 `.dev0`。
 
 </Step>
 <Step>
@@ -76,10 +76,11 @@ scripts/dev/release_check main --dry-run     # preview only: no CI, no GPU jobs
 
 ```bash
 git tag -a v<version> -m "Yunshu <version>"
-git push origin main v<version>
+git push origin main                              # 然后等 CI 全绿
+git push origin v<version>                        # 发布到 PyPI
 ```
 
-发布工作流会检查 tag 与 `pyproject.toml` 及 changelog 一致，在 Apple Silicon runner 上运行 ruff、mypy、控制台检查与单元测试，构建 sdist 与 wheel，运行 `twine check`，把 wheel 安装到干净的工具环境，等待 `pypi` environment 的批准，发布到 PyPI，并打开一个以 changelog 段落作为说明的草稿 GitHub release。请审阅并发布这份草稿。
+发布工作流会检查 tag 与 `pyproject.toml` 及 changelog 一致，在 Apple Silicon runner 上运行 ruff、mypy、控制台检查与单元测试，构建 sdist 与 wheel，运行 `twine check`，把 wheel 安装到干净的工具环境，发布到 PyPI，并打开一个以 changelog 段落作为说明的草稿 GitHub release。请审阅并发布这份草稿。
 
 </Step>
 <Step>
