@@ -60,6 +60,7 @@ STATE_SUFFIXES = ("_STATE", "_STATS")
 def _layer_for(name, model):
     """The layer under test, built as the driver's own tests build theirs: the driver takes it from its caller."""
     from tests.support.driver_layers import layer
+
     from yunshu_engine.round_driver.layer import language_model
 
     family = {"qwen3_5_moe": "qwen3_5"}.get(name, name)
