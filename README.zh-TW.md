@@ -66,6 +66,8 @@ Claude Code、Codex、opencode 等代理，用在你 Mac 上執行的模型，�
 
 用文字生成圖片、修改圖片、生成帶聲音的影片、語音、轉錄，以及讀出照片裡的文字。你做過的東西都收在同一個地方（[圖片](docs/guides/IMAGE.md)、[影片](docs/guides/VIDEO.md)）。
 
+圖片功能要多兩步：安裝 `imagegen` 額外套件，再執行 `yunshu install imagegen`（[做法](docs/guides/IMAGE.md#install)）。
+
 ### 整理在一起
 
 <!-- picture: project page or notes graph -->

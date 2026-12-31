@@ -58,7 +58,7 @@ brew install yuhuanstudio/tap/yunshu
 | `omni` | `mlx-vlm`、torch、torchvision、Pillow | 使用 Qwen3-Omni 的原生语音到语音 |
 | `embeddings` | `mlx-embeddings` | `POST /v1/embeddings` |
 | `generation` | torch、torchvision、Pillow | 部分 processor 需要的库；图像模型需要 `imagegen` |
-| `imagegen` | `mflux` | 图像生成与编辑：Z-Image、FLUX.2 klein、SeedVR2、Qwen-Image（Qwen-Image 权重采用 Qwen Research License） |
+| `imagegen` | mflux 需要的库；之后运行 `yunshu install imagegen` | 图像生成与编辑：Z-Image、FLUX.2 klein、SeedVR2、Qwen-Image（Qwen-Image 权重采用 Qwen Research License） |
 | `compression` | zstandard、lz4 | 前缀缓存 SSD 层的可选压缩编码 |
 | `webrtc` | aiortc | 通过 WebRTC 使用 Realtime（`POST /v1/realtime/calls`） |
 | `web-render` | playwright | 网页抓取的浏览器渲染（需另外安装浏览器） |
