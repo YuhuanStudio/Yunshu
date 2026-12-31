@@ -21,8 +21,8 @@ from yunshu_engine import model_discovery as discovery
 from yunshu_engine import model_offer, paths
 from yunshu_engine.settings import mask_url_userinfo
 
-from ._client import http_kwargs
-from ._output import auth_headers, emit, fail, is_json
+from ._client import Gateway, GatewayError, unreachable
+from ._output import emit, fail, is_json
 
 console = Console()
 model_app = typer.Typer(help="Model management.", no_args_is_help=True)
@@ -64,19 +64,12 @@ def list_models(
     """List models on disk (models directory + Hugging Face cache), or on a server."""
     # If --url is supplied, query the live gateway. Otherwise scan the disk.
     if url:
-        import httpx
-
         try:
-            resp = httpx.get(
-                f"{url.rstrip('/')}/v1/models",
-                headers=auth_headers(url),
-                timeout=5,
-                **http_kwargs(url),
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            fail(f"Error querying {url}: {e}", code=1)
+            data = Gateway(url, timeout=5).get("/v1/models")
+        except GatewayError as e:
+            if e.connect:
+                unreachable(url)
+            fail(e.detail if e.status == 401 else f"Error querying {url}: {e}", code=1)
         models = data.get("data", []) if isinstance(data, dict) else (data or [])
 
         if is_json():

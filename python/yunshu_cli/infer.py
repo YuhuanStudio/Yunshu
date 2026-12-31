@@ -50,6 +50,8 @@ def _model(url: str, model: str | None, *kinds: str) -> str:
     except GatewayError as e:
         if e.connect:
             unreachable(url)
+        if e.status == 401:  # naming a model would not help
+            fail(e.detail, code=1, status=e.status)
         fail(
             f"Cannot list the server's models: {e.detail}. Name one with --model.",
             code=1,

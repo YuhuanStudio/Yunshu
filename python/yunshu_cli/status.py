@@ -51,8 +51,10 @@ def status(
     except GatewayError as exc:
         logger.debug("failed to fetch status", exc_info=True)
         refused = (
-            f"the server refused the key ({exc.status}); set YUNSHU_API_KEY"
-            if exc.status in (401, 403)
+            exc.detail
+            if exc.status == 401
+            else f"this key may not read the server's state ({exc.status})"
+            if exc.status == 403
             else str(exc)
         )
 

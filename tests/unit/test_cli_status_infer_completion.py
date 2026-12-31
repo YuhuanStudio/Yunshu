@@ -143,7 +143,7 @@ def test_refused_details_are_said(monkeypatch):  # B-090
         dict(STATUS_ROUTES) | {"/v1/yunshu/status": no, "/v1/models": no},
     )
     r = runner.invoke(app, ["status", "--url", URL])
-    assert r.exit_code == 0 and "refused the key (401)" in r.output, r.output
+    assert r.exit_code == 0 and "asks for an API key (401)" in r.output, r.output
     assert "Healthy" not in r.output and "could not be read" in r.output
 
 

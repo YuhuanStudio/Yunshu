@@ -65,6 +65,20 @@ def auth_headers(url: str, api_key: str | None = None) -> dict[str, str]:
     return {"Authorization": f"Bearer {tok}"} if tok else {}
 
 
+def refused_key(url: str, api_key: str | None = None) -> str:
+    """What a person does about a 401: the server asks for a key as soon as one exists, also on this Mac."""
+    if client_key(url, api_key):
+        return (
+            "The server did not accept this API key (401): it is wrong, expired or deleted. "
+            "Export another one as YUNSHU_API_KEY; `yunshu keys list` on the server's Mac shows what exists."
+        )
+    return token_withheld(url, api_key) or (
+        "The server asks for an API key (401): a key was created or a token was set on it. "
+        "Export yours: `export YUNSHU_API_KEY=<key>`. A key is shown only once; "
+        "`yunshu keys create <name>` on the server's Mac makes a new one."
+    )
+
+
 def is_json() -> bool:
     return _json_mode
 

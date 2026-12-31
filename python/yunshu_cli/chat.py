@@ -61,7 +61,11 @@ def chat(
                 from ._client import unreachable
 
                 unreachable(url)
-            console.print(f"[red]The server refused the model list:[/] {exc.detail}")
+            console.print(
+                f"[red]{exc.detail}[/]"
+                if exc.status == 401
+                else f"[red]The server refused the model list:[/] {exc.detail}"
+            )
             raise typer.Exit(1) from None
     if not resolved:
         console.print(
