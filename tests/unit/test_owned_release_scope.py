@@ -78,3 +78,22 @@ def test_the_window_helper_copy_is_one_per_upstream_function(monkeypatch):
     copy = window_rows._window_helper(helper)
     assert window_rows._window_helper(helper) is copy
     assert window_rows._window_helper(copy) is copy
+
+
+def test_binding_one_model_again_leaves_the_other_models_binding_alone():
+    """Two loaded models of one class each bind their own values: a private class is one module's."""
+    owned.release_all()
+    namespace = {"_HELPER": 1}
+    read = types.FunctionType((lambda self: _HELPER).__code__, namespace, "read")  # noqa: F821
+    parent = type("Attn", (_Base,), {"read": read})
+    cls = type("Child", (parent,), {})
+    a, b = cls(), cls()
+    first, second, third = object(), object(), object()
+    owned.bind_globals(a, {"_HELPER": first})
+    owned.bind_globals(b, {"_HELPER": second})
+    assert not (set(type(a).__mro__) & set(type(b).__mro__)) - set(cls.__mro__)
+    owned.bind_globals(a, {"_HELPER": third})
+    assert a.read() is third and b.read() is second
+    assert super(type(a), a).read() is third and super(type(b), b).read() is second
+    owned.release_all()
+    assert type(a) is cls and type(b) is cls and a.read() == 1
