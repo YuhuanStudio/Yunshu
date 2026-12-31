@@ -48,6 +48,11 @@ scripts/dev/gpuq submit --label lint --serving-ok -- python cpu_job.py  # bypass
 scripts/dev/gpuq submit --label x-smoke --timeout 5 -- python smoke.py  # short lane (see below)
 ```
 
+For a new result file, use the command's `--out` / `--output` flag or declare it before the separator:
+`gpuq submit --out results/now.json -- python tool.py --result results/now.json`.
+Preflight also accepts an ambiguous new path when its parent directory exists. Known inputs such as
+`--prompts`, `--corpus` and `--model` must exist; a missing path error explains the explicit output marker.
+
 Submit-time refusals (nothing is queued): a label containing whitespace; an argv element with whitespace that looks
 like several arguments (one part starts with `-` or `/`, a part is purely numeric, or every part is an existing path),
 e.g. `--engine "yunshu-tf4 1024"` from an unsplit `$VAR` under zsh. Prompts such as `"hello world"` pass.

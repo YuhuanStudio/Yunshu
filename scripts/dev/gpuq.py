@@ -351,7 +351,9 @@ def submit(
     # A job that cannot succeed (syntax error, missing script / model, module not on
     # its PYTHONPATH) is refused now instead of failing after its queue wait.
     if os.environ.get("GPUQ_NO_PREFLIGHT") != "1":
-        problems = gpuq_preflight.preflight(cmd, os.getcwd(), dict(os.environ))
+        problems = gpuq_preflight.preflight(
+            cmd, os.getcwd(), dict(os.environ), outputs=outputs
+        )
         if problems:
             raise ValueError(
                 "preflight failed (GPUQ_NO_PREFLIGHT=1 skips it):\n  - "
