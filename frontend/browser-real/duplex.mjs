@@ -38,18 +38,30 @@ const observe = () => {
   };
   const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (when = 0) {
+    // in the speaker's own clock: it stands still while the page holds the playback
     const now = this.context.currentTime;
     if (this.buffer)
       log.push({
         t: at(),
         play: {
-          at: at() + Math.max(0, when - now),
+          at: Math.max(when, now),
+          now,
           rate: this.buffer.sampleRate,
           pcm: b64(this.buffer.getChannelData(0)),
         },
       });
     return start.call(this, when);
   };
+  for (const [name, held] of [
+    ["suspend", true],
+    ["resume", false],
+  ]) {
+    const original = AudioContext.prototype[name];
+    AudioContext.prototype[name] = function () {
+      log.push({ t: at(), held });
+      return original.call(this);
+    };
+  }
   const stop = AudioBufferSourceNode.prototype.stop;
   AudioBufferSourceNode.prototype.stop = function (...args) {
     log.push({ t: at(), flush: true });

@@ -25,6 +25,8 @@ function rig(frames: (string | null)[] = []) {
       log.push("flush");
     },
     duck: (g) => log.push(`duck ${g}`),
+    hold: () => log.push("hold"),
+    release: () => log.push("release"),
     caption: (id, delta) => log.push(`caption ${id} ${delta}`),
     markCut: (id) => log.push(`cut ${id}`),
     frame: () => frames.shift() ?? null,
@@ -168,10 +170,7 @@ test("a short sound only lowers the voice, which comes back", () => {
   r.go();
   speak(r.wire);
   say(r.wire, 0.4, true);
-  r.at(0.5);
-  say(r.wire, 0.3, false);
-  r.at(1.2);
-  say(r.wire, 0.1, false);
+  say(r.wire, 0.7, false);
   assert.deepEqual(
     r.log.filter((l) => l.startsWith("duck")),
     ["duck 0.2", "duck 1"],
@@ -179,52 +178,67 @@ test("a short sound only lowers the voice, which comes back", () => {
   assert.equal(r.log.includes("flush"), false);
 });
 
-test("a voice that goes on stops the speaker: nothing cancelled, the place said when the reply is over", () => {
+const done = (wire: DuplexWire, id = "r1") =>
+  wire.event({ type: "response.done", response: { id } });
+
+test("a voice that goes on holds the speaker; the model ending its turn drops the queue", () => {
   const r = rig();
   r.go();
   speak(r.wire);
   r.at(0.3);
   say(r.wire, 0.3, true);
   say(r.wire, 0.4, false); // the pause after "Stop,"
-  say(r.wire, 0.3, true);
-  assert.ok(r.log.includes("flush") && r.log.includes("cut i1"));
-  assert.equal(r.wire.playing(), false);
+  say(r.wire, 0.1, true);
+  assert.ok(r.log.includes("hold"));
+  assert.equal(r.log.includes("flush"), false); // nothing is dropped yet
+  assert.equal(
+    r.sent.some(
+      (e) => e.type.includes("cancel") || e.type.includes("truncate"),
+    ),
+    false,
+  );
+  done(r.wire);
+  assert.ok(
+    r.log.includes("flush") &&
+      r.log.includes("cut i1") &&
+      r.log.includes("release"),
+  );
+  assert.equal(r.sent.at(-1).type, "conversation.item.truncate");
+  assert.equal(r.sent.at(-1).audio_end_ms, 300);
   assert.equal(
     r.sent.some((e) => e.type === "response.cancel"),
     false,
   );
-  assert.equal(
-    r.sent.some((e) => e.type === "conversation.item.truncate"),
-    false,
-  );
-  speak(r.wire); // the model's last second of the old reply is not played
-  assert.equal(r.log.filter((l) => l.startsWith("caption")).length, 1);
-  r.wire.event({ type: "response.done", response: { id: "r1" } });
-  assert.equal(r.sent.at(-1).type, "conversation.item.truncate");
-  assert.equal(r.sent.at(-1).audio_end_ms, 300);
   speak(r.wire, "r2", "i2"); // the answer is heard
   assert.equal(r.wire.playing(), true);
 });
 
-test("two short sounds well apart do not add up to a voice", () => {
+test("the model going on was not interrupted: the reply goes on, and the same sound holds it no second time", () => {
   const r = rig();
   r.go();
   speak(r.wire);
-  for (let i = 0; i < 2; i++) {
-    say(r.wire, 0.44, true);
-    say(r.wire, 0.56, false);
-  }
+  say(r.wire, 2.7, true); // a television
+  assert.deepEqual(
+    r.log.filter((l) => l === "hold" || l === "release"),
+    ["hold", "release"],
+  );
   assert.equal(r.log.includes("flush"), false);
+  assert.equal(r.log.at(-1), "duck 1");
+  say(r.wire, 5, true); // still on: neither held nor lowered again
+  assert.equal(r.log.at(-1), "duck 1");
+  say(r.wire, 0.6, false); // the level falls, then somebody speaks
+  say(r.wire, 0.7, true);
+  assert.equal(r.log.filter((l) => l === "hold").length, 2);
 });
 
-test("a reply the model does not give up is heard again after a while", () => {
+test("a new reply while held answers the person", () => {
   const r = rig();
   r.go();
   speak(r.wire);
+  done(r.wire);
   say(r.wire, 0.7, true);
-  r.at(3.5);
-  speak(r.wire);
-  assert.equal(r.wire.playing(), true);
+  speak(r.wire, "r2", "i2");
+  assert.ok(r.log.includes("cut i1"));
 });
 
 test("typed words and app events go on the wire only when ready", () => {

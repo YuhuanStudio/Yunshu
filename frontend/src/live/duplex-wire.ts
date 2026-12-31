@@ -14,12 +14,14 @@ const LOUD = 0.02;
 const DUCKED = 0.2;
 /** Quiet this long and the voice comes back to full. */
 const RESTORE_S = 0.6;
-/** A voice that goes on this long is meant: a cough or "mm" is over before. */
-const YIELD_S = 0.6;
+/** A voice that goes on this long holds the playback: a cough or "mm" is over before. */
+const HOLD_AFTER_S = 0.6;
+/** The model is given this long to end its turn; then the reply goes on from where it was held. */
+const HOLD_S = 2;
 /** The pause after "Stop," or "Hold on." does not end a voice. */
 const GAP_S = 0.5;
-/** A reply that was stopped here and that the model goes on with is heard again after this long. */
-const DROP_S = 3;
+/** A sound that did not stop the model holds nothing again until it has fallen once, or for this long. */
+const AGAIN_S = 10;
 /** The engine holds at most two seconds that it has not taken yet. */
 const MAX_AHEAD = 2;
 
@@ -31,6 +33,9 @@ export interface DuplexHost {
   flush(): void;
   /** Lower (below 1) or restore the voice. */
   duck(gain: number): void;
+  /** Pause the speaker, keeping what is queued and its clock; and go on. */
+  hold(): void;
+  release(): void;
   /** Append to the assistant's caption `id`. */
   caption(id: string, delta: string): void;
   /** The person cut it: only the first part was heard. */
@@ -85,8 +90,12 @@ export class DuplexWire {
   /** How long the voice at the microphone has been going on, and how long it has been quiet since. */
   private voice = 0;
   private quiet = 0;
-  /** The reply stopped here for the person: its later sound is not played, for a while. */
-  private yielded: { responseId: string; until: number } | null = null;
+  /** Seconds of sound the microphone has handed in: a clock that runs while the speaker's is held. */
+  private heardS = 0;
+  /** The playback is paused, its queue kept, until the model has decided: since when. */
+  private held: number | null = null;
+  /** The sound at the microphone was not meant: it holds nothing again before this, unless it falls first. */
+  private letGoUntil = 0;
   private typed = 0;
 
   constructor(settings: DuplexSettings, host: DuplexHost) {
@@ -156,55 +165,67 @@ export class DuplexWire {
   }
 
   /**
-   * The person speaking makes the voice quieter at once, and stops the speaker when they go on. The model ends its
-   * turn by itself (about a second later, and what was already sent would still sound), so nothing is cancelled: a
-   * cancel would also keep its next answer back. The browser's echo cancelling keeps its own voice out of this.
+   * A voice over the reply lowers it at once and, when it goes on, holds it; the model decides what it was. It ends
+   * its turn when the person was meant (about a second after their first sound): then the queue is dropped. It goes
+   * on when it was a television or somebody else: then the reply goes on from where it was held. Nothing is told to
+   * the engine but the place that was heard, and nothing is cancelled. The browser's echo cancelling keeps its own
+   * voice out of this.
    */
   private listen(samples: Float32Array): void {
     let sum = 0;
     for (const v of samples) sum += v * v;
     const loud = samples.length > 0 && Math.sqrt(sum / samples.length) > LOUD;
     const seconds = samples.length / RATE;
+    this.heardS += seconds;
     if (loud) {
-      this.loudAt = this.host.now();
+      this.loudAt = this.heardS;
       this.voice += seconds + this.quiet;
       this.quiet = 0;
-    } else if (this.voice && (this.quiet += seconds) > GAP_S)
+    } else if (this.voice && (this.quiet += seconds) > GAP_S) {
       this.voice = this.quiet = 0;
-    if (this.voice >= YIELD_S && this.playing()) return this.giveWay();
+      this.letGoUntil = 0;
+    }
+    if (this.held !== null) {
+      if (this.heardS - this.held >= HOLD_S) this.goOn();
+      return;
+    }
+    if (this.heardS < this.letGoUntil) return;
+    if (this.voice >= HOLD_AFTER_S && this.playing()) {
+      this.held = this.heardS;
+      this.host.hold();
+      return;
+    }
     const lower = loud
       ? this.playing()
-      : this.ducked && this.host.now() - this.loudAt < RESTORE_S;
+      : this.ducked && this.heardS - this.loudAt < RESTORE_S;
     if (lower === this.ducked) return;
     this.ducked = lower;
     this.host.duck(lower ? DUCKED : 1);
   }
 
-  /** Stop the speaker, drop what is queued, and say how far it was heard. */
+  /** It was not meant: the reply goes on from where it was held, and the same sound holds it no second time. */
+  private goOn(): void {
+    this.letGoUntil = this.heardS + AGAIN_S;
+    this.lift();
+  }
+
+  private lift(): void {
+    if (this.held !== null) this.host.release();
+    this.held = null;
+    this.ducked = false;
+    this.host.duck(1);
+  }
+
+  /** The model ended its turn while held, or began another: drop what is queued and say how far it was heard. */
   private giveWay(): void {
     const reply = this.reply!;
     const ms = this.heardMs();
+    this.dropped.add(reply.responseId);
     this.host.flush();
-    this.host.duck(1);
-    this.ducked = false;
+    this.lift();
     this.host.markCut(reply.itemId);
     this.reply = null;
-    if (this.generating === reply.responseId) {
-      this.yielded = {
-        responseId: reply.responseId,
-        until: this.host.now() + DROP_S,
-      };
-      // the engine takes a cut of a reply still being made as a stop of it: told when it is over
-      this.truncateLater = { itemId: reply.itemId, ms };
-    } else this.truncate(reply.itemId, ms);
-    this.host.changed();
-  }
-
-  /** Sound or words of a reply that is not to be heard any more. */
-  private unheard(responseId: string): boolean {
-    if (this.dropped.has(responseId)) return true;
-    const y = this.yielded;
-    return y?.responseId === responseId && this.host.now() < y.until;
+    this.truncate(reply.itemId, ms);
   }
 
   /** Words typed during the talk; the model takes them with its next second. */
@@ -280,8 +301,7 @@ export class DuplexWire {
     if (!active && !this.playing()) return false;
     const ms = this.heardMs();
     this.host.flush();
-    this.host.duck(1);
-    this.ducked = false;
+    this.lift();
     if (active) {
       this.dropped.add(active);
       this.host.send({ type: "response.cancel" });
@@ -322,18 +342,20 @@ export class DuplexWire {
         this.takenSeconds = Number(e.index) || this.takenSeconds;
         break;
       case "response.created":
+        // a new reply while the old one is held answers the person
+        if (this.held !== null && this.reply) this.giveWay();
         this.generating = str(obj(e.response).id);
         break;
       case "response.output_audio.delta": {
         const responseId = str(e.response_id);
-        if (this.unheard(responseId)) return;
+        if (this.dropped.has(responseId)) return;
         if (this.reply?.responseId !== responseId)
           this.reply = { responseId, itemId: str(e.item_id), pieces: [] };
         this.reply.pieces.push(this.host.play(this.host.decode(str(e.delta))));
         break;
       }
       case "response.output_audio_transcript.delta":
-        if (this.unheard(str(e.response_id))) return;
+        if (this.dropped.has(str(e.response_id))) return;
         this.host.caption(str(e.item_id), str(e.delta));
         break;
       case "response.function_call_arguments.done":
@@ -341,12 +363,16 @@ export class DuplexWire {
         void this.call(str(e.name), str(e.arguments), str(e.call_id));
         return;
       case "response.done": {
-        if (this.generating === str(obj(e.response).id)) this.generating = null;
+        const over = str(obj(e.response).id);
+        if (this.generating === over) this.generating = null;
         const later = this.truncateLater;
         if (later) {
           this.truncateLater = null;
           this.truncate(later.itemId, later.ms);
         }
+        // the model ended its turn while the reply was held: the person was meant
+        if (this.held !== null && this.reply?.responseId === over)
+          this.giveWay();
         break;
       }
       case "error": {
@@ -355,6 +381,7 @@ export class DuplexWire {
         this.dead = true;
         this.ready = false;
         this.host.flush();
+        this.lift();
         this.host.ended(str(error.message));
         break;
       }

@@ -93,6 +93,9 @@ export interface Speaker {
   now(): number;
   /** Lower (below 1) or restore the voice. */
   duck(gain: number): void;
+  /** Pause, keeping the queue; `now` stands still meanwhile. */
+  hold(): void;
+  release(): void;
   /** Drop everything queued. */
   flush(): void;
   level(): number;
@@ -1186,6 +1189,8 @@ export class LiveSession {
         now: () => this.speaker?.now() ?? 0,
         flush: () => this.speaker?.flush(),
         duck: (gain) => this.speaker?.duck(gain),
+        hold: () => this.speaker?.hold(),
+        release: () => this.speaker?.release(),
         caption: (id, delta) => this.put(id, "assistant", (t) => t + delta),
         markCut: (id) => this.markCut(id),
         frame: () => {

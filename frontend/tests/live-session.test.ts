@@ -61,6 +61,8 @@ function rig(options: Partial<LiveConfig> = {}, fail?: string) {
       },
       now: () => clock,
       duck: (g) => void (gain = g),
+      hold: () => done.push("hold"),
+      release: () => done.push("release"),
       flush: () => void (queuedUntil = 0),
       level: () => 0.5,
       resume: () => {},
