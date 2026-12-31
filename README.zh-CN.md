@@ -28,7 +28,7 @@
 
 ## 安装
 
-需要 Apple Silicon 的 Mac、macOS 15 或更高版本，以及 [uv](https://docs.astral.sh/uv/)。
+需要 Apple Silicon 的 Mac、macOS 15 或更高版本，以及 [uv](https://docs.astral.sh/uv/)。M5 系列需要 macOS 26.2 或更高版本才有 NAX kernel。
 
 ```bash runnable
 uv tool install --python 3.13 "yunshu[vision]"     # or: brew install yuhuanstudio/tap/yunshu
