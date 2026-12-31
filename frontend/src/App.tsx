@@ -47,7 +47,7 @@ import { getLook, subscribeLook } from "./look";
 
 import { useDocTitle } from "./docs/title-store.ts";
 import { ActionSlot } from "./PageHead";
-import { EngineGate, useEngineDenied } from "./EngineGate";
+import { useEngineDenied } from "./engine-denied.ts";
 import { PageBoundary } from "./PageBoundary";
 import { CallHost } from "./live/CallHost";
 import { LanguageSwitch } from "./LanguageSwitch";
@@ -202,6 +202,7 @@ const Downloads = lazyPage(() => engineWords(import("./Downloads")));
 const Cache = lazyPage(() => engineWords(import("./Cache")));
 const Keys = lazyPage(() => engineWords(import("./Keys")));
 const Docs = lazyPage(() => import("./Docs"));
+const EngineGate = lazyPage(() => import("./EngineGate"));
 const Logs = lazyPage(async () => {
   const [module] = await Promise.all([
     engineWords(import("./Logs")),

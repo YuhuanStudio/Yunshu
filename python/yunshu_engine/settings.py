@@ -930,7 +930,7 @@ def write_config_values(
             values[name] = text
     target.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        "# Yunshu settings (`yunshu config set KEY VALUE`); see frontend/docs/guides/configuration.mdx"
+        "# Yunshu settings (`yunshu config set KEY VALUE`); listed on the Configuration page of the documents in the console"
     ]
     lines += [f"{k} = {json.dumps(v)}" for k, v in sorted(values.items())]
     # Atomic replacement keeps credentials owner-readable even with a permissive umask

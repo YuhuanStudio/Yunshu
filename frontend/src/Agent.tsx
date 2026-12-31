@@ -49,7 +49,6 @@ import {
 import { AnsweredWith } from "./chat/AnsweredWith";
 import { FolderLine } from "./chat/FolderLine";
 import { t, tr, useLocale } from "./i18n/index.ts";
-import HarnessIcon from "./HarnessIcon";
 import {
   answerApproval,
   cancelSession,
@@ -83,6 +82,7 @@ import { timelineEntries } from "./agent/timeline.ts";
 import { initialView, reduce, type SessionView } from "./agent/view.ts";
 import { ApiError, type Connection } from "./api";
 
+const HarnessIcon = lazyPart(() => import("./HarnessIcon"));
 const Markdown = lazyPart(() => import("./chat/AnswerMarkdown"));
 const AgentSessions = lazyPart(() => import("./AgentSessions"));
 const Media = lazyPart(() => import("./agent/Media"));
@@ -820,7 +820,11 @@ export function Agent({
                       options={harnesses.map((h) => ({
                         value: h.harness,
                         label: h.label,
-                        icon: <HarnessIcon id={h.harness} />,
+                        icon: (
+                          <Suspense fallback={null}>
+                            <HarnessIcon id={h.harness} />
+                          </Suspense>
+                        ),
                         // i18n-keys: agent.standing.
                         group: standing(h),
                         groupLabel: tr(`agent.standing.${standing(h)}`),

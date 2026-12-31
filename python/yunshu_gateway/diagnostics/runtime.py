@@ -49,7 +49,7 @@ def check_settings() -> list[Check]:
                 "settings",
                 "fail",
                 str(exc),
-                "Fix the value (see `yunshu config` and frontend/docs/guides/configuration.mdx).",
+                "Fix the value (see `yunshu config` and the Configuration page of the documents in the console).",
             )
         ]
     if warnings:
