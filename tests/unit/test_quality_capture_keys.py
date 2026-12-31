@@ -92,8 +92,87 @@ def test_engine_hooks_do_not_invalidate_exact_teachers(sources, monkeypatch):
     ctx = quality.Ctx(Path("/model"), "ident", "corpus", None, 1.0)
     monkeypatch.setattr(quality.refcache, "runtime_id", lambda _: "runtime")
     before = {s: quality_teacher.root(ctx, s) for s in ("main", "short", "texts")}
-    _edit(sources, "qhooks", "topk_rows")
+    _edit(sources, "qhooks", "install_prefill")
     assert {s: quality_teacher.root(ctx, s) for s in before} == before
+
+
+def _all_capture_keys():
+    return {
+        (suite, teacher): qidentity.sha(suite, teacher=teacher)
+        for suite in ("main", "short", "busy", "hand", "texts")
+        for teacher in (False, True)
+    }
+
+
+@pytest.mark.parametrize(
+    "module,symbol",
+    [
+        ("qask", "warm_check"),
+        ("qask", "reject_check"),
+        ("qbusy", "busy_check"),
+        ("qhand", "entered"),
+        ("qlong", "compare"),
+        ("qrun", "note_cells"),
+        ("qrun", "ask"),
+        ("qhooks", "Recorder.note_switches"),
+        ("capture", "ask"),
+    ],
+)
+def test_judging_reporting_and_transport_edits_leave_capture_keys_alone(
+    sources, module, symbol
+):
+    before = _all_capture_keys()
+    _edit(sources, module, symbol)
+    assert _all_capture_keys() == before
+
+
+def test_shared_topk_capture_arithmetic_invalidates_teachers_too(sources):
+    before = _all_capture_keys()
+    _edit(sources, "qhooks", "topk_rows")
+    assert all(_all_capture_keys()[k] != before[k] for k in before)
+
+
+def test_engine_head_hook_does_not_invalidate_teachers(sources):
+    before = _all_capture_keys()
+    _edit(sources, "capture", "flashnext_head")
+    after = _all_capture_keys()
+    assert all(after[k] != before[k] for k in before if not k[1])
+    assert all(after[k] == before[k] for k in before if k[1])
+
+
+def test_exact_reference_recurrence_is_a_dependency_of_captures(sources):
+    before = _all_capture_keys()
+    _edit(sources, "exactgdn", "exact_recurrence")
+    assert all(_all_capture_keys()[k] != before[k] for k in before)
+
+
+def test_request_parameters_are_capture_inputs_even_when_transport_is_excluded(sources):
+    before = _all_capture_keys()
+    _edit(sources, "qrun", "request_body")
+    after = _all_capture_keys()
+    assert all(after[k] != before[k] for k in before if not k[1])
+    assert all(after[k] == before[k] for k in before if k[1])
+
+
+def test_request_body_preserves_the_capture_parameters():
+    from kldcap import qrun
+
+    body = dict(model="m", prompt="text", max_tokens=32, temperature=0)
+    assert qrun.request_body("m", "text", 32) == body
+    assert qrun.request_body("m", "text", 32, stream=True) == {**body, "stream": True}
+
+
+def test_teacher_directories_ignore_pure_transport_but_include_their_recorder(
+    sources, monkeypatch
+):
+    monkeypatch.setattr(quality.refcache, "runtime_id", lambda _: "runtime")
+    ctx = quality.Ctx(Path("/model"), "ident", "corpus", None, 1.0)
+    suites = ("main", "short", "texts")
+    before = {s: quality_teacher.root(ctx, s) for s in suites}
+    _edit(sources, "capture", "ask")
+    assert {s: quality_teacher.root(ctx, s) for s in suites} == before
+    _edit(sources, "qhooks", "topk_rows")
+    assert all(quality_teacher.root(ctx, s) != before[s] for s in suites)
 
 
 def test_unchanged_frozen_sources_keep_the_names_of_old_arms(frozen_sources, tmp_path):

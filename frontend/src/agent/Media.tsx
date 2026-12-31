@@ -1,18 +1,10 @@
+import { playerLabels } from "../copy-labels.ts";
 import { ChatAttachment, ChatAttachmentList } from "@yuhuanowo/yunui/chat";
 import { ContentImage } from "@yuhuanowo/yunui/content";
 import { AudioPlayer, VideoPlayer } from "@yuhuanowo/yunui/patterns";
 import { File, Link } from "lucide-react";
 import { t } from "../i18n/index.ts";
 import type { MediaItem } from "./view.ts";
-
-const playerLabels = () => ({
-  play: t("playground.media.play"),
-  pause: t("playground.media.pause"),
-  seek: t("playground.media.seek"),
-  error: t("playground.media.playError"),
-  retry: t("playground.error.retry"),
-  download: t("studio.download"),
-});
 
 /** What an agent sent besides words, in YunUI's own parts. A web link is fetched only when it is opened. */
 export default function Media({ items }: { items: readonly MediaItem[] }) {

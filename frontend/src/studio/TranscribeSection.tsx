@@ -1,3 +1,4 @@
+import { playerLabels } from "../copy-labels.ts";
 import { copyLabels } from "../copy-labels.ts";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -417,6 +418,7 @@ export function TranscribeSection({
               waveform
               downloadName={input?.name}
               labels={{
+                ...playerLabels(),
                 download: t("studio.download"),
                 play: t("studio.play"),
                 pause: t("studio.pause"),

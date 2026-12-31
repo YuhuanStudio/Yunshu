@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import { Card } from "@yuhuanowo/yunui";
 import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
@@ -55,7 +56,9 @@ const link = (url: string | null, text: string): ReactNode =>
   );
 
 const row = (label: string, value: ReactNode, mono = false) =>
-  value ? <DetailRow label={label} mono={mono} value={value} /> : null;
+  value ? (
+    <DetailRow label={label} mono={mono} value={value} labels={rowLabels()} />
+  ) : null;
 
 const params = (n: number) =>
   n >= 1e9

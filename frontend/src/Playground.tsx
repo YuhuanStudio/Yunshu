@@ -2480,6 +2480,7 @@ function PlaygroundPage({
       avatar={<BrandMark size={44} />}
       title={t("playground.empty.firstTitle")}
       subtitle={t("playground.empty.firstBody")}
+      labels={{ suggestions: t("common.suggestions") }}
     />
   ) : (
     <ChatEmptyState

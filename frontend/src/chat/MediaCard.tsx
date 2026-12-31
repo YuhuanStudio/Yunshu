@@ -1,3 +1,4 @@
+import { playerLabels } from "../copy-labels.ts";
 import { useState } from "react";
 import { Button, Card, IconButton, Textarea } from "@yuhuanowo/yunui";
 import { AudioPlayer, VideoPlayer } from "@yuhuanowo/yunui/patterns";
@@ -19,14 +20,6 @@ export interface Reach {
   watches?: boolean;
   videoSound?: boolean;
 }
-
-const playerLabels = () => ({
-  play: t("playground.media.play"),
-  pause: t("playground.media.pause"),
-  seek: t("playground.media.seek"),
-  error: t("playground.media.playError"),
-  retry: t("playground.error.retry"),
-});
 
 function reachLine(
   file: Attached,
@@ -111,6 +104,7 @@ export default function MediaCard({
               className={pending ? "w-full max-w-xs" : "max-w-sm"}
               labels={{
                 ...playerLabels(),
+                error: t("playground.media.playError"),
                 download: t("studio.download"),
                 player: file.name,
               }}
@@ -120,7 +114,11 @@ export default function MediaCard({
               src={file.url}
               waveform
               downloadName={pending ? undefined : file.name}
-              labels={{ ...playerLabels(), download: t("studio.download") }}
+              labels={{
+                ...playerLabels(),
+                error: t("playground.media.playError"),
+                download: t("studio.download"),
+              }}
             />
           )}
           {file.kind === "video" && !!file.frames?.length && (

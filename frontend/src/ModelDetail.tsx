@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { detailsLabels } from "./copy-labels.ts";
 import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { MemoryTakenNotice } from "./MemoryTakenNotice";
@@ -90,6 +91,7 @@ function SamplingDefaults({ card }: { card: unknown }) {
                       key={f}
                       label={f}
                       value={`${v[f].value} · ${v[f].source}`}
+                      labels={rowLabels()}
                     />
                   ) : null,
                 )}

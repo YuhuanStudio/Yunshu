@@ -1,3 +1,4 @@
+import { playerLabels } from "../copy-labels.ts";
 /**
  * What the chat does with more than words: which model draws, hears or reads, sounds and videos made ready, what is
  * handed over from another page, and the notices and files that stand by the composer. Fetched after the chat's first
@@ -484,6 +485,7 @@ export function SentSound({ src }: { src: string }) {
         waveform
         downloadName="yunshu-speech.wav"
         labels={{
+          ...playerLabels(),
           play: t("playground.media.play"),
           pause: t("playground.media.pause"),
           seek: t("playground.media.seek"),

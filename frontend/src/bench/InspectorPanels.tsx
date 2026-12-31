@@ -1,3 +1,4 @@
+import { rowLabels } from "../copy-labels.ts";
 import { useState } from "react";
 import {
   Button,
@@ -231,7 +232,12 @@ export function UsagePanel({ usage }: { usage?: InspectorUsage }) {
       {!!usage.rows?.length && (
         <DetailList>
           {usage.rows.map((row) => (
-            <DetailRow key={row.label} label={row.label} value={row.value} />
+            <DetailRow
+              key={row.label}
+              label={row.label}
+              value={row.value}
+              labels={rowLabels()}
+            />
           ))}
         </DetailList>
       )}

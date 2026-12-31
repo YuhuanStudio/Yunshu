@@ -6,6 +6,7 @@ import {
   DialogTitle,
   IconButton,
   Input,
+  Pressable,
   SegmentedSelect,
 } from "@yuhuanowo/yunui";
 import { ToolCall } from "@yuhuanowo/yunui/ai";
@@ -96,16 +97,22 @@ export function LiveTasks({
               onDeny={task.question ? () => answer(task, false) : undefined}
               labels={labels()}
             />
-            {/* on the line of the card's own words above */}
-            <div className="flex items-center justify-end gap-1 px-3 pt-1">
-              {task.images?.map((src, i) => (
+            {/* what was made is the point of the task: as wide as the card, a press shows it whole */}
+            {task.images?.map((src, i) => (
+              <Pressable
+                key={i}
+                className="mx-3 mt-2 block w-[calc(100%-1.5rem)] overflow-hidden rounded-xl"
+                aria-label={t("studio.live.task.open")}
+                onClick={() => setShown(task.id)}
+              >
                 <img
-                  key={i}
                   src={src}
                   alt={task.title}
-                  className="mr-auto size-12 rounded-md object-cover"
+                  className="block max-h-72 w-full object-cover"
                 />
-              ))}
+              </Pressable>
+            ))}
+            <div className="flex items-center justify-end gap-1 px-3 pt-1">
               {(task.result || task.images?.length) && (
                 <IconButton
                   size="sm"

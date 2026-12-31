@@ -67,6 +67,7 @@ const agent: Shape<typeof zh> = {
   "verb.find": "查找",
   "verb.ls": "列出",
   "verb.other": "工具",
+  gone: "这个会话已经结束（控制台重新启动过）。内容还在这里，要继续请新建会话。",
   watching:
     "这个会话不是在这个浏览器开始的：可以观看或停止，要批准请结束后重新开始。",
   endAndRestart: "结束并重新开始",

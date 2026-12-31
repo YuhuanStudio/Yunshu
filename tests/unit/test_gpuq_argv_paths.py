@@ -5,7 +5,10 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 DEV = Path(__file__).resolve().parents[2] / "scripts/dev"
+sys.path.insert(0, str(DEV))
 spec = importlib.util.spec_from_file_location(
     "gpuq_preflight", DEV / "gpuq_preflight.py"
 )
@@ -48,3 +51,37 @@ def test_env_assignments_and_relative_args_are_not_path_checked(tmp_path):
         {},
     )
     assert not problems, problems
+
+
+@pytest.mark.parametrize(
+    "args",
+    [lambda p: [str(p)], lambda p: ["--result", str(p)], lambda p: [f"--result={p}"]],
+)
+def test_new_result_in_an_existing_directory_is_not_a_missing_input(tmp_path, args):
+    result = tmp_path / "now.json"
+    assert pf.preflight([*ECHO, *args(result)], str(tmp_path), {}) == []
+    assert not result.exists()  # validation never creates the result
+
+
+def test_known_input_stays_an_input_even_in_an_existing_directory(tmp_path):
+    missing = tmp_path / "prompts.txt"
+    problems = pf.preflight([*ECHO, "--prompts", str(missing)], str(tmp_path), {})
+    assert len(problems) == 1 and "input path does not exist" in problems[0]
+    assert "gpuq submit --out PATH --" in problems[0]
+
+
+def test_missing_parent_names_the_output_override(tmp_path):
+    output = tmp_path / "future" / "now.json"
+    cmd = [*ECHO, "--result", str(output)]
+    problems = pf.preflight(cmd, str(tmp_path), {})
+    assert len(problems) == 1 and "--out PATH" in problems[0]
+    assert pf.preflight(cmd, str(tmp_path), {}, outputs=[str(output)]) == []
+    assert pf.preflight(cmd, str(tmp_path), {}, outputs=["future/now.json"]) == []
+
+
+def test_declaring_an_output_does_not_hide_a_missing_model(tmp_path):
+    model = tmp_path / "model"
+    problems = pf.preflight(
+        [*ECHO, "--model", str(model)], str(tmp_path), {}, outputs=[str(model)]
+    )
+    assert any("model path does not exist" in p for p in problems)

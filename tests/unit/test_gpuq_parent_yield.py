@@ -124,7 +124,7 @@ def test_a_running_p1_job_without_children_is_still_never_paused(q, monkeypatch)
 
 
 def test_a_quality_parent_is_declared_small_and_runs_beside_production(q):
-    jid = q.submit(QUALITY, "quality-parent-x", 600, 1, mem_gb=45)
+    jid = q.submit(QUALITY, "quality-parent-x", 600, 1, mem_gb=45, long=True)
     rec_ = q._read(q.paths.jobs / f"{jid}.json")
     assert rec_["mem_gb"] == q.PARENT_MEM_GB == 4
     assert rec_["serving_ok"] is True
