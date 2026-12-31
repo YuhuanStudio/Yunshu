@@ -111,8 +111,8 @@ test("speech: the voice list shows engine and custom voices", async ({
 }) => {
   await installStudio(page);
   await open(page, "speech");
-  await page.getByTestId("speech-voice").getByRole("button").click();
-  const list = page.getByTestId("voice-list");
+  await page.getByTestId("speech-voice").getByTestId("voice-change").click();
+  const list = page.getByTestId("voice-sheet");
   await expect(list.locator('[data-voice="af_heart"]')).toBeVisible();
   await expect(list.locator('[data-voice="voice_ab12"]')).toContainText(
     "我的聲音",

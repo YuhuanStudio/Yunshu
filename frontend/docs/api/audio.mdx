@@ -146,7 +146,8 @@ The stream ends with `data: [DONE]` after `done` or `error`. A `cancelled` event
 | Field | Meaning |
 | --- | --- |
 | `model`, `name` | The model and a display name. |
-| `kind` | `builtin`, `reference` (speaks after a recording the model ships), `preset` (a description given to a VoiceDesign model), `alias` (`alias_of` names the voice) or `custom`. |
+| `kind` | `builtin`, `reference` (speaks after a recording the model ships), `preset` (a description given to a VoiceDesign model) or `custom`. |
+| `aliases` | Other names the engine takes for this voice (OpenAI's, such as `alloy`). |
 | `languages`, `speaks` | BCP-47 tags: the voice's own language, and every language a many-tongued voice speaks. |
 | `gender`, `grade`, `dialect`, `description` | What the maker's documents say (`source` links them). `description` is `{"code", "text"}`. |
 | `pitch` | `{"band": "low" \| "medium" \| "high", "hz", "measured": true}`: measured from the sound. |

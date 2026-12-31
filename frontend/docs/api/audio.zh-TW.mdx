@@ -146,7 +146,8 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 | 欄位 | 意思 |
 | --- | --- |
 | `model`、`name` | 模型與顯示名稱。 |
-| `kind` | `builtin`、`reference`（依模型附的參考錄音發聲）、`preset`（給 VoiceDesign 模型的聲音描述）、`alias`（`alias_of` 指向的聲音）或 `custom`。 |
+| `kind` | `builtin`、`reference`（依模型附的參考錄音發聲）、`preset`（給 VoiceDesign 模型的聲音描述）或 `custom`。 |
+| `aliases` | 引擎同樣接受的其他名稱（OpenAI 的，例如 `alloy`）。 |
 | `languages`、`speaks` | BCP-47 代碼：聲音本身的語言，以及多語聲音會說的所有語言。 |
 | `gender`、`grade`、`dialect`、`description` | 原廠文件寫的內容（`source` 是出處）。`description` 是 `{"code", "text"}`。 |
 | `pitch` | `{"band": "low" \| "medium" \| "high", "hz", "measured": true}`：從聲音量出來的。 |

@@ -13,7 +13,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
-- Voices can be chosen by ear: the console's four voice menus are one list with each voice's language, gender, character, pitch and the maker's grade, and a play button. `GET /v1/audio/voices` takes `?model=` and carries those facts; `POST /v1/audio/voices/preview` says a sentence in a voice. A model with no voices of its own (Fish S2 Pro, VoxCPM, Qwen3-TTS Base) no longer lists four that are not its own, and Orpheus lists its own.
+- Voices can be chosen by ear: the Studio, default voice, live talk and chat open one sheet of voice cards with each voice's language, gender, character, pitch, the quality its maker states, and a button to hear it. `GET /v1/audio/voices` takes `?model=` and carries those facts; `POST /v1/audio/voices/preview` says a sentence in a voice. A model with no voices of its own (Fish S2 Pro, VoxCPM, Qwen3-TTS Base) no longer lists four that are not its own, and Orpheus lists its own.
 - Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.24.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
 - Hardening: a request a proxy passed on (a `Via`, `X-Forwarded-Proto` / `-Host`, CDN or `Forwarded` header) no longer counts as the person at this Mac. With a reverse proxy or tunnel in front, set the new `YUNSHU_BEHIND_PROXY=1`: keys, settings, model files and the console's coding agent then ask for the admin token or an admin key from everywhere. Do not put ports 8000 or 8100 behind a proxy or tunnel without the setting. `yunshu serve`, the console and `yunshu doctor` say who counts as the owner.
 

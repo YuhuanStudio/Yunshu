@@ -83,15 +83,11 @@ test("a model that speaks: the reply is heard, kept with its words, in the chose
   await page.getByRole("menuitemcheckbox", { name: /朗讀回答/ }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
-  // the voice stands right behind the chip, and only while answers are spoken
-  await expect(composer(page).getByTestId("voice-picker")).toHaveText(
-    "Default_female",
-  );
-  await composer(page).getByTestId("voice-picker").click();
-  await page
-    .getByTestId("voice-list")
-    .locator('[data-voice="default_male"]')
-    .click();
+  // the voice's button stands right behind the chip and opens the sheet
+  await composer(page).getByTestId("voice-change").click();
+  const sheet = page.getByTestId("voice-sheet");
+  await sheet.locator('[data-voice="default_male"]').click();
+  await page.getByRole("button", { name: "完成" }).click();
   await page.getByRole("textbox", { name: "訊息" }).fill("hello");
   await page.getByRole("button", { name: "傳送", exact: true }).click();
   await expect(page.getByTestId("reply-sound")).toBeVisible();
