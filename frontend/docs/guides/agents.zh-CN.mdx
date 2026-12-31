@@ -255,7 +255,7 @@ yunshu launch opencode
 | 模型菜单与 context window | 来自 `/v1/models` 与启动环境 | 来自模型目录 | 来自 `limit` | 使用 `yunshu launch` 时<Support status="supported">支持</Support> |
 | 在 UI 显示引擎即时状态 | `yunshu statusline` | 无 | 无 | <Support status="extension">仅 Claude Code</Support> |
 | 费用显示 | 对不认识的模型会显示自行估算的数字；实际上不会计费 | 不适用 | 不适用 | <Support status="unsupported">无法由服务器端修正</Support> |
-| 速率限制标头 | 不提交：Yunshu 没有配额 | 不提交 | 不提交 | <Support status="unsupported">未提供</Support> |
+| 速率限制标头 | 不发送；超过密钥配额时返回 429 并附 `Retry-After` | 不提交 | 不提交 | <Support status="unsupported">未提供</Support> |
 
 其他需要知道的事：
 
