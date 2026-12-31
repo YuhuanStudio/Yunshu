@@ -944,10 +944,10 @@ class MCPClientManager:
             try:
                 signature = self._file_signature()
                 if signature != self._signature:
-                    self._signature = signature
                     try:
                         await self.reload()
                     except (OSError, ValueError):
+                        self._signature = signature
                         logger.warning(
                             "The changed MCP configuration is not readable JSON; keeping the last valid servers"
                         )
