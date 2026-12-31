@@ -4790,7 +4790,7 @@
       "commit": "f8fe17d24629aedabf90bbf78279dd776e6d62e7",
       "reviewed_date": "2026-10-26",
       "reviewed_commit": "83af6e4aadea9ac6e27011a710d14a5f43d5e509",
-      "review_reason": "2026-10-26 catch-up, per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. No vendored lane file changed upstream (the Python engine was removed); prefix-wait (#1321) is satisfied by one-row prefill; #1262 seam checkpoint is owned elsewhere; simdgroup prompt attention (993cebd3) is a Mac step for M1-M4."
+      "review_reason": "2026-10-26 catch-up, per-row outcome in docs/archive/reviews/UPSTREAM_ADOPTION_2026-10-26.md. No vendored lane file changed upstream (the Python engine was removed); prefix-wait (#1321) is satisfied by one-row prefill; #1262 seam checkpoint is owned elsewhere; simdgroup prompt attention (993cebd3) is a Mac step for M1-M4."
     },
     {
       "repo": "https://github.com/basecompute/baseRT",
@@ -4950,7 +4950,7 @@
       "commit": "2bc9a23d",
       "reviewed_commit": "2bc9a23d92354dc422804c85d32c6716352277cd",
       "reviewed_date": "2026-10-26",
-      "review_reason": "No commits after 2bc9a23d (2026-09-28); per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. The complete tool call inside a never-closed reasoning block (049501d) is adopted in streaming.py extract_thinking."
+      "review_reason": "No commits after 2bc9a23d (2026-09-28); per-row outcome in docs/archive/reviews/UPSTREAM_ADOPTION_2026-10-26.md. The complete tool call inside a never-closed reasoning block (049501d) is adopted in streaming.py extract_thinking."
     },
     {
       "repo": "https://github.com/ddalcu/mlx-serve",
@@ -5126,7 +5126,7 @@
       "commit": "991266ad300f47a3b9f21e62ff5bdb679215e758",
       "reviewed_commit": "991266ad300f47a3b9f21e62ff5bdb679215e758",
       "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 review, per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Adopted: generation_config suppress_tokens (0de8927), declared property order in the tool-grammar cache key (d02948b), last-position-only prefill in the jump-forward loop (3615fe4). Verified or pinned: Gemma nested tool arguments (0754e10), linear end-tag scan (a1f575d), held stop text flush (4ea4225). Not applicable: rotating-cache rewind (12d935f) and Qwen3-VL mask after rotation (0ea4465). Open Mac steps: reasoning-history prefix identity (e9c8500), per-chunk clear_cache (991266a). GDN eps (c408452) is bump-coupled. First review 2026-10-26; nothing adopted. Candidates to audit: GDN q/k L2-norm eps (c408452), exact prefix rewind in rotating KV caches (12d935f), clearing the buffer cache after each prefill chunk (991266a), flushing held-back stop text at stream end (4ea4225), Qwen reasoning history for cache reuse (e9c8500). Audited 2026-10-26: c408452 (q/k norm eps D times too large) is the same fix as mlx-vlm b8bf04c; kernels/gdn_qk_eps.py renders the installed mlx-vlm's epsilon into the fused norm and the prework RMS arm (unchanged on the pinned 0.7.8); the L2 arms already use mlx-lm's sum + 1e-6."
+      "review_reason": "2026-10-26 review, per-row outcome in docs/archive/reviews/UPSTREAM_ADOPTION_2026-10-26.md. Adopted: generation_config suppress_tokens (0de8927), declared property order in the tool-grammar cache key (d02948b), last-position-only prefill in the jump-forward loop (3615fe4). Verified or pinned: Gemma nested tool arguments (0754e10), linear end-tag scan (a1f575d), held stop text flush (4ea4225). Not applicable: rotating-cache rewind (12d935f) and Qwen3-VL mask after rotation (0ea4465). Open Mac steps: reasoning-history prefix identity (e9c8500), per-chunk clear_cache (991266a). GDN eps (c408452) is bump-coupled. First review 2026-10-26; nothing adopted. Candidates to audit: GDN q/k L2-norm eps (c408452), exact prefix rewind in rotating KV caches (12d935f), clearing the buffer cache after each prefill chunk (991266a), flushing held-back stop text at stream end (4ea4225), Qwen reasoning history for cache reuse (e9c8500). Audited 2026-10-26: c408452 (q/k norm eps D times too large) is the same fix as mlx-vlm b8bf04c; kernels/gdn_qk_eps.py renders the installed mlx-vlm's epsilon into the fused norm and the prework RMS arm (unchanged on the pinned 0.7.8); the L2 arms already use mlx-lm's sum + 1e-6."
     },
     {
       "repo": "https://github.com/vllm-project/vllm-metal",
@@ -5151,7 +5151,7 @@
       "commit": "01047d75cc2aa3ab48dd9dbc3bff9c2d4692d49a",
       "reviewed_commit": "01047d75cc2aa3ab48dd9dbc3bff9c2d4692d49a",
       "reviewed_date": "2026-10-26",
-      "review_reason": "2026-10-26 review, per-row outcome in docs/reports/UPSTREAM_ADOPTION_2026-10-26.md. Adopted: malformed Anthropic tool_choice answers 400 (465299e9, 7e5ee46). Verified: singleton prompt arrays in completions (212f31e4) are already accepted."
+      "review_reason": "2026-10-26 review, per-row outcome in docs/archive/reviews/UPSTREAM_ADOPTION_2026-10-26.md. Adopted: malformed Anthropic tool_choice answers 400 (465299e9, 7e5ee46). Verified: singleton prompt arrays in completions (212f31e4) are already accepted."
     },
     {
       "repo": "https://github.com/incoai/splash",

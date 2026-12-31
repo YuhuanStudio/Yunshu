@@ -1460,7 +1460,7 @@ tested memory guidance for 128 GB and tight hosts. Outputs of speculation on and
   path; a missing `previous_response_id` ancestor is a `404`; a malformed Anthropic `tool_choice` is a `400`.
 - Removed: `YUNSHU_ROUND_DRIVER`, `YUNSHU_ROUND_PREFILL_CHUNK` and `YUNSHU_MTP_ROW_EXACT` (measured slower than the
   default), and unused dependencies; mlx-lm is now >= 0.32.2. New: `YUNSHU_GRAMMAR_PREWARM` (on; about 0.45 GiB per
-  mask width). Review notes and the per-path merge checklist: [handoff](docs/reports/HANDOFF_REVIEW_2026-10-26.md).
+  mask width). Review notes and the per-path merge checklist: [handoff](docs/archive/reviews/HANDOFF_REVIEW_2026-10-26.md).
 
 ### Performance
 
@@ -1657,7 +1657,7 @@ and cold 32K TTFT versus Splash 1.3.2.
   overflows the input buffer, and a cancelled reply stays in the conversation. Token budgets count natively rendered
   tool schemas. Grammar dead ends, full stream queues and failed admissions fail only their own request. The SSD
   prefix cache no longer keeps every written prompt in RAM. The serving paths carry the same fixes, with the
-  exceptions listed in the [handoff](docs/reports/HANDOFF_REVIEW_2026-10-26.md#what-a-unified-path-must-keep).
+  exceptions listed in the [handoff](docs/archive/reviews/HANDOFF_REVIEW_2026-10-26.md#what-a-unified-path-must-keep).
 
 ### Security
 
