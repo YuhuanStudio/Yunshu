@@ -82,7 +82,9 @@ export function usePolled<T>(
     const once = createSingleFlight(async () => {
       if (
         document.visibilityState === "visible" &&
-        (viaPush || !topic || !pushLive(connection, topic))
+        // a page opened while the stream is live has nothing yet: the stream says nothing new to it
+        // until something changes, so it asks (answered from the stream's own last payload)
+        (viaPush || !topic || last === null || !pushLive(connection, topic))
       ) {
         try {
           const v = await loadRef.current(connection, controller.signal);
