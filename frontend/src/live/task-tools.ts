@@ -84,7 +84,7 @@ export function taskTools(host: ToolHost): LiveTool[] {
   const kinds = bus.kinds();
   const delegate: LiveTool = {
     name: "delegate_task",
-    description: `Hand work to the background. Returns at once. The task hears none of this talk and may be given none of the person's words, so the request must carry every name, number and detail they gave, in full sentences. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
+    description: `Hand work to the background: careful calculation, looking something up, a long text, work on files, a picture. What you can say yourself in a few sentences, also a list or an explanation, you say yourself. Returns at once. The task hears none of this talk and may be given none of the person's words, so the request must carry every name, number and detail they gave, in full sentences. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
     parameters: params(
       {
         kind: { type: "string", enum: kinds },

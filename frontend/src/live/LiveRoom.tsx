@@ -625,7 +625,8 @@ export function Call({
         status={words_}
         captions={
           captions ? (
-            <>
+            // the shell lays its words side by side: what is said of the captions stands over them
+            <div className="flex w-full flex-col items-center gap-2">
               {now.wordless && (
                 <p
                   className="text-muted-foreground text-center text-xs"
@@ -657,7 +658,7 @@ export function Call({
                   interrupted: t("studio.live.interrupted"),
                 }}
               />
-            </>
+            </div>
           ) : undefined
         }
         picture={shown || undefined}
