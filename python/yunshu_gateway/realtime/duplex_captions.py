@@ -148,7 +148,16 @@ class Captions:
             text = await self.s._transcribe_with_deltas(
                 item_id, _asr_call(asr.transcribe, path, kw), _wav_seconds(path)
             )
-            if text and self.s.conversation.has_item(item_id):
+            if not text:
+                # The shared helper emits nothing for silence; this path already announced its item.
+                await self.live.send(
+                    "conversation.item.input_audio_transcription.completed",
+                    item_id=item_id,
+                    content_index=0,
+                    transcript="",
+                    usage={"type": "duration", "seconds": round(_wav_seconds(path), 2)},
+                )
+            if self.s.conversation.has_item(item_id):
                 self.s.conversation.get_item(item_id).content[0]["transcript"] = text
         finally:
             with contextlib.suppress(OSError):

@@ -909,3 +909,31 @@ async def test_caption_cancel_waits_for_recognition_before_removing_its_wav(sess
     await s._duplex.close()
     assert ears.cleaned and ears.existed_during_cleanup
     assert not ears.path.exists()
+
+
+@pytest.mark.asyncio
+async def test_an_empty_caption_still_finishes_the_created_item(session):
+    class QuietEars:
+        async def transcribe(self, path):
+            return {"text": ""}
+
+    s, engine, socket = captions_session(session, QuietEars())
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "ears"}},
+        }
+    )
+    await talk(s, engine, [8000, 0, 0])
+    await s._duplex.captions.worker
+    created = [e for e in socket.sent if e["type"] == "conversation.item.created"]
+    completed = [
+        e for e in socket.sent if e["type"].endswith("transcription.completed")
+    ]
+    assert len(created) == len(completed) == 1
+    assert completed[0]["item_id"] == created[0]["item"]["id"]
+    assert completed[0]["transcript"] == ""
+    assert (
+        s.conversation.get_item(completed[0]["item_id"]).content[0]["transcript"] == ""
+    )
+    await s._duplex.close()
