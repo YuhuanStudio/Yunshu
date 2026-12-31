@@ -156,6 +156,10 @@ class AgentManager:
         try:
             session.process = adapter.create(spec, session.emit)
             await session.process.start()
+            if session.id not in self.sessions or session.state == "closed":
+                raise HarnessError(
+                    "The session was closed while the agent was starting."
+                )
             if proc := getattr(session.process, "proc", None):
                 await asyncio.to_thread(orphans.record, proc.pid)
                 # a harness that dies by itself must not leave its children until the session is closed

@@ -37,7 +37,7 @@ from acp.schema import (
     TextResourceContents,
 )
 
-from .. import events
+from .. import events, orphans
 from ..harness import (
     LINE_LIMIT,
     Adapter,
@@ -322,6 +322,11 @@ class AcpProcess(HarnessProcess):
         except OSError as e:
             raise HarnessError(f"{self.argv[0]} could not start: {e}") from e
         assert self.proc.stdin and self.proc.stdout and self.proc.stderr
+        # recorded now: a console killed while the agent starts must still find it at the next start
+        await asyncio.to_thread(orphans.record, self.proc.pid)
+        if self._closed:
+            await stop_tree(self.proc)
+            raise HarnessError("The session was closed while the agent was starting.")
         self.conn = connect_to_agent(self, self.proc.stdin, self.proc.stdout)
         self._tasks.append(
             asyncio.create_task(

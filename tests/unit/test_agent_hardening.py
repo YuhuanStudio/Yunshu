@@ -11,6 +11,7 @@ import pytest
 from tests.unit.test_agent_acp import asks, make, said, turn, until  # noqa: F401
 from yunshu_console.agent.adapters.acp import _plain_file
 from yunshu_console.agent.harness import HarnessError, search_path
+from yunshu_console.agent.manager import AgentManager
 
 
 async def test_an_edit_of_several_files_goes_unasked_only_when_all_are_plain(make):
@@ -106,3 +107,30 @@ def test_programs_are_never_looked_up_relative_to_the_project(monkeypatch):
         assert all(os.path.isabs(p) for p in search_path().split(os.pathsep))
     finally:
         search_path.cache_clear()
+
+
+async def test_a_session_closed_while_its_agent_starts_leaves_nothing_running(
+    make, monkeypatch
+):
+    started: list[asyncio.subprocess.Process] = []
+    real = asyncio.create_subprocess_exec
+
+    async def slow(*argv, **kwargs):
+        for session in list(managers[0].sessions.values()):
+            await managers[0].close(session)
+        started.append(await real(*argv, **kwargs))
+        return started[-1]
+
+    managers: list = []
+    init = AgentManager.__init__
+
+    def keep(self, adapters):
+        init(self, adapters)
+        managers.append(self)
+
+    monkeypatch.setattr(AgentManager, "__init__", keep)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", slow)
+    with pytest.raises(HarnessError, match="closed"):
+        await make()
+    await until(lambda: started[0].returncode is not None)
+    assert not managers[0].sessions
