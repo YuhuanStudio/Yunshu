@@ -72,6 +72,8 @@ classifiers = [
 # model classes (APC and speculative decode are its modules too). The audio and embeddings backends (mlx-audio,
 # mlx-embeddings) are OPTIONAL EXTRAS.
 dependencies = [
+    # Upper bounds: each stops below the minor after the one in uv.lock, so an install does not get a release the
+    # tests never ran. Raise a cap together with the lock.
     # ── Apple ML Stack ──
     # The official PyPI release, exactly: the Metal kernels and ports are qualified against it.
     "mlx==0.33.0",
@@ -80,8 +82,8 @@ dependencies = [
     # mlx-lm stays a library for what is outside the generation path: the tokenizer wrapper and chat templates, the sampler helpers, the LoRA tuner
     "mlx-lm>=0.32.2",
     # ── Model / Tokenizer ──
-    "transformers>=5.24.1",
-    "tokenizers>=0.23.2",
+    "transformers>=5.24.1,<5.25",
+    "tokenizers>=0.23.2,<0.24",
     "safetensors>=0.5.0",
     # greenlet: expert_stream.layer_major runs the prefill spans of one prompt as coroutines on ONE thread (the MLX
     # stream and the model's per-call state stay thread-bound) so each streamed layer's experts are read once per
@@ -90,36 +92,36 @@ dependencies = [
     "greenlet>=3.0",
     # The console's coding agent speaks the Agent Client Protocol to most agents (Apache-2.0, 250 KB, needs only pydantic).
     "agent-client-protocol>=1.2,<2",
-    "huggingface-hub>=1.33.0",
+    "huggingface-hub>=1.33.0,<1.34",
     # ── API Framework ──
-    "fastapi>=0.168.0",
-    "uvicorn[standard]>=0.34.0",
+    "fastapi>=0.168.0,<0.169",
+    "uvicorn[standard]>=0.34.0,<0.57",
     "pydantic>=2.11.0",
     "httpx>=0.28.0",
-    "pypdf>=6.0.0",
-    "pypdfium2>=5.0.0",
+    "pypdf>=6.0.0,<7.4",
+    "pypdfium2>=5.0.0,<5.16",
     "regex>=2024.11.6",  # bounded-time crawler selectors
     "pycountry>=24.6.1",  # provider country mapping
     "langdetect>=1.0.9",  # CPU-only strict language filter
     "trafilatura==2.1.0",  # Apache-2.0, verified upstream/PyPI (>=1.8 required).
     "websockets>=15.0.0",
     # ── Observability ──
-    "prometheus-client>=0.22.0",
+    "prometheus-client>=0.22.0,<0.27",
     "xxhash>=3.4.0",  # KV block chain hash; the only hash (stable keys)
     # ── Numerical ──
-    "numpy>=1.24.0",
+    "numpy>=1.24.0,<2.6",
     "scipy>=1.15.0",
     # ── CLI ──
-    "typer>=0.15.0",
+    "typer>=0.15.0,<0.30",
     "rich>=13.0.0",
     "prompt_toolkit>=3.0.50",  # chat REPL line editor: multi-line input, history, completion
     # ── System ──
     "psutil>=5.9.0",
     "tqdm>=4.66.0",
     "python-multipart>=0.0.27",
-    "openai>=2.33.0",
+    "openai>=2.33.0,<3.69",
     "jsonschema>=4.26.0",
-    "llguidance>=1.9.1",
+    "llguidance>=1.9.1,<1.10",
     "packaging>=24.0",
 ]
 
@@ -131,7 +133,7 @@ Issues = "https://github.com/YuhuanStudio/Yunshu/issues"
 Changelog = "https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-webrtc = ["aiortc>=1.17,<2"]
+webrtc = ["aiortc>=1.17,<1.18"]
 web-render = ["playwright>=1.48,<2"]
 # Vision / VLM / OCR: image inputs (mlx-vlm itself is a core dependency).
 vision = [
@@ -142,12 +144,16 @@ vision = [
 # The upper bound is deliberate: mflux_layer.py stands on private names of mflux. Raise it with its tests.
 imagegen = [
     "mflux>=0.24.0,<0.25",
+    # pulled in by mflux; named only to stay on the tested minor
+    "torch>=2.1.0,<2.16",
 ]
 # Audio: speech-to-text (ASR) + text-to-speech (TTS) via mlx-audio.
 # Also the backbone for the Realtime voice WebSocket.
 audio = [
     # Kokoro TTS text processing (mlx-audio imports it lazily; Apache-2.0, hexgrad/misaki).
     "misaki[en,zh]>=0.9.4,<1",
+    # pulled in by misaki's text packages; named only to stay on the tested minor
+    "torch>=2.1.0,<2.16",
     "mlx-audio>=0.6.10",
     # Voice enrollment decodes recordings directly; mlx-audio no longer pulls this in.
     "soundfile>=0.12",
@@ -173,7 +179,7 @@ audio-ja = [
 # position_ids patch is gone.
 omni = [
     "mlx-vlm>=0.8.6",
-    "torch>=2.1.0",
+    "torch>=2.1.0,<2.16",
     "torchvision>=0.16.0",
     "Pillow>=10.0.0",
 ]
@@ -184,7 +190,7 @@ embeddings = [
 # Image generation pipelines. Absent → /v1/images/generations returns an honest 503
 # instead of placeholder bytes.
 generation = [
-    "torch>=2.1.0",
+    "torch>=2.1.0,<2.16",
     "torchvision>=0.16.0",
     "Pillow>=10.0.0",
 ]
