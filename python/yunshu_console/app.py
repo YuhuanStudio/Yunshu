@@ -174,7 +174,7 @@ def _holds_agent_key(headers) -> bool:
     token = settings.get("YUNSHU_AUTH_TOKEN")
     if token and tokens_equal(presented, str(token)):
         return True
-    return _key_reader().has_scope(presented, "admin")
+    return bool(_key_reader().has_scope(presented, "admin"))
 
 
 _VERDICT_TTL_S = 5.0
