@@ -691,3 +691,36 @@ def test_a_reference_recording_of_another_rate_is_resampled(tmp_path, monkeypatc
     monkeypatch.setattr(live_module, "DuplexSession", lambda *a: None)
     backend = live_module.LiveBackend(None, None, speaker, "alloy", "", [], 0)
     assert backend.voice.shape == (16000,)
+
+
+def test_old_pictures_leave_a_long_conversation_and_the_rest_keeps_its_places(live):
+    from mlx_vlm.models.cache import KVCache
+
+    full = [layer for layer in live.cache if isinstance(layer, KVCache)]
+    assert full
+    held, used = full[0].offset, live.fed_tokens
+    capacity = full[0].keys.shape[2]
+    spans = [(held - 12, held - 8), (held - 6, held - 2)]
+    before = mx.array(full[0].keys[..., :held, :])
+    live.pictures = list(spans)
+    live.config.picture_tokens = 7  # eight are held: the oldest goes
+    live._forget_pictures()
+    assert [full[0].offset, live.fed_tokens] == [held - 4, used - 4]
+    assert full[0].keys.shape[2] == capacity  # the call's capacity stays reserved
+    kept = mx.concatenate(
+        [before[..., : held - 12, :], before[..., held - 8 :, :]], axis=2
+    )
+    assert mx.array_equal(full[0].keys[..., : held - 4, :], kept)
+    assert live.pictures == [(held - 10, held - 6)]
+
+
+def test_a_second_after_a_whole_word_does_not_glue_the_next_one_to_it(live):
+    scores = mx.zeros(256)
+    letter = live.tokenizer.vocab["a"]
+    space = live.tokenizer.vocab[" "]
+    scores[letter] = 30.0
+    scores[space] = 20.0
+    live.rng = mx.random.key(0)
+    live.said = []
+    assert live._draw(mx.array(scores)) == letter
+    assert live._draw(mx.array(scores), new_word=True) == space

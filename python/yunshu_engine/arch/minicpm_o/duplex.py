@@ -14,6 +14,7 @@ import copy
 import json
 import re
 import secrets
+import string
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from typing import cast
@@ -63,6 +64,9 @@ class DuplexConfig:
     )
     video: bool = False
     context_tokens: int = 32768
+    # With more tokens of pictures than this, the oldest quarter goes: a picture has about 66 and as many again
+    # for each close-up, and every pass reads all that is kept. 0: all stay.
+    picture_tokens: int = 8000
     seed: int | None = None
 
 
@@ -176,6 +180,12 @@ class DuplexSession:
         self.image_processor = copy.copy(processor.image_processor)
         self.never_drawn = mx.array(sorted(never_drawn))
         self.not_text = mx.array([ids["tts_pad"], ids["chunk_eos"]])
+        letters = tuple(string.ascii_letters)
+        vocab = self.tokenizer.get_vocab().items()
+        self.no_space = mx.array(
+            [token_id for token, token_id in vocab if token.startswith(letters)],
+            mx.uint32,
+        )
         self.not_repeated = {
             *ids.values(),
             *slots,
@@ -276,10 +286,12 @@ class DuplexSession:
         self.rng, key = mx.random.split(self.rng)
         return mx.random.categorical(logits, key=key).item()
 
-    def _draw(self, logits, can_wait=False):
+    def _draw(self, logits, can_wait=False, new_word=False):
         """The next text token. The end of a second is drawn from all tokens first.
 
         can_wait: a second without words is possible, for example until a tool answers.
+        new_word: the second before ended with a whole word. With tools and pictures the model sometimes leaves out the
+        space here and then goes on doing so, in OpenBMB's own engine too when that has the same opening text.
         """
         settings = self.config
         logits[self.never_drawn] = -mx.inf
@@ -289,6 +301,8 @@ class DuplexSession:
         if drawn == self.ids["chunk_eos"]:
             return drawn
         logits[self.not_text] = -mx.inf
+        if new_word and self.no_space.size:
+            logits[self.no_space] = -mx.inf
         recent = sorted(set(self.said[-settings.repetition_window :]))
         if settings.repetition_penalty != 1 and recent:
             recent = mx.array(recent)
@@ -312,7 +326,8 @@ class DuplexSession:
         seed = self.config.seed
         self.rng = mx.random.key(secrets.randbits(32) if seed is None else seed)
         self.said = []
-        self.in_turn = self.cut = self.hushed = False
+        self.in_turn = self.cut = self.hushed = self.whole_word = False
+        self.pictures: list[tuple[int, int]] = []  # where they lie in the cache
         self.speech_cache = None
         self.speech_said: list[int] = []  # the voice's memory of this spoken turn
         self.held: list[tuple[int, mx.array]] = []  # part of a character, until whole
@@ -428,6 +443,35 @@ class DuplexSession:
         self.silent_open = self.wire is None
         return [ids["silent_full"], ids["silent_end"]]
 
+    def _forget_pictures(self):
+        """Take the oldest pictures out of the conversation: the places of everything else stay as they are, and the
+        linear layers keep what they made of the pictures."""
+        limit = self.config.picture_tokens
+        size = sum(end - start for start, end in self.pictures)
+        if not limit or size <= limit:
+            return
+        gone = []
+        while size > limit * 3 // 4:  # several at once, because this takes a moment
+            gone.append(self.pictures.pop(0))
+            size -= gone[-1][1] - gone[-1][0]
+        starts = [0, *(end for _, end in gone)]
+        shift = sum(end - start for start, end in gone)
+        for layer in self.cache:
+            if isinstance(layer, KVCache):
+                stops = [*(start for start, _ in gone), layer.offset]
+                length = layer.offset - shift
+                # in place, so that the reserved capacity of the call stays
+                for name in ("keys", "values"):
+                    held = getattr(layer, name)
+                    held[..., :length, :] = mx.concatenate(
+                        [held[..., a:b, :] for a, b in zip(starts, stops, strict=True)],
+                        axis=2,
+                    )
+                    mx.eval(held)
+                layer.offset = length
+        self.fed_tokens -= shift
+        self.pictures = [(start - shift, end - shift) for start, end in self.pictures]
+
     def _mark(self):
         """The place in the conversation, to come back to."""
         states = [
@@ -540,7 +584,11 @@ class DuplexSession:
         }
         parts = [self._embed([ids["unit"]])]
         if picture is not None:
+            self._forget_pictures()
             parts.append(self._see(picture, max_slices))
+            full = next(layer for layer in self.cache if isinstance(layer, KVCache))
+            seen = full.offset + 1  # after the start of the second
+            self.pictures.append((seen, seen + parts[-1][0].shape[1]))
         parts += [self._embed([ids["user"]]), self._hear(second)]
         start = [ids["user_end"], *self._take_events(), ids["reply"]]
         logits = self._logits((yield from self._feed(*parts, self._embed(start))))
@@ -566,13 +614,18 @@ class DuplexSession:
         if not speaking:
             return (yield from self._finish([ids["listen"]], result))
         can_wait = bool(self.config.tools) and self.in_turn
+        self.whole_word &= self.in_turn
+        new_word = self.whole_word
         self.in_turn = True
         hidden = yield from self._feed(self._embed([ids["speak"]]))
         tokens: list[int] = []
         states: list[mx.array] = []
         last = ids["chunk_eos"]
         for _ in range(self.config.max_tokens_per_second - 2):
-            token = self._draw(self._logits(hidden), can_wait and (not tokens))
+            first = not tokens
+            token = self._draw(
+                self._logits(hidden), can_wait and first, new_word and first
+            )
             if token in (ids["chunk_eos"], ids["chunk_tts_eos"]):
                 last = token
                 break
@@ -585,6 +638,8 @@ class DuplexSession:
         self.generated_tokens += len(tokens)
         tokens, states = self._whole_characters(tokens, states, result.turn_end)
         result.text = self.tokenizer.decode(tokens, skip_special_tokens=True)
+        if result.text:
+            self.whole_word = result.text[-1] in string.ascii_letters + ",.!?;:"
         self.in_turn = not result.turn_end
         if self.tts is not None:
             result.speech_tokens = yield from self._speak(
@@ -695,6 +750,7 @@ class DuplexSession:
         self.said.clear()
         self.speech_said = []
         self.held = []
+        self.pictures = []
         self.events.clear()
         self.running.clear()
         self.answered.clear()

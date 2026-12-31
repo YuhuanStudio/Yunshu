@@ -2208,12 +2208,12 @@
       "upstream_paths": [
         "mlx_vlm/models/minicpmo5_5/duplex.py"
       ],
-      "commit": "97ff1fe4b9ccf42844f908bbf515016285be01cb",
+      "commit": "e172004a1a37b060997c71b91f0fff6c5917c067",
       "license": "MIT AND Apache-2.0",
       "status": "rewritten",
       "status_reason": "Taken from the fork's branch minicpm-o-5.5-live (MIT, a port of OpenBMB's Apache-2.0 cap_duplex / cap_fc_duplex / fc_protocol) and reshaped into continuations of the round driver; not a whole-file sync.",
       "source_reference": "minicpm-o55-fork/mlx_vlm/models/minicpmo5_5/duplex.py",
-      "source_sha256": "738e88c3647718836c38d28889c6cbdc9ae996b153ed63bfff03eaf55b590df1",
+      "source_sha256": "13a3ff1f86269630adfea9813cf58270333bcf576e5a3a106e92d2836b4c756b",
       "local_changes": [
         "Each text/speech forward yields to the existing round driver; checkpoint-local streaming audio and voice assets; finite preallocated live context with explicit refusal instead of silent truncation."
       ],
@@ -5398,7 +5398,7 @@
         "mlx_vlm/models/minicpmo5_5/*.py"
       ],
       "why": "the MLX live-talk session of MiniCPM-o 5.5 is taken from this fork's branch minicpm-o-5.5-live",
-      "commit": "97ff1fe4b9ccf42844f908bbf515016285be01cb",
+      "commit": "e172004a1a37b060997c71b91f0fff6c5917c067",
       "reviewed_date": "2026-12-31"
     },
     {
