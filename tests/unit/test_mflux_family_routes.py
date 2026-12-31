@@ -1,6 +1,7 @@
 """The declared family controls what the HTTP routes offer, forward and refuse."""
 
 import base64
+import json
 
 import pytest
 
@@ -80,7 +81,6 @@ def test_prompt_enhancement_reaches_only_a_capable_model(monkeypatch, route):
     [
         ("negative_prompt", "bad"),
         ("enhance_prompt", True),
-        ("partial_images", 1),
         ("background", "transparent"),
     ],
 )
@@ -123,3 +123,41 @@ def test_softness_is_refused_by_name_for_other_edits(monkeypatch):
     )
     assert response.status_code == 400 and "softness" in response.text
     assert calls == []
+
+
+@pytest.mark.parametrize("partial", [0, 2])
+@pytest.mark.parametrize("route", ["generations", "edits"])
+def test_a_model_with_no_halfway_picture_streams_the_finished_one(
+    monkeypatch, route, partial
+):
+    # OpenAI allows fewer partial images than asked for, none included
+    client, _ = client_for(monkeypatch, KLEIN)
+    body = {
+        "model": "test",
+        "prompt": "a fox",
+        "size": "64x64",
+        "stream": True,
+        "partial_images": partial,
+    }
+    if route == "edits":
+        body["image"] = base64.b64encode(_png("red")).decode()
+    response = client.post(f"/v1/images/{route}", json=body)
+    assert response.status_code == 200, response.text
+    kind = "image_generation" if route == "generations" else "image_edit"
+    assert [
+        line[7:] for line in response.text.splitlines() if line.startswith("event: ")
+    ] == [f"{kind}.completed"]
+
+
+def test_the_progress_stream_of_such_a_model_is_its_finished_picture(monkeypatch):
+    client, calls = client_for(monkeypatch, KLEIN)
+    response = client.post(
+        "/v1/images/generations/stream",
+        json={"model": "test", "prompt": "a fox", "size": "64x64"},
+    )
+    assert response.status_code == 200, response.text
+    lines = [x[6:] for x in response.text.splitlines() if x.startswith("data: ")]
+    assert lines[-1] == "[DONE]" and len(lines) == 2
+    final = json.loads(lines[0])
+    assert final["is_final"] and base64.b64decode(final["image"]).startswith(b"\x89PNG")
+    assert calls[0]["num_inference_steps"] == KLEIN.steps

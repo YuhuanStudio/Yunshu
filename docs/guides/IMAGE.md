@@ -35,8 +35,8 @@ in `arch/formats/picture_families.py`. Their default model calls and quantizatio
 | Ming | generations: `prompt`, `size`, `seed`, steps, `guidance_scale` (default 1), `background: transparent` | reference edits, `mask`, `negative_prompt`, `softness`, ControlNet, LoRA, halfway previews, prompt enhancement, custom scheduler |
 
 All retain `n`, output format/compression and opt-in `embed_metadata`. `stream: true` on generations/edits can deliver a
-final picture for the native families; `partial_images` and the dedicated progress-stream endpoint require a preview
-decoder and are refused for those four. Unknown fields are refused even if mflux's command line accepts them.
+final picture for the native families. They have no halfway-picture decoder: `partial_images` above 0 is accepted and
+none are sent (OpenAI allows fewer than asked), and the progress stream sends the finished picture alone. Unknown fields are refused even if mflux's command line accepts them.
 LoRA is refused for these new declarations until its mapping and cleanup have their own tests; upstream support alone
 does not make it offered here. The full catalog distinguishes that from the two existing models' tested adapters.
 
@@ -342,6 +342,6 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | stop making pictures when the battery runs low | `--battery-percentage-stop-limit` | not yet |
 | write the picture to a file you name | `--output`, `--save-full-image`, `--format`, `--dir` | no — the reply carries the picture (b64_json or url); a server does not write to a path a caller names |
 | the settings saved inside the picture | `--config-from-metadata`, `--no-metadata` | yes — `embed_metadata` on a picture request, or `YUNSHU_IMAGE_METADATA`; off unless asked, because a prompt inside a file somebody shares is told to everybody |
-| pictures of the halfway steps | `--stepwise-image-output-dir` | yes for Z-Image and Qwen-Image-2.1 (plain/Turbo): `preview_interval` on the progress stream, or `stream` with `partial_images` on generations; other declared models refuse halfway pictures by name |
+| pictures of the halfway steps | `--stepwise-image-output-dir` | yes for Z-Image and Qwen-Image-2.1 (plain/Turbo): `preview_interval` on the progress stream, or `stream` with `partial_images` on generations; other declared models send no halfway picture, only the finished one |
 | mflux's own command-line tools | `--make-conf`, `--command`, `--fix`, `--hf-symlink`, `--config`, `--resume`, `--dry-run`, `--paths`, `--json`, `--print`, `--update`, `--check` | no — options of mflux's own commands (completions, checks, library, conversion, training) |
 <!-- END mflux-surface -->
