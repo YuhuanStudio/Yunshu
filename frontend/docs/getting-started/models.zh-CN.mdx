@@ -78,7 +78,7 @@ yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve ~/.yunshu/models/mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-**多模型模式。** 指定 `--models-dir`（或 `-d`），服务目录中找到的模型。模型在启动时注册，并在请求指名时才按需加载。`GET /v1/models` 会列出可用的 id。
+**多模型模式。**不指定模型时，`yunshu serve` 会提供模型目录和 Hugging Face 缓存里的所有模型。 指定 `--models-dir`（或 `-d`），服务目录中找到的模型。模型在启动时注册，并在请求指名时才按需加载。`GET /v1/models` 会列出可用的 id。
 
 ```bash
 yunshu serve --models-dir ~/.yunshu/models
@@ -94,7 +94,7 @@ yunshu model load mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu model unload mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-这些命令会调用 `POST /v1/models/load` 与 `POST /v1/models/unload/{model_id}`。它们属于操作性端点：未设置 `YUNSHU_AUTH_TOKEN` 时会被拒绝，因此请在服务器设置 token，并在运行 CLI 的 shell 中导出相同的值。参见[模型 API](/docs/api/models)。
+这些命令会调用 `POST /v1/models/load` 与 `POST /v1/models/unload/{model_id}`。它们属于操作性端点：没有 token 也没有密钥时只响应这台 Mac。设置了 token 之后，请在运行 CLI 的 shell 中导出相同的值。参见[模型 API](/docs/api/models)。
 
 ## 相关页面
 

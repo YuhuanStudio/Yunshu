@@ -15,17 +15,29 @@ Yunshu loads MLX checkpoints. It detects what kind of model a folder holds from 
 | Generic vision-language | Other `mlx-vlm` models | Served by the batch runner. Model-specific media, template and capability limits apply. |
 | Other modalities | Speech, embeddings, ranking, OCR, image generation | Available through their own engines and optional extras; see below. |
 
-Refused at load, with a clear `ModelLoadError` in the model card `error` field and the server start-up reason and no weights loaded: diffusion language models (`model_type` `diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`), because Yunshu decodes autoregressively and would emit garbage; and image checkpoints in a flat layout without a `transformer/` directory (Lance / Wan), because the image engine loads only the Z-Image pipeline layout.
+Refused at load, with a clear `ModelLoadError` in the model card `error` field and the server start-up reason and no weights loaded: diffusion language models (`model_type` `diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`), because Yunshu decodes autoregressively and would emit garbage; and image checkpoints in a flat layout without a `transformer/` directory (Lance / Wan).
 
-## Serving paths
+## Families and example checkpoints
 
-| Path | Used for | Behavior |
+| Family | Example checkpoint | Notes |
 |---|---|---|
-| batch runner | Every model served through `mlx-vlm`, including the Qwen3.5 / 3.6 / 3.8 family when it is loaded with the `vision` extra | Continuous batching of rows with per-request sampling; each prompt is prefilled in atoms on its row's own caches. Automatic prefix cache for families with a restorable checkpoint (including scoped exact-window support), keyed also on image and audio features, with an optional SSD tier. Accepts image, audio and video input. |
-| Speculative drafting (Qwen3.5 family and Flash-Next) | `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, Qwen4 | MTP or DFlash drafting on the round driver's packed rows, using batch-invariant decode and verify kernels so that output with drafting on matches output with drafting off. `YUNSHU_MTP` (default on) and `YUNSHU_DRAFT` control it. Concurrent rows draft together. |
-| batch runner, text mode | Text-only models | Rows of the round driver on the dense or generic layer, batched with concurrent rows and with the prefix cache. |
+| Qwen3.8-27B | `Jundot/Qwen3.8-27B-oQ4e-mtp` | Tuned. MTP head, or a DFlash2 drafter if one is installed. |
+| Qwen4-35B-A3B | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | Tuned. 35 GB on disk, pictures work, very long conversations. |
+| Qwen3.8-Flash-Next | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | Tuned. 77 GB on disk; needs a large-memory Mac. `yunshu prepare` speeds up cold starts. |
+| Other Qwen3.5 / 3.6 | `mlx-community/Qwen3.5-9B-MLX-4bit` | Same engine and cache; drafting if the checkpoint has an MTP head. |
+| GLM-5.3, DeepSeek-V4-Flash | | Large models; experts can be streamed from the SSD. |
+| Gemma 4, Qwen-VL, Qwen-Omni and other mlx-vlm models | | Pictures, audio and video where the model takes them. |
+| MiniCPM-o 5.5 | converted on your Mac | Text, pictures, video, recordings; spoken answers. See [MiniCPM-o 5.5](/docs/guides/minicpm-o). |
+| MiniCPM5, MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | Tools and thinking; the V models take pictures and video. |
+| Pictures | Z-Image, Qwen-Image 2.1, FLUX.2 klein, SeedVR2 | See [Pictures](/docs/guides/pictures). |
+| Video | MiniMax-H3 | Text to video with sound; its licence excludes the EU, UK, South Korea and the US. |
+| Speech to text | Whisper, Qwen3-ASR, Cohere Transcribe 2 and Nano | Long recordings run in slices. |
 
-Limits of the VLM path: LoRA adapters and custom logits processors are rejected for vision-language models. Which speculative path will be used for a Qwen3.5-family model is shown by `yunshu doctor -m <model>` (the `speculative` row) and by the startup log.
+## Serving path
+
+Every language and vision-language model is served the same way: each request is a row in a shared batch, with its own sampling, a prefix cache where the model's cache restores exactly, and pictures, audio and video in the same prompt. The packed Qwen3.5 and Flash-Next layers add speculative decoding (`YUNSHU_MTP`, `YUNSHU_DRAFT`), also with several requests at once; other models use a generic layer.
+
+A `lora_adapter` request works on text-only checkpoints of the generic or dense layer; other models refuse it. `yunshu doctor -m <model>` says which speculative path a Qwen3.5-family model will use.
 
 ## Modalities and the routes that use them
 
@@ -41,9 +53,9 @@ Detection runs on the model folder. The extra column names the optional install 
 | OCR | Models whose type or name contains `ocr` | `POST /v1/ocr` | `vision` | <Support status="supported">supported</Support> |
 | Embeddings | `mlx-embeddings` models, EmbeddingGemma 2, Qwen3-VL-Embedding | `POST /v1/embeddings` | `embeddings` | <Support status="supported">supported</Support> |
 | Reranking and scoring | Cross-encoder rerankers, sequence-classification heads | `POST /v1/rerank`, `POST /v1/classify`, `POST /v1/score` | depends on the model (`embeddings` or `vision`) | <Support status="supported">supported</Support> |
-| Image generation | `flux`, `sd3`, `sdxl`, `z_image` | `POST /v1/images/generations`, `POST /v1/images/edits`, `POST /v1/images/variations` | `generation` | <Support status="supported">supported</Support> |
+| Image generation | Z-Image, Qwen-Image, FLUX.2 klein, SeedVR2 | `POST /v1/images/generations`, `POST /v1/images/edits`, `POST /v1/images/variations` | `imagegen` | <Support status="supported">supported</Support> |
 | Typed decisions | Clef / Clef-flash joint schema heads | `POST /v1/decisions` | `vision` | <Support status="partial">partial</Support> |
-| Video generation | Wan, LTX and similar | none | | <Support status="unsupported">not supported</Support> |
+| Video generation | MiniMax-H3 | `POST /v1/videos` | none | <Support status="supported">supported</Support> |
 | Standalone speech-to-speech | Voice conversion, speech enhancement models | none | | <Support status="unsupported">not supported</Support> |
 
 Notes on the partial rows:
@@ -51,7 +63,7 @@ Notes on the partial rows:
 - **Native speech-to-speech** works when the served model has a Talker (Qwen3-Omni). The voice path then reuses the already loaded model instead of loading a second copy. It is switched off for other models, or with `YUNSHU_REALTIME_OMNI=off`, in which case Realtime falls back to speech-to-text, then the LLM, then text-to-speech. Large Omni checkpoints need a lot of unified memory.
 - **Typed decisions** accept only the Clef joint schema head. Other decision-head families are rejected, and a chat model sent to the decision route returns an error.
 
-A model that is detected as video or standalone speech-to-speech fails to load with a message saying so, and image, audio and LLM models are listed as the supported kinds. When extras are missing, the related routes report the missing dependency instead of returning placeholder output (for example `POST /v1/images/generations` returns 503 without the `generation` extra).
+A standalone speech-to-speech model, or a video model other than MiniMax-H3, fails to load with a message saying so. When extras are missing, the related routes report the missing dependency instead of returning placeholder output (for example `POST /v1/images/generations` returns 503 without the `imagegen` extra).
 
 ## Single-model and multi-model serving
 
@@ -83,32 +95,11 @@ A looped mixture-of-experts model: the middle 12 of its 24 layers run three time
 
 ## Qwen4-35B-A3B
 
-Speculation: the checkpoint's MTP head is the default. The RadixArk DFlash2 drafter also works: point `YUNSHU_DRAFT` at its directory. On this model it is about 10% faster on math and with eight concurrent requests, and 6-16% slower on prose and code, so keep the default unless your traffic is mostly math or heavily concurrent; `yunshu tune spec <model>` times the choices on your machine. Speculation does not change the output.
+The checkpoint's MTP head drafts by default. A DFlash2 drafter also works (point `YUNSHU_DRAFT` at its directory); `yunshu tune spec <model>` times the choices on your machine. Speculation does not change the output.
 
-Long prompts: prefill selects the attention blocks on the Mac's tensor units (`YUNSHU_QSA_ZEN_SELECT`, on by default). A 128K-token cold prompt starts about 7% sooner with the same output. Set it to `0` only to compare against the previous path.
+## Qwen3.8-Flash-Next (qwen4_exp)
 
-## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
-
-Default Flash-Next checkpoint (2026-11-09): `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` (77 GB on disk, PLE read from the SSD), chosen for the smaller footprint and more concurrent headroom. `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB) stays a supported higher-precision alternative.
-
-`Jundot/Qwen3.8-Flash-Next-oQ4e-mtp` is 106 GB on disk, of which 32 GB is the per-layer n-gram embedding (PLE). Yunshu reads PLE rows from the SSD instead of loading the table, which leaves 74.3 GB of resident weights (the 1.5 GB MTP head included).
-
-1. Build the external-PLE view once (hard links, nothing is copied, the original pack is untouched; source and view must be on the same volume): `python scripts/research/flashnext80_prepare_view.py <pack> <pack>-ple-ssd`.
-2. Serve the view: `YUNSHU_MAX_MEMORY_GB=74.5 yunshu serve -m <pack>-ple-ssd`. The MTP head is used automatically (one draft per round); the APC SSD tier is on by default.
-
-With a memory ceiling set, Yunshu keeps the freed-buffer pool at 0.5 GiB and leaves the vision tower unloaded until the first image request. Both are lossless; set `YUNSHU_PREFILL_BUFFER_CACHE_GB` to override the pool.
-
-Historical external-PLE prototype measurements (including pre-fused-kernel runs), not current release speed or an 80 GB served-peak guarantee. The 0.1.5 snapshot measures Flash-Next at 32K / 64K: 67.050 / 56.750 tok/s; cold TTFT 33.243 / 68.247 s, warm 0.132 / 0.229 s, immediate follow-up 2.474 / 2.918 s. [Current evidence](/docs/guides/benchmarks).
-
-| Context (M5 Max 128 GB, MTP on, whole-system memory delta) | Steady | Cold-prefill peak | Decode |
-|---|---:|---:|---:|
-| 1K | 75-76 GB | 77 GB | 70 tok/s |
-| 8K | 77 GB | 79 GB | 66 tok/s |
-| 32K | 75 GB | 80 GB | 37-38 tok/s (before the fused kernels) |
-| about 169K, SSD APC hit (second request) | 75 GB | 81 GB | 22 tok/s, first token in 1.2 s |
-| about 169K, cold | 75 GB | 84-85 GB | 21 tok/s |
-
-A cold prefill beyond roughly 32K needs about 83-85 GB at its peak (the extra is prefill working memory); the same prompt served from the SSD prompt cache stays near 81 GB. Output is identical with speculation on and off and with a prompt-cache hit or miss. Decode uses fused hyper-connection and router/expert Metal kernels (derived from TensorFold, Apache-2.0), 65 tok/s without speculation at 1K and 55 at 8K; MTP adds 8% at 1K and 20% at 8K because every extra verify row reads more experts. Thinking-mode MMLU-Pro (300 questions, greedy): 261/300 = 0.870 (0 parse failures; the 27B oQ4e gate protocol gives 0.833).
+`Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` (77 GB on disk, the n-gram embedding is read from the SSD) is the default; `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB) is the higher-precision alternative. `yunshu prepare <model>` repacks the table once for a faster cold start. Memory and speed are on the [Benchmarks](/docs/guides/benchmarks) page.
 
 ## Related
 

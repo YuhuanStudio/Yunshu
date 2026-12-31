@@ -5,7 +5,7 @@ and the repo's qwen35 chat template.
 
 Outputs are meaningless; identities are exact. Needs the vocab-only GGUF
 (``python -m tests.support.cpu_models``); skipped without it. What cannot run here is in
-docs/reports/CPU_VERIFICATION_2026-10-26.md."""
+docs/archive/reviews/CPU_VERIFICATION_2026-10-26.md."""
 
 from __future__ import annotations
 

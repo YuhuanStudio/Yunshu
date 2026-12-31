@@ -1,0 +1,38 @@
+---
+title: 遠端 MCP 伺服器
+description: 把 Yunshu 連到需要登入的工具伺服器，讓模型使用。
+---
+
+```bash
+yunshu mcp add design https://mcp.example.com/mcp
+yunshu mcp login design      # opens the browser and shows the link
+yunshu mcp status
+yunshu mcp logout design
+```
+
+Yunshu 會自己找到登入頁，權杖存在 `~/.yunshu/mcp/`（只有你能讀）並自動更新。執行中的伺服器幾秒內就會生效。伺服器本身不會打開瀏覽器：登入前它的狀態是 `auth_required`，並列出要執行的指令。
+
+主控台的**設定 → MCP** 做一樣的事：新增、登入、決定哪些工具可以不問就執行。
+
+## 從其他機器登入
+
+連結可以在任何裝置打開。透過 SSH，或沒有人能回答問題時，用：
+
+```bash
+yunshu mcp login design --link
+pbpaste | yunshu mcp login design --finish
+```
+
+同意之後，瀏覽器會停在打不開的 `127.0.0.1` 網址。複製那個網址，十分鐘內交給第二個指令。
+
+## 在請求裡使用
+
+| API | 欄位 |
+|---|---|
+| Responses | `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]` |
+| Messages | `"mcp_servers":[{"type":"url","name":"design"}]` |
+| Chat Completions | `"mcp_servers":["design"]` |
+
+需要管理金鑰；沒有設定任何金鑰時，只能在這台 Mac 上用。Responses 在執行工具前會詢問，除非工具在該伺服器的 `auto_approve` 清單裡；Chat Completions 和 Messages 只提供清單上的工具。在對話中，為這段對話開啟伺服器即可。
+
+讓模型送給遠端伺服器的內容會離開這台 Mac，也可能在你的帳號上產生費用。詳見 [MCP](/docs/api/mcp)。

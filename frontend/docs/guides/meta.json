@@ -1,6 +1,13 @@
 {
  "title": "Guides",
  "pages": [
+  "chat",
+  "studio",
+  "workspace",
+  "console-agent",
+  "pictures",
+  "minicpm-o",
+  "remote-mcp",
   "agents",
   "clients",
   "web-search",

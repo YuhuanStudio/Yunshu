@@ -15,7 +15,7 @@ depends on the checkpoint; the engine is chosen from the model directory (`image
 
 The four new declarations are checked with real tiny random-weight transformers and upstream denoise loops on CPU.
 Klein and SeedVR2 also passed real-weight direct/served PNG parity and fixed-seed checks at 512 px. Edit-2511 and Ming
-await the lead's downloads and real-weight measurements. Native families reserve measured transient workspace through
+await the downloads and real-weight measurements. Native families reserve measured transient workspace through
 the memory ledger before drawing: an unmeasured family, reference count or larger side is refused with a `size:` answer,
 never admitted with a zero-byte estimate. [The complete pinned catalog](MFLUX_MODELS.md) covers all 26 model directories and 58 variants
 in mflux main, licences and agreements, exact published download bytes, estimated conversion sizes, steps and downloads.

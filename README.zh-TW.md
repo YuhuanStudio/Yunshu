@@ -1,166 +1,151 @@
 <div align="center">
 
-# Yunshu
+# Yunshu 雲樞
 
-**為 Apple Silicon 打造的本機 LLM / VLM 推論伺服器，相容 OpenAI 與 Anthropic API。**
+**在自己的 Mac 上運作的 AI 工作台。**
 
-[![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
+和模型對話、讓代理在你的專案裡做事、生成圖片、影片與語音，把學到的東西留下來。
+模型跑在你的電腦上，你的其他程式也能用。
+
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
 [![CI](https://github.com/YuhuanStudio/Yunshu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/YuhuanStudio/Yunshu/actions/workflows/ci.yml)
 
+[安裝](#安裝) · [可以做什麼](#可以做什麼) · [給其他程式使用](#給其他程式使用) · [文件](docs/README.md)
+
 [English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文**
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/console/zh-TW/overview-dark.webp">
-  <img src="docs/images/console/zh-TW/overview-light.webp" alt="Yunshu Console 總覽：即時請求狀態、tok/s 與前綴快取命中">
-</picture>
+<!-- picture: home, light and dark, wide -->
 
 </div>
 
-Yunshu 透過 [MLX](https://github.com/ml-explore/mlx) 在你的 Mac 上執行語言與視覺模型。
-它只提供一個 HTTP 端點，現有的 OpenAI 與 Anthropic 用戶端不必修改就能連上。
-Yunshu 針對 Qwen3.8-27B、Qwen3.8-Flash-Next 與 Qwen4-35B-A3B 做過調校，其他 mlx-lm 與 mlx-vlm 模型也能執行。
+## 這是什麼
 
-## 功能特色
+雲樞把你用 AI 做的事集中在一個地方，而且在你自己擁有的電腦上。
 
-- 在支援的 Qwen 模型上使用推測解碼（MTP 頭或 DFlash2 草稿模型），解碼更快。
-- 前綴快取同時放在記憶體與 SSD，長提示詞、後續回合與 agent 迴圈可以接續上次的進度，不必從頭算。
-- 並行請求共用同一個解碼批次，不會互相排隊。
-- 一個伺服器同時提供 OpenAI（Chat、Responses、Embeddings）、Anthropic Messages、Gemini、Ollama 與 LM Studio API。
-- 支援工具呼叫、JSON schema、stop 字串、logprobs、推理輸出與取消請求。
-- 用 `yunshu launch` 就能直接使用 Claude Code、Codex 與 opencode。
-- 支援影像、音訊與影片輸入；語音轉文字、文字轉語音、OCR、圖像生成與 embeddings 可另外安裝擴充套件。
-- 透過 WebSocket 或 WebRTC 的即時語音，以及用 MiniMax-H3 生成影片。
-- 伺服器端的網路搜尋與抓取、程式碼執行與 MCP 工具。批次與評估排在互動請求之後執行。
-- 本機網頁 Console，可查看即時請求、模型、快取、記錄與 API 金鑰，並有聊天 Playground，以及在你的專案裡執行程式代理的 Agent 頁面。
-- 會管理記憶體：記憶體不足時請求會等待，或是附上原因直接拒絕，不會把 Mac 推進 swap。
-- 預設保護隱私：不蒐集使用分析，診斷資訊也不會包含提示詞。
+安裝後用瀏覽器打開。每一種工作都有自己的房間：對話、專案、代理、生成工作室、筆記和模型群組。它們共用同一批模型，所以工作室做的圖可以放進對話，回答可以存成筆記，或交給代理去做。
+
+底下是自己開發、專為 Apple Silicon 打造的推論引擎。不用工作台也能單獨使用它：它支援你其他程式本來就在用的 API。
 
 ## 安裝
 
-需要 macOS 15 以上的 Apple Silicon Mac、Python 3.13 與 [uv](https://docs.astral.sh/uv/)。
-M5 等級的 Mac 需要 macOS 26.2 以上，才能使用 NAX 矩陣單元核心；在較舊的 macOS 上 Yunshu 仍可執行，只是不會用到它。
+需要 Apple Silicon 的 Mac、macOS 15 以上，以及 [uv](https://docs.astral.sh/uv/)。
 
 ```bash runnable
-uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstudio/tap/yunshu
-yunshu doctor                                       # checks this Mac and says how to fix problems
-```
-
-這會安裝最新的穩定版。想試用 `main` 上的預先發行版，加上 `--prerelease allow`。更新用 `uv tool upgrade yunshu`（`brew upgrade yunshu`）；移除時，若安裝過服務先執行 `yunshu service uninstall`，再 `uv tool uninstall yunshu`（`brew uninstall yunshu`）。
-
-## 快速開始
-
-```bash runnable
+uv tool install --python 3.13 "yunshu[vision]"     # or: brew install yuhuanstudio/tap/yunshu
 yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
-yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve
 ```
 
-伺服器會監聽 `http://127.0.0.1:8000`。不帶模型的 `yunshu serve` 會提供你下載過的所有模型，每個在第一次請求時載入。任何 OpenAI 用戶端都能直接使用：
+打開 <http://127.0.0.1:8100/console/>，送出第一則訊息；如果主控台要你載入模型，按**載入**。上面的模型適合 16 GB 以上的 Mac。`yunshu doctor` 檢查你的 Mac，`yunshu doctor -m <model>` 說明某個模型放不放得下。
+
+從 0.1.x 升級？請先看[有哪些改變](frontend/docs/getting-started/upgrade.zh-TW.mdx)：這是一個新的應用程式，舊主控台存在瀏覽器裡的對話不會搬過來。
+
+## 可以做什麼
+
+### 對話
+
+<!-- picture: chat with a picture, sources and a tool -->
+
+附上圖片、文件、錄音和影片提問（模型支援時）。搜尋網頁並看到來源。打 `@` 指定這則訊息要用什麼：工具、連接的服務、筆記、檔案或代理。可以編輯、分支，也能讓兩個模型並排比較。
+
+<!-- when proved: 回答可以邊寫邊念出來。 -->
+
+<!-- when proved (live talk):
+**開口交談。** 不用按按鈕的對話：它邊說邊聽，你可以插話，讓它看鏡頭或畫面，工具在忙時它也繼續聊。可以用一個能聽、能看、能說的模型，也可以自己挑三個：一個負責聽、一個負責想、一個負責說。
+-->
+
+### 把工作交給代理
+
+<!-- picture: agent with a permission card and a diff -->
+
+Claude Code、Codex、opencode 等代理，用在你 Mac 上執行的模型，從你的資料夾開始工作。每一步、每處變更你都看得到，寫入或執行前會先問你。代理要自己安裝（[指南](docs/guides/EMBEDDED_AGENT.md)）。
+
+### 做出東西
+
+<!-- picture: studio, image -->
+
+用文字生成圖片、修改圖片、生成帶聲音的影片、語音、轉錄，以及讀出照片裡的文字。你做過的東西都收在同一個地方（[圖片](docs/guides/IMAGE.md)、[影片](docs/guides/VIDEO.md)）。
+
+### 整理在一起
+
+<!-- picture: project page or notes graph -->
+
+專案收著資料夾、指示和相關對話。筆記彼此連結。群組讓幾個模型坐在同一桌，各有角色，由你決定誰回答。
+
+### 接上你的工具
+
+加入本機或網路上的 MCP 伺服器，需要登入的也可以，並決定哪些工具不必詢問就能執行。對話和 API 請求會使用它們；代理另外可以請你的 Mac 畫圖或說話。
+
+## 給其他程式使用
+
+引擎在 `http://127.0.0.1:8000` 回應。為 OpenAI、Anthropic、Gemini、Ollama 或 LM Studio 寫的程式不必修改就能用。
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")  # any key works
-r = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Explain MLX in one sentence."}],
-)
-print(r.choices[0].message.content)
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
+r = client.chat.completions.create(model="local", messages=[{"role": "user", "content": "Hello"}])
 ```
-
-Anthropic SDK 的用法相同，只要把 `base_url` 設為 `"http://127.0.0.1:8000"`。curl、各 SDK 與 Open WebUI 的設定請看[用戶端](docs/guides/CLIENTS.md)。
-
-要讓區網裡的其他裝置使用，請先建立 API 金鑰，再監聽本機以外的位址。`yunshu keys list` 與 `yunshu keys revoke` 用來管理金鑰；[其他機器能做的事](docs/guides/AUTH_AND_KEYS.md#what-other-machines-on-your-network-can-do)比你在這台 Mac 上能做的少。
-
-```bash runnable
-yunshu keys create laptop                 # the secret is shown once
-yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --host 0.0.0.0
-```
-
-要讓 coding agent 使用本機模型：
 
 ```bash runnable
 yunshu launch claude      # or: codex, opencode
 ```
 
-各個 agent 的設定細節請看 [Agent 相容性](docs/guides/AGENT_COMPAT.md)。
-模型選擇、儲存位置與升級，請看[首次執行](docs/guides/FIRST_RUN.md)。
-想在登入時自動啟動伺服器，執行 `yunshu service install -m <model>`。
+文字、視覺、工具呼叫、JSON schema、embeddings、語音輸入與輸出、即時語音、圖片和影片：見 [API 指南](docs/guides/API_SURFACE.md)。家裡其他電腦也能用：先建立一把[金鑰](docs/guides/AUTH_AND_KEYS.md)，再用 `--host 0.0.0.0` 啟動。
 
-## 支援的模型
+## 怎麼組成
 
-| 系列 | 範例檢查點 | 說明 |
-|---|---|---|
-| Qwen3.8-27B | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 已調校。使用 MTP 頭做推測解碼；若已安裝 DFlash2 草稿模型則改用它。 |
-| Qwen4-35B-A3B | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 已調校。官方版本，磁碟佔用 35 GB，支援影像與 100 萬 token 的對話。 |
-| Qwen3.8-Flash-Next | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 已調校。磁碟佔用 77 GB，需要大記憶體的 Mac。`yunshu prepare` 可加快冷啟動。 |
-| 其他 Qwen3.5 / 3.6 模型 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 使用相同的引擎與快取；檢查點若有 MTP 頭，就支援推測解碼。 |
-| GLM-5.3、DeepSeek-V4-Flash | | 大型模型。支援前綴快取，可選擇從 SSD 串流專家權重。 |
-| Gemma 4、Qwen-VL、Qwen-Omni 與其他 mlx-vlm 模型 | | 模型支援時可輸入影像、音訊與影片。 |
-| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | 影像生成、參考圖編輯與 RGBA（`uv sync --extra imagegen`；Qwen Research License）。見 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
-| MiniMax-H3 | `MiniMaxAI/MiniMax-H3`（8-bit 套件） | `/v1/videos` 文生影片，**同步輸出立體聲音訊**（建立、輪詢、MP4；可選 4-8 步 Turbo LoRA）。MiniMax H3 社群授權：不適用於歐盟、英國、韓國、美國。見 [docs/guides/VIDEO.md](docs/guides/VIDEO.md)。 |
-| MiniCPM-o 5.5 | `openbmb/MiniCPM-o-5_5`（在這台 Mac 上轉檔） | 可輸入圖片與影片，用中文或英文語音回答。見 [docs/guides/MINICPM_O.md](docs/guides/MINICPM_O.md)。 |
-| mlx-lm 的純文字模型 | | 支援工具呼叫、JSON schema 與 logprobs。 |
-| 語音轉文字：Whisper、Qwen3-ASR、Cohere Transcribe 2 與 Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | 透過 mlx-audio 提供 `/v1/audio/transcriptions`。長音訊分片執行，主模型在此期間持續解碼。Cohere Transcribe 2 支援 14 種語言，可自動偵測語言並回傳詞級時間戳。 |
-| Fish Audio 語音（模型檔需自備） | `realtime1-mini-atd`、`drama-3`、`realtime1-mini-thinker`，在這台 Mac 上轉檔 | 判斷對方是否說完、可複製聲音的語音合成，以及聽得懂語音的對話模型。Fish Audio 社群授權：個人與研究用途免費，未經 Fish 授權不得作為託管服務。見 [docs/guides/TRANSPORTS.md](docs/guides/TRANSPORTS.md)。 |
-
-執行 `yunshu doctor -m <model>` 可以確認模型放不放得進記憶體。
-各系列的支援狀況請看[模型支援](docs/guides/MODEL_SUPPORT.md)。
-
-## 效能
-
-Qwen4-35B-A3B oQ4e，0.1.8 版，測試機器為 128 GB 的 M5 Max。取 3 次執行的中位數，每個測試各用一個全新的伺服器。
-「plain」列是 Yunshu 與 oMLX 都關閉推測解碼；Splash 1.7.7 使用預設設定，其中包含它的 DFlash2 草稿模型。
-最後兩欄的數字為正，表示 Yunshu 較好。
-
-| 項目 | Yunshu | oMLX | Splash | vs oMLX | vs Splash |
-|---|---|---|---|---|---|
-| code1k decode tok/s, plain (Splash: spec on) | 124.5 | 130.4 | 304.5 | -4.5% | -59.1% |
-| code1k decode tok/s, MTP (Splash: spec on) | 186.3 | 190.0 | 304.5 | -2.0% | -38.8% |
-| code, 8 concurrent requests tok/s, plain | 411.8 | 447.6 | 983.9 | -8.0% | -58.1% |
-| cold TTFT 8k s | 1.77 | 1.67 | 1.65 | -6.2% | -7.4% |
-| cold TTFT 128k s | 36.31 | 29.93 | 31.17 | -21.3% | -16.5% |
-| warm TTFT 32k s | 0.174 | 0.602 | 0.034 | +71.1% | -412.0% |
-| decode tok/s after 8k | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
-| decode tok/s after 128k | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
-| peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
-
-Yunshu 在暖快取 TTFT 與 128K 提示詞之後的解碼速度領先 oMLX，其他大部分項目落後。
-Splash 在解碼與記憶體上領先兩者。完整的 18 項表格與測試方法請看 [0.1.8 更新記錄](CHANGELOG.md)。
-其他結果與重現方式請看[效能基準](docs/BENCHMARKS.md)。
-
-## Console
-
-`yunshu serve` 會同時在 8100 連接埠啟動本機網頁 Console，支援英文、繁體中文與簡體中文。
-它能顯示即時請求、tok/s、快取命中、模型、下載、記錄與 API 金鑰，引擎重新啟動時也會保留歷史資料。
-
-```bash runnable
-yunshu serve -m <model>
+```mermaid
+flowchart TB
+  B["你的瀏覽器"] --> W["工作台<br/>對話、專案、代理、工作室、筆記、群組"]
+  W --> S
+  P["你的程式與代理"] --> S
+  subgraph E["引擎行程（8000 連接埠）"]
+    S["服務：API、工具與 MCP、網頁搜尋、檔案、金鑰"] --> M["引擎：語言、視覺、語音、圖片、影片<br/>排程、快取、記憶體（MLX、Metal）"]
+  end
 ```
 
-那個終端機留給伺服器。請在另一個終端機開啟主控台，或把網址貼到瀏覽器：
+目前你的 Mac 上跑兩個行程：工作台（8100 連接埠），以及內含服務的引擎（8000 連接埠）。引擎重新啟動時工作台照常運作。引擎可以在沒有螢幕的 Mac 上單獨執行，工作台也能使用另一台 Mac 的引擎。
 
-```bash
-open http://127.0.0.1:8100/console/
-```
+引擎做的這些事，你會感覺得到：
 
-Playground 與載入的模型聊天：回答會附上網頁來源，可以編輯已送出的訊息再重送、重新產生並在各版本間切換、一次附加多個檔案、搜尋與匯出過去的對話，按 `?` 可看鍵盤快速鍵。Agent 頁面可在專案資料夾裡執行 opencode、pi、Codex 或 DeepSeek Harness，並在每次改檔或執行指令前先詢問。
+- **不必從頭算。** 長對話和代理的工作，從記憶體與硬碟上的快取接著做。
+- **同時做好幾件事。** 你正在等的請求，排在批次工作和你標成「可以等」的工作前面。
+- **不會把 Mac 撐爆。** 放不下的模型會附原因拒絕，不讓系統開始用硬碟當記憶體，整台變慢。
+- **先猜再驗。** 在支援的模型上，一步就能確認好幾個詞。
 
-每個頁面的說明請看 [Console 指南](docs/CONSOLE.md)，程式代理請看 [Agent 指南](docs/guides/EMBEDDED_AGENT.md)。
+和其他引擎的速度比較（附方法與日期，也包括我們比較慢的部分）：[效能實測](docs/BENCHMARKS.md)。
 
-## 文件
+## 模型
 
-- [首次執行](docs/guides/FIRST_RUN.md)、[命令列](docs/guides/CLI.md)、[用戶端](docs/guides/CLIENTS.md)、[疑難排解](docs/guides/TROUBLESHOOTING.md)
-- [模型支援](docs/guides/MODEL_SUPPORT.md)、[推論功能](docs/guides/INFERENCE.md)、[多模態](docs/guides/MULTIMODAL.md)
-- [API 涵蓋範圍](docs/guides/API_SURFACE.md)、[API 擴充](docs/guides/API_EXTENSIONS.md)、[API 參考](docs/API.md)
-- [Agent 相容性](docs/guides/AGENT_COMPAT.md)、[網路搜尋](docs/guides/WEB_SEARCH.md)、[MCP](docs/guides/MCP.md)
-- [設定](docs/CONFIGURATION.md)、[驗證與金鑰](docs/guides/AUTH_AND_KEYS.md)、[服務](docs/guides/SERVICE.md)
-- [效能基準](docs/BENCHMARKS.md)、[路線圖](docs/ROADMAP.md)、[更新記錄](CHANGELOG.md)
-- [所有文件與功能索引](docs/README.md)
+| 想做什麼 | 模型 | 下載大小 | Mac 記憶體 | 授權 |
+|---|---|---|---|---|
+| 對話、文件與圖片 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 6 GB | 16 GB | Apache-2.0 |
+| 更強的對話與代理 | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
+| 長時間的代理工作 | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
+| 我們調校過最大的模型 | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen 社群授權 |
+| 能聽、能看、能說（[在你的 Mac 上轉換](docs/guides/MINICPM_O.zh-TW.md)） | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
+| 生成圖片 | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
+| 生成帶聲音的影片 | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | 見[指南](docs/guides/VIDEO.md) | MiniMax H3：歐盟、英國、南韓、美國不可使用 |
+| 把語音寫成文字 | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |
 
-## 參與貢獻
+記憶體欄是雲樞自己的估計（`yunshu doctor -m`）；這些模型是在 128 GB 的 Mac 上測試的。
 
-歡迎回報問題與提交 pull request。請先閱讀 [CONTRIBUTING](CONTRIBUTING.md)，資安問題的回報方式請看 [SECURITY](SECURITY.md)。
+每個模型哪些功能可用：[模型支援](docs/guides/MODEL_SUPPORT.md)。
+
+## 你的資料
+
+模型在你的 Mac 上執行。不需要帳號、不做使用追蹤，診斷資訊也不含你寫的內容。只有用到會送出資料的功能時，才有東西離開這台電腦：下載模型、網頁搜尋、遠端工具、代理自己的服務、檢查更新。
+
+目前你在瀏覽器裡產生的對話、筆記和作品，就存在那個瀏覽器裡：請固定用同一個瀏覽器，重要的內容記得匯出。
+
+## 接下來的方向
+
+資料改由雲樞自己保存，不再放在瀏覽器裡；家裡每個人有自己的空間；雲端模型和你 Mac 上的模型並用；以及桌面應用程式。[路線圖](docs/ROADMAP.md)
+
+## 參與
+
+歡迎回報問題和送出 pull request。請先看 [CONTRIBUTING](CONTRIBUTING.md)，安全問題請依 [SECURITY](SECURITY.md) 回報。變更紀錄在 [Changelog](CHANGELOG.md)。
 
 從原始碼執行：
 
@@ -170,8 +155,4 @@ uv sync --extra vision
 uv run yunshu serve -m <model>
 ```
 
-## 授權與致謝
-
-Yunshu 以 Apache 2.0 授權：[LICENSE](LICENSE)。
-它建構在 [MLX](https://github.com/ml-explore/mlx)、[mlx-lm](https://github.com/ml-explore/mlx-lm)、[mlx-vlm](https://github.com/Blaizzy/mlx-vlm) 與 [mlx-audio](https://github.com/Blaizzy/mlx-audio) 之上。
-取自其他專案的程式碼（例如 [oMLX](https://github.com/jundot/omlx)）保留原有聲明，記錄在 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)。
+雲樞以 Apache 2.0 授權：[LICENSE](LICENSE)。建構於 [MLX](https://github.com/ml-explore/mlx)、[mlx-lm](https://github.com/ml-explore/mlx-lm)、[mlx-vlm](https://github.com/Blaizzy/mlx-vlm) 和 [mlx-audio](https://github.com/Blaizzy/mlx-audio)。取自其他專案（例如 [oMLX](https://github.com/jundot/omlx)）的程式碼，聲明保留在 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)。

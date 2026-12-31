@@ -7,7 +7,7 @@
 # Background running is `yunshu service install` (one launchd agent for every
 # install method), so this formula has no `service do` block.
 class Yunshu < Formula
-  desc "Fast local LLM/VLM inference engine for Apple Silicon (MLX)"
+  desc "AI workbench and inference engine for Apple Silicon Macs"
   homepage "https://github.com/YuhuanStudio/Yunshu"
   url "https://files.pythonhosted.org/packages/cc/06/c368cefc48d2574c3fde8567833c2f870ef9c30f04f66a6a2fd4f85b8e63/yunshu-0.1.9.tar.gz"
   sha256 "0860feb88da3e6add2a47a6a532a8659413fab2726e7f6fd97406f5801c60b8c"

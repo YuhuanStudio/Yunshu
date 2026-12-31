@@ -13,7 +13,7 @@ yunshu --version
 yunshu doctor
 ```
 
-The base `yunshu` install serves text-only `mlx-lm` models. The `vision` extra adds support for vision-capable checkpoints. Audio, image generation and embeddings are separate extras; see the [package extras](../../pyproject.toml).
+The base `yunshu` install loads every language and vision-language model through mlx-vlm. The `vision` extra adds Pillow for image input. Audio, image generation and embeddings are separate extras; see the [package extras](../../pyproject.toml).
 
 ## Choose a model before downloading
 

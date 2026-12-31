@@ -1,0 +1,40 @@
+---
+title: Agent in the console
+description: Let a coding agent work in one of your folders from the browser, approving each change.
+---
+
+**Agent** in the sidebar. Choose an agent and a project folder, say what to do, and watch it read, edit and run commands. Before it writes a file or runs a command it shows what it will do, a diff for edits, and waits for **Allow**, **Allow edits this session** or **Deny**. In Codex, **Deny** also ends the turn.
+
+## Install an agent
+
+Yunshu downloads nothing. Install the agent you want; the page lists what it finds and shows the command for the rest. All are driven through the [Agent Client Protocol](https://agentclientprotocol.com).
+
+| Agent | Install |
+|---|---|
+| opencode | `npm install -g opencode-ai` |
+| Codex | `npm install -g @agentclientprotocol/codex-acp` |
+| Claude Code | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| pi | `npm install -g @earendil-works/pi-coding-agent pi-acp` |
+| Qwen Code | `npm install -g @qwen-code/qwen-code` |
+| Gemini CLI | `npm install -g @google/gemini-cli` |
+
+Codex, Claude Code and pi need the connector that the command installs, besides the agent itself. Only agents that have been tried are offered: Goose, Kimi Code and Mistral Vibe are not yet, and DeepSeek Harness is not offered because it runs commands without asking.
+
+## What the folder does and does not limit
+
+A session's project must be inside `YUNSHU_AGENT_ROOTS` (default `~/Projects`, changeable in Settings). The folder is where the agent **starts**, not a wall around it: it is an ordinary program of your user, can read other files without asking, and a command you allow can change anything you can. Review what you allow.
+
+## Who may say yes
+
+Only a browser on the Mac may drive an agent; `YUNSHU_AGENT_FROM_LAN=1` allows other machines, which need the admin credential. The browser that starts a session keeps a secret for it, so an agent's own commands cannot approve themselves; another browser can watch or stop the session but not allow. The agent gets a credential for inference only. It is held in the engine's memory, is not an API key, and lapses when the session ends.
+
+A project's own agent settings, plugins, hooks and MCP servers are not loaded; where an agent cannot be told not to load them, it does not start in that project and says why. The instruction file (`AGENTS.md`, `CLAUDE.md`) is read.
+
+## In a session
+
+- Attach up to four files of 8 MB each to a message.
+- **Engine tools**, switched on before the session starts, let the agent ask this Mac to draw a picture or speak. Each use asks first. The image model must be loaded already.
+- **Plan** mode is offered by opencode, Codex, pi, Qwen Code and Gemini CLI.
+- Open the session on another device and it follows live.
+
+For agents in your terminal, see [Agents](/docs/guides/agents).

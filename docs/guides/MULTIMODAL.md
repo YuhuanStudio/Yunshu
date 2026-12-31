@@ -111,7 +111,6 @@ yunshu rerank "query" "doc one" "doc two" --top-n 1
 
 - Speech, ASR, TTS, image generation and OCR are supported capabilities, not the tuned path; features
   differ per checkpoint and are verified per model (see [model support](MODEL_SUPPORT.md)).
-- Realtime transcription-only session configuration is echoed but not executed as a transcription-only session.
 - Prefix reuse with media depends on the cache plan: a family whose caches restore exactly (sliding-window ones included)
   gets the prefix cache, with the image pixels or audio features in the key; `apc_media_hit_equals_cold` passes on Qwen3.5-9B,
   Qwen3.8-27B and Gemma 4 receipts. A family whose cache plan cannot restore runs without it. See [KV cache](KV_CACHE_MATRIX.md).

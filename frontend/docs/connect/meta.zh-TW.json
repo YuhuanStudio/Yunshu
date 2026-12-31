@@ -1,0 +1,19 @@
+{
+ "title": "連接你的程式",
+ "pages": [
+  "../api",
+  "../guides/clients",
+  "../guides/agents",
+  "../guides/auth-and-keys",
+  "../guides/https",
+  "../guides/web-search",
+  "../guides/tavily",
+  "../guides/code-execution",
+  "../guides/prompt-caching",
+  "../guides/structured-output",
+  "../guides/sampling",
+  "../guides/multimodal",
+  "../guides/media-and-agent",
+  "../guides/transports"
+ ]
+}

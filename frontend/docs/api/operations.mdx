@@ -100,6 +100,10 @@ Every request has an id (your `X-Request-Id` or a generated one, see [Extensions
 
 `DELETE /v1/requests/{request_id}` cancels by the client request id or the completion id. It returns `{"object": "yunshu.request", "id": ..., "status": "cancelled"}`, or `"cancelling"` when the request has been admitted but not yet handed to the engine (it is cancelled as soon as it registers). Unknown ids return `404`. `POST /v1/cancel` does the same by body; see [Extensions](/docs/api/extensions).
 
+`PATCH /v1/requests/{request_id}` with `{"class": "background"}` or `{"class": "interactive"}` lets a waiting or running request give way, and take it back; see [Request classes](/docs/developers/request-classes).
+
+`POST /v1/yunshu/maintenance` with `{"paused": true}` drains running requests and unloads the models; with `wait_s`, requests that arrive are held until serving resumes instead of being refused.
+
 ## Server properties
 
 `GET /props` and `GET /v1/props` (the same handler) return llama.cpp-style properties of the served model, for tools that probe for them:

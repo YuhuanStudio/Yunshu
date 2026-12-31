@@ -22,36 +22,45 @@ built from `main` never claims an unreleased number. Prepare the release version
 `.devN` suffix) and the dated CHANGELOG entry, then commit them; after the tag, set `main` to the next `.dev0`.
 All verification must refer to that final commit; changes afterward need another check.
 
-Every push to `main` is a release (decided 2026-11-10):
+Every push to `main` is a release:
 
 - **Dev release** (`vX.Y.Z.devN`, every push between patch releases): bump `.devN` in `pyproject.toml`
   and `uv.lock`, run ci-local only, tag, push. PyPI publishes a pre-release (`pip install --pre`), the
   GitHub release is a prerelease built from `[Unreleased]`. No gate, M3 sweep or agentcompat.
 - **Patch release** (`vX.Y.Z`, about every 2-3 days): the full, optimized check below.
 
+Before a patch or minor release, freeze on one commit and check these first:
+
+- the console passes `pnpm exec yunui audit --strict` (the release workflow runs it) and its browser tests;
+- `pnpm audit --prod` in `frontend/` and a query of `uv.lock` against OSV find nothing that reaches us, or each finding
+  has a written reason;
+- the CHANGELOG entry carries the version and the real date, and the README and guides say what this version does.
+
 ```bash
 # Dev release
-scripts/dev/release_check main --dev --label-prefix dev018
-git tag -a v0.1.8.dev1 -m "Yunshu 0.1.8.dev1"
-git push origin main v0.1.8.dev1
+scripts/dev/release_check main --dev --label-prefix dev020
+git tag -a v0.2.1.dev1 -m "Yunshu 0.2.1.dev1"
+git push origin main v0.2.1.dev1
 
-# Patch release: CI first, then gate + M3 sweep + agent compatibility (+ agentbench at -3,
+# Patch or minor release: CI first, then gate + M3 sweep + agent compatibility (+ agentbench at -3,
 # informational). Checks that passed on an earlier commit with the same runtime code (only
 # docs/, tests/, .github/ or *.md changed since) are reused, not rerun.
-scripts/dev/release_check main --label-prefix release018
-# Preview only (no CI, no GPU jobs):
-scripts/dev/release_check main --dry-run
+scripts/dev/release_check <sha> --dry-run                       # preview only: no CI, no GPU jobs
+scripts/dev/release_check <sha> --label-prefix release020
 
-# Only after ci-local, gate, m3sweep and agentcompat PASS:
-git tag -a v0.1.8 -m "Yunshu 0.1.8"
-git push origin main v0.1.8
+# Only after ci-local, gate, m3sweep and agentcompat PASS: push main and wait for CI on GitHub to be green.
+git push origin main
+# Then tag the same commit. Pushing the tag publishes to PyPI without a further question.
+git tag -a v0.2.0 -m "Yunshu 0.2.0" <sha>
+git push origin v0.2.0
 ```
 
 Run the gate from the checkout of the commit being pushed. Never run `gate.sh`
 directly: `yunshu-verify gate` submits through gpuq and preserves successful stage evidence.
-`release_check` keeps its SHA-keyed evidence under `/Volumes/P5Plus/yunshu-build/release-check/` and pins a clean tree and prints the pending agentbench collect command;
-collect it later and record its quality/regression verdict even though it does not
-block the release. CPU-only workers use `--dry-run` exclusively.
+`release_check` keeps its evidence, keyed by commit, under `$YV_BUILD_ROOT/release-check/`, pins a clean tree and
+prints the pending agentbench collect command; collect it later and record its quality and regression verdict even
+though it does not block the release. CPU-only workers use `--dry-run` exclusively.
+Browser tests are not part of `release_check`: run them on the frozen commit, or rely on the CI run after the push.
 
 The release workflow then does the following:
 
@@ -62,11 +71,14 @@ The release workflow then does the following:
 5. Opens a **draft** GitHub release with the changelog section as its notes. Review the draft and
    publish it. Publishing the release also runs the macOS unit-test job in `ci.yml`.
 
+Before the tag is pushed, check that the commit has no private address or note in it:
+`git log origin/main..main --format='%ae' | sort -u` shows only the project's noreply address.
+
 If something fails before step 4, nothing was published. Delete the tag, fix the problem, and tag
 again:
 
 ```bash
-git push --delete origin v0.1.5 && git tag -d v0.1.5
+git push --delete origin v0.2.0 && git tag -d v0.2.0
 ```
 
 A version that reached PyPI cannot be re-uploaded. Fix forward with the next patch version.
@@ -81,8 +93,9 @@ installed MLX stack with `uv.lock` (`release_metadata.py verify`, fail closed) a
 
 ## After the release
 
-- Check that the install works: `uv tool install "yunshu[vision]"` in a clean shell, then
-  `yunshu doctor`.
+- Check that the published package installs: `uv tool install --python 3.13 "yunshu[vision]"` with an empty HOME,
+  then `yunshu --version` and `yunshu doctor`.
+- Publish the draft GitHub release after reading it (it starts the macOS unit-test matrix).
 - Update the Homebrew formula in the shared tap: the `sha256` of the sdist PyPI now serves, then
   copy `packaging/homebrew/yunshu.rb` to `Formula/yunshu.rb` in
   [YuhuanStudio/homebrew-tap](https://github.com/YuhuanStudio/homebrew-tap)
@@ -139,7 +152,7 @@ uses identical headings. Avoid implementation nicknames and unshipped claims.
 
   ```bash
   uv run pytest tests/unit/test_public_docs.py tests/unit/test_release_notes.py -q
-  uv run python scripts/release/notes.py 0.1.2 --output /path/to/review-notes.md
+  uv run python scripts/release/notes.py 0.2.0 --output /path/to/review-notes.md
   ```
 
 - [ ] Inspect the draft's install commands and comparison before publishing.

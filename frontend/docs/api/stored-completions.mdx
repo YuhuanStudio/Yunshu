@@ -16,6 +16,8 @@ Set `store: true` on a chat completion request and Yunshu keeps the finished com
 Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set; these routes then need the token like every other inference route. See [API overview](/docs/api/overview).
 </Callout>
 
+With API keys, each key sees, lists and cancels only its own stored completions; the server token and admin keys see all.
+
 ## How storing works
 
 - Send `store: true` (and optionally `metadata`) on `POST /v1/chat/completions`. Without `store`, nothing is written.

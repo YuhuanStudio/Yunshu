@@ -1,166 +1,151 @@
 <div align="center">
 
-# Yunshu
+# Yunshu 雲樞
 
-**A local LLM and VLM inference server for Apple Silicon, compatible with the OpenAI and Anthropic APIs.**
+**An AI workbench that runs on your own Mac.**
 
-[![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
+Talk with models, let agents work in your projects, make pictures, video and speech, and keep what you learn.
+The models run on your machine, and your other apps can use them too.
+
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
 [![CI](https://github.com/YuhuanStudio/Yunshu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/YuhuanStudio/Yunshu/actions/workflows/ci.yml)
 
+[Install](#install) · [What you can do](#what-you-can-do) · [For your other apps](#for-your-other-apps) · [Documentation](docs/README.md)
+
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/console/en/overview-dark.webp">
-  <img src="docs/images/console/en/overview-light.webp" alt="Yunshu console overview: live request phases, tok/s and prefix-cache hits">
-</picture>
+<!-- picture: home, light and dark, wide -->
 
 </div>
 
-Yunshu runs language and vision models on your Mac with [MLX](https://github.com/ml-explore/mlx).
-It serves one HTTP endpoint that existing OpenAI and Anthropic clients can use without changes.
-It is tuned for Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B, and runs other mlx-lm and mlx-vlm models too.
+## What it is
 
-## Features
+Yunshu is one place for the work people do with AI, on a computer they own.
 
-- Fast decoding with speculative decoding (MTP head or DFlash2 drafter) on supported Qwen models.
-- A prefix cache in RAM and on SSD, so long prompts, follow-up turns and agent loops resume instead of starting over.
-- Concurrent requests share one decode batch and do not queue behind each other.
-- OpenAI (Chat, Responses, Embeddings), Anthropic Messages, Gemini, Ollama and LM Studio APIs on one server.
-- Tools, JSON schema, stop strings, logprobs, reasoning output and request cancellation. Tools and a JSON schema work in the same request: the reply is a tool call or schema-valid JSON.
-- Claude Code, Codex and opencode work out of the box with `yunshu launch`.
-- Image, audio and video input; speech to text, text to speech, OCR, image generation and embeddings with optional extras.
-- Realtime voice over WebSocket or WebRTC, and video generation with MiniMax-H3.
-- Server-side web search and fetch, code execution and MCP tools. Batches and evals run behind your interactive requests.
-- A local web console with live requests, models, cache, logs and API keys, a chat Playground and an Agent page that runs a coding agent in your project.
-- Memory-aware: a request waits, or is refused with a reason, instead of pushing the Mac into swap.
-- Private by default: no analytics, and diagnostics never contain prompts.
+You install it and open it in the browser. There is a room for each kind of work: conversations, projects, agents, a studio, notes and groups of models. They share the same models, so a picture made in the studio can go into a conversation, and an answer can become a note or a task for an agent.
+
+Underneath is an inference engine of its own, built for Apple Silicon. You can use it without the workbench: it speaks the APIs your other programs already know.
 
 ## Install
 
-Requires an Apple Silicon Mac with macOS 15 or later, Python 3.13 and [uv](https://docs.astral.sh/uv/).
-M5-class Macs need macOS 26.2 or later for the NAX matrix-unit kernels; on older macOS Yunshu still runs, without them.
+A Mac with Apple Silicon, macOS 15 or later, and [uv](https://docs.astral.sh/uv/).
 
 ```bash runnable
-uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstudio/tap/yunshu
-yunshu doctor                                       # checks this Mac and says how to fix problems
-```
-
-This installs the latest stable release. To try a pre-release from `main`, add `--prerelease allow`. Update with `uv tool upgrade yunshu` (`brew upgrade yunshu`); remove with `yunshu service uninstall`, if you installed the service, then `uv tool uninstall yunshu` (`brew uninstall yunshu`).
-
-## Quick start
-
-```bash runnable
+uv tool install --python 3.13 "yunshu[vision]"     # or: brew install yuhuanstudio/tap/yunshu
 yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
-yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve
 ```
 
-The server listens on `http://127.0.0.1:8000`. Plain `yunshu serve`, without a model, serves every model you have pulled and loads each on its first request. Use any OpenAI client:
+Open <http://127.0.0.1:8100/console/> and write your first message; if the console asks you to load the model, press **Load**. The model above suits a Mac with 16 GB or more. `yunshu doctor` checks your Mac, and `yunshu doctor -m <model>` says whether a model fits.
+
+Coming from 0.1.x? Read [what changes](frontend/docs/getting-started/upgrade.mdx) first: this is a new application, and conversations kept in the old console's browser storage are not moved.
+
+## What you can do
+
+### Talk
+
+<!-- picture: chat with a picture, sources and a tool -->
+
+Ask with pictures, documents, recordings and video, when the model takes them. Search the web and see the sources. Type `@` to say what to use for this message: a tool, a connected service, a note, a file, an agent. Edit, branch, and compare two models side by side.
+
+<!-- when proved: Answers can be spoken while they are written. -->
+
+<!-- when proved (live talk):
+**Talk out loud.** A conversation without a button: it listens while it speaks, you can cut in, show it your camera or your screen, and it keeps talking while a tool works. With one model that hears, sees and speaks, or with three you choose: one that listens, one that thinks, one that speaks.
+-->
+
+### Give work to an agent
+
+<!-- picture: agent with a permission card and a diff -->
+
+Claude Code, Codex, opencode and others start in a folder of yours, on a model running on your Mac. You see every step and every change, and they ask before they write or run something. You install the agent you want ([guide](docs/guides/EMBEDDED_AGENT.md)).
+
+### Make things
+
+<!-- picture: studio, image -->
+
+Pictures from words, changes to pictures, video with sound, speech, transcripts and the text in photographs. Everything you made is in one collection ([pictures](docs/guides/IMAGE.md), [video](docs/guides/VIDEO.md)).
+
+### Keep it together
+
+<!-- picture: project page or notes graph -->
+
+Projects hold a folder, instructions and their conversations. Notes link to each other. Groups put several models at one table, each with a role, and you decide who answers.
+
+### Connect your tools
+
+Add MCP servers, on your Mac or on the web, with sign-in where they need one, and choose which tools may run without asking. Conversations and API requests use them; an agent can also ask your Mac to draw a picture or speak.
+
+## For your other apps
+
+The engine answers on `http://127.0.0.1:8000`. Programs written for OpenAI, Anthropic, Gemini, Ollama or LM Studio work without a change.
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")  # any key works
-r = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Explain MLX in one sentence."}],
-)
-print(r.choices[0].message.content)
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
+r = client.chat.completions.create(model="local", messages=[{"role": "user", "content": "Hello"}])
 ```
-
-The Anthropic SDK works the same way with `base_url="http://127.0.0.1:8000"`; see [Clients](docs/guides/CLIENTS.md) for curl, the SDKs and Open WebUI.
-
-To use it from other devices on your network, create an API key first and bind beyond this Mac. `yunshu keys list` and `yunshu keys revoke` manage the keys; [what another machine may do](docs/guides/AUTH_AND_KEYS.md#what-other-machines-on-your-network-can-do) is narrower than what you may do on the Mac.
-
-```bash runnable
-yunshu keys create laptop                 # the secret is shown once
-yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --host 0.0.0.0
-```
-
-To run a coding agent against your local model:
 
 ```bash runnable
 yunshu launch claude      # or: codex, opencode
 ```
 
-Setup details for each agent are in [Agent compatibility](docs/guides/AGENT_COMPAT.md).
-For model choice, storage and upgrades, read [First run](docs/guides/FIRST_RUN.md).
-To start the server at login, run `yunshu service install -m <model>`.
+Text, vision, tools, JSON schema, embeddings, speech in and out, realtime voice, pictures and video: [API guide](docs/guides/API_SURFACE.md). Other computers at home can use it: start it with `--host 0.0.0.0` after you create a [key](docs/guides/AUTH_AND_KEYS.md).
 
-## Supported models
+## How it is built
 
-| Family | Example checkpoint | Notes |
-|---|---|---|
-| Qwen3.8-27B | `Jundot/Qwen3.8-27B-oQ4e-mtp` | Tuned. Speculative decoding with the MTP head, or a DFlash2 drafter if one is installed. |
-| Qwen4-35B-A3B | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | Tuned. Official release, 35 GB on disk, images work, 1M-token conversations. |
-| Qwen3.8-Flash-Next | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | Tuned. 77 GB on disk; needs a large-memory Mac. `yunshu prepare` speeds up cold starts. |
-| Other Qwen3.5 / 3.6 models | `mlx-community/Qwen3.5-9B-MLX-4bit` | Same engine and cache; speculative decoding if the checkpoint has an MTP head. |
-| GLM-5.3, DeepSeek-V4-Flash | | Large models. Prefix cache works; optional expert streaming from SSD. |
-| Gemma 4, Qwen-VL, Qwen-Omni and other mlx-vlm models | | Images, audio and video where the model supports them. |
-| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | Image generation, reference edits and RGBA (`uv sync --extra imagegen`; Qwen Research License). See [docs/guides/IMAGE.md](docs/guides/IMAGE.md). |
-| MiniMax-H3 | `MiniMaxAI/MiniMax-H3` (8-bit bundle) | Text-to-video **with stereo audio** on `/v1/videos` (create, poll, MP4; optional 4-8 step Turbo LoRA). MiniMax H3 Community License: not for the EU, UK, South Korea or US. See [docs/guides/VIDEO.md](docs/guides/VIDEO.md). |
-| MiniCPM-o 5.5 | `openbmb/MiniCPM-o-5_5` (converted on this Mac) | Pictures and video in, spoken answers in Chinese and English. See [docs/guides/MINICPM_O.md](docs/guides/MINICPM_O.md). |
-| Text models from mlx-lm | | Tools, JSON schema and logprobs. |
-| Speech to text: Whisper, Qwen3-ASR, Cohere Transcribe 2 and Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | `/v1/audio/transcriptions` through mlx-audio. A long clip runs in slices, so the main model keeps decoding meanwhile. Cohere Transcribe 2 covers 14 languages, detects the language and returns word times. |
-| Fish Audio voice (you supply the checkpoints) | `realtime1-mini-atd`, `drama-3`, `realtime1-mini-thinker`, converted on this Mac | Turn detection, speech with voice cloning, and a chat model that hears. Fish Audio Community License: personal and research use free, no hosted service without Fish's licence. See [docs/guides/TRANSPORTS.md](docs/guides/TRANSPORTS.md). |
-
-Run `yunshu doctor -m <model>` to see whether a model fits in memory.
-Per-family status is in [Model support](docs/guides/MODEL_SUPPORT.md).
-
-## Performance
-
-Qwen4-35B-A3B oQ4e, release 0.1.8, on an M5 Max with 128 GB. Median of 3 runs, one server per job.
-Plain rows use Yunshu with speculation off and oMLX with speculation off. Splash 1.7.7 runs with its defaults, which include its DFlash2 drafter.
-The last two columns are positive where Yunshu is better.
-
-| Benchmark | Yunshu | oMLX | Splash | vs oMLX | vs Splash |
-|---|---|---|---|---|---|
-| code1k decode tok/s, plain (Splash: spec on) | 124.5 | 130.4 | 304.5 | -4.5% | -59.1% |
-| code1k decode tok/s, MTP (Splash: spec on) | 186.3 | 190.0 | 304.5 | -2.0% | -38.8% |
-| code, 8 concurrent requests tok/s, plain | 411.8 | 447.6 | 983.9 | -8.0% | -58.1% |
-| cold TTFT 8k s | 1.77 | 1.67 | 1.65 | -6.2% | -7.4% |
-| cold TTFT 128k s | 36.31 | 29.93 | 31.17 | -21.3% | -16.5% |
-| warm TTFT 32k s | 0.174 | 0.602 | 0.034 | +71.1% | -412.0% |
-| decode tok/s after 8k | 104.3 | 118.5 | 173.0 | -12.0% | -39.7% |
-| decode tok/s after 128k | 95.3 | 93.8 | 150.4 | +1.5% | -36.7% |
-| peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
-
-Yunshu is ahead of oMLX on warm TTFT and on decode after a 128K prompt, and behind on most other cells.
-Splash is ahead of both on decode and memory. The full 18-cell table and the method are in the [0.1.8 changelog](CHANGELOG.md).
-Other results and how to reproduce them: [Benchmarks](docs/BENCHMARKS.md).
-
-## Console
-
-`yunshu serve` also starts a local web console on port 8100, in English, Traditional Chinese and Simplified Chinese.
-It shows live requests, tok/s, cache hits, models, downloads, logs and API keys, and keeps its history while the engine restarts.
-
-```bash runnable
-yunshu serve -m <model>
+```mermaid
+flowchart TB
+  B["Your browser"] --> W["Workbench<br/>conversations, projects, agents, studio, notes, groups"]
+  W --> S
+  P["Your apps and agents"] --> S
+  subgraph E["Engine process, port 8000"]
+    S["Services: APIs, tools and MCP, web search, files, keys"] --> M["Engine: language, vision, speech, pictures, video<br/>scheduling, cache, memory (MLX, Metal)"]
+  end
 ```
 
-That terminal stays with the server. Open the console from another one, or paste the address into a browser:
+Two processes run on your Mac today: the workbench (port 8100) and the engine with its services (port 8000). The workbench stays up when the engine restarts. The engine runs alone on a Mac without a screen, and the workbench can use the engine of another Mac.
 
-```bash
-open http://127.0.0.1:8100/console/
-```
+What the engine does that you notice:
 
-The Playground chats with the loaded model: answers cite their web sources, you can edit a sent message and resend it, regenerate and flip between versions, attach several files, search and export past chats, and press `?` for the keyboard shortcuts. The Agent page runs opencode, pi, Codex or DeepSeek Harness in a project folder and asks before every file change or command.
+- **It does not start over.** Long conversations and agents go on from a cache in memory and on disk.
+- **Several things at once.** What you are waiting for goes before batches and jobs you marked *Can wait*.
+- **It does not choke the Mac.** A model that does not fit is refused with the reason instead of filling the swap.
+- **It guesses ahead.** On models that support it, several words are checked in one step.
 
-See the [Console guide](docs/CONSOLE.md) for every page and the [Agent guide](docs/guides/EMBEDDED_AGENT.md) for the coding agent.
+Speed compared with others, with method and date, also where we are slower: [Benchmarks](docs/BENCHMARKS.md).
 
-## Documentation
+## Models
 
-- [First run](docs/guides/FIRST_RUN.md), [Command line](docs/guides/CLI.md), [Clients](docs/guides/CLIENTS.md), [Troubleshooting](docs/guides/TROUBLESHOOTING.md)
-- [Model support](docs/guides/MODEL_SUPPORT.md), [Inference features](docs/guides/INFERENCE.md), [Multimodal](docs/guides/MULTIMODAL.md)
-- [API surface](docs/guides/API_SURFACE.md), [API extensions](docs/guides/API_EXTENSIONS.md), [API reference](docs/API.md)
-- [Agent compatibility](docs/guides/AGENT_COMPAT.md), [Web search](docs/guides/WEB_SEARCH.md), [MCP](docs/guides/MCP.md)
-- [Configuration](docs/CONFIGURATION.md), [Authentication and keys](docs/guides/AUTH_AND_KEYS.md), [Service](docs/guides/SERVICE.md)
-- [Benchmarks](docs/BENCHMARKS.md), [Roadmap](docs/ROADMAP.md), [Changelog](CHANGELOG.md)
-- [All docs and the feature index](docs/README.md)
+| What you want | Model | Download | Mac memory | Licence |
+|---|---|---|---|---|
+| Chat, documents and pictures | `mlx-community/Qwen3.5-9B-MLX-4bit` | 6 GB | 16 GB | Apache-2.0 |
+| Stronger chat and agents | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
+| Long agent work | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
+| The largest we tune | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen community licence |
+| Hears, sees and speaks ([converted on your Mac](docs/guides/MINICPM_O.md)) | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
+| Makes pictures | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
+| Makes video with sound | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | see the [guide](docs/guides/VIDEO.md) | MiniMax H3: not for the EU, UK, South Korea or US |
+| Writes down speech | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |
 
-## Contributing
+The memory column is Yunshu's own estimate (`yunshu doctor -m`); the models were tested on a Mac with 128 GB.
 
-Bug reports and pull requests are welcome. Read [CONTRIBUTING](CONTRIBUTING.md) first, and report security issues as described in [SECURITY](SECURITY.md).
+Every model with what works and what does not: [Model support](docs/guides/MODEL_SUPPORT.md).
+
+## Your data
+
+Models run on your Mac. There is no account and no usage tracking, and diagnostics never contain what you wrote. Something leaves the machine only when you use what sends it: a model download, web search, a remote tool, an agent's own service, the update check.
+
+For now the conversations, notes and works you make in the browser are kept in that browser: use one browser, and export what must last.
+
+## Where it is going
+
+Data kept by Yunshu itself instead of the browser, a space of their own for each person of a household, models in the cloud beside the ones on your Mac, and a desktop app. [Roadmap](docs/ROADMAP.md)
+
+## Taking part
+
+Bug reports and pull requests are welcome. Read [CONTRIBUTING](CONTRIBUTING.md) first, and report security issues as described in [SECURITY](SECURITY.md). Changes are listed in the [Changelog](CHANGELOG.md).
 
 To run from source:
 
@@ -170,8 +155,4 @@ uv sync --extra vision
 uv run yunshu serve -m <model>
 ```
 
-## License and acknowledgements
-
-Yunshu is licensed under Apache 2.0: [LICENSE](LICENSE).
-It is built on [MLX](https://github.com/ml-explore/mlx), [mlx-lm](https://github.com/ml-explore/mlx-lm), [mlx-vlm](https://github.com/Blaizzy/mlx-vlm) and [mlx-audio](https://github.com/Blaizzy/mlx-audio).
-Code taken from other projects, such as [oMLX](https://github.com/jundot/omlx), keeps its notices in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
+Yunshu is licensed under Apache 2.0: [LICENSE](LICENSE). It is built on [MLX](https://github.com/ml-explore/mlx), [mlx-lm](https://github.com/ml-explore/mlx-lm), [mlx-vlm](https://github.com/Blaizzy/mlx-vlm) and [mlx-audio](https://github.com/Blaizzy/mlx-audio). Code taken from other projects, such as [oMLX](https://github.com/jundot/omlx), keeps its notices in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).

@@ -78,7 +78,7 @@ commit-pinned release gate or claim a fresh runtime test.
 
 ## Decisions (2026-09-29)
 
-- The repository is public; v0.1.7 is the latest release. Future releases follow the
+- The repository is public; the latest release is the newest tag. Future releases follow the
   pre-release check.
 - CLI + launchd service; no app for now.
 - Homebrew through the shared tap `YuhuanStudio/homebrew-tap`.

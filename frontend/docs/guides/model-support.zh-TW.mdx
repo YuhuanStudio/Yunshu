@@ -15,21 +15,33 @@ Yunshu 載入 MLX 檢查點。它會根據資料夾中的檔案與 `config.json`
 | 通用視覺語言 | 其他 `mlx-vlm` 模型 | 由 batch runner 服務。適用各模型特有的媒體、模板與能力限制。 |
 | 其他模態 | 語音、嵌入、排序、OCR、影像生成 | 透過各自的引擎與選用額外套件提供；見下文。 |
 
-在載入時就拒絕（不載入任何權重），並在模型卡的 `error` 欄位與伺服器啟動原因中給出明確的 `ModelLoadError`：擴散語言模型（`model_type` 為 `diffusion_gemma`、`llada2_moe`、`nemotron_labs_diffusion`、`sdar`），因為 Yunshu 以自迴歸方式解碼，會輸出亂碼；以及沒有 `transformer/` 目錄的平面佈局影像 checkpoint（Lance / Wan），因為影像引擎只載入 Z-Image 的管線佈局。
+在載入時就拒絕（不載入任何權重），並在模型卡的 `error` 欄位與伺服器啟動原因中給出明確的 `ModelLoadError`：擴散語言模型（`model_type` 為 `diffusion_gemma`、`llada2_moe`、`nemotron_labs_diffusion`、`sdar`），因為 Yunshu 以自迴歸方式解碼，會輸出亂碼；以及沒有 `transformer/` 目錄的平面佈局影像 checkpoint（Lance / Wan）。
+
+## 模型系列與範例檢查點
+
+| 系列 | 範例檢查點 | 說明 |
+|---|---|---|
+| Qwen3.8-27B | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 調校過。MTP head，安裝了 DFlash2 草稿模型時也可用。 |
+| Qwen4-35B-A3B | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 調校過。磁碟 35 GB，支援圖片與很長的對話。 |
+| Qwen3.8-Flash-Next | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 調校過。磁碟 77 GB，需要大記憶體的 Mac。`yunshu prepare` 可加快冷啟動。 |
+| 其他 Qwen3.5 / 3.6 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 同一套引擎與快取；檢查點有 MTP head 時使用推測解碼。 |
+| GLM-5.3、DeepSeek-V4-Flash | | 大型模型；專家可從 SSD 串流讀取。 |
+| Gemma 4、Qwen-VL、Qwen-Omni 與其他 mlx-vlm 模型 | | 依模型支援圖片、音訊與影片。 |
+| MiniCPM-o 5.5 | 在你的 Mac 上轉換 | 文字、圖片、影片、錄音；語音回答。見 [MiniCPM-o 5.5](/docs/guides/minicpm-o)。 |
+| MiniCPM5、MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | 工具與思考；V 系列支援圖片與影片。 |
+| 圖片 | Z-Image、Qwen-Image 2.1、FLUX.2 klein、SeedVR2 | 見[圖片](/docs/guides/pictures)。 |
+| 影片 | MiniMax-H3 | 文字生成帶聲音的影片；授權排除歐盟、英國、南韓與美國。 |
+| 語音轉文字 | Whisper、Qwen3-ASR、Cohere Transcribe 2 與 Nano | 長錄音分段處理。 |
 
 ## 選擇推測模式與長上下文
 
 `yunshu tune spec <model>` 經由一般的 `yunshu serve` 伺服器，在同一個短工作負載上量測關閉推測、MTP head 與 DFlash2 草稿模型（檢查點有提供的那些），`--write` 把勝者存為 `YUNSHU_DRAFT`。`YUNSHU_YARN_FACTOR`（預設 1，即檢查點原生的 rope）在載入時以 YaRN 延伸 Qwen3.5 與 Qwen3.5-MoE 檢查點的視窗（係數 4 讓 Qwen3.8-27B 從 262144 擴到 1048576 個 token）。這是有損的品質選項，絕不是預設。
 
-## 服務路徑
+## 服務方式
 
-| 路徑 | 適用對象 | 行為 |
-|---|---|---|
-| batch runner | 所有經由 `mlx-vlm` 服務的模型，包括以 `vision` 額外套件載入的 Qwen3.5 / 3.6 / 3.8 系列 | 連續批次處理，每個請求獨立取樣。一次只預填一個請求。對可還原檢查點的模型系列（含特定模型的精確視窗支援）提供自動前綴快取，鍵值也包含圖片與音訊特徵，並可選用 SSD 層。接受圖片、音訊與影片輸入。 |
-| 推測式草稿（Qwen3.5 系列與 Flash-Next） | `qwen3_5`、`qwen3_6`、`qwen3_5_moe` | 在 round driver 的封裝 row 上進行 MTP 或 DFlash 草稿生成，使用批次不變的解碼與驗證核心，使開啟草稿的輸出與關閉草稿時相同。由 `YUNSHU_MTP`（預設開啟）與 `YUNSHU_DRAFT` 控制。並行 row 會一起進行草稿生成。 |
-| batch runner 文字模式 | 純文字模型 | round driver 在 dense 層或通用層上的 row，與並行 row 一起批次處理，並帶有前綴快取。 |
+所有語言與視覺語言模型的服務方式相同：每個請求是共用批次裡的一列，有自己的取樣；模型快取能精確還原時有前綴快取；圖片、音訊和影片在同一個提示詞裡。封裝的 Qwen3.5 與 Flash-Next 層另有推測解碼（`YUNSHU_MTP`、`YUNSHU_DRAFT`），多個請求同時進行時也可用；其他模型使用通用層。
 
-VLM 路徑的限制：視覺語言模型會拒絕 LoRA adapter 與自訂 logits processor。Qwen3.5 系列模型將使用哪一條推測路徑，可由 `yunshu doctor -m <model>` 的 `speculative` 列與啟動記錄得知。
+`lora_adapter` 請求只在通用層或 dense 層的純文字模型上可用，其他模型會拒絕。`yunshu doctor -m <model>` 說明 Qwen3.5 系列模型會走哪一條推測路徑。
 
 ## 模態與對應的路由
 
@@ -45,9 +57,9 @@ VLM 路徑的限制：視覺語言模型會拒絕 LoRA adapter 與自訂 logits 
 | OCR | 類型或名稱含 `ocr` 的模型 | `POST /v1/ocr` | `vision` | <Support status="supported">支援</Support> |
 | 嵌入 | `mlx-embeddings` 模型、EmbeddingGemma 2、Qwen3-VL-Embedding | `POST /v1/embeddings` | `embeddings` | <Support status="supported">支援</Support> |
 | 重排序與評分 | Cross-encoder 重排序模型、序列分類頭 | `POST /v1/rerank`、`POST /v1/classify`、`POST /v1/score` | 視模型而定（`embeddings` 或 `vision`） | <Support status="supported">支援</Support> |
-| 影像生成 | `flux`、`sd3`、`sdxl`、`z_image` | `POST /v1/images/generations`、`POST /v1/images/edits`、`POST /v1/images/variations` | `generation` | <Support status="supported">支援</Support> |
+| 影像生成 | Z-Image、Qwen-Image、FLUX.2 klein、SeedVR2 | `POST /v1/images/generations`、`POST /v1/images/edits`、`POST /v1/images/variations` | `imagegen` | <Support status="supported">支援</Support> |
 | 型別化決策 | Clef / Clef-flash 聯合 schema 頭 | `POST /v1/decisions` | `vision` | <Support status="partial">部分支援</Support> |
-| 影片生成 | Wan、LTX 等 | 無 | | <Support status="unsupported">尚未支援</Support> |
+| 影片生成 | MiniMax-H3 | `POST /v1/videos` | 無 | <Support status="supported">支援</Support> |
 | 獨立的語音對語音 | 語音轉換、語音增強模型 | 無 | | <Support status="unsupported">尚未支援</Support> |
 
 關於部分支援的列：
@@ -55,7 +67,7 @@ VLM 路徑的限制：視覺語言模型會拒絕 LoRA adapter 與自訂 logits 
 - **原生語音對語音**在所服務的模型具有 Talker（Qwen3-Omni）時運作。語音路徑會重用已載入的模型，而不會另外載入第二份。對其他模型，或設定 `YUNSHU_REALTIME_OMNI=off` 時會關閉，此時 Realtime 會退回「語音轉文字、再交給 LLM、再文字轉語音」的串接流程。大型 Omni 檢查點需要大量統一記憶體。
 - **型別化決策**只接受 Clef 聯合 schema 頭。其他決策頭系列會被拒絕，把對話模型送到決策路由會回傳錯誤。
 
-被偵測為影片或獨立語音對語音的模型會載入失敗並附上說明，同時列出支援的種類為影像、音訊與 LLM 模型。缺少額外套件時，相關路由會回報缺少的相依套件，而不是回傳佔位輸出（例如沒有 `generation` 額外套件時，`POST /v1/images/generations` 會回傳 503）。
+獨立語音對語音的模型，或 MiniMax-H3 以外的影片模型，會載入失敗並附上說明。缺少額外套件時，相關路由會回報缺少的相依套件，而不是回傳佔位輸出（例如沒有 `imagegen` 額外套件時，`POST /v1/images/generations` 會回傳 503）。
 
 ## 單一模型與多模型服務
 
@@ -83,30 +95,11 @@ VLM 路徑的限制：視覺語言模型會拒絕 LoRA adapter 與自訂 logits 
 
 ## Qwen4-35B-A3B
 
-推測解碼：預設使用檢查點內建的 MTP head。RadixArk 的 DFlash2 drafter 也能使用：把 `YUNSHU_DRAFT` 指向它的目錄。在這個模型上，它在數學題與八個並行請求時約快 10%，在一般文章與程式碼上慢 6-16%，因此除非你的流量以數學題為主或高度並行，建議維持預設；`yunshu tune spec <model>` 會在你的機器上量測各種選擇。推測解碼不會改變輸出。
+預設用檢查點的 MTP head 起草。也可以用 DFlash2 草稿模型（把 `YUNSHU_DRAFT` 指向它的目錄）；`yunshu tune spec <model>` 在你的機器上量測各種選擇。推測解碼不會改變輸出。
 
-長提示：預填時在 Mac 的張量單元上選擇注意力區塊（`YUNSHU_QSA_ZEN_SELECT`，預設開啟）。128K token 的冷提示約提早 7% 開始輸出，內容相同。只有要與先前路徑比較時才需要設為 `0`。
+## Qwen3.8-Flash-Next（qwen4_exp）
 
-## Qwen3.8-Flash-Next 在 80 GB 內執行(qwen4_exp)
-
-`Jundot/Qwen3.8-Flash-Next-oQ4e-mtp` 磁碟上 106 GB,其中 32 GB 是每層 n-gram 嵌入表(PLE)。Yunshu 從 SSD 逐列讀取 PLE,不載入整張表,常駐權重剩 74.3 GB(含 1.5 GB 的 MTP head)。
-
-1. 建立一次外部 PLE 檢視(硬連結,不複製資料,原始模型不變;來源與檢視必須在同一個磁碟):`python scripts/research/flashnext80_prepare_view.py <pack> <pack>-ple-ssd`。
-2. 以檢視啟動:`YUNSHU_MAX_MEMORY_GB=74.5 yunshu serve -m <pack>-ple-ssd`。MTP head 會自動使用(每輪一個草稿);APC SSD 層預設開啟。
-
-設定記憶體上限後,Yunshu 會把釋放緩衝池保持在 0.5 GiB,並在第一個圖片請求前不載入視覺塔。兩者皆無損;可用 `YUNSHU_PREFILL_BUFFER_CACHE_GB` 覆寫緩衝池。
-
-Historical external-PLE prototype measurements (including pre-fused-kernel runs), not current release speed or an 80 GB served-peak guarantee. The 0.1.5 snapshot measures Flash-Next at 32K / 64K: 67.050 / 56.750 tok/s; cold TTFT 33.243 / 68.247 s, warm 0.132 / 0.229 s, immediate follow-up 2.474 / 2.918 s. [Current evidence](/docs/guides/benchmarks).
-
-| 上下文(M5 Max 128 GB,MTP 開,整機記憶體差值) | 穩態 | 冷 prefill 峰值 | 解碼 |
-|---|---:|---:|---:|
-| 1K | 75-76 GB | 77 GB | 70 tok/s |
-| 8K | 77 GB | 79 GB | 66 tok/s |
-| 32K | 75 GB | 80 GB | 37-38 tok/s(融合核心之前) |
-| 約 169K,命中 SSD APC(第二次請求) | 75 GB | 81 GB | 22 tok/s,首 token 1.2 秒 |
-| 約 169K,冷啟動 | 75 GB | 84-85 GB | 21 tok/s |
-
-冷 prefill 超過約 32K 時,峰值需要約 83-85 GB(多出的是 prefill 工作記憶體);同一個提示從 SSD 提示快取提供則維持在約 81 GB。開關推測解碼、命中或未命中提示快取,輸出完全相同。解碼使用融合的 hyper-connection 與 router/expert Metal 核心(源自 TensorFold,Apache-2.0),不開推測時 1K 為 65 tok/s、8K 為 55;MTP 在 1K 約增加 8%、8K 約增加 20%,因為每多一列驗證就多讀一批專家。思考模式 MMLU-Pro(300 題,貪婪解碼):261/300 = 0.870 (0 parse failures; the 27B oQ4e gate protocol gives 0.833)。
+預設是 `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp`（磁碟 77 GB，n-gram embedding 從 SSD 讀取）；`Jundot/Qwen3.8-Flash-Next-oQ3e-mtp`（86 GB）精度較高。`yunshu prepare <model>` 重新封裝一次該表，加快冷啟動。記憶體與速度見[效能實測](/docs/guides/benchmarks)。
 
 ## 相關頁面
 

@@ -3,9 +3,9 @@
  "pages": [
   "index",
   "getting-started",
-  "api",
-  "guides",
-  "internals",
-  "developers"
+  "workbench",
+  "connect",
+  "engine",
+  "develop"
  ]
 }

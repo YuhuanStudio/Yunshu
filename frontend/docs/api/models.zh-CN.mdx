@@ -81,9 +81,6 @@ for (const m of models.data) console.log(m.id);
       },
       "context_length": 262144,
       "max_model_len": 262144,
-      "task": "generate",
-      "state": "loaded",
-      "compatibility_type": "mlx",
       "yunshu": {
         "kind": "vlm",
         "family": "qwen3_5",
@@ -108,8 +105,8 @@ for (const m of models.data) console.log(m.id);
 | OpenAI | `id`、`object`（`"model"`）、`created`、`owned_by`（`"yunshu"`） |
 | Anthropic | `type`（`"model"`）、`display_name`、`created_at`、`max_input_tokens`、`max_tokens`、`capabilities` |
 | OpenRouter | `name`、`canonical_slug`、`description`、`context_length`、`architecture`（`modality`、`input_modalities`、`output_modalities`、`tokenizer`）、`pricing`（全是 `"0"`）、`top_provider`、`supported_parameters`、`default_parameters` |
-| vLLM | `root`、`parent`、`max_model_len`、`task`（`generate`、`embed`、`score`、`transcription`、`speech`、`image_generation`、`ocr`） |
-| LM Studio | `arch`、`quantization`、`state`（`loaded` 或 `not-loaded`）、`max_context_length`、`publisher`、`compatibility_type`（`"mlx"`）、`model_type` |
+| vLLM | `root`, `parent`, `max_model_len`, `permission` |
+| LM Studio | `publisher`, `model_type` |
 | Yunshu | `yunshu`：完整的模型卡，说明如下 |
 
 Anthropic 的 `capabilities` 对象包含 Anthropic SDK 模型要求的所有键（`batch`、`citations`、`code_execution`、`context_management`、`effort`、`image_input`、`pdf_input`、`structured_outputs`、`thinking`），其 `supported` 标志来自模型卡。LM Studio 与 vLLM 客户端使用的扁平布尔值（`vision`、`trained_for_tool_use`、`tools`、`function_calling`、`reasoning`、`embedding`）也放在同一个对象内。

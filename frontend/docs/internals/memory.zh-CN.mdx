@@ -135,7 +135,7 @@ RAM 与 SSD 预算都是单一预算：选用的 WARM 层占用 APC RAM 预算�
 ```bash
 curl -s localhost:8000/v1/yunshu/memory | python -m json.tool
 uv run pytest tests/unit/test_idle_memory.py \
-  tests/unit/test_memory_ledger_counters.py tests/unit/test_memory_guard_rejection.py -q
+  tests/unit/test_memory_ledger_counters.py tests/unit/test_memory_admission.py -q
 ```
 
 第一条命令会列出每个占用者及其来源，以及是否为估计值。在服务器日志中，`idle memory:` 行会显示回收、修剪，以及 wired 上限的维持与释放。保留内存的 soak 测试是 `tests/unit/test_soak_retained_memory.py`。

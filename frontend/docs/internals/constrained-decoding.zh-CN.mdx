@@ -84,8 +84,8 @@ flowchart TD
 
 ```bash
 uv run pytest tests/unit/test_grammar_constraint.py tests/unit/test_json_schema_llguidance.py \
-  tests/unit/test_constrained_spec.py tests/unit/test_spec_grammar_constraint.py \
-  tests/unit/test_grammar_bitmask.py tests/unit/test_structural_tag.py -q
+  tests/unit/test_constrained_spec.py tests/unit/test_grammar_constraint.py \
+  tests/unit/test_constraint_mask_count.py tests/unit/test_structural_tag.py -q
 ```
 
 验证工具的 `toolparse` 套件会通过真实 HTTP 检查强制、流式与惰性结构标签的输出（见[验证](/docs/developers/verification)）。

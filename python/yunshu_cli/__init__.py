@@ -1,4 +1,4 @@
-"""Yunshu CLI — command-line interface for the Yunshu inference engine.
+"""Yunshu CLI — command-line interface for the Yunshu workbench and its inference engine.
 
 Getting started: doctor, pull, serve, service. Inference commands (talk to a
 running server): complete, embed, tokenize, rerank, transcribe, speak, ocr, image.
@@ -16,7 +16,7 @@ from rich.console import Console
 console = Console()
 app = typer.Typer(
     name="yunshu",
-    help="Fast local LLM / VLM inference engine for Apple Silicon (MLX).",
+    help="Yunshu: an AI workbench on your own Mac, and the inference engine under it.",
     no_args_is_help=True,
     rich_markup_mode="rich",
 )

@@ -45,14 +45,14 @@ The readiness checklist is a capability inventory, not a test result. It states 
 
 ### One-time setup
 
-On pypi.org add a trusted publisher for project `yunshu` (owner `YuhuanStudio`, repository `Yunshu`, workflow `release.yml`, environment `pypi`); no API token is stored. In the repository settings create the GitHub environment `pypi` with a required reviewer, so every publish waits for approval.
+On pypi.org add a trusted publisher for project `yunshu` (owner `YuhuanStudio`, repository `Yunshu`, workflow `release.yml`, environment `pypi`); no API token is stored. In the repository settings create the GitHub environment `pypi` with no required reviewer: a pushed tag publishes without a manual approval step.
 
 </Step>
 <Step>
 
 ### Prepare the commit
 
-Between releases `main` carries the next version as a PEP 440 development version (for example `0.1.6.dev0`). Drop the `.devN` suffix in `pyproject.toml`, add the dated `CHANGELOG.md` entry and commit. After the tag, set `main` to the next `.dev0`.
+Between releases `main` carries the next version as a PEP 440 development version (for example `0.2.1.dev0`). Drop the `.devN` suffix in `pyproject.toml`, add the dated `CHANGELOG.md` entry and commit. After the tag, set `main` to the next `.dev0`.
 
 </Step>
 <Step>
@@ -76,10 +76,11 @@ scripts/dev/release_check main --dry-run     # preview only: no CI, no GPU jobs
 
 ```bash
 git tag -a v<version> -m "Yunshu <version>"
-git push origin main v<version>
+git push origin main                              # then wait for CI to be green
+git push origin v<version>                        # publishes to PyPI
 ```
 
-The release workflow checks that the tag matches `pyproject.toml` and the changelog, runs ruff, mypy, the console checks and the unit tests on an Apple Silicon runner, builds the sdist and wheel, runs `twine check`, installs the wheel into a clean tool environment, waits for approval on the `pypi` environment, publishes to PyPI and opens a draft GitHub release with the changelog section as its notes. Review and publish the draft.
+The release workflow checks that the tag matches `pyproject.toml` and the changelog, runs ruff, mypy, the console checks and the unit tests on an Apple Silicon runner, builds the sdist and wheel, runs `twine check`, installs the wheel into a clean tool environment, publishes to PyPI through the `pypi` environment without an approval step and opens a draft GitHub release with the changelog section as its notes. Review and publish the draft.
 
 </Step>
 <Step>

@@ -54,7 +54,7 @@ any other request is logged as `aux_placement ... unavailable=<reason>` and the 
 | `embedding` | `ane` | BERT / XLM-R sentence encoders and Qwen3-Embedding on the native ANE programs; fp16, lossy |
 | `ocr` | `ane`, `cpu` | Apple Vision text recognition instead of the GLM-OCR checkpoint (the checkpoint is not loaded) |
 
-Never Core ML: the Neural Engine is driven by the native runtime only (user decision 2026-10-25).
+Never Core ML: the Neural Engine is driven by the native runtime only.
 
 ### Apple Vision OCR
 

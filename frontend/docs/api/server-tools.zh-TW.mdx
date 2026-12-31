@@ -36,7 +36,7 @@ Anthropic 與 OpenAI 的 API 中，有些工具是由伺服器執行，而不是
 | `YUNSHU_WEB_FETCH_TIMEOUT` | 20 秒 | 每個頁面的期限。 |
 | `YUNSHU_WEB_FETCH_MAX_TEXT_CHARS` | 40000 | 交給模型的擷取文字會截到此長度。 |
 | `YUNSHU_MCP_CONNECTOR` | 開啟 | 提供 MCP 連接器。 |
-| `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` | 開啟 | 讓連接器可以連到私有與 loopback 的 MCP 伺服器（本機工具伺服器是常見情境）。關閉後只允許公開位址。 |
+| `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` | 關閉 | 關閉：請求裡指名的伺服器必須是公開位址。開啟：可連到私有與 loopback 的 MCP 伺服器。 |
 | `YUNSHU_MCP_CONNECTOR_TIMEOUT` | 30 秒 | 每次呼叫（initialize、`tools/list`、`tools/call`）。 |
 | `YUNSHU_MCP_CONNECTOR_MAX_BYTES` | 8 MiB | MCP 伺服器單一回覆的大小上限。 |
 | `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` | 8 | 單一請求中「產生、執行、繼續」的最大輪數。 |

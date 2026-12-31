@@ -13,7 +13,7 @@ There is one serving path: the batch runner serves every model and keeps the pre
 
 | Serving path | Serves | Prefix cache | Notes |
 |---|---|---|---|
-| batch runner | every model (`mlx-vlm` and text-only `mlx-lm`), including the Qwen3.5 family | APC (automatic prefix cache) with exact checkpoints | keyed by the prompt tokens and, for vision and audio input, by the media content. On by default with a RAM budget and an SSD tier |
+| batch runner | every model (vision-language and text-only), including the Qwen3.5 family | APC (automatic prefix cache) with exact checkpoints | keyed by the prompt tokens and, for vision and audio input, by the media content. On by default with a RAM budget and an SSD tier |
 
 A hit requires the new prompt to begin with exactly the cached tokens. Changing anything early in the prompt (for example a system reminder that varies per turn) moves everything after it and reduces reuse. For models with recurrent layers (the Qwen3.5 family mixes attention with GatedDeltaNet layers), the batch runner stores exact checkpoints that hold both the attention KV and the recurrent state at one token position, so a hit restores precisely the state a cold prefill would have produced.
 
@@ -125,7 +125,7 @@ With this header a request still reuses what is cached, but leaves nothing of it
 
 ## Which models are excluded
 
-Prefix reuse requires a restorable checkpoint at a prefix boundary. The batch runner has checkpoint-specific exact-window support (Gemma 4 has dated hit/miss parity receipts); this does not certify every rotating-cache model. See [model support](/docs/guides/model-support) and the loaded model contract. On the text fast path, hybrid/recurrent and sliding-window cache layouts cannot reuse a stored prefix.
+Prefix reuse requires a restorable checkpoint at a prefix boundary. The batch runner has checkpoint-specific exact-window support (Gemma 4 has dated hit/miss parity receipts); this does not certify every rotating-cache model. See [model support](/docs/guides/model-support) and the loaded model contract.
 
 ## Memory and storage options
 
@@ -135,7 +135,7 @@ All settings are in the settings registry; see [Configuration](/docs/guides/conf
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `YUNSHU_APC_MEMORY_GB` | auto | RAM budget in GiB; `0` disables the prefix cache. Unset: half the memory left after the weights and an OS reserve, capped at a quarter of the machine and 32 GiB, and off when less than 1 GiB would remain |
+| `YUNSHU_APC_MEMORY_GB` | auto | RAM for the prefix cache in GiB, shared by all loaded models; `0` disables it. Unset: 1 GiB in front of the SSD tier; without the SSD tier, up to half of what is free, at most 32 GiB |
 | `YUNSHU_APC_DISK` | on | SSD tier: checkpoints that RAM evicts (and those still resident at shutdown) are written to disk and read back instead of recomputed. Bit-exact and lossless; the cache survives a restart. Set to `0` for RAM only |
 | `YUNSHU_APC_DISK_DIR` | `~/.yunshu/cache/apc` | where the SSD tier lives; point it at a fast volume to keep the internal disk clean |
 | `YUNSHU_APC_DISK_GB` | auto | size cap of the SSD tier for the whole directory (unset: a quarter of the volume, at most 64 GiB) |
@@ -177,10 +177,10 @@ Reuse of an exact checkpoint, from RAM or from SSD, gives the same state a cold 
 | Automatic prefix reuse | <Support status="supported">supported</Support> |
 | `cached_tokens` and `cache_read_input_tokens` in usage | <Support status="supported">supported</Support> |
 | `cache_control` on `system` blocks | <Support status="supported">supported</Support> |
-| `cache_control` on message blocks and tools | <Support status="partial">batch runner only; ignored for accounting on the text fast path</Support> |
+| `cache_control` on message blocks and tools | <Support status="partial">batch runner only</Support> |
 | `prompt_cache_key` | <Support status="partial">accepted, no effect</Support> |
 | `prompt_cache_options`, `prompt_cache_breakpoint` | <Support status="partial">batch runner only</Support> |
-| Prefix cache for sliding-window models | <Support status="unsupported">not supported</Support> |
+| Prefix cache for sliding-window models | <Support status="partial">where the cache restores exactly (for example Gemma 4)</Support> |
 | Named cached-content objects (Gemini-style `cachedContents`) | <Support status="unsupported">not provided</Support> |
 
 ## Related

@@ -37,7 +37,7 @@ python scripts/research/gaptable.py plan --manifest /path/manifest.json \
   --src /path/to/final-main --out /path/to/results/final
 ```
 
-The lead starts the full run only after the final merges:
+The maintainer starts the full run only after the final merges:
 
 ```bash
 ROOT=/path/to/final-main OUT=/path/to/results/final \

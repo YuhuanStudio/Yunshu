@@ -135,7 +135,7 @@ RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算�
 ```bash
 curl -s localhost:8000/v1/yunshu/memory | python -m json.tool
 uv run pytest tests/unit/test_idle_memory.py \
-  tests/unit/test_memory_ledger_counters.py tests/unit/test_memory_guard_rejection.py -q
+  tests/unit/test_memory_ledger_counters.py tests/unit/test_memory_admission.py -q
 ```
 
 第一個指令會列出每個持有者、其來源，以及是否為估計值。在伺服器日誌中，`idle memory:` 開頭的行會顯示回收、修剪，以及 wired 上限的維持與釋放。保留記憶體的長時間測試是 `tests/unit/test_soak_retained_memory.py`。

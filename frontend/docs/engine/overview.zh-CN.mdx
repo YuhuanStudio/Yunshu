@@ -1,0 +1,24 @@
+---
+title: 只用引擎
+description: 不用工作台，只运行云枢的推理引擎，供支持 OpenAI、Anthropic、Gemini 或 Ollama 的程序使用。
+---
+
+```bash
+uv tool install --python 3.13 "yunshu[vision]"
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve --no-console
+curl http://127.0.0.1:8000/v1/models
+```
+
+引擎监听 `127.0.0.1:8000`。把你的程序指向它即可，见[客户端](/docs/guides/clients)和[代理](/docs/guides/agents)。`yunshu serve -m <model>` 只提供一个模型并立即加载，`yunshu service install` 让它在登录时启动。
+
+## 它做什么
+
+- 长对话和代理循环从内存与硬盘上的缓存接着做。
+- 多个请求同时进行；批处理和标记为“可以等”的任务会给你正在等的请求让路。
+- 在支持的 Qwen 模型上，先猜几个词再一步验证。
+- 放不进内存的模型或提示词会说明原因并拒绝。
+
+## 接下来
+
+[模型](/docs/getting-started/models)、[模型支持](/docs/guides/model-support)、[配置](/docs/guides/configuration)、[故障排查](/docs/guides/troubleshooting)、[性能实测](/docs/guides/benchmarks)。

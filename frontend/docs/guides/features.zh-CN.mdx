@@ -54,7 +54,7 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | 功能 | 说明 | 状态 | 文档 |
 |---|---|---|---|
 | 代码 Agent | Claude Code、Codex 与 opencode 通过各自的 API 运作；`yunshu launch` | 稳定 | [Agent](/docs/guides/agents), [Agent 兼容性](/docs/developers/agent-compat) |
-| 代理页 | 在项目文件夹运行 opencode、pi、Codex 或 DeepSeek Harness，变更前先询问 | 稳定 | [视频、图片与代理页](/docs/guides/media-and-agent) |
+| 代理页 | 你自己安装的编程代理（Claude Code、Codex、opencode、pi、Qwen Code、Gemini CLI）在项目文件夹工作，改动前先询问 | 稳定 | [控制台里的代理](/docs/guides/console-agent) |
 | 网络搜索与抓取 | 服务器端 web_search / web_fetch 并附引用；DuckDuckGo、Wikipedia、SearXNG、Tavily、Serper、Perplexity | 稳定 | [网络搜索](/docs/guides/web-search), [服务器端工具](/docs/api/server-tools) |
 | 代码执行 | Anthropic code_execution（bash 加文本编辑器）在 sandbox-runtime 内于本机运行；需手动启用，默认无网络 | 部分支持 | [代码执行](/docs/guides/code-execution), [代码执行沙箱](/docs/internals/code-execution-sandbox) |
 | Tavily 兼容 API | search、extract、crawl、map、research 与 MCP，含供应商健康度退避 | 稳定 | [Tavily](/docs/guides/tavily) |
@@ -75,15 +75,15 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | 视频生成 | 以 Videos API 提供 MiniMax-H3 文生视频（含立体声；许可有地域限制） | 部分 | [视频、图片与代理页](/docs/guides/media-and-agent) |
 | Embeddings、rerank、score、classify | 文本与多模态 embeddings、cross-encoder rerank、训练好的分类 head | 稳定 | [Embeddings](/docs/api/embeddings), [Rerank](/docs/api/rerank) |
 
-## 运维与主控台
+## 运维与控制台
 
 | 功能 | 说明 | 状态 | 文档 |
 |---|---|---|---|
-| 网页主控台 | 即时请求阶段、历史、日志、模型、下载、缓存、playground、密钥、配置、状态岛 | 稳定 | [主控台](/docs/getting-started/console) |
-| 主控台进程与历史记录 | 主控台与引擎分开运行（yunshu console，端口 8100，不使用 MLX）：引擎停止时仍可使用，保留 30 天的 1 秒 / 10 秒 / 1 分钟历史与仅含元数据的请求日志，中断期间以空白呈现 | 稳定 | [主控台进程](/docs/internals/console-process) |
-| 主控台自动跟随引擎 | yunshu console --engine auto 会探测本机端口（GET /health），跟随最新且存活的 Yunshu 引擎，健康时持续使用，可从状态岛固定其中一个，并显示“等待引擎”而非错误；历史会把每次引擎启动记为独立的 session | 稳定 | [主控台](/docs/getting-started/console), [主控台进程](/docs/internals/console-process) |
+| 网页控制台 | 对话、生成、代理、项目、群组、笔记，以及引擎页面 | 稳定 | [控制台](/docs/getting-started/console) |
+| 控制台进程与历史记录 | 控制台与引擎分开运行（yunshu console，端口 8100，不使用 MLX）：引擎停止时仍可使用，保留 30 天的 1 秒 / 10 秒 / 1 分钟历史与仅含元数据的请求日志，中断期间以空白呈现 | 稳定 | [控制台进程](/docs/internals/console-process) |
+| 控制台自动跟随引擎 | yunshu console --engine auto 会探测本机端口（GET /health），跟随最新且存活的 Yunshu 引擎，健康时持续使用，可从状态岛固定其中一个，并显示“等待引擎”而非错误；历史会把每次引擎启动记为独立的 session | 稳定 | [控制台](/docs/getting-started/console), [控制台进程](/docs/internals/console-process) |
 | API 密钥与配额 | 多组密钥，支持范围、到期、每把密钥的用量与每日配额 | 稳定 | [验证、API 密钥与 CORS](/docs/guides/auth-and-keys) |
-| 配置与 CORS 编辑器 | 从主控台或 API 写入引擎配置（需重启的会提示）并编辑 CORS | 稳定 | [验证、API 密钥与 CORS](/docs/guides/auth-and-keys), [主控台](/docs/getting-started/console) |
+| 配置与 CORS 编辑器 | 从控制台或 API 写入引擎配置（需重启的会提示）并编辑 CORS | 稳定 | [验证、API 密钥与 CORS](/docs/guides/auth-and-keys), [控制台](/docs/getting-started/console) |
 | 主机遥测 | 功耗、GPU 频率、温度、散热与内存压力、每个请求的能耗估计、Prometheus | 稳定 | [遥测](/docs/guides/telemetry) |
 | 命令行 | setup、doctor、models list/pull/rm/show、top、service、completions 与推论指令 | 稳定 | [CLI 参考](/docs/guides/cli) |
 | 入门模型 | `yunshu model starters` 列出检查过的模型以及是否放得进这台 Mac | 稳定 | [视频、图片与代理页](/docs/guides/media-and-agent) |
@@ -92,7 +92,7 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | 安全性 | 验证 token、CORS 凭证规则、重定向时剥离标头、机密屏蔽、SSRF 防护 | 稳定 | [验证、API 密钥与 CORS](/docs/guides/auth-and-keys) |
 | 首次运行与疑难排解 | 安装、选择模型、就绪检查、修复方式 | 稳定 | [安装](/docs/getting-started/install), [快速开始](/docs/getting-started/quickstart), [故障排查](/docs/guides/troubleshooting) |
 | 性能基准与准确度 | 每个数字的来源、如何重现，以及准确度关卡 | 稳定 | [性能实测](/docs/guides/benchmarks) |
-| 模型生命周期控制 | 需验证的加载 / 下载取消、本机与 Hugging Face 快照注册，以及卸载影响 | 稳定 | [主控台](/docs/getting-started/console) |
+| 模型生命周期控制 | 需验证的加载 / 下载取消、本机与 Hugging Face 快照注册，以及卸载影响 | 稳定 | [控制台](/docs/getting-started/console) |
 | 加快冷启动的预先准备 | `yunshu prepare <model>` 会把 Flash-Next 的 n-gram 表重新打包一次；服务之后会自动使用，模型页面也有对应按钮 | 稳定 | [CLI](/docs/guides/cli) |
 | 推测模式调优 | `yunshu tune spec <model>` 会比较不推测、MTP 头和 DFlash2 草稿模型，并可把最快的保存为 `YUNSHU_DRAFT` | 稳定 | [CLI](/docs/guides/cli) |
 | 质量关卡 | `yunshu-verify quality` 以 fp32 参考比较每个 token 的 KLD、regret 和 top-1；变更必须通过（PASS）才能发布 | 稳定 | [验证](/docs/developers/verification) |

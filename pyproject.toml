@@ -42,7 +42,7 @@ exclude = [
 [project]
 name = "yunshu"
 version = "0.1.9"
-description = "Fast local single-node LLM/VLM inference engine for Apple Silicon — speculative decoding, prefix reuse, OpenAI/Anthropic-compatible"
+description = "AI workbench on your own Mac: chat, agents, pictures and speech, on an inference engine with OpenAI and Anthropic compatible APIs"
 readme = "README.md"
 license = "Apache-2.0"
 # Vendored oMLX (Apache-2.0) and TensorFold (MIT) kernels: their notices ship too.

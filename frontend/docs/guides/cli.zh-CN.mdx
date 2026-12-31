@@ -89,8 +89,8 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | `--max-request-size` | 请求体大小上限（字节）。 |
 | `--server-header` | 在响应中发送 `Server: Yunshu`。 |
 | `--reload` | 开发用的自动重新加载。 |
-| `--no-console` | 不在引擎旁边启动主控台进程。 |
-| `--console-port` | 主控台进程的端口。默认 `8100`（`YUNSHU_CONSOLE_PORT`）。 |
+| `--no-console` | 不在引擎旁边启动控制台进程。 |
+| `--console-port` | 控制台进程的端口。默认 `8100`（`YUNSHU_CONSOLE_PORT`）。 |
 | `--config`、`-c` | 含 `YUNSHU_*` 设置的 TOML 文件。 |
 | `--set KEY=VALUE` | 覆盖任一设置；`YUNSHU_` 前缀可省略，可重复使用。未知的名称会报错并列出最接近的名称。 |
 
@@ -98,7 +98,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 
 ### `yunshu console`
 
-单独运行主控台进程：网页主控台与文档、转发引擎 API 的反向代理，以及记录下来的历史。它不加载 MLX。`yunshu serve` 会在引擎旁边启动一个；要监看另一台机器上的引擎，或想手动让它持续运行时，就用这个命令。
+单独运行控制台进程：网页控制台与文档、转发引擎 API 的反向代理，以及记录下来的历史。它不加载 MLX。`yunshu serve` 会在引擎旁边启动一个；要监看另一台机器上的引擎，或想手动让它持续运行时，就用这个命令。
 
 | 选项 | 说明 |
 |---|---|
@@ -111,9 +111,9 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 
 ### `yunshu service`
 
-通过 launchd 在登录时运行 Yunshu，分成两个 job：引擎与主控台进程（引擎重启时主控台仍持续记录）。子命令：`install`、`uninstall`、`start`、`stop`、`restart`、`status`、`logs`、`rotate-logs`。完整选项参见[服务](/docs/getting-started/service)页面。
+通过 launchd 在登录时运行 Yunshu，分成两个 job：引擎与控制台进程（引擎重启时控制台仍持续记录）。子命令：`install`、`uninstall`、`start`、`stop`、`restart`、`status`、`logs`、`rotate-logs`。完整选项参见[服务](/docs/getting-started/service)页面。
 
-`restart` 会同时重启引擎与主控台（`--engine-only` 保留主控台运行）。
+`restart` 会同时重启引擎与控制台（`--engine-only` 保留控制台运行）。
 
 `yunshu service logs` 支持 `--follow`/`-f` 与 `--lines`/`-n`（默认 50）。`yunshu service install` 支持 `--no-start`（写入 agent 但不启动）；`--instance` 与 `--state-dir`（必须一起使用）会运行隔离的开发用 launchd label（`dev-*`）。`yunshu console --static-dir DIR` 从目录提供 console 构建（开发与测试用）。
 
@@ -167,7 +167,7 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 | 子命令 | 用途 |
 |---|---|
 | `list` | 每个密钥的 id、名称与权限，不显示密钥内容。 |
-| `create 名称 [--scope infer\|admin]` | 创建密钥；密钥内容只显示一次。 |
+| `create NAME [--scope infer\|admin] [--background] [--copy]` | 创建新密钥，密钥只显示一次。`--copy` 放到剪贴板；`--background` 让它的请求给其他请求让路。 |
 | `revoke ID或名称` | 删除密钥。 |
 
 有了 admin 密钥之后，通过 HTTP 修改密钥、设置、CORS 与模型注册都需要带上它，本机也一样。
@@ -215,6 +215,17 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 | `--statusline` / `--no-statusline` | Claude Code：在状态栏显示实时引擎状态（默认开启），除非你已有自己的状态栏。 |
 | `--dry-run` | 只打印配置，不写入也不启动工具。 |
 
+### `yunshu mcp`
+
+引擎连接的远程和本地工具服务器。见[远程 MCP 服务器](/docs/guides/remote-mcp)。
+
+| 子命令 | 用途 |
+|---|---|
+| `add NAME URL` | 添加服务器。选项：`--transport`、`--scopes`、`--client-id`、`--issuer`、`--config`。 |
+| `login NAME` | 在浏览器里登录；`--link` 只显示链接，`--finish` 接收粘贴的地址。 |
+| `list`、`status [NAME]` | 列出配置，以及各服务器的回应。 |
+| `logout NAME`、`remove NAME` | 忘记登录，或删除服务器。 |
+
 ### `yunshu cache`
 
 查看并清理 SSD 前缀缓存（仅限已启用的缓存）。
@@ -250,11 +261,10 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 |---|---|
 | `roofline` | 在本地 GPU 上测量矩阵乘法 roofline。选项：`--min`（64）、`--max`（8192）、`--dtype`（`float16`）、`--steps`（8）。 |
 | `memory` | 运行中服务器的内存：统一内存、MLX active / peak / cache、进程占用。选项：`--url`/`-u`。 |
-| `inference` | 本地进程内的生成性能测试。选项：`--model`/`-m`（路径）、`--prompt-len`、`--max-tokens`、`--requests`/`-n`、`--batch`/`-b`、`--warmup`。 |
 | `latency` | 对运行中服务器测量延迟：先发一个不计时的预热请求，每次使用新的提示，使前缀缓存无法代答。选项：`--url`/`-u`、`--model`/`-m`、`--prompt`（32 token）、`--max-tokens`（64）、`--requests`/`-n`（10）。 |
 | `throughput` | 对运行中服务器测量吞吐量。选项：`--url`/`-u`、`--model`/`-m`、`--concurrency`/`-c`（4）、`--requests`/`-n`（20）、`--max-tokens`（128）。 |
 
-`roofline` 和 `inference` 会在本地运行 MLX 并使用 GPU；服务器正忙于实际工作时请勿运行。
+`roofline` 在本机运行 MLX 并使用 GPU；服务器正忙于实际工作时不要运行。
 
 ### `yunshu statusline`
 
