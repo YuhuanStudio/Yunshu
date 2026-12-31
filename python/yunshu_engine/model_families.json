@@ -29,6 +29,11 @@
  },
  "families": [
   [
+   "yunmo",
+   "YuhuanStudio",
+   "Yunmo"
+  ],
+  [
    "minicpm",
    "OpenBMB",
    "MiniCPM"
@@ -151,6 +156,11 @@
  ],
  "name_families": [
   [
+   "yunmo",
+   "YuhuanStudio",
+   "Yunmo"
+  ],
+  [
    "radixark",
    "RadixArk",
    "DFlash2"
@@ -266,6 +276,7 @@
     "SeedVR2-3B": "SeedVR2 3B"
   },
   "hub_orgs": {
+  "yuhuanstudio": "YuhuanStudio",
   "qwen": "Qwen",
   "google": "Google",
   "zai-org": "Z.ai",

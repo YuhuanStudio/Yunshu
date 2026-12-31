@@ -452,7 +452,16 @@ class AcpProcess(HarnessProcess):
                         size=len(data),
                     )
                 )
-            how.append({"name": name, "mime": mime, "sent": way})
+            entry = {"name": name, "mime": mime, "sent": way}
+            if (
+                mime in media.PICTURES
+            ):  # shown with the message, within the session's budget for pictures
+                shown = self._kept.item(
+                    {"type": "image", "mimeType": mime, "data": encoded}
+                )
+                if shown and shown.get("data"):
+                    entry["data"] = shown["data"]
+            how.append(entry)
         return blocks, how
 
     async def _ask(self, what: str, call: Any, timeout: float) -> Any:

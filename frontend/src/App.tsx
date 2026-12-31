@@ -1,6 +1,6 @@
 import { askedForNewChat } from "./new-chat.ts";
 import { LivePill } from "./LivePill";
-import { IconConnection } from "./icon-connection";
+import { HeldImage, IconConnection } from "./icon-connection";
 import {
   Suspense,
   useSyncExternalStore,
@@ -286,6 +286,7 @@ function makeTranslator(namespace: string | undefined) {
 }
 // One stable function per namespace and locale: YunUI puts the translator in effect deps.
 const adapters = {
+  Image: HeldImage,
   // Routes are hash routes: a root-relative href ("/overview", the sidebar's home link) is a hash link.
   Link: ({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a

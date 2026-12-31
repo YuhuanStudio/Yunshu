@@ -91,6 +91,20 @@ const Reasoned = lazyPart(() =>
   import("./Reasoned").then((m) => ({ default: m.Reasoned })),
 );
 
+/** A picture among the files is a tile that shows it, as in a chat. */
+const pictureTile = (f: { name: string; mime?: string; data?: string }) =>
+  f.data && f.mime?.startsWith("image/")
+    ? {
+        size: "lg" as const,
+        preview: (
+          <img
+            src={`data:${f.mime};base64,${f.data}`}
+            alt={f.name}
+            className="size-full object-cover"
+          />
+        ),
+      }
+    : {};
 const RUNNING = new Set(["running", "waiting_approval"]);
 
 /** The sentence for the person, then on further lines what the server or the agent said, for ``details``. */
@@ -396,6 +410,7 @@ export function Agent({
                         <ChatAttachment
                           key={n}
                           name={f.name}
+                          {...pictureTile(f)}
                           meta={
                             f.sent === "link"
                               ? t("agent.attach.linked")
@@ -868,6 +883,7 @@ export function Agent({
                     key={n}
                     size="sm"
                     name={f.name}
+                    {...pictureTile(f)}
                     actions={
                       <IconButton
                         size="sm"

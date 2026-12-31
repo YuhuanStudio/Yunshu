@@ -498,3 +498,23 @@ def test_the_route_asks_for_permission(tmp_path, monkeypatch):
     got = client.get(f"/v1/yunshu/models/{ORIGINAL}/hub")
     assert got.status_code == 403
     assert got.json()["detail"] == "can_infer"
+
+
+def test_our_own_models_are_known_and_asked_for(tmp_path):
+    from yunshu_engine.model_identity import identity, makes_models
+
+    path = tmp_path / "somewhere" / "Yunmo-Next-1B-Instruct-MLX-bf16"
+    path.mkdir(parents=True)
+    assert identity(path.name)["developer"] == "YuhuanStudio"
+    assert makes_models("yuhuanstudio") and model_hub._searchable(path)
+
+
+def test_a_model_is_asked_for_again_once_its_family_is_known(tmp_path, monkeypatch):
+    path = tmp_path / "models" / "Newfamily-1B"
+    path.mkdir(parents=True)
+    miss = {"asked": time.time(), "upstream": None, "searched": False}
+    monkeypatch.setattr(model_hub, "_searchable", lambda _: False)
+    assert not model_hub._stale(miss, path)
+    monkeypatch.setattr(model_hub, "_searchable", lambda _: True)
+    assert model_hub._stale(miss, path)
+    assert not model_hub._stale({**miss, "searched": True}, path)

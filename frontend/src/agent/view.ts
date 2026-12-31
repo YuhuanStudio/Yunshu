@@ -49,7 +49,13 @@ export interface Turn {
   id: string;
   user: string;
   /** Files sent with the message, and whether the agent got them inside it or as a link. */
-  attached?: { name: string; sent: "inline" | "link" }[];
+  attached?: {
+    name: string;
+    sent: "inline" | "link";
+    mime?: string;
+    /** A picture's own bytes, base64. */
+    data?: string;
+  }[];
   /** Pictures, sound and links in the reply. */
   media: MediaItem[];
   /** Text parts in the order they arrived. */

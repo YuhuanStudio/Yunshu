@@ -1,5 +1,6 @@
 import {
   createContext,
+  type ImgHTMLAttributes,
   useContext,
   useEffect,
   useState,
@@ -60,6 +61,32 @@ export function useCachedIcon(
   return result?.key === key ? result.url : null;
 }
 
+/** Icons fetched with the engine's key, by the address they stand at. YunUI takes only web addresses for a picture, never a
+ *  `blob:` one, so it is given the address and `HeldImage` shows what was fetched from there. */
+const heldPictures = new Map<string, string>();
+const siteAddress = (connection: Connection, domain: string) =>
+  String(
+    new URL(
+      String(
+        buildUrl(
+          connection,
+          `/yunshu/icons/site/${encodeURIComponent(domain)}`,
+        ),
+      ),
+      location.href,
+    ),
+  );
+
+/** YunUI's picture element. */
+export const HeldImage = ({
+  src,
+  alt,
+  unoptimized: _,
+  ...rest
+}: ImgHTMLAttributes<HTMLImageElement> & { unoptimized?: boolean }) => (
+  <img src={(src && heldPictures.get(src)) ?? src} alt={alt ?? ""} {...rest} />
+);
+
 const SITE_ICON_CAP = 200;
 const siteIcons = new Map<string, string>();
 const siteIconPending = new Set<string>();
@@ -73,7 +100,7 @@ function notifySiteIcons() {
 
 /**
  * Site favicons for rows built outside a component (the Playground's cited sources).
- * Returns the cached object URL of `domain`'s icon, or undefined while it loads or
+ * Returns the address of `domain`'s icon once it is here (`HeldImage` shows it), or undefined while it loads or
  * when the engine has none; a load starts at the first call and re-renders the
  * subscriber through `useSiteIcons`.
  */
@@ -84,7 +111,8 @@ function siteIconFor(
   if (!connection || !domain) return undefined;
   const key = JSON.stringify([connection.baseUrl, connection.token, domain]);
   const hit = siteIcons.get(key);
-  if (hit !== undefined) return hit || undefined;
+  if (hit !== undefined)
+    return hit ? siteAddress(connection, domain) : undefined;
   if (siteIconPending.has(key)) return undefined;
   siteIconPending.add(key);
   const headers = new Headers();
@@ -119,6 +147,7 @@ function siteIconFor(
         }
       }
       siteIcons.set(key, url);
+      if (url) heldPictures.set(siteAddress(connection, domain), url);
       notifySiteIcons();
     });
   return undefined;

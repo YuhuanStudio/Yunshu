@@ -470,9 +470,13 @@ def cached(path: Path) -> dict[str, Any] | None:
     return data
 
 
-def _stale(record: dict[str, Any] | None) -> bool:
+def _stale(record: dict[str, Any] | None, path: Path | None = None) -> bool:
+    """``path``: asked again at once when its name was not searched for then, and may be now (a family made known since)."""
     if record is None:
         return True
+    if path is not None and not record.get("upstream") and not record.get("searched"):
+        if _searchable(path):
+            return True
     age = time.time() - float(record.get("asked") or 0)
     return age > (KEPT_S if record.get("upstream") else MISSED_S)
 
@@ -508,13 +512,15 @@ def lookup(
     if not enabled():
         return None
     record = cached(path)
-    if not _stale(record):
+    if not _stale(record, path):
         return record
     from .public_fetch import get
 
-    new = ask(model_id, path, _once(fetch or get), search=_searchable(path))
+    search = _searchable(path)
+    new = ask(model_id, path, _once(fetch or get), search=search)
     if new["upstream"] is None and record is not None:
         new = {**record, "asked": time.time()}
+    new["searched"] = search
     target = _file(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
@@ -528,7 +534,7 @@ def warm(models: list[tuple[str, Path]]) -> None:
     """Ask for the models nobody asked for yet, one after another, in the background."""
     if not enabled():
         return
-    old = [(i, p) for i, p in models if _stale(cached(p))]
+    old = [(i, p) for i, p in models if _stale(cached(p), p)]
     with _lock:
         todo = [(i, p) for i, p in old if str(p) not in _busy]
         _busy.update(str(p) for _, p in todo)
