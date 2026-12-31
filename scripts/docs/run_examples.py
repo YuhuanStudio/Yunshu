@@ -12,6 +12,17 @@ Exit 1 on any failure, and also when nothing ran.
 
 from __future__ import annotations
 
+import sys as _hermetic_sys
+from pathlib import Path as _HermeticPath
+
+# Load this tool without changing the engine tree selected by PYTHONPATH.
+_hermetic_sys.path.insert(
+    0, str(_HermeticPath(__file__).resolve().parents[2] / "python")
+)
+from yunshu_verify import hermetic as _hermetic  # noqa: E402
+
+_hermetic_sys.path.pop(0)
+
 import argparse
 import base64
 import json
@@ -453,11 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         (bin_dir / "yunshu").chmod(0o755)
         (work / "home").mkdir()
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith(("YUNSHU_", "OPENAI_", "ANTHROPIC_"))
-        }
+        env, _ = _hermetic.scrub(home=str(work / "home"))
         env |= {
             "HOME": str(work / "home"),
             "PATH": f"{bin_dir}:{env.get('PATH', '')}",
