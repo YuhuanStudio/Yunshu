@@ -82,6 +82,7 @@ function toolEntry(
   approval: ApprovalView | undefined,
   project?: string,
   content?: ReactNode,
+  locked?: boolean,
 ): AgentTimelineEntry {
   const command =
     tool.name === "bash" ? String(tool.input?.command ?? "") : undefined;
@@ -95,7 +96,7 @@ function toolEntry(
     command: command || undefined,
     output: tool.output,
     files: files(tool, project),
-    approval: approval ? approvalOf(approval, content) : undefined,
+    approval: approval ? approvalOf(approval, content, locked) : undefined,
   };
 }
 
@@ -103,11 +104,13 @@ function toolEntry(
 function approvalOf(
   a: ApprovalView,
   content?: ReactNode,
+  locked?: boolean,
 ): AgentTimelineToolApproval {
   const decided = a.decision;
   return {
     content,
     id: a.id,
+    disabled: locked,
     argsText: a.diff
       ? diffText(a.diff)
       : a.kind === "shell"
@@ -137,6 +140,7 @@ function approvalEntry(
   a: ApprovalView,
   project?: string,
   content?: ReactNode,
+  locked?: boolean,
 ): AgentTimelineEntry {
   const decided = a.decision;
   const title =
@@ -147,6 +151,7 @@ function approvalEntry(
     kind: "approval",
     content,
     id: a.id,
+    disabled: locked,
     title,
     verb:
       a.kind === "shell"
@@ -182,6 +187,8 @@ export function timelineEntries(
   project?: string,
   /** What an approval shows besides text, by approval id. */
   content: ReadonlyMap<string, ReactNode> = new Map(),
+  /** The request is shown and cannot be answered here. */
+  locked = false,
 ): AgentTimelineEntry[] {
   const toolIds = new Set(turn.tools.map((x) => x.id));
   const byTool = new Map(
@@ -194,12 +201,20 @@ export function timelineEntries(
       const tool = turn.tools.find((x) => x.id === o.id);
       const asked = tool && byTool.get(tool.id);
       return tool
-        ? [toolEntry(tool, asked, project, content.get(asked?.id ?? ""))]
+        ? [
+            toolEntry(
+              tool,
+              asked,
+              project,
+              content.get(asked?.id ?? ""),
+              locked,
+            ),
+          ]
         : [];
     }
     const a = turn.approvals.find((x) => x.id === o.id);
     return a && !(a.tool && toolIds.has(a.tool))
-      ? [approvalEntry(a, project, content.get(a.id))]
+      ? [approvalEntry(a, project, content.get(a.id), locked)]
       : [];
   });
 }

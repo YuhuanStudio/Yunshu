@@ -129,9 +129,13 @@ test("a prefill with no chunk progress reads the same text in the pill and the b
   assert.equal(a.progress, null);
   assert.equal(prefillProgressText(a), "8 秒");
   assert.equal(livePill("online", s).detail, "8 秒");
-  const band = footerPills({ phase: "online", errorStatus: null, status: s, gpuBusy: null, ledger: null }).find(
-    (p) => p.key === "now",
-  );
+  const band = footerPills({
+    phase: "online",
+    errorStatus: null,
+    status: s,
+    gpuBusy: null,
+    ledger: null,
+  }).find((p) => p.key === "now");
   assert.equal(band?.value, "8 秒");
 });
 

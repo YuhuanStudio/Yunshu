@@ -1045,11 +1045,25 @@ function PlaygroundPage({
     chosen = models.find((m) => m.id === model),
     chosenB = models.find((m) => m.id === modelB),
     compare = mode === "compare",
+    // one model: the engine loads it for the first message. A compare loads several, so each is asked for.
     runnable = (m: typeof chosen) =>
-      engine.phase === "online" && !!m?.loaded && supportsChat(m),
+      engine.phase === "online" &&
+      !!m &&
+      supportsChat(m) &&
+      (!compare || m.loaded),
     canSend = compare
       ? colModels.every((id) => runnable(models.find((m) => m.id === id)))
       : runnable(chosen);
+  /** What a reply that has no words yet is waiting for: its model, while the engine loads it. */
+  const loadingStatus = (run: Run, status: AgentChatStatus | undefined) => {
+    const id = run.model ?? model;
+    if (!status || run.content || run.reasoning) return status;
+    if (models.find((m) => m.id === id)?.loaded !== false) return status;
+    return {
+      ...status,
+      label: t("playground.model.loadingNow", { name: modelLabel(id) }),
+    };
+  };
   const listRef = useRef<ChatMessageListHandle>(null);
   /** The message a search of the words asked for, until its conversation is on the page. */
   const goTo = useRef<{ chat: string | null; at: number } | null>(null);
@@ -3180,7 +3194,10 @@ function PlaygroundPage({
                     <SentSound src={m.sound} />
                   </Suspense>
                 ) : undefined,
-                status: replyStatus(m, loading && lastId === m.id, now),
+                status: loadingStatus(
+                  m,
+                  replyStatus(m, loading && lastId === m.id, now),
+                ),
                 badges: (
                   <>
                     <AnsweredWith model={m.model} />

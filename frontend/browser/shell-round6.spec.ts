@@ -294,28 +294,44 @@ test("playground: Esc stops a running generation", async ({ page }) => {
   await expect(page.getByText(/已停止/).first()).toBeVisible();
 });
 
-test("playground: an unloaded model offers Load in place; compare says why there is no spec switch", async ({
+const UNLOADED = {
+  id: "Qwen3.5-9B",
+  kind: "llm",
+  loaded: false,
+  loading: false,
+  pinned: false,
+  size_gb: 5.8,
+};
+
+test("playground: the first message can be sent to a model that is not loaded", async ({
   page,
 }) => {
-  const w = world({
-    models: [
-      {
-        id: "Qwen3.5-9B",
-        kind: "llm",
-        loaded: false,
-        loading: false,
-        pinned: false,
-        size_gb: 5.8,
-      },
-    ],
-  });
+  const w = world({ models: [UNLOADED] });
   await install(page, w);
   await page.goto("/console/#/playground");
-  const load = page.getByTestId("load-inline");
-  await expect(load).toContainText("載入 Qwen3.5-9B");
-  await load.getByRole("button").click();
-  await expect.poll(() => w.loadCalls).toEqual(["Qwen3.5-9B"]);
+  // opening the page loads nothing, and nothing stands between the person and the first message
+  const box = page.getByRole("textbox").first();
+  await box.fill("哈囉");
+  await expect(page.getByTestId("load-inline")).toHaveCount(0);
+  expect(w.loadCalls).toEqual([]);
+  const asked = page.waitForRequest(
+    (r) =>
+      r.method() === "POST" &&
+      /\/v1\/(chat\/completions|responses)$/.test(r.url()),
+  );
+  await box.press("Enter");
+  expect((await asked).postDataJSON().model).toBe("Qwen3.5-9B");
+});
+
+test("playground: a compare asks for each unloaded model; why there is no spec switch", async ({
+  page,
+}) => {
+  const w = world({ models: [UNLOADED] });
+  await install(page, w);
+  await page.goto("/console/#/playground");
   await toCompare(page);
+  await page.getByTestId("load-inline").getByRole("button").click();
+  await expect.poll(() => w.loadCalls).toEqual(["Qwen3.5-9B"]);
   await expect(page.getByTestId("spec-note")).toContainText("沒有逐次開關");
 });
 

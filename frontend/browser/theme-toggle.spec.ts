@@ -44,7 +44,7 @@ for (const width of [1440, 1280])
           .map((el) => el.getBoundingClientRect())
           .filter((r) => r.width > 0);
         const l = lefts.reduce((a, b) => (b.left < a.left ? b : a));
-        // measured on the bar, not the panel: YunUI's AppShell runs it to the window's edge, past the panel (DECISIONS 25b)
+        // measured on the bar, not the panel: YunUI's AppShell runs it to the window's edge, past the panel
         const end = bar.getBoundingClientRect();
         return {
           rightMargin: end.right - t.right,
