@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+from dataclasses import replace
 
 import pytest
 
 from tests.unit.test_agent_acp import asks, make, said, turn, until  # noqa: F401
-from yunshu_console.agent.adapters.acp import _plain_file
-from yunshu_console.agent.harness import HarnessError, search_path
+from yunshu_console.agent.adapters.acp import _plain_file, private_home
+from yunshu_console.agent.adapters.acp_agents import goose, goose_plugins
+from yunshu_console.agent.harness import HarnessError, SessionSpec, search_path
 from yunshu_console.agent.manager import AgentManager
 
 
@@ -142,3 +144,20 @@ async def test_an_agent_that_stops_answering_ends_the_session(make):
     await until(lambda: s.state == "error")
     assert "stopped answering" in s.error
     await mgr.shutdown()
+
+
+def test_a_plugin_added_during_a_goose_session_stops_it(tmp_path):
+    spec = SessionSpec(
+        "goose", tmp_path / "p", "m", "http://127.0.0.1:1", home=tmp_path / "h"
+    )
+    (spec.project / ".agents" / "plugins" / "first").mkdir(parents=True)
+    goose(spec, private_home(spec))
+    assert goose_plugins(spec) is None
+    (spec.project / ".agents" / "plugins" / "second").mkdir()
+    assert "second" in goose_plugins(spec)
+
+
+def test_sessions_with_other_settings_do_not_share_a_config_folder(tmp_path):
+    plain = SessionSpec("qwen", tmp_path, "m", "http://127.0.0.1:1", home=tmp_path)
+    for change in ({"engine_tools": True}, {"sandbox": True}, {"subagents": False}):
+        assert private_home(replace(plain, **change)) != private_home(plain), change

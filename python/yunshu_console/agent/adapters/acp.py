@@ -130,7 +130,16 @@ class AcpAgent:
 def private_home(spec: SessionSpec) -> Path:
     """One per project and model: an agent's config names them (trust, disabled plugins, instructions), so two sessions
     must not rewrite each other's."""
-    key = hashlib.sha256(f"{spec.project}\0{spec.model}".encode()).hexdigest()[:12]
+    told = (
+        spec.project,
+        spec.model,
+        spec.engine_tools,  # whether the folder is trusted hangs on it
+        spec.subagents,
+        spec.sandbox,
+        spec.max_steps,
+        spec.project_map,
+    )
+    key = hashlib.sha256("\0".join(map(str, told)).encode()).hexdigest()[:12]
     return spec.home / spec.harness / key
 
 
@@ -304,9 +313,9 @@ class AcpProcess(HarnessProcess):
             )
 
     async def start(self) -> None:
-        self._check_project()
         home = private_home(self.spec)
         env = agent_env(home, self.agent.setup(self.spec, home))
+        self._check_project()  # after ``setup``: a check may compare with what it wrote
         try:
             self.proc = await asyncio.create_subprocess_exec(
                 *self.argv,
