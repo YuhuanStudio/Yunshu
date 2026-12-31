@@ -41,7 +41,7 @@ exclude = [
 
 [project]
 name = "yunshu"
-version = "0.1.9"
+version = "0.2.0"
 description = "AI workbench on your own Mac: chat, agents, pictures and speech, on an inference engine with OpenAI and Anthropic compatible APIs"
 readme = "README.md"
 license = "Apache-2.0"

@@ -5,17 +5,29 @@ All notable changes to Yunshu are documented here. The format is based on
 (0.1.1, 0.1.2, …) for fixes and improvements, a minor (0.2.0) only for a real capability jump.
 Release steps: [RELEASING.md](RELEASING.md).
 
-## [Unreleased]
+## [0.2.0] - 2027-01-02
 
-Changes on main after 0.1.9; not part of a published package yet. Long agent conversations are the focus: they reuse
-their previous turn, restore from SSD without freezing other requests, and a long prefill no longer silences the streams
-beside it.
+One place on the Mac to talk, work, draw and speak with local models. The console is new, agents work in your project
+folders, and one more model sees, hears and speaks. Under it, long conversations are reused and restored much faster,
+and a long prompt no longer silences the replies beside it.
 
 ### Upgrade notes / breaking changes
 
 - Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.25.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
 - Voices can be chosen by ear: the Studio, default voice, live talk and chat open one sheet of voice cards with each voice's language, gender, character, pitch, the quality its maker states, and a button to hear it. `GET /v1/audio/voices` takes `?model=` and carries those facts; `POST /v1/audio/voices/preview` says a sentence in a voice. A model with no voices of its own (Fish S2 Pro, VoxCPM, Qwen3-TTS Base) no longer lists four that are not its own, and Orpheus lists its own.
 - Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.24.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
+**From 0.1.x to 0.2.0**, in short (the details follow below):
+
+- macOS 15 or newer. 0.1.9 is the last version for macOS 14.
+- The console is new. Chats that the 0.1.x console saved in the browser do not appear in it. To keep them, before you
+  update, open the Playground's history and press **Export**; you get a `yunshu-playground.json` file.
+- Coding agents are driven through the Agent Client Protocol. Codex, pi and Claude Code each need a small adapter that
+  you install once: `npm install -g @agentclientprotocol/codex-acp`, `npm install -g pi-acp`,
+  `npm install -g @agentclientprotocol/claude-agent-acp`. DeepSeek Harness is no longer offered.
+- A stdio MCP server that Yunshu starts no longer gets the whole environment of the server: name what it needs under
+  `env` in its entry (the line on hardening below lists what it still gets).
+- Four settings are gone (listed below); a configuration that still names one starts anyway.
+
 - Hardening: a request a proxy passed on (a `Via`, `X-Forwarded-Proto` / `-Host`, CDN or `Forwarded` header) no longer counts as the person at this Mac. With a reverse proxy or tunnel in front, set the new `YUNSHU_BEHIND_PROXY=1`: keys, settings, model files and the console's coding agent then ask for the admin token or an admin key from everywhere. Do not put ports 8000 or 8100 behind a proxy or tunnel without the setting. `yunshu serve`, the console and `yunshu doctor` say who counts as the owner.
 
 - Hardening: a stdio MCP server no longer inherits the whole environment of `yunshu serve`. It gets `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations and its `env`; name anything else it needs (a proxy, its own token) in the new `env_vars` list of its entry.
@@ -37,9 +49,7 @@ beside it.
 - The console's admin key dialog shows the command for the server in use, says why a key was refused, and every panel that needs admin rights has a button for it.
 - Search sources in the console say what happened (human check, rate limit with its retry time, our own pause, timeout, changed page) with the HTTP status. A test by hand asks the source really and ends its pause; a source that asks for a human check (DuckDuckGo, often) is left alone for an hour and costs searches no waiting. The health line of a source was never filled; it is now.
 - The console is drawn with YunUI 0.3.0 throughout; a change of theme is immediate and diagrams in the guides open large. In the Playground, thinking and the tools sit in the message box, one button adds pictures and documents, and an earlier reply can start a branch. Requests keep one row height in every view, and a waiting or can-wait request shows it in its status lamp.
-- Chats that the 0.1.9 console saved in the browser are not carried over: they no longer appear. Keep an export of what you need before the upgrade.
 - The console's default model is chosen again: **Settings → Default models** has one row for each job (chat, agent, titles, translation, pictures, reading aloud, transcription, reading text in pictures, search). The old choice is not read.
-- opencode, Codex, pi and Claude Code are driven through the Agent Client Protocol. Codex, pi and Claude Code each need a small connector, which the Agent page names with its install command. DeepSeek Harness is no longer offered: it runs commands without asking.
 - The console keeps the pinned engine across its own restarts, and on SIGTERM logs its parent and the programs that had just started.
 - The model lists (`/v1/models`, Ollama, Gemini and LM Studio routes, `yunshu model list`, the console) offer only what answers, each set of weights once: unfinished downloads, loose LoRA / ControlNet weights, pipeline parts, drafters and encoders are left out (the console and the CLI say which and why) and go on working where a model uses them. A request with the `anthropic-version` header (Claude Code's `/model`) gets chat models only. CSM, Parakeet and Orpheus are listed as speech models instead of chat.
 - **Breaking:** `GET /v1/models` carries only fields other servers define, with their values: `model_type` is `chat` or OpenRouter's output word (`image`, `speech`, `transcription`, `embeddings`, `rerank`, ...), `task`, `arch`, `quantization`, `state`, `max_context_length` and `compatibility_type` are gone (LM Studio's routes keep theirs), `loaded` / `size_gb` / `size_bytes` / `stats` are under `yunshu`, `capabilities` is Anthropic's object beside Mistral's booleans, OpenRouter's modality and parameter words are used, `publisher` is the model's maker, `lifecycle` and `permission` are sent, and a model without a context sends no context field.
@@ -95,12 +105,14 @@ beside it.
 
 ### Highlights
 
-- Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
-- Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
-- Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
-- Realtime: transcripts arrive in deltas as they are decoded (word by word while the person speaks with a Voxtral Realtime model), and a spoken reply starts with its first sentence instead of after the whole text.
-- Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
-- Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
+- A new console: chat, coding agents in your project folders, a studio for pictures, speech and video, and pages that keep your works, notes and projects.
+- MiniCPM-o 5.5 chats with text, pictures and recordings and answers aloud in Chinese and English.
+<!-- Uncomment only when live talk has passed its release checks.
+- Live talk with MiniCPM-o 5.5: speak with it while it listens, interrupt it, and show it your camera or screen.
+-->
+- New picture models: FLUX.2-klein-4B (generation and edits) and SeedVR2 (upscaling); Qwen-Image-2.1 gains inpainting, ControlNet and LoRA.
+- Long conversations start the next turn from the cache and come back from the SSD in about 1 s instead of 12 s.
+- A long prompt no longer silences the replies beside it, and a loading model interrupts a running reply far less.
 
 ### Performance
 
@@ -159,7 +171,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A conversation RAM had to give up, or cannot hold, comes back without a long wait: what may stay unwritten is bounded by 0.25 s of the model's own prefill (or by the time the write itself takes), not by 8192 tokens, about 9 s on Qwen3.8-27B.
 
 - Playground: edit a sent prompt and resend it, switch between regenerated replies and edited prompts with a "2 / 3" control, paste or drop an image or document onto the composer, and press Up Arrow in an empty composer to edit the last prompt. Built in YunUI (`AgentChat` `edit` / `versions`, `ChatComposer` `onFiles` / `onEditLast`). The history library searches, renames and exports a conversation to Markdown or JSON, and a saved conversation keeps its versions. One prompt carries up to eight images and documents (paste, drop or pick several), and the shortcuts sheet (`?`) lists the Playground's editing keys.
-- Console Agent page: opencode, Codex, pi and DeepSeek Harness run against this engine, limited to the folders in `YUNSHU_AGENT_ROOTS`.
+- Console Agent page: coding agents run against this engine, limited to the folders in `YUNSHU_AGENT_ROOTS`.
 - Realtime voice: semantic turn detection with barge-in, backchannels that do not interrupt a reply, and a reply held ready while the turn ends. Fish weights are never bundled; the licence notice is shown when a Fish model is loaded.
 - Model and provider icons are fetched by the engine when the console has no artwork (`YUNSHU_ICON_LOOKUP`, on by default).
 - Console: evaluations (create and run from JSON files, see failed items) on the verification page, and chats stored with `store: true` in the Playground history, to resume or delete.
@@ -350,7 +362,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Text and base64 pictures of finished requests no longer stay in the server's memory. In 0.1.1 to 0.1.9 up to 256 entries stayed until the model was unloaded, also with `X-Yunshu-Cache-Store: off`. They were never written to disk and no answer used them.
 - The new icon fetcher only reaches public https addresses and accepts image types only (never SVG).
 
-[Full changelog: v0.1.9...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.9...main)
+[Full changelog: v0.1.9...v0.2.0](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.9...v0.2.0)
 
 ## [0.1.9] - 2026-12-17
 
