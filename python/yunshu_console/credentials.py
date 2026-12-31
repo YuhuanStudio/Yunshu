@@ -81,7 +81,11 @@ class Credentials:
             secret = dest.read_text().strip()
         except OSError:
             secret = ""
-        if secret and reader.has_scope(secret, "infer"):
+        if (
+            secret
+            and reader.has_scope(secret, "infer")
+            and not reader.has_scope(secret, "admin")
+        ):
             return secret
         from yunshu_gateway.security.key_store import KeyStore
 
