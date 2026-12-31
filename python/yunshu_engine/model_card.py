@@ -1491,6 +1491,8 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
     endpoints = list(_ENDPOINTS.get(kind, []))
     if text_like and "audio" in outs:
         endpoints.append("/v1/omni/speech/stream")
+    if kind == "image" and "softness" in takes:  # an upscaler draws nothing from words
+        endpoints.remove("/v1/images/generations")
     if kind == "reranker" and any(
         a.endswith("ForSequenceClassification") for a in archs
     ):
