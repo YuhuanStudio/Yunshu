@@ -252,6 +252,13 @@ def prompt(rid, text):
     elif word == "hang-up":  # stops talking and stays alive
         os.close(1)
         time.sleep(60)
+    elif word == "complain":  # an error that quotes the credential it was given
+        send(
+            {
+                "id": rid,
+                "error": {"code": -32000, "message": f"bad key {rest}"},
+            }
+        )
     elif word == "switch":
         update({"sessionUpdate": "current_mode_update", "currentModeId": rest})
         say("switched")

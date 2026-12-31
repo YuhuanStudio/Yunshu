@@ -196,3 +196,11 @@ def test_a_session_log_is_bounded_in_size_and_keeps_its_numbering(monkeypatch):
         session.emit(events.text("m1", "x" * 1000))
     assert len(session.log) < 12 and session.log_bytes <= 10_000
     assert session.log[-1]["seq"] == 50
+
+
+async def test_the_engine_credential_is_left_out_of_error_texts(make):
+    mgr, s = await make(api_key="ys-secret-key-123")
+    await mgr.send(s, "complain ys-secret-key-123")
+    await until(lambda: s.error)
+    assert "ys-secret-key-123" not in s.error and "[key]" in s.error
+    await mgr.shutdown()

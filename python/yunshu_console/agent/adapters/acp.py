@@ -471,7 +471,7 @@ class AcpProcess(HarnessProcess):
         except RequestError as e:
             detail = (e.data or {}).get("details") if isinstance(e.data, dict) else None
             raise HarnessError(
-                f"{what} failed: {detail or e}\n{self._stderr}".strip()
+                f"{what} failed: {self._hidden(str(detail or e))}\n{self._stderr}".strip()
             ) from e
         except TimeoutError as e:
             raise HarnessError(
@@ -567,9 +567,14 @@ class AcpProcess(HarnessProcess):
             self._hearing = None
         self._mode = mode
 
+    def _hidden(self, text: str) -> str:
+        """An error's text without the engine credential the agent was given."""
+        key = self.spec.api_key
+        return text.replace(key, "[key]") if len(key) >= 8 else text
+
     def _on_stderr(self, line: str) -> None:
         if line.strip():
-            self._stderr = (self._stderr + "\n" + line.strip())[-600:]
+            self._stderr = (self._stderr + "\n" + self._hidden(line.strip()))[-600:]
 
     async def _watch_exit(self) -> None:
         assert self.proc is not None
@@ -634,7 +639,9 @@ class AcpProcess(HarnessProcess):
                 self._settle()
                 data = getattr(e, "data", None)
                 detail = data.get("details") if isinstance(data, dict) else None
-                self.emit(events.error(str(detail or e) or "the agent failed"))
+                self.emit(
+                    events.error(self._hidden(str(detail or e)) or "the agent failed")
+                )
                 self.emit(events.status("idle"))
                 return
             finally:
