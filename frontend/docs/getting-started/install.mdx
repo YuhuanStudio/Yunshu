@@ -8,7 +8,7 @@ description: Install Yunshu from PyPI with uv or pip, or with Homebrew, and chec
 | Requirement | Detail |
 |---|---|
 | Hardware | A Mac with Apple Silicon (arm64). MLX does not run on Intel Macs or on Python running under Rosetta. |
-| macOS | 14 (Sonoma) or newer. `yunshu doctor` fails the check on older versions. |
+| macOS | 15 (Sequoia) or newer. `yunshu doctor` fails the check on older versions. |
 | Python | 3.13 or newer. `uv tool install` can fetch a managed 3.13 for you. |
 | Memory | Enough unified memory for the model weights plus the KV cache. `yunshu doctor -m <model>` warns when a model does not fit. |
 
@@ -45,7 +45,7 @@ Yunshu is published in the shared tap `YuhuanStudio/homebrew-tap`:
 brew install yuhuanstudio/tap/yunshu
 ```
 
-The formula builds a Python 3.14 virtual environment and installs the package with the `vision` extra. It requires Apple Silicon and macOS Sonoma or newer. The formula does not define a Homebrew service; to run Yunshu in the background use [`yunshu service`](/docs/getting-started/service), which is the same for every install method.
+The formula builds a Python 3.14 virtual environment and installs the package with the `vision` extra. It requires Apple Silicon and macOS 15 or newer. The formula does not define a Homebrew service; to run Yunshu in the background use [`yunshu service`](/docs/getting-started/service), which is the same for every install method.
 
 ## Optional extras
 
@@ -57,8 +57,8 @@ Install extras by name, for example `uv tool install "yunshu[vision,audio]" --py
 | `audio` | `mlx-audio` | Speech-to-text, text-to-speech, and the Realtime voice WebSocket |
 | `omni` | `mlx-vlm`, torch, torchvision, Pillow | Native speech-to-speech with Qwen3-Omni |
 | `embeddings` | `mlx-embeddings` | `POST /v1/embeddings` |
-| `generation` | torch, torchvision, Pillow | Image generation |
-| `imagegen` | `mflux` | Qwen-Image-2.1 text-to-image and reference edits (the weights are under the Qwen Research License) |
+| `generation` | torch, torchvision, Pillow | Extra libraries some processors load; the image models need `imagegen` |
+| `imagegen` | `mflux` | Image generation and editing: Z-Image, FLUX.2 klein, SeedVR2, Qwen-Image (Qwen-Image weights are under the Qwen Research License) |
 | `compression` | zstandard, lz4 | Optional codecs for the prefix cache SSD tiers |
 | `webrtc` | aiortc | Realtime over WebRTC (`POST /v1/realtime/calls`) |
 | `web-render` | playwright | Browser rendering for web fetch (needs an installed browser) |

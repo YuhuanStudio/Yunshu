@@ -14,6 +14,8 @@ description: The OpenAI Batch API, backed by a single loopback worker that repla
 Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. The worker re-uses that token when it calls the server, so a batch runs with the same auth, model routing, prefix cache and tools as a normal request.
 </Callout>
 
+With API keys, each key sees, lists and cancels only its own batches; the server token and admin keys see all.
+
 ## How batches run
 
 - A single background worker drains queued batches one at a time, oldest first, and runs the requests inside a batch one at a time.

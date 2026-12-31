@@ -153,7 +153,7 @@ They are not reachable from `yunshu-verify run` (the runner skips A/B-only cells
 ## Needs the M5 lane
 
 These cells need a trait that only an M5-only model could serve, or that no catalog model declares yet. They were not run.
-Each command below runs on the GPU queue and will answer N/A until the catalog declares the trait (the catalog is the lead's call).
+Each command below runs on the GPU queue and will answer N/A until the catalog declares the trait (the catalog is the maintainer's call).
 
 - `scripts/dev/yunshu-verify gpu --model qwen3-omni-30b-a3b-instruct-4bit --only omni_speech_stream_text` (trait `omni_speech`; the catalog entry declares no traits)
 - `scripts/dev/yunshu-verify gpu --model z-image-turbo-mlx-4bit --only media_image_generation_wire` (trait `image`; the catalog entry declares no traits)

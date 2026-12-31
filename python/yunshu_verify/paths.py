@@ -109,7 +109,6 @@ FULLCMP_ROOT = Path(
 )
 COMPETITORS = BUILD_ROOT / "competitors"
 CODEX_DIR = BUILD_ROOT / "codex"
-MLXMAIN_WHEELS = BUILD_ROOT / "mlxmain-wheels"
 # SSD prefix-cache tier of the bench runs
 APC_ROOT = Path(
     os.environ.get("YV_APC_ROOT", str(MODELS_SECONDARY.parent / "yunshu-apc"))
@@ -139,7 +138,6 @@ def shell_exports() -> str:
         "YVP_REFERENCE_ROOT": REFERENCE_ROOT,
         "YVP_M_FLASHNEXT": GATE_FLASHNEXT,
         "YVP_M_GEMMA_E2B": GATE_GEMMA_E2B,
-        "YVP_MLXMAIN_WHEELS": MLXMAIN_WHEELS,
         "YVP_RESULTS": RESULTS,
         "YVP_FLAGSHIP_MODEL": FLAGSHIP_MODEL,
         "YVP_M3_HOST": M3_HOST,

@@ -3,7 +3,7 @@ title: OCR
 description: POST /v1/ocr 会用 OCR 模型把上传的图片转成文本；没有加载 OCR 模型时，改用任何已加载的视觉语言模型。
 ---
 
-`POST /v1/ocr` 是 Yunshu 自己的路由，不属于 OpenAI API。它接收一张上传的图片，返回从中读出的文本。`yunshu ocr` 与主控台的“图片识别”对话框使用的是同一条路由。
+`POST /v1/ocr` 是 Yunshu 自己的路由，不属于 OpenAI API。它接收一张上传的图片，返回从中读出的文本。`yunshu ocr` 与控制台的“图片识别”对话框使用的是同一条路由。
 
 <Endpoint method="POST" path="/v1/ocr" />
 
@@ -130,4 +130,4 @@ yunshu ocr page.png
 
 - [Images](/docs/api/images)：图像生成、编辑与变体。
 - [多模态](/docs/guides/multimodal)：哪些路由处理哪种输入。
-- [主控台](/docs/getting-started/console)：“图片识别”对话框。
+- [控制台](/docs/getting-started/console)：“图片识别”对话框。

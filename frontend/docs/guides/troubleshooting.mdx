@@ -30,7 +30,7 @@ Install the `vision` extra: `uv tool install "yunshu[vision]" --python 3.13`. Se
 </Accordion>
 <Accordion title="macOS version is too old">
 
-`yunshu doctor` fails the platform check below macOS 14. Update macOS; MLX needs 14 or newer. An M5-class Mac also needs macOS 26.2 or newer for its NAX matrix-unit kernels: on an older macOS Yunshu runs without them and logs `NAX disabled: macOS 26.2+ required (found X)` at startup. Update macOS for full speed.
+`yunshu doctor` fails the platform check below macOS 15. Update macOS; MLX needs 15 or newer. An M5-class Mac also needs macOS 26.2 or newer for its NAX matrix-unit kernels: on an older macOS Yunshu runs without them and logs `NAX disabled: macOS 26.2+ required (found X)` at startup. Update macOS for full speed.
 
 </Accordion>
 </Accordions>
@@ -95,7 +95,7 @@ Ctrl-C or `kill` (SIGINT or SIGTERM) stops accepting new requests and lets runni
 <Accordions>
 <Accordion title="401 Missing or invalid Authorization header">
 
-The server has `YUNSHU_AUTH_TOKEN` set (for example through `--auth-token`). Send `Authorization: Bearer <token>`, or `x-api-key: <token>` from Anthropic clients. Without a token, inference is open, but model load and unload and similar operational endpoints are denied. Health, version and documentation routes never need a token.
+The server has `YUNSHU_AUTH_TOKEN` set (for example through `--auth-token`). Send `Authorization: Bearer <token>`, or `x-api-key: <token>` from Anthropic clients. Without a token or a key, inference is open, and loading models and other operational routes answer only this Mac. Health, version and documentation routes never need a token.
 
 </Accordion>
 <Accordion title="Cannot connect to http://localhost:8000: nothing is listening there">

@@ -30,7 +30,7 @@ Yunshu 需要 Python 3.13 或更新版本。`uv tool install "yunshu[vision]" --
 </Accordion>
 <Accordion title="macOS 版本太舊">
 
-低於 macOS 14 時，`yunshu doctor` 的平台檢查會失敗。請更新 macOS；MLX 需要 14 或更新版本。M5 等級的 Mac 另需 macOS 26.2 或更新版本才能用 NAX 矩陣單元 kernel：版本較舊時 Yunshu 仍可執行，但不使用它們，並在啟動時記錄 `NAX disabled: macOS 26.2+ required (found X)`。更新 macOS 才能全速。
+低於 macOS 15 時，`yunshu doctor` 的平台檢查會失敗。請更新 macOS；MLX 需要 15 或更新版本。M5 等級的 Mac 另需 macOS 26.2 或更新版本才能用 NAX 矩陣單元 kernel：版本較舊時 Yunshu 仍可執行，但不使用它們，並在啟動時記錄 `NAX disabled: macOS 26.2+ required (found X)`。更新 macOS 才能全速。
 
 </Accordion>
 </Accordions>
@@ -95,7 +95,7 @@ Ctrl-C 或 `kill`（SIGINT 或 SIGTERM）會停止接受新請求，並讓執行
 <Accordions>
 <Accordion title="401 Missing or invalid Authorization header">
 
-伺服器設定了 `YUNSHU_AUTH_TOKEN`（例如透過 `--auth-token`）。請送出 `Authorization: Bearer <token>`，Anthropic 用戶端則送出 `x-api-key: <token>`。沒有設定 token 時，推論是開放的，但模型載入、卸載等操作性端點會被拒絕。健康檢查、版本與文件路由永遠不需要 token。
+伺服器設定了 `YUNSHU_AUTH_TOKEN`（例如透過 `--auth-token`）。請送出 `Authorization: Bearer <token>`，Anthropic 用戶端則送出 `x-api-key: <token>`。沒有設定 token 也沒有金鑰時，推論是開放的，模型載入、卸載等操作性端點只回應這台 Mac。健康檢查、版本與文件路由永遠不需要 token。
 
 </Accordion>
 <Accordion title="Cannot connect to http://localhost:8000: nothing is listening there">

@@ -22,7 +22,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 ## 模型选择
 
 - 单模型模式（`yunshu serve` 只加载一个模型）会使用所服务的模型，`model` 字段仅供参考。
-- 多模型模式下，模型必须已经加载，否则请求会得到 `503`，消息提示使用 `POST /v1/models/load`。配置 `YUNSHU_ALLOW_AUTO_LOAD=1` 后，音频请求可以按需加载模型。
+- 多模型模式下，音频请求和对话请求一样，会加载它指定的模型。
 - 加载多个音频引擎时，会使用 id 与 `model` 相符（不分大小写）的引擎。
 
 被辨识为 ASR 的模型系列有 `whisper`、`qwen3_asr`、`parakeet`、`qwen2_audio`，以及 `model_type` 含 `asr` 者（Cohere Transcribe 2 与 Transcribe 2 Nano 为 `cohere_asr_v2`）；TTS 系列有 `qwen3_tts`、`kokoro`、`chatterbox`（以及名称含 `tts` 者）。个别 checkpoint 能否运作取决于安装的 `mlx-audio`，请参考[模型](/docs/getting-started/models)。
@@ -104,7 +104,8 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `language` | string | 否 | 多语系模型使用的语言代码。 | 扩展 |
 | `seed` | integer | 否 | 随机种子。 | 扩展 |
 | `segment_size` | integer | 否 | 50 到 2000，默认 300。只用于流式路由。 | 扩展 |
-| `instructions`、`stream_format` | | 否 | 不在结构内的 OpenAI 字段，会被忽略。 | 接受但忽略 |
+| `instructions` | string | 否 | 怎么念；等同于 `instruct`。两者内容不同又同时发送是 `400`。 | 支持 |
+| `stream_format` | string | 否 | `audio`（默认）或 `sse`。 | 支持 |
 
 ### 输出格式
 

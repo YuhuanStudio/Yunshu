@@ -106,6 +106,10 @@ console.log(reply.choices[0].message.content);
 
 OpenAI 用戶端使用 base URL `http://localhost:8000/v1`。Anthropic 用戶端使用不含 `/v1` 的 `http://localhost:8000`，並呼叫 `POST /v1/messages`。請見 [API 總覽](/docs/api/overview)。
 
+## 打開主控台
+
+`yunshu serve` 同時啟動網頁主控台。打開 `http://127.0.0.1:8100/console/`，在瀏覽器裡對話並查看引擎。見[主控台](/docs/getting-started/console)。
+
 ## 在終端機中對話
 
 `yunshu chat` 是連到已執行伺服器的互動式用戶端。它不會下載模型，也不會啟動伺服器。

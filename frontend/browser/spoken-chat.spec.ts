@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { installEngine, status } from "./support/chat-fixture";
+import { quietFeed } from "./support/quiet-feed";
 
 const CHAT = ["/v1/chat/completions", "/v1/responses"];
 const row = (id: string, output: string[]) => ({
@@ -106,4 +108,36 @@ test("a model that cannot speak offers no spoken reply", async ({ page }) => {
   await expect(
     page.getByRole("menuitemcheckbox", { name: /朗讀回答/ }),
   ).toHaveCount(0);
+});
+
+// Found on a real engine: with a quiet feed nothing redrew the page when the cards came after the status, and the
+// controls that depend on a card were missing. The two answers are the gateway's own, for MiniCPM-o 5.5 not loaded.
+const real = JSON.parse(
+  readFileSync(
+    new URL("./fixtures/real-speaking-model.json", import.meta.url),
+    "utf8",
+  ),
+);
+
+test("the switch is there although the cards come after the status and the engine is quiet", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("yunshu.console.url", location.origin),
+  );
+  await page.route("**/v1/**", async (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === "/v1/yunshu/status") return r.fulfill({ json: real.status });
+    if (path !== "/v1/models")
+      return r.fulfill({ status: 404, json: { detail: "Not Found" } });
+    await new Promise((later) => setTimeout(later, 1500));
+    await r.fulfill({ json: real.models });
+  });
+  await quietFeed(page, real.status);
+  await page.goto("/console/#/playground");
+  await page.waitForTimeout(8000);
+  await plus(page).click();
+  await expect(
+    page.getByRole("menuitemcheckbox", { name: /朗讀回答/ }),
+  ).toBeVisible({ timeout: 3000 });
 });

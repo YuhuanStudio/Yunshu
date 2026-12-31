@@ -1,0 +1,24 @@
+---
+title: Only the engine
+description: Run Yunshu's inference engine without the workbench, for programs that speak OpenAI, Anthropic, Gemini or Ollama.
+---
+
+```bash
+uv tool install --python 3.13 "yunshu[vision]"
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve --no-console
+curl http://127.0.0.1:8000/v1/models
+```
+
+The engine listens on `127.0.0.1:8000`. Point your program at it; see [Clients](/docs/guides/clients) and [Agents](/docs/guides/agents). `yunshu serve -m <model>` serves one model and loads it at once, and `yunshu service install` runs it at login.
+
+## What it does
+
+- Long conversations and agent loops resume from a cache in memory and on disk.
+- Several requests run at once; batches and *Can wait* jobs give way to what you wait for.
+- On supported Qwen models it guesses several words ahead and checks them in one step.
+- A model or a prompt that does not fit in memory is refused with the reason.
+
+## Next
+
+[Models](/docs/getting-started/models), [Model support](/docs/guides/model-support), [Configuration](/docs/guides/configuration), [Troubleshooting](/docs/guides/troubleshooting), [Benchmarks](/docs/guides/benchmarks).

@@ -134,9 +134,12 @@ if has install; then
     rec install.build PASS "$(cd $GATE_ROOT/dist && ls | tr '\n' ' ')"
   else rec install.build FAIL "uv build failed (install-build.log)"; fi
   WHEEL=$(ls $GATE_ROOT/dist/*.whl 2>/dev/null | head -1)
+  # the published package pins these exactly (release_metadata.py pin); an unpinned install would test newer versions
+  $PY scripts/release/release_metadata.py constraints > $OUT/install-constraints.txt \
+    || rec install.constraints FAIL "no tested versions in uv.lock"
   for flavor in vision all; do
     if [ -n "$WHEEL" ] && UV_TOOL_DIR=$GATE_ROOT/tool-$flavor UV_TOOL_BIN_DIR=$GATE_ROOT/bin-$flavor \
-        uv tool install --python 3.14 "yunshu[$flavor] @ $WHEEL" > $OUT/install-$flavor.log 2>&1; then
+        uv tool install --python 3.14 --constraints $OUT/install-constraints.txt "yunshu[$flavor] @ $WHEEL" > $OUT/install-$flavor.log 2>&1; then
       rec install.uv_tool_$flavor PASS "$GATE_ROOT/bin-$flavor/yunshu"
     else rec install.uv_tool_$flavor FAIL "uv tool install failed (install-$flavor.log)"; fi
   done

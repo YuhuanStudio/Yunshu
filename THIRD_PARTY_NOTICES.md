@@ -28,9 +28,7 @@ comment. Summary of upstreams and licenses:
 | bstnxbt/dflash-mlx, youssofal/MTPLX | Apache-2.0 | credited inside the vendored oMLX kernels |
 | raullenchai/Rapid-MLX | Apache-2.0 | derived `kernels/moe_prefill.py`, `kernels/moe_grouped_gemm.py`, `arch/qwen4/kernels/qwen4_moe_prefill.py` (Qwen4 MoE prefill: counting sort, fused combine, M5 grouped GEMM for the affine q4 experts) |
 
-Release builds also distribute `mlx` wheels (MIT, Apple copyright; the wheel carries mlx's own LICENSE) built unmodified from the upstream commit pyproject.toml pins, by `scripts/release/pinned_wheels.py`; no source patch is applied by the build.
-
-`nax_prefill.py` reuses installed MLX 0.32.3 Metal headers (Apple copyright, MIT) at tag `v0.32.3`, including `quantized_nax.h` and `steel/gemm/nax.h`. It preserves their dequantizer, NAX MAC and K accumulation, replacing only the global input loader for the lane layout and choosing measured M tiles. Runtime expansion preserves the original header copyright notices; source provenance is recorded in `vendor.json`.
+`nax_prefill.py` reuses the Metal headers of the MLX it runs on (Apple copyright, MIT), read at runtime from the installed package — 0.33.0 in this release — including `quantized_nax.h` and `steel/gemm/nax.h`; its arithmetic is derived from MLX main `14dc9c673` (after 0.32.4), the revision `vendor.json` records. It preserves their dequantizer, NAX MAC and K accumulation, replacing only the global input loader for the lane layout and choosing measured M tiles. Runtime expansion preserves the original header copyright notices; source provenance is recorded in `vendor.json`.
 
 ## oMLX — `python/yunshu_engine/kernels/omlx/`
 
@@ -277,10 +275,11 @@ and fp16 underflow scaling. The upstream files had no per-file copyright header.
 The Apache-2.0 license is reproduced in this repository's LICENSE.
 This research runtime is not enabled in serving.
 
-The optional native ANE MLX bridge (`ane/native/Bridge.mm`) uses the installed
-MLX 0.32.3 C++ Metal command encoder and Python DLPack contracts (Apple, MIT;
-tag `v0.32.3`). Its C ABI, watchdog and ownership implementation is Yunshu's;
-no MLX implementation source is copied. The coupling is recorded in vendor.json.
+The optional native ANE MLX bridge (`ane/native/Bridge.mm`) uses the C++ Metal
+command encoder and Python DLPack contracts of the MLX it runs on (Apple, MIT;
+reviewed against the revision `vendor.json` records, `64ea011cb`). Its C ABI,
+watchdog and ownership implementation is Yunshu's; no MLX implementation source is
+copied. The coupling is recorded in vendor.json.
 
 `ane/native/ProgramInstrumentation.hpp` also adapts Splash's Apache-2.0
 test-only fault declarations. Production builds do not expose the arming API.

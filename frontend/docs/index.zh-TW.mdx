@@ -1,62 +1,32 @@
 ---
 title: 簡介
-description: Yunshu 是為 Apple Silicon 打造的本機 LLM 與 VLM 推論引擎，以單一行程提供相容 OpenAI 與 Anthropic 的 API。
+description: 雲樞是在你自己的 Mac 上運作的 AI 工作台，底下是專為 Apple Silicon 打造的推論引擎。
 ---
 
-Yunshu 是為 Apple Silicon Mac 設計的單機推論引擎。單一行程透過 Apple 的 MLX 技術堆疊（`mlx-lm`、`mlx-vlm`、`mlx-audio`）載入模型，並在你自己的機器上提供相容 OpenAI 與 Anthropic 的 HTTP 端點。除非你自行設定，否則資料不會離開這台 Mac。
+雲樞把你用 AI 做的事集中在一個地方，而且在你自己擁有的電腦上。安裝後用瀏覽器打開，每一種工作都有自己的房間。模型跑在你的 Mac 上，你的其他程式也能用。
 
-重點在大型語言模型與視覺語言模型：解碼速度、首個 token 的延遲（冷啟動與前綴快取命中兩種情況）、前綴重用，以及完整的請求功能，例如工具呼叫、JSON schema 輸出、停止序列、logprobs、推理內容輸出與請求取消。其他模態（語音辨識與合成、嵌入、影像生成）則作為額外支援的能力提供。
+## 房間
 
-## 你會得到什麼
-
-- 相容 OpenAI 的路由，例如 `POST /v1/chat/completions` 與 `POST /v1/responses`，以及 Anthropic 路由 `POST /v1/messages`。請見 [API 總覽](/docs/api/overview)。
-- 命令列工具 `yunshu`，用於安裝、檢查、啟動，以及將引擎作為登入服務執行。請見 [CLI 參考](/docs/guides/cli)。
-- 由獨立輕量行程提供的網頁主控台，可查看狀態、模型、請求並使用 Playground。請見[主控台](/docs/getting-started/console)。
-- 帶有選用 SSD 層的前綴快取、Qwen3.5 系列的推測式解碼，以及針對 JSON schema 與文法的受限解碼。
-
-## 服務的運作方式
-
-Yunshu 以同一種方式服務所有模型：每個請求是一個 row，加入共用的解碼批次，因此並行請求不會互相排隊。所有 GPU 工作都在單一 MLX 執行緒上進行。模型決定可以使用哪些額外功能。
-
-| 模型 | 服務路徑 |
+| 房間 | 用途 |
 |---|---|
-| 任何 `mlx-vlm` 模型（視覺語言模型，以及 Qwen3.5 / 3.6 / 3.8 系列） | 每個請求獨立取樣、自動前綴快取，並支援圖片、音訊與影片輸入。 |
-| Qwen3.5 系列模型 | 同一條路徑，另外支援推測式解碼（MTP 頭或相符的草稿模型）。 |
-| 純文字 `mlx-lm` 模型 | 同一條路徑，支援前綴快取、受限解碼、工具呼叫與 logprobs。 |
+| [對話](/docs/guides/chat) | 可附圖片、檔案、網頁搜尋和工具的對話 |
+| [代理](/docs/guides/console-agent) | 程式代理在你的資料夾裡工作，變更前先問你 |
+| [生成](/docs/guides/studio) | 圖片、影片、語音、轉錄，以及所有作品 |
+| [專案、群組與筆記](/docs/guides/workspace) | 有指示的資料夾、一段對話裡的多個模型、互相連結的筆記 |
+| [引擎頁面](/docs/getting-started/console) | 請求、模型、下載、日誌、金鑰和設定 |
 
-各路徑的細節請見[模型支援](/docs/guides/model-support)。
+## 開始
 
-## Yunshu 不是什麼
+先[安裝](/docs/getting-started/install)，再看[快速開始](/docs/getting-started/quickstart)。從 0.1.x 來的：[升級](/docs/getting-started/upgrade)。
 
-Yunshu 只服務一台機器。它沒有多節點或分散式模式，也不以多租戶的批次吞吐量最大化為目標。驗證支援選用的管理 token（`YUNSHU_AUTH_TOKEN`），以及這台伺服器的具名 API 金鑰、權限範圍、期限與配額。
+## 底下的引擎
 
-## 文件的組織方式
-
-<Cards>
-  <Card title="開始使用" href="/docs/getting-started/install">
-    安裝 Yunshu、啟動第一個模型、管理模型檔案、作為登入服務執行，以及開啟主控台。
-  </Card>
-  <Card title="API 參考" href="/docs/api/overview">
-    伺服器註冊的每一條路由，包含參數、範例、串流事件、錯誤，以及每項功能的支援狀態。
-  </Card>
-  <Card title="指南" href="/docs/guides/cli">
-    CLI 參考、設定、模型支援與疑難排解，以及代理程式、網路搜尋、提示快取與結構化輸出的指南。
-  </Card>
-  <Card title="開發者" href="/docs/developers/architecture">
-    架構、貢獻方式、驗證、發行閘門與上游追蹤。
-  </Card>
-</Cards>
-
-如果你是第一次使用，請依序閱讀[安裝](/docs/getting-started/install)與[快速開始](/docs/getting-started/quickstart)。
+引擎在你的 Mac 上提供 OpenAI、Anthropic、Gemini、Ollama 和 LM Studio API，不用工作台也能單獨執行。見[執行引擎](/docs/engine/overview)和 [API 總覽](/docs/api/overview)。
 
 <Callout type="info">
-API 參考中的每項功能都會標示為支援、部分支援、接受但忽略，或尚未支援。伺服器接受但不會實際處理的參數，會明確標示，而不會被寫成可用。
+API 參考裡的每項功能都標明支援、部分支援、接受但忽略，或不支援。
 </Callout>
 
-## 效能實測
+## 向文件提問
 
-0.1.5 已發布；main 為 0.1.6 開發週期。以下保留原始數據、樣本數與限制；不同權重的比較不能視為同權重結論。 [32K / 64K / 128K: results, strengths and gaps](/docs/guides/benchmarks).
-
-## 在本機詢問文件
-
-使用文件頁首或 ⌘K / Ctrl+K 的 **AI 問答**，向目前連線的 Yunshu 引擎提問。回答會串流顯示並附參考來源，可追問、複製、停止與回饋。請先以 `yunshu serve -m /path/to/mlx-model` 啟動文字模型。不使用雲端模型，量測期間暫停提問。參考來源由本機關鍵字搜尋找出：忽略贅詞、以詞組比對中文、優先使用頁面語言（未翻譯頁面退回英文），並依章節涵蓋多少你的關鍵字排序；檢索不使用模型。
+按文件頁首的 **Ask AI**，或 `⌘K`／`Ctrl K`，就能讓你 Mac 上的模型回答這些頁面的問題。請先載入一個文字模型。不使用雲端模型，頁面是用本機關鍵字搜尋找出來的。

@@ -78,7 +78,7 @@ yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve ~/.yunshu/models/mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-**Multi-model mode.** Give `--models-dir` (or `-d`) to serve the models found in a directory. Models are registered at startup and loaded on demand, when a request names them. `GET /v1/models` lists the ids to use.
+**Multi-model mode.** Give no model, and `yunshu serve` serves everything in the models directory and the Hugging Face cache; `--models-dir` (or `-d`) names another directory. Models are registered at startup and loaded on demand, when a request names them. `GET /v1/models` lists the ids to use.
 
 ```bash
 yunshu serve --models-dir ~/.yunshu/models
@@ -94,7 +94,7 @@ yunshu model load mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu model unload mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-These call `POST /v1/models/load` and `POST /v1/models/unload/{model_id}`. They are operational endpoints: when `YUNSHU_AUTH_TOKEN` is not set they are denied, so set a token on the server and export the same value in the shell where you run the CLI. See the [models API](/docs/api/models).
+These call `POST /v1/models/load` and `POST /v1/models/unload/{model_id}`. They are operational endpoints: with no token and no key they answer only this Mac. Once you set a token, export the same value in the shell where you run the CLI. See the [models API](/docs/api/models).
 
 ## Related
 

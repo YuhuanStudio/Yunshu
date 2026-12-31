@@ -430,7 +430,7 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
   and host time match) when every engine-touching non-merge commit of `base..cand` declares itself lossless: a `Lossless: yes`
   trailer or a `refactor` subject (`Lossless: no` overrides). One undeclared engine commit means the gate is not the default and
   `ab` prints why. `scripts/dev/commit_lossless_check.py <msg-file>` is the commit-msg check that requires the trailer on a commit that
-  touches engine code; the lead hooks dir (`.git/hooks-lead/commit-msg`, `core.hooksPath` of the checkout and every worktree) runs it, so
+  touches engine code; the maintainer hooks dir (`.git/hooks-lead/commit-msg`, `core.hooksPath` of the checkout and every worktree) runs it, so
   every engine commit says `Lossless: yes` (same tokens and dispatch) or `Lossless: no`; docs, tests, scripts and verify-tool commits need
   nothing. Both gates run at the A/B's priority, print the queue state every 5 minutes while they wait, and declare a
   timeout learned from the model's finished refequiv jobs (p95 x 1.5 + 3 min).
@@ -1013,7 +1013,7 @@ These have no kinds and are the weakest paths here.
 * **What a PASS can hide in the replies** (H144, planted in the stored records): a loss of 3.6 % on all decode paths together PASSes, one of 8 % FAILs. On one path alone more passes: 11 % on `apc_decode`, 14 % on the replies behind the two long restores. That is within the
   margin of 25 %.
 * **A person still reads most verdicts.** Against the base, four of the five neutral arms come out INCONCLUSIVE, nearly always on `decode`; of 30 pairs of sound arms 14 PASS, 15 are INCONCLUSIVE and one is a FAIL. So a sound change that moves tokens is usually read by hand until `decode` is
-  judged by text (B-644). What the tool decides alone is a FAIL, and that records are identical.
+  judged by text. What the tool decides alone is a FAIL, and that records are identical.
 * Of all 450 comparisons, with every arm as the base of every other, two are a FAIL. Both are `n-chunk768` against `n-gdn-chunked`; the next paragraph says why.
 * Qwen3.5-9B: its captures are made, its reference on the long texts is not complete. Until its check is run the tool says for this model that the rule was never checked.
 
@@ -1022,7 +1022,7 @@ a ninth of the 0.0002 nats a loss must have, but a kind is the mean of the ratio
 `n-chunk768` FAILs both paths judged by text when `n-gdn-chunked` is taken as the base.
 
 *What it means for a verdict.* A kind above its cap is a FAIL only above t 3.5; below that the path is INCONCLUSIVE. So a candidate that changes where a prompt is cut can come out INCONCLUSIVE on `apc_long_prefill`, or in the worst case FAIL, for this reason
-alone. Then read the kind in nats, text by text. The rule was not changed after these numbers; whether a kind must also lose its cap in nats is open (B-636) and has to be shown on planted losses and on new captures.
+alone. Then read the kind in nats, text by text. The rule was not changed after these numbers; whether a kind must also lose its cap in nats is open and has to be shown on planted losses and on new captures.
 
 ### A loss must have a size
 
@@ -1140,7 +1140,7 @@ points). So "no worse on the tool prompts" says that decisions hold, not that th
 ### Short prompts: a restore against the same prompt in one span
 
 The other cache paths restore 832 tokens or more of plain text and compute about 1,000 behind the cut. An everyday turn restores a system prompt or a tool list and computes 1 to
-300 tokens. There a prompt computed in two spans gave another first token than in one span (B-522), in every version, and every verdict was a PASS: a verdict compares two
+300 tokens. There a prompt computed in two spans gave another first token than in one span, in every version, and every verdict was a PASS: a verdict compares two
 versions, and both had it. `scripts/kldcap/qshort.py` asks 96 conversations of three turns (`scripts/data/quality_short.jsonl`, 80 to 3,800 tokens, half with tool definitions),
 once cold and once through a prefix cache set up as in production: each turn, then the same turn again. The server chooses the cuts. They are judged twice:
 
@@ -1229,7 +1229,7 @@ between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becom
 * every `not judged` change. A name the candidate no longer has is written `module:name`, and the test must mention the module.
 
 The candidate can carry these tests in `python/yunshu_verify/quality_coverage.json`, keyed by exact
-`package/file.py:qualified_function` with a list of pytest node-ids. The gate runs the selected tests on CPU with a fresh
+`<package>/<file>.py:<qualified_function>` with a list of pytest node-ids. The gate runs the selected tests on CPU with a fresh
 `HOME`; only passing tests that execute the changed block count. Skips, xfails, collection failures, and a test that merely
 mentions a function leave the block uncovered. Constants need an executed reader. The result stores the tests and their executed
 lines. Changed gateway and console functions also need this evidence when captures do not reach them; idle engagement counters remain

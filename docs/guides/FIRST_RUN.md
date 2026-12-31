@@ -2,7 +2,7 @@
 
 
 > Console docs: the maintained, translated version of this page is `/docs/getting-started/quickstart` (source `frontend/docs/getting-started/quickstart.mdx`). This file stays as the repository-side reference read by tooling.
-Yunshu needs an Apple Silicon Mac with macOS 14 or later. An M5-class Mac needs macOS 26.2 or later for its NAX matrix-unit kernels.
+Yunshu needs an Apple Silicon Mac with macOS 15 or later. An M5-class Mac needs macOS 26.2 or later for its NAX matrix-unit kernels.
 On an older macOS, Yunshu still runs without them and logs `NAX disabled: macOS 26.2+ required (found X) — update macOS for full speed` at startup.
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then install Yunshu with the vision runtime. Qwen3.5 and Qwen3.8 models need it, and it also serves their text requests:
@@ -13,7 +13,7 @@ yunshu --version
 yunshu doctor
 ```
 
-The base `yunshu` install serves text-only `mlx-lm` models. The `vision` extra adds support for vision-capable checkpoints. Audio, image generation and embeddings are separate extras; see the [package extras](../../pyproject.toml).
+The base `yunshu` install loads every language and vision-language model through mlx-vlm. The `vision` extra adds Pillow for image input. Audio, image generation and embeddings are separate extras; see the [package extras](../../pyproject.toml).
 
 ## Choose a model before downloading
 

@@ -29,7 +29,3 @@ description: 一個開關同時開啟除錯路由、主機遙測、服務日誌�
 - 診斷頁顯示所有群組（主機、請求、KV 與前綴快取、解碼、記憶體），並說明 observe 已開啟；若 `/debug` 讀不到，會直接說明而不是留白。
 - 請求頁自動展開**除錯資料**區塊。每個進行中的請求都上下並列：本頁顯示的值，以及引擎 `/debug/requests` 回報的值——階段、預填進度（token）、已生成 token、進入引擎與首個 token 的時間。不一致的值標紅；`/debug` 不認得的請求以灰色顯示。開關可收合該區塊，選擇會記在這個瀏覽器。
 - 推測解碼面板與主機面板也從同一組路由讀取計數器。
-
-## 測試工具
-
-`tfbench`、agentic 執行器與 `conc_probe` 會啟動或要求處於 observe 的引擎（`TFB_OBSERVE=0`、`AGENTIC_OBSERVE=0` 可讓純計時測試保持乾淨；`conc_probe` 遇到未回報 observe 的引擎會拒絕執行，除非加 `--allow-no-observe`）。舊的 `yv` 讓 `smoke`、`identity`、`apc` 以 observe 執行，計時階段則關閉；`yunshu-verify ab` 沒有 observe 開關。

@@ -1,0 +1,32 @@
+---
+title: 從 0.1.x 升級
+description: 升到 0.2.0 時要做什麼，以及哪些行為不一樣了。
+---
+
+## 升級前
+
+- 需要 **macOS 15 以上**。M5 系列要 macOS 26.2 以上才有 NAX kernel。
+- **把要留的對話先匯出**。0.1.9 主控台存在瀏覽器裡的對話，在新主控台看不到。
+
+## 升級
+
+```bash
+uv tool upgrade yunshu      # 或：brew upgrade yunshu
+yunshu doctor               # 指出缺少或太舊的部分
+yunshu service restart      # 只有裝過登入服務才需要
+```
+
+## 升級後
+
+| 變了什麼 | 要做什麼 |
+|---|---|
+| 主控台換新：打開就是對話，引擎頁面收在**引擎**下。 | 見[主控台](/docs/getting-started/console)。舊的頁面網址仍可開啟。 |
+| 預設模型要重新選。 | **設定 → 預設模型**每項工作一列。 |
+| 程式代理改用 Agent Client Protocol。Codex、Claude Code 和 pi 各需要一個轉接程式；不再提供 DeepSeek Harness。 | 代理頁面會寫出轉接程式與安裝指令。見[代理](/docs/guides/agents)。 |
+| 移除四個設定：`YUNSHU_ALLOW_AUTO_LOAD`、`YUNSHU_AUXILIARY_SCHEDULING`、`YUNSHU_DIFFUSION_SCHEDULER`、`YUNSHU_SHARED_PREFIX`。 | 設定檔裡仍寫著也能啟動，日誌會提醒。請刪掉。 |
+| `GET /v1/models` 只回其他伺服器有定義的欄位。 | `loaded`、大小和請求參數移到 `yunshu` 底下。見[模型 API](/docs/api/models)。 |
+| Z-Image 需要 `imagegen` 額外套件和新的模型資料夾。 | `uv tool install "yunshu[vision,imagegen]" --python 3.13`，再 `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`。 |
+| `/v1/audio/speech` 沒給 `response_format` 時回 MP3。 | 需要 WAV 就送 `"response_format": "wav"`。 |
+| 沒指定模型的 `yunshu serve` 會提供所有已下載的模型。 | 只要一個就指定它。 |
+
+完整的變更列表在[更新日誌](https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md)。

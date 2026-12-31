@@ -100,6 +100,10 @@ description: 健康检查探针、Prometheus 指标、即时请求查看与取�
 
 `DELETE /v1/requests/{request_id}` 依客户端请求 id 或 completion id 取消。返回 `{"object": "yunshu.request", "id": ..., "status": "cancelled"}`；若请求已受理但尚未交给引擎，则为 `"cancelling"`（一注册就会被取消）。未知的 id 返回 `404`。`POST /v1/cancel` 以正文做同样的事，见[扩展](/docs/api/extensions)。
 
+`PATCH /v1/requests/{request_id}` 带 `{"class": "background"}` 或 `{"class": "interactive"}`，让等待中或运行中的请求让路或收回；见[请求等级](/docs/developers/request-classes)。
+
+`POST /v1/yunshu/maintenance` 带 `{"paused": true}` 会让进行中的请求做完并卸载模型；加上 `wait_s` 时，新到的请求会暂时挂起到恢复服务，而不是被拒绝。
+
 ## 服务器属性
 
 `GET /props` 与 `GET /v1/props`（同一个处理函数）返回 llama.cpp 风格的所服务模型属性，给会探测这些属性的工具：

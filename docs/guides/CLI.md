@@ -4,7 +4,7 @@
 > Console docs: the maintained, translated version of this page is `/docs/guides/cli` (source `frontend/docs/guides/cli.mdx`). This file stays as the repository-side reference read by tooling.
 > The console's Docs section carries this guide in English, 繁體中文 and 简体中文 ([`frontend/docs/guides/cli.mdx`](../../frontend/docs/guides/cli.mdx)); this file is its GitHub-facing counterpart.
 
-Install on an Apple Silicon Mac with Python 3.13 or later and macOS 14 or later. An M5-class Mac needs macOS 26.2 or later for its NAX kernels; without it the startup log says `NAX disabled`.
+Install on an Apple Silicon Mac with Python 3.13 or later and macOS 15 or later. An M5-class Mac needs macOS 26.2 or later for its NAX kernels; without it the startup log says `NAX disabled`.
 
 ```sh
 uv tool install 'yunshu[vision]'
