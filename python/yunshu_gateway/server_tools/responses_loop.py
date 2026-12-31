@@ -170,6 +170,19 @@ def _is_hosted_shell(t: dict) -> bool:
     )
 
 
+def choice_without_its_tool(req) -> JSONResponse | None:
+    """400 for a ``tool_choice`` naming a server tool in a request that declares none of them."""
+    choice = req.tool_choice
+    kind = str(choice.get("type")) if isinstance(choice, dict) else ""
+    # ``shell`` is also a tool the client runs, so it is left to the client-tool loop
+    hosted = kind in ("file_search", "image_generation", "code_interpreter", "mcp")
+    if (hosted or kind.startswith("web_search")) and not has_server_tools_responses(
+        req
+    ):
+        return _no_chosen_tool(cast(dict, choice))
+    return None
+
+
 def has_server_tools_responses(req) -> bool:
     for t in req.tools or []:
         d = _dump(t)
@@ -760,7 +773,27 @@ async def _setup(
                 }
             )
         s.mcp_lists[label] = listed
+    choice = req.tool_choice
+    if (
+        isinstance(choice, dict)
+        and choice.get("type") in _SERVER_CHOICES
+        and not _chosen_server_tools(choice, s.defs)
+    ):
+        await s.rt.aclose()
+        return _no_chosen_tool(choice)
     return s
+
+
+def _no_chosen_tool(choice: dict) -> JSONResponse:
+    asked = " ".join(
+        str(choice[k]) for k in ("type", "server_label", "name") if choice.get(k)
+    )
+    return _err(
+        400,
+        f"Tool choice '{asked}' not found in 'tools' parameter.",
+        "invalid_value",
+        "tool_choice",
+    )
 
 
 def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | None:
@@ -1159,6 +1192,39 @@ def _approval_items(req, request) -> tuple[list[dict], set[str], list[dict]]:
     return decisions, known, []
 
 
+#: ``tool_choice.type`` values that name a tool the server runs (OpenAI's "hosted tool" and MCP choices).
+_SERVER_CHOICES = (
+    "web_search",
+    "web_search_preview",
+    "file_search",
+    "image_generation",
+    "code_interpreter",
+    "shell",
+    "mcp",
+)
+
+
+def _chosen_server_tools(tool_choice, defs) -> list[str]:
+    """The function names of the server tools a ``tool_choice`` object asks for ([] when it names none)."""
+    if not isinstance(tool_choice, dict):
+        return []
+    kind = str(tool_choice.get("type"))
+    if kind not in _SERVER_CHOICES:
+        return []
+    if kind.startswith("web_search"):
+        kind = "web_search"
+    if kind != "mcp":
+        return [d.fname for d in defs if d.kind == kind]
+    name = tool_choice.get("name")
+    return [
+        d.fname
+        for d in defs
+        if d.kind == "mcp"
+        and d.server_name == tool_choice.get("server_label")
+        and (not name or d.tool_name == name)
+    ]
+
+
 def _inner_request(
     req,
     items: list[dict],
@@ -1178,15 +1244,12 @@ def _inner_request(
     # forcing channel (rsi/STUDY-63.md §7: no reference engine forces a tool call).
     if not first:
         tc = "auto"
-    elif isinstance(tc, dict) and tc.get("type") in (
-        "web_search",
-        "web_search_preview",
-    ):
-        tc = {"type": "function", "name": "web_search"}
-    elif isinstance(tc, dict) and tc.get("type") in ("code_interpreter", "shell"):
-        tc = {"type": "function", "name": tc["type"]}
-    elif isinstance(tc, dict) and tc.get("type") == "mcp":
-        tc = "auto"
+    elif chosen := _chosen_server_tools(tc, (defs or {}).values()):
+        if len(chosen) == 1:
+            tc = {"type": "function", "name": chosen[0]}
+        else:  # one MCP server, any of its tools
+            tc = "required"
+            tools = [t for t in tools if t.get("name") in chosen]
     upd: dict = {}
     if req.max_output_tokens is not None:
         # the caller's cap covers the whole outward response, not each round

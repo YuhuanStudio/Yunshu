@@ -176,6 +176,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `tool_choice` naming a server tool was answered as `auto`: an MCP tool (`{"type": "mcp", ...}`) in Responses, and in `allowed_tools` the hosted and MCP entries. The named tool, or one of the named server's tools, is now called; a choice of a tool the request does not offer is a 400.
 - A video sent to Responses (`input_video`) was left out and the model answered without it. It now reaches the model, as `input_video`, `video_url` or `video`, in Responses and Chat Completions. A content part of a type nothing reads is now a 400 that names it, in both, instead of being dropped.
 - An agent turn that ended in a text answer lost its thinking when the client sent the conversation back without it (most OpenAI-compatible clients do): the model saw an empty think block where it had thought, and the prompt no longer matched what was generated. In conversations with tools the closing answer now gets its thinking back like the tool calls already did, on Chat, Messages and Responses.
 - Unloading a Qwen3.5 or Qwen3.8 model gives all of its memory back. In 0.1.9 about 14 GB of Qwen3.8-27B and 4 GB of Qwen3.5-9B stayed in memory with MTP drafting until the server was restarted.
