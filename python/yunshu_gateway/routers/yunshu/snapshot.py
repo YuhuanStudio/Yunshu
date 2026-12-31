@@ -263,19 +263,17 @@ def _models(
         return rows
     engine = engine_registry.get_engine()
     if engine is not None:
+        mid = engine_registry.display_model_id or getattr(engine, "model_name", None)
+        path = getattr(engine, "_model_path", None)
+        mtype = model_type_of(path) if path else ModelType.LLM
         rows.append(
             {
-                "id": engine_registry.display_model_id
-                or getattr(engine, "model_name", None),
-                "model": engine_registry.display_model_id
-                or getattr(engine, "model_name", None),
+                "id": mid,
+                "model": mid,
                 "unload_in_flight_policy": "unsupported",
-                "kind": model_kind(
-                    model_type_of(path)
-                    if (path := getattr(engine, "_model_path", None))
-                    else ModelType.LLM,
-                    engine,
-                ),
+                "kind": model_kind(mtype, engine),
+                # without a manager too: the name and what it takes, or the console shows the bare id
+                **(_identity_of(mid, path, mtype) if mid else {}),
                 "loaded": bool(getattr(engine, "is_loaded", False)),
                 "loading": False,
                 "pinned": True,  # single-model mode never frees its model
@@ -284,11 +282,9 @@ def _models(
                 "expires_in_s": None,
             }
         )
-        mid = rows[-1]["id"]
         if rows[-1]["loaded"]:
             from yunshu_engine.fish_notice import fish_audio_notice
 
-            path = getattr(engine, "_model_path", None)
             rows[-1]["fish_audio_notice"] = fish_audio_notice(path) if path else None
             rows[-1]["memory"] = _model_memory(engine, None)
             rows[-1]["activity"] = _activity_by_model(active, rows[-1]["kind"], mid)
