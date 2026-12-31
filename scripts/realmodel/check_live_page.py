@@ -274,6 +274,49 @@ def judged(
     )
 
 
+def served_is_the_tree(frontend: Path, url: str, proc) -> str:
+    """The commit under test and the hash of the page as served, which must be the file of that tree's build."""
+    import hashlib
+
+    import httpx
+
+    built = (
+        frontend.parent / "python/yunshu_gateway/console_static/index.html"
+    ).read_bytes()
+    deadline = time.monotonic() + 120
+    while True:
+        if proc.poll() is not None or time.monotonic() > deadline:
+            raise RuntimeError(
+                "the preview of the console did not start; see preview.log"
+            )
+        try:
+            got = httpx.get(f"{url}/console/", trust_env=False, timeout=10)
+            got.raise_for_status()
+            break
+        except httpx.HTTPError:
+            time.sleep(1)
+    want, served = (
+        hashlib.sha256(built).hexdigest(),
+        hashlib.sha256(got.content).hexdigest(),
+    )
+    commit = subprocess.run(
+        ["git", "-C", str(frontend), "log", "-1", "--format=%H %s"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    dirty = subprocess.run(
+        ["git", "-C", str(frontend), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    proof = f"frontend {frontend}\ncommit {commit}\nuncommitted {bool(dirty)}\nindex built {want}\nindex served {served}"
+    if served != want:
+        raise RuntimeError(f"the console served is not the tree's build\n{proof}")
+    return proof
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, type=Path)
@@ -311,7 +354,11 @@ def main(argv=None):
             stderr=subprocess.STDOUT,
         )
         try:
-            time.sleep(8)
+            proof = served_is_the_tree(
+                args.frontend, f"http://127.0.0.1:{port}", preview
+            )
+            print(proof, flush=True)
+            (args.out / "served.txt").write_text(proof + "\n")
             for name in names:
                 spec = specs[name]
                 mic_path, person, mic = inputs(spec, args.out, name)
