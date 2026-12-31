@@ -1568,8 +1568,16 @@ class BatchRunner(SliceHost):
             k for k in self._MEDIA_KWARGS_FEATURES if pkw.get(k) is not None
         )
         if unsupported:
+            config = getattr(self.model, "config", None)
+            of = (
+                config.get
+                if isinstance(config, dict)
+                else lambda k: getattr(config, k, None)
+            )
+            # the class is "Model" for every upstream family: the checkpoint's model type is what names it
+            name = of("model_type") or type(self.model).__name__
             raise ValueError(
-                f"round driver: prompt features {unsupported} are not carried by packed model {type(self.model).__name__}"
+                f"round driver: prompt features {unsupported} are not carried by packed model {name}"
             )
         embeds = pkw.get("inputs_embeds")
         if embeds is None:
