@@ -489,9 +489,9 @@ class DuplexRealtime:
             raise ValueError(
                 "Duplex audio append is too large; send at most two seconds"
             )
-        if coming // 32000 > self.row.room():
+        if not self.row.fits(coming // 32000):
             raise ValueError(
-                "Duplex input is behind by two seconds; wait before appending"
+                "Duplex input is more than two seconds ahead of real time; send at the pace of the microphone"
             )
         pending = self.pcm + self.hearing(data)
         seconds = []

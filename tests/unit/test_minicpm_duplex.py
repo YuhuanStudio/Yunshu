@@ -308,12 +308,10 @@ def test_two_persistent_rows_advance_round_robin_with_a_chat_round(live):
 
 def test_slow_client_and_input_flood_are_bounded(live):
     row = DuplexRow(lambda: Backend(live), lambda: None)
-    row.initialized, row.opening = True, False
     row.append(np.zeros(16000, np.float32))
     row.append(np.zeros(16000, np.float32))
-    with pytest.raises(ValueError, match="two seconds"):
+    with pytest.raises(ValueError, match="ahead of real time"):
         row.append(np.zeros(16000, np.float32))
-    row.initialized = False
     row.advance()
     assert row.nbytes > 0
     for i in range(1025):
@@ -759,7 +757,6 @@ def test_a_live_row_alone_is_stepped_without_resting_between_advances(
 ):
     from tests.support.driver_runner import driver_runner
     from tests.support.round_driver_generic_support import TinyLM
-
     from yunshu_engine.round_driver import driver as driver_module
 
     monkeypatch.setattr(driver_module, "LIVE_SLICE_S", 0.0)  # one advance a turn
@@ -946,20 +943,27 @@ def test_a_call_that_does_not_end_is_dropped_and_the_talk_goes_on(live, monkeypa
     session.close()
 
 
-def test_a_client_that_talks_while_the_session_opens_is_heard(live):
-    row = DuplexRow(lambda: Backend(live), lambda: None)
-    for _ in range(
-        10
-    ):  # an ordinary client sends sound from the moment it is connected
-        row.append(np.zeros(16000, np.float32))
-    assert row.room() == 20
-    row.initialized = True
-    assert row.room() == 20  # still catching up
-    while len(row.inputs) > 2:
-        row.inputs.popleft()
-    assert row.room() == 0
-    with pytest.raises(ValueError, match="two seconds"):
-        row.append(np.zeros(16000, np.float32))
+def test_a_late_model_never_refuses_a_client_that_sends_in_time(monkeypatch):
+    from yunshu_engine.round_driver import duplex as module
+
+    clock = [100.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
+    row = DuplexRow(lambda: None, lambda: None)
+    second = np.zeros(16000, np.float32)
+    for _ in range(12):  # one a second, and the model takes none
+        clock[0] += 1
+        row.append(second)
+    assert len(row.inputs) == 12
+    with pytest.raises(ValueError, match="ahead of real time"):
+        for _ in range(3):  # three at once: ahead of the microphone
+            row.append(second)
+    row = DuplexRow(lambda: None, lambda: None)
+    row.append(second)
+    clock[0] += 60  # a long pause earns no credit
+    row.append(second)
+    row.append(second)
+    with pytest.raises(ValueError, match="ahead of real time"):
+        row.append(second)
 
 
 def test_typed_words_and_app_events_reach_the_model_with_the_next_second(live):

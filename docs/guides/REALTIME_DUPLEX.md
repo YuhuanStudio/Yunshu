@@ -80,11 +80,10 @@ trained on recordings and talked unasked at exact zeros.
 `input_audio_buffer.commit` is optional; it acknowledges complete input and rejects
 an unfinished second. It does not trigger VAD or create an ASR transcript.
 
-While the session opens, up to 30 seconds of sound wait for it, so a client may send from the start.
-After that at most two complete seconds may await the model, plus a partial socket buffer;
-an individual append plus the current partial buffer may contain at most 64000
-bytes. A rejected append consumes none of that append. Track sent and completed
-seconds, and keep no more than two outstanding. The completion event is:
+Send sound at the pace of the microphone, from the start if you like: the session takes some seconds to open and a
+busy machine may fall behind for a moment, and a client that sends in time is not refused for it (up to 30 seconds wait).
+Only sound more than two seconds ahead of real time is refused; one append holds at most 64000 bytes of 16 kHz sound
+(two seconds).
 
 ```json
 {"type":"x_yunshu.duplex.step","index":1,"input_audio_ms":1000,"elapsed_ms":760.2,"speaking":true,"owned_tensor_bytes":12345678}

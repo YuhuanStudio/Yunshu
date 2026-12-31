@@ -979,7 +979,7 @@
   "yunshu_engine/round_driver/duplex.py:STUCK": "Events a client that reads nothing may leave before the session ends: far above any healthy backlog.",
   "yunshu_gateway/realtime/duplex.py:SEND_TIMEOUT_S": "A socket write of one event that takes this long means the client is gone.",
   "yunshu_engine/round_driver/duplex.py:INPUT_SECONDS": "Sound that may wait for the model before an append is refused: two seconds, so that lag shows.",
-  "yunshu_engine/round_driver/duplex.py:OPENING_SECONDS": "Sound kept while a session opens (voice, caches), which a client does not wait for.",
+  "yunshu_engine/round_driver/duplex.py:WAITING_SECONDS": "Sound of a client on time that may wait for a late model (opening, other talks, a busy machine) before it is refused.",
   "yunshu_gateway/realtime/duplex.py:MAX_WORDS": "Characters of one typed message or app event in a live talk.",
   "yunshu_engine/round_driver/driver.py:LIVE_SLICE_S": "Live rows' turn between chat steps: two talks fell behind real time with one advance (a few ms) a turn."
 }

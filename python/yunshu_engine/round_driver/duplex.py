@@ -19,10 +19,8 @@ BACKLOG_PIECES = (
 )
 BACKLOG_STEPS = 32  # step reports that may wait
 STUCK = 1024  # events a client that reads nothing may leave before the session ends
-INPUT_SECONDS = 2  # sound that may wait for the model
-OPENING_SECONDS = (
-    30  # and while the session opens: a client talks from the moment it is connected
-)
+INPUT_SECONDS = 2  # how far a client may run ahead of real time while its sound waits
+WAITING_SECONDS = 30  # and how much may wait when it is the model that is late
 
 
 def _kind(value):
@@ -52,7 +50,10 @@ class DuplexRow:
         self.closed: str | None = None
         self.interrupted = threading.Event()
         self.initialized = False
-        self.opening = True  # until the sound that came while opening is heard
+        self.arrived: deque = deque()  # when each waiting second came
+        self.since: float | None = None  # where the client's sound began, in wall time
+        self.seconds_in = 0
+        self.queued_ms = 0.0
         self.epoch = 0
         self.admit = lambda: True
         self.advancing = False
@@ -78,22 +79,37 @@ class DuplexRow:
         with self.lock:
             if self.closed:
                 raise DuplexClosedError(self.closed)
-            if len(seconds) > self._room():
+            now = time.monotonic()
+            if not self._fits(len(seconds), now):
                 raise ValueError(
-                    "Duplex input is behind by two seconds; wait before appending"
+                    "Duplex input is more than two seconds ahead of real time; send at the pace of the microphone"
                 )
+            self.seconds_in += len(seconds)
             self.inputs.extend(seconds)
+            self.arrived.extend([now] * len(seconds))
         self.wake()
 
-    def room(self) -> int:
-        """How many more seconds of sound the row takes now; only the driver lowers it."""
+    def fits(self, count) -> bool:
+        """Whether ``count`` more seconds of sound are taken now."""
         with self.lock:
-            return self._room()
+            return self._fits(count, time.monotonic())
 
-    def _room(self) -> int:
-        if self.opening and self.initialized and len(self.inputs) <= INPUT_SECONDS:
-            self.opening = False
-        return (OPENING_SECONDS if self.opening else INPUT_SECONDS) - len(self.inputs)
+    def _fits(self, count, now) -> bool:
+        """A client that sends at the pace of its microphone is never refused because the model is late (another
+        talk, a busy machine, the session still opening): only sound ahead of real time waits for room."""
+        if not count:
+            return True
+        # ``since``: when this much sound would have started at real time. One second may already be there; a client
+        # that paused earns no more than that to send faster later.
+        started = now - self.seconds_in - 1
+        if self.since is None or self.since < started:
+            self.since = started
+        ahead = self.seconds_in + count - (now - self.since)
+        waiting = len(self.inputs) + count
+        return bool(
+            waiting <= WAITING_SECONDS
+            and (waiting <= INPUT_SECONDS or ahead < INPUT_SECONDS - 0.5)
+        )
 
     def tool_result(self, call_id, result):
         self._beside("tool_result", call_id, result)
@@ -147,6 +163,8 @@ class DuplexRow:
             self.output.put_nowait((self.epoch, value))
 
     def emit(self, value):
+        if _kind(value) == "step" and isinstance(value[1], dict):
+            value[1]["queued_ms"] = self.queued_ms  # waited before the model took it
         with self.lock:
             if self.closed or (self.interrupted.is_set() and not self.control(value)):
                 return
@@ -197,6 +215,8 @@ class DuplexRow:
                     if not self.inputs:
                         return
                     sound, picture = self.inputs.popleft()
+                    came = self.arrived.popleft() if self.arrived else None
+                    self.queued_ms = (time.monotonic() - came) * 1000 if came else 0.0
                     results, self.results = self.results, deque()
                 if self.speak_threshold is not None:
                     self.backend.set_speak_threshold(self.speak_threshold)
@@ -237,6 +257,7 @@ class DuplexRow:
             held = self.nbytes
             self.closed = reason
             self.inputs.clear()
+            self.arrived.clear()
             self.results.clear()
         if self.work is not None:
             self.work.close()
