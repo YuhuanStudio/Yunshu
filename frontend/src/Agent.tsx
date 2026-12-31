@@ -49,6 +49,7 @@ import {
 import { AnsweredWith } from "./chat/AnsweredWith";
 import { FolderLine } from "./chat/FolderLine";
 import { t, tr, useLocale } from "./i18n/index.ts";
+import { fileTile, pictureTile } from "./file-tile.tsx";
 import {
   answerApproval,
   cancelSession,
@@ -91,20 +92,14 @@ const Reasoned = lazyPart(() =>
   import("./Reasoned").then((m) => ({ default: m.Reasoned })),
 );
 
-/** A picture among the files is a tile that shows it, as in a chat. */
-const pictureTile = (f: { name: string; mime?: string; data?: string }) =>
+/** A file of a message: a picture shows itself, any other its name. */
+const tileOf = (
+  f: { name: string; mime?: string; data?: string },
+  note?: string,
+) =>
   f.data && f.mime?.startsWith("image/")
-    ? {
-        size: "lg" as const,
-        preview: (
-          <img
-            src={`data:${f.mime};base64,${f.data}`}
-            alt={f.name}
-            className="size-full object-cover"
-          />
-        ),
-      }
-    : {};
+    ? pictureTile(f.name, `data:${f.mime};base64,${f.data}`)
+    : fileTile(f.name, { note });
 const RUNNING = new Set(["running", "waiting_approval"]);
 
 /** The sentence for the person, then on further lines what the server or the agent said, for ``details``. */
@@ -410,12 +405,12 @@ export function Agent({
                         <ChatAttachment
                           key={n}
                           name={f.name}
-                          {...pictureTile(f)}
-                          meta={
+                          {...tileOf(
+                            f,
                             f.sent === "link"
                               ? t("agent.attach.linked")
-                              : undefined
-                          }
+                              : undefined,
+                          )}
                         />
                       ))}
                     </ChatAttachmentList>
@@ -881,9 +876,8 @@ export function Agent({
                 {files.map((f, n) => (
                   <ChatAttachment
                     key={n}
-                    size="sm"
                     name={f.name}
-                    {...pictureTile(f)}
+                    {...tileOf(f)}
                     actions={
                       <IconButton
                         size="sm"

@@ -443,5 +443,19 @@ test("a picture given to an agent is shown before it is sent and in the message"
   await begin(page);
   await drawn(page.getByTestId("agent-chat"));
   await expect(page.getByTestId("agent-chat")).toContainText("log.txt");
+  // every file is the same square, a picture or not
+  const sizes = await page
+    .getByTestId("agent-chat")
+    .locator('[data-size="lg"]')
+    .evaluateAll((all) =>
+      all.map((x) => {
+        const r = x.getBoundingClientRect();
+        return [Math.round(r.width), Math.round(r.height)];
+      }),
+    );
+  expect(sizes).toEqual([
+    [64, 64],
+    [64, 64],
+  ]);
   await shot(page, "picture-sent");
 });

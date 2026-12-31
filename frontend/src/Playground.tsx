@@ -168,6 +168,7 @@ import { openConversation } from "./open-chat.ts";
 import { useComposerExtras } from "./use-composer-extras.ts";
 import { microphoneAvailable } from "./secure-context.ts";
 import { t, tr, useLocale, loadStudioMessages } from "./i18n/index.ts";
+import { fileTile, pictureTile } from "./file-tile.tsx";
 import type { LiveResult } from "./live/LiveCall";
 import { routeHref } from "./route.ts";
 import {
@@ -2882,18 +2883,11 @@ function PlaygroundPage({
       name={f.name}
       {...(f.kind === "image"
         ? {
-            size: "lg" as const,
-            preview: (
-              <img
-                src={f.url}
-                alt={f.name}
-                className="size-full object-cover"
-              />
-            ),
+            ...pictureTile(f.name, f.url),
             onOpen: () => setViewing(f),
             openLabel: t("playground.composer.openImage", { name: f.name }),
           }
-        : { meta: fileMeta(f), icon: <FileText size={16} /> })}
+        : fileTile(f.name, { note: fileMeta(f) }))}
       {...more}
     />
   );
