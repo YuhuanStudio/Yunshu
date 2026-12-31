@@ -308,7 +308,7 @@ def test_effective_settings_route_exists_in_the_real_gateway_router_and_the_serv
     assert seen["path"] == path and isinstance(got, dict)
 
 
-def test_a_test_home_inside_another_test_home_is_allowed(tmp_path):
+def test_a_test_home_inside_another_test_home_is_allowed(tmp_path, monkeypatch):
     """The helper Mac runs every job in a home of its own; the servers a job starts have theirs inside it. Inside a person's
     home none may be."""
     outer, inner = tmp_path / "job", tmp_path / "job" / "server"
@@ -319,3 +319,10 @@ def test_a_test_home_inside_another_test_home_is_allowed(tmp_path):
     marked = {**base, "VERIFY_HERMETIC_HOME": str(outer.resolve())}
     env, home = hermetic.scrub(base=marked, home=str(inner))
     assert home == env["HOME"] == str(inner.resolve())
+    # the way a job's server is started
+    monkeypatch.setenv("HOME", str(outer))
+    monkeypatch.delenv("VERIFY_HERMETIC_HOME", raising=False)
+    with pytest.raises(ValueError, match="folder of its own"):
+        hermetic.server_env(str(inner))
+    monkeypatch.setenv("VERIFY_HERMETIC_HOME", str(outer.resolve()))
+    assert hermetic.server_env(str(inner))["HOME"] == str(inner.resolve())
