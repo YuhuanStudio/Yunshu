@@ -752,3 +752,39 @@ def test_digital_silence_is_heard_as_a_quiet_room():
     assert quiet.shape == (16000,) and 5e-4 < quiet.std() < 2e-3
     spoken = np.full(16000, 0.01, np.float32)
     assert heard(spoken, noise) is spoken
+
+
+def test_a_long_spoken_turn_renews_the_voice_memory_and_goes_on(live):
+    from mlx_vlm.models.minicpmo.tts import TTSSamplingParams
+
+    from tests.unit.test_minicpm_speech_head import RAW
+    from yunshu_engine.arch.minicpm_o.speech import SpeechHead
+
+    head = SpeechHead(
+        {
+            **RAW,
+            "llm_dim": 128,
+            "llm_hidden_size": 128,
+            "llm_intermediate_size": 128,
+            "max_position_embeddings": 96,
+        }
+    )
+    head.tts.head_code[0].weight = mx.zeros_like(head.tts.head_code[0].weight)
+    live.tts = head.tts
+    live.config.speech = TTSSamplingParams(temperature=0)
+    word = live.tokenizer.vocab["a"]
+    hidden = [mx.ones((1, 1, 128))]
+    offsets = []
+    for _ in range(12):  # far more than the 96 positions hold
+        assert len(drain(live._speak([word], hidden, False))) == 25
+        offsets.append(live.speech_cache[0].offset)
+    assert max(offsets) <= 96 and offsets.count(offsets[0]) >= 3
+    # at three quarters, the end of a clause is where the breath is taken
+    live.speech_cache = None
+    stop = live.tokenizer.vocab["."]
+    drain(live._speak([word], hidden, False))
+    drain(live._speak([word], hidden, False))
+    drain(live._speak([stop], hidden, False))
+    full = live.speech_cache[0].offset
+    drain(live._speak([word], hidden, False))
+    assert full > 72 and live.speech_cache[0].offset < full

@@ -337,6 +337,7 @@ class DuplexSession:
         self.pictures: list[tuple[int, int]] = []  # where they lie in the cache
         self.speech_cache = None
         self.speech_said: list[int] = []  # the voice's memory of this spoken turn
+        self.clause_ended = False  # the last spoken piece ended a clause
         self.held: list[tuple[int, mx.array]] = []  # part of a character, until whole
         self.mel.reset()
         self.hearing_cache = None
@@ -684,6 +685,9 @@ class DuplexSession:
             raise ValueError("A control token reached the speech model.")
         marks = [tts.config.text_eos_token_id] if turn_end else []
         embeds = tts.emb_text(mx.array([[*marks, tts.audio_bos_token_id]]))
+        clause_ended = bool(tokens) and self.tokenizer.decode(tokens).rstrip().endswith(
+            tuple("。！？；，.!?;,")
+        )
         if tokens:
             words = tts.projector_semantic(mx.concatenate(states, axis=1))
             norm = mx.linalg.norm(words.astype(mx.float32), axis=-1, keepdims=True)
@@ -691,17 +695,20 @@ class DuplexSession:
             embeds = mx.concatenate(
                 [words + tts.emb_text(mx.array([tokens])), embeds], axis=1
             )
+        speech_limit = tts.config.max_position_embeddings
+        need = embeds.shape[1] + SPEECH_TOKENS_PER_SECOND + 1
+        if need > speech_limit:
+            raise ValueError("One second of words does not fit the speech model.")
+        # A long turn (a story, interpreting) outgrows the voice's memory: it takes a new breath, at the end of a
+        # clause once three quarters are full and anywhere when the next piece would not fit, and the talk goes on.
+        if self.speech_cache is not None and (
+            (offset := self.speech_cache[0].offset) + need > speech_limit
+            or (offset > speech_limit * 3 // 4 and self.clause_ended)
+        ):
+            self.speech_cache = None
         first = self.speech_cache is None
         if first:
             self.speech_cache = [KVCache() for _ in tts.model.layers]
-        speech_limit = tts.config.max_position_embeddings
-        if (
-            self.speech_cache[0].offset + embeds.shape[1] + SPEECH_TOKENS_PER_SECOND + 1
-            > speech_limit
-        ):
-            raise ValueError(
-                "Duplex spoken turn reached the speech context limit; start a new turn"
-            )
         if first:
             self.speech_said = []
         said = self.speech_said
@@ -747,6 +754,7 @@ class DuplexSession:
                 break
             said.append(token)
             embeds = tts.emb_code[0](mx.array([[token]]))
+        self.clause_ended = clause_ended
         if turn_end:
             self.speech_cache = None
         return said[before : before + SPEECH_TOKENS_PER_SECOND]
