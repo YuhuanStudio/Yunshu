@@ -61,6 +61,9 @@ _CLASSES: weakref.WeakValueDictionary[tuple[type, type], type] = (
 )
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
+_HELPERS: dict[
+    Any, Any
+] = {}  # an upstream helper: its copy reading this module's ``mx``
 
 
 def get_quantized_linear() -> Callable[[Any, mx.array], mx.array]:
@@ -257,8 +260,20 @@ def mark(language_model: Any) -> int:
     return n
 
 
+def _window_helper(helper: Any) -> Any:
+    """``helper`` reading this module's ``mx``: one copy per upstream helper, so binding a model again is a no-op."""
+    from ..blocks.owned import function_globals
+
+    if helper.__globals__["mx"] is _STATE["mx"]:
+        return helper
+    copy = _HELPERS.get(helper)
+    if copy is None or copy.__globals__["mx"] is not _STATE["mx"]:
+        copy = _HELPERS[helper] = function_globals(helper, {"mx": _STATE["mx"]})
+    return copy
+
+
 def _bind_attention(module: Any) -> None:
-    from ..blocks.owned import bind_globals, function_globals
+    from ..blocks.owned import bind_globals
 
     replacements = {"mx": _STATE["mx"]}
     for cls in type(module).__mro__:
@@ -267,9 +282,7 @@ def _bind_attention(module: Any) -> None:
                 continue
             helper = fn.__globals__.get("scaled_dot_product_attention")
             if isinstance(helper, types.FunctionType) and "mx" in helper.__globals__:
-                replacements["scaled_dot_product_attention"] = function_globals(
-                    helper, {"mx": _STATE["mx"]}
-                )
+                replacements["scaled_dot_product_attention"] = _window_helper(helper)
     bind_globals(module, replacements)
 
 
