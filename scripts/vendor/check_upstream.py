@@ -22,8 +22,9 @@ docs/guides/UPSTREAM_TRACKING.md) and, using the local clones under ``reference/
     python scripts/vendor/check_upstream.py --no-fetch  # offline, current clones
     python scripts/vendor/check_upstream.py --update-hashes  # re-record patch hashes after review
 
-Clones: ``$VENDOR_SCAN_DIR/<name>`` (default <build root>/upstream-scan) wins over
-``reference/<name>``, which stays as a fallback. ``status: frozen`` entries are skipped; an active or
+Clones: ``$VENDOR_SCAN_DIR/<name>`` (default this checkout's ``reference/``) wins over
+the local ``reference/<name>`` fallback. Sharing the machine-wide upstream-scan
+directory requires an explicit ``VENDOR_SCAN_DIR``. ``status: frozen`` entries are skipped; an active or
 vendored entry without ``tests`` fails the self-checks. See docs/guides/VENDOR_SYNC.md.
 
 Exit code 1 when anything is behind, so it can gate a periodic job.
@@ -49,37 +50,25 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
-
-
 STATUSES = ("active", "frozen", "rewritten")
 
 
 def scan_dir() -> Path:
-    return Path(
-        os.environ.get("VENDOR_SCAN_DIR") or host.UPSTREAM_SCAN
-    )  # read at call time
+    return Path(os.environ.get("VENDOR_SCAN_DIR") or ROOT / "reference").expanduser()
 
 
 def clone_dir(rel: str) -> Path:
-    """``<scan dir>/<name>`` when that clone exists, else ``reference/<x>`` here or in the main checkout."""
+    """An explicitly selected scan directory, then this checkout's local clones.
+
+    Never fall back to the main checkout: another line's new clone must not
+    change this line's self-checks. ``reference`` names the clone inventory.
+    """
+    if rel == "reference":
+        return scan_dir()
     scanned = scan_dir() / Path(rel).name
     if (scanned / ".git").exists():
         return scanned
-    here = ROOT / Path(rel).expanduser()
-    if here.exists():
-        return here
-    common = subprocess.run(
-        ["git", "-C", str(ROOT), "rev-parse", "--git-common-dir"],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.strip()
-    if common:
-        alt = (ROOT / common).resolve().parent / rel
-        if alt.exists():
-            return alt
-    return here
+    return ROOT / Path(rel).expanduser()
 
 
 def git(clone: Path, *args: str) -> str:

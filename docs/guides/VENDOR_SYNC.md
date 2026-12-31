@@ -18,8 +18,10 @@
 
 ## Where the clones are
 
-`$VENDOR_SCAN_DIR` (default: an `upstream-scan` directory under the build root) holds one clone per upstream
-(`omlx`, `TensorFold`, `mlx`, `mlx-vlm`, ...). Both tools look there first and fall back to `reference/`.
+`$VENDOR_SCAN_DIR` defaults to this checkout's `reference/` and holds one clone per upstream
+(`omlx`, `TensorFold`, `mlx`, `mlx-vlm`, ...). Both tools look there first and fall back to this checkout's
+`reference/`; they never borrow clones from another checkout. To use the shared machine inventory, set
+`VENDOR_SCAN_DIR=<build root>/upstream-scan` explicitly. Its clone classification is then checked too.
 
 ## Weekly check
 
