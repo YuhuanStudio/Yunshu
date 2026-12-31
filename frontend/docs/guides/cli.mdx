@@ -167,7 +167,7 @@ API keys from a terminal on the Mac: the way back when a key is lost. It writes 
 | Subcommand | Purpose |
 |---|---|
 | `list` | Id, name and scopes of every key, never the secret. |
-| `create NAME [--scope infer\|admin]` | A new key; the secret is shown once. |
+| `create NAME [--scope infer\|admin] [--background] [--copy]` | A new key; the secret is shown once. `--copy` puts it on the clipboard; `--background` makes its requests give way to others. |
 | `revoke ID_OR_NAME` | Delete a key. |
 
 Once an admin key exists, changes to keys, settings, CORS and model registration need it over HTTP, also from this Mac.
@@ -215,6 +215,17 @@ Configure an external coding tool for your server and start it. `TOOL` is `claud
 | `--statusline` / `--no-statusline` | Claude Code: show live engine state in its status line (default on) unless you already have your own. |
 | `--dry-run` | Print the configuration instead of writing it and launching the tool. |
 
+### `yunshu mcp`
+
+Remote and local tool servers the engine connects to. See [Remote MCP servers](/docs/guides/remote-mcp).
+
+| Subcommand | Purpose |
+|---|---|
+| `add NAME URL` | Add a server. Options: `--transport`, `--scopes`, `--client-id`, `--issuer`, `--config`. |
+| `login NAME` | Sign in in the browser; `--link` only shows the link, `--finish` takes the pasted address. |
+| `list`, `status [NAME]` | What is configured, and what each server answers. |
+| `logout NAME`, `remove NAME` | Forget the sign-in, or the server. |
+
 ### `yunshu cache`
 
 Inspect and clean the SSD prefix caches (only the ones that are enabled).
@@ -249,12 +260,10 @@ Smoke-check a running server on the bundled questions: 5 to 20 per set, enough t
 | Subcommand | Purpose |
 |---|---|
 | `roofline` | Matrix-multiply roofline on the local GPU. Options: `--min` (64), `--max` (8192), `--dtype` (`float16`), `--steps` (8). |
-| `memory` | The running server's memory: unified, MLX active, peak and cache, process footprint. Option: `--url`/`-u`. |
-| `inference` | Local in-process generation benchmark. Options: `--model`/`-m` (path), `--prompt-len`, `--max-tokens`, `--requests`/`-n`, `--batch`/`-b`, `--warmup`. |
 | `latency` | Latency against a running server, after one unmeasured warm-up, with a new prompt each time so the prefix cache cannot answer. Options: `--url`/`-u`, `--model`/`-m`, `--prompt` (32 tokens), `--max-tokens` (64), `--requests`/`-n` (10). |
 | `throughput` | Throughput against a running server. Options: `--url`/`-u`, `--model`/`-m`, `--concurrency`/`-c` (4), `--requests`/`-n` (20), `--max-tokens` (128). |
 
-`roofline` and `inference` run MLX locally and use the GPU; do not run them while a server is busy with real work.
+`roofline` runs MLX locally and uses the GPU; do not run it while a server is busy with real work.
 
 ### `yunshu statusline`
 
