@@ -192,3 +192,22 @@ def test_a_last_number_that_is_the_weights_width_is_not_the_name(
     path.mkdir()
     (path / "config.json").write_text(json.dumps({"quantization": {"bits": bits}}))
     assert identity(folder, model_path=path)["display_name"] == name
+
+
+@pytest.mark.parametrize(
+    "folder,family,name",
+    [
+        ("flux2-klein-4b-mflux-q4", "flux2-klein-4b", "FLUX.2 klein 4B"),
+        ("SeedVR2_comfyUI", "seedvr2-3b", "SeedVR2 3B"),
+        ("my-klein-finetune", "flux2-klein-4b", "My Klein Finetune"),
+    ],
+)
+def test_a_picture_model_is_called_what_its_maker_calls_it(
+    tmp_path, folder, family, name
+):
+    path = tmp_path / folder
+    path.mkdir()
+    (path / "model_index.json").write_text(
+        '{"yunshu_image_family": "%s"}' % family
+    )
+    assert identity(folder, model_path=path)["display_name"] == name

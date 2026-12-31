@@ -78,6 +78,7 @@ _SPELLING: dict[str, str] = _DATA["spelling"]
 _FAMILIES: list[list[str]] = _DATA["families"]
 _NAME_FAMILIES: list[list[str]] = _DATA["name_families"]
 _HUB_ORGS: dict[str, str] = _DATA["hub_orgs"]
+_PICTURE_NAMES: dict[str, str] = _DATA["picture_names"]
 
 _CATALOG_LOCK = threading.Lock()
 _CATALOG: tuple[float, dict[str, dict[str, str]]] | None = None
@@ -300,6 +301,24 @@ def _owner_of_developer(developer: str | None) -> str | None:
     return developer if _OWNER_NAME.match(developer) else None
 
 
+def _picture_name(path: Path) -> str | None:
+    """What the maker calls a picture model whose folder is named after its repository or its family: packaging words
+    cannot give "FLUX.2 klein 4B", and a repository of several sizes does not say which one its files hold. A folder
+    renamed by its owner keeps its own name."""
+    from .arch.formats.picture_families import family_for_path
+
+    try:
+        family = family_for_path(path)
+    except (OSError, ValueError):
+        return None
+    if family is None or family.title not in _PICTURE_NAMES:
+        return None
+    known = (family.key, family.title, family.repository.rsplit("/", 1)[-1])
+    if same_name(path.name) not in {same_name(k) for k in known}:
+        return None
+    return _PICTURE_NAMES[family.title]
+
+
 def identity(
     model_id: str,
     config_model_type: str | None = None,
@@ -317,7 +336,7 @@ def identity(
     # A folder that begins with an organisation's own name is that organisation's, whatever model it was made from: a
     # drafter's base_model is the model it drafts for.
     if model_path:
-        name = _without_width(name, Path(model_path))
+        name = _picture_name(Path(model_path)) or _without_width(name, Path(model_path))
     head = model_id.rsplit("/", 1)[-1].lower().split("-")[0]
     if head in _HUB_ORGS and f"{head}-" in model_id.lower():
         developer = _HUB_ORGS[head]
