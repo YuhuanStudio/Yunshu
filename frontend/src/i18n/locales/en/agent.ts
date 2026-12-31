@@ -70,6 +70,7 @@ const agent: Shape<typeof zh> = {
   "verb.find": "Find",
   "verb.ls": "List",
   "verb.other": "Tool",
+  gone: "This session has ended (the console was restarted). Its transcript stays here; start a new session to go on.",
   watching:
     "This session was not started in this browser: you can watch it or stop it here. To approve, end it and start again.",
   endAndRestart: "End and start again",

@@ -52,7 +52,7 @@ function files(
   return [
     {
       id: tool.id,
-      file: d.file,
+      file: relPath(d.file, project),
       additions: d.additions,
       deletions: d.deletions,
       lines: d.lines,

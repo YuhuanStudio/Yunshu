@@ -226,8 +226,16 @@ export function Agent({
             ctl.signal,
           );
           if (ctl.signal.aborted) return;
-        } catch {
+        } catch (e) {
           if (ctl.signal.aborted) return;
+          // the console no longer knows the session (it was restarted): asking again cannot help
+          if (e instanceof ApiError && e.status === 404) {
+            dropSecret(sid);
+            setSessions((all) => all.filter((x) => x.id !== sid));
+            setView((v) => ({ ...v, state: "closed" }));
+            setProblem(t("agent.gone"));
+            return;
+          }
         }
         await new Promise((r) => setTimeout(r, 1000));
       }

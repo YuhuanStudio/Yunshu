@@ -204,6 +204,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A model that is both in the models directory and in the Hugging Face cache is listed once. It could disappear from `yunshu model list`, hidden as a copy of itself.
 - A fetched web page starts with what it is about: menus, navigation and side columns are left out when the page marks them, so a model no longer reads thousands of tokens of links first (on a Wikipedia article the text began at character 20,000, now at 4,000).
 - `/v1/omni/speech/stream` takes `repetition_penalty`, `frequency_penalty`, `presence_penalty` and `logit_bias`, and refuses a field it does not have (`stop`, `response_format`, ...) instead of dropping it.
 - A speech request with a `seed` gives the same audio also when other work runs between two of its steps (before, a second synthesis moved the random state it drew from).
