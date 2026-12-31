@@ -80,7 +80,8 @@ trained on recordings and talked unasked at exact zeros.
 `input_audio_buffer.commit` is optional; it acknowledges complete input and rejects
 an unfinished second. It does not trigger VAD or create an ASR transcript.
 
-At most two complete seconds may await the model, plus a partial socket buffer;
+While the session opens, up to 30 seconds of sound wait for it, so a client may send from the start.
+After that at most two complete seconds may await the model, plus a partial socket buffer;
 an individual append plus the current partial buffer may contain at most 64000
 bytes. A rejected append consumes none of that append. Track sent and completed
 seconds, and keep no more than two outstanding. The completion event is:

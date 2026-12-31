@@ -304,10 +304,12 @@ def test_two_persistent_rows_advance_round_robin_with_a_chat_round(live):
 
 def test_slow_client_and_input_flood_are_bounded(live):
     row = DuplexRow(lambda: Backend(live), lambda: None)
+    row.initialized, row.opening = True, False
     row.append(np.zeros(16000, np.float32))
     row.append(np.zeros(16000, np.float32))
     with pytest.raises(ValueError, match="two seconds"):
         row.append(np.zeros(16000, np.float32))
+    row.initialized = False
     row.advance()
     assert row.nbytes > 0
     for i in range(1025):
@@ -933,3 +935,19 @@ def test_a_call_that_does_not_end_is_dropped_and_the_talk_goes_on(live, monkeypa
     decision(session, False)
     assert not drain(session.step(np.zeros(16000, np.float32))).speaking
     session.close()
+
+
+def test_a_client_that_talks_while_the_session_opens_is_heard(live):
+    row = DuplexRow(lambda: Backend(live), lambda: None)
+    for _ in range(
+        10
+    ):  # an ordinary client sends sound from the moment it is connected
+        row.append(np.zeros(16000, np.float32))
+    assert row.room() == 20
+    row.initialized = True
+    assert row.room() == 20  # still catching up
+    while len(row.inputs) > 2:
+        row.inputs.popleft()
+    assert row.room() == 0
+    with pytest.raises(ValueError, match="two seconds"):
+        row.append(np.zeros(16000, np.float32))

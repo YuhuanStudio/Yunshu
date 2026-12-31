@@ -18,6 +18,10 @@ BACKLOG_PIECES = (
 )
 BACKLOG_STEPS = 32  # step reports that may wait
 STUCK = 1024  # events a client that reads nothing may leave before the session ends
+INPUT_SECONDS = 2  # sound that may wait for the model
+OPENING_SECONDS = (
+    30  # and while the session opens: a client talks from the moment it is connected
+)
 
 
 def _kind(value):
@@ -47,6 +51,7 @@ class DuplexRow:
         self.closed: str | None = None
         self.interrupted = threading.Event()
         self.initialized = False
+        self.opening = True  # until the sound that came while opening is heard
         self.epoch = 0
         self.admit = lambda: True
         self.advancing = False
@@ -72,7 +77,7 @@ class DuplexRow:
         with self.lock:
             if self.closed:
                 raise DuplexClosedError(self.closed)
-            if len(self.inputs) + len(seconds) > 2:
+            if len(seconds) > self._room():
                 raise ValueError(
                     "Duplex input is behind by two seconds; wait before appending"
                 )
@@ -82,7 +87,12 @@ class DuplexRow:
     def room(self) -> int:
         """How many more seconds of sound the row takes now; only the driver lowers it."""
         with self.lock:
-            return 2 - len(self.inputs)
+            return self._room()
+
+    def _room(self) -> int:
+        if self.opening and self.initialized and len(self.inputs) <= INPUT_SECONDS:
+            self.opening = False
+        return (OPENING_SECONDS if self.opening else INPUT_SECONDS) - len(self.inputs)
 
     def tool_result(self, call_id, result):
         with self.lock:
