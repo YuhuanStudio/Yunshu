@@ -1,3 +1,5 @@
+import { NEW_CHAT_ASKED } from "./new-chat.ts";
+import { flushSync } from "react-dom";
 import { createPortal } from "react-dom";
 import { useSiteIcons } from "./icon-connection";
 import { lazyPart } from "./lazy-page";
@@ -907,7 +909,10 @@ function PlaygroundPage({
   const conversationId = useRef(newId());
   /** Each conversation keeps the words that were not sent, and this tab their files. */
   const heldFiles = useRef(new Map<string, Attached[]>());
-  const draftKey = messages.length ? conversationId.current : NEW_CHAT;
+  // a new chat was asked for and has not opened yet: the box is already its box
+  const [leaving, setLeaving] = useState(false);
+  const draftKey =
+    messages.length && !leaving ? conversationId.current : NEW_CHAT;
   const typed = useRef({ key: draftKey, draft, files });
   typed.current = { key: draftKey, draft, files };
   /** The project a conversation started from; it is its own from the first message on. */
@@ -928,6 +933,31 @@ function PlaygroundPage({
     setDraft(readDraft(key));
     setFiles(heldFiles.current.get(key) ?? []);
   };
+  const emptyNow = useRef(() => {});
+  emptyNow.current = () => {
+    if (typed.current.key === NEW_CHAT) return;
+    flushSync(() => {
+      keepDraft();
+      showDraft(NEW_CHAT);
+      setLeaving(true);
+    });
+  };
+  useEffect(() => {
+    const asked = () => emptyNow.current();
+    // the sidebar's link
+    const clicked = (e: MouseEvent) => {
+      if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = (e.target as Element | null)?.closest?.("a[href]");
+      if (link?.getAttribute("href")?.includes("playground?action=new"))
+        asked();
+    };
+    addEventListener(NEW_CHAT_ASKED, asked);
+    document.addEventListener("click", clicked, true);
+    return () => {
+      removeEventListener(NEW_CHAT_ASKED, asked);
+      document.removeEventListener("click", clicked, true);
+    };
+  }, []);
   useEffect(() => {
     const follow = () => setWebSearch(readWebSearchFlag());
     addEventListener("yunshu-web-search", follow);
@@ -2425,6 +2455,7 @@ function PlaygroundPage({
     nextProject.current = null;
     keepDraft();
     showDraft(NEW_CHAT);
+    setLeaving(false);
     setEditing(null);
     setMentions([]);
     setMessages([]);
