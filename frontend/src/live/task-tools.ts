@@ -82,7 +82,7 @@ export function taskTools(host: ToolHost): LiveTool[] {
   const kinds = bus.kinds();
   const delegate: LiveTool = {
     name: "delegate_task",
-    description: `Give a hard task (careful calculation, lookup, long writing, work on files, a picture) to the background; the answer comes back later. Returns at once. The task hears none of this talk and may be given none of the person's words, so the request must carry every name, number and detail they gave, in full sentences. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
+    description: `Give a hard task (careful calculation, lookup, long writing, work on files, a picture) to the background; the answer comes back later. Not for what you can say yourself in a few sentences: recommendations, introductions, explanations, jokes, what you see. Returns at once. The task hears none of this talk and may be given none of the person's words, so the request must carry every name, number and detail they gave, in full sentences. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
     parameters: params(
       {
         kind: { type: "string", enum: kinds },
@@ -249,7 +249,8 @@ export function taskTools(host: ToolHost): LiveTool[] {
     },
     {
       name: "open_page",
-      description: "Offer the person a button that opens a page of this app.",
+      description:
+        "Offer the person a button that opens a page of this app, only when they ask to open or go to it.",
       parameters: params(
         { page: { type: "string", enum: [...PAGES_TO_OPEN] } },
         ["page"],

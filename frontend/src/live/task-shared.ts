@@ -4,7 +4,7 @@ import type { Connection } from "../api";
 import { getLocale, t } from "../i18n/index.ts";
 import { modelLabel } from "../ui";
 import { systemNotify } from "../system-notify";
-import { loadChoice } from "./live-models";
+import { loadChoice, searchesWith, type LiveChoice } from "./live-models";
 import { TaskBus } from "./task-bus";
 import {
   agentExecutor,
@@ -36,11 +36,21 @@ const words = () => ({
   declined: t("studio.live.task.declined"),
 });
 
+let call: Pick<LiveChoice, "main" | "task"> | undefined;
+/** The models of the call that begins, as they were worked out for it. */
+export const callsWith = (choice: LiveChoice) => {
+  call = { main: choice.main, task: choice.task };
+};
+
 export function taskBus(connection: Connection): TaskBus {
   now = connection;
   if (bus) return bus;
   const at = () => now;
-  const search = searchExecutor(at, loadChoice, words);
+  const search = searchExecutor(
+    at,
+    () => searchesWith(loadChoice(), call),
+    words,
+  );
   const picture = pictureExecutor(at, words);
   const agent = agentExecutor(at, loadChoice, words);
   const helper = helperExecutor(at, loadChoice, words);

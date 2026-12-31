@@ -757,3 +757,16 @@ test("a full-duplex talk given a model for captions asks for them, and says so w
     assert.equal(r.session.getSnapshot().wordless, !captions);
   }
 });
+
+test("a search of the call always names a model", async () => {
+  const { searchesWith } = await import("../src/live/live-models.ts");
+  const call = { main: "duplex", task: "" };
+  // nobody chose a helper and no default for searching: the model of the call; the name was empty (12-31)
+  assert.equal(searchesWith({}, call), "duplex");
+  assert.equal(searchesWith({ main: "old" }, call), "duplex");
+  assert.equal(
+    searchesWith({}, { main: "duplex", task: "default" }),
+    "default",
+  );
+  assert.equal(searchesWith({ task: "chosen" }, call), "chosen");
+});
