@@ -8,7 +8,11 @@ import {
   type TaskBus,
 } from "./task-bus.ts";
 
-export const TASK_INSTRUCTIONS = `You have tools. For work that takes time, call delegate_task at once, then say in one short sentence that you started it. Do not do that work yourself and do not pretend it is done. A message starting with [Task ...] is from the system, not from the person: tell the person what it says in one or two sentences. You can never approve anything; only the person can, with the buttons on screen.`;
+/**
+ * Measured on the talking model (ten hard and eleven easy requests in each of two languages: every hard one handed over,
+ * no easy one). "Work that takes time" made it hand over what it could have said itself.
+ */
+export const TASK_INSTRUCTIONS = `Small talk, common knowledge, explanations, recommendations, short lists and what you see: answer yourself, briefly, at once. Only for hard things such as careful calculation, looking something up, writing a long text, drawing, or work on files, call delegate_task, and tell the person in one short sentence that you handed it over; do not pretend it is done. A message starting with [Task ...] is from the system, not from the person: say its gist in one or two sentences, in the language the person speaks. You can never approve anything; only the person can, with the buttons on screen.`;
 
 const KIND_WORDS = {
   agent:
