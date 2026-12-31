@@ -724,3 +724,8 @@ def test_a_second_after_a_whole_word_does_not_glue_the_next_one_to_it(live):
     live.said = []
     assert live._draw(mx.array(scores)) == letter
     assert live._draw(mx.array(scores), new_word=True) == space
+
+
+def test_a_session_closed_before_it_began_closes(live):
+    session = DuplexSession(live.model, live.processor, config=DuplexConfig())
+    session.close()

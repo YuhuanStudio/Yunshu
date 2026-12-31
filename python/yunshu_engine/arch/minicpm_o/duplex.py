@@ -177,6 +177,13 @@ class DuplexSession:
         never_drawn = {ids["listen"], ids["speak"], *slots}
         if self.config.tools:
             never_drawn |= self._prepare_tools()
+        self.said: list[int] = []  # filled by reset; close() is valid before it
+        self.speech_said: list[int] = []
+        self.held: list[tuple[int, mx.array]] = []
+        self.pictures: list[tuple[int, int]] = []
+        self.events: list = []
+        self.running: dict = {}
+        self.answered: dict = {}
         self.image_processor = copy.copy(processor.image_processor)
         self.never_drawn = mx.array(sorted(never_drawn))
         self.not_text = mx.array([ids["tts_pad"], ids["chunk_eos"]])
