@@ -22,6 +22,7 @@ DOCS = (
 # Each position is a translated heading, not merely the same heading count.
 HEADINGS = [
     ("Yunshu 雲樞", "Yunshu 雲樞", "Yunshu 云枢"),
+    ("Why Yunshu", "為什麼用雲樞", "为什么用云枢"),
     ("What it is", "這是什麼", "这是什么"),
     ("Install", "安裝", "安装"),
     ("What you can do", "可以做什麼", "可以做什么"),
@@ -29,6 +30,7 @@ HEADINGS = [
     ("Give work to an agent", "把工作交給代理", "把工作交给代理"),
     ("Make things", "做出東西", "做出东西"),
     ("Keep it together", "整理在一起", "整理到一起"),
+    ("On your phone", "手機也能用", "手机也能用"),
     ("Connect your tools", "接上你的工具", "接上你的工具"),
     ("For your other apps", "給其他程式使用", "给其他程序使用"),
     ("How it is built", "怎麼組成", "结构"),
