@@ -25,7 +25,7 @@ type RequestFixture = {
 
 /** Engine routes the console treats as optional (history, memory ledger, effective config, recent requests). */
 const OPTIONAL_ROUTE =
-  /\/v1\/yunshu\/(history|memory|config|downloads|events|service|cors|keys|host|mcp\/servers|requests\/recent|models\/local|models\/[^/]+\/(fit|hub|prepare))(\?|$)/;
+  /\/v1\/yunshu\/(history|memory|config|downloads|events|logs|service|cors|keys|host|mcp\/servers|requests\/recent|models\/local|models\/[^/]+\/(fit|hub|prepare))(\?|$)/;
 
 function createApiFixture() {
   const token = "playwright-only-token";
@@ -457,21 +457,15 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
     "engine integration",
   );
   await page.goto("/console/#/overview");
-  await expect(page.getByTestId("overview")).toBeVisible();
-  // the words are also announced to screen readers: the shown ones are meant
-  await expect(
-    page.getByRole("paragraph").filter({ hasText: "需要有效的存取權杖" }),
-  ).toBeVisible();
+  // no key: one page asks for it in the place of the engine's pages
+  await expect(page.getByTestId("engine-gate")).toBeVisible();
 
   await page.evaluate(() => (location.hash = "#/settings/connection"));
   const tokenInput = page.getByLabel("存取權杖");
   await tokenInput.fill("wrong-playwright-token");
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
   await page.evaluate(() => (location.hash = "#/overview"));
-  // the words are also announced to screen readers: the shown ones are meant
-  await expect(
-    page.getByRole("paragraph").filter({ hasText: "需要有效的存取權杖" }),
-  ).toBeVisible();
+  await expect(page.getByTestId("engine-gate")).toBeVisible();
 
   await page.evaluate(() => (location.hash = "#/settings/connection"));
   await tokenInput.fill(api.token);

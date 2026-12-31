@@ -196,6 +196,27 @@ test("video: cancel asks the engine to stop the job", async ({ page }) => {
   await expect.poll(() => mock.videoDeleted.length).toBe(1);
 });
 
+test("video: cancelled before the engine has answered, the job is stopped all the same", async ({
+  page,
+}) => {
+  const mock = await installStudio(page);
+  let answer = () => {};
+  const held = new Promise<void>((go) => (answer = go));
+  await page.route("**/v1/videos", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await open(page, "video");
+  await page.getByTestId("video-prompt").fill("sunset");
+  const sent = page.waitForRequest("**/v1/videos");
+  await page.getByTestId("video-go").click();
+  await sent;
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  answer();
+  await expect.poll(() => mock.videoDeleted.length).toBe(1);
+  await expect(page.getByTestId("video-job")).toHaveCount(0);
+});
+
 test("search: both rankings list the best document first", async ({ page }) => {
   await installStudio(page);
   await open(page, "search");

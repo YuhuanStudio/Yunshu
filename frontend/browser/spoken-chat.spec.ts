@@ -68,7 +68,8 @@ async function open(page: Page, output: string[]) {
     }),
   );
   await page.goto("/console/#/playground");
-  await expect(page.locator('[data-yunui="chat-composer"]')).toBeVisible();
+  // with the model's name the row of buttons has its place: a click before that lands beside it
+  await expect(composer(page)).toContainText("talker");
 }
 
 const composer = (page: Page) => page.locator('[data-yunui="chat-composer"]');

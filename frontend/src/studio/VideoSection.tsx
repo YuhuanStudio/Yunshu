@@ -185,6 +185,7 @@ export function VideoSection({
       };
       lastOrder.current = of;
       await ensureLoaded(connection, models, of.model, signal);
+      signal.throwIfAborted();
       const body = {
         model: of.model,
         prompt: of.prompt,
@@ -199,10 +200,14 @@ export function VideoSection({
           connection,
           "/videos",
           { json: body, headers: wait.headers() },
-          signal,
         ),
       );
-      await history.add({
+      // the order went out whole: broken off, the engine would make the film and nobody could stop it
+      if (signal.aborted) {
+        await deleteJson(connection, `/videos/${encodeURIComponent(j.id)}`);
+        signal.throwIfAborted();
+      }
+      const kept = await history.add({
         title: of.prompt,
         model: of.model,
         meta: {
@@ -219,6 +224,8 @@ export function VideoSection({
         } satisfies JobMeta,
         blob: null,
       });
+      // cancelled while the job was being written down
+      if (signal.aborted && kept) await stopJob(kept);
     }, t("studio.video.failed"));
 
   async function setWaits(e: StudioEntry, waits: boolean) {
