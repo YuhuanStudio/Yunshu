@@ -16,7 +16,7 @@ without polling anything else.
     gpuq cancel ID               # drop a pending job or stop a running one
     gpuq digest [--label-prefix X] [--since 6h] [--peek]  # jobs finished since the last digest, failures and empty outputs flagged
 
-Serving awareness (optional; docs/guides/SERVE_AND_DEVELOP.md): with production server URLs configured
+Serving awareness (optional; frontend/docs/developers/serve-and-develop.mdx): with production server URLs configured
 (GPUQ_SERVING_URLS, or $GPUQ_DIR/serving.json) a job starts only after every server has been idle for
 IDLE_START seconds, is SIGSTOPped (every process group of its own process tree) the moment a production request appears, and
 SIGCONTed after IDLE_RESUME idle seconds. Pause intervals go to the job JSON and to the file named by

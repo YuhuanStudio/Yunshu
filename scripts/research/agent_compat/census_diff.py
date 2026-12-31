@@ -3,7 +3,7 @@
     python census_diff.py <pinned_run_dir> <latest_run_dir> [--json out.json]
 
 Exit 1 when the latest run contains anything the pinned one did not. The caller then has to
-give every new item a row in docs/guides/AGENT_COMPAT.md.
+give every new item a row in frontend/docs/developers/agent-compat.mdx.
 """
 
 from __future__ import annotations

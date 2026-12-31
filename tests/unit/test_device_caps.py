@@ -139,8 +139,8 @@ def test_the_engine_logs_it_at_load_and_the_docs_say_it():
     )
     for doc in (
         "README.md",
-        "docs/guides/FIRST_RUN.md",
-        "docs/guides/CLI.md",
+        "frontend/docs/getting-started/quickstart.mdx",
+        "frontend/docs/guides/cli.mdx",
         "frontend/docs/guides/troubleshooting.mdx",
     ):
         assert (

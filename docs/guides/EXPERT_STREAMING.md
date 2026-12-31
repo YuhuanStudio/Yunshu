@@ -20,7 +20,7 @@ Qwen3.5 MoE, DeepSeek-V4 and GLM). The path matrix (`expert_stream`) records it 
 layer (real run: Flash-Next oQ2.5e, resident and streamed) and on the generic layer (real run: GLM-5.3). The
 Qwen3-Omni Thinker's experts stream and its Talker's stay resident. The checkpoints that need it on a 128 GB Mac are
 the big ones: DeepSeek-V4-Flash and GLM-5.3-Flash (oQ2e) and Flash-Next at higher precision. The family x feature
-matrix is in [model support](MODEL_SUPPORT.md#family-x-feature-matrix).
+matrix is in [model support](../../frontend/docs/guides/model-support.mdx#serving-path).
 
 About 40 tok/s on DeepSeek-V4-Flash and GLM-5.3 without swap is the comfort reference this feature is tuned toward.
 It is a reference for how the machine should feel, not a pass/fail gate, and no number on this page is a promise for those two models: measure on your machine with

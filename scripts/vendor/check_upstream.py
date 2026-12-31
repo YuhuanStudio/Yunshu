@@ -1,7 +1,7 @@
 """Report what changed upstream for everything Yunshu copies or builds on.
 
 Reads ``vendor.json`` (kinds: vendored, derived, inspired, patches; see
-docs/guides/UPSTREAM_TRACKING.md) and, using the local clones under ``reference/``:
+frontend/docs/developers/upstream-tracking.mdx) and, using the local clones under ``reference/``:
 
 0. For each ``patches`` entry (an upstream symbol we monkeypatch): hash the
    symbol's source in the installed package and compare with the recorded

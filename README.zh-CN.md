@@ -56,15 +56,15 @@ yunshu serve
 
 <!-- picture: agent with a permission card and a diff -->
 
-Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，从你的文件夹开始干活。每一步、每处改动你都能看到，写入或执行前会先问你。代理需要自行安装（[指南](docs/guides/EMBEDDED_AGENT.md)）。
+Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，从你的文件夹开始干活。每一步、每处改动你都能看到，写入或执行前会先问你。代理需要自行安装（[指南](frontend/docs/guides/console-agent.mdx)）。
 
 ### 做出东西
 
 <!-- picture: studio, image -->
 
-用文字生成图片、修改图片、生成带声音的视频、语音、转录，以及识别照片里的文字。你做过的东西都收在一处（[图片](docs/guides/IMAGE.md)、[视频](docs/guides/VIDEO.md)）。
+用文字生成图片、修改图片、生成带声音的视频、语音、转录，以及识别照片里的文字。你做过的东西都收在一处（[图片](frontend/docs/guides/pictures.mdx)、[视频](docs/guides/VIDEO.md)）。
 
-图片功能要多两步：安装 `imagegen` 额外依赖，再运行 `yunshu install imagegen`（[做法](docs/guides/IMAGE.md#install)）。
+图片功能要多两步：安装 `imagegen` 额外依赖，再运行 `yunshu install imagegen`（[做法](frontend/docs/guides/pictures.mdx#install)）。
 
 ### 整理到一起
 
@@ -91,7 +91,7 @@ r = client.chat.completions.create(model="local", messages=[{"role": "user", "co
 yunshu launch claude      # or: codex, opencode
 ```
 
-文本、视觉、工具调用、JSON schema、embeddings、语音输入与输出、实时语音、图片和视频：见 [API 指南](docs/guides/API_SURFACE.md)。家里的其他电脑也能用：先创建一个[密钥](docs/guides/AUTH_AND_KEYS.md)，再用 `--host 0.0.0.0` 启动。
+文本、视觉、工具调用、JSON schema、embeddings、语音输入与输出、实时语音、图片和视频：见 [API 指南](docs/guides/API_SURFACE.md)。家里的其他电脑也能用：先创建一个[密钥](frontend/docs/guides/auth-and-keys.mdx)，再用 `--host 0.0.0.0` 启动。
 
 ## 结构
 
@@ -114,7 +114,7 @@ flowchart TB
 - **不会把 Mac 撑爆。** 放不下的模型会说明原因并拒绝，不让系统开始把硬盘当内存用、整机变慢。
 - **先猜再验。** 在支持的模型上，一步就能确认多个词。
 
-与其他引擎的速度对比（附方法和日期，包括我们更慢的部分）：[性能实测](docs/BENCHMARKS.md)。
+与其他引擎的速度对比（附方法和日期，包括我们更慢的部分）：[性能实测](frontend/docs/guides/benchmarks.mdx)。
 
 ## 模型
 
@@ -124,14 +124,14 @@ flowchart TB
 | 更强的对话与代理 | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
 | 长时间的代理任务 | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
 | 我们调优过的最大模型 | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen 社区许可 |
-| 能听、能看、能说（[在你的 Mac 上转换](docs/guides/MINICPM_O.md)） | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
+| 能听、能看、能说（[在你的 Mac 上转换](frontend/docs/guides/minicpm-o.mdx)） | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
 | 生成图片 | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
 | 生成带声音的视频 | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | 见[指南](docs/guides/VIDEO.md) | MiniMax H3：欧盟、英国、韩国、美国不可使用 |
 | 把语音写成文字 | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |
 
 内存一栏是云枢自己的估计（`yunshu doctor -m`）；这些模型是在 128 GB 的 Mac 上测试的。
 
-每个模型哪些功能可用：[模型支持](docs/guides/MODEL_SUPPORT.md)。
+每个模型哪些功能可用：[模型支持](frontend/docs/guides/model-support.mdx)。
 
 ## 你的数据
 
@@ -141,7 +141,7 @@ flowchart TB
 
 ## 接下来的方向
 
-数据改由云枢自己保存，不再放在浏览器里；家里每个人有自己的空间；云端模型和你 Mac 上的模型并用；以及桌面应用。[路线图](docs/ROADMAP.md)
+数据改由云枢自己保存，不再放在浏览器里；家里每个人有自己的空间；云端模型和你 Mac 上的模型并用；以及桌面应用。[路线图](frontend/docs/developers/roadmap.mdx)
 
 ## 参与
 

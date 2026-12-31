@@ -9,7 +9,7 @@ Yunshu serves the OpenAI API under `/v1` and the Anthropic Messages API at `/v1/
 |---|---|
 | OpenAI base URL | `http://localhost:8000/v1` |
 | Anthropic base URL | `http://localhost:8000` (the SDK appends `/v1/messages`) |
-| API key | any placeholder. A key is checked only when the server runs with `YUNSHU_AUTH_TOKEN` (or `--auth-token`) |
+| API key | any placeholder only when neither a token nor API keys are configured; otherwise your token or key |
 | Model name | in single-model mode the name is advisory, `local` works. In multi-model mode use an id from `GET /v1/models` |
 
 When a token is set, the server accepts it as `Authorization: Bearer <token>` (OpenAI clients) or `x-api-key: <token>` (Anthropic clients).

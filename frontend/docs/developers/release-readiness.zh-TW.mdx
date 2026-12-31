@@ -121,6 +121,8 @@ uv run python scripts/release/notes.py <version> --output /path/to/review-notes.
 
 `scripts/release/notes.py` 會加入固定版本的 pip 與 uv 指令、附有 tap 延遲說明的 Homebrew 指示，以及與前一版的比較。打 tag 之前，審閱 `git log <previous-tag>..main`，把數字與 `docs/reports/PERF_TREND.md` 核對，註明機器、檢查點、模式與重複次數，納入工作負載的退步，並解決每一個 TODO。
 
+較早的詳細測量與實作筆記保留在[參考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/RELEASE_READINESS_2026-12-31.md)。目前行為請以本頁的設定和指令為準。
+
 ## 相關頁面
 
 - [發版關卡](/docs/developers/release-gate)

@@ -10,7 +10,7 @@ from yunshu_cli import model as model_cli
 from yunshu_gateway import starters
 
 SUPPORT = (
-    Path(__file__).resolve().parents[2] / "docs/guides/MODEL_SUPPORT.md"
+    Path(__file__).resolve().parents[2] / "frontend/docs/guides/model-support.mdx"
 ).read_text()
 
 

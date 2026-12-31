@@ -26,7 +26,7 @@ The console ships inside the `yunshu` package, so a pip, uv tool or Homebrew ins
 process, or tells you how to start it when nothing answers on port 8100.
 
 The page itself is public, so you can enter a token. Inference, model operations, keys and settings still need
-normal authorization ([Authentication](guides/AUTH_AND_KEYS.md)). If `YUNSHU_AUTH_TOKEN` is set, enter
+normal authorization ([Authentication](../frontend/docs/guides/auth-and-keys.mdx)). If `YUNSHU_AUTH_TOKEN` is set, enter
 it in Settings. It stays in page memory unless you choose to remember it on this device.
 
 ## The console process
@@ -189,7 +189,7 @@ Unused entries can be switched off under Settings, Features.
 
 With more than one model loaded, the loaded-models section moves up under the live card and shows each model's activity and memory.
 
-One screen for how the Mac is handling inference right now: a health banner (memory, queue, error rate), live **request phases** (queued, prefill, decode) with a prefill progress bar whose **cache-hit segment** shows how many prompt tokens came from the prefix cache, decode and prefill tok/s, time to first token, prefix hit rate, Metal memory, and throughput charts. A host panel adds power, GPU clock and die temperature when host telemetry is available ([Telemetry](guides/TELEMETRY.md)). It samples every few seconds while the page is visible; Pause and Refresh are in the header.
+One screen for how the Mac is handling inference right now: a health banner (memory, queue, error rate), live **request phases** (queued, prefill, decode) with a prefill progress bar whose **cache-hit segment** shows how many prompt tokens came from the prefix cache, decode and prefill tok/s, time to first token, prefix hit rate, Metal memory, and throughput charts. A host panel adds power, GPU clock and die temperature when host telemetry is available ([Telemetry](../frontend/docs/guides/telemetry.mdx)). It samples every few seconds while the page is visible; Pause and Refresh are in the header.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/overview-dark.webp">
@@ -337,7 +337,7 @@ credential, with the image model already loaded.
 
 A session's project must be inside `YUNSHU_AGENT_ROOTS` (default `~/Projects`). That folder is where the agent starts,
 not a wall around it. By default only a browser on this Mac may drive an agent. Full details, including who may approve
-and what an agent can reach, are in the [Agent guide](guides/EMBEDDED_AGENT.md).
+and what an agent can reach, are in the [Agent guide](../frontend/docs/guides/console-agent.mdx).
 
 ### API access
 
@@ -350,7 +350,7 @@ Base URLs for the OpenAI and Anthropic dialects and ready-to-paste setup for Cla
 
 ### API keys
 
-Create, edit, rotate, disable and delete API keys with scopes, expiry and daily quotas (requests, tokens, concurrency), plus per-key usage over 7, 14 or 30 days. The secret is shown once. See [Authentication and keys](guides/AUTH_AND_KEYS.md).
+Create, edit, rotate, disable and delete API keys with scopes, expiry and daily quotas (requests, tokens, concurrency), plus per-key usage over 7, 14 or 30 days. The secret is shown once. See [Authentication and keys](../frontend/docs/guides/auth-and-keys.mdx).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/keys-dark.webp">
@@ -359,7 +359,7 @@ Create, edit, rotate, disable and delete API keys with scopes, expiry and daily 
 
 ### Settings
 
-General, default models (one for each job), live conversation, appearance, features, keyboard shortcuts, connectors, MCP and skills; then engine connection and token, appearance and language (English, Traditional and Simplified Chinese), model idle retention, **effective settings** (every registered `YUNSHU_*` setting with its value, source and when a change applies; edits that need a restart prompt, and a restart happens only under launchd), the launchd service state, network and a **CORS editor**, and keyboard shortcuts. The effective-settings section also lists the **web search providers**: each one's terms, whether it is on, its success rate and how many calls it took today, an on/off switch, a key field and a Test button ([Web search](guides/WEB_SEARCH.md)).
+General, default models (one for each job), live conversation, appearance, features, keyboard shortcuts, connectors, MCP and skills; then engine connection and token, appearance and language (English, Traditional and Simplified Chinese), model idle retention, **effective settings** (every registered `YUNSHU_*` setting with its value, source and when a change applies; edits that need a restart prompt, and a restart happens only under launchd), the launchd service state, network and a **CORS editor**, and keyboard shortcuts. The effective-settings section also lists the **web search providers**: each one's terms, whether it is on, its success rate and how many calls it took today, an on/off switch, a key field and a Test button ([Web search](../frontend/docs/guides/web-search.mdx)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/console/en/settings-dark.webp">
@@ -389,7 +389,7 @@ never as zero.
 
 The source is in `frontend/` (Node.js 22.18+, pnpm 11.19.0). A source checkout needs `pnpm install --frozen-lockfile && pnpm build` once to write `console_static/` (a built wheel already contains it); without it `/console/` returns an actionable 404 and the API is unaffected. With the engine and its console process running, run `pnpm dev` in `frontend/` and open `http://127.0.0.1:3971/console/`. Vite proxies the
 API and the history endpoints to the console process on `http://127.0.0.1:8100` (`VITE_CONSOLE_PROXY` points it elsewhere), or set another server URL in Settings (cross-origin access needs CORS
-configured, see [Authentication](guides/AUTH_AND_KEYS.md#cors)).
+configured, see [Authentication](../frontend/docs/guides/auth-and-keys.mdx#cors)).
 
 ## Metric meanings
 

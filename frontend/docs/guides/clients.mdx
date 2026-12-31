@@ -93,7 +93,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8000 ANTHROPIC_AUTH_TOKEN=local ANTHROPIC_MO
 </Tab>
 <Tab value="Codex, OpenCode, Pi">
 
-`yunshu launch <tool>` writes the tool's configuration so it points at the running server. `yunshu launch list` shows which tools are installed.
+`yunshu launch <tool>` points that session at the running server. `yunshu launch list` shows installed tools. Claude Code uses environment variables, Codex command-line overrides, and opencode `OPENCODE_CONFIG_CONTENT`. Pi updates only its `providers.yunshu` entry, keeping a backup. See [Agents](/docs/guides/agents) for manual configuration and migration from older launches.
 
 </Tab>
 <Tab value="Cline and Roo Code">
@@ -149,6 +149,34 @@ Yunmo, a separate consumer project, has an OpenAI-compatible `llm_adapter`: set 
 | `GET /metrics` | token if set | Prometheus metrics |
 
 `yunshu status` prints the same from the command line.
+
+## Start and check a server
+
+```sh runnable
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu status
+yunshu model list --url http://127.0.0.1:8000
+yunshu complete 'Hello' --max-tokens 32
+```
+
+Keep `serve` in its own terminal. On a protected server pass `--api-key` to `launch` or export `YUNSHU_API_KEY`. The launcher uses `YUNSHU_AUTH_TOKEN` only for a server on this Mac. A `user:password@` URL is refused; HTTPS, proxy path prefixes and IPv6 are preserved.
+
+## Ollama clients
+
+```python
+from ollama import Client
+
+client = Client(host="http://127.0.0.1:8000")
+r = client.chat(model="local", messages=[{"role": "user", "content": "Hello"}])
+print(r["message"]["content"])
+```
+
+The Ollama CLI uses `OLLAMA_HOST=http://127.0.0.1:8000`. See [Ollama](/docs/api/ollama).
+
+## Retry an interrupted reply
+
+`YUNSHU_ORPHAN_GRACE_SECONDS` (default 120; `0` cancels immediately) keeps a disconnected generation briefly. An identical retry, streaming or not, replays its existing tokens and follows the same generation. Two live requests are independent; an explicit cancel or deadline still stops at once. `YUNSHU_ORPHAN_MAX` (default 2) bounds retained generations. The status endpoint lists them under `orphans`.
 
 ## Related
 

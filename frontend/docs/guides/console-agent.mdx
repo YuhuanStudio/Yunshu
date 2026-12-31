@@ -38,3 +38,9 @@ A project's own agent settings, plugins, hooks and MCP servers are not loaded; w
 - Open the session on another device and it follows live.
 
 For agents in your terminal, see [Agents](/docs/guides/agents).
+
+## Sessions and API
+
+At most eight sessions run at once; restarting the console ends them. opencode has no subagents, and opencode and Codex receive only the project's root instruction file. Token counts appear only when the agent reports them.
+
+The console process serves `/v1/yunshu/agent/`: `harnesses`, `projects`, `sessions`, session `events` (SSE, `after` or `Last-Event-ID`), `messages`, `approvals` and `cancel`. A script must send the create response's `approval_secret` as `X-Yunshu-Approval-Secret` to approve, allow session edits or leave plan mode. A separate browser may watch or stop; it cannot approve. The session credential is revoked on close and expires within ten minutes if the console disappears.

@@ -122,3 +122,11 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 - `web_fetch` 會封鎖私有、loopback 與 link-local 位址（包含重新導向之後），除非設定 `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1`。含路徑穿越的儲存庫 ID 會在存取磁碟前被拒絕。
 - `YUNSHU_RATE_LIMIT_RPM`（預設 `0`，關閉）限制每個用戶端每分鐘的請求數；當伺服器暴露給其他機器時請設定。
 - 不會傳送任何使用分析資料。本機會取樣什麼，請見[主機遙測](/docs/guides/telemetry)。
+
+## 代理、通道與本機存取
+
+把引擎或主控台放在代理或通道後面之前，先設定 `YUNSHU_BEHIND_PROXY=1`。此時不會依呼叫者位址給予本機操作者權限：敏感寫入和 coding agent 在任何位置都需要管理員憑證；網頁搜尋、程式碼執行和 MCP 工具都需要金鑰。Coding agent 還需要 `YUNSHU_AGENT_FROM_LAN=1`。
+
+未設定時，直接從這台 Mac 連線的程式都是本機操作者，包含其他使用者帳號。帶代理標頭的請求沒有這項權限。通道可能完全不加標頭，不能只靠標頭辨識。`YUNSHU_ALLOWED_HOSTS` 和轉送標頭的設定請見 [HTTPS](/docs/guides/https)。
+
+主控台分頁要求管理員金鑰時，在引擎所在的 Mac 執行 `yunshu keys create console --scope admin --copy`。主控台會顯示該安裝環境的指令，並向該引擎檢查金鑰。`yunshu keys create` 也能用來修復損壞的金鑰檔。

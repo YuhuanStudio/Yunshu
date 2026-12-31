@@ -37,7 +37,7 @@ def write_results(
     (private / "final_tables.md").write_text(result["markdown"])
     payload = {k: v for k, v in result.items() if k != "markdown"}
     (private / "final_evidence.json").write_text(json.dumps(payload, indent=2) + "\n")
-    benchmarks = root / "docs/BENCHMARKS.md"
+    benchmarks = root / "frontend/docs/guides/benchmarks.mdx"
     intro = benchmarks.read_text().split("# Metric tables", 1)[0]
     intro = intro.replace(
         "Snapshot in progress: **unmeasured/rejected cells are unknown**.",

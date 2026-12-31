@@ -99,7 +99,7 @@ curl -X DELETE http://localhost:8000/v1/requests/job-7             # cancel it
 ```json
 {
   "object": "yunshu.status",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "state": "running",
   "uptime_s": 17.3,
   "load_error": null,
@@ -261,6 +261,10 @@ OpenAI 格式的错误（包含中介层产生的）会把修正方式放两次�
 | `WS /v1/stream` | <Support status="extension">Yunshu 协定</Support> |
 | 非流式请求的进度 | <Support status="unsupported">请改为轮询 `GET /v1/requests/{request_id}`</Support> |
 | 原生语音 | <Support status="partial">需要带有 Talker 的模型</Support> |
+
+## 记忆体单位
+
+所有 `*_gb` 记忆体栏位都使用二进位 GiB：**1 GiB = 1024^3 bytes**。128 GiB 的机器回报 `128.0`，不是十进位 GB。提供 `*_bytes` 栏位时，它是精确位元组数。栏位名称保留以维持 API 相容。
 
 ## 相关页面
 

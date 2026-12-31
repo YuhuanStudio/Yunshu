@@ -162,6 +162,8 @@ scripts/dev/agentcompat --stages install,census,m3
 
 Spec drift in `python/` is covered by `tests/unit/test_spec_field_inventory.py`: every parameter of the installed `openai` and `anthropic` SDK request types is either a field of the request model or listed with a reason, so a new SDK release that adds a field fails CI instead of being silently dropped.  Agent compatibility is one of the blocking checks of `scripts/dev/release_check`; see [Release readiness](/docs/developers/release-readiness).
 
+Detailed earlier measurements and implementation notes are retained in the [reference snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/AGENT_COMPAT_2026-12-31.md). Use the settings and commands on this page for current behavior.
+
 ## Related
 
 - [Agents](/docs/guides/agents)

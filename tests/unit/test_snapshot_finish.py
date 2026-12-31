@@ -34,7 +34,10 @@ def test_early_publication_is_refused(tmp_path, monkeypatch):
 def test_completed_outputs_and_trend_are_written_once(tmp_path, monkeypatch):
     docs = tmp_path / "docs"
     (docs / "reports").mkdir(parents=True)
-    (docs / "BENCHMARKS.md").write_text("intro\n# Metric tables\nold")
+    (tmp_path / "frontend/docs/guides").mkdir(parents=True)
+    (tmp_path / "frontend/docs/guides/benchmarks.mdx").write_text(
+        "intro\n# Metric tables\nold"
+    )
     (docs / "reports/PERF_TREND.md").write_text("history\n")
     result = {
         "complete": True,
@@ -50,7 +53,7 @@ def test_completed_outputs_and_trend_are_written_once(tmp_path, monkeypatch):
     last = tmp_path / "last.md"
     finish.write_results(tmp_path, {}, last)
     finish.write_results(tmp_path, {}, last)
-    assert "metric 42" in (docs / "BENCHMARKS.md").read_text()
+    assert "metric 42" in (tmp_path / "frontend/docs/guides/benchmarks.mdx").read_text()
     trend = (docs / "reports/PERF_TREND.md").read_text()
     assert trend.startswith("history\n") and trend.count("## snapshot014 —") == 1
     assert "fixture-job" in trend

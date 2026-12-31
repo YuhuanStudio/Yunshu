@@ -15,7 +15,7 @@ description: 每個 yunshu 指令、子指令與選項，以及全域旗標、JS
 | `--json` | 機器可讀的輸出。有限執行的指令會在 stdout 印出單一 JSON 結果，進度與表格送到 stderr。失敗時印出 `{"error": "..."}` 並以非零狀態碼結束。 |
 | `--version`、`-V` | 印出版本後結束。 |
 
-```bash
+```bash runnable
 yunshu --json model list
 yunshu --url http://localhost:8001 --json complete "Hello"
 ```
@@ -72,7 +72,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 |---|---|
 | `--model`、`-m` | 模型路徑或 Hugging Face id（單一模型模式）。 |
 | `--models-dir`、`-d` | 要掃描模型的目錄（多模型模式）。 |
-| `--host`、`-h` | 綁定的主機。預設 `127.0.0.1`。綁定非本機主機又沒有 token 時會印出警告。 |
+| `--host`、`-h` | 綁定位址，預設 `127.0.0.1`。非 loopback 位址沒有憑證時拒絕啟動；`--allow-unauthenticated` 可明確開放。 |
 | `--port`、`-p` | 綁定的連接埠。預設 `8000`。 |
 | `--uds` | 改在此 Unix domain socket 上服務而非 TCP；`--host` 與 `--port` 會被忽略。 |
 | `--workers`、`-w` | 只能是 `1`（預設）：每個 worker 都會各自載入一份模型；一個伺服器本來就會批次處理並行請求。 |
@@ -103,7 +103,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | 選項 | 說明 |
 |---|---|
 | `--engine`、`-e` | 要監看並轉送的引擎網址。預設 `http://127.0.0.1:8000`（`YUNSHU_CONSOLE_ENGINE`）。 |
-| `--host`、`-h` | 綁定主機。預設 `127.0.0.1`。 |
+| `--host`、`-h` | 綁定位址，預設 `127.0.0.1`。非 loopback 位址沒有憑證時拒絕啟動；`--allow-unauthenticated` 可明確開放。 |
 | `--port`、`-p` | 綁定連接埠。預設 `8100`。 |
 | `--engine-token` | 讀取引擎所用的 Bearer 權杖（`YUNSHU_CONSOLE_ENGINE_TOKEN`，否則 `YUNSHU_AUTH_TOKEN`）。 |
 | `--config`、`-c` | `YUNSHU_*` 設定的 TOML 檔。 |
@@ -137,7 +137,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 
 印出 `zsh`、`bash` 或 `fish` 的 shell 自動完成腳本。它不會修改你的 shell 檔案。
 
-```bash
+```bash runnable
 mkdir -p ~/.zfunc
 yunshu completion zsh > ~/.zfunc/_yunshu     # 在 compinit 之前把 ~/.zfunc 加入 fpath
 yunshu completion bash > ~/.yunshu-completion.bash
@@ -302,7 +302,7 @@ CLI 對回送位址（`127.0.0.0/8`、`::1`、`localhost`）的請求不會經�
 | `image-variations FILE` | `POST /v1/images/variations` | 必須指定 `--out`/`-o`；`--model`/`-m`、`--steps`。 |
 | `cancel [REQUEST_ID]` | `POST /v1/cancel` | 取消單一生成，或以 `--all` 取消全部。 |
 
-```bash
+```bash runnable
 yunshu complete "Explain unified memory in one sentence." --max-tokens 80
 yunshu tokenize "hello world" --ids
 yunshu rerank "apple pie recipe" "How to bake a pie" "Stock prices today"
@@ -311,8 +311,16 @@ yunshu speak "Hello from Yunshu" --out hello.wav
 
 請求能否成功取決於已載入的模型與已安裝的額外套件；請見[模型支援](/docs/guides/model-support)。
 
+M5 等級的 Mac 需要 macOS 26.2 以上才能使用 NAX。`yunshu doctor` 會回報 NAX 不可用的情況；其他核心仍可執行模型。
+
+## 入門模型與磁碟空間
+
+`yunshu model starters` 列出通過真實伺服器測試的檢查點，標示哪些適合這台 Mac 並推薦一個。`yunshu pull` 下載前檢查所需空間與可用空間保留量（`YUNSHU_CACHE_RESERVE_GB`、`YUNSHU_CACHE_RESERVE_PCT`）。用 `yunshu config set models_dir ~/models` 更改目的地。
+
 ## 相關頁面
 
 - [快速開始](/docs/getting-started/quickstart)
 - [設定](/docs/guides/configuration)
 - [疑難排解](/docs/guides/troubleshooting)
+
+`yunshu top --once` 與 `yunshu --json top` 無法讀取快照時以 2 結束；其他連線到伺服器的指令以 1 回報連線失敗。

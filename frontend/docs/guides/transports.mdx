@@ -122,7 +122,7 @@ asyncio.run(main())
 
 Differences from api.openai.com:
 
-- `semantic_vad` is served as `server_vad`; `eagerness` is ignored.
+- `semantic_vad` uses Fish ATD when configured, otherwise `server_vad`; `eagerness` is ignored.
 - `turn_detection.idle_timeout_ms`: that long after a completed response (plus the playback time of its audio) without user speech, the server sends `input_audio_buffer.timeout_triggered`, commits the empty buffer as a silent user turn and answers.
 - `audio.input.noise_reduction` (`near_field` or `far_field`) applies a causal CPU high-pass and noise-floor expander before VAD and ASR. It is a light filter, not a neural denoiser.
 - `rate_limits.updated` follows `response.created`. A local server has no quota: `requests` reports `YUNSHU_RATE_LIMIT_RPM` (2^31-1 when 0, meaning unlimited) and `tokens` reports the model's context window.
@@ -189,3 +189,13 @@ Not offered. uvicorn speaks HTTP/1.1 only, and h2c would need a second server st
 
 - `scripts/dev/realtime_conformance.py` checks Realtime against the official SDK (a unit test with a fake engine); `scripts/dev/transport_smoke.py` is the real-model smoke.
 - WebRTC signalling, audio framing, queue bounds and cleanup are covered in `tests/unit/test_respfeat.py`.
+
+## Voice input and streamed speech
+
+With `YUNSHU_REALTIME_TURN_MODEL` pointing to a converted Fish ATD checkpoint, `semantic_vad` uses its turn detection and backchannel handling. Without it, it uses energy VAD; `eagerness` is ignored. `YUNSHU_REALTIME_TURN_SESSIONS` limits ATD sessions; excess sessions use energy VAD and get `x_yunshu_notice`.
+
+`YUNSHU_REALTIME_AUDIO_INPUT=direct` (or session `input_audio_mode: "direct"`) gives an audio-capable chat model the recording instead of the transcript. `auto` currently selects the transcript. Text-only models keep the ASR cascade. Audio history is bounded; older turns fall back to their transcripts.
+
+Qwen3-TTS, Orpheus, CSM and Drama-3 stream chunks at `YUNSHU_TTS_STREAM_INTERVAL`. CSM and Drama-3 serve one speech request at a time. Kokoro returns sentences; Chatterbox, Echo-TTS, Irodori, Higgs Audio v3 and MOSS-TTS-Nano return completed segments. A speed adjustment unsupported by the model also requires whole segments.
+
+Fish checkpoints are user-supplied and optional. Their licences and notices stay with converted weights; consult `THIRD_PARTY_NOTICES.md` and the checkpoint's licence before use. Conversion commands and model limits are in [Audio](/docs/api/audio). MiniCPM-o full duplex uses a separate [live-talk contract](/docs/guides/live-talk).

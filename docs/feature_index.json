@@ -12,7 +12,7 @@
       "group": "inference",
       "title": "Speculative decoding",
       "summary": "DFlash2, MTP and prompt-copy drafting; the target model verifies every token, and greedy output matched speculation off on the release verification cells",
-      "doc": "docs/guides/INFERENCE.md",
+      "doc": "frontend/docs/internals/overview.mdx",
       "status": "stable"
     },
     {
@@ -20,7 +20,7 @@
       "group": "inference",
       "title": "Text-model speculation",
       "summary": "n-gram / suffix and Gemma 4 assistant drafting for text-only models (external-draft experiments stay experimental)",
-      "doc": "docs/guides/INFERENCE.md",
+      "doc": "frontend/docs/internals/overview.mdx",
       "status": "stable"
     },
     {
@@ -28,7 +28,7 @@
       "group": "inference",
       "title": "Generic-layer speculation",
       "summary": "row-invariant decode windows on the generic layer (measured bit-equal to one-token decode on DeepSeek-V4-Flash code, Gemma 4 E2B, Qwen2.5-7B and a tiny Nemotron-H-style model); GLM-5.3 MTP and DeepSeek-V4 DSpark heads are opt-in",
-      "doc": "docs/guides/ROUND_DRIVER.md",
+      "doc": "frontend/docs/developers/round-driver.mdx",
       "status": "partial"
     },
     {
@@ -36,7 +36,7 @@
       "group": "inference",
       "title": "Prefix cache (APC)",
       "summary": "exact hybrid checkpoints in RAM, SSD and optional storage tiers; image and audio keys",
-      "doc": "docs/guides/KV_CACHE_MATRIX.md",
+      "doc": "frontend/docs/internals/prefix-cache.mdx",
       "status": "stable"
     },
     {
@@ -44,7 +44,7 @@
       "group": "inference",
       "title": "Structured output",
       "summary": "JSON schema, regex, choice and grammar enforced during decoding, including tool arguments",
-      "doc": "docs/guides/INFERENCE.md",
+      "doc": "frontend/docs/internals/overview.mdx",
       "status": "stable"
     },
     {
@@ -52,7 +52,7 @@
       "group": "inference",
       "title": "Lossy memory options",
       "summary": "int8 KV, compressed WARM tier and load-time quantization; off by default",
-      "doc": "docs/guides/INFERENCE.md",
+      "doc": "frontend/docs/internals/overview.mdx",
       "status": "stable"
     },
     {
@@ -60,7 +60,7 @@
       "group": "inference",
       "title": "Large MoE loading (partial)",
       "summary": "bits and group size derived from tensor shapes for community DeepSeek-V4-Flash packs; fit check before loading",
-      "doc": "docs/guides/INFERENCE.md",
+      "doc": "frontend/docs/internals/overview.mdx",
       "status": "partial"
     },
     {
@@ -84,7 +84,7 @@
       "group": "inference",
       "title": "Memory admission",
       "summary": "a request waits in the queue while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request; idle engines return what they keep only for the next request; a non-LLM request held 120 s behind running work is refused with 503 memory_busy",
-      "doc": "docs/guides/ROUND_DRIVER.md",
+      "doc": "frontend/docs/developers/round-driver.mdx",
       "status": "stable"
     },
     {
@@ -92,7 +92,7 @@
       "group": "inference",
       "title": "Round driver",
       "summary": "the one serving path: every request is a row in a shared decode batch; multi-row speculative decoding for Qwen3.5-family and Flash-Next models",
-      "doc": "docs/guides/ROUND_DRIVER.md",
+      "doc": "frontend/docs/developers/round-driver.mdx",
       "status": "stable"
     },
     {
@@ -100,7 +100,7 @@
       "group": "inference",
       "title": "Model support",
       "summary": "what is tuned, generic and validated, per family; checkpoints no engine can serve are refused at load with the reason",
-      "doc": "docs/guides/MODEL_SUPPORT.md",
+      "doc": "frontend/docs/guides/model-support.mdx",
       "status": "stable"
     },
     {
@@ -156,7 +156,7 @@
       "group": "apis",
       "title": "Evals",
       "summary": "OpenAI Evals API with string-check, similarity and local model graders",
-      "doc": "docs/guides/EVALS.md",
+      "doc": "frontend/docs/api/evals.mdx",
       "status": "stable"
     },
     {
@@ -164,7 +164,7 @@
       "group": "apis",
       "title": "Typed decisions",
       "summary": "yes/no, choice and score answers with probabilities in one forward pass, no text generation",
-      "doc": "docs/guides/DECISIONS.md",
+      "doc": "frontend/docs/api/decisions.mdx",
       "status": "stable"
     },
     {
@@ -180,7 +180,7 @@
       "group": "apis",
       "title": "Transports",
       "summary": "SSE, WebSocket streams, Unix socket, HTTP/2, optional WebRTC",
-      "doc": "docs/guides/TRANSPORTS.md",
+      "doc": "frontend/docs/guides/transports.mdx",
       "status": "stable"
     },
     {
@@ -188,7 +188,7 @@
       "group": "apis",
       "title": "Yunshu extensions",
       "summary": "request ids, live phases, prefill progress, cancel, deadlines, x_yunshu stats, warmup, memory units",
-      "doc": "docs/guides/API_EXTENSIONS.md",
+      "doc": "frontend/docs/api/extensions.mdx",
       "status": "stable"
     },
     {
@@ -196,7 +196,7 @@
       "group": "apis",
       "title": "Prompt-caching APIs",
       "summary": "cache_control and cached-token accounting across the three dialects",
-      "doc": "docs/guides/PROMPT_CACHING_APIS.md",
+      "doc": "frontend/docs/guides/prompt-caching.mdx",
       "status": "stable"
     },
     {
@@ -204,7 +204,7 @@
       "group": "agents",
       "title": "Coding agents",
       "summary": "Claude Code, Codex and opencode through their own APIs; `yunshu launch`",
-      "doc": "docs/guides/AGENT_COMPAT.md",
+      "doc": "frontend/docs/developers/agent-compat.mdx",
       "status": "stable"
     },
     {
@@ -212,7 +212,7 @@
       "group": "agents",
       "title": "Agent page",
       "summary": "opencode, pi, Codex or DeepSeek Harness in a project folder from the console, asking before changes",
-      "doc": "docs/guides/EMBEDDED_AGENT.md",
+      "doc": "frontend/docs/guides/console-agent.mdx",
       "status": "stable"
     },
     {
@@ -220,7 +220,7 @@
       "group": "agents",
       "title": "Web search and fetch",
       "summary": "server-side web_search / web_fetch with citations; DuckDuckGo, Wikipedia, SearXNG, Tavily, Serper, Perplexity",
-      "doc": "docs/guides/WEB_SEARCH.md",
+      "doc": "frontend/docs/guides/web-search.mdx",
       "status": "stable"
     },
     {
@@ -228,7 +228,7 @@
       "group": "agents",
       "title": "Code execution",
       "summary": "Anthropic code_execution (bash, text editor, Python REPL, programmatic tool calling), OpenAI code_interpreter, shell and /v1/containers run locally inside the sandbox-runtime; opt-in, no network by default",
-      "doc": "docs/guides/CODE_EXECUTION.md",
+      "doc": "frontend/docs/guides/code-execution.mdx",
       "status": "partial"
     },
     {
@@ -236,7 +236,7 @@
       "group": "agents",
       "title": "Tavily-compatible API",
       "summary": "search, extract, crawl, map, research and MCP, with provider health backoff",
-      "doc": "docs/guides/TAVILY.md",
+      "doc": "frontend/docs/guides/tavily.mdx",
       "status": "stable"
     },
     {
@@ -244,7 +244,7 @@
       "group": "agents",
       "title": "MCP",
       "summary": "native MCP endpoint, live configuration and OAuth sign-in, named server tools in Responses, Messages and Chat with approval ceilings, bounded context and original results",
-      "doc": "docs/guides/MCP.md",
+      "doc": "frontend/docs/api/mcp.mdx",
       "status": "stable"
     },
     {
@@ -252,7 +252,7 @@
       "group": "agents",
       "title": "Client setup",
       "summary": "curl, OpenAI and Anthropic SDKs, Open WebUI",
-      "doc": "docs/guides/CLIENTS.md",
+      "doc": "frontend/docs/guides/clients.mdx",
       "status": "stable"
     },
     {
@@ -260,7 +260,7 @@
       "group": "multimodal",
       "title": "Image, audio and video input",
       "summary": "mlx-vlm models take media in Chat, Responses and Messages; media enters the cache key",
-      "doc": "docs/guides/MULTIMODAL.md",
+      "doc": "frontend/docs/guides/multimodal.mdx",
       "status": "stable"
     },
     {
@@ -268,7 +268,7 @@
       "group": "multimodal",
       "title": "Speech-to-speech (partial)",
       "summary": "Qwen3-Omni native speech; repeated-image and audio APC have scoped parity receipts; combined image+audio reuse is unverified",
-      "doc": "docs/guides/MULTIMODAL.md",
+      "doc": "frontend/docs/guides/multimodal.mdx",
       "status": "partial"
     },
     {
@@ -276,7 +276,7 @@
       "group": "multimodal",
       "title": "Realtime voice",
       "summary": "WebSocket and optional WebRTC, server VAD, barge-in, ephemeral client secrets, local voices",
-      "doc": "docs/guides/MULTIMODAL.md",
+      "doc": "frontend/docs/guides/multimodal.mdx",
       "status": "stable"
     },
     {
@@ -284,7 +284,7 @@
       "group": "multimodal",
       "title": "Speech to text, text to speech",
       "summary": "transcriptions, translations, speech and voices",
-      "doc": "docs/guides/MULTIMODAL.md",
+      "doc": "frontend/docs/guides/multimodal.mdx",
       "status": "stable"
     },
     {
@@ -292,7 +292,7 @@
       "group": "multimodal",
       "title": "OCR and image generation",
       "summary": "GLM-OCR text extraction; image generations, edits and variations",
-      "doc": "docs/guides/MULTIMODAL.md",
+      "doc": "frontend/docs/guides/multimodal.mdx",
       "status": "stable"
     },
     {
@@ -300,7 +300,7 @@
       "group": "multimodal",
       "title": "Qwen-Image-2.1",
       "summary": "text-to-image, edits with up to 10 reference images and transparent PNG (`imagegen` extra; research licence)",
-      "doc": "docs/guides/IMAGE.md",
+      "doc": "frontend/docs/guides/pictures.mdx",
       "status": "stable"
     },
     {
@@ -316,7 +316,7 @@
       "group": "multimodal",
       "title": "Embeddings, rerank, score, classify",
       "summary": "text and multimodal embeddings, cross-encoder rerank, trained classification heads",
-      "doc": "docs/guides/MULTIMODAL.md",
+      "doc": "frontend/docs/guides/multimodal.mdx",
       "status": "stable"
     },
     {
@@ -356,7 +356,7 @@
       "group": "ops",
       "title": "API keys and quotas",
       "summary": "several keys with scopes, expiry, per-key usage and daily quotas",
-      "doc": "docs/guides/AUTH_AND_KEYS.md",
+      "doc": "frontend/docs/guides/auth-and-keys.mdx",
       "status": "stable"
     },
     {
@@ -364,7 +364,7 @@
       "group": "ops",
       "title": "Settings and CORS editor",
       "summary": "write engine settings (restart-required ones prompt) and edit CORS from the console or API",
-      "doc": "docs/guides/AUTH_AND_KEYS.md",
+      "doc": "frontend/docs/guides/auth-and-keys.mdx",
       "status": "stable"
     },
     {
@@ -372,7 +372,7 @@
       "group": "ops",
       "title": "Host telemetry",
       "summary": "power, GPU clock, temperatures, thermal and memory pressure, per-request energy estimate, Prometheus",
-      "doc": "docs/guides/TELEMETRY.md",
+      "doc": "frontend/docs/guides/telemetry.mdx",
       "status": "stable"
     },
     {
@@ -380,7 +380,7 @@
       "group": "ops",
       "title": "Command line",
       "summary": "setup, doctor, models list/pull/rm/show, top, service, completions and inference commands",
-      "doc": "docs/guides/CLI.md",
+      "doc": "frontend/docs/guides/cli.mdx",
       "status": "stable"
     },
     {
@@ -388,7 +388,7 @@
       "group": "ops",
       "title": "Starter models",
       "summary": "`yunshu model starters` lists checked models and whether they fit this Mac",
-      "doc": "docs/guides/CLI.md",
+      "doc": "frontend/docs/guides/cli.mdx",
       "status": "stable"
     },
     {
@@ -396,7 +396,7 @@
       "group": "ops",
       "title": "Login service",
       "summary": "launchd agent, restart and logs",
-      "doc": "docs/guides/SERVICE.md",
+      "doc": "frontend/docs/getting-started/service.mdx",
       "status": "stable"
     },
     {
@@ -404,7 +404,7 @@
       "group": "ops",
       "title": "Configuration",
       "summary": "one settings registry: environment, TOML file or `--set`",
-      "doc": "docs/CONFIGURATION.md",
+      "doc": "frontend/docs/guides/configuration.mdx",
       "status": "stable"
     },
     {
@@ -412,7 +412,7 @@
       "group": "ops",
       "title": "Security",
       "summary": "auth token, CORS credentials rule, redirect header stripping, secret redaction, SSRF guard",
-      "doc": "docs/guides/AUTH_AND_KEYS.md",
+      "doc": "frontend/docs/guides/auth-and-keys.mdx",
       "status": "stable"
     },
     {
@@ -420,7 +420,7 @@
       "group": "ops",
       "title": "First run and troubleshooting",
       "summary": "install, choose a model, readiness checks, fixes",
-      "doc": "docs/guides/FIRST_RUN.md",
+      "doc": "frontend/docs/getting-started/quickstart.mdx",
       "status": "stable"
     },
     {
@@ -428,7 +428,7 @@
       "group": "ops",
       "title": "Benchmarks and accuracy",
       "summary": "where each number comes from, how to reproduce it, accuracy gates",
-      "doc": "docs/BENCHMARKS.md",
+      "doc": "frontend/docs/guides/benchmarks.mdx",
       "status": "stable"
     },
     {
@@ -436,7 +436,7 @@
       "group": "inference",
       "title": "Next-turn rehearsal",
       "summary": "Canonical stride APC rehearsal after eligible text replies; boundary/exact are explicit numeric-changing opt-ins",
-      "doc": "docs/guides/INFERENCE.md",
+      "doc": "frontend/docs/internals/overview.mdx",
       "status": "stable"
     },
     {
@@ -452,7 +452,7 @@
       "group": "agents",
       "title": "Request classes",
       "summary": "Background requests (a key's class, a header, batches, evals) run only while nothing interactive is served, and give their memory up to it",
-      "doc": "docs/guides/REQUEST_CLASSES.md",
+      "doc": "frontend/docs/developers/request-classes.mdx",
       "status": "stable"
     },
     {
@@ -460,7 +460,7 @@
       "group": "inference",
       "title": "Orphan adoption",
       "summary": "a generation whose client timed out is kept for 120 s; the identical retry (streaming or not) attaches to it instead of recomputing",
-      "doc": "docs/guides/INFERENCE.md",
+      "doc": "frontend/docs/internals/overview.mdx",
       "status": "stable"
     },
     {
@@ -476,7 +476,7 @@
       "group": "ops",
       "title": "Prepare for faster cold starts",
       "summary": "`yunshu prepare <model>` repacks Flash-Next's n-gram table once (about 32 GB, a few minutes, lossless); the server then uses it automatically: cold TTFT -22..-26% at 1K, -5..-9% at 8K. Also a console button on the model page",
-      "doc": "docs/guides/MODEL_SUPPORT.md",
+      "doc": "frontend/docs/guides/model-support.mdx",
       "status": "stable"
     },
     {
@@ -484,7 +484,7 @@
       "group": "apis",
       "title": "Gemini API",
       "summary": "generateContent / streamGenerateContent / countTokens / models on the shared chat route, google-genai SDK compatible",
-      "doc": "docs/guides/GEMINI_OLLAMA.md",
+      "doc": "frontend/docs/api/gemini.mdx",
       "status": "stable"
     },
     {
@@ -508,7 +508,7 @@
       "group": "inference",
       "title": "Speculation mode tuning",
       "summary": "yunshu tune spec measures spec off, the MTP head and a DFlash2 drafter on one and several rows and can save the fastest as YUNSHU_DRAFT",
-      "doc": "docs/guides/CLI.md",
+      "doc": "frontend/docs/guides/cli.mdx",
       "status": "stable"
     }
   ]

@@ -1,7 +1,9 @@
 ---
 title: Benchmarks
-description: Qwen4-35B-A3B table for 0.1.8 and the full 27B comparison run 2026-11-04 to 2026-11-08 on Apple M5 Max, audited study gaps_full_1109. Same numbers as docs/BENCHMARKS.md.
+description: Recorded benchmark results with checkpoint, engine versions, hardware and method.
 ---
+
+These measurements name the versions that ran. They are historical evidence, not measurements of 0.2.0.
 
 ## 0.1.8: Qwen4-35B-A3B oQ4e on Apple M5 Max
 
@@ -28,16 +30,11 @@ Checkpoint `Qwen4-35B-A3B-oQ4e-mtp` for Yunshu and oMLX. Yunshu is `e42118d65` (
 | peak memory at 1K (GiB) | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
 | peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
 
-Outside single-digit percent of oMLX (not yet there): decode after an 8K prompt (-12.0 %) and cold TTFT at 128K (-21.3 %). Behind oMLX by 2 to 10 %: plain and MTP decode, concurrent rows, decode after 32K, cold TTFT up to 32K, and peak memory (9.6 % higher at 1K, 9.9 % higher at 32K). Ahead of oMLX: warm TTFT (about 3x) and decode after 128K. Against Splash, which decodes with DFlash2 speculation on in every row, Yunshu is behind on decode in all cells, and Splash's warm TTFT and peak memory are lower too. These gaps go to the next version. The tables below are the earlier Qwen3.8-27B comparison and stay as history.
+Outside single-digit percent of oMLX (not yet there): decode after an 8K prompt (-12.0 %) and cold TTFT at 128K (-21.3 %). Behind oMLX by 2 to 10 %: plain and MTP decode, concurrent rows, decode after 32K, cold TTFT up to 32K, and peak memory (9.6 % higher at 1K, 9.9 % higher at 32K). Ahead of oMLX: warm TTFT (about 3x) and decode after 128K. Against Splash, which decodes with DFlash2 speculation on in every row, Yunshu is behind on decode in all cells, and Splash's warm TTFT and peak memory are lower too. The tables below are the earlier Qwen3.8-27B comparison and stay as history.
 
 ## Qwen3.8-27B comparison, 2026-11 (history)
 
-Apple M5 Max, 128 GB unified memory, Qwen3.8-27B 4-bit. Yunshu 0.1.7.dev0 (main, round driver)
-and its Phase B build (`yunshu-pb2`). Full comparison run 2026-11-04 to 2026-11-08. Every number
-below comes from the audited study `gaps_full_1109` (2026-11-09; private research notes, not in this
-repository), which was generated from the raw rows. Competitors: TensorFold 1.1.8 and 1.2.1, Splash 1.5.0,
-llama.cpp b12061, oMLX 0.7.3 and 0.7.3rc1, mlx-lm-server 0.32.2, mlx-vlm-server 0.7.11 and mlx-serve 26.11.1.
-Kapitsa 0.2.26 and LM Studio are excluded (see below).
+Apple M5 Max, 128 GB unified memory, Qwen3.8-27B 4-bit. Yunshu 0.1.7.dev0 and its comparison build. Full comparison run 2026-11-04 to 2026-11-08, recorded 2026-11-09. Competitors: TensorFold 1.1.8 and 1.2.1, Splash 1.5.0, llama.cpp b12061, oMLX 0.7.3 and 0.7.3rc1, mlx-lm-server 0.32.2, mlx-vlm-server 0.7.11 and mlx-serve 26.11.1. Kapitsa 0.2.26 and LM Studio are excluded (see below).
 
 The 2026-10-19 27B snapshot is superseded by this run and is not repeated here. It stays as a dated
 report: [RELEASE_016 snapshot 2026-10-19](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_016_BENCHMARKS_2026-10-19.md). The
@@ -55,7 +52,7 @@ report: [RELEASE_016 snapshot 2026-10-19](https://github.com/YuhuanStudio/Yunshu
   is kept); the 128K mixed per-row median (the roles differ; the aggregate is used); restart decode tok/s
   (not comparable across engines); LM Studio (never run).
 - Percentages follow the study. Positive means Yunshu is better. A percentage uses the better of Yunshu
-  main and Yunshu pb2, while the Yunshu value shown is the main column (the same values as the README).
+  main and Yunshu comparison build, while the Yunshu value shown is the main column (the same values as the README).
   Where pb2 is faster, the displayed ratio can differ from the percentage.
 - Scope: code and prose prompts at 32K, 64K and 128K, plus the concurrency, mixed and restart cells listed
   below. The study does not establish general quality or a general ranking.

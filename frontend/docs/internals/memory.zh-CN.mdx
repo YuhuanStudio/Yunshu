@@ -24,7 +24,7 @@ batch runner 没有工作时会调用 `IdleMemory.drained()`；新请求会调�
 
 - 经过 `COLLECT_AFTER_S` = 2 s 后执行一次 `gc.collect()`。仅被引用循环持有的数组（已完成请求的生成器、闭包、缓存）否则要等 Python 的循环回收器，而在闲置的服务器上它可能很久都不会运行。这段延迟避免了连续请求为此付出代价。
 - 经过 `IDLE_TRIM_S` = 30 s 没有请求后执行修剪：清除还原缓冲、释放 MLX 分配器池，并在 macOS 上把已释放的大块堆内存还给系统。模型加载或卸载后也会做同样的事：macOS 会替进程留着最近 64 块，并算在它的内存里。仍在使用的对象保持分配。
-- 在这之间，**预热心跳**每隔 `HEARTBEAT_S` = 1 s 将 Metal 的 wired 内存上限维持在设备建议的工作集，并执行一个不触碰任何模型数组的小矩阵乘法。没有它，Metal 大约 2 s 后就不再让权重常驻，下一个请求得重新固定它们。源码记录 27B 约为 200 ms（2026-10-22 实测：2 s 内闲置后续请求的 TTFT 为 0.23 s，4 s 之后为 0.44-0.66 s）。
+- **保温心跳**（`HEARTBEAT_S = 1`）执行不碰模型阵列的微小矩阵乘法。它维持已锁定权重驻留，不提高 wired-memory 上限；该上限由生成建立，记忆体压力会释放它。
 - 修剪之后，**只要 Mac 还有空间，权重就继续锁在内存里**，心跳也继续。gateway 每 2 秒确认一次：没有内存压力、swap 在一分钟内没有增加，而且留给 macOS 的内存全部真的空着（要开始锁定则需两倍）。任何一项不成立，就立刻还原先前的 wired 上限，并停用这条规则 5 分钟。加载模型或请求缺空间时，会先放开权重，再考虑卸载模型。在 128 GB 的 M5 Max 上以 Qwen4-35B 实测：休息 45 秒后的首 token 是 71 到 74 ms，原本是 434 到 553 ms；连续闲置十分钟没有压缩或 swap，GPU 平均功率 0.03 W。空间不够的 Mac 会在修剪时放开权重。
 
 计时器线程只负责提交工作。所有 MLX 调用都在串行的 MLX executor 上运行，且每个阶段都会重新确认 runner 仍处于闲置。
@@ -41,7 +41,7 @@ stateDiagram-v2
     Collected --> Busy: "新请求"
     Trimmed --> Busy: "新请求"
     note right of Draining
-        1 Hz 心跳维持 wired 上限
+        1 Hz 心跳维持既有驻留
     end note
 ```
 
@@ -49,10 +49,10 @@ stateDiagram-v2
 
 | 占用者 | 预算 | 默认行为 |
 |---|---|---|
-| APC RAM（batch runner） | `YUNSHU_APC_MEMORY_GB` | 扣除权重与保留量后剩余内存的一半，上限为机器内存的四分之一与 32 GiB；剩余不足 1 GiB 时关闭 |
+| APC RAM | `YUNSHU_APC_MEMORY_GB` | 扣除权重与保留量后的一半，最多整机四分之一；有可用 SSD 时上限 1 GiB，没有时 32 GiB；不足 1 GiB 停用 |
 | APC SSD 层 | `YUNSHU_APC_DISK_GB` | 卷容量的四分之一，最多 64 GiB；整个目录共用一份预算，最久未使用的文件先被淘汰 |
 | 其他 APC 层 | `YUNSHU_APC_DISK_TIERS` | 未设置：仅 SSD |
-| MLX 已释放缓冲池 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | RAM 的 5%，最多 6 GiB；权重留下的余量很小时为 0.5 GiB |
+| MLX 已释放缓冲区池 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | 自动上限 1 GiB；权重剩余空间少时更小 |
 | APC 旁的 drafter 窗口 | `YUNSHU_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
 
 RAM 与 SSD 预算都是单一预算：选用的 WARM 层占用 APC RAM 预算的 `YUNSHU_APC_WARM_SHARE`（默认 0.4），因此 APC 的 RAM 总量不会增加。各层本身请见[提示词缓存](/docs/guides/prompt-caching)。

@@ -1,4 +1,4 @@
-"""docs/API.md names only routes the gateway really registers.
+"""frontend/docs/api/overview.mdx names only routes the gateway really registers.
 
 The page is a hand-written overview (docs/guides/API_SURFACE.md carries the full route matrix, kept honest by
 test_route_coverage.py and test_api_surface_verified.py), so this guard cannot regenerate it. It reads every route
@@ -16,13 +16,27 @@ import pytest
 
 from tests.support.routes import enumerate_routes
 
-API_MD = Path(__file__).resolve().parents[2] / "docs" / "API.md"
+API_MD = (
+    Path(__file__).resolve().parents[2] / "frontend" / "docs" / "api" / "overview.mdx"
+)
 _METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "WS")
 _METHOD_LIST = r"(?:(?:GET|POST|PUT|PATCH|DELETE|WS)(?:/|\b))+"
 
 
 def _norm(path: str) -> str:
-    return re.sub(r"\{[^}]*\}", "{}", path.rstrip("/") or "/")
+    return re.sub(
+        r"\{([^}]*)\}",
+        lambda m: "{*}" if m[1].endswith(":path") else "{}",
+        path.rstrip("/") or "/",
+    )
+
+
+def is_served(method, path, served):
+    return any(
+        (method == "*" or method == registered_method)
+        and re.fullmatch(re.escape(registered_path).replace(r"\{\*\}", ".+"), path)
+        for registered_method, registered_path in served
+    )
 
 
 def _split_methods(text: str) -> list[str]:
@@ -99,13 +113,15 @@ def test_every_route_api_md_states_is_served(served):
     assert len(documented) > 30, (
         "the parser found almost nothing: did the page format change?"
     )
-    paths = {p for _, p in served}
-    missing = sorted(
-        f"{m} {p}"
-        for m, p in documented
-        if (m == "*" and p not in paths) or (m != "*" and (m, p) not in served)
-    )
+    missing = sorted(f"{m} {p}" for m, p in documented if not is_served(m, p, served))
     assert not missing, (
-        "docs/API.md states routes the gateway does not serve (renamed or removed in the code): "
+        "frontend/docs/api/overview.mdx states routes the gateway does not serve (renamed or removed in the code): "
         f"{missing}"
     )
+
+
+def test_path_converter_covers_gemini_actions_without_accepting_other_routes():
+    routes = {("POST", _norm("/v1beta/models/{model_action:path}"))}
+    assert is_served("POST", _norm("/v1beta/models/{model}:generateContent"), routes)
+    assert not is_served("GET", _norm("/v1beta/models/{model}:generateContent"), routes)
+    assert not is_served("POST", "/v1beta/missing", routes)

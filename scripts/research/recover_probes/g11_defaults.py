@@ -11,7 +11,7 @@ DSV4 = f"{host.MODELS_PRIMARY}/DeepSeek-V4-Flash-0731-oQ2e-mtp"
 RECEIPT = "scripts/research/recover_ab_receipt.py"
 OUT = f"{host.SCRATCH_ROOT}/recover-"
 
-# E6: the 27B decode claims (docs/guides/ROUND_DRIVER.md: single request 75.5 -> 87.3 tok/s against 93 for the default lane;
+# E6: the 27B decode claims (frontend/docs/developers/round-driver.mdx: single request 75.5 -> 87.3 tok/s against 93 for the default lane;
 # CLAUDE.md: MTP decode 57 -> 80 tok/s, lossless) as a receipt: spec on == spec off text, plus the tok/s of each arm.
 # E9: YUNSHU_GENERIC_HEAD (settings.py decide= names the identity table and ms/round) and YUNSHU_APC_PERSIST.
 PROBES = [

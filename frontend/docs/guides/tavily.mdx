@@ -45,7 +45,7 @@ Errors use `detail.error`, with 400, 401, 403, 404, 413, 429 and 500 as applicab
 
 ## Retrieval and latency
 
-The SERP is a provider. Built-in metasearch runs the keyless sources (Wikipedia plus weather and news feeds) and configured keyed sources, in parallel, and reciprocal-rank fusion deduplicates candidates.
+The SERP is a provider. Built-in metasearch runs the keyless sources (Wikipedia plus weather and news feeds) first, then metered providers when fewer than three results are found; reciprocal-rank fusion deduplicates candidates.
 
 <Callout type="warn">
 Query text leaves the machine to these providers. DDG HTML is opt-in with `YUNSHU_WEB_DDG=1`: it is best effort and blocks automation, so it stays off by default. SearXNG is optional and needs an explicit instance; it is never required or recommended.

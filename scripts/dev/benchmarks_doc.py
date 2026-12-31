@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the public docs/BENCHMARKS.md from the parity board (board.json). CPU only.
+"""Render the public frontend/docs/guides/benchmarks.mdx from the parity board (board.json). CPU only.
 
 The board already applies the fail-closed rules (clean quiet M5 jobs, terminal-complete rows, engaged
 mode proven, identical provenance across reps), so this file only formats it. A cell is "measured" with
@@ -263,7 +263,9 @@ def main():
     ap.add_argument(
         "--intro", type=Path, default=root / "scripts/dev/benchmarks_intro.md"
     )
-    ap.add_argument("--out", type=Path, default=root / "docs/BENCHMARKS.md")
+    ap.add_argument(
+        "--out", type=Path, default=root / "frontend/docs/guides/benchmarks.mdx"
+    )
     ap.add_argument(
         "--public",
         type=Path,
@@ -273,7 +275,13 @@ def main():
     args = ap.parse_args()
     board = json.loads(args.board.read_text())
     public = json.loads(args.public.read_text()) if args.public else None
-    args.out.write_text(render(board, args.intro.read_text(), public) + "\n")
+    body = render(board, args.intro.read_text(), public) + "\n"
+    if args.out.suffix == ".mdx":
+        body = (
+            "---\ntitle: Benchmarks\ndescription: Measured engine comparisons with hardware and method.\n---\n\n"
+            + body
+        )
+    args.out.write_text(body)
     print(f"wrote {args.out}")
 
 

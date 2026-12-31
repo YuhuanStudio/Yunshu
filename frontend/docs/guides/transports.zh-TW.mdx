@@ -122,7 +122,7 @@ asyncio.run(main())
 
 與 api.openai.com 的差異：
 
-- `semantic_vad` 以 `server_vad` 提供；`eagerness` 會被忽略。
+- `semantic_vad` 在設定 Fish ATD 時使用它，否則使用 `server_vad`；忽略 `eagerness`。
 - `turn_detection.idle_timeout_ms`：完成一次回應後（再加上其音訊的播放時間），在這段時間內使用者沒有說話，伺服器會送出 `input_audio_buffer.timeout_triggered`，把空緩衝區當作一次無聲的使用者回合提交並回應。
 - `audio.input.noise_reduction`（`near_field` 或 `far_field`）會在 VAD 與 ASR 之前套用因果式 CPU 高通濾波與噪音底限擴展器。這是輕量濾波，不是神經網路降噪。
 - `rate_limits.updated` 跟在 `response.created` 之後。本機伺服器沒有配額：`requests` 回報 `YUNSHU_RATE_LIMIT_RPM`（為 0 時是 2^31-1，代表無限制），`tokens` 回報模型的 context window。
@@ -189,3 +189,13 @@ client = openai.OpenAI(
 
 - `scripts/dev/realtime_conformance.py` 以官方 SDK 檢查 Realtime（使用假引擎的單元測試）；`scripts/dev/transport_smoke.py` 是真實模型的煙霧測試。
 - WebRTC 信令、音訊分框、佇列上限與清理由 `tests/unit/test_respfeat.py` 涵蓋。
+
+## 語音輸入與串流朗讀
+
+`YUNSHU_REALTIME_TURN_MODEL` 指向已轉換的 Fish ATD 檢查點時，`semantic_vad` 使用它判斷輪次與附和；未設定時使用能量 VAD，忽略 `eagerness`。`YUNSHU_REALTIME_TURN_SESSIONS` 限制 ATD 工作階段數；超出的改用能量 VAD，並收到 `x_yunshu_notice`。
+
+`YUNSHU_REALTIME_AUDIO_INPUT=direct`（或工作階段的 `input_audio_mode: "direct"`）把錄音而非轉錄文字交給可接受音訊的聊天模型。`auto` 目前選擇轉錄文字。純文字模型仍走 ASR 串接。音訊歷史有上限；較舊輪次退回使用轉錄文字。
+
+Qwen3-TTS、Orpheus、CSM 與 Drama-3 依 `YUNSHU_TTS_STREAM_INTERVAL` 串流區塊。CSM 與 Drama-3 一次處理一個語音請求。Kokoro 按句回傳；Chatterbox、Echo-TTS、Irodori、Higgs Audio v3 與 MOSS-TTS-Nano 回傳完整片段。模型不支援的速度調整也需要完整片段。
+
+Fish 檢查點由使用者提供，完全選用。轉換後權重保留原授權與聲明；使用前請查閱 `THIRD_PARTY_NOTICES.md` 與檢查點授權。轉換指令與模型限制請見[音訊](/docs/api/audio)。MiniCPM-o 全雙工使用另外的[即時對話協定](/docs/guides/live-talk)。

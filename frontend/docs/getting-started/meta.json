@@ -2,7 +2,7 @@
  "title": "Start",
  "pages": [
   "install",
-  "upgrade",
-  "quickstart"
+  "quickstart",
+  "upgrade"
  ]
 }

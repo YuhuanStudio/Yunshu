@@ -99,3 +99,9 @@ IOReport 與 HID 存取的實作衍生自 [pierre427/mlx2](https://github.com/pi
 ## 草稿模型接受率
 
 推測解碼不改變輸出，所以草稿模型不再被接受時只表現為速度下降。引擎依模型把被接受的草稿 token 比例與平常水準比較（基線從先前的流量學到，重啟後保留）。降到平常一半時，`/v1/yunshu/status` 的 `drafter_alarms` 會列出該模型，主控台記錄一則警示，`yunshu status` 也會說明。
+
+## 主控台變更串流
+
+主控台訂閱 `GET /v1/yunshu/events?topics=status,host,memory,requests,downloads`。每個主題的訂閱者共用一個取樣器；內容改變就送出，每十秒重新整理。請求執行時狀態每秒取樣四次，其他時候一次。緩慢的分頁只收到最新內容與 `skipped` 次數。
+
+每條連線以 `hello` 和完整快照開始。串流失敗或十三秒沒有資料時，主控台退回輪詢並退避重試。分頁隱藏二十秒後關閉串流。`?push=0` 可強制輪詢。
