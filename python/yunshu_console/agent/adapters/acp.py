@@ -285,6 +285,10 @@ class AcpProcess(HarnessProcess):
         self._mode: str | None = None  # the ACP mode the agent says it is in
         self._mode_option: str | None = None  # set when modes are a config option
         self._edits_allowed = False
+        # a request counts only while the person's message is being worked on
+        self._turn = False
+        self._cancelled = False
+        self._prompt: asyncio.Task[None] | None = None
         self._commands: set[str] = set()  # slash commands the agent advertises
         self._listed = asyncio.Event()
         self._hearing: list[str] | None = None  # text of a mode command's reply
@@ -557,6 +561,8 @@ class AcpProcess(HarnessProcess):
         assert self.proc is not None
         code = await self.proc.wait()
         if not self._closed:
+            self._turn = False
+            self._settle()
             self.emit(
                 events.error(
                     f"{self.argv[0]} exited unexpectedly (code {code}).\n{self._stderr}".strip()
@@ -575,11 +581,18 @@ class AcpProcess(HarnessProcess):
         command = self.agent.mode_command
         if command and text.lstrip().startswith(f"/{command}"):
             raise HarnessError("Use the Build / Plan control to change the mode.")
+        if self._prompt is not None and not self._prompt.done():
+            raise HarnessError("The agent is still stopping the last message.")
         self._check_project()  # it may have appeared since the last turn
+        self._cancelled = False
         # the agent may have changed its own mode since the last turn
         await self._enter(self.spec.mode)
 
         async def run() -> None:
+            if self._cancelled:  # stopped before the agent was given the message
+                self.emit(events.status("cancelled"))
+                return
+            self._turn = True
             try:
                 res = await self.conn.prompt(
                     session_id=self.session_id,
@@ -591,17 +604,22 @@ class AcpProcess(HarnessProcess):
             except ConnectionError:
                 return  # the agent is gone; the exit watcher says so
             except Exception as e:
+                self._settle()
                 data = getattr(e, "data", None)
                 detail = data.get("details") if isinstance(data, dict) else None
                 self.emit(events.error(str(detail or e) or "the agent failed"))
                 self.emit(events.status("idle"))
                 return
+            finally:
+                self._turn = False
+            self._settle()
             self._turn_usage((res.field_meta or {}).get("quota"))
             self.emit(
                 events.status("cancelled" if res.stop_reason == "cancelled" else "idle")
             )
 
-        self._tasks.append(asyncio.create_task(run(), name="acp-prompt"))
+        self._prompt = asyncio.create_task(run(), name="acp-prompt")
+        self._tasks.append(self._prompt)
 
     async def answer(self, approval_id: str, decision: str) -> None:
         waiting = self._permissions.pop(approval_id, None)
@@ -621,7 +639,15 @@ class AcpProcess(HarnessProcess):
                 answer.set_result(None)  # the outcome "cancelled"
         self._permissions.clear()
 
+    def _settle(self) -> None:
+        """The turn is over: a request still open is refused, and no device goes on offering it."""
+        left = list(self._permissions)
+        self._drop_permissions()
+        for aid in left:
+            self.emit(events.event(events.APPROVAL_DONE, id=aid, decision="reject"))
+
     async def cancel(self) -> None:
+        self._cancelled = True
         if self.proc is not None and self.proc.returncode is None and self.session_id:
             with contextlib.suppress(ConnectionError):
                 await self.conn.cancel(session_id=self.session_id)
@@ -667,6 +693,10 @@ class AcpProcess(HarnessProcess):
         self, call: dict[str, Any], options: list[tuple[str, str]]
     ) -> str | None:
         """The id of the option to answer with, once the console has decided; None is "cancelled"."""
+        if not self._turn or self._cancelled:
+            return (
+                None  # no message is being worked on: "cancelled", and nobody is asked
+            )
         if self.agent.describe:
             call = self.agent.describe(call)
         cid = str(call.get("toolCallId", ""))

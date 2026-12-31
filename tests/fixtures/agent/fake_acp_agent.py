@@ -16,6 +16,7 @@ asked: dict[str, int] = {}  # permission request id -> prompt id
 waiting = None  # a prompt that waits for session/cancel
 reached: dict[str, int] = {}  # client request id -> prompt id
 refused: list[int] = []
+deaf: list[int] = []  # prompts that never end
 
 
 def send(obj):
@@ -206,6 +207,47 @@ def prompt(rid, text):
                     "params": {"sessionId": "s1", **params},
                 }
             )
+    elif word in ("leave", "leave-and-die"):  # asks, and ends without waiting
+        update({"sessionUpdate": "tool_call", "status": "pending", **edit("a.txt")})
+        send(
+            {
+                "id": f"l{rid}",
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "s1",
+                    "toolCall": {"toolCallId": "e1"},
+                    "options": [{"optionId": "y", "name": "y", "kind": "allow_once"}],
+                },
+            }
+        )
+        if word == "leave":
+            done(rid)
+        else:
+            sys.exit(3)
+    elif word == "late":  # asks after its turn has ended
+        done(rid)
+        send(
+            {
+                "id": "late",
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "s1",
+                    "toolCall": {"toolCallId": "z1", "title": "bash"},
+                    "options": [{"optionId": "y", "name": "y", "kind": "allow_once"}],
+                },
+            }
+        )
+    elif word == "deaf":  # takes no notice of being stopped
+        ask(
+            rid,
+            {
+                "toolCallId": "d1",
+                "title": "bash",
+                "kind": "execute",
+                "rawInput": {"command": "sleep 9"},
+            },
+        )
+        deaf.append(rid)
     elif word == "switch":
         update({"sessionUpdate": "current_mode_update", "currentModeId": rest})
         say("switched")
@@ -287,7 +329,7 @@ for line in sys.stdin:
             done(turn)
     elif method is None and rid in asked:
         turn = asked.pop(rid)
-        if turn != waiting:
+        if turn != waiting and turn not in deaf:
             outcome = msg["result"]["outcome"]
             say(outcome.get("optionId") or outcome["outcome"])
             done(turn)

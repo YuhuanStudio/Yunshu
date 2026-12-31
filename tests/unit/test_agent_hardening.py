@@ -3,8 +3,13 @@ an agent cannot make the console do."""
 
 from __future__ import annotations
 
-from tests.unit.test_agent_acp import asks, make, said, turn  # noqa: F401
+import asyncio
+
+import pytest
+
+from tests.unit.test_agent_acp import asks, make, said, turn, until  # noqa: F401
 from yunshu_console.agent.adapters.acp import _plain_file
+from yunshu_console.agent.harness import HarnessError
 
 
 async def test_an_edit_of_several_files_goes_unasked_only_when_all_are_plain(make):
@@ -43,3 +48,50 @@ async def test_no_file_or_terminal_of_the_console_is_served_to_an_agent(make):
     # the SDK answers ``terminal/create`` with nothing, and no program is started
     assert said(await turn(mgr, s, "reach")) == "-32601 -32601 None"
     await mgr.shutdown()
+
+
+@pytest.mark.parametrize("word", ["leave", "leave-and-die"])
+async def test_a_request_the_turn_left_open_is_withdrawn(make, word):
+    mgr, s = await make()
+    await mgr.send(s, word)
+    await until(lambda: s.state in ("idle", "error"))
+    await until(lambda: not s.pending)
+    assert not s.pending
+    await mgr.shutdown()
+
+
+async def test_a_request_outside_a_turn_is_cancelled_and_asks_nobody(make):
+    mgr, s = await make(auto_approve_edits=True)
+    await mgr.send(s, "late")
+    await until(lambda: any(m.get("id") == "late" for m in make.wire()))
+    answer = next(m for m in make.wire() if m.get("id") == "late")
+    assert answer["result"]["outcome"] == {"outcome": "cancelled"}
+    assert not asks(s.log) and s.state == "idle"
+    await mgr.shutdown()
+
+
+async def test_a_new_message_waits_until_the_stopped_one_has_ended(make):
+    mgr, s = await make()
+    await mgr.send(s, "deaf")
+    await until(lambda: s.pending)
+    await mgr.cancel(s)
+    with pytest.raises(HarnessError, match="still stopping"):
+        await mgr.send(s, "hello")
+    await mgr.shutdown()
+
+
+async def test_a_message_stopped_before_it_left_is_never_sent(make):
+    mgr, s = await make()
+    await mgr.send(s, "hello")
+    await mgr.cancel(s)
+    await asyncio.sleep(0.2)
+    assert not [m for m in make.wire() if m.get("method") == "session/prompt"]
+    assert s.state == "cancelled" and not said(s.log)
+    await mgr.shutdown()
+
+
+async def test_stopping_a_closed_session_does_not_reopen_it(make):
+    mgr, s = await make()
+    await mgr.close(s)
+    await mgr.cancel(s)
+    assert s.state == "closed"

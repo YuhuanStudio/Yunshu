@@ -180,7 +180,7 @@ class AgentManager:
     ) -> None:
         if session.process is None or session.state in ("closed", "error"):
             raise HarnessError("This session is not running.")
-        if session.state in ("running", "waiting_approval"):
+        if session.state in ("starting", "running", "waiting_approval"):
             raise HarnessError("The agent is still working on the last message.")
         change = mode is not None and mode != session.spec.mode
         if change:
@@ -224,6 +224,8 @@ class AgentManager:
         await session.process.answer(approval_id, decision)
 
     async def cancel(self, session: Session) -> None:
+        if session.state in ("closed", "error"):
+            return  # there is nothing to stop, and it must not count as usable again
         if session.process is not None:
             await session.process.cancel()
         for aid in list(session.pending):
