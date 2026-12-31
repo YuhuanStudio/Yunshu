@@ -53,6 +53,7 @@ def cache_rows_for(cache_bytes: int, blocks: int, prefill_rows: int) -> int:
 
 def main(args) -> int:
     import mlx.core as mx
+
     from yunshu_engine import settings
     from yunshu_engine.arch.qwen4.kernels import qsa_zen_select as zen
 

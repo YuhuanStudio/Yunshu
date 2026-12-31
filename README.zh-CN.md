@@ -99,6 +99,7 @@ yunshu launch claude      # or: codex, opencode
 | Gemma 4、Qwen-VL、Qwen-Omni 和其他 mlx-vlm 模型 | | 模型支持时可输入图像、音频和视频。 |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | 图像生成、参考图编辑与 RGBA（`uv sync --extra imagegen`；Qwen Research License）。见 [docs/guides/IMAGE.md](docs/guides/IMAGE.md)。 |
 | MiniMax-H3 | `MiniMaxAI/MiniMax-H3`（8-bit 套件） | `/v1/videos` 文生视频，**同步输出立体声音频**（创建、轮询、MP4；可选 4-8 步 Turbo LoRA）。MiniMax H3 社区许可：不适用于欧盟、英国、韩国、美国。见 [docs/guides/VIDEO.md](docs/guides/VIDEO.md)。 |
+| MiniCPM-o 5.5 | `openbmb/MiniCPM-o-5_5`（在这台 Mac 上转换） | 可输入图片与视频，用中文或英文语音回答。见 [docs/guides/MINICPM_O.md](docs/guides/MINICPM_O.md)。 |
 | mlx-lm 的纯文本模型 | | 支持工具调用、JSON schema 和 logprobs。 |
 | 语音转文字：Whisper、Qwen3-ASR、Cohere Transcribe 2 与 Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | 通过 mlx-audio 提供 `/v1/audio/transcriptions`。长音频分片执行，主模型在此期间继续解码。Cohere Transcribe 2 支持 14 种语言，可自动识别语言并返回词级时间戳。 |
 | Fish Audio 语音（模型文件需自备） | `realtime1-mini-atd`、`drama-3`、`realtime1-mini-thinker`，在这台 Mac 上转换 | 判断对方是否说完、可复制声音的语音合成，以及听得懂语音的对话模型。Fish Audio 社区许可：个人与研究用途免费，未经 Fish 许可不得作为托管服务。见 [docs/guides/TRANSPORTS.md](docs/guides/TRANSPORTS.md)。 |

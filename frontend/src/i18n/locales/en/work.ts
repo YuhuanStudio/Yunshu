@@ -177,7 +177,7 @@ const work: Shape<typeof zh> = {
     "Commands write only to the project and temporary files. Works with Claude Code and Qwen Code; other agents have no switch for it.",
   "general.subagents": "Subagents",
   "general.subagentsHelp":
-    "The agent can hand work to others. Turning this off works with Codex, Claude Code, Qwen Code and Kimi Code; opencode and Gemini CLI never use them here.",
+    "The agent can hand work to others. Turning this off works with Codex, Claude Code and Qwen Code; opencode and Gemini CLI never use them here.",
   "general.map": "Repo map",
   "general.mapHelp":
     "A list of the project’s folders in the first request. Gemini CLI only.",
@@ -288,7 +288,7 @@ const work: Shape<typeof zh> = {
   "general.default.mode": "Mode",
   "general.default.steps": "Step limit for one task",
   "general.default.stepsHelp":
-    "Works with Gemini CLI, Qwen Code, Goose, Claude Code and Kimi Code.",
+    "Works with Gemini CLI, Qwen Code and Claude Code.",
   "mode.label": "Mode",
   "mode.build": "Build",
   "mode.plan": "Plan",

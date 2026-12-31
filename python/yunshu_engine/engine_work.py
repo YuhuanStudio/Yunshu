@@ -9,6 +9,8 @@ Routers import only from here, never from ``mlx_executor``.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from .serving.work_scheduler import current_class
 
 
@@ -107,6 +109,46 @@ def _advance(gen):
     except StopIteration as stop:
         return True, stop.value
     return False, None
+
+
+class OwnDraws:
+    """The random state of one seeded job whose steps are interleaved with other work on the MLX thread.
+
+    MLX's default sampler draws from one global state, so seeding it once and yielding between steps lets every other
+    job move it. A seeded job keeps its own state and swaps it in for the time of each step. No seed: nothing moves.
+    """
+
+    def __init__(self, seed=None):
+        self.seed = seed
+        self._state = None
+
+    def steps(self, make, *args, **kwargs):
+        """``make(*args, **kwargs)``, an iterable made and advanced with this job's state in place."""
+        if self.seed is None:
+            yield from make(*args, **kwargs)
+            return
+        import mlx.core as mx
+
+        def key() -> int:
+            # the state is read-only from Python; a key is [high, low] words, which ``seed`` takes back as one integer
+            high, low = cast(Any, mx.random.state)[0].tolist()
+            return (int(high) << 32) | int(low)
+
+        items = None
+        while True:
+            outer = key()
+            try:
+                mx.random.seed(int(self.seed) if self._state is None else self._state)
+                if items is None:
+                    items = iter(make(*args, **kwargs))
+                try:
+                    item = next(items)
+                except StopIteration:
+                    return
+            finally:
+                self._state = key()
+                mx.random.seed(outer)
+            yield item
 
 
 async def run_stepped(

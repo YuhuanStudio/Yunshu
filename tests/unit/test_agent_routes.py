@@ -193,6 +193,7 @@ async def test_a_whole_session_edits_a_file_after_the_approval(engine, roots):
         )
         assert created.status_code == 200, created.text
         sid = created.json()["id"]
+        approve = {"x-yunshu-approval-secret": created.json()["approval_secret"]}
         sent = await c.post(
             f"/v1/yunshu/agent/sessions/{sid}/messages",
             json={"text": "create hello.txt then show it"},
@@ -217,6 +218,7 @@ async def test_a_whole_session_edits_a_file_after_the_approval(engine, roots):
                         a = await c.post(
                             f"/v1/yunshu/agent/sessions/{sid}/approvals/{ev['id']}",
                             json={"decision": "once"},
+                            headers=approve,
                         )
                         assert a.status_code == 200, a.text
                     if (

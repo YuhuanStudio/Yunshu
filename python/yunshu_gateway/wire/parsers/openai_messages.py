@@ -11,6 +11,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from ..request import RequestError
+
 
 class TextContent(BaseModel):
     type: str = "text"
@@ -83,6 +85,13 @@ class ChatMessage(BaseModel):
         # Tool role messages must have tool_call_id
         if self.role == "tool" and not self.tool_call_id:
             raise ValueError("messages: tool role messages must have 'tool_call_id'")
+        for part in self.content if isinstance(self.content, list) else ():
+            kind = part.get("type") if isinstance(part, dict) else part.type
+            if kind not in CONTENT_PART_TYPES:
+                raise ValueError(
+                    f"messages: invalid content part type {kind!r}. Supported values are: "
+                    f"{', '.join(repr(t) for t in CONTENT_PART_TYPES)}"
+                )
         # For user/system/developer roles, reject explicitly-empty content
         # (empty string or empty list). None is permitted because downstream
         # extraction normalizes it to an empty string; only explicit empty
@@ -129,6 +138,55 @@ class StreamOptions(BaseModel):
     continuous_usage_stats: bool = False
 
 
+#: The content part types a message may carry. The engine reads ``text``, the image, audio and video ones;
+#: ``file`` parts are ingested before it. Anything else would be left out of the prompt without a word.
+CONTENT_PART_TYPES = (
+    "text",
+    "input_text",
+    "output_text",
+    "refusal",
+    "file",
+    "image_url",
+    "image",
+    "image_data",
+    "input_image",
+    "input_audio",
+    "audio_url",
+    "video_url",
+    "video_file",
+    "input_video",
+    "video",
+)
+
+
+def video_url_of(part: dict) -> str:
+    """The clip of an ``input_video`` / ``video`` / ``video_url`` part (vLLM's and mlx-vlm's spellings)."""
+    video = part.get("video_url") or part.get("video") or part.get("url")
+    url = video.get("url") if isinstance(video, dict) else video
+    if not isinstance(url, str) or not url:
+        raise RequestError(f"{part.get('type')} content part has no video url or data")
+    return url
+
+
+def normalize_content_part(part: dict) -> dict:
+    """One content part in the shape the engine reads: other APIs' text and media spellings become
+    ``text``, ``image_url`` and ``video_url``."""
+    if not isinstance(part, dict):
+        return part
+    kind = part.get("type")
+    if kind in ("input_text", "output_text"):
+        return {**part, "type": "text"}
+    if kind == "refusal":
+        return {"type": "text", "text": part.get("refusal", "")}
+    if kind in ("input_video", "video") or (
+        kind == "video_url" and isinstance(part.get("video_url"), str)
+    ):
+        return {"type": "video_url", "video_url": {"url": video_url_of(part)}}
+    if kind == "input_image":
+        return normalize_image_part({**part, "type": "image"})
+    return normalize_image_part(part)
+
+
 def normalize_image_part(part: dict) -> dict:
     """Normalize OpenAI image content parts to the canonical ``image_url`` shape.
 
@@ -167,7 +225,7 @@ def normalize_image_part(part: dict) -> dict:
         # silently dropped by _extract_images (which only matches image_url) → the
         # model hallucinates / image order shifts. Fail loud instead (mirrors the
         # fail-loud invariant for unloadable media).
-        raise ValueError(f"{part.get('type')} content part has no image url or data")
+        raise RequestError(f"{part.get('type')} content part has no image url or data")
     # A bare base64 blob (no scheme) → wrap as a data URL the loader can decode.
     if not url.lower().startswith(("data:", "http://", "https://", "file://")):
         url = "data:image/png;base64," + url
@@ -193,9 +251,9 @@ def extract_messages(msgs: list[ChatMessage]) -> list[dict]:
             parts = []
             for part in msg.content:
                 if isinstance(part, dict):
-                    parts.append(normalize_image_part(part))
+                    parts.append(normalize_content_part(part))
                 elif hasattr(part, "model_dump"):
-                    parts.append(normalize_image_part(part.model_dump()))
+                    parts.append(normalize_content_part(part.model_dump()))
                 elif isinstance(part, TextContent):
                     parts.append({"type": "text", "text": part.text})
                 elif isinstance(part, ImageContent):

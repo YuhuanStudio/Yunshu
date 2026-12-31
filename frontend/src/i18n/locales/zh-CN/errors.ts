@@ -44,6 +44,8 @@ const errors: Shape<typeof zh> = {
   "address.protocol": "引擎地址必须使用 HTTP 或 HTTPS。",
   "address.credentials": "引擎地址不可包含账号或密码。",
   "address.query": "引擎地址不可包含查询参数或锚点。",
+  agentKeyRequired:
+    "云枢在代理服务器后面，无法确认你就在这台 Mac 前。请到“设置”输入管理员密钥，才能使用编程智能体。",
   "address.path": "无效的 API 路径。",
   "stream.interrupted": "生成中断，引擎报告了错误。",
   "stream.failed": "生成失败",

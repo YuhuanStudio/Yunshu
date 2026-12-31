@@ -25,6 +25,7 @@ from .audio_wav import (
     make_wav_header,
     materialize_ref_audio,
 )
+from .engine_work import OwnDraws
 from .modality_engine import ModalityEngine
 from .serving.one_at_a_time import OneAtATime
 from .speech_traits import SpeechTraits, speech_traits
@@ -279,6 +280,7 @@ class TTSEngine(ModalityEngine):
                 f"mlx-audio is required for TTS. Install it with: {install_hint('audio')}"
             ) from e
 
+        from .asr_engine import mlx_audio_names
         from .audio_patches import install_tts
 
         install_tts()  # mlx-audio fixes after the 0.5.9 pin (Kokoro local voices)
@@ -288,7 +290,9 @@ class TTSEngine(ModalityEngine):
         from .checkpoint_keys import lenient_extras_load
 
         with lenient_extras_load():
-            self._model = load_model(self._model_path, strict=True)
+            self._model = load_model(
+                self._model_path, strict=True, **mlx_audio_names(self._model_path)
+            )
 
         logger.info(f"TTS engine loaded: {self._model_path}")
 
@@ -526,11 +530,12 @@ class TTSEngine(ModalityEngine):
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was
-        # NOT reproducible. Apply it as the global mx seed before generation (and pass it
-        # through only if the model genuinely accepts it).
+        # NOT reproducible. A seeded job draws from a random state of its own (OwnDraws);
+        # the seed is passed through only if the model genuinely accepts it.
         _seed = gen_kwargs.pop("seed", None)
         if _seed is not None and "seed" in gen_params:
             gen_kwargs["seed"] = _seed
+        _draws = OwnDraws(_seed)
 
         if _traits(model).plain_needs_stream:
             gen_kwargs["stream"] = True
@@ -550,22 +555,19 @@ class TTSEngine(ModalityEngine):
             ``run_stepped`` can run a decode round of the main LLM between two chunks. Returns the WAV bytes."""
             if cancel_flag.is_set():  # cancelled while queued: never start the model
                 raise asyncio.CancelledError("speech synthesis cancelled")
-            if _seed is not None:
-                import mlx.core as _mx
-
-                _mx.random.seed(int(_seed))
             from . import tts_steps
 
             _reset_codec(model)
             if _sliced and tts_steps.supported(model, gen_kwargs):
                 # Qwen3-TTS: the talker loop yields every slice of codec frames, the vocoder decode is a step of its own
-                results = tts_steps.qwen3_tts_steps(
+                results = _draws.steps(
+                    tts_steps.qwen3_tts_steps,
                     model,
                     slice_s=float(_settings.get("YUNSHU_AUX_SLICE_MS")) / 1000.0,
                     **gen_kwargs,
                 )
             else:
-                results = model.generate(**gen_kwargs)
+                results = _draws.steps(model.generate, **gen_kwargs)
             sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
             audio_chunks = []
             cut = False
@@ -718,11 +720,12 @@ class TTSEngine(ModalityEngine):
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was
-        # NOT reproducible. Apply it as the global mx seed before generation (and pass it
-        # through only if the model genuinely accepts it).
+        # NOT reproducible. A seeded job draws from a random state of its own (OwnDraws);
+        # the seed is passed through only if the model genuinely accepts it.
         _seed = gen_kwargs.pop("seed", None)
         if _seed is not None and "seed" in gen_params:
             gen_kwargs["seed"] = _seed
+        _draws = OwnDraws(_seed)
 
         # Materialize base64 ref_audio (voice cloning) into a temp WAV path.
         _ref_tmp: str | None = None
@@ -750,12 +753,8 @@ class TTSEngine(ModalityEngine):
             if _cancelled():
                 return None
             if _state["iter"] is None:
-                if _seed is not None:
-                    import mlx.core as _mx
-
-                    _mx.random.seed(int(_seed))
                 _reset_codec(model)
-                _state["iter"] = iter(_generator_of(model)(**gen_kwargs))
+                _state["iter"] = _draws.steps(_generator_of(model), **gen_kwargs)
             result = next(_state["iter"], None)
             if result is None:
                 return None

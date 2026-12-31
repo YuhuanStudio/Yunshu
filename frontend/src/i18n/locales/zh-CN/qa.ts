@@ -29,6 +29,7 @@ const qa = {
   "runs.cells": "{green} / {total}",
   "cells.title": "没有通过的项目",
   "cells.description": "运行 {run}：没有通过的项目与原因。",
+  "cells.none": "这次运行没有记录任何项目。",
   "cells.allGreen": "{count} 个项目全部通过。",
   "coverage.title": "覆盖率",
   "coverage.description": "每个来源种类最近的结果（取自最近 {runs} 次运行）。",

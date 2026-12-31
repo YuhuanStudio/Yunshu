@@ -8,6 +8,7 @@ import {
   EmptyState,
   IconButton,
   Textarea,
+  Pressable,
 } from "@yuhuanowo/yunui";
 import { ChatComposer } from "@yuhuanowo/yunui/chat";
 import {
@@ -257,8 +258,7 @@ export default function ProjectDetail({
                     variant="row"
                     icon={<Users size={14} />}
                     name={
-                      <button
-                        type="button"
+                      <Pressable
                         className="block w-full truncate text-left after:absolute after:inset-0 focus-visible:underline"
                         onClick={() => {
                           location.hash = routeHref("groups", {
@@ -268,7 +268,7 @@ export default function ProjectDetail({
                         }}
                       >
                         {g.name}
-                      </button>
+                      </Pressable>
                     }
                     time={ago(touchedAt(g), locale)}
                   />

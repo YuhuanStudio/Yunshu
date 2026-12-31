@@ -1,3 +1,4 @@
+import { pickFiles } from "./pick-files.ts";
 import { Pressable } from "@yuhuanowo/yunui";
 import { Suspense, useEffect, useRef, useState } from "react";
 import {
@@ -142,7 +143,6 @@ export function GroupRail({
 }) {
   const [editing, setEditing] = useState<GroupMember | null>(null);
   const [picking, setPicking] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
   const projects = useProjects();
   const artist = iconArtist(models);
   const drawingIcon = useDrawingIcon(group.id);
@@ -245,7 +245,13 @@ export function GroupRail({
             </Pressable>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center">
-            <DropdownMenuItem onSelect={() => file.current?.click()}>
+            <DropdownMenuItem
+              onSelect={() =>
+                pickFiles({ accept: "image/*" }, ([chosen]) =>
+                  choosePicture(chosen),
+                )
+              }
+            >
               <ImageUp size={14} />
               {t("groups.icon.upload")}
             </DropdownMenuItem>
@@ -278,19 +284,6 @@ export function GroupRail({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-        <input
-          ref={file}
-          type="file"
-          accept="image/*"
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden
-          data-testid="group-picture-input"
-          onChange={(e) => {
-            choosePicture(e.target.files?.[0]);
-            e.target.value = "";
-          }}
-        />
         <div className="flex min-w-0 flex-col items-center gap-2">
           <Line
             strong

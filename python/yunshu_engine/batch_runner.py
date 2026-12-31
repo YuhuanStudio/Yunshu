@@ -1366,6 +1366,9 @@ class BatchRunner(SliceHost):
 
     def _fail_all(self, exc: BaseException, *, failed: bool = True) -> None:
         """Detach failed work before waking consumers; their terminal means drained."""
+        live = getattr(self.driver, "duplex", None)
+        if live is not None:
+            live.close(str(exc))
         with self._lock:
             pending, self._pending = self._pending, []
             drivers, self._driver_jobs = self._driver_jobs, {}
@@ -1392,7 +1395,44 @@ class BatchRunner(SliceHost):
         self._fail_all(EngineStoppedError(_STOPPED), failed=False)
 
     def _has_work(self) -> bool:
-        return bool(self._pending or self._driver_jobs)
+        return bool(self._pending or self._driver_jobs or self.duplex_ready())
+
+    def duplex_ready(self) -> bool:
+        live = getattr(self.driver, "duplex", None)
+        return bool(live is not None and live.ready)
+
+    def wake_duplex(self) -> None:
+        """A live row has another bounded advance; use the existing slice loop."""
+        if self.__dict__.get("_stopping"):
+            return
+        with self._lock:
+            claimed = self._claim_slice_locked()
+        if claimed:
+            self._resting = False
+            self._schedule()
+        else:
+            self._wake()
+
+    def add_duplex(self, row) -> None:
+        """On the MLX thread: attach one persistent row and account its caches."""
+        if self.__dict__.get("_stopping") or self.driver is None:
+            raise EngineStoppedError(_STOPPED)
+        live = self.driver.duplex
+        if not self.__dict__.get("_duplex_registered"):
+            self.register_ledger_source(
+                f"duplex:{id(self):x}", lambda: live.nbytes, live.reclaim, order=15
+            )
+            self._duplex_registered = True
+        live.add(row)
+        row.admit = lambda: (
+            self.ledger.admit(
+                f"duplex:{id(row):x}",
+                (256 << 20)
+                if row.initialized
+                else max(256 << 20, row.start_bytes - row.nbytes),
+            ).admit
+        )
+        self.wake_duplex()
 
     def _submit(self, job: _Job) -> None:
         if self.__dict__.get(
@@ -1889,7 +1929,7 @@ class BatchRunner(SliceHost):
                     job, "observe_prefill", lambda job=job: self._observe_prefill(job)
                 )
                 self._emit(job, _DONE)
-        if not self._driver_jobs:
+        if not self._driver_jobs and not self.duplex_ready():
             prompt_ids.forget_others(())
             return
         events: list = []
@@ -1897,7 +1937,11 @@ class BatchRunner(SliceHost):
         for driver in (self.driver, self._background_driver):
             if driver is None:
                 continue
-            stands = primary and not self._may_step(driver)
+            stands = (
+                primary
+                and not self._may_step(driver)
+                and not (driver is self.driver and self.duplex_ready())
+            )
             self._note_standing(driver, stands)
             if stands:
                 continue
@@ -2548,6 +2592,7 @@ class BatchRunner(SliceHost):
             lambda: bool(
                 self.__dict__.get("_driver_jobs")
                 or self.__dict__.get("_admitting")
+                or self.duplex_ready()
                 or any(not t.ended for t in self.__dict__.get("_restore_tickets", ()))
             ),
         )
@@ -2556,6 +2601,9 @@ class BatchRunner(SliceHost):
     def close(self) -> None:
         """On the MLX thread: stop idle timers and drop held/standing reply caches and their ledger registrations."""
         self._stopping = True  # a request that arrives from here on is told to retry, not handed to no driver
+        live = getattr(self.driver, "duplex", None)
+        if live is not None:
+            live.close("Duplex model unloaded; start a new session")
         if (stop := self.__dict__.get("_pressure_stop")) is not None:
             stop.set()
         self.ledger.remove_busy_source(self._busy_token)
@@ -2598,6 +2646,7 @@ class BatchRunner(SliceHost):
             self._fail_all(EngineStoppedError(_STOPPED))
         self.drafter = None
         self.head_drafter = None
+        self.__dict__.pop("native_speaker", None)
         self.model = None
         # both reach the engine, and a job left over from a slice can still hold this runner
         self._apc_admit = None
@@ -3624,7 +3673,7 @@ class BatchRunner(SliceHost):
         if gate is None or self.apc_manager is None or self._executor is None:
             return
         with self._lock:
-            busy = bool(self._pending or self._driver_jobs)
+            busy = self._has_work()
         if busy or gate.pressure_shortfall() <= 0:
             self._idle_shed = None  # a running slice loop sheds by itself
             return
@@ -4132,7 +4181,7 @@ class BatchRunner(SliceHost):
     # ── request classes ─────────────────────────────────────────────────
     def interactive_work(self) -> bool:
         """Any interactive request queued or running here (``PRESENCE`` asks every runner)."""
-        return any(
+        return self.duplex_ready() or any(
             not POLICY.is_background(j.priority)
             for j in [*self._pending, *list(self._driver_jobs.values())]
         )
@@ -4318,7 +4367,9 @@ class BatchRunner(SliceHost):
                 # A call still preparing on the MLX executor has no row yet.
                 # Conservatively treat it as primary until its metadata arrives.
                 preparing = self.inflight() > len(active) + len(self._pending)
-                primary = POLICY.interactive_present(
+                # a live conversation is interactive work of this runner: without it here the slices would take
+                # their turns at rest (REST_S each), 1 s for a spoken second of fifty advances
+                primary = self.duplex_ready() or POLICY.interactive_present(
                     (j.priority for j in [*active, *self._pending]), preparing
                 )
                 # nothing here but paused background rows: the interactive work is another runner's or not text
@@ -4479,9 +4530,12 @@ class BatchRunner(SliceHost):
                     self._restore_release(job)
                     self._emit(job, exc)
                 pending.remove(job)
-            runs = any(
-                not (primary and POLICY.is_background(j.priority))
-                for j in self._driver_jobs.values()
+            runs = (
+                any(
+                    not (primary and POLICY.is_background(j.priority))
+                    for j in self._driver_jobs.values()
+                )
+                or self.duplex_ready()
             )
             idle_hold = not (
                 admitted or runs or self.__dict__.get("_restore_tickets")
@@ -4508,7 +4562,7 @@ class BatchRunner(SliceHost):
             # asked again: admission above may have taken long, and a person may have come meanwhile
             primary = primary or PRESENCE.interactive_present()
             self._step_restore(primary)
-            if self._driver_jobs:
+            if self._driver_jobs or self.duplex_ready():
                 with gpu_work():
                     self._step_driver(primary)
             # only turns that wait out the quiet time: leave the thread alone until then. Never beside somebody's

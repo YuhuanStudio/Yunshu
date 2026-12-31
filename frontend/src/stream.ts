@@ -588,6 +588,7 @@ export function imageEvent(
     return;
   if (!done) return { id: item.id, status: "running" };
   const data = typeof item.result === "string" ? item.result : "";
+  const why = obj(obj(item.x_yunshu)?.error)?.message;
   return {
     id: item.id,
     status: item.status === "completed" && data ? "done" : "failed",
@@ -596,6 +597,8 @@ export function imageEvent(
       : {}),
     ...(typeof item.size === "string" ? { size: item.size } : {}),
     ...(data ? { url: `data:image/png;base64,${data}` } : {}),
+    ...(item.action === "edit" ? { edited: true } : {}),
+    ...(typeof why === "string" && why ? { reason: why } : {}),
   };
 }
 

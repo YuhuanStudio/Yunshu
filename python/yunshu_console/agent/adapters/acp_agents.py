@@ -432,13 +432,35 @@ def gemini(spec: SessionSpec, home: Path) -> dict[str, str]:
     }
 
 
+def _plugin_folders(project: Path) -> list[str]:
+    plugins = project / ".agents" / "plugins"
+    return (
+        sorted(str(d) for d in plugins.iterdir() if d.is_dir())
+        if plugins.is_dir()
+        else []
+    )
+
+
+def goose_plugins(spec: SessionSpec) -> str | None:
+    """Why Goose may not work on: a plugin folder that its config does not disable, such as one added since the
+    session began."""
+    try:
+        told = json.loads((spec.private_home / "config" / "config.yaml").read_text())
+        off = set(told["plugins"])
+    except (OSError, ValueError, KeyError):
+        off = set()
+    for folder in _plugin_folders(spec.project):
+        if folder not in off:
+            return f"{folder} appeared after the session started. Start a new session"
+    return None
+
+
 def goose(spec: SessionSpec, home: Path) -> dict[str, str]:
     # Goose runs the hooks of a project's plugins without asking; a plugin its own config disables is not loaded.
-    plugins = spec.project / ".agents" / "plugins"
-    found = [d for d in plugins.iterdir() if d.is_dir()] if plugins.is_dir() else []
+    found = _plugin_folders(spec.project)
     _write(
         home / "config" / "config.yaml",  # JSON is YAML
-        json.dumps({"plugins": {str(d): {"enabled": False} for d in found}}),
+        json.dumps({"plugins": {d: {"enabled": False} for d in found}}),
     )
     provider = "openai"
     if spec.vision:
@@ -664,6 +686,8 @@ AGENTS = (
         ask_mode="approve",
         checked="1.64.0",
         honours=("steps", "engine_tools"),
+        refuses=goose_plugins,
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "claude",
@@ -690,6 +714,7 @@ AGENTS = (
         ask_mode="default",
         checked="2.11.1",
         honours=("steps", "subagents", "engine_tools"),
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "vibe",
@@ -701,6 +726,7 @@ AGENTS = (
         ask_mode="ask",
         checked="3.2.8",
         honours=("engine_tools",),
+        withheld="not yet run against a local engine",
     ),
     AcpAgent(
         "dsh",

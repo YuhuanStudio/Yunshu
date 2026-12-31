@@ -358,3 +358,13 @@ def test_unit_tested_exclusion_needs_a_real_test(tmp_path):
     assert (
         "missing_test" in joined and "needs tests" in joined
     )  # no test, or a test that does not exist, is a problem
+
+
+def test_no_shipped_exclusion_runs_out_while_the_next_release_is_made():
+    """An expired entry is a coverage problem, so a date that passes mid-release stops it."""
+    late = [
+        e.pattern
+        for e in cov.load_exclusions()
+        if e.expires < datetime.date(2027, 1, 15)
+    ]
+    assert not late

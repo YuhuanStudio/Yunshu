@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -93,6 +94,13 @@ class SessionSpec:
     project_map: bool = True
     engine_tools: bool = False  # offer the engine's own MCP tools (picture, speech); off unless asked for
     home: Path = field(default_factory=lambda: paths.home() / "agent")
+    session: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+
+    @property
+    def private_home(self) -> Path:
+        """The session's own folder, its agent's ``HOME``. It holds configs that may carry the engine credential and is
+        removed with the session; the name says which console made it, for the next start after a crash."""
+        return self.home / self.harness / f"{os.getpid()}-{self.session}"
 
 
 class HarnessProcess(ABC):
@@ -224,7 +232,8 @@ def search_path() -> str:
         str(home / ".npm-global/bin"),
         str(home / ".bun/bin"),
     ]
-    return os.pathsep.join(dict.fromkeys(p for p in parts if p))
+    # agents start in the project folder, where a relative entry would name the project's own programs
+    return os.pathsep.join(dict.fromkeys(p for p in parts if os.path.isabs(p)))
 
 
 def _version(argv: list[str], env: dict[str, str] | None = None) -> str | None:

@@ -31,6 +31,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket
 from starlette.background import BackgroundTask
+from starlette.datastructures import Headers
 from starlette.responses import (
     JSONResponse,
     RedirectResponse,
@@ -150,6 +151,59 @@ def _key_reader():
     return _KEYS
 
 
+_AGENT_PREFIX = "/v1/yunshu/agent"
+_AGENT_KEY_MESSAGE = (
+    "Yunshu is behind a proxy, so it cannot tell that you are at this Mac. Enter an admin key or the admin "
+    "token in the console's Settings to use the coding agent."
+)
+
+
+class AgentKeyMiddleware:
+    """Behind a proxy no address is enough for the agent, which edits files and runs commands: its HTTP and
+    WebSocket routes want the admin credential there. Its routes go on to judge who the caller is. Plain ASGI, so
+    that no other answer of the console is wrapped."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket") and scope["path"].startswith(
+            _AGENT_PREFIX
+        ):
+            headers = Headers(scope=scope)
+            if _agent_needs_key(headers) and not _holds_agent_key(headers):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    refused = JSONResponse(
+                        {"detail": _AGENT_KEY_MESSAGE, "code": "agent_key_required"},
+                        status_code=403,
+                    )
+                    await refused(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def _agent_needs_key(headers) -> bool:
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import came_through_proxy
+
+    return bool(settings.get("YUNSHU_BEHIND_PROXY")) or came_through_proxy(headers)
+
+
+def _holds_agent_key(headers) -> bool:
+    from yunshu_common.token_compare import tokens_equal
+    from yunshu_engine import settings
+
+    presented = _presented(headers)
+    if not presented:
+        return False
+    token = settings.get("YUNSHU_AUTH_TOKEN")
+    if token and tokens_equal(presented, str(token)):
+        return True
+    return bool(_key_reader().has_scope(presented, "admin"))
+
+
 _VERDICT_TTL_S = 5.0
 _VERDICT_MAX = 256
 
@@ -160,6 +214,8 @@ async def _ask_engine(
     """What the engine this console follows says about the caller: ``(200, "")`` or ``(401|403|429, why)``;
     None when it cannot be asked. With a credential: may it read the key list (admin only)? Without one: is the
     engine open to this caller at all? A key is good only for the engine that answered."""
+    from yunshu_gateway.local_operator import came_through_proxy
+
     state = request.app.state
     cache: dict = state.verdicts
     slot = (
@@ -167,6 +223,7 @@ async def _ask_engine(
         hashlib.sha256((presented or "").encode("utf-8", "surrogatepass")).hexdigest(),
         request.client.host if request.client else "",
         request.headers.get("x-forwarded-for", ""),
+        came_through_proxy(request.headers),
     )
     now = _time.monotonic()
     held: tuple[float, tuple[int, str]] | None = cache.get(slot)
@@ -268,9 +325,16 @@ def proxy_headers(request: Request | WebSocket) -> list[tuple[str, str]]:
         chain.append(request.client.host)
     if chain:
         headers.append(("x-forwarded-for", ", ".join(chain)))
-    from yunshu_gateway.local_operator import cross_origin_write
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import came_through_proxy, cross_origin_write
 
-    if _unvouched_loopback(request) or cross_origin_write(request):
+    if (
+        _unvouched_loopback(request)
+        or cross_origin_write(request)
+        # a WebSocket carries only the two address headers on, so say what the others said
+        or came_through_proxy(request.headers)
+        or settings.get("YUNSHU_BEHIND_PROXY")
+    ):
         # A write or socket by a page of another origin is never this Mac, whatever key it claims: only the
         # engine can tell a real key from a made-up one. Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
         headers.append(("forwarded", "for=unknown"))
@@ -416,6 +480,8 @@ def create_app(
     from yunshu_gateway.middleware.host_guard import HostGuardMiddleware, origin_ok
 
     app.add_middleware(HostGuardMiddleware, bind=bind_host)
+
+    app.add_middleware(AgentKeyMiddleware)
     app.state.store = store
     app.state.poller = poller
     app.state.http = http

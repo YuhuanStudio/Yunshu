@@ -77,8 +77,8 @@ def engine():
             isinstance(mod, nn.Linear) and mod.weight.shape[-1] % 64 == 0
         ),
     )
-    from yunshu_engine.arch.qwen35.bindings import prepare
     from yunshu_engine.kernels import omlx
+    from yunshu_engine.kernels.model_bindings import prepare
 
     omlx.apply(lm, prepare(lm))
     batch_invariant.install(lm, providers=omlx.invariant_providers())

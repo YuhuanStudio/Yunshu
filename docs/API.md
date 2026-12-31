@@ -22,7 +22,7 @@ route matrix includes Files, Batches, Conversations, compaction and WebSocket de
 | POST | `/v1/evals` | [Local Evals](guides/EVALS.md): definitions, runs, cancellation and output items. |
 | POST | `/v1/realtime/client_secrets` | Ephemeral keys for the Realtime WebSocket; beta session routes are also served. `audio.input.transcription` (`{"model", "language"}`) is honoured: its `model` picks which loaded ASR engine transcribes committed audio (else the first one) and `language` is passed to engines that take a hint; native Omni realtime delivers the Thinker's transcript later as `conversation.item.input_audio_transcription.completed`. Transcription secrets (`?intent=transcription`) transcribe and never create model responses. |
 | POST | `/v1/completions` | Legacy text completion. |
-| POST | `/v1/responses` | Responses API (+ `GET /v1/responses/{id}`, `POST /v1/responses/{id}/cancel`, `DELETE /v1/responses/{id}`). |
+| POST | `/v1/responses` | Responses API (+ `GET /v1/responses/{id}`, `POST /v1/responses/{id}/cancel`, `DELETE /v1/responses/{id}`). Input content: `input_text`, `input_image`, `input_file`, and as extensions `input_audio` and `input_video` (`{"type": "input_video", "video_url": "data:video/mp4;base64,..."}`, or an http(s) URL; Chat Completions takes `video_url` and `input_video`). Another type is a 400. |
 | POST | `/v1/embeddings` | Text **and multimodal** embeddings — see [below](#post-v1embeddings-multimodal). |
 | GET | `/v1/models`, `/v1/models/{id}` | List / describe loaded models. |
 | POST | `/v1/audio/transcriptions`, `/v1/audio/translations` | ASR (Whisper, Qwen3-ASR, Cohere Transcribe 2 / Nano through mlx-audio). `language` is an ISO code (`zh-CN` style codes are reduced to `zh`); Cohere models take 14 languages, answer 400 for another one, and with no `language` detect it and report it in the response. `timestamp_granularities=["word"]` returns word times (Whisper, Cohere). A call runs in slices so the main LLM keeps decoding; see [AUX_ENGINES](guides/AUX_ENGINES.md). |
@@ -97,6 +97,10 @@ otherwise an ASR→LLM→TTS cascade. Multi-turn conversation context is preserv
 Tool-calling works on **both** paths — a tool turn emits `function_call` items and the
 spoken JSON is suppressed (the voice doesn't read the tool call aloud).
 See [examples/talk.py](../examples/talk.py) for a live mic↔speaker client.
+
+Extensions on `session`: `x_yunshu_speech_model` chooses the speech model of the cascade (it is loaded if needed), and
+its own voice names are then accepted in `voice`. `session.created` / `session.updated` report
+`x_yunshu_model` (`hears_directly`, `full_duplex` of the answering model), `x_yunshu_speech_model` and `x_yunshu_voices`.
 
 ### POST `/v1/decisions` — typed decisions (OpenAI Decisions API)
 

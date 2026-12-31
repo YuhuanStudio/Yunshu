@@ -67,8 +67,12 @@ def resolve_project(project: str) -> Path:
         raise WorkspaceError(
             "No workspace root exists. Set YUNSHU_AGENT_ROOTS to the directories the agent may work in."
         )
-    path = Path(os.path.expanduser(project)).resolve()
-    if not path.is_dir():
+    try:
+        path = Path(os.path.expanduser(project)).resolve()
+        found = path.is_dir()
+    except (OSError, ValueError):  # a name the system refuses
+        found = False
+    if not found:
         raise WorkspaceError(f"{project} is not a directory.")
     if not any(path == r or r in path.parents for r in allowed):
         raise WorkspaceError(

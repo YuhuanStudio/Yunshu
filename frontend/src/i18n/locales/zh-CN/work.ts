@@ -170,7 +170,7 @@ const work: Shape<typeof zh> = {
     "命令只能写入项目和临时文件。支持 Claude Code 和 Qwen Code，其他智能体没有这个开关。",
   "general.subagents": "子代理",
   "general.subagentsHelp":
-    "智能体可以把工作分给其他智能体。关闭对 Codex、Claude Code、Qwen Code、Kimi Code 有效；opencode 和 Gemini CLI 在这里本来就不使用。",
+    "智能体可以把工作分给其他智能体。关闭对 Codex、Claude Code、Qwen Code 有效；opencode 和 Gemini CLI 在这里本来就不使用。",
   "general.map": "项目地图",
   "general.mapHelp": "在第一个请求附上项目的文件夹清单。只有 Gemini CLI 支持。",
   "general.chat": "对话",
@@ -278,8 +278,7 @@ const work: Shape<typeof zh> = {
   "general.default.effort": "推理等级",
   "general.default.mode": "模式",
   "general.default.steps": "单次任务步数上限",
-  "general.default.stepsHelp":
-    "支持 Gemini CLI、Qwen Code、Goose、Claude Code、Kimi Code。",
+  "general.default.stepsHelp": "支持 Gemini CLI、Qwen Code、Claude Code。",
   "mode.label": "工作模式",
   "mode.build": "实现",
   "mode.plan": "规划",

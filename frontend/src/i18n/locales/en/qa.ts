@@ -33,6 +33,7 @@ const qa: Shape<typeof zh> = {
   "runs.cells": "{green} / {total}",
   "cells.title": "Not passed",
   "cells.description": "Run {run}: checks that did not pass, with the reason.",
+  "cells.none": "No checks were recorded for this run.",
   "cells.allGreen":
     "{count, plural, one {The # check} other {All # checks}} passed.",
   "coverage.title": "Coverage",

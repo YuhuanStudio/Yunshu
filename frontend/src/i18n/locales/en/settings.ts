@@ -72,7 +72,7 @@ const settings: Shape<typeof zh> = {
   "appearance.languageHelp": "Saved in this browser; applies immediately.",
   "permissions.title": "Model action permissions",
   "permissions.description":
-    "Loading and unloading need permission from the server. On a 401, use the YUNSHU_AUTH_TOKEN the server was started with. This page does not change engine launch options or turn authentication off.",
+    "Loading and unloading need permission from the server. On a 401, enter an admin key. This page does not change engine launch options or turn authentication off.",
   "admin.cancel": "Cancel",
   "admin.dismiss": "Dismiss",
   "admin.error.network":

@@ -21,6 +21,10 @@ DELEGATES = {
     "Qwen21ImageEngine.generate_image_stream",  # raises NotImplementedError
     "Qwen21ImageEngine.generate_controlled_image",  # raises NotImplementedError
     "Qwen21ImageEngine.inpaint",  # raises NotImplementedError
+    "MfluxImageEngine.generate",  # -> generate_image (tracked)
+    "MfluxImageEngine.generate_image_stream",  # raises NotImplementedError
+    "MfluxImageEngine.generate_controlled_image",  # refuses
+    "MfluxImageEngine.inpaint",  # refuses
 }
 LIFECYCLE = {"start", "stop", "run_on_mlx"}
 
@@ -31,6 +35,7 @@ def _engines() -> list[type]:
     for mod in (
         "image_engine",
         "qwen21_image_engine",
+        "mflux_image_engine",
         "tts_engine",
         "asr_engine",
         "vl_embedding_engine",

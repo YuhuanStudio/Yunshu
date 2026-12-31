@@ -113,6 +113,8 @@ from .stage_profile import RoundProfile
 
 logger = logging.getLogger(__name__)
 
+LIVE_SLICE_S = 0.02  # how long live rows run between two turns of the other rows
+
 MAX_DECODE_TOKENS = MAX_WINDOW  # pending token + up to 7 drafts
 FINISH_STEPS = (
     4  # extra prefill steps a step may run for rows within a chunk of their end
@@ -872,6 +874,9 @@ class RoundDriver:
             # a divergence cut depends on the recent prompts (history), so only a split-invariant plan may take it
             self._plan_manager.divergence_cuts = bool(layer.aligned_spans)
         self.rows: list[_Row] = []
+        from .duplex import DuplexRows
+
+        self.duplex = DuplexRows()
         self._pending_join: list = []  # rows with their first token out, not yet in the decode batch
         self._pending_heads: dict = {}
         self._lazy_ids: dict[
@@ -2561,7 +2566,10 @@ class RoundDriver:
         return False
 
     def busy(self) -> bool:
-        return bool(self.rows or self.recovery.paused)
+        live = self.__dict__.get("duplex")
+        return bool(
+            self.rows or self.recovery.paused or (live is not None and live.ready)
+        )
 
     def live_kv_arrays(self) -> list:
         """The device arrays the rows hold right now, each once: the decode batch's own (slot buffers, GDN / conv state, drafter
@@ -3007,6 +3015,13 @@ class RoundDriver:
 
         def work() -> list[Event]:
             self.recovery.resume()
+            live = self.__dict__.get("duplex")
+            if live is not None and live.ready and (not self.rows or not live.served):
+                live.served = True
+                live.step_for(LIVE_SLICE_S)
+                return []
+            if live is not None:
+                live.served = False
             return self._step_impl()
 
         return self._guarded(work)
@@ -3030,6 +3045,10 @@ class RoundDriver:
             self.recovery.raise_late()  # of work since the last step
             return work()
         except Exception as exc:
+            if live := self.__dict__.get("duplex"):
+                # Live acoustic/recurrent state cannot be replayed from a text
+                # transcript. Refuse it explicitly if device state was lost.
+                live.close(f"Duplex device state lost: {exc}")
             return self.recovery.recover(exc, self._emitted)
         finally:
             # an idle server makes no next step: what only a failing step needs would keep the last requests until then

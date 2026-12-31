@@ -211,9 +211,14 @@ test("skills come in from a .zip; an encrypted or broken one says so", async ({
   page,
 }) => {
   await open(page, "settings/skills");
-  const file = page.getByTestId("skill-file");
-  const put = (name: string, buffer: Buffer) =>
-    file.setInputFiles({ name, mimeType: "application/zip", buffer });
+  const put = async (name: string, buffer: Buffer) => {
+    await page.getByRole("button", { name: "新增" }).click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByTestId("skill-from-file").click();
+    await (
+      await chooser
+    ).setFiles({ name, mimeType: "application/zip", buffer });
+  };
   await put(
     "two.skill",
     zip([

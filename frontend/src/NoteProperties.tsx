@@ -14,6 +14,7 @@ import {
   Input,
   Picker,
   toast,
+  Pressable,
 } from "@yuhuanowo/yunui";
 import { InspectorRow, InspectorSection } from "@yuhuanowo/yunui/patterns";
 import { ChevronRight, Pencil, Trash2 } from "lucide-react";
@@ -283,14 +284,13 @@ export function NoteProperties({
                 })
               }
             >
-              <button
-                type="button"
+              <Pressable
                 className="cursor-pointer"
                 title={t("notes.findTag", { tag })}
                 onClick={() => onTag(tag)}
               >
                 #{tag}
-              </button>
+              </Pressable>
             </Badge>
           ))}
           {adder(t("notes.addTag"), tags, addTag)}

@@ -159,7 +159,7 @@ def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
     monkeypatch.setattr(mod, "_is_armed", lambda: True)
     monkeypatch.setattr(mod, "is_row_exact_armed", lambda: False)
     decline(monkeypatch, "verify.qmm", "sg8", "mma", "vk")
-    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.model_bindings import prepare
 
     ql = nn.QuantizedLinear(64, 64, bias=False, group_size=64, bits=4)
     model = nn.Module()
@@ -208,7 +208,7 @@ def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
 
     monkeypatch.setattr(q35_lang, "_qwen3_5_left_padded_attention", stock)
     monkeypatch.setattr(split, "_PATCHED", False)
-    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.model_bindings import prepare
 
     model = nn.Module()
     verifier = prepare(model)

@@ -4,6 +4,7 @@ to the file in ``FAKE_ACP_LOG``, one JSON message per line."""
 import json
 import os
 import sys
+import time
 
 MODES = os.environ.get("FAKE_ACP_MODES", "default,plan,auto").split(",")
 # how modes are offered: ACP session modes, a config option, or a slash command of an extension
@@ -14,6 +15,9 @@ BIG = "x" * (3 * 1024 * 1024)
 mode = MODES[-1]
 asked: dict[str, int] = {}  # permission request id -> prompt id
 waiting = None  # a prompt that waits for session/cancel
+reached: dict[str, int] = {}  # client request id -> prompt id
+refused: list[int] = []
+deaf: list[int] = []  # prompts that never end
 
 
 def send(obj):
@@ -175,6 +179,86 @@ def prompt(rid, text):
         )
     elif word == "edit":
         ask(rid, edit(rest))
+    elif word == "patch":  # one edit of several files, named by the prompt
+        ask(
+            rid,
+            {
+                "toolCallId": "p1",
+                "title": "patch",
+                "kind": "edit",
+                "content": [
+                    {"type": "diff", "path": p, "newText": f"{p}\n"}
+                    for p in rest.split()
+                ],
+            },
+        )
+    elif word == "reach":  # asks the client for files and a terminal of its own
+        for n, (name, params) in enumerate(
+            [
+                ("fs/read_text_file", {"path": "/etc/hosts"}),
+                ("fs/write_text_file", {"path": "/tmp/x", "content": "x"}),
+                ("terminal/create", {"command": "ls"}),
+            ]
+        ):
+            reached[f"r{n}"] = rid
+            send(
+                {
+                    "id": f"r{n}",
+                    "method": name,
+                    "params": {"sessionId": "s1", **params},
+                }
+            )
+    elif word in ("leave", "leave-and-die"):  # asks, and ends without waiting
+        update({"sessionUpdate": "tool_call", "status": "pending", **edit("a.txt")})
+        send(
+            {
+                "id": f"l{rid}",
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "s1",
+                    "toolCall": {"toolCallId": "e1"},
+                    "options": [{"optionId": "y", "name": "y", "kind": "allow_once"}],
+                },
+            }
+        )
+        if word == "leave":
+            done(rid)
+        else:
+            sys.exit(3)
+    elif word == "late":  # asks after its turn has ended
+        done(rid)
+        send(
+            {
+                "id": "late",
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "s1",
+                    "toolCall": {"toolCallId": "z1", "title": "bash"},
+                    "options": [{"optionId": "y", "name": "y", "kind": "allow_once"}],
+                },
+            }
+        )
+    elif word == "deaf":  # takes no notice of being stopped
+        ask(
+            rid,
+            {
+                "toolCallId": "d1",
+                "title": "bash",
+                "kind": "execute",
+                "rawInput": {"command": "sleep 9"},
+            },
+        )
+        deaf.append(rid)
+    elif word == "hang-up":  # stops talking and stays alive
+        os.close(1)
+        time.sleep(60)
+    elif word == "complain":  # an error that quotes the credential it was given
+        send(
+            {
+                "id": rid,
+                "error": {"code": -32000, "message": f"bad key {rest}"},
+            }
+        )
     elif word == "switch":
         update({"sessionUpdate": "current_mode_update", "currentModeId": rest})
         say("switched")
@@ -248,9 +332,15 @@ for line in sys.stdin:
         if waiting is not None:
             done(waiting, "cancelled")
             waiting = None
+    elif method is None and rid in reached:
+        turn = reached.pop(rid)
+        refused.append(msg.get("error", {}).get("code", msg.get("result")))
+        if not reached:
+            say(" ".join(map(str, refused)))
+            done(turn)
     elif method is None and rid in asked:
         turn = asked.pop(rid)
-        if turn != waiting:
+        if turn != waiting and turn not in deaf:
             outcome = msg["result"]["outcome"]
             say(outcome.get("optionId") or outcome["outcome"])
             done(turn)

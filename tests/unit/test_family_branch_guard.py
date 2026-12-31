@@ -273,6 +273,10 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         1,
         "PATCH: the Qwen3.5 GDN prefill helper import from mlx_vlm (the forward moved to blocks/gdn_split.py in own6)",
     ),
+    "yunshu_engine/kernels/model_bindings.py": (
+        3,
+        "PATCH: clones the helpers of mlx_vlm.models.qwen3_5 per model; moved out of arch/qwen4 because three families bind it",
+    ),
     "yunshu_engine/kernels/gdn_qk_eps.py": (
         6,
         "PATCH: Qwen3_5GatedDeltaNet is the class whose q/k epsilon it patches",
@@ -290,7 +294,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: the two apply_qwen35_* patch entry points (the kernel package's public names)",
     ),
     "yunshu_engine/kernels/omlx/gdn_prework.py": (
-        14,
+        12,
         "PATCH+OWN: Qwen3.5 GDN prework (its Qwen4 half is deleted; the q4 tree is the Flash-Next one, see test_path_census F14); +1 its install_registry.register row names the qwen35 uninstall",
     ),
     "yunshu_engine/kernels/omlx/gdn_verify_fused.py": (
@@ -314,7 +318,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: the Metal kernel names of the Qwen4 hyper-connection prefill (omlx_qwen4_hc_prefill_*), copied from oMLX",
     ),
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py": (
-        195,
+        193,
         "PATCH+OWN: the Flash-Next tree of the fused GDN prework (its Metal source shares kernels/gdn_msl with the Qwen3.5 tree); +1 its install_registry.register row names the qwen35 uninstall; "
         "+11 the batched verify launch (SPEC-27 lever d): its kernel/launch/source builder names, its kernel-name string, its kernel-cache dict, and the four shared names its source builder references (verify step source, states write, decode header, deferred-states flag)",
     ),
@@ -334,10 +338,6 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/blocks/gdn_split.py": (
         3,
         "OWN: the owned split-prefill GDN body imports mlx_vlm.models.qwen3_5 language helpers (Qwen3.5 / Flash-Next share the GatedDeltaNet class)",
-    ),
-    "yunshu_engine/blocks/kv.py": (
-        1,
-        "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the batch-invariant forward class",
     ),
 }
 # Family-name BRANCHES (comparison / startswith / match against a family string) in kernels/ and blocks/: file -> (lines, reason).

@@ -10,8 +10,8 @@ def test_apply_installs_and_is_idempotent(monkeypatch):
     import mlx.nn as nn
     import mlx_vlm.speculative.mtp as mtp
 
-    from yunshu_engine.arch.qwen35.bindings import prepare
     from yunshu_engine.kernels import omlx
+    from yunshu_engine.kernels.model_bindings import prepare
     from yunshu_engine.kernels.omlx import verify_qmm
 
     model = nn.Module()

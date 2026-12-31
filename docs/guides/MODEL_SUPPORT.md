@@ -178,6 +178,11 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 
 `Lance-3B-bf16` is an image-to-image specialist, not a chat checkpoint: the server never became ready within 174 s (the reason was not captured; not re-run). Qwen3.5-4B (broken Hugging Face cache link), DeepSeek-V4-Flash and Qwen3.8-Flash-Next were not run.
 
+**Gemma 4 E4B at 4 bits and audio: put the text before the recording.** The engine keeps the order of the message's parts.
+With the audio part before the text part this checkpoint often repeats the instruction instead of transcribing (word error rate
+0.126 on 40 LibriSpeech clips, against 0.052 with the text first). Plain mlx-vlm does the same (0.126 / 0.051), so it is the 4-bit
+checkpoint, not the engine; the bf16 checkpoint and E2B at 4 bits hold up in both orders.
+
 ## Inkling-2-Mini (Thinking Machines, `inkling2_loop`)
 
 A looped mixture-of-experts model: 24 layers whose middle 12 (layers 6 to 17) run three times per token (48 layer applications, one KV cache per application), 128 experts with 8 routed per token, 26.4B parameters of which 3.4B are active per pass. Twenty layers attend over a 1024-token window and four (5, 11, 17, 23) are global; context is 1,048,576 tokens. Text and images in, text out. Apache-2.0 plus the vendor's acceptable-use policy. It runs on the generic layer with no family code in the engine; the output framing, tool format and reasoning ladder come from the checkpoint's own template.

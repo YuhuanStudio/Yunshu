@@ -119,7 +119,7 @@ if dflash_path:
 else:
     drafter, draft_kind = _load_drafter_in_memory(model_dir), "mtp"
 lm = model.language_model
-from yunshu_engine.arch.qwen35.bindings import prepare
+from yunshu_engine.kernels.model_bindings import prepare
 
 verifier = prepare(lm)
 qwen35_verify_linear.apply(verifier)
