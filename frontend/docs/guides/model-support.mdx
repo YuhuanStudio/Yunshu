@@ -55,7 +55,7 @@ Detection runs on the model folder. The extra column names the optional install 
 | Reranking and scoring | Cross-encoder rerankers, sequence-classification heads | `POST /v1/rerank`, `POST /v1/classify`, `POST /v1/score` | depends on the model (`embeddings` or `vision`) | <Support status="supported">supported</Support> |
 | Image generation | Z-Image, Qwen-Image, FLUX.2 klein, SeedVR2 | `POST /v1/images/generations`, `POST /v1/images/edits`, `POST /v1/images/variations` | `imagegen` | <Support status="supported">supported</Support> |
 | Typed decisions | Clef / Clef-flash joint schema heads | `POST /v1/decisions` | `vision` | <Support status="partial">partial</Support> |
-| Video generation | MiniMax-H3 | `POST /v1/videos` | none | <Support status="supported">supported</Support> |
+| Video generation | MiniMax-H3 | `POST /v1/videos` | `audio` | <Support status="supported">supported</Support> |
 | Standalone speech-to-speech | Voice conversion, speech enhancement models | none | | <Support status="unsupported">not supported</Support> |
 
 Notes on the partial rows:

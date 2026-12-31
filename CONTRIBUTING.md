@@ -23,7 +23,7 @@ checkout, pick just the extras you need instead of `--all-extras`:
 
 ```bash
 uv sync --extra omni          # mlx-vlm + torch — native Qwen3-Omni speech-to-speech (a supported capability)
-uv sync --extra vision        # mlx-vlm (VLM / OCR)
+uv sync --extra vision        # Pillow (image input, OCR)
 uv sync --extra audio         # mlx-audio (ASR / TTS / Realtime voice cascade)
 uv sync --extra generation    # torch + Pillow (image generation)
 uv sync --extra embeddings    # mlx-embeddings (/v1/embeddings, /v1/rerank)
@@ -166,7 +166,6 @@ for a free port. Never stop a user's server to make a test fit.
 `gpuq submit --gate` moves a gate ahead of same-priority backlog. Declared short
 jobs (`--timeout` <=10 minutes or `--short`) may interleave between long cells,
 without preempting active work. See `scripts/dev/gpuq --help` for current options.
-On the M3 helper, `scripts/dev/m3_provision_srt.sh` installs the `srt` sandbox CLI and a standalone Node into the helper checkout's git-excluded `.m3-home/` and copies the Qwen vocab-only GGUF; `m3run` then exports `YUNSHU_TEST_SRT_BIN` and `QWEN_VOCAB_GGUF` when those files exist, so the code-execution tests and the CPU-lane tests (a tiny Qwen tokenizer built from that GGUF by `tests/support/cpu_models.py`) run there instead of skipping. The suite carries a skip budget (the run fails with `SKIP BUDGET EXCEEDED` above it); the remaining skips are hardware-only (M5 GPU / NAX / gpuq-only) or need M5-only data.
 Documentation-only changes can use `scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>` without GPU jobs (CPU only; it maps the changed modules to unit tests).
 
 For release planning, `scripts/dev/release_check <commit-sha> --dry-run` prints the

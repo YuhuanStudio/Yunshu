@@ -190,7 +190,6 @@ Yunshu 是本機推論引擎，專為執行託管服務而存在的 API 沒有�
 | `/v1/assistants`、`/v1/threads`、`/v1/threads/{id}/runs` | OpenAI（舊版） | 已由 Yunshu 提供的 Responses API 取代。 |
 | `/v1/vector_stores` | OpenAI | 不提供託管向量庫。Responses 的 `file_search` 可搜尋已上傳文字與 PDF；向量檢索請搭配 embeddings 與自己的索引。 |
 | `/v1/uploads` | OpenAI | 未實作分段的 multipart 上傳。`POST /v1/files` 接受單次上傳。 |
-
 | `/v1/organizations/*`、`/v1/skills` | Anthropic | 帳號與託管技能的管理在本機不存在。 |
 | computer use 與 memory 工具 | Anthropic 與 OpenAI | 託管工具，在本機沒有意義。用戶端的 function tools 可正常使用。 |
 

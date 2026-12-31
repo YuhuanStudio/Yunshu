@@ -55,6 +55,21 @@ description: Claude Code、Codex CLI 与 opencode 实际会调用什么、Yunshu
 | `POST /v1/chat/completions`，`stream_options: {include_usage: true}` | 每一回合；生成标题时先发一个 `reasoning_effort: "low"` 的请求；请求头 `x-session-id`、`x-session-affinity` | 已支持 |
 | `/models` | 不会获取；限制来自 `provider.*.models.*.limit` | `yunshu launch opencode` 会写入这些值 |
 
+### 较新的字段与标头
+
+来自这三个工具的最新版本。Yunshu 用不到的一律接受，不会因此拒绝请求。
+
+| 字段或标头 | 来源 | Yunshu |
+|---|---|---|
+| `anthropic-beta: thinking-display-updates-2026-08-18`、`anthropic-beta: advanced-tool-use-2025-11-20` | Claude Code | 接受；不认识的 beta 不会被拒绝 |
+| `/v1/messages` `thinking.display` | Claude Code | `omitted` 与 `updates` 隐藏思考内容；`summarized` 或没有给则显示 |
+| `/v1/messages` `tools[].defer_loading` | Claude Code | 接受；工具仍留在提示里。Responses 的 `tool_search` 会照做 |
+| `x-opencode-session-id` | opencode | 忽略：前缀缓存按内容匹配 |
+| `/v1/responses` `input[].status` | Codex | 接受并忽略 |
+| `/v1/responses` 的 `custom` 工具与 `tools[].format`（`tools[].format.type`：`grammar`、`tools[].format.syntax`、`tools[].format.definition`） | Codex（`apply_patch`） | 支持：由语法决定工具输入的形式；调用以 `custom_tool_call` 返回 |
+| `/v1/responses` `client_metadata.originator` 与同组的标识 | Codex | 接受并忽略 |
+| `x-codex-exclude`、`x-codex-exclude-stream-fields` | Codex | 忽略：始终返回完整响应 |
+
 ## 保证
 
 下方的功能矩阵使用以下标签：**可用**（已验证，并列出证据）、**部分**、**缺少**、**n/a**（agent 从不要求）。证据：“E2E”是真实的固定版本 agent 搭配真实 Yunshu、启动辅助工具的配置与抓取代理；“SDK”是官方 SDK 搭配真实服务器；“unit”是以假对象（fake）替代真实组件的 `tests/unit`。

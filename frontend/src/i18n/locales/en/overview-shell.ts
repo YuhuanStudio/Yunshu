@@ -33,8 +33,9 @@ const overview: Shape<typeof zh> = {
   "host.thermalNormal": "Normal",
   "host.thermalLimited": "Limited {pct}%",
   "host.thermalLimitedPlain": "Limited",
-  "prefill.cached": "Cache hit {n} tokens",
-  "prefill.computed": "Computed {n} tokens",
+  "prefill.cached": "Cache hit {n, plural, one {{n} token} other {{n} tokens}}",
+  "prefill.computed":
+    "Computed {n, plural, one {{n} token} other {{n} tokens}}",
   "prefill.value": "{cached} cached + {done} computed of {prompt} tokens",
   "prefill.valueNoCache": "{done} computed of {prompt} tokens",
   "health.reason.servingPaused":

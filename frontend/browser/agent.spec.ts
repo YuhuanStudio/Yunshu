@@ -337,6 +337,8 @@ test("sessions stand in the left column; the permission is a composer mode; clos
   await open(page);
   const list = page.getByTestId("agent-sessions");
   await expect(list.locator("[data-id]")).toHaveCount(0);
+  // the row of the composer has its place once the agents are known
+  await expect(page.getByTestId("agent-toolbar")).toContainText("opencode");
   await page
     .getByRole("button", { name: /修改前先問|Ask before edits/ })
     .click();
@@ -458,4 +460,83 @@ test("a picture given to an agent is shown before it is sent and in the message"
     [64, 64],
   ]);
   await shot(page, "picture-sent");
+});
+
+test("what waits for one session never goes to another that is opened meanwhile", async ({
+  page,
+}) => {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  await mockAgent(page, events, calls);
+  let busy = true;
+  await page.route("**/v1/yunshu/agent/sessions", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          json: {
+            data: [
+              summary({ state: "running" }),
+              summary({ id: "s2", project: "/p" }),
+            ],
+          },
+        })
+      : route.fallback(),
+  );
+  await page.route("**/v1/yunshu/agent/sessions/*/events*", (route) => {
+    const one = route.request().url().includes("/s1/");
+    const states = one ? (busy ? ["running"] : ["running", "idle"]) : ["idle"];
+    const told = [
+      { seq: 1, type: "user", text: one ? "first" : "second" },
+      ...states.map((state, i) => ({ seq: i + 2, type: "status", state })),
+    ];
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: told
+        .map((e) => `id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`)
+        .join(""),
+    });
+  });
+  await open(page);
+  const sent = () => calls.filter((c) => c.url.endsWith("/messages"));
+  const chat = page.getByTestId("agent-chat");
+  await expect(chat).toContainText("first");
+  const box = page.getByTestId("agent").locator("textarea").first();
+  await box.fill("only for the first");
+  await box.press("Enter");
+  await expect(page.getByText("only for the first")).toBeVisible();
+  const list = page.getByTestId("agent-sessions");
+  await list.locator('[data-id="s2"]').click();
+  await expect(chat).toContainText("second");
+  await expect(page.getByText("only for the first")).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  expect(sent()).toEqual([]);
+  busy = false;
+  await list.locator('[data-id="s1"]').click();
+  await expect
+    .poll(() => sent().map((c) => c.url))
+    .toEqual(["/sessions/s1/messages"]);
+});
+
+test("stopped before the session was made, the agent is asked nothing", async ({
+  page,
+}) => {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  await mockAgent(page, events, calls);
+  let made = () => {};
+  const held = new Promise<void>((go) => (made = go));
+  const closed: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "DELETE") closed.push(new URL(r.url()).pathname);
+  });
+  await page.route("**/v1/yunshu/agent/sessions", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.fallback();
+  });
+  await open(page);
+  await begin(page);
+  const box = page.getByTestId("agent").locator("textarea").first();
+  await expect(box).toHaveValue("");
+  await page.keyboard.press("Escape");
+  made();
+  await expect(box).toHaveValue("fix the calculator");
+  await expect.poll(() => closed.length).toBe(1);
+  expect(calls.filter((c) => c.url.endsWith("/messages"))).toEqual([]);
 });

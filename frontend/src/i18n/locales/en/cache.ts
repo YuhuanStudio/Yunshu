@@ -81,7 +81,7 @@ const cache: Shape<typeof zh> = {
   "life.desc":
     "Counts since the engine started (/debug/kv-cache). The engine reports how many per kind, not a reason per event, and nothing links to a single request.",
   "life.model": "Model: {model}",
-  "life.entries": "{n} entries",
+  "life.entries": "{n, plural, one {{n} entry} other {{n} entries}}",
   "life.bytes.ram": "RAM {size}",
   "life.bytes.warm": "Warm {size}",
   "life.bytes.warmRaw": "(about {size} before compression, ≈ estimate)",

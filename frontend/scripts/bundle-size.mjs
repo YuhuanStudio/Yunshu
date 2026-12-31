@@ -32,6 +32,8 @@ export const ENTRY_BUDGET_KB = 240;
 // 342 since 12-23: stored chats, defaults per model and the wait after a memory refusal.
 // 343 since YunUI 0.3.0: its file, confirm and capability words in the console's languages (measured 342.3 KB).
 export const PLAYGROUND_BUDGET_KB = 343;
+// The agent page: the pictures and files of a message are drawn as tiles (measured 318.8 KB, 2027-01-01).
+export const AGENT_BUDGET_KB = 320;
 // Fumadocs and the OpenAPI playground are only loaded inside Docs. The shell
 // and all other routes retain their existing budgets. Docs carries fumadocs' own layout
 // (sidebar drawer, page tree, table of contents, footer; 328 KB measured 2026-10-28)
@@ -39,7 +41,11 @@ export const PLAYGROUND_BUDGET_KB = 343;
 export const DOCS_BUDGET_KB = Object.freeze({ ApiReference: 650, Docs: 340 });
 export const budgetForRoute = (name) =>
   DOCS_BUDGET_KB[name] ??
-  (name === "Playground" ? PLAYGROUND_BUDGET_KB : BUDGET_KB);
+  (name === "Playground"
+    ? PLAYGROUND_BUDGET_KB
+    : name === "Agent"
+      ? AGENT_BUDGET_KB
+      : BUDGET_KB);
 
 /** Static `import ... from "./x.js"` and `import "./x.js"` edges of one chunk (dynamic imports excluded). */
 export function staticImports(code) {

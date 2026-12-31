@@ -14,14 +14,17 @@ const LONG_PASTE = 1500;
 export function useComposerExtras<T>(
   /** Stops the reply being written; what is then at the head of the queue goes next. */
   interrupt?: () => void,
+  /** Whose messages these are, where one composer serves several chats: only those are shown and sent. */
+  mine: (extra: T) => boolean = () => true,
 ) {
-  const [queue, setQueue] = useState<{ id: string; text: string; extra: T }[]>(
-      [],
-    ),
+  const [waiting, setQueue] = useState<
+      { id: string; text: string; extra: T }[]
+    >([]),
     [pastes, setPastes] = useState<
       { id: string; name: string; meta: string; text: string }[]
     >([]),
     [quote, setQuote] = useState<{ text: string; messageId?: string }>();
+  const queue = waiting.filter((q) => mine(q.extra));
   const queueProps: ChatComposerProps["queue"] = queue.length
     ? {
         items: queue.map((q) => ({ id: q.id, text: q.text })),
@@ -38,7 +41,10 @@ export function useComposerExtras<T>(
             }
           : undefined,
         onReorder: (ids) =>
-          setQueue((q) => ids.map((id) => q.find((x) => x.id === id)!)),
+          setQueue((q) => [
+            ...ids.map((id) => q.find((x) => x.id === id)!),
+            ...q.filter((x) => !ids.includes(x.id)),
+          ]),
       }
     : undefined;
   const longPaste: ChatComposerProps["longPaste"] = {
@@ -88,13 +94,20 @@ export function useComposerExtras<T>(
     },
     /** A stopped reply sends nothing unasked: what waited comes out, for the host to put back in the composer. */
     drain() {
-      if (queue.length) setQueue([]);
+      if (queue.length)
+        setQueue((q) => q.filter((x) => !queue.some((y) => y.id === x.id)));
       return queue;
+    },
+    /** The cards beside the words, to be kept with the chat they were made in. */
+    cards: { pastes, quote },
+    showCards(kept?: { pastes: typeof pastes; quote: typeof quote }) {
+      setPastes(kept?.pastes ?? []);
+      setQuote(kept?.quote);
     },
     /** The message at the head leaves the queue to be sent. */
     next() {
       const head = queue[0];
-      if (head) setQueue((q) => q.slice(1));
+      if (head) setQueue((q) => q.filter((x) => x.id !== head.id));
       return head;
     },
   };

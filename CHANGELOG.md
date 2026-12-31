@@ -90,7 +90,7 @@ In detail:
   Messages. There is no setting that restores the old behaviour.
 - `YUNSHU_FILES_TTL_DAYS`, when set, now also deletes finished batches and their results (Message Batches included)
   that many days after they ended. Unset (the default) deletes nothing.
-- `/v1/images/edits` with a `mask` is a 400: it was dropped and the whole image changed.
+- `/v1/images/edits` with a `mask` is a 400 on a model that cannot use one: it was dropped and the whole image changed.
 - A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
   function the client declared.
 - `yunshu eval` has no accuracy any more: `--json` drops `accuracy`, `average_accuracy` and `category_scores` (it says `smoke_check`, `correct`, `total`), and `--quick` is gone.
@@ -132,7 +132,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - MCP servers have icons: their service's own, or one you choose (Settings → MCP servers → Change icon). Menus that list models and agents show icons too. The log page takes the height of the window. The engine's pages ask for the admin key once, for all of them. With opencode, the Agent page shows a change before it asks to allow it.
 - The console answers in HTTPS too when it listens on the network, with a certificate it makes itself, so a phone or a laptop can use the microphone and the camera. Changing over takes chats, notes and settings along.
 - **Live talk in full duplex** with MiniCPM-o 5.5: it listens while it speaks, you can cut in, it sees your camera or screen second by second, uses tools and hands long work to an agent while the talk goes on. In the console and over `/v1/realtime` with an ordinary OpenAI client.
-- MiniCPM-o 5.5: chat with text, pictures and recordings, and spoken answers in Chinese and English. `/v1/chat/completions` with `modalities: ["text", "audio"]`, `/v1/omni/speech/stream` and the Realtime API speak while the answer is being written: the first sound comes 0.75 s after the request (median of 40 short answers on an M5 Max). Traditional Chinese is shown as written and spoken correctly. `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` prepare a checkpoint. Its live mode (listening while it talks) is not served yet.
+- MiniCPM-o 5.5: chat with text, pictures and recordings, and spoken answers in Chinese and English. `/v1/chat/completions` with `modalities: ["text", "audio"]`, `/v1/omni/speech/stream` and the Realtime API speak while the answer is being written: the first sound comes 0.75 s after the request (median of 40 short answers on an M5 Max). Traditional Chinese is shown as written and spoken correctly. `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` prepare a checkpoint.
 - `POST /v1/chat/completions` returns spoken answers of Qwen3-Omni and MiniCPM-o 5.5: WAV or PCM for a complete reply, PCM in the stream.
 - A model says where its build comes from: the engine looks a local folder up on the Hugging Face Hub (proved by the sizes of its weight files, not by its name) and the model page shows the repository, who quantized it and with what, and the original model with its introduction, licence and languages. New: `GET /v1/yunshu/models/{id}/hub`. `YUNSHU_HUB_LOOKUP` turns it off; only public repository names are sent.
 - Messages streams mark cut blocks as incomplete when resumption is enabled.
@@ -150,7 +150,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Fill-in-the-middle: `suffix` on `/v1/completions` for models whose tokenizer declares it.
 - Codex's remote compaction (a `compaction_trigger` item) is answered with one compaction item.
 - Console: live conversation, started from the chat's or the agent's message box, hands-free or while a key is held, with captions, camera and screen, and work handed to the background; its choices are in **Settings → Live conversation**.
-- Console: Qwen Code and Gemini CLI beside the four agents above. Each writes and runs only after you allow it; a project's own settings cannot allow anything. The engine's tools can be lent to an agent for a session.
+- Console: Qwen Code and Gemini CLI beside opencode, Codex, Claude Code and pi. Each writes and runs only after you allow it; a project's own settings cannot allow anything. The engine's tools can be lent to an agent for a session.
 - Console: `@` names a tool, a skill, a note or a file in the message box; sound and video can be attached; an answer can be translated, read aloud, kept as a note or taken to another page; your own message can be copied or gone back to; search finds words inside chats.
 - Console: pages for projects, groups of models that talk together, notes, and all works.
 - Downloads can be paused, resumed and moved to the front, in the console and through the API.
@@ -186,9 +186,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - BGE-M3 sparse scores and ColBERT vectors at `/pooling`, in vLLM's task format.
 - Realtime voice: Fish Audio's Realtime1-Mini-Thinker and Drama-3 (you supply the checkpoints), saved voices over the Realtime socket and `/v1/audio/speech`, and, opt-in (`YUNSHU_REALTIME_AUDIO_INPUT=direct`), a chat model that hears the audio itself instead of a transcript.
 - Yunshu's own MCP server speaks the current protocol versions, and a client can wait for work that takes minutes instead of polling.
-<!-- Uncomment only when live talk has passed its release checks; then drop "Its live mode (listening while it talks) is not served yet." from the MiniCPM-o line.
 - MiniCPM-o 5.5 live talk on `/v1/realtime`: it listens while it speaks, can be interrupted by voice, takes camera or screen pictures and uses tools meanwhile. Chinese and English; no WebRTC, no voice of your own, no echo cancellation yet.
--->
 - While a request is being generated, the Mac does not idle-sleep (`YUNSHU_PREVENT_SLEEP`, on by default).
 
 ### Changed
@@ -245,7 +243,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A message with a picture, video or sound reaches the chat template with its text parts as they were sent, as the model maker's own processor does: the engine no longer joins neighbouring parts or adds a space after the medium.
 - A console updated while it runs no longer tells the new page that a newer version exists.
 - A turn that follows its own reply no longer reads a checkpoint of the conversation from the SSD first and then throws it away: the held reply reaches farther (about 250 ms of a turn a few seconds after the last at 150K tokens).
-- A chat that arrives while a background request (a worker agent, a batch) is at work no longer waits for that turn: on the packed Qwen3.5 layer the background turn reads its prompt in short steps and looks for it between them (9B at 200K tokens: median first token 196 ms before, about 100 ms now), and does not start a new one within 1.5 seconds of the last chat (`YUNSHU_BACKGROUND_LINGER_S`). `queue_wait_ms` now includes the wait for the GPU thread before the request could be submitted. A job outside the server (gpuq) is stopped when a request is counted, not up to two seconds later.
+- A chat that arrives while a background request (a worker agent, a batch) is at work no longer waits for that turn: on the packed Qwen3.5 layer the background turn reads its prompt in short steps and looks for it between them (9B at 200K tokens: median first token 196 ms before, about 100 ms now), and does not start a new one within 1.5 seconds of the last chat (`YUNSHU_BACKGROUND_LINGER_S`). `queue_wait_ms` now includes the wait for the GPU thread before the request could be submitted. A job outside the server is stopped when a request is counted, not up to two seconds later.
 - A prefix cache on the SSD is no longer shared between two values of `YUNSHU_QUANT_CONFIG` (weights quantized in memory), nor between two shares of the ANE feed-forward split.
 - Voice cloning: a relative `ref_audio` path names a file under `YUNSHU_MEDIA_DIR` only; it was opened below the directory the server runs in. A recording that cannot be decoded leaves no temporary file, and a long one no longer stops the server while it is read.
 - A long conversation with a picture no longer holds the server before each reply: its prompt was read once for every stored turn (2.4 s seen).

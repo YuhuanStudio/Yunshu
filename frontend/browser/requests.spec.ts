@@ -135,8 +135,12 @@ function installFixture(page: Page, recent: Recent[] | null = null) {
       page.route("**/v1/**", async (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === "/v1/yunshu/status") return json(route, 200, status());
-        // The shell may also ask for the history ring and the memory ledger; this page uses neither.
-        if (path === "/v1/yunshu/history" || path === "/v1/yunshu/memory")
+        // The shell may also ask for the history ring, the memory ledger and whether the engine pages are open; this page uses neither.
+        if (
+          path === "/v1/yunshu/history" ||
+          path === "/v1/yunshu/memory" ||
+          path === "/v1/yunshu/logs"
+        )
           return json(route, 404, { detail: "Not Found" });
         if (path === "/v1/yunshu/requests/recent") {
           recentCalls.push(route.request().url());

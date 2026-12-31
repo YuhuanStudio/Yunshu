@@ -42,7 +42,7 @@ CLIS_LATEST = Path(
     os.environ.get("AGENTIC_CLIS_LATEST", str(host.BUILD_ROOT / "agentic-clis-latest"))
 )
 PINNED_CENSUS = os.environ.get("AGENTCOMPAT_PINNED_CENSUS", "")
-DOC = REPO / "docs" / "guides" / "AGENT_COMPAT.md"
+DOC = REPO / "frontend" / "docs" / "developers" / "agent-compat.mdx"
 M3_MODELS_DIR = str(host.MODELS_PRIMARY)
 SSH = [
     "ssh",
@@ -171,7 +171,7 @@ def stage_census(out: Path) -> dict:
         x
         for x in (
             f"failed sessions {bad}" if bad else "",
-            f"{len(gaps)} census items not in AGENT_COMPAT.md" if gaps else "",
+            f"{len(gaps)} census items not in agent-compat.mdx" if gaps else "",
         )
         if x
     )

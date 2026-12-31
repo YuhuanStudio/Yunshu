@@ -1,5 +1,16 @@
 import importlib.util
+import sys
 from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _finders_as_before():
+    """The hook puts its own finders in; other libraries' (PyAV has one) stay."""
+    before = list(sys.meta_path)
+    yield
+    sys.meta_path[:] = before
 
 
 def _written(path):
@@ -50,9 +61,6 @@ def test_runner_trace_logs_stats_timestamps(tmp_path, monkeypatch):
     lines = _written(out).splitlines()
     assert len(lines) == 2 and "t_submit" in lines[0] and "t_first" in lines[1]
     assert "pt=7" in lines[0]
-    import sys
-
-    sys.meta_path[:] = [f for f in sys.meta_path if "Finder" not in type(f).__name__]
 
 
 def test_apc_trace_times_calls_and_profiles_slow_ones(tmp_path, monkeypatch):
@@ -88,9 +96,6 @@ def test_apc_trace_times_calls_and_profiles_slow_ones(tmp_path, monkeypatch):
     text = _written(out)
     assert "apc.lookup" in text and "apc.checkpoint_lengths" in text
     assert "|" in text  # the slow outer call carries a profile
-    import sys
-
-    sys.meta_path[:] = [f for f in sys.meta_path if "Finder" not in type(f).__name__]
 
 
 def test_timeline_wrapper_logs_label_duration_and_start(tmp_path, monkeypatch):
@@ -112,9 +117,6 @@ def test_timeline_wrapper_logs_label_duration_and_start(tmp_path, monkeypatch):
     assert holder.f() == 5
     line = _written(out).strip()
     assert line.startswith("x.f ") and " at " in line
-    import sys
-
-    sys.meta_path[:] = [f for f in sys.meta_path if "Finder" not in type(f).__name__]
 
 
 def test_timeline_wrapper_keeps_static_and_class_methods(tmp_path, monkeypatch):
@@ -148,9 +150,6 @@ def test_timeline_wrapper_keeps_static_and_class_methods(tmp_path, monkeypatch):
     assert r.method(4) == ("method", 4)
     labels = [ln.split()[0] for ln in _written(out).splitlines()]
     assert labels == ["Runner.static", "Runner.static", "Runner.klass", "Runner.method"]
-    import sys
-
-    sys.meta_path[:] = [f for f in sys.meta_path if "Finder" not in type(f).__name__]
 
 
 def test_pool_trace_logs_takes_and_offers(tmp_path, monkeypatch):
@@ -184,9 +183,6 @@ def test_pool_trace_logs_takes_and_offers(tmp_path, monkeypatch):
     text = _written(out)
     assert "pool.take miss" in text and "pool.take hit" in text
     assert "pool.offer taken bytes=200 limit=123" in text
-    import sys
-
-    sys.meta_path[:] = [f for f in sys.meta_path if "Finder" not in type(f).__name__]
 
 
 def test_layer_checksum_probe_logs_input_and_output_sums(tmp_path, monkeypatch):
@@ -215,9 +211,6 @@ def test_layer_checksum_probe_logs_input_and_output_sums(tmp_path, monkeypatch):
     lines = _written(out).splitlines()
     assert len(lines) == 1
     assert "rows=4" in lines[0] and "in=12" in lines[0] and "out=24" in lines[0]
-    import sys
-
-    sys.meta_path[:] = [f for f in sys.meta_path if "Finder" not in type(f).__name__]
 
 
 def test_memory_holders_inventory_reads_known_retainers(tmp_path, monkeypatch):
@@ -247,6 +240,3 @@ def test_memory_holders_inventory_reads_known_retainers(tmp_path, monkeypatch):
     # a broken retainer is skipped, not fatal
     runner.apc_manager = types.SimpleNamespace()
     assert "apc_resident" not in m.holders(runner)
-    import sys
-
-    sys.meta_path[:] = [f for f in sys.meta_path if "Finder" not in type(f).__name__]

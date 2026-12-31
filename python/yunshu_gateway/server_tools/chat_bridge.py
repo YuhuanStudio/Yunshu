@@ -368,16 +368,16 @@ class _ChunkWriter:
     def _search(self, item: dict | None, status: str) -> Any:
         """The state of one web search, by its call: a model may run several at once."""
         item = item or {}
-        return self._delta(
-            {},
-            extra={
-                "web_search": {
-                    "id": item.get("id"),
-                    "status": status,
-                    "query": (item.get("action") or {}).get("query"),
-                }
-            },
-        )
+        action = item.get("action") or {}
+        progress = {
+            "id": item.get("id"),
+            "status": status,
+            "query": action.get("query"),
+        }
+        # the search tool also opens a page it found: then there is an address and no words
+        if action.get("url"):
+            progress["url"] = action["url"]
+        return self._delta({}, extra={"web_search": progress})
 
     def _delta(self, delta: dict, **kw) -> bytes:
         if not self.role_sent:

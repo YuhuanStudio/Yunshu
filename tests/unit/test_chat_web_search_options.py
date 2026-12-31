@@ -204,6 +204,26 @@ def test_extra_fields_are_forwarded_and_unsupported_parts_refused():
     ]
 
 
+def test_an_opened_page_is_named_by_its_address(make):
+    """The search tool also opens pages: the console wrote "Search" with nothing behind it."""
+    search.set_provider_for_tests(FakeSearch())
+    page = "http://127.0.0.1:9/page"  # refused at once: the row of a page that failed needs its name most
+    c, _ = make(
+        [
+            [call("web_search", {"action": "open_page", "url": page})],
+            [text("No.")],
+        ]
+    )
+    r = c.post("/v1/chat/completions", json=body(stream=True))
+    frames = [ln[6:] for ln in r.text.split("\n") if ln.startswith("data: {")]
+    seen = [
+        f["x_yunshu"]["web_search"]
+        for f in map(json.loads, frames)
+        if "web_search" in (f.get("x_yunshu") or {})
+    ]
+    assert seen and all(one["url"] == page for one in seen), seen
+
+
 def test_web_search_options_leaves_the_choice_to_the_model():
     """12-17: forcing round one made every message search (the console turns web search on by default). The chat
     bridge leaves tool_choice to the model, and SPEC-63 (lead 12-19) deletes every remaining

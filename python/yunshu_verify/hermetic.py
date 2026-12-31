@@ -182,8 +182,9 @@ def server_env(
     if home == os.environ.get("HOME") and os.environ.get(_home_marker) != home:
         home = None
     base = {**keep, "HOME": os.environ.get("HOME", os.path.expanduser("~"))}
-    if os.environ.get("HF_HOME"):
-        base["HF_HOME"] = os.environ["HF_HOME"]
+    for name in ("HF_HOME", _home_marker):
+        if os.environ.get(name):
+            base[name] = os.environ[name]
     runtime = dict(service.launch_env())
     runtime.pop("YUNSHU_HOME", None)
     return scrub({**runtime, **declared}, base=base, home=home)[0]

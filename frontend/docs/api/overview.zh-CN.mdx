@@ -190,7 +190,6 @@ Yunshu 是本地推理引擎，专为运行托管服务而存在的 API 没有�
 | `/v1/assistants`、`/v1/threads`、`/v1/threads/{id}/runs` | OpenAI（旧版） | 已由 Yunshu 提供的 Responses API 取代。 |
 | `/v1/vector_stores` | OpenAI | 不提供托管向量库。Responses 的 `file_search` 可搜寻已上传文字与 PDF；向量检索请搭配 embeddings 与自己的索引。 |
 | `/v1/uploads` | OpenAI | 未实现分块的 multipart 上传。`POST /v1/files` 接受单次上传。 |
-
 | `/v1/organizations/*`、`/v1/skills` | Anthropic | 账号与托管技能的管理在本地不存在。 |
 | computer use 与 memory 工具 | Anthropic 与 OpenAI | 托管工具，在本地没有意义。客户端的 function tools 可正常使用。 |
 

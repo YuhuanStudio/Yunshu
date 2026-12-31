@@ -313,11 +313,10 @@ test("phone top bar is the hamburger, the title and the status pill; search and 
     const header = page.locator("header").first();
     await expect(page.getByTestId("mobile-title")).toBeVisible();
     await expect(header.getByTestId("footer-compact")).toBeVisible();
-    const controls = await header
-      .locator("button:visible, a:visible, input:visible")
-      .count();
-    // the hamburger, the status pill, the page's main action and the menu of the others
-    expect(controls).toBe(4);
+    // the hamburger, the status pill, the page's main action and the menu of the others (they come with the page)
+    await expect(
+      header.locator("button:visible, a:visible, input:visible"),
+    ).toHaveCount(4);
     await expect(header.getByTestId("footer-compact")).toBeVisible();
     await expect(header.getByTestId("live-phase")).toHaveCount(0);
     await expect(

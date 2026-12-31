@@ -81,6 +81,16 @@ async def _engines(registry: Any, model: str | None):
         yield loaded
     if manager is None:
         return
+    if not model:
+        # the first loaded one may be an upscaler: another loaded one can still draw
+        for e in manager.list_entries():
+            if (
+                e.model_type.name == "IMAGE_GEN"
+                and e.is_loaded
+                and e.engine is not loaded
+                and not _upscales(e.model_path)
+            ):
+                yield e.engine
     names = sorted(
         e.model_id
         for e in manager.list_entries()

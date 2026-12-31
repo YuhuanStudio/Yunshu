@@ -456,7 +456,7 @@ test("a server has an icon in the composer and in Settings, and a person may cho
   await expect(server.getByTestId("server-icon-face")).toBeVisible();
   await page.reload();
   await expect(server.getByTestId("server-icon-face")).toBeVisible();
-  await page.goto("#/playground");
+  await page.evaluate(() => (location.hash = "#/playground"));
   await page.getByRole("button", { name: /MCP 伺服器/ }).click();
   await expect(page.getByTestId("server-icon-face")).toBeVisible();
   if (process.env.SHOTS)

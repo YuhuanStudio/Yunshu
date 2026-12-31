@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildPayload,
+  chatSearchDelta,
   streamCompletion,
   type CompletionBody,
   type CompletionDelta,
@@ -31,6 +32,23 @@ test("web search is the native switch of each dialect and never leaks the flag",
     const off = buildPayload(d, { ...body, webSearch: false });
     assert.equal("tools" in off || "web_search_options" in off, false, d);
   }
+});
+
+test("a page the search tool opened is a fetch of its address, not a search for nothing", () => {
+  const url = "https://example.org/a";
+  const of = (web_search: object) =>
+    chatSearchDelta({ x_yunshu: { web_search } }, undefined)?.search;
+  assert.deepEqual(of({ id: "1", status: "failed", query: null, url }), {
+    id: "1",
+    status: "failed",
+    kind: "fetch",
+    query: url,
+  });
+  assert.deepEqual(of({ id: "2", status: "searching", query: "q" }), {
+    id: "2",
+    status: "searching",
+    query: "q",
+  });
 });
 
 async function run(dialect: Dialect, frames: string[]) {
