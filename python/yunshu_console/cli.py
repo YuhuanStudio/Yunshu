@@ -189,8 +189,17 @@ def run(args: argparse.Namespace) -> None:
     class Beside(uvicorn.Server):
         """The HTTPS port: starts and ends with the first server, which alone hears signals."""
 
+        renewal: asyncio.Task[None] | None = None
+
         def capture_signals(self) -> Any:
             return contextlib.nullcontext()
+
+        async def startup(self, *a: Any, **kw: Any) -> None:
+            await super().startup(*a, **kw)
+            if self.started:
+                self.renewal = asyncio.create_task(
+                    https.renew(self.config.ssl, paths.home())
+                )
 
         async def serve(self, *a: Any, **kw: Any) -> None:
             try:
@@ -204,6 +213,10 @@ def run(args: argparse.Namespace) -> None:
                     flush=True,
                 )
             finally:
+                if self.renewal is not None:
+                    self.renewal.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await self.renewal
                 app.state.https = None
 
     class Server(uvicorn.Server):

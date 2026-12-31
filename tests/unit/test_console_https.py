@@ -180,3 +180,41 @@ def test_leaf_renewal_never_exposes_a_mismatched_key_pair(tmp_path, monkeypatch)
     https.certificate(folder, ["localhost", "other.local"], ["127.0.0.1"])
     assert checks and key.read_bytes() == previous
     assert ": OK" in _verify(ca, cert)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["address", "renewal"])
+async def test_running_tls_context_refreshes_without_restarting(
+    tmp_path, monkeypatch, change
+):
+    import asyncio
+    import ssl
+
+    names = ["localhost"]
+    clock = [1000.0]
+    monkeypatch.setattr(https, "names_of_this_mac", lambda: (names, ["127.0.0.1"]))
+    monkeypatch.setattr(https.time, "time", lambda: clock[0])
+    cert, key, _ = https.prepare(tmp_path)
+    before = cert.read_bytes()
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    if change == "address":
+        names.append("new.local")
+    else:
+        clock[0] += 380 * 86400
+    loaded = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    class Context:
+        def load_cert_chain(self, *args):
+            context.load_cert_chain(*args)
+            loop.call_soon_threadsafe(loaded.set)
+
+    worker = asyncio.create_task(https.renew(Context(), tmp_path, interval=0.01))
+    try:
+        await asyncio.wait_for(loaded.wait(), 3)
+        assert cert.read_bytes() != before
+    finally:
+        worker.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await worker

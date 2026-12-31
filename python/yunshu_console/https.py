@@ -9,6 +9,7 @@ else. macOS brings the ``openssl`` that makes them.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fcntl
 import ipaddress
@@ -17,6 +18,7 @@ import logging
 import os
 import re
 import socket
+import ssl
 import subprocess
 import tempfile
 import time
@@ -192,3 +194,20 @@ def prepare(home: Path) -> tuple[Path, Path, Path] | None:
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         logger.warning("no HTTPS for the console: %s", exc)
         return None
+
+
+async def renew(context: ssl.SSLContext, home: Path, *, interval: float = 60.0) -> None:
+    """Refresh the running listener's certificate after address changes and before expiry."""
+
+    def reload() -> None:
+        if made := prepare(home):
+            cert, key, _ = made
+            try:
+                context.load_cert_chain(cert, key)
+            except OSError as exc:
+                # A failed refresh leaves the context's existing certificate serving.
+                logger.warning("could not refresh console HTTPS: %s", exc)
+
+    while True:
+        await asyncio.sleep(interval)
+        await asyncio.to_thread(reload)
