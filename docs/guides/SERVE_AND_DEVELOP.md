@@ -279,11 +279,11 @@ global marker, even without `--since`, so inspecting one worker cannot hide anot
 
 ## Reloading daemon code between jobs
 
-The daemon keeps the Python code loaded at startup. After the lead merges a queue change, hold new submissions
+The daemon keeps the Python code loaded at startup. After the maintainer merges a queue change, hold new submissions
 and restart the daemon. A job boundary is convenient; running/paused jobs are adopted on restart.
 Pre-Q02 running jobs have no earlier CPU samples and are flagged for remeasurement. Use the shared queue directory, terminate only
 the PID holding `daemon.lock`, and start the replacement with `/usr/bin/python3` (Python 3.9). Keep all job,
-log, lock, and output files in place. These commands are for the lead to execute; workers must not restart the
+log, lock, and output files in place. These commands are for the maintainer to execute; workers must not restart the
 live daemon during measurement.
 
 `gpuq hold --until HH:MM [--reason TEXT]` keeps the GPU free for something else (a demo, a manual measurement): nothing new starts on
