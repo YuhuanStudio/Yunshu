@@ -15,12 +15,26 @@ def for_model(model, processor, runner, checkpoint=None, prepare=None) -> Speake
     if getattr(config, "tts_config", None) or _checkpoint_config(checkpoint).get(
         "tts_config"
     ):
-        from .minicpm_o.speaker import NativeSpeaker
-
-        return NativeSpeaker(model, processor, runner, checkpoint, prepare)
+        return native_speaker(model, processor, runner, checkpoint, prepare)
     from ..omni_talker import TalkerSpeaker
 
     return TalkerSpeaker(model, processor, runner, checkpoint)
+
+
+def native_speaker(model, processor, runner, checkpoint=None, prepare=None) -> Speaker:
+    """One per loaded model, held by its runner: the spoken answers and the live talk load the voice once."""
+    from .minicpm_o.speaker import NativeSpeaker
+
+    speaker = runner.__dict__.get("native_speaker") if runner is not None else None
+    if speaker is None:
+        speaker = NativeSpeaker(model, processor, runner, checkpoint, prepare)
+        if runner is not None:
+            runner.__dict__["native_speaker"] = speaker
+    elif (
+        prepare is not None
+    ):  # the live talk builds it without the served prompt preparation
+        speaker.prepare_served = prepare
+    return speaker
 
 
 def prepare_talker(processor, conversation):

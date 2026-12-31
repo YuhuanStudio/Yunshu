@@ -1,5 +1,7 @@
 # MiniCPM-o 5.5
 
+[繁體中文](MINICPM_O.zh-TW.md)
+
 A 35B mixture-of-experts model that reads text, pictures, video and speech, and answers in text or in speech
 (Chinese and English). Yunshu serves it on `/v1/chat/completions` like any other model. Licence: Apache-2.0.
 
