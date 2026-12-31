@@ -95,12 +95,24 @@ class DuplexRow:
         return (OPENING_SECONDS if self.opening else INPUT_SECONDS) - len(self.inputs)
 
     def tool_result(self, call_id, result):
+        self._beside("tool_result", call_id, result)
+
+    def type_text(self, text):
+        self._beside("type_text", text)
+
+    def app_event(self, kind, text):
+        self._beside("app_event", kind, text)
+
+    def _beside(self, method, *words):
+        """What reaches the model beside the sound, with the next second of it."""
         with self.lock:
             if self.closed:
                 raise DuplexClosedError(self.closed)
             if len(self.results) >= 32:
-                raise ValueError("Too many pending duplex tool results")
-            self.results.append((call_id, result))
+                raise ValueError(
+                    "Too many duplex tool results, typed words and events are waiting"
+                )
+            self.results.append((method, words))
 
     def interrupt(self):
         # Set from the receive loop: the next advance sees it even during prefill,
@@ -187,8 +199,8 @@ class DuplexRow:
                     results, self.results = self.results, deque()
                 if self.speak_threshold is not None:
                     self.backend.set_speak_threshold(self.speak_threshold)
-                for call_id, result in results:
-                    self.backend.tool_result(call_id, result)
+                for method, words in results:
+                    getattr(self.backend, method)(*words)
                 self.work = self.backend.second(sound, picture, self.emit)
             try:
                 self.advancing = True

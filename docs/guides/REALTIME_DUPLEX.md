@@ -158,6 +158,28 @@ already generated tool calls remain deliverable and accept their results.
 An unknown or already answered `call_id` is rejected. At most 32 outstanding calls
 and 32 queued results are accepted; each result is a string up to 65536 characters.
 
+## Typed words and app events
+
+While the talk goes on, the person can type, and the app can tell the model something no tool call asked for. Both reach
+the model with the next second of sound, so keep sending the microphone (or silence).
+
+Typed words are OpenAI's own event:
+
+```json
+{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"改成星期四"}]}}
+```
+
+An app event (a timer, a sensor, a finished background task) is Yunshu's:
+
+```json
+{"type":"x_yunshu.duplex.app_event","kind":"timer","text":"The ten minute timer is up."}
+```
+
+`kind` is 1 to 32 letters, digits, `_`, `.` or `-`; `text`, like typed words, 1 to 2000 characters. The server answers
+`x_yunshu.duplex.app_event.added`. Special marks written inside either have no effect. At most 32 tool results, typed
+words and events may wait for the next second. Whether and when the model says something about an event is its own
+decision; say in `instructions` what it should do on which event.
+
 ## Stop, truncate and close
 
 To interrupt, stop and clear the client's playback queue immediately, then send

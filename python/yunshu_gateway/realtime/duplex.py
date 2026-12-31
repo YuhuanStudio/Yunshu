@@ -14,6 +14,7 @@ import copy
 import io
 import json
 import math
+import re
 import time
 import uuid
 
@@ -173,11 +174,11 @@ class DuplexRealtime:
         self.closed = False
         self.admitted = False
 
-    async def send(self, kind, **words):
+    async def send(self, type_, /, **words):
         # A slow transport must not pin a model indefinitely. The model never waits on a socket write; while one
         # takes long the row sheds the oldest sound.
         await asyncio.wait_for(
-            self.s.send_event(events._event(kind, **words)), SEND_TIMEOUT_S
+            self.s.send_event(events._event(type_, **words)), SEND_TIMEOUT_S
         )
 
     async def ensure(self):
@@ -534,6 +535,10 @@ class DuplexRealtime:
                 )
             self.row.tool_result(call_id, result)
             self.pending_calls.remove(call_id)
+        elif typed_words(item) is not None:
+            words = typed_words(item)
+            await self.ensure()
+            self.row.type_text(words)
         else:
             parts = item.get("content") or []
             if (
@@ -546,12 +551,37 @@ class DuplexRealtime:
                 or parts[0].get("type") != "input_image"
             ):
                 raise ValueError(
-                    "Live items accept one user input_image or a function_call_output"
+                    "Live items accept one user input_text or input_image, or a function_call_output"
                 )
             if self.picture is not None:
                 raise ValueError("Only one picture may accompany the next second")
             self.picture = picture_of(parts[0].get("image_url"))
         await self.s._handle_conversation_item_create(event)
+
+
+MAX_WORDS = 2000  # characters of typed words or of an app event
+EVENT_KIND = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+
+
+def checked_words(text) -> str:
+    if not isinstance(text, str) or not 0 < len(text) <= MAX_WORDS:
+        raise ValueError(f"text must hold 1 to {MAX_WORDS} characters")
+    return text
+
+
+def typed_words(item: dict) -> str | None:
+    """The words of a user message that is one ``input_text`` part, else None."""
+    parts = item.get("content")
+    if (
+        item.get("type", "message") != "message"
+        or item.get("role") != "user"
+        or not isinstance(parts, list)
+        or len(parts) != 1
+        or not isinstance(parts[0], dict)
+        or parts[0].get("type") != "input_text"
+    ):
+        return None
+    return checked_words(parts[0].get("text"))
 
 
 def picture_of(url):
@@ -666,6 +696,14 @@ async def handle(session, event):
             await live.send("input_audio_buffer.cleared")
         elif kind == "conversation.item.create":
             await live.create_item(event)
+        elif kind == "x_yunshu.duplex.app_event":
+            name = event.get("kind")
+            if not isinstance(name, str) or not EVENT_KIND.fullmatch(name):
+                raise ValueError("kind must be 1 to 32 letters, digits, _ . or -")
+            text = checked_words(event.get("text"))
+            await live.ensure()
+            live.row.app_event(name, text)
+            await live.send("x_yunshu.duplex.app_event.added", kind=name)
         elif kind in ("response.cancel", "output_audio_buffer.clear"):
             await live.cancel()
             if kind == "output_audio_buffer.clear":

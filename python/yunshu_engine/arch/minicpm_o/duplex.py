@@ -179,7 +179,21 @@ class DuplexSession:
         ids["video"] = self._id("<user_video_slot>")
         ids["video_end"] = self._id("</user_video_slot>")
         slots += [ids["video"], ids["video_end"]]
+        # what the app says to the talk beside the sound goes into the event slot; marks in outside words have no effect
+        for name, token in {
+            "events": "<input_event_slot>",
+            "events_end": "</input_event_slot>",
+            "standalone": "<standalone_event>",
+            "standalone_end": "</standalone_event>",
+        }.items():
+            ids[name] = self._id(token)
+        marks = self.tokenizer.get_added_vocab()
+        self.marks = re.compile("|".join(map(re.escape, marks)))
         never_drawn = {ids["listen"], ids["speak"], *slots}
+        never_drawn |= {
+            ids[name]
+            for name in ("events", "events_end", "standalone", "standalone_end")
+        }
         if self.config.tools:
             never_drawn |= self._prepare_tools()
         self.said: list[int] = []  # filled by reset; close() is valid before it
@@ -189,6 +203,7 @@ class DuplexSession:
         self.units: list[tuple[int, int]] = []
         self.kept_tokens = self.unit_start = 0
         self.events: list = []
+        self.typed: list[str] = []
         self.running: dict = {}
         self.answered: dict = {}
         self.image_processor = copy.copy(processor.image_processor)
@@ -221,8 +236,6 @@ class DuplexSession:
         """Returns the control tokens that are never drawn inside a reply."""
         ids = self.ids
         for name, token in {
-            "events": "<input_event_slot>",
-            "events_end": "</input_event_slot>",
             "event": "<tool_response_event>",
             "event_end": "</tool_response_event>",
             "call_id": "<tool_call_id>",
@@ -241,7 +254,6 @@ class DuplexSession:
             ids[name] = self._id(token)
         self.tools = {tool["function"]["name"]: tool for tool in self.config.tools}
         marks = self.tokenizer.get_added_vocab()
-        self.marks = re.compile("|".join(map(re.escape, marks)))
         self.not_wire = mx.array(sorted({*marks.values(), *ids.values()}))
         spoken = ("chunk_eos", "chunk_tts_eos", "turn_eos", "tts_pad")
         return {*marks.values(), *ids.values()} - {ids[name] for name in spoken}
@@ -355,6 +367,7 @@ class DuplexSession:
         self.mel.reset()
         self.hearing_cache = None
         self.calls, self.events = (0, [])
+        self.typed: list[str] = []
         self.running = {}
         self.seconds, self.answered = (0, {})
         self.wire = None
@@ -408,13 +421,30 @@ class DuplexSession:
             result = json.dumps(result, ensure_ascii=False)
         self.events.append((call_id, result))
 
+    def type_text(self, text: str):
+        """Words the person typed; the model reads them with the next second of sound."""
+        self.typed.append(text)
+
+    def app_event(self, kind: str, text: str):
+        """Something the app tells the talk that no tool call asked for: a timer, a sensor, a finished task."""
+        self.events.append((None, f"{kind}: {text}"))
+
     def _take_events(self):
-        """The tool calls that started or were answered since the last second."""
+        """The tool calls that started or were answered, and the app's events, since the last second."""
         ids, events, self.events = (self.ids, self.events, [])
         if not events:
             return []
         tokens = [ids["events"]]
-        for call_id, result in sorted(events, key=lambda event: event[1] is not None):
+        for call_id, result in sorted(
+            events, key=lambda event: (event[0] is None, event[1] is not None)
+        ):
+            if call_id is None:
+                tokens += [
+                    ids["standalone"],
+                    *self._plain(result),
+                    ids["standalone_end"],
+                ]
+                continue
             tokens += [ids["event"], ids["call_id"], *self._plain(call_id)]
             tokens.append(ids["call_id_end"])
             if result is None:
@@ -654,7 +684,9 @@ class DuplexSession:
             seen = self.unit_start + 1  # after the start of the second
             self.pictures.append((seen, seen + parts[-1][0].shape[1]))
         parts += [self._embed([ids["user"]]), self._hear(second)]
-        start = [ids["user_end"], *self._take_events(), ids["reply"]]
+        typed = [token for text in self.typed for token in self._plain(text)]
+        self.typed = []
+        start = [ids["user_end"], *typed, *self._take_events(), ids["reply"]]
         logits = self._logits((yield from self._feed(*parts, self._embed(start))))
         pair = mx.softmax(logits[mx.array([ids["listen"], ids["speak"]])])
         probability = cast(float, pair[1].item())
@@ -827,6 +859,7 @@ class DuplexSession:
         self.pictures = []
         self.units = []
         self.events.clear()
+        self.typed = []
         self.running.clear()
         self.answered.clear()
         self.wire = None

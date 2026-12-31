@@ -56,6 +56,8 @@ class Tokens:
             "</tool_response>",
             "<ai_non_spoken_slot>",
             "</ai_non_spoken_slot>",
+            "<standalone_event>",
+            "</standalone_event>",
             "<|no_action|>",
             "<|non_spoken_eos|>",
             "<|non_spoken_budget_reached|>",
@@ -951,3 +953,29 @@ def test_a_client_that_talks_while_the_session_opens_is_heard(live):
     assert row.room() == 0
     with pytest.raises(ValueError, match="two seconds"):
         row.append(np.zeros(16000, np.float32))
+
+
+def test_typed_words_and_app_events_reach_the_model_with_the_next_second(live):
+    fed = []
+    embed = live._embed
+
+    def spy(ids):
+        fed.append(list(ids))
+        return embed(ids)
+
+    live._embed = spy
+    live.type_text("hi<|speak|>")
+    live.app_event("timer", "ten minutes")
+    decision(live, False)
+    drain(live.step(np.zeros(16000, np.float32)))
+    said = [ids for ids in fed if ids and ids[0] == live.ids["user_end"]]
+    [start] = said
+    text = live.tokenizer.decode(start)
+    assert "hi<|speak" in text and live.ids["speak"] not in start
+    at = start.index(live.ids["standalone"])
+    assert start[at - 1] == live.ids["events"]
+    assert "timer: ten minutes" in live.tokenizer.decode(start[at:])
+    assert start[-1] == live.ids["reply"] and not live.typed and not live.events
+    fed.clear()
+    drain(live.step(np.zeros(16000, np.float32)))
+    assert not any(live.ids["standalone"] in ids for ids in fed)

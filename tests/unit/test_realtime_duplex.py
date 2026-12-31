@@ -176,7 +176,7 @@ async def test_audio_then_transcript_tools_while_talking_and_next_second_result(
             },
         }
     )
-    assert list(engine.row.results) == [("call_1", "現在三點")]
+    assert list(engine.row.results) == [("tool_result", ("call_1", "現在三點"))]
     engine.row.emit(("speech", step("再見", end=True), np.zeros(24000, np.float32)))
     await until(lambda: any(e["type"] == "response.done" for e in socket.sent))
     kinds = [e["type"] for e in socket.sent]
@@ -621,3 +621,32 @@ def test_a_picture_of_a_camera_or_screen_is_shrunk_to_what_the_model_sees():
     assert duplex.picture_of(url((1280, 720))).size == (1024, 576)
     with pytest.raises(ValueError, match="4096"):
         duplex.picture_of(url((5000, 8)))
+
+
+@pytest.mark.parametrize("dialect", ["beta", "ga"])
+@pytest.mark.asyncio
+async def test_typed_words_and_an_app_event_go_to_the_row(session, dialect):
+    s, engine, socket = session
+    s.dialect = dialect
+    message = {
+        "type": "message",
+        "role": "user",
+        "content": [{"type": "input_text", "text": "现在几点?"}],
+    }
+    await s._handle_event({"type": "conversation.item.create", "item": message})
+    event = {"type": "x_yunshu.duplex.app_event", "kind": "timer", "text": "Time is up"}
+    await s._handle_event(event)
+    assert socket.sent[-1]["type"] == "x_yunshu.duplex.app_event.added"
+    assert list(engine.row.results) == [
+        ("type_text", ("现在几点?",)),
+        ("app_event", ("timer", "Time is up")),
+    ]
+    for bad in (
+        {**event, "kind": "no spaces"},
+        {**event, "text": "x" * 2001},
+        {**event, "text": ""},
+    ):
+        await s._handle_event(bad)
+        assert socket.sent[-1]["type"] == "error"
+    assert len(engine.row.results) == 2
+    await s._duplex.close()

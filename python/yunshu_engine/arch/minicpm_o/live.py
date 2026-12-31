@@ -135,6 +135,12 @@ class LiveBackend:
     def tool_result(self, call_id, result):
         self.session.tool_result(call_id, result)
 
+    def type_text(self, text):
+        self.session.type_text(text)
+
+    def app_event(self, kind, text):
+        self.session.app_event(kind, text)
+
     @property
     def nbytes(self):
         arrays = []
