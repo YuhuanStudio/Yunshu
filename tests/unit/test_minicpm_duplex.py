@@ -743,3 +743,12 @@ def test_a_live_row_alone_is_stepped_without_resting_between_advances(live):
     runner._drive_slice_body(False)
     assert not runner._resting, "the next slice would wait REST_S"
 
+
+def test_digital_silence_is_heard_as_a_quiet_room():
+    from yunshu_engine.arch.minicpm_o.live import heard
+
+    noise = np.random.default_rng(0)
+    quiet = heard(np.zeros(16000, np.float32), noise)
+    assert quiet.shape == (16000,) and 5e-4 < quiet.std() < 2e-3
+    spoken = np.full(16000, 0.01, np.float32)
+    assert heard(spoken, noise) is spoken

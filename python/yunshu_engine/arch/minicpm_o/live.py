@@ -13,6 +13,16 @@ from .duplex import SAMPLE_RATE, DuplexConfig, DuplexSession
 from .voice_stream import VoiceStream
 
 
+def heard(sound, noise):
+    """A second of digital silence (a muted microphone) gets the noise of a quiet room.
+
+    The model was trained on recordings. Given exact zeros it started to talk unasked in the voice sample's words
+    (probability of speaking 1.0 where the same silence with -60 dB of noise gave 0.0)."""
+    if np.abs(sound).max(initial=0.0) >= 1e-4:
+        return sound
+    return noise.normal(0.0, 1e-3, sound.shape).astype(np.float32)
+
+
 class LiveBackend:
     def __init__(
         self,
@@ -52,6 +62,7 @@ class LiveBackend:
         # mono at the model's rate, resampled as every other sound it hears
         self.voice = load_audio(str(speaker.assets.references[name]), sr=SAMPLE_RATE)
         self.muted = False
+        self.noise = np.random.default_rng(0)
         self.last_fed = self.last_generated = 0
 
     def start(self):
@@ -68,7 +79,9 @@ class LiveBackend:
             audio = self.decoder(step.speech_tokens, final=step.turn_end)
             emit(("speech", replace(step, tool_calls=[]), audio))
 
-        step = yield from self.session.step(sound, on_speech=spoken, picture=picture)
+        step = yield from self.session.step(
+            heard(sound, self.noise), on_speech=spoken, picture=picture
+        )
         if not step.speaking:
             emit(("listen", step, None))
         for call in step.tool_calls:
