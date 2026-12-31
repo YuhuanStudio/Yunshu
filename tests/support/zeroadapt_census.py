@@ -798,7 +798,6 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
 
                 lm = getattr(engine._model, "language_model", engine._model)
                 import mlx.core as mx
-
                 from mlx_vlm.models.cache import make_prompt_cache
 
                 template = make_prompt_cache(lm)
