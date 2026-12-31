@@ -141,6 +141,8 @@ async def live(url, model, pcm, seconds, out, name, question_end_ms, voice):
                         ready.set()
                     if event["type"] == "x_yunshu.duplex.step":
                         progress.set()
+                        if event["index"] % 60 == 0:  # the queue ends a silent job
+                            print(name, "second", event["index"], flush=True)
                     if event["type"] == "response.function_call_arguments.done":
                         if event.get("name") != "clock":
                             raise RuntimeError(

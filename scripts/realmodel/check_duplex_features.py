@@ -175,6 +175,8 @@ async def case(url, model, out, name, *, seconds, session, tool_results=None):
         first_sound_s=clock["first_sound"],
         speak_probability=[round(s.get("speak_probability", -1), 3) for s in steps],
         step_ms_max=max((s["elapsed_ms"] for s in steps), default=None),
+        # no chat runs beside these cases: what a spoken second costs by itself
+        spoken_step_ms=sorted(round(s["elapsed_ms"]) for s in steps if s["speaking"]),
     )
 
 
