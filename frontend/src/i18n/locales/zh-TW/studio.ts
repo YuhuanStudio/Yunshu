@@ -161,9 +161,10 @@ const studio = {
   "style.anime.name": "動畫",
   "style.anime.words": "日式動畫風格，乾淨線條，明亮色彩",
   "style.render.name": "3D 算圖",
-  "style.render.words": "3D 算圖，柔和棚燈，細緻材質",
+  "style.render.words": "3D 動畫電影質感，圓潤造型，光滑材質，柔和棚燈",
   "style.poster.name": "海報",
-  "style.poster.words": "復古海報，大色塊，粗體構圖",
+  "style.poster.words":
+    "復古旅遊海報插畫，大色塊，簡潔粗獷的造型，畫面沒有文字",
   historyEmpty: "還沒有結果。完成的內容會保留在這個瀏覽器裡。",
   retry: "重試",
   loadingModel: "正在載入模型…",

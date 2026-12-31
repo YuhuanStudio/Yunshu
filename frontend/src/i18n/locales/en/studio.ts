@@ -177,9 +177,11 @@ const studio: Shape<typeof zh> = {
   "style.anime.name": "Anime",
   "style.anime.words": "anime style, clean lines, bright colours",
   "style.render.name": "3D render",
-  "style.render.words": "3D render, soft studio light, detailed materials",
+  "style.render.words":
+    "3D animated film look, rounded shapes, glossy materials, soft studio light",
   "style.poster.name": "Poster",
-  "style.poster.words": "vintage poster, flat colour blocks, bold composition",
+  "style.poster.words":
+    "vintage travel poster illustration without any text, flat colour blocks, bold shapes",
   historyEmpty: "No results yet. Finished ones are kept in this browser.",
   retry: "Retry",
   loadingModel: "Loading the model…",
