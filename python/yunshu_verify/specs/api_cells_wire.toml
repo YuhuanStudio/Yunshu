@@ -77,7 +77,7 @@ target = ["server"]
 requires = ["chat"]
 est_s = 10
 step = [
-  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, stream = true, prompt_logprobs = 1}, expect = [{status = 200}, {json = "done", eq = true}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, stream = true, prompt_logprobs = 1}, expect = [{status = 400}]},  # prompt log-probabilities come only with a whole reply (as vLLM)
 ]
 
 [cell.api_messages_metadata_and_extensions]
