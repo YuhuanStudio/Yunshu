@@ -49,7 +49,7 @@ scripts/dev/gpuq submit --label x-smoke --timeout 5 -- python smoke.py  # short 
 ```
 
 For a new result file, use the command's `--out` / `--output` flag or declare it before the separator:
-`gpuq submit --out results/now.json -- python tool.py --result results/now.json`.
+`gpuq submit --out RESULT.json -- python -m your_tool --result RESULT.json`.
 Preflight also accepts an ambiguous new path when its parent directory exists. Known inputs such as
 `--prompts`, `--corpus` and `--model` must exist; a missing path error explains the explicit output marker.
 
