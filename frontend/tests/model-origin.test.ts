@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   hubParameters,
-  originalsIntroduction, parseHubFacts } from "../src/model-origin.ts";
+  originalsIntroduction,
+  parseHubFacts,
+} from "../src/model-origin.ts";
 
 const answer = {
   known: true,

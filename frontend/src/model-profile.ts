@@ -121,7 +121,8 @@ export function parseProfile(card: unknown): Profile | null {
       .sort((a, b) => Number(b[1]) - Number(a[1]))
       .map(([bits]) => Number(bits)),
     dtype: str(y.dtype),
-    license: str(from.license_name) ?? str(from.license) ?? str(from.license_file),
+    license:
+      str(from.license_name) ?? str(from.license) ?? str(from.license_file),
     baseModel: strs(from.base_model),
     languages: strs(from.languages),
     descriptionFrom: str(from.description_from),

@@ -64,7 +64,8 @@ const agent = {
   "verb.find": "尋找",
   "verb.ls": "列出",
   "verb.other": "工具",
-  watching: "這個工作階段不是在這個瀏覽器開始的：可以觀看或停止，要核准請結束後重新開始。",
+  watching:
+    "這個工作階段不是在這個瀏覽器開始的：可以觀看或停止，要核准請結束後重新開始。",
   endAndRestart: "結束並重新開始",
   "approval.shell": "指令",
   "approval.edit": "編輯",
