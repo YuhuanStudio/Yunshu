@@ -236,9 +236,31 @@ def _unwrap(argv: list[str]) -> list[str]:
             "do",
             "else",
             "!",
+            "if",
+            "elif",
+            "while",
+            "until",
+            "coproc",
+            "{",
         }:
             args = args[1:]
-        elif exe in {"env", "sudo", "nice", "nohup", "time", "timeout", "cputest"}:
+        elif exe in {"caffeinate", "stdbuf", "setsid", "arch"}:
+            # their other flags take no value (stdbuf's is attached: -oL)
+            args = args[1:]
+            while args and args[0].startswith("-"):
+                option, args = args[0], args[1:]
+                if exe == "caffeinate" and option in {"-t", "-w"}:
+                    args = args[1:]
+        elif exe in {
+            "env",
+            "sudo",
+            "nice",
+            "nohup",
+            "time",
+            "timeout",
+            "gtimeout",
+            "cputest",
+        }:
             args = args[1:]
             while args and args[0].startswith("-"):
                 option, args = args[0], args[1:]
@@ -258,7 +280,7 @@ def _unwrap(argv: list[str]) -> list[str]:
                     and args
                 ):
                     args = args[1:]
-            if exe == "timeout" and args:
+            if exe in {"timeout", "gtimeout"} and args:
                 args = args[1:]
         elif exe == "uv" and len(args) > 1 and args[1] == "run":
             args = args[2:]
@@ -487,7 +509,7 @@ def _judge(argv: list[str], stdin: str) -> str | None:
         return GPU_REASON if SCRIPT.search(target) else None
     if exe == "yunshu" and args[1:2] == ["serve"]:
         return GPU_REASON
-    if exe in {"rapid_mlx", "mlx_lm", "mlx_vlm"}:
+    if re.match(r"(?:rapid_mlx|mlx_lm|mlx_vlm)(?:\.\w+)*$", exe):
         return GPU_REASON
     return GPU_REASON if SCRIPT.search(args[0]) else None
 

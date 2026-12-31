@@ -94,6 +94,18 @@ def test_passive_mentions_do_not_start_the_gpu(command):
         "git status; nice -n 5 pkill -f x",
         "bash -c 'git stash pop'",
         "if true; then python scripts/research/bench_x.py; fi",
+        "if python scripts/research/bench_x.py; then echo; fi",
+        "while python scripts/research/bench_x.py; do :; done",
+        "{ python scripts/research/bench_x.py; }",
+        "f() { python scripts/research/bench_x.py; }; f",
+        "coproc python scripts/research/bench_x.py",
+        "caffeinate -i -t 600 python scripts/research/bench_x.py",
+        "caffeinate -s python scripts/research/bench_x.py",
+        "stdbuf -oL python scripts/research/bench_x.py",
+        "setsid python scripts/research/bench_x.py",
+        "gtimeout 10 python scripts/research/bench_x.py",
+        "arch -arm64 python scripts/research/bench_x.py",
+        "mlx_lm.generate --model x",
     ],
 )
 def test_executed_gpu_starts_and_existing_process_guards_stay_blocked(command):
