@@ -1363,6 +1363,25 @@ def wrong():
     ]
 
 
+# B20: the client stops its own playback when the person cuts in, and says so (response.cancel)
+def client_stop():
+    talks = []
+    for spec, delay in zip(interrupt(), (0.2, 0.5, 1.0, 1.5, 2.5), strict=True):
+        label = spec["checks"][-1][1]
+        talks.append(
+            {
+                **spec,
+                "checks": [
+                    ("responds", "ask"),
+                    ("responds", label),
+                    spec["checks"][-1],
+                ],
+                "client_stops": (label, delay),
+            }
+        )
+    return talks
+
+
 SCENARIOS = {
     "pause": pause,
     "backchannel": backchannel,
@@ -1383,4 +1402,5 @@ SCENARIOS = {
     "describe": describe,
     "again": again,
     "wrong": wrong,
+    "client_stop": client_stop,
 }

@@ -253,6 +253,16 @@ def segments(chunks: list[dict]) -> list[dict]:
     return out
 
 
+def cut_chunks(chunks: list[dict], at: float) -> list[dict]:
+    """The played chunks up to ``at``; the words of a part that never played were not heard."""
+    out = []
+    for chunk in chunks:
+        if chunk["start"] < at:
+            spans = [[a, min(b, at)] for a, b in chunk["spans"] if a < at]
+            out.append({**chunk, "end": min(chunk["end"], at), "spans": spans})
+    return out
+
+
 def takeovers(speech: list[dict]) -> list[dict]:
     """The segments that are more than a backchannel."""
     return [
@@ -693,6 +703,13 @@ class Talk:
                 self.ended = True
         return event
 
+    def stop_playback(self):
+        """The client cuts its own loudspeaker: what has not played yet is never heard."""
+        at = self.now()
+        self.played[int(at * OUT_RATE) :] = 0
+        self.playback_end = at
+        self.chunks = cut_chunks(self.chunks, at)
+
     def record(self) -> dict:
         return dict(
             duration=self.spec["seconds"],
@@ -874,7 +891,7 @@ async def hold(url: str, model: str, spec: dict, out: Path, stem: str) -> dict:
         talk.start = time.monotonic()
         speed = net.get("speed", 1.0)
         held: list[str] = []
-        reconnected = False
+        reconnected = stopped_it = False
         for index in range(int(spec["seconds"] / FRAME_S)):
             position = index * FRAME_S
             await asyncio.sleep(
@@ -899,6 +916,12 @@ async def hold(url: str, model: str, spec: dict, out: Path, stem: str) -> dict:
                 if at is not None:
                     place(item, max(position + FRAME_S, at + delay))
                     waiting.remove(item)
+            if (stops := spec.get("client_stops")) and not stopped_it:
+                cut = next((p for p in talk.person if p["label"] == stops[0]), None)
+                if cut and position >= cut["start"] + stops[1]:
+                    stopped_it = True
+                    talk.stop_playback()
+                    held.append(json.dumps(dict(type="response.cancel")))
             if index % 10 == 0 and pictures:
                 url_now = [p for at, p in pictures if at <= position]
                 if url_now:

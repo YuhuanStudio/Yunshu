@@ -199,3 +199,10 @@ def test_every_talk_has_a_positive_check_and_known_moments():
         len(list(live.chosen("pause,backchannel,interrupt,room,correction", None)))
         == 25
     )
+
+
+def test_what_the_client_stopped_was_never_heard():
+    chunk = dict(start=1.0, end=2.0, text="a", response="r", spans=[[1.0, 2.0]])
+    later = dict(chunk, start=2.0, end=3.0, text="b", spans=[[2.0, 3.0]])
+    kept = live.cut_chunks([chunk, later], 1.5)
+    assert kept == [dict(chunk, end=1.5, spans=[[1.0, 1.5]])]
