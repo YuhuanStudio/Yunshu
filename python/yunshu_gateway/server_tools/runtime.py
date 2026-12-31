@@ -406,7 +406,7 @@ FILE_SEARCH_SCHEMA = {
     "properties": {"query": {"type": "string", "description": "What to look for."}},
     "required": ["query"],
 }
-IMAGE_GEN_DESC = "Generate an image from a text prompt. The image is shown to the user; do not try to describe pixels you have not seen."
+IMAGE_GEN_DESC = "Generate an image from a text prompt, or change the latest picture of the conversation (edit). The image is shown to the user; do not try to describe pixels you have not seen."
 IMAGE_GEN_SCHEMA = {
     "type": "object",
     "properties": {
@@ -417,6 +417,10 @@ IMAGE_GEN_SCHEMA = {
         "size": {
             "type": "string",
             "description": "WIDTHxHEIGHT, multiples of 64, default 1024x1024.",
+        },
+        "edit": {
+            "type": "boolean",
+            "description": "true to change the latest picture of the conversation instead of drawing a new one.",
         },
     },
     "required": ["prompt"],
@@ -463,8 +467,19 @@ class ToolOutcome:
     )  # container files this call made or changed
     elapsed: float = 0.0
     image: str | None = None  # image_generation: base64 PNG
+    edited: bool = False  # image_generation: a changed picture
     revised_prompt: str | None = None
     size: str | None = None
+
+
+def _no_picture(code: str, why: str) -> ToolOutcome:
+    return ToolOutcome(
+        "image_generation",
+        f"Error: no picture was made: {why}. Tell the user so; do not say it was done.",
+        True,
+        code,
+        why,
+    )
 
 
 def encode_result(r: SearchResult) -> str:
@@ -584,6 +599,8 @@ class ServerToolRuntime:
         self.defs = {d.fname: d for d in defs}
         # The app's EngineRegistry (resident embedder for web research ranking); None ranks by BM25 only.
         self.engines = engines
+        self.picture_items: list = []  # the conversation, for an edit of its picture
+        self.last_picture: bytes | None = None  # drawn by this request
         self.uses: dict[str, int] = {}
         self._mcp: dict[str, McpConnection | MCPServerHandle] = {}
         self._mcp_slots: dict[str, asyncio.Semaphore] = {}
@@ -638,6 +655,7 @@ class ServerToolRuntime:
                 for v in node:
                     yield from strings(v)
 
+        self.picture_items.extend(messages or [])
         for m in messages or []:
             if hasattr(m, "model_dump"):
                 m = m.model_dump()
@@ -806,7 +824,7 @@ class ServerToolRuntime:
         import base64
         import re as _re
 
-        from ..routers.images import _rand_seed, _select_image_engine
+        from ..picture_service import PictureError, draw
 
         prompt = args.get("prompt") if isinstance(args, dict) else None
         if not isinstance(prompt, str) or not prompt.strip():
@@ -819,35 +837,50 @@ class ServerToolRuntime:
             size = "1024x1024"
             m = _re.fullmatch(r"(\d+)x(\d+)", size)
         w, h = int(m.group(1)), int(m.group(2))  # type: ignore[union-attr]
-        reg = self.engines
-        engine = (
-            _select_image_engine(reg, reg.model_manager, d.spec.get("model"))
-            if reg is not None
-            else None
-        )
-        if engine is None:
-            return ToolOutcome(
-                "image_generation",
-                "Error: no image model is loaded; load one under Models.",
-                True,
-                "unavailable",
+        action = d.spec.get("action") or "auto"
+        edit = action == "edit" or (action != "generate" and args.get("edit") is True)
+        source = self.picture() if edit else None
+        if edit and source is None:
+            return _no_picture(
+                "no_source_image",
+                "there is no picture in this conversation to change (attach one as image data)",
             )
-        png = await engine.generate_image(
-            prompt=prompt.strip(),
-            width=w,
-            height=h,
-            num_inference_steps=getattr(engine, "default_steps", 4),
-            seed=_rand_seed(),
-            background=str(d.spec.get("background") or "auto"),
-        )
-        out = ToolOutcome(
-            "image_generation",
-            f"Image generated ({w}x{h}) and shown to the user.",
-            False,
-        )
-        out.image = base64.b64encode(png).decode("ascii")
+        mask = d.spec.get("input_image_mask") or {}
+        if self.engines is None:
+            return _no_picture("unavailable", "this request reaches no picture engine")
+        try:
+            drawn = await draw(
+                self.engines,
+                prompt=prompt.strip(),
+                width=w,
+                height=h,
+                model=d.spec.get("model"),
+                source=source,
+                mask=mask.get("image_url") if source is not None else None,
+                background=str(d.spec.get("background") or "auto"),
+            )
+        except PictureError as e:
+            return _no_picture(e.code, e.message)
+        said = f"Image generated ({w}x{h}) and shown to the user."
+        if drawn.edited:
+            said = f"Changed picture ({w}x{h}) shown to the user."
+            if not drawn.follows_instructions:
+                said += (
+                    " This picture model only redraws from a picture and may not have made the change asked for; "
+                    "do not claim it did."
+                )
+        out = ToolOutcome("image_generation", said, False)
+        out.image = base64.b64encode(drawn.png).decode("ascii")
+        self.last_picture = drawn.png
         out.revised_prompt, out.size = prompt.strip(), size
+        out.edited = drawn.edited
         return out
+
+    def picture(self) -> bytes | None:
+        """The picture an edit changes: the one this request drew last, else the conversation's newest."""
+        from ..picture_service import latest_picture
+
+        return self.last_picture or latest_picture(self.picture_items)
 
     async def _search(self, d: ServerToolDef, args: dict) -> ToolOutcome:
         q = args.get("query") if isinstance(args, dict) else None
