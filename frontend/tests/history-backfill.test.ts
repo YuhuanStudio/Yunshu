@@ -133,7 +133,15 @@ test("recorded per-model series land on the points of the same time, null where 
     true,
   );
   assert.deepEqual(Object.keys(h!.points[0].models!), ["llm"]);
-  assert.deepEqual(h!.points[1].models!.asr, { requests: 2, active: 0, memGb: 0.5 });
+  assert.deepEqual(h!.points[1].models!.asr, {
+    requests: 2,
+    active: 0,
+    memGb: 0.5,
+  });
   // and a history without the block still parses
-  assert.equal(parseServerHistory({ series: { t: [1], decode_tps: [1] } })!.points[0].models, undefined);
+  assert.equal(
+    parseServerHistory({ series: { t: [1], decode_tps: [1] } })!.points[0]
+      .models,
+    undefined,
+  );
 });

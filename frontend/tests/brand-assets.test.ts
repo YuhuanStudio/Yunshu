@@ -38,7 +38,9 @@ test("the manifest in public/ is the generated one and points at real files", ()
 test("every brand image is the shared YuhuanStudio icon (same bytes as Yunxin / YunUI)", () => {
   for (const [name, sha] of Object.entries(SHARED))
     assert.equal(
-      createHash("sha1").update(readFileSync(`${root}public/${name}`)).digest("hex"),
+      createHash("sha1")
+        .update(readFileSync(`${root}public/${name}`))
+        .digest("hex"),
       sha,
       name,
     );

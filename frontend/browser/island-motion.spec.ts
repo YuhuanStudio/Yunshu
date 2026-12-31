@@ -86,9 +86,7 @@ for (const [w, h] of [
         expect(f.w).toBeLessThanOrEqual(Math.max(settled.w, capsule.w) + 0.5);
         expect(f.h).toBeLessThanOrEqual(settled.h + 0.5);
       }
-      await expect(
-        page.locator('[data-yunui="status-island"]'),
-      ).toHaveCount(0);
+      await expect(page.locator('[data-yunui="status-island"]')).toHaveCount(0);
     });
 
 test("with less motion asked for, the card only fades", async ({ page }) => {

@@ -38,6 +38,7 @@ import DrawFit from "./DrawFit";
 import type { GeneratedImage } from "./generated-image.ts";
 import MediaCard from "./MediaCard";
 import { prepareAll } from "./prepare-media.ts";
+import type { Reach } from "./MediaCard.tsx";
 
 /** Which model does what, as the engine's cards say. */
 export interface Roles {
@@ -75,6 +76,7 @@ export function OmniWork({
   engine,
   model,
   hears,
+  heardVideo,
   files,
   setFiles,
   onRoles,
@@ -94,6 +96,8 @@ export function OmniWork({
   engine: Engine;
   model: string;
   hears: boolean;
+  /** The chat model takes a video with its sound. */
+  heardVideo?: boolean;
   files: Attached[];
   setFiles: (change: (now: Attached[]) => Attached[]) => void;
   onRoles: (roles: Roles) => void;
@@ -142,10 +146,11 @@ export function OmniWork({
       connection,
       speech,
       hears,
+      watches: heardVideo,
       taiwan,
       done: () => void engine.refresh(),
     });
-  }, [files, hears, speech.length]);
+  }, [files, hears, heardVideo, speech.length]);
   useHandoff("chat", onHandoff);
   const notes = useLocalStore(noteStore).notes;
   const skillList = useLocalStore(skills);
@@ -259,7 +264,7 @@ export function OmniPending({
   engine: Engine;
   files: Attached[];
   setFiles: (change: (now: Attached[]) => Attached[]) => void;
-  reach: { hears: boolean; sees: boolean };
+  reach: Reach;
   editing: { url: string; name: string } | null;
   roles: Roles;
   onCancelEdit: () => void;

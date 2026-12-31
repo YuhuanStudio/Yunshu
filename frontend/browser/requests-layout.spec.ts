@@ -11,12 +11,7 @@ test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 const MODEL = "Qwen4-35B-A3B-oQ4e-mtp";
 const WIDTHS = [1024, 1280, 1440, 2000];
 
-async function open(
-  page: Page,
-  width: number,
-  filter: string,
-  model = MODEL,
-) {
+async function open(page: Page, width: number, filter: string, model = MODEL) {
   await page.setViewportSize({ width, height: 1000 });
   await installTables(page.context(), { real: { model } });
   await page.goto("/console/#/requests");

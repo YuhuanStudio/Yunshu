@@ -17,6 +17,7 @@ export async function prepareMedia(
     hears,
     taiwan,
     signal,
+    watches,
   }: {
     connection: Connection;
     speech: readonly SpeechModel[];
@@ -24,6 +25,8 @@ export async function prepareMedia(
     hears: boolean;
     taiwan: boolean;
     signal?: AbortSignal;
+    /** The chat model takes a video with its sound: nothing of it has to be written down. */
+    watches?: boolean;
   },
 ): Promise<Attached> {
   const out: Attached = { ...file, state: "ready" };
@@ -37,6 +40,7 @@ export async function prepareMedia(
       out.times = [];
     }
   }
+  if (file.kind === "video" && watches) return out;
   if (file.kind === "audio" && hears) {
     try {
       out.url = await toWav(blob);

@@ -99,7 +99,14 @@ test("a request that waits for others is its own number, not a running one", () 
     footerPills(
       input(
         mk({
-          requests: { active: 2, queued: 0, prefill: 0, decode: 2 - waiting, waiting, items: [] },
+          requests: {
+            active: 2,
+            queued: 0,
+            prefill: 0,
+            decode: 2 - waiting,
+            waiting,
+            items: [],
+          },
         }),
       ),
     ).find((p) => p.key === "load")!.value;

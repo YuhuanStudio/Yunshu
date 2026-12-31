@@ -47,7 +47,10 @@ test("a later event completes the call it belongs to", () => {
 
 test("picture and video addresses of a result, each once", () => {
   const text = contentText([
-    { type: "text", text: "see https://x.test/a.png, and https://x.test/b.mp4?sig=1" },
+    {
+      type: "text",
+      text: "see https://x.test/a.png, and https://x.test/b.mp4?sig=1",
+    },
     { type: "resource_link", uri: "https://x.test/a.png" },
     { type: "text", text: "https://x.test/page" },
   ]);
