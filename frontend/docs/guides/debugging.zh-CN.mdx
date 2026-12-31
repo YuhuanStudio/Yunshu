@@ -29,7 +29,3 @@ description: 一个开关同时开启调试路由、主机遥测、服务日志�
 - 诊断页显示所有分组（主机、请求、KV 与前缀缓存、解码、内存），并说明 observe 已开启；若 `/debug` 读不到，会直接说明而不是留白。
 - 请求页自动展开**调试数据**区块。每个进行中的请求都上下并列：本页显示的值，以及引擎 `/debug/requests` 报告的值——阶段、预填进度（token）、已生成 token、进入引擎与首个 token 的时间。不一致的值标红；`/debug` 不认识的请求以灰色显示。开关可收起该区块，选择会记在这个浏览器。
 - 推测解码面板与主机面板也从同一组路由读取计数器。
-
-## 测试工具
-
-`tfbench`、agentic 运行器与 `conc_probe` 会启动或要求处于 observe 的引擎（`TFB_OBSERVE=0`、`AGENTIC_OBSERVE=0` 可让纯计时测试保持干净；`conc_probe` 遇到未报告 observe 的引擎会拒绝运行，除非加 `--allow-no-observe`）。旧的 `yv` 让 `smoke`、`identity`、`apc` 以 observe 运行，计时阶段则关闭；`yunshu-verify ab` 没有 observe 开关。
