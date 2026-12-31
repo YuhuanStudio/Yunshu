@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { PrefillBar } from "./PrefillBar";
 import { prefillSplit } from "./prefill-split";
 import { SegmentedBar } from "@yuhuanowo/yunui";
@@ -173,6 +174,7 @@ export function TurnStages({ row }: { row: Row }) {
               </span>
             }
             value={formatMs(r.ms)}
+            labels={rowLabels()}
           />
         ))}
       </DetailList>

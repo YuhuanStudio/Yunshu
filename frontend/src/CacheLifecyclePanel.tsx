@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { DetailList, DetailRow, GroupLabel } from "@yuhuanowo/yunui/patterns";
 import { useEffect, useState } from "react";
 import { Card } from "@yuhuanowo/yunui";
@@ -154,6 +155,7 @@ export function CacheLifecyclePanel({
                                   {number(c.value, 0)}
                                 </span>
                               }
+                              labels={rowLabels()}
                             />
                           ))}
                           {stage === "hits" && rate != null && (

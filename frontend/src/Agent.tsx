@@ -577,6 +577,7 @@ export function Agent({
           </span>
         }
         subtitle={t("agent.empty.body")}
+        labels={{ suggestions: t("common.suggestions") }}
       />
     </div>
   );

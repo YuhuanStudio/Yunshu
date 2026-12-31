@@ -1,3 +1,4 @@
+import { rowLabels } from "./copy-labels.ts";
 import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { useState } from "react";
 import {
@@ -266,6 +267,7 @@ export function HostPanel({
                     reason={reasonOf(r, "watts.cpu")}
                   />
                 }
+                labels={rowLabels()}
               />
               <DetailRow
                 label={t("overview.host.anePower")}
@@ -277,6 +279,7 @@ export function HostPanel({
                     reason={reasonOf(r, "watts.ane")}
                   />
                 }
+                labels={rowLabels()}
               />
               <DetailRow
                 label={t("overview.host.dramPower")}
@@ -288,6 +291,7 @@ export function HostPanel({
                     reason={reasonOf(r, "watts.dram")}
                   />
                 }
+                labels={rowLabels()}
               />
               <DetailRow
                 label={t("overview.host.powerSource")}
@@ -302,16 +306,19 @@ export function HostPanel({
                           })
                         : t("overview.host.sourceBattery")
                 }
+                labels={rowLabels()}
               />
               <DetailRow
                 label={t("overview.host.interval")}
                 value={
                   tm.intervalS != null ? `${number(tm.intervalS, 1)} s` : dash
                 }
+                labels={rowLabels()}
               />
               <DetailRow
                 label={t("overview.host.sampledAt")}
                 value={tm.sampledAt != null ? clock(tm.sampledAt * 1000) : dash}
+                labels={rowLabels()}
               />
             </DetailList>
           </div>
@@ -332,6 +339,7 @@ export function HostPanel({
                     }
                     mono={false}
                     maxLines={6}
+                    labels={rowLabels()}
                   />
                 ))}
               </DetailList>

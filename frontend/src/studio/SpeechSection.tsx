@@ -1,3 +1,4 @@
+import { playerLabels } from "../copy-labels.ts";
 import { defaultVoice } from "../default-models.ts";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -452,6 +453,7 @@ export function SpeechSection({
                   )}
                   downloadName={`yunshu-speech.${result.blob.type.includes("mpeg") ? "mp3" : "wav"}`}
                   labels={{
+                    ...playerLabels(),
                     play: t("studio.play"),
                     pause: t("studio.pause"),
                     seek: t("studio.speech.wave"),
