@@ -369,6 +369,8 @@ const models: Shape<typeof zh> = {
   "detail.live.sparkSpeed": "速度，最近 {n} 个请求",
   "detail.live.sparkTtft": "首字延迟，最近 {n} 个请求",
   "detail.live.recentTitle": "最近的请求",
+  "detail.live.oneRequest": "趋势要两个请求才画得出来",
+  "detail.live.oneRequestWhy": "已完成 1 个，第 2 个起画线。",
   "detail.live.noRequests": "暂无已完成的请求",
   "detail.live.noRequestsWhy":
     "自引擎启动以来，请求日志中没有此模型的已完成请求；请求一完成就会出现在这里。",

@@ -23,6 +23,7 @@ def _runner(short, *, jobs=None, pending=()):
     r._executor = SimpleNamespace(submit=lambda fn: submitted.append(fn))
     r._lock = threading.Lock()
     r._pending, r._driver_jobs = list(pending), dict(jobs or {})
+    r.driver = None  # "has work" asks it whether a live talk has a step due
     return r, submitted
 
 

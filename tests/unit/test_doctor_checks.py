@@ -35,7 +35,27 @@ def test_version_guard_ok_and_missing_packages_are_not_version_failures():
     assert c.status == "ok"
 
 
-def test_minimums_come_from_the_dependency_metadata():
+def _pyproject_requirements() -> list[str]:
+    import tomllib
+    from pathlib import Path
+
+    meta = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())[
+        "project"
+    ]
+    extras = meta.get("optional-dependencies", {}).values()
+    return [*meta["dependencies"], *(line for extra in extras for line in extra)]
+
+
+def test_minimums_come_from_the_dependency_metadata(monkeypatch):
+    import importlib.metadata
+
+    try:
+        importlib.metadata.distribution("yunshu")
+    except importlib.metadata.PackageNotFoundError:
+        # an environment made from the lock without the package itself: the tree says what the metadata would
+        monkeypatch.setattr(
+            importlib.metadata, "requires", lambda name: _pyproject_requirements()
+        )
     mins = doctor_system.min_versions()
     assert set(mins) <= set(doctor_system.CHECKED_PACKAGES)
     assert {"mlx", "mlx-lm", "llguidance", "transformers"} <= set(mins)
@@ -43,19 +63,10 @@ def test_minimums_come_from_the_dependency_metadata():
 
 
 def test_fallback_minimums_mirror_pyproject():
-    import tomllib
-    from pathlib import Path
-
     from packaging.requirements import Requirement
 
-    meta = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())[
-        "project"
-    ]
-    reqs = list(meta["dependencies"])
-    for extra in meta.get("optional-dependencies", {}).values():
-        reqs += extra
     floors: dict[str, str] = {}
-    for line in reqs:
+    for line in _pyproject_requirements():
         r = Requirement(line)
         for spec in r.specifier:
             if spec.operator in (">=", "=="):
