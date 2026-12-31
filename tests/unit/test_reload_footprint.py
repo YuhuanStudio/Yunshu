@@ -20,6 +20,9 @@ mx = pytest.importorskip("mlx.core")
 from tests.support.dflash_dir import write_dflash_drafter
 from yunshu_verify import paths
 
+# real checkpoints from disk: minutes a case on the CPU, past every limit
+pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
+
 CYCLES = 10
 # Allocator bookkeeping and lazily built one-off tables, not a model.
 ACTIVE_SLACK = 16 << 20

@@ -44,7 +44,7 @@ def _build(monkeypatch, model_type, lanes=True):
     import yunshu_engine.kernels.tensorfold.lane_qmm as qmm
     from yunshu_engine.kernels import buffer_cache
 
-    monkeypatch.setattr(omlx, "apply", lambda: calls.append("omlx") or {})
+    monkeypatch.setattr(omlx, "apply", lambda *a: calls.append("omlx") or {})
     monkeypatch.setattr(bi, "install", lambda *a, **k: calls.append("install") or True)
     monkeypatch.setattr(qmm, "ready", lambda: False)
 
@@ -56,7 +56,10 @@ def _build(monkeypatch, model_type, lanes=True):
     eng = object.__new__(Engine)
     eng._config = {"model_type": model_type}
     eng._model = SimpleNamespace(
-        language_model=SimpleNamespace(args=SimpleNamespace(tie_word_embeddings=False))
+        language_model=SimpleNamespace(
+            args=SimpleNamespace(tie_word_embeddings=False), named_modules=lambda: []
+        ),
+        named_modules=lambda: [],
     )
     eng._apc_backend = None
     with pytest.raises(_StopError):
