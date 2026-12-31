@@ -537,37 +537,9 @@ def serve(args):
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", required=True, type=Path)
-    parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--input-wav", type=Path)
-    parser.add_argument("--question-end-ms", type=int)
-    parser.add_argument("--voice", default="zh")
-    parser.add_argument("--seconds", type=int, default=600)
-    parser.add_argument("--measure-seconds", type=int, default=60)
-    parser.add_argument("--readback-from", type=Path)
-    parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--port", type=int, default=18768, help=argparse.SUPPRESS)
-    args = parser.parse_args(argv)
-    if args.port == 8000:
-        parser.error("production port 8000 is forbidden")
-    if args.serve:
-        serve(args)
-        return 0
-    if not args.model.is_dir():
-        parser.error("model must be a local checkpoint (no downloads)")
-    if not args.readback_from:
-        if not args.input_wav or args.question_end_ms is None:
-            parser.error("generation needs --input-wav and --question-end-ms")
-        pcm = recording(args.input_wav)
-        if not 0 < args.question_end_ms <= len(pcm) / 32:
-            parser.error("question end must lie within the recording")
-        if min(args.seconds, args.measure_seconds) < (len(pcm) + 31999) // 32000 + 5:
-            parser.error(
-                "each scenario must include the recording and at least five seconds of silence"
-            )
-    args.out.mkdir(parents=True, exist_ok=True)
+@contextlib.contextmanager
+def isolated_server(args):
+    """A server of this checkout on a free port of this machine, with the duplex gate open, over one local model."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -582,7 +554,7 @@ def main(argv=None):
         "--port",
         str(port),
     ]
-    if args.readback_from:
+    if getattr(args, "readback_from", None):
         command.extend(["--readback-from", str(args.readback_from)])
     with (args.out / "server.log").open("wb") as log:
         proc = subprocess.Popen(
@@ -617,14 +589,7 @@ def main(argv=None):
                         break
                     except (httpx.HTTPError, IndexError):
                         time.sleep(1)
-                if args.readback_from:
-                    from scripts.realmodel.check_spoken_answer import readback
-
-                    readback(client, model, args.readback_from, args.out)
-                else:
-                    asyncio.run(
-                        generation(str(client.base_url).rstrip("/"), model, args)
-                    )
+                yield client, model
         finally:
             proc.terminate()
             try:
@@ -632,6 +597,46 @@ def main(argv=None):
             except subprocess.TimeoutExpired:
                 proc.kill()  # only the child this harness owns
                 proc.wait(timeout=30)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--input-wav", type=Path)
+    parser.add_argument("--question-end-ms", type=int)
+    parser.add_argument("--voice", default="zh")
+    parser.add_argument("--seconds", type=int, default=600)
+    parser.add_argument("--measure-seconds", type=int, default=60)
+    parser.add_argument("--readback-from", type=Path)
+    parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--port", type=int, default=18768, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.port == 8000:
+        parser.error("production port 8000 is forbidden")
+    if args.serve:
+        serve(args)
+        return 0
+    if not args.model.is_dir():
+        parser.error("model must be a local checkpoint (no downloads)")
+    if not args.readback_from:
+        if not args.input_wav or args.question_end_ms is None:
+            parser.error("generation needs --input-wav and --question-end-ms")
+        pcm = recording(args.input_wav)
+        if not 0 < args.question_end_ms <= len(pcm) / 32:
+            parser.error("question end must lie within the recording")
+        if min(args.seconds, args.measure_seconds) < (len(pcm) + 31999) // 32000 + 5:
+            parser.error(
+                "each scenario must include the recording and at least five seconds of silence"
+            )
+    args.out.mkdir(parents=True, exist_ok=True)
+    with isolated_server(args) as (client, model):
+        if args.readback_from:
+            from scripts.realmodel.check_spoken_answer import readback
+
+            readback(client, model, args.readback_from, args.out)
+        else:
+            asyncio.run(generation(str(client.base_url).rstrip("/"), model, args))
     return 0
 
 

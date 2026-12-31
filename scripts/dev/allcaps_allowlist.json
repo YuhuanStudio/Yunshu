@@ -968,5 +968,6 @@
   "yunshu_engine/arch/minicpm_o/duplex.py:TOOLS_PROMPT": "The checkpoint release's duplex agent system prompt, a protocol string rather than an engine tuning setting.",
   "yunshu_engine/arch/minicpm_o/duplex.py:VIDEO_PROMPT": "The checkpoint reference's video-slot protocol description.",
   "yunshu_engine/arch/minicpm_o/duplex.py:VOICE_PROMPT": "The checkpoint reference's voice-conditioning protocol description.",
-  "yunshu_engine/arch/minicpm_o/duplex.py:TOOLS_LIST": "The checkpoint reference's tool XML protocol description."
+  "yunshu_engine/arch/minicpm_o/duplex.py:TOOLS_LIST": "The checkpoint reference's tool XML protocol description.",
+  "yunshu_engine/duplex_session.py:CONTEXT_CAP": "The live context one talk reserves: the reference session's 32768 tokens, less when the model is shorter."
 }

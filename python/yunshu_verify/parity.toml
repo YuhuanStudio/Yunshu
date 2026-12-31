@@ -1358,5 +1358,8 @@ legacy = "realmodel.check_spoken_answer"
 reason = "SPEC-207 lead-owned real-model speech qualification; exact one-load gpuq commands and receipts are in READY-207.md, with separate generation and ASR jobs."
 
 [[keep]]
+legacy = "realmodel.check_duplex_features"
+reason = "What a live talk can do (tool by voice, camera and screen pictures, silent action, listen/speak control, English voice), one model per gpuq job; no production capability is promoted."
+[[keep]]
 legacy = "realmodel.check_duplex"
 reason = "Lead-owned duplex real-model qualification, one model per gpuq job; portable commands and metric definitions are in docs/guides/REALTIME_DUPLEX.md. Generation and ASR readback run separately; no production capability is promoted."
