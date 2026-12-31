@@ -25,7 +25,7 @@ from yunshu_engine.asr_live import Resampler
 from yunshu_engine.duplex_session import close_session, context_tokens
 from yunshu_engine.round_driver.duplex import DuplexClosedError
 
-from . import audio_codec, events, response_text, wire_ga
+from . import audio_codec, duplex_captions, events, response_text, wire_ga
 from . import voice as voices
 from .conversation import ConversationItem
 from .session_config import FACTS, _is_valid_realtime_voice
@@ -75,11 +75,10 @@ class Hearing:
 
 
 # What ordinary Realtime clients set in their first message and a live talk decides by itself: taken, and
-# ``session.updated`` states what holds (no turn detector, no transcription model, speed 1).
+# ``session.updated`` states what holds (no turn detector, speed 1).
 _DECIDED_HERE = frozenset(
     {
         "turn_detection",
-        "input_audio_transcription",
         "input_audio_noise_reduction",
         "speed",
         "max_response_output_tokens",
@@ -101,6 +100,11 @@ def effective(session, data: dict) -> dict:
         and k not in FACTS
         and not (k in ("model", "x_yunshu_speech_model") and v == said.get(k))
     }
+    words = data.get("input_audio_transcription")
+    if "input_audio_transcription" in data and not (
+        isinstance(words, dict) and words.get("model")
+    ):
+        data["input_audio_transcription"] = None  # no model named: no captions
     modalities = data.get("modalities")
     if isinstance(modalities, list) and "audio" in modalities:
         data["modalities"] = ["audio"]  # words always come with the sound
@@ -171,6 +175,7 @@ class DuplexRealtime:
         self.task = None
         self.pcm = bytearray()  # 16 kHz PCM16 short of a second
         self.hearing: Hearing | None = None
+        self.captions: duplex_captions.Captions | None = None
         self.picture = None
         self.response_id = self.item = None
         self.output = []
@@ -469,6 +474,8 @@ class DuplexRealtime:
                 await self.task
         if self.row is not None:
             await close_session(self.engine, self.row)
+        if self.captions is not None:
+            await self.captions.close()
         self.pcm.clear()
         self.picture = None
         self.pending_calls.clear()
@@ -500,7 +507,8 @@ class DuplexRealtime:
             raise ValueError(
                 "Duplex input is more than two seconds ahead of real time; send at the pace of the microphone"
             )
-        pending = self.pcm + self.hearing(data)
+        heard_now = self.hearing(data)
+        pending = self.pcm + heard_now
         seconds = []
         while len(pending) >= 32000:
             sound = (
@@ -513,6 +521,10 @@ class DuplexRealtime:
             self.row.append_seconds(seconds)
             self.picture = None
         self.pcm = pending
+        if duplex_captions.wanted(self.s):
+            if self.captions is None:
+                self.captions = duplex_captions.Captions(self.s, self)
+            await self.captions.feed(heard_now)
 
     async def create_item(self, event):
         item = event.get("item")
@@ -649,6 +661,7 @@ async def handle(session, event):
                 "tools",
                 "tool_choice",
                 "modalities",
+                "input_audio_transcription",
                 "input_audio_format",
                 "output_audio_format",
                 "type",
@@ -663,9 +676,13 @@ async def handle(session, event):
                 # Caches contain the session prompt/tools/voice. Do not claim a
                 # configuration change that did not reach those caches.
                 for key, value in data.items():
-                    if key not in {"type", "id", "object"} and value != getattr(
-                        session.session, key, None
-                    ):
+                    # captions are beside the talk: no cache knows of them
+                    if key not in {
+                        "type",
+                        "id",
+                        "object",
+                        "input_audio_transcription",
+                    } and value != getattr(session.session, key, None):
                         raise ValueError(
                             "Live configuration is fixed after audio starts; reconnect to change it"
                         )
@@ -686,7 +703,16 @@ async def handle(session, event):
             if cfg.modalities != ["audio"]:
                 raise ValueError("Duplex output modalities must be [audio]")
             session.session = cfg
-            await live.send("session.updated", session=cfg.to_dict())
+            notice = (
+                await session._start_asr_load("session.updated")
+                if duplex_captions.wanted(session)
+                else None
+            )
+            await live.send(
+                "session.updated",
+                session=cfg.to_dict(),
+                **({"x_yunshu_notice": notice} if notice else {}),
+            )
         elif kind == "input_audio_buffer.append":
             await live.append(event)
         elif kind == "input_audio_buffer.commit":

@@ -51,10 +51,10 @@ input backpressure.
 
 Session settings that shape the talk are `instructions`, `voice`, `temperature`, `tools`,
 `tool_choice` (`auto` or `none`), the audio formats and `x_yunshu_speak_threshold`. A standard
-Realtime client can connect unchanged: `turn_detection`, `input_audio_transcription`, noise
+Realtime client can connect unchanged: `turn_detection`, noise
 reduction, `speed`, the output length, `truncation`, `include`, `tracing` and `prompt` are taken,
-and `session.updated` states what holds (`turn_detection: null`, no transcription, speed 1): the
-model decides the turns itself, and no user transcript is sent. `modalities` containing `audio`
+and `session.updated` states what holds (`turn_detection: null`, speed 1): the model decides the
+turns itself. `modalities` containing `audio`
 means `["audio"]` (the words always come with the sound). An OpenAI voice name (`alloy`,
 `marin`, ...) is the checkpoint's default voice, the first of the advertised local voices in
 sorted order (the English one here: name `zh` for a Chinese talk). Other voice names must occur
@@ -163,6 +163,16 @@ already generated tool calls remain deliverable and accept their results.
 An unknown or already answered `call_id` is rejected. At most 32 outstanding calls
 and 32 queued results are accepted; each result is a string up to 65536 characters.
 
+## Captions of what the person says
+
+The talking model writes down only what it says. For the person's words, name a transcription model as usual
+(`session.audio.input.transcription.model`, beta `input_audio_transcription.model`, optionally `language`): the server's
+speech recognition writes them beside the talk. Each stretch of speech (ended by about 0.7 s of quiet, at most 20 s)
+becomes a user item (`conversation.item.created`) followed by
+`conversation.item.input_audio_transcription.delta` / `.completed`, or `.failed` with the reason; an unknown name uses a
+transcriber that is loaded, and with none there is an error and the talk goes on. Recognition waits while the talk
+computes, so captions fall behind rather than delaying it. Without a model named there are no captions.
+
 ## Typed words and app events
 
 While the talk goes on, the person can type, and the app can tell the model something no tool call asked for. Both reach
@@ -223,7 +233,6 @@ and release apply to the live session.
 
 ## What it does not do yet
 
-- No user transcript is produced (`input_audio_transcription` is taken and answered with `null`).
 - Text-only output and per-response overrides are refused; the words always come with the sound.
 - No WebRTC and no SIP for live talk; no thinking channel; a tool result arrives whole, as one string.
 - A client cannot give its own voice recording; the local voices are those the checkpoint carries.
