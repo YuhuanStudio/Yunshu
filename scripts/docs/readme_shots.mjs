@@ -32,7 +32,7 @@ const WORDS = {
   },
   en: {
     agent: "Add a done command to todo.py that marks an item as finished, and update the README.", allow: "Allow",
-    ask: "Where in Tainan should I take my parents in winter? Look it up and give me just three places.",
+    ask: "What should I see in Tainan in a day? Look it up and give me three places, one sentence each.",
     notes: [["Tainan, three days", "With my parents, three stops a day at most. [[Places to eat]] [[Old houses]] [[Packing]] #travel"], ["Places to eat", "Beef soup is for early risers. [[Tainan, three days]] #travel"], ["Old houses", "Shennong Street. [[Tainan, three days]] [[Photo notes]] #travel"], ["Packing", "Good shoes, a jacket. [[Tainan, three days]]"], ["Photo notes", "The light is best at dusk. [[Old houses]] [[Albums]]"], ["Albums", "Thirty pictures a trip. [[Photo notes]] [[Family site]]"], ["Family site", "The newest trip comes first. [[Albums]] [[Deploying]] #project"], ["Deploying", "Try it here first. [[Family site]] #project"], ["Reading list", "Three books a season. [[Street houses]]"], ["Street houses", "Shop houses of the 1920s. [[Reading list]] [[Old houses]]"]],
     group: ["Weekend plan", "Plan a half-day flea market for our neighbourhood. Two sentences each, no more.", [["Planner", "Brings the views together and orders the steps"], ["Finance", "Looks at budget and risks only"], ["Design", "Mood on site and the poster"]]],
     picture: "An old street in Tainan at dawn, warm sunlight on red brick and wooden windows, an orange cat at the door, film look",
@@ -117,9 +117,16 @@ if (wants("agent")) {
   await go(page, "agent", 6000);
   const box = page.locator('[data-yunui="chat-composer"] textarea:visible').first();
   await box.fill(WORDS.agent); await box.press("Enter");
-  // until it asks before it changes a file
-  await page.getByRole("button", { name: WORDS.allow, exact: true }).first().waitFor({ timeout: 300_000 });
-  await page.waitForTimeout(2500); await shoot(page, "agent"); await browser.close();
+  // look around is allowed; the picture is of the moment it asks before it changes a file, with the change
+  const yes = page.getByRole("button", { name: WORDS.allow, exact: true });
+  const change = page.locator('[data-yunui="diff-table"]');
+  for (let i = 0; i < 12; i++) {
+    await yes.first().waitFor({ timeout: 300_000 }); await page.waitForTimeout(1200);
+    if (await change.first().isVisible().catch(() => false)) break;
+    await yes.first().click(); await page.waitForTimeout(1500);
+  }
+  if (!(await change.first().isVisible())) throw new Error("the agent never showed a change");
+  await page.waitForTimeout(1500); await shoot(page, "agent"); await browser.close();
 }
 if (wants("live")) {
   const { browser, page } = await open(chromium, desktop);
