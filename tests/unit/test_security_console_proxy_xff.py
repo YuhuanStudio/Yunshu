@@ -33,7 +33,7 @@ def _isolated(tmp_path, monkeypatch):
     settings.clear_overrides()
 
 
-def _chain(browser_peer: str) -> httpx.AsyncClient:
+def _chain(browser_peer: str, scheme: str = "http") -> httpx.AsyncClient:
     engine = FastAPI()
     engine.state.registry = registry()
     engine.add_middleware(AuthMiddleware)
@@ -47,7 +47,7 @@ def _chain(browser_peer: str) -> httpx.AsyncClient:
     console = console_app("http://127.0.0.1:8000", client=upstream, poll=False)
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=console, client=(browser_peer, 5555)),
-        base_url="http://127.0.0.1:8100",
+        base_url=f"{scheme}://127.0.0.1:8100",
     )
 
 
@@ -122,3 +122,50 @@ def test_console_websocket_proxy_refuses_cross_site_origins(
         except WebSocketDisconnect:
             pass
     assert bool(seen) is reached
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize(
+    "peer, proxy, expected",
+    [
+        ("127.0.0.1", False, 200),
+        ("192.168.1.50", False, 401),
+        ("127.0.0.1", True, 401),
+    ],
+)
+async def test_tls_keeps_the_plain_port_owner_rule(scheme, peer, proxy, expected):
+    settings.set_override("YUNSHU_BEHIND_PROXY", proxy)
+    async with _chain(peer, scheme) as client:
+        response = await client.get("/v1/yunshu/keys")
+        assert response.status_code == expected, response.text
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("origin", ["same", "other_scheme", "other_port", "null"])
+def test_tls_preserves_the_origin_of_writes_when_forwarding(scheme, origin):
+    from starlette.requests import Request
+
+    from yunshu_console.app import proxy_headers
+    from yunshu_gateway.local_operator import local_operator
+
+    host = "127.0.0.1:8100"
+    value = {
+        "same": f"{scheme}://{host}",
+        "other_scheme": f"{'https' if scheme == 'http' else 'http'}://{host}",
+        "other_port": f"{scheme}://127.0.0.1:9000",
+        "null": "null",
+    }[origin]
+    scope = dict(
+        type="http",
+        method="POST",
+        path="/v1/yunshu/config",
+        query_string=b"",
+        scheme=scheme,
+        client=("127.0.0.1", 1234),
+        server=("127.0.0.1", 8100),
+        headers=[(b"host", host.encode()), (b"origin", value.encode())],
+    )
+    forwarded = [(k.encode(), v.encode()) for k, v in proxy_headers(Request(scope))]
+    upstream = Request({**scope, "scheme": "http", "headers": forwarded})
+    assert local_operator(upstream) is (origin == "same")

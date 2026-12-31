@@ -92,3 +92,35 @@ def test_adopted_round_does_not_subtract_replayed_tokens_twice(monkeypatch):
     monkeypatch.undo()
     assert adopted.stats.generated == 4
     assert build_stats(info, {"completion_tokens": 22})["decode_tps"] == 6.5
+
+
+def test_reading_rounds_during_registration_and_release_at_request_end():
+    import concurrent.futures
+    import gc
+    import threading
+    import weakref
+
+    tracker = RequestTracker()
+    info = RequestInfo("r", "POST", "/v1/responses")
+    finished = threading.Event()
+    refs = []
+
+    def read():
+        while not finished.is_set():
+            rounds = info.rounds
+            assert len({id(st) for st in rounds}) == len(rounds)
+
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        reader = pool.submit(read)
+        try:
+            for i in range(100):
+                gen = linked(info, tracker, str(i), round_at(100 + i * 2))
+                refs.append(weakref.ref(gen))
+                tracker.unregister(str(i))
+            assert len(info.rounds) == 100
+        finally:
+            finished.set()
+            reader.result(timeout=5)
+    del gen, info
+    gc.collect()
+    assert not any(ref() is not None for ref in refs)

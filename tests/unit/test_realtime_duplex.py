@@ -937,3 +937,73 @@ async def test_an_empty_caption_still_finishes_the_created_item(session):
         s.conversation.get_item(completed[0]["item_id"]).content[0]["transcript"] == ""
     )
     await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_hours_of_queued_captions_keep_bounded_audio_and_history(session):
+    from yunshu_engine import settings
+    from yunshu_gateway.realtime.duplex_captions import Captions, LONGEST, WAITING
+
+    settings.set_override("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", 5)
+    s, engine, _ = session
+    live = duplex.DuplexRealtime(s)
+    live.row = engine.row
+    engine.row.inputs.append((None, None))
+    captions = Captions(s, live)
+    try:
+        # 360 twenty-second stretches represent two hours with recognition held behind the talk.
+        for _ in range(360):
+            captions.heard = bytearray(LONGEST)
+            await captions._end()
+        assert captions.stretches.qsize() <= WAITING
+        assert len(s.conversation.items) == 5
+        assert not captions.heard
+    finally:
+        await captions.close()
+        settings.clear_overrides()
+
+
+@pytest.mark.asyncio
+async def test_two_talks_have_distinct_caption_items_and_event_order(
+    session, monkeypatch
+):
+    first = captions_session(session, Ears())
+    socket, engine = Socket(), Engine()
+    second_session = RealtimeSession(socket, SimpleNamespace(model_manager=None))
+    monkeypatch.setattr(second_session, "_resolve_engine", lambda: engine)
+    duplex.configure(second_session)
+    second = captions_session((second_session, engine, socket), Ears())
+    for s, _, _ in (first, second):
+        await s._handle_event(
+            {
+                "type": "session.update",
+                "session": {"input_audio_transcription": {"model": "ears"}},
+            }
+        )
+    try:
+        await asyncio.gather(*(talk(s, e, [8000, 0, 0]) for s, e, _ in (first, second)))
+        await asyncio.gather(
+            *(s._duplex.captions.worker for s, _, _ in (first, second))
+        )
+        ids = []
+        for s, _, wire in (first, second):
+            created = next(
+                i
+                for i, ev in enumerate(wire.sent)
+                if ev["type"] == "conversation.item.created"
+            )
+            completed = next(
+                i
+                for i, ev in enumerate(wire.sent)
+                if ev["type"].endswith("transcription.completed")
+            )
+            assert created < completed
+            item_id = wire.sent[created]["item"]["id"]
+            assert wire.sent[completed]["item_id"] == item_id
+            assert s.conversation.has_item(item_id)
+            ids.append(item_id)
+        assert ids[0] != ids[1]
+        assert not first[0].conversation.has_item(ids[1])
+        assert not second[0].conversation.has_item(ids[0])
+    finally:
+        await asyncio.gather(*(s._duplex.close() for s, _, _ in (first, second)))

@@ -232,3 +232,12 @@ def test_a_cached_leaf_is_reissued_when_the_certificate_profile_changes(tmp_path
     https.certificate(folder, ["localhost"], ["127.0.0.1"])
     assert cert.read_bytes() != before
     assert ca.read_bytes() == authority and key.read_bytes() == private
+
+
+@pytest.mark.parametrize("address", ["8.8.8.8", "2001:4860::1", "::1"])
+def test_authority_rejects_public_addresses_and_the_unsupported_ipv6_family(
+    tmp_path, address
+):
+    # IPv6 requires a separately decided authority/trust migration; this release's discovered SANs are IPv4.
+    cert, _, ca = https.certificate(tmp_path / "h", ["localhost"], [address])
+    assert "permitted subtree violation" in _verify(ca, cert)

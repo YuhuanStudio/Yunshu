@@ -832,10 +832,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         # was given 263 tok/s for a model that writes 140 (12-31)
         decode_s = sum(r.decode_s for r in rounds)
         # Adoption already rebases RunStats.generated to newly decoded tokens.
-        decoded = sum(
-            max(0, r.generated - 1)
-            for r in rounds
-        )
+        decoded = sum(max(0, r.generated - 1) for r in rounds)
     decode_tps = (
         round(decoded / decode_s, 1)
         if (decode_s and decode_s > 0 and decoded > 0)
