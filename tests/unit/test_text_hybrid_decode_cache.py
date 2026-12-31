@@ -19,6 +19,9 @@ from pathlib import Path
 
 from tests.support.cpu_models import session_dir
 
+# real checkpoints from disk: minutes a case on the CPU, past every limit
+pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
+
 TINY = Path(os.environ.get("YUNSHU_TINY_QWEN35", str(host.TINY_ROOT / "qwen35")))
 
 
@@ -69,6 +72,7 @@ def _text_copy(name: str, strip_history_think: bool = False) -> Path:
     cfg = json.loads((TINY / "config.json").read_text())
     cfg.pop("vision_config", None)
     cfg["architectures"] = ["Qwen3_5ForCausalLM"]
+    cfg = {**cfg.pop("text_config"), **cfg, "model_type": "qwen3_5_text"}
     (dst / "config.json").write_text(json.dumps(cfg))
     return dst
 

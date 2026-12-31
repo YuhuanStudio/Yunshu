@@ -20,6 +20,9 @@ mx = pytest.importorskip("mlx.core")
 from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
+# real checkpoints from disk: minutes a case on the CPU, past every limit
+pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
+
 PROMPT = (
     "List the planets in order of distance from the sun, then say which is largest. "
     * 6
