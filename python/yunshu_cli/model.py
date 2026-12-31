@@ -102,9 +102,7 @@ def list_models(
         return
 
     base = Path(models_dir).expanduser() if models_dir else _get_models_dir()
-    models = discovery.scan_models_dir(base) + (
-        discovery.scan_hf_cache() if hf_cache else []
-    )
+    models = discovery.scan_local(base, hf_cache=hf_cache)
 
     reasons: dict[str, str | None] = {
         m["name"]: model_offer.reason_left_out(m["path"], m["type"]) for m in models
@@ -344,7 +342,7 @@ def resolve_info_model(model: str) -> Path:
     exact = base / model
     if exact.is_dir() and discovery.is_model_dir(exact):
         return exact
-    models = discovery.scan_models_dir(base) + discovery.scan_hf_cache()
+    models = discovery.scan_local(base)
     # Full org/name IDs take precedence over fuzzy matches.
     matches = [m for m in models if m["name"] == model]
     if not matches:

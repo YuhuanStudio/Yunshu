@@ -177,6 +177,14 @@ def scan_hf_cache(detect=None) -> list[dict]:
     ]
 
 
+def scan_local(models_dir: Path, *, hf_cache: bool = True) -> list[dict]:
+    """What is on this machine, one row for each name: the models directory's copy stands for the name when the
+    Hugging Face cache holds it too."""
+    rows = scan_models_dir(models_dir) + (scan_hf_cache() if hf_cache else [])
+    seen: set[str] = set()
+    return [m for m in rows if not (m["name"] in seen or seen.add(m["name"]))]
+
+
 def hf_cached_snapshot(repo_id: str) -> Path | None:
     """The Hugging Face cache snapshot directory of ``repo_id``, or None when it is not cached."""
     for m in scan_hf_cache():

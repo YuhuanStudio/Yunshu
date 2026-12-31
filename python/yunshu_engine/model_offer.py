@@ -226,7 +226,9 @@ def aliases(models: Iterable[tuple[str, str]]) -> dict[str, str]:
                 same.setdefault(content, []).append((name, path))
         for copies in same.values():
             copies.sort(key=lambda c: ("/snapshots/" in c[1], len(c[0]), c[0]))
-            out.update({name: copies[0][0] for name, _ in copies[1:]})
+            # two copies under one name are one model, not an alias of itself
+            listed = copies[0][0]
+            out.update({name: listed for name, _ in copies[1:] if name != listed})
     return out
 
 
