@@ -69,7 +69,7 @@ yunshu serve -m <model> --set code_execution=1
 ## 沙箱允許什麼
 
 - **寫入：** 僅限容器目錄。
-- **讀取：** `/Users`、`/Volumes`、`/home` 與容器根目錄一律拒絕；只有該容器本身與 Python 直譯器的前綴會被重新允許。你的家目錄、金鑰、`~/.yunshu` 與其他容器都讀不到。
+- 讀取只允許容器、請求附檔、直譯器前綴與唯讀系統根目錄（`/usr`、`/System`、`/Library`、`/dev`、`/etc`）。共用暫存目錄、`/opt`、使用者檔案與其他容器不可讀取。
 - **網路：** 除非列出，否則沒有。loopback 永遠無法連線，且允許的名稱無法解析到私有網段。
 - **其他：** Unix socket、Apple Events 與 `open` 皆關閉。
 

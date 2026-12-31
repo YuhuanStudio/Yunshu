@@ -21,28 +21,20 @@ READMES = [ROOT / name for name in ("README.md", "README.zh-CN.md", "README.zh-T
 @pytest.mark.parametrize(
     "path",
     READMES
-    + [
-        ROOT / name
-        for name in (
-            "CONTRIBUTING.md",
-            "SECURITY.md",
-            "RELEASING.md",
-            "docs/README.md",
-            "docs/ROADMAP.md",
-            "docs/guides/HARDWARE_VALIDATION.md",
-            "docs/guides/MODEL_SUPPORT.md",
-        )
-    ],
-    ids=lambda p: p.name,
+    + [ROOT / name for name in ("CONTRIBUTING.md", "SECURITY.md", "RELEASING.md")]
+    + sorted((ROOT / "docs").glob("*.md"))
+    + sorted((ROOT / "docs/guides").glob("*.md"))
+    + sorted((ROOT / "frontend/docs").rglob("*.mdx")),
+    ids=lambda p: str(p.relative_to(ROOT)),
 )
 def test_public_doc_local_links_resolve(path):
     for target in re.findall(r"\]\(([^)]+)\)", path.read_text()):
         url = urlsplit(target)
-        if url.scheme or not url.path:
+        if url.scheme or not url.path or url.path.startswith("/docs/"):
             continue
         linked = path.parent / unquote(url.path)
         assert linked.exists(), f"{path.name}: broken link {target}"
-        if url.fragment and linked.suffix == ".md":
+        if url.fragment and linked.suffix in {".md", ".mdx"}:
             headings = re.findall(r"^#{1,6} (.+)$", linked.read_text(), re.MULTILINE)
             anchors = {
                 re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings
@@ -113,6 +105,7 @@ PUBLIC_DOCS = sorted(
     [ROOT / n for n in ("CONTRIBUTING.md", "RELEASING.md", "SECURITY.md", "AGENTS.md")]
     + list((ROOT / "docs").glob("*.md"))
     + list((ROOT / "docs/guides").glob("*.md"))
+    + list((ROOT / "frontend/docs").rglob("*.mdx"))
 )
 
 
@@ -148,10 +141,31 @@ def test_code_block_yunshu_commands_exist(path):
                     break
                 command = command.commands[part]
                 position += 1
-            options = {o for p in command.params for o in getattr(p, "opts", [])}
+            options = {
+                o
+                for p in command.params
+                for o in (*getattr(p, "opts", []), *getattr(p, "secondary_opts", []))
+            }
             options |= {"--help", "--version", "-V", "--json", "-u", "--url"}
             for arg in args[position:]:
                 if arg.startswith("-"):
                     assert arg.split("=", 1)[0] in options, (
                         f"{path.name}: unknown flag in `{line.strip()}`"
                     )
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted((ROOT / "frontend/docs").rglob("*.mdx")),
+    ids=lambda p: str(p.relative_to(ROOT)),
+)
+def test_documented_repository_paths_exist(path):
+    # source-scan: literal repository paths in the documentation must exist; placeholders and globs are illustrative.
+    for code in re.findall(r"`([^`\n]+)`", path.read_text()):
+        if "<" in code or "*" in code:
+            continue
+        for name in re.findall(
+            r"(?<![\w/])(?:python|scripts|tests|frontend|examples|docs)/[\w./-]+", code
+        ):
+            name = name.rstrip(".,:")
+            assert (ROOT / name).exists(), f"{path.relative_to(ROOT)}: {name}"

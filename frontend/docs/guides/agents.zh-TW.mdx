@@ -9,7 +9,7 @@ Yunshu 在 `/v1` 下提供 OpenAI API，並在 `/v1/messages` 提供 Anthropic M
 |---|---|
 | OpenAI base URL | `http://localhost:8000/v1` |
 | Anthropic base URL | `http://localhost:8000`（SDK 會自行加上 `/v1/messages`） |
-| API key | 任意佔位字串。只有伺服器以 `YUNSHU_AUTH_TOKEN`（或 `--auth-token`）啟動時才會檢查 |
+| API 金鑰 | 未設定 token 與 API 金鑰時可用任意字串；否則請用你的 token 或金鑰 |
 | 模型名稱 | 單模型模式下名稱僅供參考，`local` 即可。多模型模式請使用 `GET /v1/models` 回傳的 id |
 
 設定 token 後，伺服器接受 `Authorization: Bearer <token>`（OpenAI 用戶端）或 `x-api-key: <token>`（Anthropic 用戶端）。

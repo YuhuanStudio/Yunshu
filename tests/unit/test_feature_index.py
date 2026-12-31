@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def test_feature_doc_exists_and_is_reachable_from_the_docs(feature):
     assert doc.is_file(), f"{feature['id']}: missing {feature['doc']}"
     target = feature["doc"]
     in_readme = any(f"]({target})" in r.read_text() for r in READMES)
-    in_docs_index = f"]({target.removeprefix('docs/')})" in DOCS_INDEX.read_text()
+    in_docs_index = f"]({os.path.relpath(target, 'docs')})" in DOCS_INDEX.read_text()
     assert in_readme or in_docs_index, (
         f"{feature['id']}: {target} is not linked from a README or docs/README.md"
     )

@@ -1,6 +1,6 @@
 import { askedForNewChat } from "./new-chat.ts";
 import { LivePill } from "./LivePill";
-import { IconConnection } from "./icon-connection";
+import { HeldImage, IconConnection } from "./icon-connection";
 import {
   Suspense,
   useSyncExternalStore,
@@ -47,7 +47,7 @@ import { getLook, subscribeLook } from "./look";
 
 import { useDocTitle } from "./docs/title-store.ts";
 import { ActionSlot } from "./PageHead";
-import { EngineGate, useEngineDenied } from "./EngineGate";
+import { useEngineDenied } from "./engine-denied.ts";
 import { PageBoundary } from "./PageBoundary";
 import { CallHost } from "./live/CallHost";
 import { LanguageSwitch } from "./LanguageSwitch";
@@ -202,6 +202,7 @@ const Downloads = lazyPage(() => engineWords(import("./Downloads")));
 const Cache = lazyPage(() => engineWords(import("./Cache")));
 const Keys = lazyPage(() => engineWords(import("./Keys")));
 const Docs = lazyPage(() => import("./Docs"));
+const EngineGate = lazyPage(() => import("./EngineGate"));
 const Logs = lazyPage(async () => {
   const [module] = await Promise.all([
     engineWords(import("./Logs")),
@@ -285,6 +286,7 @@ function makeTranslator(namespace: string | undefined) {
 }
 // One stable function per namespace and locale: YunUI puts the translator in effect deps.
 const adapters = {
+  Image: HeldImage,
   // Routes are hash routes: a root-relative href ("/overview", the sidebar's home link) is a hash link.
   Link: ({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a

@@ -1924,6 +1924,19 @@ for (const [dialect, label, path] of [
     ).toBeVisible();
     // Chat gives the span of the [n] mark; Responses and Messages get the chip at the end of a sentence
     await expect(playground.locator("[data-inline-citation]")).toHaveCount(1);
+    // the site's icon is drawn, not only fetched: in the text and in the list
+    for (const place of [
+      playground.locator("[data-inline-citation]"),
+      sources.getByRole("link", { name: /中央氣象署 台北市/ }),
+    ])
+      await expect
+        .poll(() =>
+          place
+            .locator("img")
+            .first()
+            .evaluate((img: HTMLImageElement) => img.naturalWidth),
+        )
+        .toBeGreaterThan(0);
     await page.waitForTimeout(600);
     await shotIf(
       page,

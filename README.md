@@ -72,7 +72,7 @@ Answers can be spoken while they are written.
   <img src="docs/images/readme/en/agent-light.webp" alt="An agent shows its change before it writes the file">
 </picture>
 
-Claude Code, Codex, opencode and others start in a folder of yours, on a model running on your Mac. You see every step and every change, and they ask before they write or run something. You install the agent you want ([guide](docs/guides/EMBEDDED_AGENT.md)).
+Claude Code, Codex, opencode and others start in a folder of yours, on a model running on your Mac. You see every step and every change, and they ask before they write or run something. You install the agent you want ([guide](frontend/docs/guides/console-agent.mdx)).
 
 ### Make things
 
@@ -81,9 +81,9 @@ Claude Code, Codex, opencode and others start in a folder of yours, on a model r
   <img src="docs/images/readme/en/studio-light.webp" alt="The studio: a picture made from words">
 </picture>
 
-Pictures from words, changes to pictures, video with sound, speech, transcripts and the text in photographs. Everything you made is in one collection ([pictures](docs/guides/IMAGE.md), [video](docs/guides/VIDEO.md)).
+Pictures from words, changes to pictures, video with sound, speech, transcripts and the text in photographs. Everything you made is in one collection ([pictures](frontend/docs/guides/pictures.mdx), [video](docs/guides/VIDEO.md)).
 
-Pictures need two more steps: install the `imagegen` extra, then run `yunshu install imagegen` ([how](docs/guides/IMAGE.md#install)).
+Pictures need two more steps: install the `imagegen` extra, then run `yunshu install imagegen` ([how](frontend/docs/guides/pictures.mdx#install)).
 
 ### Keep it together
 
@@ -140,7 +140,7 @@ r = client.chat.completions.create(model="local", messages=[{"role": "user", "co
 yunshu launch claude      # or: codex, opencode
 ```
 
-Text, vision, tools, JSON schema, embeddings, speech in and out, realtime voice, pictures and video: [API guide](docs/guides/API_SURFACE.md). Other computers at home can use it: start it with `--host 0.0.0.0` after you create a [key](docs/guides/AUTH_AND_KEYS.md).
+Text, vision, tools, JSON schema, embeddings, speech in and out, realtime voice, pictures and video: [API guide](docs/guides/API_SURFACE.md). Other computers at home can use it: start it with `--host 0.0.0.0` after you create a [key](frontend/docs/guides/auth-and-keys.mdx).
 
 ## How it is built
 
@@ -163,7 +163,7 @@ What the engine does that you notice:
 - **It does not choke the Mac.** A model that does not fit is refused with the reason instead of filling the swap.
 - **It guesses ahead.** On models that support it, several words are checked in one step.
 
-Speed compared with others, with method and date, also where we are slower: [Benchmarks](docs/BENCHMARKS.md).
+Speed compared with others, with method and date, also where we are slower: [Benchmarks](frontend/docs/guides/benchmarks.mdx).
 
 ## Models
 
@@ -173,14 +173,14 @@ Speed compared with others, with method and date, also where we are slower: [Ben
 | Stronger chat and agents | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
 | Long agent work | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
 | The largest we tune | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen community licence |
-| Hears, sees and speaks ([converted on your Mac](docs/guides/MINICPM_O.md)) | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
+| Hears, sees and speaks ([converted on your Mac](frontend/docs/guides/minicpm-o.mdx)) | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
 | Makes pictures | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
 | Makes video with sound | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | see the [guide](docs/guides/VIDEO.md) | MiniMax H3: not for the EU, UK, South Korea or US |
 | Writes down speech | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |
 
 The memory column is Yunshu's own estimate (`yunshu doctor -m`); the models were tested on a Mac with 128 GB.
 
-Every model with what works and what does not: [Model support](docs/guides/MODEL_SUPPORT.md).
+Every model with what works and what does not: [Model support](frontend/docs/guides/model-support.mdx).
 
 ## Your data
 
@@ -190,7 +190,7 @@ For now the conversations, notes and works you make in the browser are kept in t
 
 ## Where it is going
 
-Data kept by Yunshu itself instead of the browser, a space of their own for each person of a household, models in the cloud beside the ones on your Mac, and a desktop app. [Roadmap](docs/ROADMAP.md)
+Data kept by Yunshu itself instead of the browser, a space of their own for each person of a household, models in the cloud beside the ones on your Mac, and a desktop app. [Roadmap](frontend/docs/developers/roadmap.mdx)
 
 ## Taking part
 

@@ -33,7 +33,7 @@ client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="not-need
 
 驗證支援靜態管理 token，以及有權限範圍、期限與滾動配額的具名 API 金鑰。
 
-- 未設定 `YUNSHU_AUTH_TOKEN` 且沒有 API 金鑰（預設）：推論路由（chat、completions、embeddings、tokenize 等）不需驗證。`POST /v1/models/load` 這類操作性路由因為無從授權，會回應 `401`。
+- 沒有 token 與 API 金鑰時，推論開放；維運路由只回應這台 Mac 的本機操作者，遠端呼叫者需要管理員憑證。代理部署需要 `YUNSHU_BEHIND_PROXY=1`。請見[驗證](/docs/guides/auth-and-keys)。
 - 設定了 `YUNSHU_AUTH_TOKEN`：除了一份很短的公開清單之外，所有請求都需要有效的 token 或 API 金鑰。公開路徑為 `/health`、`/health/live`、`/health/ready`、`/version`、`/docs`、`/openapi.json`、`/redoc`、`/`、`/console` 與靜態資源前綴。
 - `YUNSHU_AUTH_DISABLED=true` 會完全關閉驗證，連操作性路由也不例外。僅限本機開發使用。
 
@@ -46,7 +46,7 @@ curl http://localhost:8000/v1/models -H "x-api-key: $YUNSHU_AUTH_TOKEN"
 
 兩個標頭都存在時，採用 `Authorization: Bearer` 的值。比對採用常數時間。缺少 token 時回應 `401`，訊息為 `Missing or invalid Authorization header`；token 錯誤時回應 `401`，訊息為 `Invalid or missing API key`。兩者都會帶 `WWW-Authenticate: Bearer` 標頭。
 
-具名 API 金鑰使用相同標頭；`infer` 與 `admin` 限制存取範圍，過期或撤銷的金鑰無效，超出配額回應 `429`。金鑰共用這台伺服器的資料，但 Files 與 Conversations 除外：infer 金鑰只看得到自己的。
+具名金鑰使用相同標頭。`infer` 與 `admin` 範圍限制存取；到期或撤銷的金鑰會失敗，超過配額回 `429`。Infer 金鑰只看得到自己擁有的檔案、對話、已儲存完成與回應、影片及 evals；管理員憑證可見全部。
 
 <Callout type="info">
 沒有設定 token 與 API 金鑰時，SDK 送出的金鑰會被忽略，所以 `not-needed` 或 `sk-local` 之類的任何佔位字串都可以。要讓伺服器對外網路開放之前，請維持預設的 localhost 綁定，或先設定 token。
@@ -188,15 +188,17 @@ Yunshu 是本機推論引擎，專為執行託管服務而存在的 API 沒有�
 | `/v1/fine_tuning/jobs` | OpenAI | 此伺服器不做訓練。可用 `mlx-lm` 工具產生 LoRA adapter，並在引擎支援時以 `lora_adapter` 載入。 |
 | `/v1/moderations` | OpenAI | 沒有託管的內容審核模型。 |
 | `/v1/assistants`、`/v1/threads`、`/v1/threads/{id}/runs` | OpenAI（舊版） | 已由 Yunshu 提供的 Responses API 取代。 |
-| `/v1/vector_stores`、file search | OpenAI | 沒有託管的檢索儲存庫。請搭配 `POST /v1/embeddings` 與自己的索引。 |
+| `/v1/vector_stores` | OpenAI | 不提供託管向量庫。Responses 的 `file_search` 可搜尋已上傳文字與 PDF；向量檢索請搭配 embeddings 與自己的索引。 |
 | `/v1/uploads` | OpenAI | 未實作分段的 multipart 上傳。`POST /v1/files` 接受單次上傳。 |
-| `/v1/videos`（Sora） | OpenAI | 沒有影片生成端點。 |
+
 | `/v1/organizations/*`、`/v1/skills` | Anthropic | 帳號與託管技能的管理在本機不存在。 |
 | computer use 與 memory 工具 | Anthropic 與 OpenAI | 託管工具，在本機沒有意義。用戶端的 function tools 可正常使用。 |
 
 </NotServed>
 
 Yunshu 在生成迴圈內自行執行的工具（網頁搜尋、網頁擷取、MCP 連接器）請見[伺服器工具](/docs/api/server-tools)。
+
+逐路由的實作與驗證記錄請見 [API 矩陣](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/API_SURFACE.md)。
 
 ## 相關頁面
 

@@ -377,6 +377,11 @@ async def test_attachments_go_inside_the_prompt_or_as_a_link_by_what_is_taken(ma
     assert linked.is_relative_to(Path(make.wire()[0]["HOME"]))
     said_ = next(e for e in s.log if e["type"] == "user")
     assert [a["sent"] for a in said_["attachments"]] == ["inline", "link"]
+    # the picture is in the log, so that the page shows it with the message, also after a reload; other files are named
+    assert [a.get("data") for a in said_["attachments"]] == [
+        base64.b64encode(b"bytes").decode(),
+        None,
+    ]
     with pytest.raises(HarnessError, match="over 8 MB"):
         await mgr.send(
             s, "x", None, [upload("big", "image/png", b"0" * (8 * 1024 * 1024 + 1))]

@@ -318,7 +318,7 @@ _FAMILY_WORD = {
     "ming_image": "Ming",
 }
 
-#: capability -> what it is, in the words of somebody at home (``docs/guides/IMAGE.md``)
+#: capability -> what it is, in the words of somebody at home (``frontend/docs/guides/pictures.mdx``)
 USER_WORDS: dict[str, str] = {
     "prompt": "what to draw",
     "prompt_file": "the text read from a file",
@@ -545,10 +545,16 @@ def render(pkg: Path) -> str:
 
 
 DOC_BEGIN = (
-    "<!-- BEGIN mflux-surface (written by scripts/dev/mflux_surface.py --doc) -->"
+    "{/* BEGIN mflux-surface (written by scripts/dev/mflux_surface.py --doc) */}"
 )
-DOC_END = "<!-- END mflux-surface -->"
-GUIDE = Path(__file__).resolve().parents[2] / "docs" / "guides" / "IMAGE.md"
+DOC_END = "{/* END mflux-surface */}"
+GUIDE = (
+    Path(__file__).resolve().parents[2]
+    / "frontend"
+    / "docs"
+    / "guides"
+    / "pictures.mdx"
+)
 
 
 def _flag(name: str) -> str:
@@ -575,10 +581,19 @@ def with_us(cap: str) -> str:
     return "not yet"
 
 
-def render_doc(pkg: Path) -> str:
+def render_doc(pkg: Path, locale: str = "en") -> str:
     """The guide's table without its markers: what a person can ask for, what mflux calls it, what happens when they
     ask. ``write_doc`` puts the markers around it; the test compares this with what the guide holds between them."""
     names = doc_names(pkg)
+    translated = {}
+    if locale != "en":
+        import json
+
+        translated = json.loads(
+            Path(__file__).with_name("mflux_surface_i18n.json").read_text()
+        )[locale]
+        if translated.keys() != USER_WORDS.keys():
+            raise ValueError(f"{locale}: translate every picture interface")
     lines = [
         "",
         "## Every picture interface mflux has",
@@ -590,24 +605,56 @@ def render_doc(pkg: Path) -> str:
         "| what you can ask for | mflux calls it | with us |",
         "|---|---|---|",
     ]
+    if locale != "en":
+        title, intro, columns = (
+            (
+                "圖片介面",
+                "表格來自已安裝的 mflux；[安裝](#install)後以 `python scripts/dev/mflux_surface.py --doc` 更新。",
+                "功能 | mflux 選項 | Yunshu 支援",
+            )
+            if locale == "zh-TW"
+            else (
+                "图片接口",
+                "表格来自已安装的 mflux；[安装](#install)后用 `python scripts/dev/mflux_surface.py --doc` 更新。",
+                "功能 | mflux 选项 | Yunshu 支持",
+            )
+        )
+        lines = [
+            "",
+            "## " + title,
+            "",
+            intro,
+            "",
+            "| " + columns + " |",
+            "|---|---|---|",
+        ]
     for cap in _GROUPS:
-        spelled = ", ".join(f"`{n}`" for n in names.get(cap, [])) or "its Python call"
-        lines.append(f"| {USER_WORDS[cap]} | {spelled} | {with_us(cap)} |")
+        spelled = ", ".join(f"`{n}`" for n in names.get(cap, [])) or (
+            "its Python call" if locale == "en" else "Python API"
+        )
+        label = translated[cap]["label"] if translated else USER_WORDS[cap]
+        answer = translated[cap]["answer"] if translated else with_us(cap)
+        lines.append(f"| {label} | {spelled} | {answer} |")
     lines += [""]
     return "\n".join(lines)
 
 
 def write_doc(pkg: Path) -> None:
     """Put ``render_doc`` between the guide's markers, replacing whatever was there."""
-    block = f"{DOC_BEGIN}\n{render_doc(pkg)}{DOC_END}"
-    text = GUIDE.read_text()
-    if DOC_BEGIN in text and DOC_END in text:
-        head, _, rest = text.partition(DOC_BEGIN)
-        # the file ends where the marker ends: running this twice leaves the guide as it was
-        text = head + block + "\n" + rest.partition(DOC_END)[2].strip("\n")
-    else:
-        text = text.rstrip("\n") + "\n\n" + block + "\n"
-    GUIDE.write_text(text)
+    for locale in ("en", "zh-TW", "zh-CN"):
+        page = (
+            GUIDE
+            if locale == "en"
+            else GUIDE.with_name(GUIDE.stem + "." + locale + ".mdx")
+        )
+        block = f"{DOC_BEGIN}\n{render_doc(pkg, locale)}{DOC_END}"
+        text = page.read_text()
+        if DOC_BEGIN in text and DOC_END in text:
+            head, _, rest = text.partition(DOC_BEGIN)
+            text = head + block + "\n" + rest.partition(DOC_END)[2].strip("\n")
+        else:
+            text = text.rstrip("\n") + "\n\n" + block + "\n"
+        page.write_text(text)
 
 
 def main(argv: list[str] | None = None) -> int:

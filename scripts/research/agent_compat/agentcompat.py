@@ -6,7 +6,7 @@ Stages (CPU on the M5; the model runs on the M3 lane):
   install  install the newest Claude Code / Codex / opencode into AGENTIC_CLIS_LATEST (never global, never ~)
   census   run the scripted census sessions with those CLIs against the recording mock server, diff it against
            the pinned census (new paths / headers / betas / body fields / tool and block types) and require every
-           new item to be written down in docs/guides/AGENT_COMPAT.md
+           new item to be written down in frontend/docs/developers/agent-compat.mdx
   m3       submit m3_serve.py to the gpuq M3 lane, reach it through an ssh port-forward on 127.0.0.1, replay every
            recorded census request (status + stream / body validity against the official event shapes), then run
            the scripted agent tasks (e2e_agents.py --url) with the latest CLIs; stop the job, kill the tunnel

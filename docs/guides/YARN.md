@@ -39,5 +39,5 @@ Any other value below 1, or a non-finite value, is rejected at startup.
 
 ## Related
 
-- [INFERENCE.md](INFERENCE.md) lists the other lossy and lossless options next to this one.
-- [KV_CACHE_MATRIX.md](KV_CACHE_MATRIX.md) covers the KV precision options, which are a separate setting.
+- [INFERENCE.md](../../frontend/docs/internals/overview.mdx) lists the other lossy and lossless options next to this one.
+- [KV_CACHE_MATRIX.md](../../frontend/docs/internals/prefix-cache.mdx) covers the KV precision options, which are a separate setting.

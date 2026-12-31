@@ -25,9 +25,9 @@ README_FILES = ("README.md", "README.zh-CN.md", "README.zh-TW.md")
 DOC_FILES = README_FILES + (
     "docs/README.md",
     "docs/CONSOLE.md",
-    "docs/guides/CLI.md",
-    "docs/guides/CLIENTS.md",
-    "docs/guides/TROUBLESHOOTING.md",
+    "frontend/docs/guides/cli.mdx",
+    "frontend/docs/guides/clients.mdx",
+    "frontend/docs/guides/troubleshooting.mdx",
 )
 SHELL_LANGS = {"sh", "bash", "shell", "console"}
 FENCE = re.compile(r"^```(\w*)([^\n]*)\n(.*?)^```", re.S | re.M)
@@ -147,9 +147,9 @@ def test_runnable_snippets_exist_in_the_documented_files():
     files = {name for name, _, _ in RUNNABLE}
     assert set(README_FILES) <= files
     assert {
-        "docs/guides/CLI.md",
-        "docs/guides/CLIENTS.md",
-        "docs/guides/TROUBLESHOOTING.md",
+        "frontend/docs/guides/cli.mdx",
+        "frontend/docs/guides/clients.mdx",
+        "frontend/docs/guides/troubleshooting.mdx",
     } <= files
 
 

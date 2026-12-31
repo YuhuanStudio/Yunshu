@@ -69,7 +69,7 @@ With the same setting, a [Responses](/docs/api/responses) request can declare `{
 ## What the sandbox allows
 
 - **Writes:** the container directory only.
-- **Reads:** `/Users`, `/Volumes`, `/home` and the container root are denied; only this container and the Python interpreter's prefix are allowed back. Your home, keys, `~/.yunshu` and other containers are unreadable.
+- Read access is allowlisted to the container, attached request files, interpreter prefixes and read-only system roots (`/usr`, `/System`, `/Library`, `/dev`, `/etc`). Shared temp directories, `/opt`, user files and other containers are unreadable.
 - **Network:** none unless listed. Loopback is never reachable, and allowed names cannot resolve into private ranges.
 - **Other:** Unix sockets, Apple Events and `open` are off.
 

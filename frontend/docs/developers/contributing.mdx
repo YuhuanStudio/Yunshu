@@ -46,9 +46,9 @@ just dev-multi                              # multi-model mode, models in ./mode
 | `just test-unit` | the unit suite (`tests/`, integration tests excluded); needs no models |
 | `just test` | currently the same unit suite |
 | `just test-integration` | integration tests, which need real models or running services (opt-in) |
-| `just test-single tests/unit/test_foo.py` | one file |
+| `just test-single tests/unit/test_settings.py` | one file |
 
-A single test also runs with `uv run pytest tests/unit/test_foo.py -q`. The pytest configuration lives in `pyproject.toml`: strict `xfail`, asyncio auto mode, and the markers `gpu`, `integration` and `slow`.
+A single test also runs with `uv run pytest tests/unit/test_settings.py -q`. The pytest configuration lives in `pyproject.toml`: strict `xfail`, asyncio auto mode, and the markers `gpu`, `integration` and `slow`.
 
 Code style: Python 3.13, ruff-formatted with an 88-column line length and the lint rules `E, F, W, I, N, UP, B, SIM`. `just lint` is authoritative. Comments should explain the why (a hidden constraint, a subtle invariant, a workaround), not restate the code.
 
@@ -73,7 +73,7 @@ Every `YUNSHU_*` setting is registered in `python/yunshu_engine/settings.py` and
 Adding a setting:
 
 1. Add one `_add(...)` line to `settings.py` with the name, type, default, a one-line description and a category.
-2. Read it through `settings.get("YUNSHU_NAME")` where it is used.
+2. Read it through `settings.get("YUNSHU_<NAME>")` where it is used.
 3. Regenerate the reference and commit the result:
 
    ```bash

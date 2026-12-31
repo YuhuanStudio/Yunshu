@@ -46,6 +46,7 @@ import {
   foldLabels,
 } from "./composer-labels.ts";
 import { getLocale, t, tr } from "./i18n/index.ts";
+import { fileTile, pictureTile } from "./file-tile.tsx";
 import { number } from "./i18n/format.ts";
 import { BrandMark } from "./BrandMark.tsx";
 import { connectorLabels, useGroupConnectors } from "./GroupConnectors.ts";
@@ -399,19 +400,15 @@ export function GroupRoom({
       actions={action}
       {...(f.kind === "image" && url
         ? {
-            size: "lg" as const,
-            preview: (
-              <img src={url} alt={f.name} className="size-full object-cover" />
-            ),
+            ...pictureTile(f.name, url),
             onOpen: () => setViewing({ name: f.name, url }),
             openLabel: t("groups.files.open", { name: f.name }),
           }
-        : {
-            meta: url
+        : fileTile(f.name, {
+            note: url
               ? `${t("groups.files.document")} · ${bytesText(f.size)}`
               : t("groups.files.gone"),
-            icon: <FileText size={16} />,
-          })}
+          }))}
     />
   );
   /** What a member who draws made: the picture in its reply, or its place while it is drawn. */

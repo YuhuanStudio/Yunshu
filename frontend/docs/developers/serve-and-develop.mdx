@@ -162,6 +162,8 @@ scripts/dev/gpuq digest --peek   # finished jobs, flagged failures
 
 Queue behavior is covered by the gpuq tests under `tests/unit`; test queue changes across priorities in an isolated queue before the live daemon restarts. A benchmark script is correct only if it wraps each timed sample in `timed(...)` from `scripts/dev/gpuq_pause.py`. See also [Verification](/docs/developers/verification), [Release readiness](/docs/developers/release-readiness) and [Agentic coding benchmark](/docs/developers/agentic-bench).
 
+Detailed earlier measurements and implementation notes are retained in the [reference snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/SERVE_AND_DEVELOP_2026-12-31.md). Use the settings and commands on this page for current behavior.
+
 ## Related
 
 - [Verification](/docs/developers/verification)

@@ -148,11 +148,11 @@ def main() -> int:
             "README anthropic sdk",
             [b for b in blocks("README.md", "python") if "Anthropic(" in b][0],
         )
-        for i, b in enumerate(blocks("docs/guides/CLIENTS.md", "python")):
+        for i, b in enumerate(blocks("frontend/docs/guides/clients.mdx", "python")):
             if "ollama" in b:
                 continue  # the ollama package is not installed here; the /api routes are covered below
             run_python(f"CLIENTS python block {i}", b)
-        for i, b in enumerate(blocks("docs/guides/CLIENTS.md", "bash")):
+        for i, b in enumerate(blocks("frontend/docs/guides/clients.mdx", "bash")):
             if b.lstrip().startswith("curl"):
                 p = run_shell(f"CLIENTS curl block {i}", b, env)
                 record(
@@ -258,8 +258,8 @@ def main() -> int:
             record("launch opencode dry-run is valid JSON", False, str(exc))
 
         # The by-hand configs of CLIENTS.md parse.
-        by_hand_toml = blocks("docs/guides/CLIENTS.md", "toml")
-        by_hand_json = blocks("docs/guides/CLIENTS.md", "json")
+        by_hand_toml = blocks("frontend/docs/guides/clients.mdx", "toml")
+        by_hand_json = blocks("frontend/docs/guides/clients.mdx", "json")
         try:
             tomllib.loads(by_hand_toml[0])
             json.loads(by_hand_json[0])

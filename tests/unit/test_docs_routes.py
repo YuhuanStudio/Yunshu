@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -65,5 +66,20 @@ def test_guide_pointers_name_real_console_pages():
                 f"{md.name} points at {m.group(1)}, which does not exist"
             )
             for suffix in (".zh-TW", ".zh-CN"):
-                assert page.with_name(page.stem + suffix + ".mdx").is_file()
+                assert page.with_name(
+                    re.sub(r"\.zh-(?:TW|CN)$", "", page.stem) + suffix + ".mdx"
+                ).is_file()
     assert seen >= 9
+
+
+def test_compatibility_guides_are_single_source_pointers():
+    sources = json.loads((ROOT / "docs/doc_sources.json").read_text())
+    assert len(sources) >= 23
+    for legacy, canonical in sources.items():
+        old, page = ROOT / legacy, ROOT / canonical
+        text = old.read_text()
+        assert len(text.splitlines()) == 3, legacy
+        assert page.is_file(), canonical
+        assert "](" + os.path.relpath(page, old.parent) + ")" in text, legacy
+        for locale in (".zh-TW", ".zh-CN"):
+            assert page.with_name(page.stem + locale + ".mdx").is_file()

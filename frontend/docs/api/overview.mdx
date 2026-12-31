@@ -33,7 +33,7 @@ client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="not-need
 
 Authentication supports the static admin token and named API keys with scopes, expiry and rolling quotas.
 
-- `YUNSHU_AUTH_TOKEN` is unset and no API keys exist (the default): inference routes (chat, completions, embeddings, tokenize and so on) are open. Operational routes such as `POST /v1/models/load` answer `401` because there is no way to authorize them.
+- With neither a token nor API keys, inference is open. Operational routes answer the local operator on this Mac; a remote caller needs an admin credential. Proxy deployments need `YUNSHU_BEHIND_PROXY=1`. See [Authentication](/docs/guides/auth-and-keys).
 - `YUNSHU_AUTH_TOKEN` is set: every request except a short public list needs a valid token or API key. The public paths are `/health`, `/health/live`, `/health/ready`, `/version`, `/docs`, `/openapi.json`, `/redoc`, `/`, `/console` and the static asset prefixes.
 - `YUNSHU_AUTH_DISABLED=true` turns authentication off entirely, operational routes included. Use it for local development only.
 
@@ -46,7 +46,7 @@ curl http://localhost:8000/v1/models -H "x-api-key: $YUNSHU_AUTH_TOKEN"
 
 If both headers are present the `Authorization: Bearer` value is used. The comparison is constant time. A missing token answers `401` with the message `Missing or invalid Authorization header`; a wrong token answers `401` with `Invalid or missing API key`. Both carry a `WWW-Authenticate: Bearer` header.
 
-Named API keys use the same headers; `infer` and `admin` scopes restrict access, expired/revoked keys fail, and exceeded quotas return `429`. Keys share one server’s data, except Files and Conversations: an infer key sees only its own.
+Named keys use the same headers. `infer` and `admin` scopes restrict access; expired or revoked keys fail, and quotas return `429`. Infer keys see only the objects they own: files, conversations, stored completions and responses, videos and evals. Admin credentials see all.
 
 <Callout type="info">
 When neither a token nor API keys are configured the key your SDK sends is ignored, so any placeholder such as `not-needed` or `sk-local` works. Bind to localhost (the default) or set a token before exposing the server to a network.
@@ -188,15 +188,17 @@ Yunshu is a local inference engine, so APIs that exist to run hosted services ha
 | `/v1/fine_tuning/jobs` | OpenAI | No training on this server. Use `mlx-lm` tooling to produce LoRA adapters and load them with `lora_adapter` where the engine supports it. |
 | `/v1/moderations` | OpenAI | No hosted moderation model. |
 | `/v1/assistants`, `/v1/threads`, `/v1/threads/{id}/runs` | OpenAI (legacy) | Superseded by the Responses API, which Yunshu serves. |
-| `/v1/vector_stores`, file search | OpenAI | No hosted retrieval store. Use `POST /v1/embeddings` with your own index. |
+| `/v1/vector_stores` | OpenAI | No hosted vector store. Responses `file_search` searches uploaded text and PDF files; use embeddings with your own index for vector retrieval. |
 | `/v1/uploads` | OpenAI | Multipart chunked uploads are not implemented. `POST /v1/files` accepts a single upload. |
-| `/v1/videos` (Sora) | OpenAI | No video generation endpoint. |
+
 | `/v1/organizations/*`, `/v1/skills` | Anthropic | Account and hosted-skill management does not exist locally. |
 | Computer use and memory tools | Anthropic and OpenAI | Hosted tools with no local meaning. Client-side function tools work. |
 
 </NotServed>
 
 The tools Yunshu does run inside the generation loop (web search, web fetch, MCP connector) are described under [Server tools](/docs/api/server-tools).
+
+For the route-by-route implementation and verification record, see the [API matrix](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/API_SURFACE.md).
 
 ## Related
 

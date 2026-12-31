@@ -42,7 +42,7 @@ yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit
 
 `install` 会写入两个 agent：引擎，以及独立 job 的控制台进程（`com.yuhuanstudio.yunshu.console`，停止时一律重新启动），所以引擎重启或崩溃时，控制台仍持续服务与记录。`--no-console` 只安装引擎、`--console-port` 更换控制台端口（默认 8100），`yunshu service logs --console` 读取它的日志文件，`yunshu service restart` 会同时重启两者（`--engine-only` 只重启引擎）。引擎 agent 使用执行 `install` 的那个安装环境所用的 Python 来运行 `python -m yunshu_cli serve --no-console ...`。在同一个环境升级 Yunshu 之后，请执行 `yunshu service restart`。若换到不同的环境，请重新执行 `yunshu service install --force ...`。
 
-**Console 凭证。** 引擎有 API key 时，`install` 会为 console 作业创建一把名为 `console` 的 admin key，并把密钥保存到 `~/.yunshu/console-engine-token`（权限 0600；密钥不会写进 launchd plist），让 console 能向有 key 的引擎列出模型、读取状态。仍可使用的凭证在重新安装时会保留，已被撤销的则会换新。console 读取的顺序在 `YUNSHU_CONSOLE_ENGINE_TOKEN` 与 `YUNSHU_AUTH_TOKEN` 之后，因此设置其中任一个即可覆盖它。安装之后才新增的 key 不影响这项设置：运行 `yunshu service install --force` 即可更新。`--dry-run` 与 `--no-console` 会跳过这一步。
+**Console 凭证。** 引擎有 API key 时，`install` 会为 console 作业创建一把名为 `console` 的 infer key，并把密钥保存到 `~/.yunshu/console-engine-token`（权限 0600；密钥不会写进 launchd plist），让 console 能向有 key 的引擎列出模型、读取状态。仍可使用的凭证在重新安装时会保留，已被撤销的则会换新。console 读取的顺序在 `YUNSHU_CONSOLE_ENGINE_TOKEN` 与 `YUNSHU_AUTH_TOKEN` 之后，因此设置其中任一个即可覆盖它。安装之后才新增的 key 不影响这项设置：运行 `yunshu service install --force` 即可更新。`--dry-run` 与 `--no-console` 会跳过这一步。
 
 停止或重启 console 作业时，它会让打开的流再跑 `YUNSHU_CONSOLE_DRAIN_TIMEOUT` 秒（缺省 5；`0` 表示立刻取消）后退出，所以重启不会被长流卡住。
 
@@ -114,6 +114,12 @@ rm -rf ~/.yunshu                       # 下载的模型与配置：删除前请
 ```
 
 前缀缓存的 SSD 层位于 `~/.yunshu/cache/apc`，除非 `YUNSHU_APC_DISK_DIR` 指向其他位置；若你设置过，也请一并删除该目录。
+
+## 机密与独立执行个体
+
+`install --set` 拒绝机密设定，因为这些值会写入 plist。请用 `yunshu config set YUNSHU_AUTH_TOKEN <value>` 或私有的 `--config` 档案储存 token。LaunchAgent 档案权限为 0600。
+
+同时使用 `--instance dev-name --state-dir /absolute/path` 可建立独立的开发服务，使用自己的标签、状态与日志。
 
 ## 相关页面
 

@@ -58,6 +58,7 @@ from .runtime import (
     mcp_context,
     mcp_fname,
     mcp_tool_to_def,
+    offer_own_web_tool,
     parse_tool_args,
     run_all,
     safe_fname,
@@ -1443,6 +1444,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             )
             with contextlib.suppress(Exception):
                 request.state._forced_response_id = run.id
+            offer_own_web_tool(rt.defs, tools)
             src = await engine_round(inner_req, request)
             resp = src.response
             if resp is not None:

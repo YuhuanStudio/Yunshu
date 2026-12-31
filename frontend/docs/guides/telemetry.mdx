@@ -99,3 +99,9 @@ Die temperature prefers HID `tdie` sensors and falls back to `pACC`, `eACC` and 
 ## Drafter acceptance
 
 Speculative decoding does not change the output, so a drafter that stops being accepted only shows as lost speed. The engine compares the share of accepted draft tokens per model with what it usually is (learnt from earlier traffic, kept across restarts). At half the usual share it lists the model under `drafter_alarms` in `/v1/yunshu/status`, the console records an alert and `yunshu status` says so.
+
+## Console change feed
+
+The console subscribes to `GET /v1/yunshu/events?topics=status,host,memory,requests,downloads`. Each topic has one sampler shared by its subscribers; changed payloads are sent immediately, with a refresh every ten seconds. Status is sampled at 4 Hz during requests and 1 Hz otherwise. A slow tab gets the latest payload and a `skipped` count.
+
+Each connection begins with `hello` and a full snapshot. If the stream fails or stays silent for 13 seconds, the console falls back to polling and retries with backoff. A tab hidden for 20 seconds closes its stream. `?push=0` forces polling.

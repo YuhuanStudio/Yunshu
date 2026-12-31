@@ -59,6 +59,14 @@ def test_splice_refuses_a_doc_without_the_markers():
         gen.splice("no markers", "x", "new")
 
 
+def test_mdx_tables_keep_jsx_comments_and_round_trip():
+    text = f"before\n{gen.marker('x', False, mdx=True)}\nold\n{gen.marker('x', True, mdx=True)}\nafter\n"
+    new = gen.splice(text, "x", "new")
+    assert "<!--" not in new
+    assert gen.current(new, "x") == "new"
+    assert gen.splice(new, "x", "new") == new
+
+
 @pytest.mark.parametrize("block", sorted(gen.BLOCKS))
 def test_the_checked_in_table_equals_the_matrix(block):
     doc, kind, _ = gen.BLOCKS[block]

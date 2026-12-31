@@ -61,6 +61,7 @@ from .runtime import (
     mcp_context,
     mcp_fname,
     mcp_tool_to_def,
+    offer_own_web_tool,
     parse_tool_args,
     python_tool_description,
     run_all,
@@ -1197,6 +1198,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 setup.defs,
                 used_output=used,
             )
+            offer_own_web_tool(rt.defs, round_tools)
             src = await engine_round(inner_req, request)
             inner_body = src  # closed on every exit so generation stops
             resp = src.response

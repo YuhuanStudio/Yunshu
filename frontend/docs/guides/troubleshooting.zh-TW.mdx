@@ -5,7 +5,7 @@ description: 安裝、啟動與呼叫 Yunshu 時常見問題的解法，以及�
 
 請先執行 `yunshu doctor`。加上 `-m <model>` 可一併檢查模型。它會檢查平台、MLX 與 Metal、記憶體、設定、模型目錄、連接埠與登入服務，並為每個問題印出修復方式。有問題導致無法啟動時，會以狀態碼 1 結束。
 
-```bash
+```bash runnable
 yunshu doctor -m <model>
 yunshu --json doctor -m <model>
 ```
@@ -159,7 +159,7 @@ CLI 對回送位址（`localhost`、`127.0.0.0/8`、`::1`）的請求不使用 `
 
 前綴快取的 SSD 層（預設 `~/.yunshu/cache/apc`）每個快取根目錄有一份預算，並保留空閒空間。寫入失敗時，會以一則警告暫停寫入磁碟。磁碟空間不足時，`yunshu doctor` 會發出警告。
 
-```bash
+```bash runnable
 yunshu cache status        # 每個命名空間的項目、大小與上限
 yunshu cache gc            # 回報可以移除的內容
 yunshu cache gc --apply    # 移除被截斷、損毀與舊格式的項目，並修剪到上限
@@ -171,7 +171,7 @@ yunshu cache gc --apply    # 移除被截斷、損毀與舊格式的項目，並
 
 `yunshu diagnose bundle` 會寫出本機診斷檔，內含版本、平台、套件版本、已遮蔽機密的設定、doctor 輸出、SSD 快取狀態，以及服務記錄中最近的錯誤行與其 trace id。其中不含提示詞或補全內容，也不會上傳。
 
-```bash
+```bash runnable
 yunshu diagnose bundle --out yunshu-diagnostics.json
 ```
 

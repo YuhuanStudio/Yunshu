@@ -23,7 +23,7 @@ def page_body(text):
 
 
 def test_console_benchmark_pages_match_benchmarks_md():
-    source = (ROOT / "docs/BENCHMARKS.md").read_text()
+    source = page_body((ROOT / "frontend/docs/guides/benchmarks.mdx").read_text())
     source_numbers = set(NUMBER.findall(source))
     source_rows = numeric_rows(source)
     for locale in PAGES:
@@ -34,7 +34,7 @@ def test_console_benchmark_pages_match_benchmarks_md():
         assert all(row in page_rows for row in source_rows), locale
         for required in (
             "2026-11-08",
-            "gaps_full_1109",
+            "2026-11-04",
             "0.983",
             "-92.9%",
             "74.3",
@@ -52,7 +52,7 @@ def test_release_015_history_rows_unchanged():
 
 
 def test_release_comparison_preserves_weight_and_sample_limits():
-    text = (ROOT / "docs/BENCHMARKS.md").read_text()
+    text = (ROOT / "frontend/docs/guides/benchmarks.mdx").read_text()
     for required in (
         "2026-11-04 to 2026-11-08",
         "Yunshu 0.1.7.dev0",

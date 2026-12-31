@@ -47,3 +47,28 @@ def test_configuration_pages_cover_every_stable_setting(tmp_path, monkeypatch):
         for name, s in REGISTRY.items():
             if s.stability == "stable":
                 assert f"`{name}`" in page
+
+
+def test_public_generator_writes_and_checks_a_pointer_and_delegates_pages(
+    tmp_path, monkeypatch
+):
+    spec = importlib.util.spec_from_file_location(
+        "public_config_docs", ROOT / "scripts/gen_config_docs.py"
+    )
+    assert spec and spec.loader
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    out = tmp_path / "CONFIGURATION.md"
+    monkeypatch.setattr(gen, "ROOT", tmp_path)
+    monkeypatch.setattr(gen, "OUT", out)
+    calls = []
+    monkeypatch.setattr(
+        gen, "configuration_pages", lambda *, check: calls.append(check) or 0
+    )
+    monkeypatch.setattr(gen.sys, "argv", ["gen_config_docs.py"])
+    assert gen.main() == 0
+    assert out.read_text() == gen.pointer()
+    monkeypatch.setattr(gen.sys, "argv", ["gen_config_docs.py", "--check"])
+    assert gen.main() == 0 and calls == [False, True]
+    out.write_text("stale")
+    assert gen.main() == 1 and calls == [False, True]

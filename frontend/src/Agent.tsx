@@ -49,7 +49,7 @@ import {
 import { AnsweredWith } from "./chat/AnsweredWith";
 import { FolderLine } from "./chat/FolderLine";
 import { t, tr, useLocale } from "./i18n/index.ts";
-import HarnessIcon from "./HarnessIcon";
+import { fileTile, pictureTile } from "./file-tile.tsx";
 import {
   answerApproval,
   cancelSession,
@@ -83,6 +83,7 @@ import { timelineEntries } from "./agent/timeline.ts";
 import { initialView, reduce, type SessionView } from "./agent/view.ts";
 import { ApiError, type Connection } from "./api";
 
+const HarnessIcon = lazyPart(() => import("./HarnessIcon"));
 const Markdown = lazyPart(() => import("./chat/AnswerMarkdown"));
 const AgentSessions = lazyPart(() => import("./AgentSessions"));
 const Media = lazyPart(() => import("./agent/Media"));
@@ -91,6 +92,14 @@ const Reasoned = lazyPart(() =>
   import("./Reasoned").then((m) => ({ default: m.Reasoned })),
 );
 
+/** A file of a message: a picture shows itself, any other its name. */
+const tileOf = (
+  f: { name: string; mime?: string; data?: string },
+  note?: string,
+) =>
+  f.data && f.mime?.startsWith("image/")
+    ? pictureTile(f.name, `data:${f.mime};base64,${f.data}`)
+    : fileTile(f.name, { note });
 const RUNNING = new Set(["running", "waiting_approval"]);
 
 /** The sentence for the person, then on further lines what the server or the agent said, for ``details``. */
@@ -396,11 +405,12 @@ export function Agent({
                         <ChatAttachment
                           key={n}
                           name={f.name}
-                          meta={
+                          {...tileOf(
+                            f,
                             f.sent === "link"
                               ? t("agent.attach.linked")
-                              : undefined
-                          }
+                              : undefined,
+                          )}
                         />
                       ))}
                     </ChatAttachmentList>
@@ -820,7 +830,11 @@ export function Agent({
                       options={harnesses.map((h) => ({
                         value: h.harness,
                         label: h.label,
-                        icon: <HarnessIcon id={h.harness} />,
+                        icon: (
+                          <Suspense fallback={null}>
+                            <HarnessIcon id={h.harness} />
+                          </Suspense>
+                        ),
                         // i18n-keys: agent.standing.
                         group: standing(h),
                         groupLabel: tr(`agent.standing.${standing(h)}`),
@@ -862,8 +876,8 @@ export function Agent({
                 {files.map((f, n) => (
                   <ChatAttachment
                     key={n}
-                    size="sm"
                     name={f.name}
+                    {...tileOf(f)}
                     actions={
                       <IconButton
                         size="sm"

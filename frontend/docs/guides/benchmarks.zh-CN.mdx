@@ -1,7 +1,9 @@
 ---
 title: 性能实测
-description: 0.1.8 的 Qwen4-35B-A3B 对照表，以及 2026-11-04 至 2026-11-08 的 27B 完整对比，Apple M5 Max，审计研究 gaps_full_1109。数字与 docs/BENCHMARKS.md 一致。
+description: 附检查点、引擎版本、硬件与方法的既有基准结果。
 ---
+
+这些测量标明实际运行的版本，是历史证据，不是 0.2.0 的测量。
 
 ## 0.1.8：Apple M5 Max 上的 Qwen4-35B-A3B oQ4e
 
@@ -28,15 +30,11 @@ description: 0.1.8 的 Qwen4-35B-A3B 对照表，以及 2026-11-04 至 2026-11-0
 | peak memory at 1K (GiB) | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
 | peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
 
-未进入 oMLX 个位数百分比（尚未达到）：8K 提示后的 decode（-12.0 %）与 128K 冷 TTFT（-21.3 %）。落后 oMLX 2 到 10 %：plain 与 MTP decode、并发行、32K 后的 decode、32K 以内的冷 TTFT，以及峰值内存（1K 时高 9.6 %，32K 时高 9.9 %）。领先 oMLX：暖 TTFT（约 3x）与 128K 后的 decode。对 Splash（每一行都以开启 DFlash2 推测的方式解码），云枢在所有 decode 格子都落后，Splash 的暖 TTFT 与峰值内存也较低。这些差距留给下一版。以下各表是较早的 Qwen3.8-27B 比较，保留作为历史。
+未进入 oMLX 个位数百分比（尚未达到）：8K 提示后的 decode（-12.0 %）与 128K 冷 TTFT（-21.3 %）。落后 oMLX 2 到 10 %：plain 与 MTP decode、并发行、32K 后的 decode、32K 以内的冷 TTFT，以及峰值内存（1K 时高 9.6 %，32K 时高 9.9 %）。领先 oMLX：暖 TTFT（约 3x）与 128K 后的 decode。对 Splash（每一行都以开启 DFlash2 推测的方式解码），云枢在所有 decode 格子都落后，Splash 的暖 TTFT 与峰值内存也较低。以下各表是较早的 Qwen3.8-27B 比较，保留作为历史。
 
 ## Qwen3.8-27B 比较，2026-11（历史）
 
-Apple M5 Max，128 GB 统一内存，Qwen3.8-27B 4-bit。云枢 0.1.7.dev0（main，round driver）
-及其 Phase B 构建（`yunshu-pb2`）。完整对比运行于 2026-11-04 至 2026-11-08。下列每个数字都来自经审计的研究
-`gaps_full_1109`（2026-11-09；私有研究笔记，不在本仓库中），该研究由原始行数据生成。竞争对手：TensorFold 1.1.8 与 1.2.1、
-Splash 1.5.0、llama.cpp b12061、oMLX 0.7.3 与 0.7.3rc1、mlx-lm-server 0.32.2、mlx-vlm-server 0.7.11 与 mlx-serve 26.11.1。
-Kapitsa 0.2.26 与 LM Studio 已排除（见下文）。
+Apple M5 Max，128 GB 统一记忆体，Qwen3.8-27B 4-bit。云枢 0.1.7.dev0 与其对照建置。完整比较执行于 2026-11-04 至 2026-11-08，记录于 2026-11-09。其他引擎：TensorFold 1.1.8 与 1.2.1、Splash 1.5.0、llama.cpp b12061、oMLX 0.7.3 与 0.7.3rc1、mlx-lm-server 0.32.2、mlx-vlm-server 0.7.11 和 mlx-serve 26.11.1。Kapitsa 0.2.26 与 LM Studio 已排除（见下文）。
 
 2026-10-19 的 27B 快照已被本次运行取代，此处不再重复。它作为带日期的报告保留：[RELEASE_016 快照 2026-10-19](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_016_BENCHMARKS_2026-10-19.md)。
 [0.1.5 快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_015_BENCHMARKS.md) 作为历史保持不变。

@@ -399,3 +399,63 @@ test("an agent default that the cards say cannot call tools is named once they a
     }),
   ).toBeVisible({ timeout: 8000 });
 });
+
+test("a picture given to an agent is shown before it is sent and in the message", async ({
+  page,
+}) => {
+  const data =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  await mockAgent(
+    page,
+    events.map((e) =>
+      e.type === "user"
+        ? {
+            ...e,
+            attachments: [
+              { name: "bug.png", mime: "image/png", sent: "inline", data },
+              { name: "log.txt", mime: "text/plain", sent: "link" },
+            ],
+          }
+        : e,
+    ) as typeof events,
+    [],
+  );
+  await open(page);
+  await page
+    .getByTestId("agent")
+    .locator('input[type="file"]')
+    .setInputFiles({
+      name: "bug.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(data, "base64"),
+    });
+  const drawn = (place: ReturnType<Page["locator"]>) =>
+    expect
+      .poll(() =>
+        place
+          .locator('img[alt="bug.png"]')
+          .first()
+          .evaluate((img: HTMLImageElement) => img.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+  await drawn(page.getByTestId("agent-files"));
+  await shot(page, "picture-pending");
+  await begin(page);
+  await drawn(page.getByTestId("agent-chat"));
+  await expect(page.getByTestId("agent-chat")).toContainText("log.txt");
+  // every file is the same square, a picture or not
+  const sizes = await page
+    .getByTestId("agent-chat")
+    .locator('[data-size="lg"]')
+    .evaluateAll((all) =>
+      all.map((x) => {
+        const r = x.getBoundingClientRect();
+        return [Math.round(r.width), Math.round(r.height)];
+      }),
+    );
+  expect(sizes).toEqual([
+    [64, 64],
+    [64, 64],
+  ]);
+  await shot(page, "picture-sent");
+});

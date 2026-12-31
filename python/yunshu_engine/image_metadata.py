@@ -1,7 +1,7 @@
 """The recipe inside a picture: what it was made with, written into the file itself.
 
 Off unless a request or ``YUNSHU_IMAGE_METADATA`` asks for it. A prompt inside a picture somebody shares is told to
-everybody who opens that file, so the person sharing it is the one who has to want it (docs/guides/IMAGE.md).
+everybody who opens that file, so the person sharing it is the one who has to want it (frontend/docs/guides/pictures.mdx).
 
 The form is the one the picture tools already read:
 

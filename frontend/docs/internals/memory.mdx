@@ -24,7 +24,7 @@ When the batch runner has no work left it calls `IdleMemory.drained()`; a new re
 
 - After `COLLECT_AFTER_S` = 2 s one `gc.collect()` runs. Arrays held only by reference cycles (the finished request's generator, closures, caches) would otherwise wait for Python's cyclic collector, which may not run for a long time on an idle server. The delay keeps back-to-back requests from paying for it.
 - After `IDLE_TRIM_S` = 30 s without a request the trim runs: restore buffers are cleared, MLX's allocator pool is released, and on macOS the large heap blocks that were freed go back to the system. The same is done after a model loads or unloads: macOS keeps the last 64 such blocks for the process and counts them as its memory. Live objects stay allocated.
-- Between those, a **keep-warm heartbeat** every `HEARTBEAT_S` = 1 s holds the Metal wired-memory limit at the device's recommended working set and runs a tiny matmul that touches no model array. Without it Metal stops keeping the weights resident after about 2 s and the next request re-pins them. The source records about 200 ms for the 27B (measured 2026-10-22: idle follow-up TTFT 0.23 s within 2 s, 0.44-0.66 s from 4 s on).
+- A **keep-warm heartbeat**, `HEARTBEAT_S = 1`, runs a tiny matmul without touching model arrays. It keeps already-wired weights resident and never raises the wired-memory limit; generation establishes that limit. Memory pressure releases it.
 - After the trim **the weights stay wired while the Mac has room**, and the heartbeat goes on. The gateway asks every 2 s: no memory pressure, no swap growth within a minute, and all of the memory kept for macOS really free (twice that to begin). Otherwise the previous wired limit is restored at once, and the rule rests for 5 minutes. A load or a request that lacks room releases the weights before any model is unloaded. Measured with Qwen4-35B on an M5 Max with 128 GB: the first token after 45 s of rest took 71 to 74 ms instead of 434 to 553 ms; ten minutes at rest showed no compression or swapping and an average GPU power of 0.03 W. On a Mac without that room the weights are released at the trim.
 
 The timer thread only submits work. Every MLX call runs on the serialized MLX executor, and each stage re-checks that the runner is still idle.
@@ -41,7 +41,7 @@ stateDiagram-v2
     Collected --> Busy: "new request"
     Trimmed --> Busy: "new request"
     note right of Draining
-        1 Hz heartbeat holds the wired limit
+        1 Hz heartbeat keeps existing residency
     end note
 ```
 
@@ -49,10 +49,10 @@ stateDiagram-v2
 
 | Owner | Budget | Default behavior |
 |---|---|---|
-| APC RAM (batch runner) | `YUNSHU_APC_MEMORY_GB` | Half of the memory left after weights and a reserve, capped at a quarter of the machine and 32 GiB; off when under 1 GiB would remain |
+| APC RAM | `YUNSHU_APC_MEMORY_GB` | Half the room after weights and reserve, at most a quarter of RAM and 1 GiB with usable SSD; up to 32 GiB without SSD; off below 1 GiB |
 | APC SSD tier | `YUNSHU_APC_DISK_GB` | A quarter of the volume, at most 64 GiB; one budget for the whole directory, least recently used files go first |
 | Further APC tiers | `YUNSHU_APC_DISK_TIERS` | Unset: SSD only |
-| MLX freed-buffer pool | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | 5% of RAM, at most 6 GiB; 0.5 GiB when the weights leave little headroom |
+| MLX freed-buffer pool | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | Automatic ceiling 1 GiB; smaller when weights leave little room |
 | Drafter windows beside APC | `YUNSHU_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
 
 The RAM and SSD budgets are single budgets: the optional WARM tier takes `YUNSHU_APC_WARM_SHARE` (default 0.4) of the APC RAM budget, so total APC RAM does not grow. See [Prompt caching](/docs/guides/prompt-caching) for the tiers themselves.

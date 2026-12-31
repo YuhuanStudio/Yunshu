@@ -67,7 +67,7 @@ in `~/.yunshu/mcp/` (files readable by your user alone), go to that server only,
 `YUNSHU_SERVE_LOG` records numeric serving measurements locally without prompt,
 output or token IDs. Prompt caches contain conversation-derived state on disk:
 protect the cache directory and diagnostics as local user data. See
-[configuration](docs/CONFIGURATION.md) and [API extensions](docs/guides/API_EXTENSIONS.md).
+[configuration](frontend/docs/guides/configuration.mdx) and [API extensions](frontend/docs/api/extensions.mdx).
 
 ## Instructions inside tool results
 

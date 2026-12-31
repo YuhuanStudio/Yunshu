@@ -162,6 +162,8 @@ scripts/dev/agentcompat --stages install,census,m3
 
 `python/` 中的規格漂移由 `tests/unit/test_spec_field_inventory.py` 涵蓋：已安裝的 `openai` 與 `anthropic` SDK 請求型別的每個參數，要嘛是請求模型的欄位，要嘛附理由列出，因此新的 SDK 版本新增欄位時會讓 CI 失敗，而不是被默默丟棄。Agent 相容性是 `scripts/dev/release_check` 的阻擋檢查之一；見[發版就緒](/docs/developers/release-readiness)。
 
+較早的詳細測量與實作筆記保留在[參考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/AGENT_COMPAT_2026-12-31.md)。目前行為請以本頁的設定和指令為準。
+
 ## 相關頁面
 
 - [Agents](/docs/guides/agents)

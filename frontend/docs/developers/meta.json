@@ -1,21 +1,21 @@
 {
  "title": "Developers",
  "pages": [
-  "architecture",
   "contributing",
+  "architecture",
+  "round-driver",
+  "request-classes",
   "verification",
+  "accuracy",
+  "agent-compat",
+  "api-parity",
+  "prior-art-formats",
+  "upstream-tracking",
+  "serve-and-develop",
+  "hardware-validation",
+  "agentic-bench",
   "release-gate",
   "release-readiness",
-  "upstream-tracking",
-  "accuracy",
-  "agentic-bench",
-  "agent-compat",
-  "hardware-validation",
-  "serve-and-develop",
-  "round-driver",
-  "api-parity",
-  "request-classes",
-  "prior-art-formats",
   "roadmap"
  ]
 }

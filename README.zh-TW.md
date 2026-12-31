@@ -72,7 +72,7 @@ yunshu serve
   <img src="docs/images/readme/zh-TW/agent-light.webp" alt="代理要改檔案前，先給你看改了什麼">
 </picture>
 
-Claude Code、Codex、opencode 等代理，用在你 Mac 上執行的模型，從你的資料夾開始工作。每一步、每處變更你都看得到，寫入或執行前會先問你。代理要自己安裝（[指南](docs/guides/EMBEDDED_AGENT.md)）。
+Claude Code、Codex、opencode 等代理，用在你 Mac 上執行的模型，從你的資料夾開始工作。每一步、每處變更你都看得到，寫入或執行前會先問你。代理要自己安裝（[指南](frontend/docs/guides/console-agent.mdx)）。
 
 ### 做出東西
 
@@ -81,9 +81,9 @@ Claude Code、Codex、opencode 等代理，用在你 Mac 上執行的模型，�
   <img src="docs/images/readme/zh-TW/studio-light.webp" alt="工作室：用文字生成的圖片">
 </picture>
 
-用文字生成圖片、修改圖片、生成帶聲音的影片、語音、轉錄，以及讀出照片裡的文字。你做過的東西都收在同一個地方（[圖片](docs/guides/IMAGE.md)、[影片](docs/guides/VIDEO.md)）。
+用文字生成圖片、修改圖片、生成帶聲音的影片、語音、轉錄，以及讀出照片裡的文字。你做過的東西都收在同一個地方（[圖片](frontend/docs/guides/pictures.mdx)、[影片](docs/guides/VIDEO.md)）。
 
-圖片功能要多兩步：安裝 `imagegen` 額外套件，再執行 `yunshu install imagegen`（[做法](docs/guides/IMAGE.md#install)）。
+圖片功能要多兩步：安裝 `imagegen` 額外套件，再執行 `yunshu install imagegen`（[做法](frontend/docs/guides/pictures.mdx#install)）。
 
 ### 整理在一起
 
@@ -140,7 +140,7 @@ r = client.chat.completions.create(model="local", messages=[{"role": "user", "co
 yunshu launch claude      # or: codex, opencode
 ```
 
-文字、視覺、工具呼叫、JSON schema、embeddings、語音輸入與輸出、即時語音、圖片和影片：見 [API 指南](docs/guides/API_SURFACE.md)。家裡其他電腦也能用：先建立一把[金鑰](docs/guides/AUTH_AND_KEYS.md)，再用 `--host 0.0.0.0` 啟動。
+文字、視覺、工具呼叫、JSON schema、embeddings、語音輸入與輸出、即時語音、圖片和影片：見 [API 指南](docs/guides/API_SURFACE.md)。家裡其他電腦也能用：先建立一把[金鑰](frontend/docs/guides/auth-and-keys.mdx)，再用 `--host 0.0.0.0` 啟動。
 
 ## 怎麼組成
 
@@ -163,7 +163,7 @@ flowchart TB
 - **不會把 Mac 撐爆。** 放不下的模型會附原因拒絕，不讓系統開始用硬碟當記憶體，整台變慢。
 - **先猜再驗。** 在支援的模型上，一步就能確認好幾個詞。
 
-和其他引擎的速度比較（附方法與日期，也包括我們比較慢的部分）：[效能實測](docs/BENCHMARKS.md)。
+和其他引擎的速度比較（附方法與日期，也包括我們比較慢的部分）：[效能實測](frontend/docs/guides/benchmarks.mdx)。
 
 ## 模型
 
@@ -173,14 +173,14 @@ flowchart TB
 | 更強的對話與代理 | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 16 GB | 32 GB | Apache-2.0 |
 | 長時間的代理工作 | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 35 GB | 64 GB | Apache-2.0 |
 | 我們調校過最大的模型 | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 77 GB | 128 GB | Qwen 社群授權 |
-| 能聽、能看、能說（[在你的 Mac 上轉換](docs/guides/MINICPM_O.zh-TW.md)） | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
+| 能聽、能看、能說（[在你的 Mac 上轉換](frontend/docs/guides/minicpm-o.zh-TW.mdx)） | `openbmb/MiniCPM-o-5_5` | 22 GB | 64 GB | Apache-2.0 |
 | 生成圖片 | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 16 GB | Apache-2.0 |
 | 生成帶聲音的影片 | `appautomaton/minimax-h3-base-8bit-mlx` | 74 GB | 見[指南](docs/guides/VIDEO.md) | MiniMax H3：歐盟、英國、南韓、美國不可使用 |
 | 把語音寫成文字 | `mlx-community/whisper-large-v3-mlx` | 3 GB | 16 GB | MIT |
 
 記憶體欄是雲樞自己的估計（`yunshu doctor -m`）；這些模型是在 128 GB 的 Mac 上測試的。
 
-每個模型哪些功能可用：[模型支援](docs/guides/MODEL_SUPPORT.md)。
+每個模型哪些功能可用：[模型支援](frontend/docs/guides/model-support.mdx)。
 
 ## 你的資料
 
@@ -190,7 +190,7 @@ flowchart TB
 
 ## 接下來的方向
 
-資料改由雲樞自己保存，不再放在瀏覽器裡；家裡每個人有自己的空間；雲端模型和你 Mac 上的模型並用；以及桌面應用程式。[路線圖](docs/ROADMAP.md)
+資料改由雲樞自己保存，不再放在瀏覽器裡；家裡每個人有自己的空間；雲端模型和你 Mac 上的模型並用；以及桌面應用程式。[路線圖](frontend/docs/developers/roadmap.mdx)
 
 ## 參與
 

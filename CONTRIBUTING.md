@@ -47,7 +47,7 @@ The full suite (`just test-unit`) runs all tiers and keeps the skip budget.
 
 Run `just dev` to start the gateway on `:8000` against a local model.
 CI runs lint, type, frontend and package checks on every push and pull request. The macOS unit suite runs on releases and manual triggers, so run the full unit suite locally before you open a pull request.
-The [hardware validation plan](docs/guides/HARDWARE_VALIDATION.md) describes the planned coverage.
+The [hardware validation plan](frontend/docs/developers/hardware-validation.mdx) describes the planned coverage.
 
 ## Where things live
 
@@ -119,7 +119,7 @@ checks and end-to-end measurements; a faster isolated kernel alone is insufficie
 Public settings belong in the settings registry; regenerate CONFIGURATION.md.
 List API/CLI/default changes and migration steps in Unreleased. Stable interfaces
 follow the [deprecation policy](RELEASING.md#compatibility-and-deprecation-policy).
-Large architecture changes use the [RFC process](docs/ROADMAP.md#lightweight-rfc-process).
+Large architecture changes use the [RFC process](frontend/docs/developers/roadmap.mdx#lightweight-rfc-process).
 Triage uses the [label vocabulary](.github/LABELS.md).
 
 ## Standing engineering rules and where they are enforced

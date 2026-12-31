@@ -38,3 +38,9 @@ Codex、Claude Code 和 pi 除了代理本身，還需要指令裡一起裝的�
 - 在另一台裝置打開同一工作階段可即時跟看。
 
 在終端機使用代理，見[代理](/docs/guides/agents)。
+
+## 工作階段與 API
+
+最多同時執行八個工作階段；重新啟動主控台會結束它們。opencode 沒有子代理，opencode 與 Codex 只會收到專案根目錄的指令檔。只有代理回報 token 數時才會顯示。
+
+主控台程序提供 `/v1/yunshu/agent/`：`harnesses`、`projects`、`sessions`，以及工作階段的 `events`（SSE，接受 `after` 或 `Last-Event-ID`）、`messages`、`approvals` 和 `cancel`。腳本要批准、允許工作階段編輯或離開計畫模式，必須把建立回應中的 `approval_secret` 以 `X-Yunshu-Approval-Secret` 傳入。其他瀏覽器可以觀看或停止，但不能批准。工作階段憑證在關閉時撤銷；主控台消失後最多十分鐘就失效。

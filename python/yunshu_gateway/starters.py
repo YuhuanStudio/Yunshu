@@ -1,5 +1,5 @@
 """Starter models: checkpoints that passed the real-server receipt (load, chat, stream, tools) in
-``docs/guides/MODEL_SUPPORT.md``, so a first-time user picks one that fits this Mac and is known to work.
+``frontend/docs/guides/model-support.mdx``, so a first-time user picks one that fits this Mac and is known to work.
 
 ``weights_gb`` is the checkpoint's parameter count times its bits per weight (an estimate of the weights
 on disk). Whether it fits is the engine's memory plan (``model_fit.memory_verdict``)."""

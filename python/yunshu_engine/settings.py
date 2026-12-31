@@ -3,7 +3,7 @@
 Code never reads ``YUNSHU_*`` environment variables directly: it asks this
 module (``settings.get("YUNSHU_MTP")`` or a typed getter), so each setting has
 one type, one default, one parsing rule and one line of documentation (plus ``default_source``, the origin of the default),
-and ``docs/CONFIGURATION.md`` is generated from the same table
+and ``frontend/docs/guides/configuration.mdx`` is generated from the same table
 (``scripts/gen_config_docs.py``).
 
 Sources, highest precedence first:
@@ -930,7 +930,7 @@ def write_config_values(
             values[name] = text
     target.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        "# Yunshu settings (`yunshu config set KEY VALUE`); see docs/CONFIGURATION.md"
+        "# Yunshu settings (`yunshu config set KEY VALUE`); listed on the Configuration page of the documents in the console"
     ]
     lines += [f"{k} = {json.dumps(v)}" for k, v in sorted(values.items())]
     # Atomic replacement keeps credentials owner-readable even with a permissive umask

@@ -53,3 +53,41 @@ yunshu rerank "query" "doc one" "doc two" --top-n 1
 
 - 前綴重用取決於快取佈局。Gemma 4 有限定範圍的精確視窗還原憑證；請勿據此推斷所有旋轉快取模型都受支援。
 - Qwen3-Omni 重複圖片的前綴重用有限定範圍的命中與未命中一致性憑證；圖片加音訊合併的快取重用尚未驗證。請見[模型支援](/docs/guides/model-support)。
+
+## 影片與媒體限制
+
+`video_url` 由 MLX 執行緒以外的工作者取樣。Qwen3-VL 處理器收到原生影片張量和時間戳；其他處理器收到影格圖片。同時傳入圖片與影片時，影片會以影格圖片處理。
+
+| 設定 | 預設值 | 作用 |
+|---|---|---|
+| `YUNSHU_VIDEO_FPS` | `0` | 使用處理器的影格率；Qwen3-VL 為 2 fps。 |
+| `YUNSHU_VIDEO_MAX_FRAMES` | `0` | 使用處理器的上限；Qwen3-VL 允許 768 張。 |
+| `YUNSHU_VIDEO_DECODE_MB` | `512` | 解碼 RGB 影格的 MiB 上限；會減少取樣數以符合上限。 |
+| `YUNSHU_MEDIA_MAX_VIDEO_BYTES` | `104857600` | 參照影片的最大位元組數。 |
+| `YUNSHU_MEDIA_MAX_IMAGE_BYTES` | `26214400` | 參照圖片的最大位元組數。 |
+
+Qwen3.5 家族接受圖片與影片，但拒絕音訊。Gemma 4 與 Qwen3-Omni 可在處理器支援時接受音訊。`glm_ocr`、`phi3_v`、`florence2` 與 `moondream` 只使用第一張圖片。VLM 請求不接受逐請求 LoRA。
+
+## 檢索 token 任務
+
+帶有 `sparse_linear` 或 `colbert_linear` head 的 BGE-M3 檢查點支援 `/pooling` 與 `/v1/pooling`。`token_classify` 回傳逐 token 稀疏分數，`token_embed` 回傳正規化的 ColBERT 向量。Safetensors head 優先於 `.pt`（後者需要 PyTorch，以 `weights_only=True` 在 CPU 讀取）。缺少 head 時回傳 `400`。
+
+```json
+{"model":"bge-m3","input":["A cat on a windowsill."],"task":"token_embed","encoding_format":"float"}
+```
+
+最多接受 32 段非空文字，每段 8192 個字元；`token_embed` 合計最多 32768 個字元。不提供 token-id 輸入、base64 token 輸出與 plugin 任務。密集句子向量仍由 `/v1/embeddings` 提供。
+
+## 記憶體
+
+權重只是需求的一部分：啟用值與快取會隨輸入長度、解析度增加。Qwen-Image 2.1 的 bf16 權重在磁碟上約 31 GB。MiniMax-H3 在約 20.5 GB 的去噪階段前釋放約 30 GB 的文字編碼器；影片與音訊解碼器（約 5 GB 與 0.6 GB）分開執行。同時只產生一部影片。請用 `yunshu doctor -m <model>` 或主控台模型頁檢查是否放得下。
+
+{/* BEGIN model-table:modality */}
+| feature | image | video | audio in | omni speech | OCR |
+|---|---|---|---|---|---|
+| image / audio / video input (`media_input`) | engaged | engaged | na | engaged | partial |
+| prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | na | partial | engaged |
+| KV precision option (int8 / quantized) (`kv_precision`) | engaged | engaged | na | engaged | engaged |
+| MoE expert streaming (`expert_stream`) | partial | partial | na | engaged | na |
+| per-request LoRA (`lora_adapters`) | missing | missing | na | na | na |
+{/* END model-table:modality */}

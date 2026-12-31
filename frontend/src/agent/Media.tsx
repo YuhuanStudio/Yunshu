@@ -2,7 +2,7 @@ import { playerLabels } from "../copy-labels.ts";
 import { ChatAttachment, ChatAttachmentList } from "@yuhuanowo/yunui/chat";
 import { ContentImage } from "@yuhuanowo/yunui/content";
 import { AudioPlayer, VideoPlayer } from "@yuhuanowo/yunui/patterns";
-import { File, Link } from "lucide-react";
+import { fileTile } from "../file-tile.tsx";
 import { t } from "../i18n/index.ts";
 import type { MediaItem } from "./view.ts";
 
@@ -48,16 +48,17 @@ export default function Media({ items }: { items: readonly MediaItem[] }) {
           <ChatAttachmentList key={i} label={t("agent.media.files")}>
             <ChatAttachment
               name={web ? item.uri : name}
-              icon={web ? <Link size={16} /> : <File size={16} />}
-              meta={
-                item.note === "too_large"
-                  ? t("agent.media.tooLarge")
-                  : item.note === "outside"
-                    ? t("agent.media.outside")
-                    : item.note === "empty"
-                      ? t("agent.media.empty")
-                      : undefined
-              }
+              {...fileTile(web ? item.uri!.replace(/^https?:\/\//, "") : name, {
+                kind: web ? "link" : "file",
+                note:
+                  item.note === "too_large"
+                    ? t("agent.media.tooLarge")
+                    : item.note === "outside"
+                      ? t("agent.media.outside")
+                      : item.note === "empty"
+                        ? t("agent.media.empty")
+                        : undefined,
+              })}
               onOpen={
                 web
                   ? () => window.open(item.uri, "_blank", "noopener,noreferrer")

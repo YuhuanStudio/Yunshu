@@ -367,7 +367,7 @@ run() {
   pycseed=\$top/.m3-home/pyc-seed
   [ ! -f "\$jtmp/m3run_pyc.py" ] || "\$top/.venv/bin/python" -I "\$jtmp/m3run_pyc.py" prep "\$pycseed" || true
   [ ! -e "\$gonemark" ] || exit 76   # the client went away during the checkout or sync: do not start the command
-  export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=\$jtmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
+  export HOME=$(q1 "$REPO")/.m3-home VERIFY_HERMETIC_HOME=\$(cd $(q1 "$REPO")/.m3-home && pwd -P) UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=\$jtmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
   export GPUQ_DEVICE=m3 PYTHONUNBUFFERED=1
   # the helper is the user's laptop (its data volume runs ~94% full): the stores' 10% free-space reserve answered every
   # file / batch / document test with 507. Tests write megabytes, so a 3% / 20 GiB reserve keeps the laptop safe.

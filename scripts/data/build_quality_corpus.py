@@ -27,20 +27,39 @@ SEED = 20261205
 def sources(group: str, gsm8k: Path) -> list[str]:
     if group == "prose":
         files = sorted(ROOT.glob("docs/*.md")) + sorted(ROOT.glob("docs/guides/*.md"))
+        manifest = ROOT / "docs/doc_sources.json"
+        canonical = json.loads(manifest.read_text()) if manifest.exists() else {}
+        files = sorted(
+            {
+                ROOT / canonical.get(str(p.relative_to(ROOT)), str(p.relative_to(ROOT)))
+                for p in files
+            }
+        )
     elif group == "code":
         files = sorted(ROOT.glob("python/yunshu_engine/**/*.py"))
     elif group == "zh":
-        files = sorted(ROOT.glob("frontend/docs/**/*.zh-*.mdx")) + sorted(ROOT.glob("README.zh-*.md"))
+        files = sorted(ROOT.glob("frontend/docs/**/*.zh-*.mdx")) + sorted(
+            ROOT.glob("README.zh-*.md")
+        )
     else:
         rows = [json.loads(x) for x in gsm8k.read_text().splitlines() if x.strip()]
         random.Random(SEED).shuffle(rows)
-        return [f"Question: {r['question']}\nSolution: {r['answer']}\n\n" for r in rows[:600]]
-    texts = [f.read_text(errors="ignore") for f in files if f.is_file() and f.stat().st_size > 2000]
+        return [
+            f"Question: {r['question']}\nSolution: {r['answer']}\n\n"
+            for r in rows[:600]
+        ]
+    texts = [
+        f.read_text(errors="ignore")
+        for f in files
+        if f.is_file() and f.stat().st_size > 2000
+    ]
     random.Random(SEED).shuffle(texts)
     return texts
 
 
-def take(tok, pool: list[str], cursor: int, tokens: int, skip_header: bool) -> tuple[str, int]:
+def take(
+    tok, pool: list[str], cursor: int, tokens: int, skip_header: bool
+) -> tuple[str, int]:
     """Consecutive sources from ``cursor`` until ``tokens`` tokens (a window is the middle of a source for prose and code: license headers are skipped)."""
     text = ""
     while len(tok.encode(text)) < tokens + 80:
@@ -54,22 +73,53 @@ def take(tok, pool: list[str], cursor: int, tokens: int, skip_header: bool) -> t
 def main(argv: list[str]) -> int:
     from transformers import AutoTokenizer
 
-    gsm8k = Path(argv[argv.index("--gsm8k") + 1]) if "--gsm8k" in argv else Path("/Volumes/P5Plus/datasets/gsm8k/gsm8k_test.jsonl")
+    gsm8k = (
+        Path(argv[argv.index("--gsm8k") + 1])
+        if "--gsm8k" in argv
+        else Path("/Volumes/P5Plus/datasets/gsm8k/gsm8k_test.jsonl")
+    )
     tok = AutoTokenizer.from_pretrained(argv[0])
     pools = {g: sources(g, gsm8k) for g in DOMAINS}
     cursors = dict.fromkeys(DOMAINS, 0)
     rows = []
     for i in range(PER_DOMAIN):
         for group in DOMAINS:
-            text, cursors[group] = take(tok, pools[group], cursors[group], TOKENS, group in ("prose", "code"))
-            rows.append({"id": f"{group}-{i}", "group": group, "tokens": len(tok.encode(text)), "text": text})
+            text, cursors[group] = take(
+                tok, pools[group], cursors[group], TOKENS, group in ("prose", "code")
+            )
+            rows.append(
+                {
+                    "id": f"{group}-{i}",
+                    "group": group,
+                    "tokens": len(tok.encode(text)),
+                    "text": text,
+                }
+            )
     for i, (group, tokens) in enumerate(LONG):
         # other sources than the short windows' (the cursor continues where the short ones stopped)
         text, cursors[group] = take(tok, pools[group], cursors[group] + 3, tokens, True)
-        rows.append({"id": f"long-{i}", "group": "long", "tokens": len(tok.encode(text)), "text": text})
-    OUT.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        rows.append(
+            {
+                "id": f"long-{i}",
+                "group": "long",
+                "tokens": len(tok.encode(text)),
+                "text": text,
+            }
+        )
+    OUT.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+        encoding="utf-8",
+    )
     h = hashlib.sha256(OUT.read_bytes()).hexdigest()
-    print(json.dumps({"windows": len(rows), "tokens": sum(r["tokens"] for r in rows), "sha256": h}))
+    print(
+        json.dumps(
+            {
+                "windows": len(rows),
+                "tokens": sum(r["tokens"] for r in rows),
+                "sha256": h,
+            }
+        )
+    )
     return 0
 
 

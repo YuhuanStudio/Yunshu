@@ -34,7 +34,7 @@ MODALITY_COLUMNS = (
 # block id -> (doc, kind, feature ids)
 BLOCKS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "serving": (
-        "docs/guides/MODEL_SUPPORT.md",
+        "frontend/docs/guides/model-support.mdx",
         "serving",
         (
             "apc_prefix_cache",
@@ -52,7 +52,7 @@ BLOCKS: dict[str, tuple[str, str, tuple[str, ...]]] = {
         ),
     ),
     "kv": (
-        "docs/guides/KV_CACHE_MATRIX.md",
+        "frontend/docs/internals/prefix-cache.mdx",
         "serving",
         (
             "apc_prefix_cache",
@@ -64,7 +64,7 @@ BLOCKS: dict[str, tuple[str, str, tuple[str, ...]]] = {
         ),
     ),
     "modality": (
-        "docs/guides/MULTIMODAL.md",
+        "frontend/docs/guides/multimodal.mdx",
         "modality",
         (
             "media_input",
@@ -77,7 +77,7 @@ BLOCKS: dict[str, tuple[str, str, tuple[str, ...]]] = {
 }
 
 BLOCKS["settings-models"] = (
-    "docs/guides/MODEL_SUPPORT.md",
+    "frontend/docs/guides/model-support.mdx",
     "settings",
     (
         "YUNSHU_DRAFT",
@@ -91,7 +91,7 @@ BLOCKS["settings-models"] = (
     ),
 )
 BLOCKS["settings-kv"] = (
-    "docs/guides/KV_CACHE_MATRIX.md",
+    "frontend/docs/internals/prefix-cache.mdx",
     "settings",
     (
         "YUNSHU_KV_PRECISION",
@@ -174,12 +174,14 @@ def render_block(matrix: dict, block: str) -> str:
     return "\n".join(lines)
 
 
-def marker(block: str, end: bool) -> str:
-    return f"<!-- {'END' if end else 'BEGIN'} model-table:{block} -->"
+def marker(block: str, end: bool, *, mdx: bool = False) -> str:
+    label = f"{'END' if end else 'BEGIN'} model-table:{block}"
+    return f"{{/* {label} */}}" if mdx else f"<!-- {label} -->"
 
 
 def splice(text: str, block: str, body: str) -> str:
-    start, stop = marker(block, False), marker(block, True)
+    mdx = marker(block, False, mdx=True) in text
+    start, stop = marker(block, False, mdx=mdx), marker(block, True, mdx=mdx)
     if start not in text or stop not in text:
         raise ValueError(f"missing {start} / {stop}")
     head, rest = text.split(start, 1)
@@ -188,7 +190,8 @@ def splice(text: str, block: str, body: str) -> str:
 
 
 def current(text: str, block: str) -> str:
-    start, stop = marker(block, False), marker(block, True)
+    mdx = marker(block, False, mdx=True) in text
+    start, stop = marker(block, False, mdx=mdx), marker(block, True, mdx=mdx)
     return text.split(start, 1)[1].split(stop, 1)[0].strip("\n")
 
 
@@ -197,12 +200,19 @@ def main(argv: list[str]) -> int:
     stale = []
     for block, (doc, _, _) in BLOCKS.items():
         path = ROOT / doc
-        text = path.read_text()
-        new = splice(text, block, render_block(matrix, block))
-        if new != text:
-            stale.append(doc)
-            if "--check" not in argv:
-                path.write_text(new)
+        paths = [path]
+        if path.suffix == ".mdx":
+            paths += [
+                path.with_name(path.stem + locale + ".mdx")
+                for locale in (".zh-TW", ".zh-CN")
+            ]
+        for path in paths:
+            text = path.read_text()
+            new = splice(text, block, render_block(matrix, block))
+            if new != text:
+                stale.append(str(path.relative_to(ROOT)))
+                if "--check" not in argv:
+                    path.write_text(new)
     if stale and "--check" in argv:
         print("out of date: " + ", ".join(stale) + " (run scripts/gen_model_docs.py)")
         return 1

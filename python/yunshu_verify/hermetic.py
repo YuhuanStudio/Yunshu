@@ -100,7 +100,8 @@ def scrub(
     if home is not None:
         home = str(Path(home).resolve())
         caller = Path(base.get("HOME", os.path.expanduser("~"))).resolve()
-        if base.get(_home_marker) != home and (
+        # a caller whose own home is a test's (the helper Mac's runner says so) holds nothing of a person's
+        if base.get(_home_marker) not in (home, str(caller)) and (
             Path(home).is_relative_to(caller) or Path(home) in caller.parents
         ):
             raise ValueError("a verification HOME must be a folder of its own")
