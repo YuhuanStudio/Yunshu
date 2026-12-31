@@ -1,6 +1,8 @@
 /** Pure helpers behind the Studio page: wire parsing, formats and estimates. No DOM, no network. */
 import { getLocale } from "../i18n/index.ts";
 
+export { parseVoices } from "../voice/voices.ts";
+
 /** Sizes offered for images: multiples of 64 between 64 and 2048, the limits the route enforces. */
 export const IMAGE_SIZES = [
   "512x512",
@@ -311,9 +313,13 @@ export function nextStart(now: number, cursor: number, lead = 0.05): number {
   return Math.max(cursor, now + lead);
 }
 
-/** What the voice list shows for one entry: a custom voice has a name, an engine voice only an id. */
-export function voiceLabel(v: { id: string; name?: string }): string {
-  return v.name?.trim() || voiceName(v.id);
+/** What the voice list shows for one entry: a custom voice has a name, an engine voice may have one. */
+export function voiceLabel(v: {
+  id: string;
+  name?: string;
+  kind?: string;
+}): string {
+  return (v.kind !== "reference" && v.name?.trim()) || voiceName(v.id);
 }
 
 /**
@@ -327,23 +333,6 @@ export function voiceName(id: string, locale: string = getLocale()): string {
     fallback: "none",
   });
   return names.of(id.replace("_", "-")) ?? id;
-}
-
-export function parseVoices(
-  payload: unknown,
-): { id: string; name?: string; custom: boolean }[] {
-  const r = rec(payload);
-  return (Array.isArray(r.data) ? r.data : []).flatMap((x) => {
-    const v = rec(x);
-    if (typeof v.id !== "string") return [];
-    return [
-      {
-        id: v.id,
-        name: typeof v.name === "string" ? v.name : undefined,
-        custom: v.id.startsWith("voice_"),
-      },
-    ];
-  });
 }
 
 /** Floats in [-1, 1] to base64 PCM16 little-endian (what `input_audio_buffer.append` carries). */

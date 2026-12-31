@@ -68,10 +68,6 @@ const studio: Shape<typeof zh> = {
   "speech.text": "Text",
   "speech.placeholder": "Type what should be read aloud",
   "speech.voice": "Voice",
-  "speech.noVoices": "No voices",
-  "speech.cloned": "Custom",
-  "speech.preview": "Preview this voice",
-  "speech.previewText": "Hello, this is how I sound.",
   "speech.speed": "Speed {x}×",
   "speech.instruct": "Style",
   "speech.instructHint":
@@ -196,9 +192,6 @@ const studio: Shape<typeof zh> = {
   "image.fromRefs": "{n} reference images",
   "image.isVariation": "Variation",
   "speech.emptyTitle": "No audio yet",
-  "speech.builtIn": "Built in",
-  "speech.findVoice": "Search voices",
-  "speech.clearSearch": "Clear search",
   "transcribe.emptyTitle": "No text yet",
   "read.emptyTitle": "No picture yet",
   "read.result": "Text read",
@@ -434,6 +427,7 @@ const studio: Shape<typeof zh> = {
   "why.prompt": "Describe what to make first.",
   "why.file": "Choose a file first.",
   "why.text": "Write the words first.",
+  "live.voiceOwn": "{model} speaks itself. Its voices: {voices}.",
 };
 
 export default studio;

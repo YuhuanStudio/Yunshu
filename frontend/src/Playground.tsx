@@ -1,4 +1,3 @@
-import { voiceName } from "./studio/studio-lib";
 import { NEW_CHAT_ASKED } from "./new-chat.ts";
 import { flushSync } from "react-dom";
 import { createPortal } from "react-dom";
@@ -79,7 +78,6 @@ import {
   Trash2,
   Wrench,
   X,
-  Check,
   Volume2,
 } from "lucide-react";
 import type {
@@ -201,6 +199,7 @@ import { useRouteAction } from "./useRouteAction";
 import { randomId } from "./secure-context.ts";
 const Markdown = lazyPart(() => import("./chat/Answer"));
 const GeneratedPicture = lazyPart(() => import("./chat/GeneratedPicture"));
+const SpokenVoice = lazyPart(() => import("./voice/SpokenVoice"));
 const omni = () => import("./chat/Omni");
 const OmniWork = lazyPart(() => omni().then((m) => ({ default: m.OmniWork })));
 const OmniPending = lazyPart(() =>
@@ -2580,14 +2579,6 @@ function PlaygroundPage({
       onToggle: () => chooseSpoken({ ...spoken, on: !spoken.on }),
     });
   }
-  const voiceRows = speaking
-    ? voicesHere.map((v) => ({
-        id: `voice-${v}`,
-        label: t("playground.speak.voice", { name: voiceName(v) }),
-        icon: v === voice ? <Check size={14} /> : <Volume2 size={14} />,
-        onSelect: () => chooseSpoken({ on: true, voice: v }),
-      }))
-    : undefined;
   const tools: Array<ToolAction & { key: string }> = [
     {
       key: "library",
@@ -3421,6 +3412,17 @@ function PlaygroundPage({
     },
     meter: (
       <>
+        {speaking && !compare && (
+          <Suspense fallback={null}>
+            <SpokenVoice
+              connection={connection}
+              model={model}
+              names={voicesHere}
+              value={voice}
+              onChange={(v) => chooseSpoken({ on: true, voice: v })}
+            />
+          </Suspense>
+        )}
         {/* on a phone the room is the model name's: the usage is in the title bar's menu there */}
         {!phone && context.used > 0 && (
           <Suspense fallback={null}>
@@ -3482,7 +3484,6 @@ function PlaygroundPage({
       if (last && !loading && canSend && !compare) setEditingId(last.id);
     },
     tools: composerTools,
-    addItems: voiceRows,
     connectors: compare ? undefined : mcp.connectors,
     // one picker for pictures and documents; a model that cannot see takes no pictures
     attach: compare

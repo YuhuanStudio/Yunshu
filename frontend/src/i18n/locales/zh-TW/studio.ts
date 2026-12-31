@@ -62,10 +62,6 @@ const studio = {
   "speech.text": "文字",
   "speech.placeholder": "輸入要朗讀的內容",
   "speech.voice": "聲音",
-  "speech.noVoices": "沒有可用的聲音",
-  "speech.cloned": "自訂",
-  "speech.preview": "試聽這個聲音",
-  "speech.previewText": "你好，這是我的聲音。Hello, this is my voice.",
   "speech.speed": "語速 {x}×",
   "speech.instruct": "語氣說明",
   "speech.instructHint": "例如「輕聲、慢一點」；不是每個模型都支援。",
@@ -181,9 +177,6 @@ const studio = {
   "image.fromRefs": "參考圖 {n} 張",
   "image.isVariation": "變體",
   "speech.emptyTitle": "還沒有聲音",
-  "speech.builtIn": "內建",
-  "speech.findVoice": "搜尋聲音",
-  "speech.clearSearch": "清除搜尋",
   "transcribe.emptyTitle": "還沒有文字",
   "read.emptyTitle": "還沒有圖片",
   "read.result": "讀到的文字",
@@ -405,6 +398,7 @@ const studio = {
   "why.prompt": "請先寫要做什麼。",
   "why.file": "請先選一個檔案。",
   "why.text": "請先寫要唸的文字。",
+  "live.voiceOwn": "{model} 自己開口說話，聲音有：{voices}。",
 };
 
 export default studio;

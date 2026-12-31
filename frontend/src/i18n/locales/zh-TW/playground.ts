@@ -215,7 +215,6 @@ const playground = {
   "speak.switch": "朗讀回答",
   "speak.note": "回答邊寫邊唸出來，之後可以重播。",
   "speak.noTools": "用聲音回答時不使用工具。",
-  "speak.voice": "聲音：{name}",
   "speak.keep": "把聲音收進作品",
   "speak.kept": "已收進作品。",
   "model.loadAction": "載入 {name}（{size}）",

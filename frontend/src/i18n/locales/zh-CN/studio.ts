@@ -62,10 +62,6 @@ const studio = {
   "speech.text": "文字",
   "speech.placeholder": "输入要朗读的内容",
   "speech.voice": "声音",
-  "speech.noVoices": "没有可用的声音",
-  "speech.cloned": "自定义",
-  "speech.preview": "试听这个声音",
-  "speech.previewText": "你好，这是我的声音。Hello, this is my voice.",
   "speech.speed": "语速 {x}×",
   "speech.instruct": "语气说明",
   "speech.instructHint": "例如“轻声、慢一点”；不是每个模型都支持。",
@@ -181,9 +177,6 @@ const studio = {
   "image.fromRefs": "参考图 {n} 张",
   "image.isVariation": "变体",
   "speech.emptyTitle": "还没有声音",
-  "speech.builtIn": "内置",
-  "speech.findVoice": "搜索声音",
-  "speech.clearSearch": "清除搜索",
   "transcribe.emptyTitle": "还没有文字",
   "read.emptyTitle": "还没有图片",
   "read.result": "读到的文字",
@@ -405,6 +398,7 @@ const studio = {
   "why.prompt": "请先写要做什么。",
   "why.file": "请先选一个文件。",
   "why.text": "请先写要朗读的文字。",
+  "live.voiceOwn": "{model} 自己开口说话，声音有：{voices}。",
 };
 
 export default studio;

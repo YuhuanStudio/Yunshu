@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
-  Picker,
   Select,
   SelectContent,
   SelectItem,
@@ -22,9 +21,9 @@ import { ModelPicker } from "../LazyModelPicker";
 import { useModelCards } from "../model-takes.ts";
 import { readDefault, writeDefault } from "../playground-defaults.ts";
 import { THINKING, thinkingOf } from "../playground-library.ts";
-import { parseVoices, voiceLabel } from "../studio/studio-lib";
-import { getJson } from "../studio/studio-net";
 import { modelLabel, type Engine } from "../ui";
+import { useVoices, VoicePicker } from "../voice/VoicePicker";
+import { chosen, offered } from "../voice/voices.ts";
 
 /** What to search the download page for when no model can do the task. */
 const SEARCH: Record<Task, string> = {
@@ -134,7 +133,12 @@ export default function Defaults({
               />
             ),
             task === "speak" && (
-              <Voice key="voice" connection={connection} onChange={changed} />
+              <Voice
+                key="voice"
+                connection={connection}
+                model={modelFor(base, "speak", models, cards).model?.id ?? ""}
+                onChange={changed}
+              />
             ),
           ])}
         </SettingsGroup>
@@ -199,43 +203,39 @@ function Effort({
 
 function Voice({
   connection,
+  model,
   onChange,
 }: {
   connection: Connection;
+  /** The speech model of the row above. */
+  model: string;
   onChange: () => void;
 }) {
-  const [voices, setVoices] = useState<ReturnType<typeof parseVoices>>([]);
-  useEffect(() => {
-    let live = true;
-    getJson<unknown>(connection, "/audio/voices").then(
-      (p) => live && setVoices(parseVoices(p)),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [connection]);
-  const now = defaultVoice(connection.baseUrl, voices);
+  const voices = useVoices(connection, model) ?? [];
+  const now = defaultVoice(connection.baseUrl, offered(voices));
+  // an alias of a voice in the list is that voice, not a voice that is gone
+  const gone = chosen(voices, now.gone ?? "") ? undefined : now.gone;
   return (
     <SettingRow
       title={<span data-testid="default-voice">{t("defaults.voice")}</span>}
       description={
-        now.gone ? (
+        gone ? (
           <span className="text-warning">
-            {t("defaults.gone", { model: now.gone })}
+            {t("defaults.gone", { model: gone })}
           </span>
         ) : (
           t("defaults.voiceUse")
         )
       }
       control={
-        <Picker
+        <VoicePicker
           className="w-full @md:w-64"
-          aria-label={t("defaults.voice")}
-          value={now.voice ?? ""}
-          panelWidth="anchor"
-          options={voices.map((v) => ({ value: v.id, label: voiceLabel(v) }))}
-          onChange={(v: string) => {
+          connection={connection}
+          model={model}
+          voices={voices}
+          value={now.voice ?? gone ?? now.gone ?? ""}
+          label={t("defaults.voice")}
+          onChange={(v) => {
             saveDefault(connection.baseUrl, "voice", v);
             onChange();
           }}

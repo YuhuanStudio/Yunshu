@@ -36,11 +36,11 @@ import {
   probeRealtime,
   type RealtimeProbe,
 } from "../realtime-probe";
-import { parseVoices, voiceLabel, voiceName } from "../studio/studio-lib";
-import { getJson } from "../studio/studio-net";
 import { modelLabel, type Engine } from "../ui";
+import { useVoices, VoicePicker } from "../voice/VoicePicker";
+import { bare, offered, ownVoices } from "../voice/voices.ts";
+import { voiceTitle } from "../voice/words.ts";
 
-const capital = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 const WIDE = "w-full @md:w-64";
 
 /** How a live conversation goes: what the call buttons start with. */
@@ -218,49 +218,48 @@ function Voice({
 }) {
   const { choice, change } = setup;
   const own = ownVoice(main);
-  const [voices, setVoices] = useState<ReturnType<typeof parseVoices>>([]);
-  useEffect(() => {
-    let live = true;
-    getJson<unknown>(connection, "/audio/voices").then(
-      (p) => live && setVoices(parseVoices(p)),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [connection]);
+  const listed = useVoices(connection, (own ? main?.id : choice.tts) ?? "");
   // the engine's own list where it gives one: the model's card, else the chosen speech model's in the session
   const said = own
     ? [...(main?.card?.voices ?? [])]
     : facts?.x_yunshu_speech_model === choice.tts
       ? names_(facts?.x_yunshu_voices)
       : [];
-  const names = said.length
-    ? said
-    : own
-      ? voices.filter((v) => !v.custom).map((v) => v.id)
-      : [...CASCADE_VOICES];
-  const offered = [
-    ...(names.length ? names : ["alloy"]).map((id) => ({
-      value: id,
-      label: voiceName(id) === id ? capital(id) : voiceName(id),
-    })),
-    ...(own ? [] : voices.filter((v) => v.custom)).map((v) => ({
-      value: v.id,
-      label: voiceLabel(v),
-    })),
-  ];
+  const known = (id: string) => listed?.find((v) => v.id === id) ?? bare(id);
+  const offers = own
+    ? ownVoices(listed, said)
+    : said.length
+      ? [
+          ...said.map(known),
+          ...(listed ?? []).filter((v) => v.custom && !said.includes(v.id)),
+        ]
+      : listed?.length
+        ? listed
+        : CASCADE_VOICES.map(bare);
+  const names = offered(offers).map((v) => voiceTitle(v));
   return (
     <div data-testid="voice-voice">
       <SettingRow
         title={t("studio.live.voice")}
+        description={
+          own && main && names.length ? (
+            <span data-testid="voice-own">
+              {t("studio.live.voiceOwn", {
+                model: modelLabel(main.id),
+                voices: new Intl.ListFormat(getLocale()).format(names),
+              })}
+            </span>
+          ) : undefined
+        }
         control={
-          <Picker
+          <VoicePicker
             className={WIDE}
-            aria-label={t("studio.live.voice")}
+            connection={connection}
+            model={(own ? main?.id : choice.tts) ?? ""}
+            voices={offers}
             value={choice.voice}
-            onChange={(voice: string) => change({ voice })}
-            options={offered}
+            onChange={(voice) => change({ voice })}
+            label={t("studio.live.voice")}
           />
         }
       />

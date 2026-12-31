@@ -9,7 +9,6 @@ import {
 import {
   Button,
   IconButton,
-  Picker,
   Input,
   SegmentedTray,
   Slider,
@@ -17,7 +16,7 @@ import {
   Textarea,
   Field,
 } from "@yuhuanowo/yunui";
-import { AudioLines, Plus, Volume2 } from "lucide-react";
+import { AudioLines, Plus } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
@@ -40,15 +39,11 @@ import ContinueMenu from "../chat/ContinueMenu";
 import { useHandoff } from "../handoff.ts";
 import { CanWaitSwitch, useCanWait } from "./can-wait";
 import { StreamPlayer, blobPeaks } from "./studio-audio";
-import {
-  floatToWav,
-  parseVoices,
-  pcm16ToFloat,
-  peaks,
-  voiceLabel,
-} from "./studio-lib";
-import { getJson, postBlob, postStream } from "./studio-net";
+import { floatToWav, pcm16ToFloat, peaks, voiceLabel } from "./studio-lib";
+import { postBlob, postStream } from "./studio-net";
 import { VoiceCloneDialog } from "./VoiceClone";
+import { useVoices, VoicePicker } from "../voice/VoicePicker";
+import { chosen, offered } from "../voice/voices.ts";
 
 const BARS = 120;
 
@@ -62,7 +57,10 @@ export function SpeechSection({
   const models = useServing(connection, engine, "speak");
   const [model, setModel] = useChosenModel(models, connection.baseUrl, "speak");
   const [text, setText] = useState("");
-  const [voices, setVoices] = useState<ReturnType<typeof parseVoices>>([]);
+  // a saved voice added changes the list
+  const [added, setAdded] = useState(0);
+  const listed = useVoices(connection, model, added);
+  const voices = listed ?? [];
   const [voice, setVoice] = useState("");
   const [speed, setSpeed] = useState(1);
   const [instruct, setInstruct] = useState("");
@@ -88,18 +86,15 @@ export function SpeechSection({
 
   useHandoff("speech", (h) => setText(h.text));
 
-  const loadVoices = () =>
-    getJson<unknown>(connection, "/audio/voices")
-      .then((p) => {
-        const v = parseVoices(p);
-        setVoices(v);
-        const kept = defaultVoice(connection.baseUrl, v).voice;
-        setVoice((cur) => (v.some((x) => x.id === cur) ? cur : (kept ?? "")));
-      })
-      .catch(() => setVoices([]));
   useEffect(() => {
-    void loadVoices();
-  }, [connection, model]);
+    if (!listed) return;
+    const kept = defaultVoice(connection.baseUrl, offered(listed)).voice;
+    setVoice((cur) =>
+      chosen(listed, cur)
+        ? cur
+        : (chosen(listed, kept ?? "")?.id ?? offered(listed)[0]?.id ?? ""),
+    );
+  }, [listed]);
   useEffect(
     () => () => {
       player.current?.stop();
@@ -212,27 +207,6 @@ export function SpeechSection({
       await show(blob, text);
     }, t("studio.speech.failed"));
 
-  async function preview() {
-    await run.start(async (signal) => {
-      await ensureLoaded(connection, models, model, signal);
-      const blob = await postBlob(
-        connection,
-        "/audio/speech",
-        {
-          json: {
-            ...body(t("studio.speech.previewText")),
-            response_format: "wav",
-          },
-        },
-        signal,
-      );
-      const url = URL.createObjectURL(blob);
-      const a = new Audio(url);
-      a.onended = () => URL.revokeObjectURL(url);
-      await a.play();
-    }, t("studio.speech.failed"));
-  }
-
   const action = (
     <Button
       className="w-full"
@@ -274,33 +248,15 @@ export function SpeechSection({
       <Field label={t("studio.speech.voice")}>
         <div className="flex gap-1">
           <div className="min-w-0 flex-1" data-testid="speech-voice">
-            <Picker
-              className="w-full"
-              aria-label={t("studio.speech.voice")}
+            <VoicePicker
+              connection={connection}
+              model={model}
+              voices={voices}
               value={voice}
-              onChange={(v: string) => setVoice(v)}
-              options={voices.map((v) => ({
-                value: v.id,
-                label: voiceLabel(v),
-                description: v.custom ? v.id : undefined,
-                group: v.custom
-                  ? t("studio.speech.cloned")
-                  : t("studio.speech.builtIn"),
-              }))}
-              labels={{
-                placeholder: t("studio.speech.noVoices"),
-                search: t("studio.speech.findVoice"),
-                noResults: t("studio.speech.noVoices"),
-                clearSearch: t("studio.speech.clearSearch"),
-              }}
+              onChange={setVoice}
+              label={t("studio.speech.voice")}
             />
           </div>
-          <IconButton
-            label={t("studio.speech.preview")}
-            icon={<Volume2 />}
-            disabled={!voice || !model || run.busy}
-            onClick={() => void preview()}
-          />
           <IconButton
             label={t("studio.clone.title")}
             icon={<Plus />}
@@ -488,7 +444,10 @@ export function SpeechSection({
         open={clone}
         onClose={() => setClone(false)}
         connection={connection}
-        onCreated={(id) => void loadVoices().then(() => setVoice(id))}
+        onCreated={(id) => {
+          setAdded((n) => n + 1);
+          setVoice(id);
+        }}
       />
     </>
   );

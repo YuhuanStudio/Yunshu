@@ -64,5 +64,63 @@ const common: Shape<typeof zh> = {
   "outage.paused": "Console paused for a measurement",
   "outage.pausedWhy":
     "It sends nothing to any engine meanwhile ({reason}); data resumes by itself.",
+  "voice.custom": "Your recording",
+  "voice.reference": "Speaks after a recording",
+  "voice.female": "Female",
+  "voice.male": "Male",
+  "voice.dialect.beijing": "Beijing accent",
+  "voice.dialect.sichuan": "Sichuan accent",
+  "voice.pitch.low": "Low pitch",
+  "voice.pitch.medium": "Medium pitch",
+  "voice.pitch.high": "High pitch",
+  "voice.grade": "Maker's grade {grade}",
+  "voice.speaks": "Speaks {languages}",
+  "voice.yours": "Your voices",
+  "voice.multi": "Several languages",
+  "voice.other": "Language not stated",
+  "voice.clearSearch": "Clear search",
+  "voice.none": "No voices",
+  "voice.noneNamed": "This model has no voices to choose from",
+  "voice.noMatch": "No voice matches",
+  "voice.search": "Search voices",
+  "voice.language": "Language",
+  "voice.allLanguages": "All languages",
+  "voice.play": "Play a sample of {name}",
+  "voice.stop": "Stop the sample of {name}",
+  "voice.making": "Making a sample…",
+  "voice.live": "A live talk is running. Samples wait until it ends.",
+  "voice.failed": "The sample could not be made: {reason}",
+  "voice.askLoad":
+    "{model} is not loaded. A sample needs it loaded first (about {gb} GB).",
+  "voice.askUnload": "This unloads {models}.",
+  "voice.load": "Load and play",
+  "voice.sources":
+    "Pitch is measured from the sound; descriptions and grades are the maker's.",
+  "voice.said.qwen3_omni.chelsie":
+    "A honeyed, velvety voice that carries a gentle warmth and luminous clarity.",
+  "voice.said.qwen3_omni.ethan":
+    "A bright, upbeat voice with infectious energy and a warm, approachable vibe.",
+  "voice.said.qwen3_omni.aiden":
+    "A warm, laid-back American voice with a gentle, boyish charm.",
+  "voice.said.qwen3_tts.vivian": "Bright, slightly edgy young female voice.",
+  "voice.said.qwen3_tts.serena": "Warm, gentle young female voice.",
+  "voice.said.qwen3_tts.uncle_fu":
+    "Seasoned male voice with a low, mellow timbre.",
+  "voice.said.qwen3_tts.dylan":
+    "Youthful Beijing male voice with a clear, natural timbre.",
+  "voice.said.qwen3_tts.eric":
+    "Lively Chengdu male voice with a slightly husky brightness.",
+  "voice.said.qwen3_tts.ryan": "Dynamic male voice with strong rhythmic drive.",
+  "voice.said.qwen3_tts.aiden":
+    "Sunny American male voice with a clear midrange.",
+  "voice.said.qwen3_tts.ono_anna":
+    "Playful Japanese female voice with a light, nimble timbre.",
+  "voice.said.qwen3_tts.sohee": "Warm Korean female voice with rich emotion.",
+  "voice.said.preset.chelsie":
+    "Described to the model as a cheerful young female voice with clear pronunciation",
+  "voice.said.preset.ethan":
+    "Described to the model as a calm young male voice with warm tone",
+  "voice.said.preset.aiden":
+    "Described to the model as a neutral young voice with moderate pace",
 };
 export default common;
