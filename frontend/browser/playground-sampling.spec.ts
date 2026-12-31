@@ -26,15 +26,17 @@ test("a set parameter is sent and comes back with the chat", async ({
   await page
     .locator('[data-yunui="chat-composer"] textarea')
     .fill("hello sampling");
-  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
-  await expect(page.getByTestId("playground")).toContainText("word39", { timeout: 20_000 });
+  await page.getByRole("button", { name: "傳送", exact: true }).click();
+  await expect(page.getByTestId("playground")).toContainText("word39", {
+    timeout: 20_000,
+  });
   const sent = await page.evaluate(() =>
     JSON.parse((window as unknown as { __sent: string }).__sent),
   );
   expect(sent).toMatchObject({ top_p: 0.9, seed: 7 });
   expect(sent).not.toHaveProperty("top_k");
 
-  await page.getByRole("button", { name: "新測試" }).click();
+  await page.getByRole("link", { name: /^新對話/ }).click();
   await openParams(page);
   await page.getByLabel("Top P").fill("");
   await closeParams(page);

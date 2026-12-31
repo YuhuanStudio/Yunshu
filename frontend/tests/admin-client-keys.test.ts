@@ -6,7 +6,6 @@ import {
   epochToLocal,
   getKeyList,
   getUsage,
-  listKeys,
   localToEpoch,
   parseKey,
   parseKeyList,
@@ -14,7 +13,6 @@ import {
   parseUsage,
   patchKey,
   rotateKey,
-  todayUsage,
   type Quotas,
 } from "../src/admin-keys-api.ts";
 import { AdminError } from "../src/admin-settings-api.ts";
@@ -104,28 +102,6 @@ test("parseUsage keeps valid rows and defaults counters", () => {
   assert.equal(u[0].completionTokens, 0);
 });
 
-test("todayUsage sums only the key's UTC-day rows", () => {
-  const now = Date.UTC(2026, 0, 2, 12);
-  const row = (key: string, day: string, r: number) => ({
-    key,
-    name: key,
-    day,
-    requests: r,
-    promptTokens: r * 10,
-    completionTokens: 1,
-    cachedTokens: 0,
-    errors: 0,
-  });
-  const usage = [
-    row("k1", "2026-01-02", 2),
-    row("k1", "2026-01-02", 1),
-    row("k1", "2026-01-01", 9),
-    row("k2", "2026-01-02", 7),
-  ];
-  assert.deepEqual(todayUsage(usage, "k1", now), { requests: 3, tokens: 32 });
-  assert.deepEqual(todayUsage(usage, "none", now), { requests: 0, tokens: 0 });
-});
-
 test("localToEpoch and epochToLocal round-trip and handle empty or bad input", () => {
   assert.equal(localToEpoch(""), null);
   assert.equal(localToEpoch("garbage"), null);
@@ -133,34 +109,6 @@ test("localToEpoch and epochToLocal round-trip and handle empty or bad input", (
   assert.equal(localToEpoch(v), Math.floor(new Date(v).getTime() / 1000));
   assert.equal(epochToLocal(localToEpoch(v)), v);
   assert.equal(epochToLocal(null), "");
-});
-
-test("listKeys GETs /yunshu/keys with the bearer and parses the list", async () => {
-  await withFetch(
-    () => json({ data: [rawKey] }),
-    async (calls) => {
-      const keys = await listKeys(c);
-      assert.equal(keys[0].id, "k1");
-      assert.equal(calls[0].url, "http://localhost:8000/v1/yunshu/keys");
-      assert.equal(calls[0].method, "GET");
-      assert.equal(calls[0].auth, "Bearer tok");
-    },
-  );
-});
-
-test("listKeys raises AdminError on a bad shape and on 403", async () => {
-  await withFetch(
-    () => json({ nope: 1 }),
-    async () => {
-      await assert.rejects(listKeys(c), (e: AdminError) => e.code === "shape");
-    },
-  );
-  await withFetch(
-    () => json({ detail: {} }, 403),
-    async () => {
-      await assert.rejects(listKeys(c), (e: AdminError) => e.denied);
-    },
-  );
 });
 
 test("getUsage asks for the day window and parses rows", async () => {

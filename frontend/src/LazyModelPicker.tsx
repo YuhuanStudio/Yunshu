@@ -1,3 +1,4 @@
+import { loadModelMessages } from "./i18n/index.ts";
 import { lazyPart } from "./lazy-page";
 import { Suspense, type ComponentProps } from "react";
 
@@ -6,11 +7,13 @@ import { Suspense, type ComponentProps } from "react";
  * whose first paint should not wait for them (the overview, requests) uses these; the slot keeps the trigger's
  * height until the code arrives.
  */
+const pickers = async () =>
+  (await Promise.all([import("./ModelPicker"), loadModelMessages()]))[0];
 const Single = lazyPart(() =>
-  import("./ModelPicker").then((m) => ({ default: m.ModelPicker })),
+  pickers().then((m) => ({ default: m.ModelPicker })),
 );
 const Multi = lazyPart(() =>
-  import("./ModelPicker").then((m) => ({ default: m.ModelMultiPicker })),
+  pickers().then((m) => ({ default: m.ModelMultiPicker })),
 );
 
 /** A trigger is 20 px of content (the icon) plus 16 px of padding and the 2 px border (YunUI's picker trigger). */

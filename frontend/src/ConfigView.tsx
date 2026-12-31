@@ -1,3 +1,6 @@
+import { detailText } from "./errors.ts";
+import { routeQuery } from "./route.ts";
+import { detailsLabels } from "./copy-labels.ts";
 import {
   useEffect,
   useLayoutEffect,
@@ -7,7 +10,11 @@ import {
   type ReactNode,
 } from "react";
 import { copyLabels } from "./copy-labels.ts";
-import { Banner, UnsavedBar } from "@yuhuanowo/yunui/patterns";
+import {
+  GroupLabel,
+  SettingsGroup,
+  UnsavedBar,
+} from "@yuhuanowo/yunui/patterns";
 import {
   Button,
   confirm,
@@ -16,6 +23,8 @@ import {
   NumberInput,
   PasswordInput,
   ScrollFade,
+  SearchInput,
+  StateMessage,
   Select,
   SelectContent,
   SelectItem,
@@ -34,13 +43,7 @@ import {
   Field,
   CopyField,
 } from "@yuhuanowo/yunui";
-import {
-  CheckCircle2,
-  CircleAlert,
-  RotateCcw,
-  Search,
-  SlidersHorizontal,
-} from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { ENTITY_CELL, TABLE_CLASS, breakable } from "./table-parts";
 import { ApiError, requestJson, type Connection } from "./api";
 import {
@@ -75,9 +78,10 @@ import {
 } from "./config-view";
 import { has, t, tr } from "./i18n/index.ts";
 import { Details } from "./Details";
-import { ErrorNote } from "./error-note";
 import { RestartControl } from "./Service";
-import { SectionCard } from "./ui";
+import { useMinWidth } from "./ui";
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
+import { Unread } from "./settings/unread";
 
 /** Effective settings from GET /v1/yunshu/config, editable through PATCH (admin). */
 /** The localized description of a registry setting; a setting this console predates keeps the engine's own text. */
@@ -139,7 +143,7 @@ export function ConfigView({
       "loading",
     ),
     [failure, setFailure] = useState<unknown>(null),
-    [query, setQuery] = useState(""),
+    [query, setQuery] = useState(() => routeQuery().get("q") ?? ""),
     [changedOnly, setChangedOnly] = useState(false),
     [all, setAll] = useState(false),
     [version, setVersion] = useState(0),
@@ -148,6 +152,8 @@ export function ConfigView({
     [busy, setBusy] = useState<"" | "preview" | "save">(""),
     [saveFailure, setSaveFailure] = useState<AdminError | null>(null),
     [result, setResult] = useState<PatchResult | null>(null);
+  const wide = useMinWidth(768);
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     const controller = new AbortController();
     setState((s) => (s === "ok" ? s : "loading"));
@@ -170,7 +176,7 @@ export function ConfigView({
         );
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, all, version]);
+  }, [connection.baseUrl, connection.token, all, version, keyEpoch]);
   const rows = useMemo(
     () => filterConfig(data?.rows ?? [], query, changedOnly),
     [data, query, changedOnly],
@@ -269,123 +275,142 @@ export function ConfigView({
   }
 
   const unsupported = saveFailure?.unsupported === true;
-  return (
-    <div data-testid="config-view">
-      <SectionCard
-        icon={SlidersHorizontal}
-        title={t("diagnostics.config.title")}
-        description={
-          state === "ok"
-            ? t("diagnostics.config.description", {
-                count: data?.rows.length ?? 0,
-                changed,
-              })
-            : t("diagnostics.config.descriptionShort")
-        }
-        className="min-w-0 overflow-hidden"
-        bodyClassName="p-0"
-      >
-        {state === "missing" && (
-          <EmptyState
-            size="inline"
-            title={t("diagnostics.config.missing.title")}
-            description={t("diagnostics.config.missing.description")}
+  const denied =
+    failure instanceof ApiError &&
+    (failure.status === 401 || failure.status === 403);
+  const summary =
+    state === "ok"
+      ? t("diagnostics.config.description", {
+          count: data?.rows.length ?? 0,
+          changed,
+        })
+      : t("diagnostics.config.descriptionShort");
+  const body = (
+    <>
+      {state === "missing" && (
+        <EmptyState
+          size="inline"
+          title={t("diagnostics.config.missing.title")}
+          description={t("diagnostics.config.missing.description")}
+        />
+      )}
+      {state === "error" && denied && (
+        <div className="py-3">
+          <Unread
+            kind="denied"
+            loading=""
+            title={t("service.unavailable.denied.title")}
+            description={t("service.unavailable.denied.description")}
+            baseUrl={connection.baseUrl}
           />
-        )}
-        {state === "error" && (
-          <div className="px-5 pb-5">
-            <ErrorNote
-              tone="warning"
-              message={
-                failure instanceof ApiError
-                  ? failure.publicMessage
-                  : t("diagnostics.config.error")
-              }
-              error={failure}
-            />
-          </div>
-        )}
-        {state === "loading" && (
-          <p role="status" className="px-5 pb-5 text-sm text-muted-foreground">
-            {t("diagnostics.config.loading")}
-          </p>
-        )}
-        {state === "ok" && data && (
-          <>
-            <div className="flex flex-wrap items-center gap-4 px-5 pb-4 pt-3">
-              <Input
-                className="sm:max-w-sm"
-                icon={<Search size={13} />}
+        </div>
+      )}
+      {state === "error" && !denied && (
+        <div className="py-3">
+          <StateMessage
+            size="line"
+            role="status"
+            status="error"
+            title={
+              failure instanceof ApiError
+                ? failure.publicMessage
+                : t("diagnostics.config.error")
+            }
+            details={detailText(failure)}
+            detailsLabels={detailsLabels()}
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            className="mt-2"
+            onClick={() => setVersion((v) => v + 1)}
+          >
+            {t("common.retry")}
+          </Button>
+        </div>
+      )}
+      {state === "loading" && (
+        <StateMessage
+          status="loading"
+          size="line"
+          title={t("diagnostics.config.loading")}
+        />
+      )}
+      {state === "ok" && data && (
+        <>
+          <div className="flex flex-wrap items-center gap-4 py-3">
+            <div className="w-full sm:max-w-sm">
+              <SearchInput
+                size="sm"
                 aria-label={t("diagnostics.config.search.aria")}
                 placeholder={t("diagnostics.config.search.placeholder")}
+                clearLabel={t("work.settings.clear")}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={setQuery}
               />
-              <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Switch
-                  label={t("diagnostics.config.changedOnly")}
-                  checked={changedOnly}
-                  onCheckedChange={setChangedOnly}
-                />
-                {t("diagnostics.config.changedOnly")}
-              </span>
-              <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Switch
-                  label={t("diagnostics.config.includeAll")}
-                  checked={all}
-                  onCheckedChange={setAll}
-                />
-                {t("diagnostics.config.includeAll")}
-              </span>
-              {all && (
-                <span className="text-xs text-muted-foreground">
-                  {t("diagnostics.config.experimental", {
-                    count: data.experimentalCount,
-                    max: data.experimentalMax,
-                  })}
-                </span>
-              )}
             </div>
-            {data.warnings.length > 0 && (
-              <div className="px-5 pb-3">
-                <Alert variant="warning">
-                  {data.warnings.map((w) => (
-                    <ConfigWarning key={w} text={w} />
-                  ))}
-                </Alert>
-              </div>
-            )}
-            {result && (
-              <SaveSummary
-                connection={connection}
-                result={result}
-                loadedModels={loadedModels}
-                onDismiss={() => setResult(null)}
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Switch
+                label={t("diagnostics.config.changedOnly")}
+                checked={changedOnly}
+                onCheckedChange={setChangedOnly}
               />
+              {t("diagnostics.config.changedOnly")}
+            </span>
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Switch
+                label={t("diagnostics.config.includeAll")}
+                checked={all}
+                onCheckedChange={setAll}
+              />
+              {t("diagnostics.config.includeAll")}
+            </span>
+            {all && (
+              <span className="text-xs text-muted-foreground">
+                {t("diagnostics.config.experimental", {
+                  count: data.experimentalCount,
+                  max: data.experimentalMax,
+                })}
+              </span>
             )}
-            {saveFailure && (
-              <div className="px-5 pb-3" data-testid="config-save-error">
-                <Banner
-                  tone="warning"
-                  icon={<CircleAlert size={16} />}
-                  title={
-                    Object.keys(errors).length
-                      ? t("settings.config.invalidCount", {
-                          count: Object.keys(errors).length,
-                        })
-                      : unsupported
-                        ? t("settings.config.unsupported")
-                        : saveFailure.message
-                  }
-                  description={
-                    unsupported
-                      ? t("settings.config.unsupportedHelp")
-                      : undefined
-                  }
-                />
-              </div>
-            )}
-            <ScrollFade className="max-h-[40rem] overflow-auto max-md:px-3">
+          </div>
+          {data.warnings.length > 0 && (
+            <div className="pb-3">
+              <Alert variant="warning">
+                {data.warnings.map((w) => (
+                  <ConfigWarning key={w} text={w} />
+                ))}
+              </Alert>
+            </div>
+          )}
+          {result && (
+            <SaveSummary
+              connection={connection}
+              result={result}
+              loadedModels={loadedModels}
+              onDismiss={() => setResult(null)}
+            />
+          )}
+          {saveFailure && (
+            <div className="pb-3" data-testid="config-save-error">
+              <Alert
+                variant="warning"
+                title={
+                  Object.keys(errors).length
+                    ? t("settings.config.invalidCount", {
+                        count: Object.keys(errors).length,
+                      })
+                    : unsupported
+                      ? t("settings.config.unsupported")
+                      : saveFailure.message
+                }
+              >
+                {unsupported ? t("settings.config.unsupportedHelp") : null}
+              </Alert>
+            </div>
+          )}
+          <ScrollFade className="max-h-[40rem] overflow-auto">
+            <div className="max-md:px-3">
               <Table
                 scrollLabel={t("diagnostics.config.table.aria")}
                 // stacked on a phone it is a list: as a table it took the width of its widest field and was cut
@@ -418,13 +443,36 @@ export function ConfigView({
                   ))}
                 </Tbody>
               </Table>
-            </ScrollFade>
-            {!rows.length && (
-              <EmptyState size="inline" title={t("diagnostics.config.empty")} />
-            )}
-          </>
-        )}
-      </SectionCard>
+            </div>
+          </ScrollFade>
+          {!rows.length && (
+            <EmptyState size="inline" title={t("diagnostics.config.empty")} />
+          )}
+        </>
+      )}
+    </>
+  );
+  return (
+    <div data-testid="config-view">
+      {/* on a phone the table is a card for each row: a card around them was a card in a card */}
+      {wide && state === "ok" ? (
+        <SettingsGroup
+          title={t("diagnostics.config.title")}
+          footer={summary}
+          className="min-w-0"
+        >
+          {body}
+        </SettingsGroup>
+      ) : (
+        <section className="min-w-0">
+          <GroupLabel title={t("diagnostics.config.title")} />
+          {body}
+          {/* a label cuts a long line short: the count stands under the list, as a group's footnote does */}
+          <p className="m-0 px-1 pt-2 text-xs text-muted-foreground">
+            {summary}
+          </p>
+        </section>
+      )}
       {/* what there is to do with a change: YunUI's bar, which stays in view over the long table */}
       <UnsavedBar
         count={dirty.length}
@@ -566,10 +614,7 @@ function ConfigRowView({
           </ClampedText>
         </div>
       </Td>
-      <Td
-        label={t("diagnostics.config.table.value")}
-        className="py-5 sm:min-w-56"
-      >
+      <Td label={t("diagnostics.config.table.value")} className="sm:min-w-56">
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <RowControl row={row} drafts={drafts} onEdit={onEdit} />
@@ -721,7 +766,7 @@ function RowControl({
   return (
     <Input
       aria-label={label}
-      className="font-mono text-xs"
+      className="font-mono"
       value={fieldText(value)}
       placeholder={t("diagnostics.config.value.unset")}
       onChange={(e) => onEdit(e.target.value)}
@@ -787,20 +832,19 @@ function SaveSummary({
     );
   const needsAction = sum.needsReload.length + sum.needsRestart.length > 0;
   return (
-    <div className="space-y-3 px-5 pb-3" data-testid="config-summary">
-      <Banner
-        tone={needsAction || sum.overridden.length ? "warning" : "success"}
-        icon={<CheckCircle2 size={16} />}
+    <div className="space-y-3 pb-3" data-testid="config-summary">
+      <Alert
+        variant={needsAction || sum.overridden.length ? "warning" : "success"}
         title={
           result.dryRun
             ? t("settings.config.sum.previewTitle")
             : t("settings.config.sum.title")
         }
-        description={parts.join(" · ")}
-        dismissible
         onDismiss={onDismiss}
         dismissLabel={t("settings.admin.dismiss")}
-      />
+      >
+        {parts.join(" · ")}
+      </Alert>
       {sum.overridden.length > 0 && (
         <ul className="space-y-1 text-xs text-muted-foreground">
           {sum.overridden.map((o) => (

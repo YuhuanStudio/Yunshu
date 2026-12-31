@@ -76,7 +76,7 @@ export default function DocsNav({
       onClick={(e) => (e.target as Element).closest("a") && onNavigate()}
     >
       <NavItem
-        href="#/overview"
+        href="#/playground"
         icon={<ArrowLeft size={18} strokeWidth={1.75} />}
         label={t("docs.nav.back")}
       />

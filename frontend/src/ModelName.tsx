@@ -1,11 +1,14 @@
-import type { ReactNode } from "react";
-import { ModelEntity } from "@yuhuanowo/yunui/model";
-import { LocalModelIcon } from "./ui";
+import { useContext, type ReactNode } from "react";
+import { CapabilityIcon, ModelEntity } from "@yuhuanowo/yunui/model";
+import { useCapabilities } from "./model-capabilities";
+import { InSettings, LocalModelIcon } from "./ui";
 import { ModelModalities } from "./ModelModalities";
 import { routeHref } from "./route";
 import { identityOf, useModelDirectory } from "./model-directory";
 
 const ICON_PX = { row: 28, card: 40, header: 52 } as const;
+/** Inside a page of the engine, or a settings card, a model is one line among others: its icon is near the text's height. */
+const INSIDE_PX = { row: 20, card: 24, header: 36 } as const;
 
 /**
  * A model anywhere in the console: icon, the engine's display name, the id under it (YunUI's ModelEntity).
@@ -33,15 +36,31 @@ export function ModelName({
   meta?: ReactNode;
   eyebrow?: ReactNode;
   className?: string;
-  truncate?: boolean;
+  /** `"id"`: the name may wrap, the id keeps its one line. */
+  truncate?: boolean | "id";
   /** Make the block a link to the model's page (#/models/<id>). */
   link?: boolean;
   /** With `link`: the link covers the whole positioned parent (a clickable card). */
   stretch?: boolean;
 }) {
   useModelDirectory();
+  const px = useContext(InSettings) ? INSIDE_PX : ICON_PX;
   const identity = identityOf(id);
-  const glyphs = modalities ? <ModelModalities identity={identity} /> : null;
+  const capabilities = useCapabilities(id);
+  // what it takes in and gives out, then what it can do, as the model picker marks them
+  const glyphs = modalities ? (
+    <>
+      <ModelModalities identity={identity} />
+      {/* a phone keeps the room for the name */}
+      <span className="contents max-sm:hidden">
+        {capabilities
+          .filter((c) => c !== "tts" && c !== "stt")
+          .map((c) => (
+            <CapabilityIcon key={c} capability={c} size={12} />
+          ))}
+      </span>
+    </>
+  ) : null;
   return (
     <ModelEntity
       name={
@@ -57,7 +76,7 @@ export function ModelName({
         )
       }
       id={identity.named ? id : undefined}
-      icon={<LocalModelIcon id={id} size={ICON_PX[size]} />}
+      icon={<LocalModelIcon id={id} size={px[size]} />}
       eyebrow={
         eyebrow ??
         (size === "header"
@@ -95,9 +114,11 @@ export function ModelInline({
   return (
     <span
       title={identity.named ? `${identity.name} · ${id}` : id}
-      className={`inline-flex min-w-0 max-w-full items-center gap-1.5 ${className}`}
+      className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 ${className}`}
     >
-      <LocalModelIcon id={id} size={16} />
+      <span className="flex self-center">
+        <LocalModelIcon id={id} size={16} />
+      </span>
       <span className="truncate">{identity.name}</span>
     </span>
   );

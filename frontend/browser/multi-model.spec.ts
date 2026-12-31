@@ -164,12 +164,10 @@ test("requests of other modalities show what they measured and filter by several
   await expect(page.getByTestId("request-units").filter({ hasText: /^10(\.0)? s audio/ })).toHaveCount(1);
 });
 
-test("the sidebar card names every loaded model, not the first one", async ({ page }) => {
+test("the status band counts every loaded model, not the first one only", async ({ page }) => {
   await install(page);
   await page.goto("/console/#/overview");
-  const names = page.getByTestId("side-loaded-model");
-  await expect(names).toHaveCount(MODELS.length);
-  await expect(names.nth(3)).toContainText("asr-small");
+  await expect(page.getByTestId("status-band")).toContainText(`+${MODELS.length - 1}`);
 });
 
 test("an ASR model's page has no speculative decoding, expert streaming, prefix cache or KV rows", async ({ page }) => {
@@ -220,8 +218,8 @@ test("the models table says how each model is kept, and its activity cell does n
   await page.goto("/console/#/models");
   const row = page.getByRole("row").filter({ hasText: "asr-small" }).first();
   await expect(row).not.toContainText("Released in");
-  await expect(row.getByTestId("model-activity-cell")).not.toContainText("MB");
-  await expect(row.getByTestId("model-activity-cell")).not.toContainText("GB");
+  await expect(row.getByTestId("model-activity-cell").first()).not.toContainText("MB");
+  await expect(row.getByTestId("model-activity-cell").first()).not.toContainText("GB");
 });
 
 test("the headline row is labelled as text models when other modalities are loaded", async ({ page }) => {
@@ -270,7 +268,6 @@ test("every model list shows the display name, not the id, as the name", async (
   await page.goto("/console/#/models");
   await expect(page.getByRole("link", { name: "Llama Small" }).first()).toBeVisible();
   await page.goto("/console/#/overview");
-  await expect(page.getByTestId("side-loaded-model").filter({ hasText: "Llama Small" })).toHaveCount(1);
   await expect(page.getByTestId("model-card-org/llm-small")).toContainText("Llama Small");
 });
 
@@ -298,8 +295,8 @@ test("the model page keeps a quick-facts column beside the sections, with no sec
   // the header has no state line (Yunxin's has none); the column's first row says it
   await expect(facts.getByText("Status", { exact: true })).toHaveCount(1);
   const box = await facts.boundingBox();
-  expect(box?.width).toBeGreaterThan(280);
-  expect(box?.width).toBeLessThan(320);
+  expect(box?.width).toBeGreaterThan(200);
+  expect(box?.width).toBeLessThan(300);
   // one h1: the model's name
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 });
@@ -352,8 +349,8 @@ test("the model page is one scrolling page: header, then Performance, Live trend
   await page.setViewportSize({ width: 1440, height: 900 });
   await install(page);
   await page.goto("/console/#/models/org%2Fllm-small");
-  // the only tabs are the section's own (library, downloads, cache): the page has none
-  await expect(page.locator(".nav-tab")).toHaveCount(3);
+  // the only tabs are the engine's own row: the page has none
+  await expect(page.locator(".nav-tab")).toHaveCount(0);
   const heads = page.locator("main section[data-testid^=model-] > div:first-child h2");
   await expect(heads).toHaveText([
     "Performance",
@@ -365,7 +362,7 @@ test("the model page is one scrolling page: header, then Performance, Live trend
   ]);
   // the action row: a primary "Try in Playground" first, then the outline actions
   const header = page.getByTestId("model-header");
-  await expect(header.getByRole("button", { name: /Try in Playground/ })).toBeVisible();
+  await expect(header.getByRole("button", { name: /Try in chat/ })).toBeVisible();
   await expect(header.getByRole("button", { name: "Unload" })).toBeVisible();
   // engine-wide memory (holders, admission) is not on the one-model page: only a link to it
   await expect(page.getByTestId("memory-ledger")).toHaveCount(0);
@@ -395,7 +392,7 @@ test("quick facts end with the capability chips from the model card's yunshu blo
   await page.goto("/console/#/models/org%2Fllm-small");
   const facts = page.getByTestId("model-facts");
   await expect(facts.getByText("Capabilities", { exact: true })).toBeVisible();
-  for (const name of ["Vision", "Tools", "Reasoning"]) await expect(facts.getByText(name, { exact: true })).toBeVisible();
+  for (const name of ["Vision", "Function Calling", "Thinking"]) await expect(facts.getByText(name, { exact: true })).toBeVisible();
 });
 
 test("an omni model whose voice is not served yet shows its voice and says so", async ({ page }) => {

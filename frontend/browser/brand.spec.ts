@@ -84,7 +84,7 @@ test("the tab icon is the YuhuanStudio icon, and the theme switch moves the brow
       ),
     );
   expect(await color()).toEqual(["#f7f7f8", "#f7f7f8"]);
-  await page.locator("header.shell-bar [data-theme-toggle] button").click();
+  await page.locator("[data-yunui=app-shell] > header [data-theme-toggle] button").click();
   await page.locator(".dropdown-item", { hasText: "Zinc" }).click();
   await expect.poll(color).toEqual(["#0b0b0d", "#0b0b0d"]);
   // the icon a browser tab shows: render the png at 16 px next to the ico's smallest entry
@@ -106,7 +106,7 @@ for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
     const link = block(page);
     // one link holds the mark and the name
-    await expect(link).toHaveAttribute("href", "#/overview");
+    await expect(link).toHaveAttribute("href", "#/playground");
     await expect(link.locator("img")).toHaveAttribute(
       "src",
       "/console/yuhuanstudio-logo.png",
@@ -138,7 +138,7 @@ for (const theme of ["light", "dark"] as const) {
       };
     });
     expect(m.img).toEqual([28, 28]);
-    expect(m.font).toEqual(["14px", "600"]);
+    expect(m.font).toEqual(["16px", "600"]); // the sidebar is at YunUI's normal scale, only the engine's pages are compact
     expect(m.padLeft).toBe("14px"); // YunUI's row padding (--row-x)
     expect(m.padY).toEqual(["0px", "0px"]); // YunUI: the row is a 44 px minimum height, no padding
     expect(m.radius).toBe("12px");
@@ -186,20 +186,20 @@ for (const theme of ["light", "dark"] as const) {
     await page.evaluate(() => (location.hash = "#/requests"));
     await expect(page).toHaveURL(/#\/requests/);
     await link.click();
-    await expect(page).toHaveURL(/#\/overview/);
+    await expect(page).toHaveURL(/#\/playground/);
   });
 }
 
-test("collapse: the whole rail leaves (as in Yunxin) and a button in the top bar brings it back", async ({
+test("collapse: the sidebar becomes a rail of icons, and the button in it widens it again", async ({
   page,
 }) => {
   await open(page);
   const nav = rail(page);
   const collapse = nav.getByRole("button").first();
   await collapse.click();
-  await expect
-    .poll(() => nav.evaluate((e) => e.getBoundingClientRect().right))
-    .toBeLessThanOrEqual(0);
+  const width = () => nav.evaluate((e) => e.getBoundingClientRect().width);
+  await expect.poll(width).toBeLessThan(80);
+  await expect.poll(width).toBeGreaterThan(40);
   await shot(page, "sidebar-collapsed-light", {
     x: 0,
     y: 0,
@@ -207,9 +207,7 @@ test("collapse: the whole rail leaves (as in Yunxin) and a button in the top bar
     height: 120,
   });
   await page.getByRole("button", { name: /展開|Expand/ }).click();
-  await expect
-    .poll(() => nav.evaluate((e) => e.getBoundingClientRect().left))
-    .toBe(0);
+  await expect.poll(width).toBe(256);
 });
 
 test("the same tile marks the docs title, the Ask AI dialog and the assistant's avatar", async ({

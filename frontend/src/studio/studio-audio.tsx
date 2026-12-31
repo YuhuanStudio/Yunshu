@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useState, useRef } from "react";
-import { t } from "../i18n/index.ts";
 export { useRecorder } from "../use-recorder.ts";
 import { peaks, nextStart } from "./studio-lib";
 
 /** Peaks of an audio blob for the waveform strip (decoded in the browser; empty when it cannot be decoded). */
-export async function blobPeaks(blob: Blob, bars: number): Promise<{ peaks: number[]; duration: number }> {
+export async function blobPeaks(
+  blob: Blob,
+  bars: number,
+): Promise<{ peaks: number[]; duration: number }> {
   try {
     const ctx = new AudioContext();
     try {
       const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-      return { peaks: peaks(buf.getChannelData(0), bars), duration: buf.duration };
+      return {
+        peaks: peaks(buf.getChannelData(0), bars),
+        duration: buf.duration,
+      };
     } finally {
       void ctx.close();
     }

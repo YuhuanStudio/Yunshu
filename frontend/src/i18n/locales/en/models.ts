@@ -2,7 +2,12 @@ import type zh from "../zh-TW/models.ts";
 import type { Shape } from "../../types.ts";
 
 const models: Shape<typeof zh> = {
-  "memoryTaken": "Memory of this model was given to {by}; its next first answer may take longer.",
+  memoryTaken:
+    "Memory of this model was given up; its next first answer may be slower.",
+  memoryTakenRequest:
+    "Memory of this model was given to a request; its next first answer may be slower.",
+  memoryTakenLoading:
+    "Memory of this model was given to loading {model}; its next first answer may be slower.",
   "state.failed": "Failed to load",
   "state.loading": "Loading",
   "state.loaded": "Loaded",
@@ -15,7 +20,8 @@ const models: Shape<typeof zh> = {
     "This engine version does not report model size (size_gb); it will show after an upgrade. No number is guessed here.",
   "size.unknownAria": "Size unknown. {reason}",
   "starters.title": "Start with a model",
-  "starters.description": "There is no model on this machine yet. These are known to work.",
+  "starters.description":
+    "There is no model on this machine yet. These are known to work.",
   "starters.recommended": "Recommended",
   "starters.download": "Download",
   "starters.role.Qwen3_5-0_8B-MLX-bf16": "Smoke test; reads images",
@@ -26,7 +32,8 @@ const models: Shape<typeof zh> = {
   "drain.unloadAfter": "Unload when they finish",
   "drain.loadAfter": "Load when they finish",
   "drain.loadNow": "Stop them and load",
-  "drain.running": "{n} request(s) are running on the models that would be unloaded.",
+  "drain.running":
+    "{n} request(s) are running on the models that would be unloaded.",
   "actions.partOnly": "Used with another model; it does not run on its own.",
   "actions.testTitleChat": "Text or vision inference test",
   "actions.testTitleApi": "Use the API to reach this model's endpoint",
@@ -119,22 +126,18 @@ const models: Shape<typeof zh> = {
   "list.sort.size": "Size (largest first)",
   "list.pin": "Pin to the top",
   "list.unpin": "Unpin",
-  "list.compare.pick": "Add to comparison",
   "list.compare.unpick": "Remove from comparison",
   "list.compare.title": "Comparing {count} models",
-  "list.compare.hint": "Tick one more model to compare side by side (up to {max}).",
-  "list.compare.clear": "Clear comparison",
   "list.compare.row.state": "State",
   "list.compare.empty.size": "The engine did not report a file size",
   "list.compare.empty.params": "The engine did not report a parameter count",
-  "list.compare.empty.quant": "This checkpoint is not quantized (or the engine did not say)",
+  "list.compare.empty.quant":
+    "This checkpoint is not quantized (or the engine did not say)",
   "list.compare.empty.context": "The engine did not report a context length",
   "list.memoryUsage": "Unified memory used",
   "list.emptyTitle": "No matching models",
   "list.emptyDescription":
     "Clear the filters, or import a native Hugging Face MLX model.",
-  "list.groupLoaded": "Loaded models",
-  "list.groupAvailable": "Available models",
   "list.note":
     "Load, unload and warm-up call this engine. Single-model mode pins the model; the server may refuse to unload while requests are running.",
   "list.col.model": "Model",
@@ -152,7 +155,8 @@ const models: Shape<typeof zh> = {
   "unload.confirm": "Unload",
   "unload.confirmInterrupt": "Unload anyway",
   "unload.impact.none": "No request is using this model right now.",
-  "unload.impact.some": "{n, plural, one {# answer is} other {# answers are}} still being written; unloading now cuts them off:",
+  "unload.impact.some":
+    "{n, plural, one {# answer is} other {# answers are}} still being written; unloading now cuts them off:",
   "unload.impact.unattributed":
     "{n} more requests did not report their model and may be affected too.",
   "unload.impact.row": "{phase} · {elapsed} in",
@@ -165,13 +169,15 @@ const models: Shape<typeof zh> = {
     "This model is pinned and cannot be unloaded; unpin it in Settings first.",
   "loading.elapsed": "{time} elapsed",
   "fit.title": "Will it fit",
-  "fit.description": "Worked out from the memory that is free now. Nothing is loaded.",
+  "fit.description":
+    "Worked out from the memory that is free now. Nothing is loaded.",
   "fit.checking": "Checking",
   "fit.error":
     "The check is unavailable right now; you can still load the model.",
   "fit.fits": "It fits.",
   "fit.tight": "It fits, with little memory left.",
-  "fit.wontFit": "It does not fit. Unload another model or choose a smaller version.",
+  "fit.wontFit":
+    "It does not fit. Unload another model or choose a smaller version.",
   "fit.needed": "Needed",
   "fit.weights": "Model",
   "fit.kv": "reserved for conversations",
@@ -185,21 +191,14 @@ const models: Shape<typeof zh> = {
   "fit.loadAnyway": "Load anyway",
   "fit.cancel": "Cancel",
   "fit.close": "Close load check",
-  "local.title": "On disk, not registered",
+  "local.copyPath": "Copy path",
   "local.quant": "{bits}-bit",
   "local.context": "{tokens} context",
-  "local.cap.vision": "Vision",
-  "local.cap.audio": "Audio",
-  "local.cap.tools": "Tools",
-  "local.cap.reasoning": "Reasoning",
-  "local.cap.embedding": "Embedding",
-  "local.complete": "Complete",
   "local.incomplete": "Incomplete",
   "local.incompleteReason":
     "The model files are incomplete; download them again first.",
-  "local.register": "Register and load",
   "local.cannotRegister":
-    "This engine version cannot register {id} while running; it is picked up after an engine restart.",
+    "The running engine cannot take {id}. Restart the engine and it will be able to load it.",
   "local.free": "Free space in the models directory",
   "list.download": "Download model",
   "list.downloading": "{count} downloads in progress",
@@ -235,7 +234,8 @@ const models: Shape<typeof zh> = {
   "profile.error": "The model card could not be read: {error}",
   "profile.tier.first_tier": "First tier: tuned and measured",
   "profile.tier.tuned_family": "Tuned {family} family",
-  "profile.tier.first_tier_family": "First tier: {family} family, tuned and measured",
+  "profile.tier.first_tier_family":
+    "First tier: {family} family, tuned and measured",
   "profile.tier.generic_text": "Generic text path (mlx-lm)",
   "profile.tier.generic_vision": "Generic vision-language path (mlx-vlm)",
   "profile.tier.decisions": "Decision head",
@@ -367,7 +367,8 @@ const models: Shape<typeof zh> = {
   "modality.decision": "Decision",
   "modality.summary": "{inputs} → {outputs}",
   "modality.fullDuplex": "Full duplex",
-  "modality.notServed": "{list}: the model can do this, the engine does not serve it yet.",
+  "modality.notServed":
+    "{list}: the model can do this, the engine does not serve it yet.",
   "modality.join": ", ",
   "modality.inLabel": "Takes in: {list}",
   "modality.outLabel": "Gives out: {list}",
@@ -376,6 +377,7 @@ const models: Shape<typeof zh> = {
   "picker.waiting": "Engine restarting",
   "picker.placeholderMulti": "Choose one or more models",
   "picker.search": "Search name or ID",
+  "picker.pinned": "Pinned",
   "picker.clearSearch": "Clear search",
   "picker.clearFilters": "Clear filters",
   "picker.all": "All",
@@ -389,33 +391,42 @@ const models: Shape<typeof zh> = {
   "picker.filterLoaded": "Loaded",
   "picker.filterVision": "Vision",
   "detail.live.emptyTitle": "Not loaded, so no live data",
-  "detail.live.emptyDescription": "Once loaded, this shows the model's own decode speed, time to first token and requests. An unloaded model holds no memory and has no activity.",
+  "detail.live.emptyDescription":
+    "Once loaded, this shows the model's own decode speed, time to first token and requests. An unloaded model holds no memory and has no activity.",
   "detail.live.sparkSpeed": "Speed, last {n} requests",
   "detail.live.sparkTtft": "Time to first token, last {n} requests",
   "detail.live.recentTitle": "Recent requests",
   "detail.live.noRequests": "No finished requests yet",
-  "detail.live.noRequestsWhy": "The engine's request log holds no finished request for this model since it started; requests appear here as soon as one completes.",
+  "detail.live.noRequestsWhy":
+    "The engine's request log holds no finished request for this model since it started; requests appear here as soon as one completes.",
   "detail.live.col.when": "When",
   "detail.live.col.outcome": "Outcome",
   "detail.live.col.tokens": "Tokens (in → out)",
   "detail.live.col.ttft": "TTFT",
   "detail.live.col.speed": "Speed",
   "detail.live.notMeasured": "n/a",
-  "detail.live.notMeasuredWhy": "The engine did not report this for the request (a cancelled or failed request has no speed or first token).",
+  "detail.live.notMeasuredWhy":
+    "The engine did not report this for the request (a cancelled or failed request has no speed or first token).",
   "detail.live.allRequests": "All requests",
   "rate.empty.prefill_tps": "No cold prefill yet",
-  "rate.why.prefill_tps": "Cold prefill counts only requests that had to compute their prompt; every request so far was served from the prefix cache, so there is nothing to measure.",
+  "rate.why.prefill_tps":
+    "Cold prefill counts only requests that had to compute their prompt; every request so far was served from the prefix cache, so there is nothing to measure.",
   "rate.empty.decode_tps": "No decode yet",
-  "rate.why.decode_tps": "No request finished decoding in the window, so there is no speed to report.",
+  "rate.why.decode_tps":
+    "No request finished decoding in the window, so there is no speed to report.",
   "rate.empty.ttft_p50_ms": "No finished request yet",
-  "rate.why.ttft_p50_ms": "Time to first token comes from requests that finished in the window; none has yet.",
+  "rate.why.ttft_p50_ms":
+    "Time to first token comes from requests that finished in the window; none has yet.",
   "rate.empty.generic": "Not measured yet",
-  "rate.why.generic": "No request of this kind finished in the window, so there is no number; 0 is never used instead.",
+  "rate.why.generic":
+    "No request of this kind finished in the window, so there is no number; 0 is never used instead.",
   "rate.emptyWindow": "No requests in {s} s",
-  "rate.whyWindow": "This model has served {n} requests, none finished in the last {s} s; rates count only requests that finished in the window.",
+  "rate.whyWindow":
+    "This model has served {n} requests, none finished in the last {s} s; rates count only requests that finished in the window.",
   "rate.lastKnown": "{value}, {age}",
   "rate.shortReply": "short reply, {n} tokens",
-  "rate.whyLast": "Shown from the last finished request of this model: none finished in the last {s} s (a long request finishes after the window it spent running).",
+  "rate.whyLast":
+    "Shown from the last finished request of this model: none finished in the last {s} s (a long request finishes after the window it spent running).",
   "detail.live.prefillOnly": "prefill only",
   "detail.facts.title": "Quick facts",
   "detail.facts.type": "Type",
@@ -442,14 +453,17 @@ const models: Shape<typeof zh> = {
   "detail.drafterKind.dflash": "DFlash2",
   "detail.facts.prefix": "Prefix cache",
   "detail.facts.streaming": "Expert streaming",
-  "detail.tryPlayground": "Try in Playground",
+  "detail.tryPlayground": "Try in chat",
   "detail.showMore": "Show more",
   "detail.showLess": "Show less",
-  "detail.descDisclaimer": "Summary taken from the checkpoint's README; not an official description and not guaranteed accurate.",
-  "detail.descOriginal": "Summary from the original model's README ({repo}); not guaranteed accurate.",
+  "detail.descDisclaimer":
+    "Summary taken from the checkpoint's README; not an official description and not guaranteed accurate.",
+  "detail.descOriginal":
+    "Summary from the original model's README ({repo}); not guaranteed accurate.",
   "detail.banner.loading": "Loading this model into memory.",
   "detail.perf.title": "Performance",
-  "detail.perf.hint": "Measured by the engine on this model's own requests. When it is idle, each card keeps its last measured value with its age.",
+  "detail.perf.hint":
+    "Measured by the engine on this model's own requests. When it is idle, each card keeps its last measured value with its age.",
   "detail.perf.decode": "Decode",
   "detail.perf.prefill": "Cold prefill",
   "detail.perf.ttft": "TTFT p50",
@@ -459,19 +473,22 @@ const models: Shape<typeof zh> = {
   "detail.perf.subLast": "last measured · {age}",
   "detail.perf.subCache": "last {n} requests",
   "detail.perf.notMeasured": "Not measured yet",
-  "detail.perf.notMeasuredWhy": "This model has not finished a request that reports it since the engine started.",
+  "detail.perf.notMeasuredWhy":
+    "This model has not finished a request that reports it since the engine started.",
   "detail.trend.title": "Live trend",
-  "detail.trend.hint": "Speed and time to first token of this model's last finished requests, oldest to newest.",
-  "detail.mem.hint": "What this model holds in unified memory, each part against the model's own total.",
+  "detail.trend.hint":
+    "Speed and time to first token of this model's last finished requests, oldest to newest.",
+  "detail.mem.hint":
+    "What this model holds in unified memory, each part against the model's own total.",
   "detail.mem.other": "Workspace and other",
   "detail.mem.unified": "Of unified memory",
   "detail.mem.weightsIfLoaded": "Weights when loaded",
-  "detail.recent.hint": "This model's last finished requests from the engine's request log. Click a column to sort.",
+  "detail.recent.hint":
+    "This model's last finished requests from the engine's request log. Click a column to sort.",
   "detail.caps.title": "Capabilities & optimizations",
-  "detail.caps.hint": "What the engine runs for this model and what the checkpoint supports. Hover a chip for why.",
+  "detail.caps.hint":
+    "What the engine runs for this model and what the checkpoint supports. Hover a chip for why.",
   "detail.card.show": "Show raw card",
-  "detail.card.hide": "Hide raw card",
-  "detail.card.copy": "Copy",
   "detail.facts.state": "Status",
   "detail.facts.capabilities": "Capabilities",
   "detail.cap.vision": "Vision",
@@ -487,26 +504,33 @@ const models: Shape<typeof zh> = {
   "detail.cap.image_generation": "Image generation",
   "detail.cap.ocr": "OCR",
   "detail.cap.decision": "Decisions",
-  "detail.tryNeedsLoad": "Load the model to try it in the Playground.",
+  "detail.tryNeedsLoad": "Load the model to try it in chat.",
   "detail.perf.subRequests": "last {s} s · {n} since load",
-  "detail.caps.none": "Nothing engaged: the engine reports no optimization for this model yet.",
+  "detail.caps.none":
+    "Nothing engaged: the engine reports no optimization for this model yet.",
   "detail.caps.why.layer": "The serving layer the engine runs this model on.",
-  "detail.caps.why.drafter": "A drafter proposes tokens and the model verifies them; the output equals decoding without it.",
-  "detail.caps.why.drafterPlan": "The engine plans to use this drafter once the model is loaded.",
-  "detail.caps.why.prefix": "Prompts that share a prefix reuse its computed cache instead of recomputing it.",
-  "detail.caps.why.streaming": "Expert weights stream from disk; only part of them stay resident.",
+  "detail.caps.why.drafter":
+    "A drafter proposes tokens and the model verifies them; the output equals decoding without it.",
+  "detail.caps.why.drafterPlan":
+    "The engine plans to use this drafter once the model is loaded.",
+  "detail.caps.why.prefix":
+    "Prompts that share a prefix reuse its computed cache instead of recomputing it.",
+  "detail.caps.why.streaming":
+    "Expert weights stream from disk; only part of them stay resident.",
   "detail.caps.why.tier": "Where this model sits in the support table.",
   "detail.memory.engineLink": "See the engine's memory (all models)",
   "detail.perf.subCold": "uncached prompts, last {s} s",
-  "detail.perf.subCacheGrid": "cache blocks are 2,048 tokens here; shorter prompts never hit",
-  "list.compare.inPlayground": "Compare in Playground",
+  "detail.perf.subCacheGrid":
+    "cache blocks are 2,048 tokens here; shorter prompts never hit",
+  "list.compare.inPlayground": "Compare in chat",
   "detail.caps.planShow": "Show how this model runs on this Mac",
   "detail.caps.planHide": "Hide the run plan",
   "fit.afterUnload": "It fits once other models are unloaded.",
   "detail.facts.bits": "{bits}-bit",
   "detail.facts.complete": "Complete",
   "detail.facts.incomplete": "Incomplete",
-  "detail.facts.unsupported": "This version cannot load this model's architecture yet.",
+  "detail.facts.unsupported":
+    "This version cannot load this model's architecture yet.",
   "detail.facts.precision": "Precision",
   "detail.facts.license": "License",
   "detail.facts.base": "Made from",
@@ -525,14 +549,56 @@ const models: Shape<typeof zh> = {
   "detail.origin.published": "Published",
   "detail.origin.finetunedFrom": "Fine-tuned from",
   "detail.origin.parametersWithTables": "Parameters (with lookup tables)",
-  "failure.remoteCode": "This model needs to run its own code to load, which Yunshu does not allow by default.",
-  "failure.tokenizer": "The tokenizer files of the model are missing or cannot be read. Download it again.",
+  "failure.remoteCode":
+    "This model needs to run its own code to load, which Yunshu does not allow by default.",
+  "failure.tokenizer":
+    "The tokenizer files of the model are missing or cannot be read. Download it again.",
   "failure.files": "The model files are incomplete. Download it again.",
   "failure.memory": "Not enough memory. Unload another model first.",
-  "failure.part": "This model works together with another one and does not load on its own.",
-  "failure.architecture": "Yunshu does not support this model architecture yet.",
-  "failure.quantization": "The quantization of this model cannot be used. Choose another version.",
+  "failure.part":
+    "This model works together with another one and does not load on its own.",
+  "failure.architecture":
+    "Yunshu does not support this model architecture yet.",
+  "failure.quantization":
+    "The quantization of this model cannot be used. Choose another version.",
   "failure.stopped": "The load was cancelled.",
   "failure.unknown": "The model could not be loaded.",
+  "table.resize": "Resize {column}",
+  "table.rowActions": "More actions: {name}",
+  "table.loading": "Loading…",
+  "table.empty": "Nothing here yet",
+  "table.noResults": "No matches",
+  "table.error": "Could not load",
+  "table.retry": "Retry",
+  "table.scroll": "Scroll for more",
+  "table.selectAll": "Select all",
+  "table.selectRow": "Select {name}",
+  "table.selected": "{n} selected",
+  "table.clear": "Clear selection",
+  "table.more": "More actions",
+  "list.groupLoaded": "Loaded",
+  "list.groupAvailable": "Not loaded",
+  "list.pinned": "Pinned to the top",
+  "list.compare.close": "Close comparison",
+  "list.compare.note": "What is the same is grey.",
+  "list.compare.property": "Property",
+  "list.compare.onlyDiffers": "Only what differs",
+  "detail.facts.developer": "Developer",
+  "manage.notDeletable":
+    "The engine can delete only models it lists that are in its own models folder.",
+  "bulk.compare": "Compare",
+  "bulk.compareMax": "Compare (up to {max})",
+  "bulk.failed": "{done} done, {failed} failed: {why}",
+  "bulk.tightTitle": "Memory may not be enough",
+  "bulk.tight":
+    "Loading all of them is {gb} GB short. They load one after another, and a later one may push out a loaded one.",
+  "bulk.unloadTitle": "Unload {n} models?",
+  "bulk.unload": "Their memory is freed; the next use loads them again.",
+  "bulk.deleteTitle": "Delete {n} models?",
+  "bulk.delete":
+    "The model files are removed from the disk. This cannot be undone.",
+  "bulk.running":
+    "{n} requests are still running; you can wait for them before unloading.",
+  "bulk.deleteConfirm": "Type {n} to confirm",
 };
 export default models;

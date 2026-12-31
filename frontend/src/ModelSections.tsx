@@ -1,19 +1,20 @@
-import { StatCard, MetricBar, SectionRow } from "@yuhuanowo/yunui/patterns";
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import {
+  MetricBar,
+  GroupLabel,
+  DataTable,
+  type DataTableColumn,
+  DisclosureCard,
+} from "@yuhuanowo/yunui/patterns";
 import { useMemo, useState, type ReactNode } from "react";
-import { copyLabels } from "./copy-labels.ts";
 import {
   AreaChart,
   Button,
   EmptyValue,
   SegmentedBar,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
   Tag,
-  CopyButton,
+  Alert,
+  StateMessage,
   Card,
   Collapsible,
   CollapsibleContent,
@@ -54,6 +55,7 @@ import { unitLabel } from "./unit-label";
 import type { Row } from "./RequestTrace";
 import { useSignals } from "./signals";
 import { number, useNow } from "./ui";
+import { tableLabels } from "./data-table-labels";
 
 /** A section of a page: YunUI's SectionRow with a one-line hint under it. */
 export function Section({
@@ -71,16 +73,14 @@ export function Section({
 }) {
   return (
     <section {...props}>
-      <SectionRow
-        className="mb-1"
+      <GroupLabel
+        as="h2"
         title={title}
+        description={hint}
         action={
-          meta && <span className="text-sm text-muted-foreground">{meta}</span>
+          meta && <span className="text-xs text-muted-foreground">{meta}</span>
         }
       />
-      {hint && (
-        <p className="mb-4 max-w-2xl text-sm text-muted-foreground">{hint}</p>
-      )}
       {children}
     </section>
   );
@@ -108,24 +108,14 @@ function MetricCard({
     <div {...props}>
       <StatCard
         compact
+        wrapSubtext={2}
         className="h-full"
         icon={Icon}
         label={label}
         tone={tone === "accent" ? "accent" : undefined}
-        value={
-          unit ? (
-            <>
-              {value}
-              <span className="ml-1 text-xs font-normal text-muted-foreground">
-                {unit}
-              </span>
-            </>
-          ) : (
-            value
-          )
-        }
+        value={<>{value}</>}
+        unit={unit}
         subtext={sub}
-        wrapSubtext
       />
     </div>
   );
@@ -145,7 +135,6 @@ function NotMeasuredValue({ id }: { id: string }) {
           ? tr(`models.rate.why.${id}`)
           : t("models.detail.perf.notMeasuredWhy")
       }
-      className="text-sm font-normal"
     />
   );
 }
@@ -305,7 +294,7 @@ export function ModelPerformance({
         hint={t("models.detail.perf.hint")}
         data-testid="model-performance"
       >
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 @min-[34rem]/main:grid-cols-3 @min-[52rem]/main:grid-cols-5">
           {stats.map((s) => (
             <MetricCard
               key={s.key}
@@ -328,48 +317,53 @@ export function ModelPerformance({
         {speeds.length > 1 || ttfts.length > 1 ? (
           <div className="grid gap-3 sm:grid-cols-2">
             {speeds.length > 1 && (
-              <Card className="overflow-hidden p-4" data-testid="model-spark">
-                <div className="mb-2 text-xs font-medium text-muted-foreground">
-                  {t("models.detail.live.sparkSpeed", { n: speeds.length })}
+              <Card className="overflow-hidden" data-testid="model-spark">
+                <div className="p-4">
+                  <div className="mb-2 text-xs font-medium text-muted-foreground">
+                    {t("models.detail.live.sparkSpeed", { n: speeds.length })}
+                  </div>
+                  <AreaChart
+                    data={speeds.map(({ r, s }) => point(r, s.value))}
+                    height={110}
+                    showXAxis
+                    formatValue={(v: number) =>
+                      `${number(v, speeds[0].s.digits)} ${unitLabel(speeds[0].s.unit)}`
+                    }
+                    ariaLabel={t("models.detail.live.sparkSpeed", {
+                      n: speeds.length,
+                    })}
+                  />
                 </div>
-                <AreaChart
-                  data={speeds.map(({ r, s }) => point(r, s.value))}
-                  height={110}
-                  showXAxis
-                  formatValue={(v: number) =>
-                    `${number(v, speeds[0].s.digits)} ${unitLabel(speeds[0].s.unit)}`
-                  }
-                  ariaLabel={t("models.detail.live.sparkSpeed", {
-                    n: speeds.length,
-                  })}
-                />
               </Card>
             )}
             {ttfts.length > 1 && (
-              <Card className="overflow-hidden p-4" data-testid="model-spark">
-                <div className="mb-2 text-xs font-medium text-muted-foreground">
-                  {t("models.detail.live.sparkTtft", { n: ttfts.length })}
+              <Card className="overflow-hidden" data-testid="model-spark">
+                <div className="p-4">
+                  <div className="mb-2 text-xs font-medium text-muted-foreground">
+                    {t("models.detail.live.sparkTtft", { n: ttfts.length })}
+                  </div>
+                  <AreaChart
+                    data={ttfts.map(({ r, v }) => point(r, v))}
+                    tone="success"
+                    height={110}
+                    showXAxis
+                    formatValue={(v: number) => formatMs(v)}
+                    ariaLabel={t("models.detail.live.sparkTtft", {
+                      n: ttfts.length,
+                    })}
+                  />
                 </div>
-                <AreaChart
-                  data={ttfts.map(({ r, v }) => point(r, v))}
-                  tone="success"
-                  height={110}
-                  showXAxis
-                  formatValue={(v: number) => formatMs(v)}
-                  ariaLabel={t("models.detail.live.sparkTtft", {
-                    n: ttfts.length,
-                  })}
-                />
               </Card>
             )}
           </div>
         ) : (
-          <Card className="p-5">
-            <EmptyValue
-              label={t("models.detail.live.noRequests")}
-              why={t("models.detail.live.noRequestsWhy")}
-              className="text-sm"
-            />
+          <Card>
+            <div className="p-4">
+              <EmptyValue
+                label={t("models.detail.live.noRequests")}
+                why={t("models.detail.live.noRequestsWhy")}
+              />
+            </div>
           </Card>
         )}
       </Section>
@@ -439,32 +433,36 @@ export function ModelMemory({
       data-testid="model-memory-section"
     >
       {parts.length === 0 ? (
-        <Card className="p-5">
-          <p className="text-sm text-muted-foreground">
-            {t("models.detail.memory.unknown")}
-          </p>
+        <Card>
+          <div className="p-4">
+            <p className="text-sm text-muted-foreground">
+              {t("models.detail.memory.unknown")}
+            </p>
+          </div>
         </Card>
       ) : (
-        <Card className="space-y-3 p-5" data-testid="model-memory-parts">
-          {parts.map((p) => (
-            <MemoryRow
-              key={p.key}
-              icon={p.icon}
-              label={p.label}
-              bytes={p.bytes}
-              total={total}
-              testId={`mem-${p.key}`}
-            />
-          ))}
-          {unified != null && total > 0 && (
-            <MemoryRow
-              icon={MemoryStick}
-              label={t("models.detail.mem.unified")}
-              bytes={total}
-              total={unified}
-              percent
-            />
-          )}
+        <Card data-testid="model-memory-parts">
+          <div className="space-y-3 p-4">
+            {parts.map((p) => (
+              <MemoryRow
+                key={p.key}
+                icon={p.icon}
+                label={p.label}
+                bytes={p.bytes}
+                total={total}
+                testId={`mem-${p.key}`}
+              />
+            ))}
+            {unified != null && total > 0 && (
+              <MemoryRow
+                icon={MemoryStick}
+                label={t("models.detail.mem.unified")}
+                bytes={total}
+                total={unified}
+                percent
+              />
+            )}
+          </div>
         </Card>
       )}
       {children && <div className="mt-3">{children}</div>}
@@ -505,76 +503,103 @@ function MemoryRow({
   );
 }
 
-type SortKey = "when" | "tokens" | "ttft" | "speed";
 const LIST = 10;
 
-/** Yunxin's provider-table: a rounded card holding a sortable table; the entity cell is the request's time. */
+/** The model's newest requests in YunUI's DataTable: sortable, one card per request on a phone. */
 export function ModelRecent({ model }: { model: EngineModelStatus }) {
   const { recent } = useSignals();
   const rows = useMemo(
-    () => modelRows(recent.rows, model.id),
+    () => modelRows(recent.rows, model.id).slice(0, LIST),
     [recent.rows, model.id],
   );
   const now = useNow(rows.length > 0);
-  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({
-    key: "when",
-    dir: "desc",
-  });
-  const toggle = (key: SortKey) =>
-    setSort((s) =>
-      s.key === key
-        ? { key, dir: s.dir === "desc" ? "asc" : "desc" }
-        : { key, dir: "desc" },
-    );
-  const dir = (key: SortKey) => (sort.key === key ? sort.dir : false);
-  const shown = useMemo(() => {
-    const value = (r: Row): number =>
-      sort.key === "when"
-        ? (when(r) ?? -1)
-        : sort.key === "tokens"
-          ? (r.completion_tokens ?? -1)
-          : sort.key === "ttft"
-            ? (r.ttft_ms ?? -1)
-            : (rowSpeed(r)?.value ?? r.prefill_tps ?? -1);
-    return rows
-      .slice(0, LIST)
-      .sort((a, b) =>
-        sort.dir === "asc" ? value(a) - value(b) : value(b) - value(a),
-      );
-  }, [rows, sort]);
   const NotMeasured = () => (
     <EmptyValue
       label={t("models.detail.live.notMeasured")}
       why={t("models.detail.live.notMeasuredWhy")}
-      className="text-xs"
     />
   );
-  const cellsOf = (r: Row) => {
-    const at = when(r);
-    const speed = rowSpeed(r);
-    return {
-      when:
-        at != null ? relative(Math.max(0, now / 1000 - at)) : <NotMeasured />,
-      outcome: r.outcome ? outcomeLabel(r.outcome) : <NotMeasured />,
-      tokens: r.modality ? (
-        <UnitsText modality={r.modality} units={r.units} />
-      ) : r.completion_tokens != null ? (
-        `${number(r.prompt_tokens ?? 0, 0)} → ${number(r.completion_tokens, 0)}`
-      ) : (
-        <NotMeasured />
-      ),
-      ttft: r.ttft_ms != null ? formatMs(r.ttft_ms) : <NotMeasured />,
-      speed: r.modality ? (
-        <UnitRateText modality={r.modality} units={r.units} />
-      ) : prefillOnly(r) ? (
-        `${t("models.detail.live.prefillOnly")} · ${number(r.prefill_tps ?? 0, 0)} ${unitLabel("tps")}`
-      ) : speed ? (
-        `${number(speed.value, speed.digits)} ${unitLabel(speed.unit)}`
-      ) : (
-        <NotMeasured />
-      ),
-    };
-  };
+  const figure = (
+    id: "tokens" | "ttft" | "speed",
+    value: (r: Row) => number,
+    cell: (r: Row) => ReactNode,
+  ): DataTableColumn<Row> => ({
+    id,
+    header: t(`models.detail.live.col.${id}`),
+    align: "right",
+    width: "content",
+    sortable: true,
+    sortValue: value,
+    card: "field",
+    cell: (r) => (
+      <span className="whitespace-nowrap font-mono tabular-nums">
+        {cell(r)}
+      </span>
+    ),
+  });
+  const columns: DataTableColumn<Row>[] = [
+    {
+      id: "when",
+      header: t("models.detail.live.col.when"),
+      resizable: false,
+      minWidth: 80,
+      sortable: true,
+      sortValue: (r) => when(r) ?? -1,
+      card: "title",
+      cell: (r) => {
+        const at = when(r);
+        return (
+          <span className="whitespace-nowrap font-medium">
+            {at != null ? (
+              relative(Math.max(0, now / 1000 - at))
+            ) : (
+              <NotMeasured />
+            )}
+          </span>
+        );
+      },
+    },
+    {
+      id: "outcome",
+      header: t("models.detail.live.col.outcome"),
+      width: "content",
+      card: "aside",
+      cell: (r) => (r.outcome ? outcomeLabel(r.outcome) : <NotMeasured />),
+    },
+    figure(
+      "tokens",
+      (r) => r.completion_tokens ?? -1,
+      (r) =>
+        r.modality ? (
+          <UnitsText modality={r.modality} units={r.units} />
+        ) : r.completion_tokens != null ? (
+          `${number(r.prompt_tokens ?? 0, 0)} → ${number(r.completion_tokens, 0)}`
+        ) : (
+          <NotMeasured />
+        ),
+    ),
+    figure(
+      "ttft",
+      (r) => r.ttft_ms ?? -1,
+      (r) => (r.ttft_ms != null ? formatMs(r.ttft_ms) : <NotMeasured />),
+    ),
+    figure(
+      "speed",
+      (r) => rowSpeed(r)?.value ?? r.prefill_tps ?? -1,
+      (r) => {
+        if (r.modality)
+          return <UnitRateText modality={r.modality} units={r.units} />;
+        if (prefillOnly(r))
+          return `${t("models.detail.live.prefillOnly")} · ${number(r.prefill_tps ?? 0, 0)} ${unitLabel("tps")}`;
+        const speed = rowSpeed(r);
+        return speed ? (
+          `${number(speed.value, speed.digits)} ${unitLabel(speed.unit)}`
+        ) : (
+          <NotMeasured />
+        );
+      },
+    ),
+  ];
   return (
     <Section
       title={t("models.detail.live.recentTitle")}
@@ -591,114 +616,29 @@ export function ModelRecent({ model }: { model: EngineModelStatus }) {
       data-testid="model-recent-section"
     >
       {rows.length === 0 ? (
-        <Card className="p-5">
-          <EmptyValue
-            label={t("models.detail.live.noRequests")}
-            why={t("models.detail.live.noRequestsWhy")}
-            className="text-sm"
-          />
+        <Card>
+          <div className="p-4">
+            <EmptyValue
+              label={t("models.detail.live.noRequests")}
+              why={t("models.detail.live.noRequestsWhy")}
+            />
+          </div>
         </Card>
       ) : (
-        <Card
-          className="hidden overflow-hidden p-0 md:block"
-          data-testid="model-live"
-        >
-          <Table
-            scrollLabel={t("models.detail.live.recentTitle")}
-            className="min-w-[560px] [&_td]:px-3 [&_th]:px-3"
-            data-testid="model-recent"
-          >
-            <Thead>
-              <Tr>
-                <Th onSort={() => toggle("when")} sortDirection={dir("when")}>
-                  {t("models.detail.live.col.when")}
-                </Th>
-                <Th>{t("models.detail.live.col.outcome")}</Th>
-                <Th
-                  className="w-[1%] whitespace-nowrap"
-                  align="right"
-                  onSort={() => toggle("tokens")}
-                  sortDirection={dir("tokens")}
-                >
-                  {t("models.detail.live.col.tokens")}
-                </Th>
-                <Th
-                  className="w-[1%] whitespace-nowrap"
-                  align="right"
-                  onSort={() => toggle("ttft")}
-                  sortDirection={dir("ttft")}
-                >
-                  {t("models.detail.live.col.ttft")}
-                </Th>
-                <Th
-                  className="w-[1%] whitespace-nowrap"
-                  align="right"
-                  onSort={() => toggle("speed")}
-                  sortDirection={dir("speed")}
-                >
-                  {t("models.detail.live.col.speed")}
-                </Th>
-              </Tr>
-            </Thead>
-            <Tbody>
-              {shown.map((r) => {
-                const c = cellsOf(r);
-                return (
-                  <Tr key={r.id} data-testid="model-recent-row">
-                    <Td className="whitespace-nowrap font-medium">{c.when}</Td>
-                    <Td>{c.outcome}</Td>
-                    <Td className="whitespace-nowrap text-right font-mono tabular-nums">
-                      {c.tokens}
-                    </Td>
-                    <Td className="whitespace-nowrap text-right font-mono tabular-nums">
-                      {c.ttft}
-                    </Td>
-                    <Td className="whitespace-nowrap text-right font-mono tabular-nums">
-                      {c.speed}
-                    </Td>
-                  </Tr>
-                );
-              })}
-            </Tbody>
-          </Table>
-        </Card>
-      )}
-      {rows.length > 0 && (
-        // Yunxin's phone pattern for its provider table: compact cards, a fixed 3-up grid of mono values.
-        <div className="space-y-2 md:hidden" data-testid="model-recent-cards">
-          {shown.map((r) => {
-            const c = cellsOf(r);
-            return (
-              <Card
-                key={r.id}
-                className="overflow-hidden p-3"
-                data-testid="model-recent-card"
-              >
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <span className="font-medium">{c.when}</span>
-                  <span className="text-muted-foreground">{c.outcome}</span>
-                </div>
-                <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2">
-                  {(
-                    [
-                      ["tokens", c.tokens],
-                      ["ttft", c.ttft],
-                      ["speed", c.speed],
-                    ] as const
-                  ).map(([k, v]) => (
-                    <div key={k} className="flex min-w-0 flex-col gap-0.5">
-                      <span className="truncate text-[10px] text-muted-foreground">
-                        {t(`models.detail.live.col.${k}`)}
-                      </span>
-                      <span className="break-words font-mono text-sm tabular-nums">
-                        {v}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            );
-          })}
+        <div data-testid="model-live">
+          <div data-testid="model-recent">
+            <DataTable
+              label={t("models.detail.live.recentTitle")}
+              labels={tableLabels()}
+              columnMenu={false}
+              responsive
+              defaultSort={{ column: "when", direction: "desc" }}
+              columns={columns}
+              rows={rows}
+              rowId={(r) => String(r.id)}
+              rowProps={() => ({ "data-testid": "model-recent-row" })}
+            />
+          </div>
         </div>
       )}
     </Section>
@@ -724,7 +664,7 @@ export function ModelChips({ chips }: { chips: Chip[] }) {
   );
 }
 
-/** The raw card, collapsed behind Yunxin's ghost "show more" disclosure, with a copy button. */
+/** The raw card the server answers with, folded in YunUI's DisclosureCard (its code block copies it). */
 export function ModelCardRaw({
   card,
   error,
@@ -734,7 +674,6 @@ export function ModelCardRaw({
   error: string;
   online: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const text = card ? JSON.stringify(card, null, 2) : "";
   return (
     <Section
@@ -742,44 +681,23 @@ export function ModelCardRaw({
       hint={t("models.detail.card.description")}
       data-testid="model-card-section"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-auto px-1 text-primary"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? t("models.detail.card.hide") : t("models.detail.card.show")}
-          <ChevronDown
-            size={14}
-            className={`transition-transform ${open ? "rotate-180" : ""}`}
-          />
-        </Button>
-        {open && text && (
-          <CopyButton
-            value={text}
-            labels={copyLabels(t("models.detail.card.copy"))}
+      <DisclosureCard title={t("models.detail.card.show")}>
+        {error ? (
+          <Alert variant="error">{error}</Alert>
+        ) : card ? (
+          <CodeBlock language="json">{text}</CodeBlock>
+        ) : (
+          <StateMessage
+            size="line"
+            status={online ? "loading" : "empty"}
+            title={
+              online
+                ? t("models.detail.card.loading")
+                : t("models.detail.card.offline")
+            }
           />
         )}
-      </div>
-      {open && (
-        <div className="mt-3">
-          {error ? (
-            <p role="alert" className="text-sm text-error">
-              {error}
-            </p>
-          ) : card ? (
-            <CodeBlock language="json">{text}</CodeBlock>
-          ) : (
-            <p role="status" className="text-sm text-muted-foreground">
-              {online
-                ? t("models.detail.card.loading")
-                : t("models.detail.card.offline")}
-            </p>
-          )}
-        </div>
-      )}
+      </DisclosureCard>
     </Section>
   );
 }
@@ -800,7 +718,7 @@ export function Disclosure({
   return (
     <Collapsible open={open} onOpenChange={setOpen} {...props}>
       <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" className="h-auto px-1 text-primary">
+        <Button variant="ghost" size="sm">
           {open ? hideLabel : label}
           <ChevronDown
             size={14}

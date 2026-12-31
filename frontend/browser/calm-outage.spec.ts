@@ -1,3 +1,4 @@
+import { noticeOf } from "./support/notices";
 import { expect, test } from "@playwright/test";
 import { away } from "./support/away";
 
@@ -6,9 +7,12 @@ test("a measurement pause reads as paused: neutral banner, no health fault anywh
 }) => {
   await away(page, { pause: { reason: "speed job", until: null } });
   await page.goto("/console/#/diagnostics");
-  const calm = page.getByTestId("outage-calm");
+  const calm = noticeOf(page, "outage-calm");
   await expect(calm).toBeVisible({ timeout: 25_000 });
-  await expect(calm).toHaveAttribute("data-kind", "paused");
+  await expect(calm.locator("[data-notice]")).toHaveAttribute(
+    "data-kind",
+    "paused",
+  );
   await expect(calm).toContainText("speed job");
   await expect(page.getByTestId("health-verdict")).toHaveAttribute(
     "data-level",
@@ -23,8 +27,8 @@ test("a measurement pause reads as paused: neutral banner, no health fault anywh
   await expect(body).toContainText("自動恢復");
   for (const hash of ["#/overview", "#/models", "#/cache", "#/settings"]) {
     await page.evaluate((h) => (location.hash = h), hash);
-    await expect(page.getByTestId("outage-calm")).toBeVisible();
-    await expect(page.getByTestId("outage-down")).toHaveCount(0);
+    await expect(noticeOf(page, "outage-calm")).toBeVisible();
+    await expect(noticeOf(page, "outage-down")).toHaveCount(0);
   }
 });
 
@@ -33,10 +37,13 @@ test("a restart reads as restarting, and only a long outage escalates", async ({
 }) => {
   await away(page, {});
   await page.goto("/console/#/requests");
-  const calm = page.getByTestId("outage-calm");
+  const calm = noticeOf(page, "outage-calm");
   await expect(calm).toBeVisible({ timeout: 25_000 });
-  await expect(calm).toHaveAttribute("data-kind", "restarting");
-  await expect(page.getByTestId("outage-down")).toHaveCount(0);
+  await expect(calm.locator("[data-notice]")).toHaveAttribute(
+    "data-kind",
+    "restarting",
+  );
+  await expect(noticeOf(page, "outage-down")).toHaveCount(0);
 });
 
 for (const [name, list] of [
@@ -48,31 +55,22 @@ for (const [name, list] of [
   }) => {
     await away(page, list);
     await page.goto("/console/#/overview");
-    const calm = page.getByTestId("outage-calm");
+    const calm = noticeOf(page, "outage-calm");
     await expect(calm).toBeVisible({ timeout: 25_000 });
     // give a late "engine unreachable" toast every chance to show
     await page.waitForTimeout(4000);
-    const layer = page.getByTestId("alert-layer");
-    // exactly one alert: the calm capsule, alone in the alert layer, on the island row
+    const layer = page.locator('[data-yunui="notice-stack"]');
+    // exactly one notice: the calm one, alone in the stack, above the status islands
     await expect(calm).toHaveCount(1);
-    await expect(layer.locator(":scope > *")).toHaveCount(1);
-    await expect(layer.getByTestId("outage-calm")).toHaveCount(1);
+    await expect(layer.locator("li")).toHaveCount(1);
     await expect(page.getByTestId("engine-needed")).toHaveCount(0);
     await expect(page.getByTestId("offline-line")).toHaveCount(0);
     await expect(
       page.locator("[data-sonner-toast], [data-yunui=toast]"),
     ).toHaveCount(0);
-    // the same capsule as the status band: same height, same bottom edge (it was a smaller chip floating above the row)
-    const pill = (await calm.locator(":scope > *").first().boundingBox())!;
-    // the trigger button is inset inside the capsule's border: measure the capsule itself
-    const capsule = (await page
-      .getByTestId("footer-trigger")
-      .locator("xpath=ancestor::*[contains(@class,'rounded-full')][1]")
-      .boundingBox())!;
-    expect(Math.abs(pill.height - capsule.height)).toBeLessThanOrEqual(0.5);
-    expect(
-      Math.abs(pill.y + pill.height - (capsule.y + capsule.height)),
-    ).toBeLessThanOrEqual(0.5);
+    const said = (await calm.boundingBox())!;
+    const island = (await page.getByTestId("footer-trigger").boundingBox())!;
+    expect(said.y + said.height).toBeLessThanOrEqual(island.y);
     // the health line is paused / reconnecting, not Healthy
     const health = page.getByTestId("health-verdict");
     await expect(health).toHaveAttribute("data-level", /away|waiting/);
@@ -84,5 +82,5 @@ for (const [name, list] of [
       /暫停中|引擎重啟中/,
     );
     await expect(page.getByTestId("requests")).not.toContainText("HTTP 502");
-    await expect(page.getByTestId("outage-calm")).toHaveCount(1);
+    await expect(noticeOf(page, "outage-calm")).toHaveCount(1);
   });

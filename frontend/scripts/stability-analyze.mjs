@@ -160,7 +160,7 @@ export const STABILITY_RECORDER = `
       const rr = range.getBoundingClientRect();
       if (rr.width) right = Math.max(right, rr.right);
     }
-    return right === -Infinity ? 0 : r.right - parseFloat(cs.paddingRight) - right;
+    return right === -Infinity ? 0 : r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth) - right;
   };
   const sample = () => {
     const scroller = document.querySelector('[data-testid="page-scroll"]');
@@ -172,7 +172,8 @@ export const STABILITY_RECORDER = `
     const memo = new WeakMap();
     const moving = (el) => { if (!el) return false; if (memo.has(el)) return memo.get(el); const r = animated.has(el) || moving(el.parentElement); memo.set(el, r); return r; };
     for (const el of document.querySelectorAll("header *, main *, footer *, [role=dialog] *, [aria-label] > li, li[data-tone]")) {
-      if (el.closest(".sr-only, [data-hug-natural], svg")) continue;
+      // a bar's fill is the reading itself, as a chart's line is: its track is what must stay put
+      if (el.closest(".sr-only, [data-hug-natural], svg, .yunui-bar-fill")) continue;
       const cs0 = ids.has(el) ? null : getComputedStyle(el);
       if (cs0 && cs0.position === "absolute") { ids.set(el, -1); continue; }
       if (ids.get(el) === -1) continue;
@@ -186,7 +187,8 @@ export const STABILITY_RECORDER = `
         boxed[id] = (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") || !/rgba\\(0, 0, 0, 0\\)|transparent/.test(cs.backgroundColor);
       }
       boxes[id] = [r.left, r.top, r.width, r.height];
-      if (el.matches("li[data-tone]")) dead[id] = trailing(el);
+      // the capsule is the button in the row's item: its own padding and outline are not empty room
+      if (el.matches("li[data-tone]")) dead[id] = trailing(el.querySelector("[data-island-capsule]") ?? el);
       if (++n >= 1500) break;
     }
     frames.push({ t: Math.round(performance.now()), scrollTop: scroller ? scroller.scrollTop : scrollY, boxes, dead });

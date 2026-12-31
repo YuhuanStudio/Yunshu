@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Alert,
   Button,
+  CopyButton,
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
   DialogTitle,
   FileDropzone,
-  Spinner,
+  StateMessage,
 } from "@yuhuanowo/yunui";
 import { MediaInspector } from "@yuhuanowo/yunui/patterns";
 import { ApiError, type Connection } from "./api";
 import { t, useLocale } from "./i18n/index.ts";
 import { number } from "./i18n/format";
 import { runOcr, type OcrResult } from "./ocr-api";
+import { copyLabels } from "./copy-labels.ts";
 
 const errText = (e: unknown) =>
   e instanceof ApiError ? e.publicMessage : e instanceof Error ? e.message : "";
@@ -90,10 +95,12 @@ export function OcrDialog({
         className="max-h-[90dvh] max-w-3xl overflow-y-auto"
         data-testid="ocr-dialog"
       >
-        <DialogTitle>{t("playground.ocr.title")}</DialogTitle>
-        <DialogDescription>
-          {t("playground.ocr.desc", { model })}
-        </DialogDescription>
+        <DialogHeader>
+          <DialogTitle>{t("playground.ocr.title")}</DialogTitle>
+          <DialogDescription>
+            {t("playground.ocr.desc", { model })}
+          </DialogDescription>
+        </DialogHeader>
         {!file ? (
           <FileDropzone
             accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp"
@@ -113,39 +120,41 @@ export function OcrDialog({
             }}
             result={
               busy ? (
-                <span className="inline-flex items-center gap-2 text-muted-foreground">
-                  <Spinner size="sm" />
-                  {t("playground.ocr.running")}
-                </span>
-              ) : out ? (
-                out.result.text ? (
+                <StateMessage
+                  status="loading"
+                  size="line"
+                  title={t("playground.ocr.running")}
+                />
+              ) : out?.result.text ? (
+                <>
+                  <CopyButton
+                    size="sm"
+                    value={out.result.text}
+                    labels={copyLabels()}
+                  />
                   <pre
                     className="m-0 whitespace-pre-wrap font-sans"
                     data-testid="ocr-text"
                   >
                     {out.result.text}
                   </pre>
-                ) : (
-                  <span className="text-muted-foreground">
-                    {t("playground.ocr.empty")}
-                  </span>
-                )
+                </>
               ) : (
-                <span className="text-muted-foreground">
-                  {t("playground.ocr.idle")}
-                </span>
+                <StateMessage
+                  status="empty"
+                  size="line"
+                  title={t(
+                    out ? "playground.ocr.empty" : "playground.ocr.idle",
+                  )}
+                />
               )
             }
           />
         )}
         {error && (
-          <p
-            className="text-sm text-danger"
-            role="alert"
-            data-testid="ocr-error"
-          >
-            {error}
-          </p>
+          <div role="alert" data-testid="ocr-error">
+            <Alert variant="error">{error}</Alert>
+          </div>
         )}
         {out && (
           <p className="text-xs tabular-nums text-muted-foreground">
@@ -162,7 +171,7 @@ export function OcrDialog({
             })}
           </p>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
+        <DialogFooter>
           {file && (
             <Button
               variant="ghost"
@@ -179,7 +188,7 @@ export function OcrDialog({
           <Button disabled={!file || busy} onClick={() => void run()}>
             {t("playground.ocr.run")}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -100,9 +100,9 @@ for (const width of [390, 1440])
     await page.getByRole("button", { name: "詳情" }).first().click();
     const state = page.getByTestId("request-state");
     await expect(state).toHaveText("自然結束");
-    await expect(state.getByRole("img")).toHaveCount(1);
-    const id = page.locator(`p[title="${ID}"]`);
-    await expect(id).toHaveText(ID);
+    await expect(state).toHaveCount(1);
+    const id = page.locator("[data-yunui=trace-inspector] [data-yunui=id-badge]");
+    await expect(id).toContainText(ID.slice(-6));
     expect((await id.boundingBox())!.height).toBeLessThan(22);
   });
 

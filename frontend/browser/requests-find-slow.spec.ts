@@ -288,10 +288,11 @@ test.describe("requests: find the slow one", () => {
     const cause = page.getByTestId("request-cause").first();
     await expect(cause).toContainText("預填 41K 新 token");
     await expect(cause).toContainText("未命中");
-    const link = cause.getByRole("link", { name: "查看這段時間的日誌" });
+    const inspector = page.locator("[data-yunui=trace-inspector]").first();
+    const link = inspector.getByRole("link", { name: "查看這段時間的日誌" });
     await expect(link).toHaveAttribute("href", /^#\/logs\/range\/\d+\/\d+$/);
     // the model that served it opens in the Playground (the prompt is not recorded: the link says so)
-    const tryIt = cause.getByTestId("request-try-playground");
+    const tryIt = inspector.getByTestId("request-try-playground");
     await expect(tryIt).toHaveAttribute(
       "href",
       /^#\/playground\?action=use&model=/,
@@ -334,7 +335,7 @@ test.describe("requests: phone profile (402x874)", () => {
     await page.setViewportSize({ width: 402, height: 874 });
     const { errors, requests } = await open(page, { running: true });
     await expect(requests.getByTestId("requests-footer")).toBeVisible();
-    const search = requests.getByRole("textbox", { name: "搜尋請求" });
+    const search = requests.getByRole("searchbox", { name: "搜尋請求" });
     // the field as drawn: YunUI's clearable field holds the icon, the text and the clear button side by side
     const sbox = (await search.locator("xpath=..").boundingBox())!;
     expect(sbox.width).toBeGreaterThan(402 - 2 * 24);

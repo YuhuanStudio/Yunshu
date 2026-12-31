@@ -49,12 +49,6 @@ export const windowSeconds = (status: EngineStatus | null | undefined) =>
     ? status!.throughput.window_s
     : 60;
 
-/** "近 60 秒", from the engine's own `throughput.window_s`; never a guess. */
-export const windowLabel = (status: EngineStatus | null | undefined) =>
-  t("shell.engine.window.label", {
-    seconds: Math.round(windowSeconds(status)),
-  });
-
 const isPrefillRow = (row: RequestRow) =>
   row.phase === "prefill" || row.phase === "starting";
 

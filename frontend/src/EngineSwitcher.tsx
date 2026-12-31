@@ -1,7 +1,11 @@
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@yuhuanowo/yunui";
-import { StatusIslandCard } from "@yuhuanowo/yunui/patterns";
+import {
+  RowList,
+  SessionItem,
+  StatusIslandCard,
+} from "@yuhuanowo/yunui/patterns";
 import {
   ApiError,
   fetchEngines,
@@ -111,46 +115,42 @@ export function EngineSwitcher({
       }
       data-testid="island-engines"
     >
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+      <RowList aria-label={t("shell.engines.title")}>
         {list.data.map((e) => (
-          <li
+          <SessionItem
             key={e.url}
-            className="flex items-center justify-between gap-2 text-[13px]"
-            aria-current={e.selected ? "true" : undefined}
-          >
-            <span className="min-w-0 truncate">
-              <span className="tabular-nums">:{e.port ?? e.url}</span>{" "}
-              <span className="text-muted-foreground">
-                {e.model ? shortModelName(e.model) : t("shell.island.noModel")}
-                {e.uptime_seconds != null
-                  ? ` · ${uptimeText(e.uptime_seconds)}`
-                  : ""}
-              </span>
-            </span>
-            {e.selected ? (
-              <span className="shrink-0 text-xs text-foreground">
-                {e.pinned
-                  ? t("shell.engines.pinned")
-                  : t("shell.engines.current")}
-              </span>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                className="shrink-0 rounded-full"
-                onClick={() => void pin(e.url)}
-              >
-                {t("shell.engines.use")}
-              </Button>
-            )}
-          </li>
+            name={<span className="tabular-nums">:{e.port ?? e.url}</span>}
+            detail={[
+              e.model ? shortModelName(e.model) : t("shell.island.noModel"),
+              e.uptime_seconds != null ? uptimeText(e.uptime_seconds) : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            current={!!e.selected}
+            labels={{
+              current: e.pinned
+                ? t("shell.engines.pinned")
+                : t("shell.engines.current"),
+            }}
+            actions={
+              e.selected ? undefined : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void pin(e.url)}
+                >
+                  {t("shell.engines.use")}
+                </Button>
+              )
+            }
+          />
         ))}
-      </ul>
+      </RowList>
       {list.pinned && (
         <Button
           variant="ghost"
           size="sm"
-          className="mt-1.5 rounded-full"
+          className="mt-1.5"
           onClick={() => void pin(null)}
         >
           {t("shell.engines.unpin")}

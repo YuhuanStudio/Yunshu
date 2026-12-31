@@ -1,11 +1,19 @@
-import {
-  HeldText,
-  StatusIndicator,
-} from "@yuhuanowo/yunui";
+import { HeldText } from "@yuhuanowo/yunui";
+import { StatusPill } from "@yuhuanowo/yunui/patterns";
 import type { EngineStatus } from "./api";
-import { liveDot, livePill } from "./engineView";
+import { livePill } from "./engineView";
 import type { EngineConnectionPhase } from "./useEngine";
 import type { OutageView } from "./outage-view";
+
+/** The live pill's tone in StatusPill's names. */
+export const pillTone = (tone: ReturnType<typeof livePill>["tone"]) =>
+  tone === "online"
+    ? "success"
+    : tone === "away"
+      ? "warning"
+      : tone === "error"
+        ? "danger"
+        : "neutral";
 
 /**
  * The always-visible live pill (top bar, every page): the connection when it is
@@ -25,20 +33,21 @@ export function LivePill({
 }) {
   const pill = livePill(phase, status, outage);
   return (
-    <span
-      className="card bar-pill inline-flex items-center gap-2 rounded-full px-3 text-xs text-muted-foreground"
-      data-testid="live-phase"
-      data-phase={pill.phase}
-    >
-      <StatusIndicator status={liveDot(pill.tone)} />
-      <span className="inline-block whitespace-nowrap">
-        <span className="leading-4 text-foreground">{pill.phase}</span>
-        {pill.detail ? (
-          <span className="ml-2 hidden leading-4 tabular-nums xl:inline">
+    <StatusPill
+      asChild
+      // the shell's top bar gives it its capsule
+      flat
+      tone={pillTone(pill.tone)}
+      label={pill.phase}
+      value={
+        pill.detail ? (
+          <span className="hidden xl:inline">
             <HeldText text={pill.detail} />
           </span>
-        ) : null}
-      </span>
-    </span>
+        ) : undefined
+      }
+    >
+      <span data-testid="live-phase" data-phase={pill.phase} />
+    </StatusPill>
   );
 }

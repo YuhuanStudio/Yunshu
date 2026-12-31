@@ -11,7 +11,8 @@ const service: Shape<typeof zh> = {
   "unavailable.unsupported.description":
     "Upgrade Yunshu to see status and restart from here.",
   "unavailable.denied.title": "Admin key required",
-  "unavailable.denied.description": "Admin rights are needed for this. Enter an admin key with the button below.",
+  "unavailable.denied.description":
+    "Admin rights are needed for this. Enter an admin key with the button below.",
   "unavailable.error.title": "Could not load",
   "unavailable.error.description":
     "Check that the server is running, then try again.",
@@ -19,6 +20,10 @@ const service: Shape<typeof zh> = {
   "state.other": "Loaded in launchd, but this process was not started by it",
   "state.stopped": "Installed, not running",
   "state.notInstalled": "Not installed as a service",
+  "row.exit": "Last exit code",
+  "cors.credentials": "Credentials allowed",
+  "cors.yes": "Yes",
+  "cors.no": "No",
   "row.status": "Status",
   "row.pid": "Process ID",
   "row.uptime": "Running for",
@@ -92,7 +97,8 @@ const service: Shape<typeof zh> = {
   "network.engineBind": "The engine listens on {host}",
   "network.consoleBind": "the console on {host}",
   "search.reason.ok": "answered",
-  "search.reason.human_check": "asks for a human check: it refuses automated search",
+  "search.reason.human_check":
+    "asks for a human check: it refuses automated search",
   "search.reason.throttled": "too many requests",
   "search.reason.cooling_down": "we are pausing it, {s} s left",
   "search.reason.timeout": "timed out",
@@ -102,6 +108,7 @@ const service: Shape<typeof zh> = {
   "search.reason.no_results": "no results",
   "search.lastTest": "Last test: {what}",
   "search.lastAnswer": "Last answer: {what}",
-  "search.ddgNote": "DuckDuckGo often refuses automated search. Without cost, your own SearXNG works better; so do the sources with a key.",
+  "search.ddgNote":
+    "DuckDuckGo often refuses automated search. Without cost, your own SearXNG works better; so do the sources with a key.",
 };
 export default service;

@@ -100,9 +100,8 @@ test.describe("status band never covers content", () => {
     "requests",
     "models",
     "diagnostics",
-    "api",
-    "settings",
-    "playground",
+    "logs",
+    "cache",
   ]) {
     test(`${route}: scrolled to the end, the last content ends above the band`, async ({
       page,
@@ -126,6 +125,8 @@ test.describe("status band never covers content", () => {
             e.scrollTop = 1e6;
         let lowest = 0;
         for (const el of main.querySelectorAll("*")) {
+          // the band itself now stands inside main: it is not content under it
+          if (el.closest("[data-testid=status-band]")) continue;
           const b = el.getBoundingClientRect();
           if (
             b.height > 0 &&
@@ -151,12 +152,17 @@ test("a page whose code fails to load once (engine restarting) recovers on its o
   // The console is served by the engine: a page chunk requested while it restarts fails once.
   await install(page);
   let blocked = 0;
-  await page.route(/\/(src\/Settings\.tsx|assets\/Settings-[^/]*\.js)(\?|$)/, (route) => {
-    if (blocked++ === 0) return route.abort("connectionrefused");
-    return route.fallback();
-  });
+  await page.route(
+    /\/(src\/Settings\.tsx|assets\/Settings-[^/]*\.js)(\?|$)/,
+    (route) => {
+      if (blocked++ === 0) return route.abort("connectionrefused");
+      return route.fallback();
+    },
+  );
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
-  await expect(page.getByTestId("page-error")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByTestId("page-error")).toHaveCount(0, {
+    timeout: 15_000,
+  });
   await expect(page.getByTestId("settings")).toBeVisible({ timeout: 15_000 });
   expect(blocked).toBeGreaterThan(1);
 });
@@ -165,8 +171,9 @@ test("a page whose code never loads reloads once, then shows its error instead o
   page,
 }) => {
   await install(page);
-  await page.route(/\/(src\/Settings\.tsx|assets\/Settings-[^/]*\.js)(\?|$)/, (route) =>
-    route.abort("connectionrefused"),
+  await page.route(
+    /\/(src\/Settings\.tsx|assets\/Settings-[^/]*\.js)(\?|$)/,
+    (route) => route.abort("connectionrefused"),
   );
   // documents, not load events: WebKit can reload before the first document's load event fires
   await page.addInitScript(() =>

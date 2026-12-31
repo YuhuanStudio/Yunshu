@@ -3,7 +3,8 @@ import type { Shape } from "../../types.ts";
 
 const qa: Shape<typeof zh> = {
   title: "Verification",
-  description: "Your own evaluations and the latest results of the engine's verification.",
+  description:
+    "Your own evaluations and the latest results of the engine's verification.",
   running: "Running",
   error: "Could not read the verification results",
   loading: "Loading…",
@@ -84,8 +85,7 @@ const qa: Shape<typeof zh> = {
   "chart.value": "Value",
   "chart.noise": "Noise",
   "receipts.title": "All checks",
-  "receipts.description":
-    "Every check of this run with its verdict.",
+  "receipts.description": "Every check of this run with its verdict.",
   "receipts.probes": "Details",
   "receipts.none": "This run has no checks.",
   "covTrend.title": "Coverage over runs",
@@ -94,11 +94,14 @@ const qa: Shape<typeof zh> = {
   "covTrend.run": "Run",
   "covTrend.share": "Green share",
   "eval.title": "Evaluations",
-  "eval.description": "Compare model answers on your own questions and grading rules.",
+  "eval.description":
+    "Compare model answers on your own questions and grading rules.",
   "eval.create": "New evaluation",
   "eval.runNew": "New run",
-  "eval.createHint": "Choose a JSON file with the shape of the questions and how to grade them.",
-  "eval.runHint": "Choose a JSON file with the questions to run and the model that answers them.",
+  "eval.createHint":
+    "Choose a JSON file with the shape of the questions and how to grade them.",
+  "eval.runHint":
+    "Choose a JSON file with the questions to run and the model that answers them.",
   "eval.choose": "Drop a JSON file here, or click to choose",
   "eval.valid": "The file is valid and ready to send",
   "eval.send": "Send",
@@ -126,7 +129,8 @@ const qa: Shape<typeof zh> = {
   "eval.confirmCancel": "Cancel this run?",
   "eval.confirmDelete": "Delete this item?",
   "eval.cancelNote": "Answers that are finished are kept.",
-  "eval.deleteNote": "Its runs and results are deleted with it. This cannot be undone.",
+  "eval.deleteNote":
+    "Its runs and results are deleted with it. This cannot be undone.",
   "eval.status.queued": "Queued",
   "eval.status.in_progress": "Running",
   "eval.status.completed": "Completed",

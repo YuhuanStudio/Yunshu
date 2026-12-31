@@ -38,7 +38,8 @@ const TONES: Record<NotifTone, { icon: LucideIcon; tint: string }> = {
 /** The bell in the top bar: the session's events, newest first, read when the panel closes. */
 export function NotificationCenter() {
   useLocale();
-  const { notifications, unread, markRead, markGroup, clearAll } = useSignals();
+  const { notifications, unread, markRead, markGroup, dismissGroup, clearAll } =
+    useSignals();
   const groups = groupNotifications(notifications);
   const fresh = useFreshIds(groups.map((g) => g.latest.id));
   const [open, setOpen] = useState(false);
@@ -120,6 +121,10 @@ export function NotificationCenter() {
                 body={body}
                 time={relative((Date.now() - n.at) / 1000)}
                 unread={g.unread}
+                unreadLabel={t("shell.notif.unread")}
+                dismissible
+                dismissLabel={t("shell.busy.dismiss")}
+                onDismiss={() => dismissGroup(g.key)}
                 href={NOTIF_HREF[n.kind]}
                 onSelect={() => {
                   markGroup(g.key);

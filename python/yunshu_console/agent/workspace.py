@@ -12,6 +12,43 @@ class WorkspaceError(ValueError):
     """The requested project is not inside an allowed root (or is not a directory)."""
 
 
+def ensure_default() -> None:
+    """Make the folder agents work in by default, so a first start needs no settings. A folder somebody named themselves
+    is never made: a typing error would become a directory."""
+    default = settings.REGISTRY["YUNSHU_AGENT_ROOTS"].default
+    if tuple(settings.get("YUNSHU_AGENT_ROOTS")) != tuple(default):
+        return
+    for raw in default:
+        try:
+            Path(os.path.expanduser(raw)).mkdir(exist_ok=True)
+        except OSError:
+            continue  # the page says that no folder is allowed
+
+
+def create_project(name: str) -> Path:
+    """A new, empty directory directly under the first root."""
+    ensure_default()
+    allowed = roots()
+    if not allowed:
+        raise WorkspaceError("No workspace root exists.")
+    name = name.strip()
+    if (
+        not name
+        or name.startswith(".")
+        or len(name.encode()) > 200
+        or any(c in "/\\:" or not c.isprintable() for c in name)
+    ):
+        raise WorkspaceError("That is not a usable folder name.")
+    path = allowed[0] / name
+    try:
+        path.mkdir()
+    except FileExistsError:
+        raise WorkspaceError(f"{name} exists already.") from None
+    except OSError as e:
+        raise WorkspaceError(f"{name} could not be created: {e.strerror}.") from None
+    return path
+
+
 def roots() -> list[Path]:
     """The allowed roots, resolved (symlinks followed), existing directories only."""
     out: list[Path] = []

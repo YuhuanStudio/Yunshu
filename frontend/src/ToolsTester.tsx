@@ -5,8 +5,12 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogHeader,
   DialogTitle,
+  Card,
+  JsonInput,
   SegmentedTray,
+  StateMessage,
   StatusIndicator,
   Textarea,
   Field,
@@ -81,6 +85,13 @@ function defsError(code: string): string {
       return t("playground.tools.defs.err.parameters", { name: detail });
   }
 }
+
+/** YunUI's JSON field in the console's words. */
+const jsonLabels = () => ({
+  format: t("playground.tools.json.format"),
+  line: (line: number) => t("playground.tools.json.line", { line }),
+  syntax: () => t("playground.tools.json.syntax"),
+});
 
 const errText = (e: unknown) =>
   e instanceof ApiError ? e.publicMessage : e instanceof Error ? e.message : "";
@@ -253,8 +264,10 @@ export function ToolsTester({
         className="max-h-[90dvh] max-w-3xl overflow-y-auto"
         data-testid="tools-tester"
       >
-        <DialogTitle>{t("playground.tools.title")}</DialogTitle>
-        <DialogDescription>{t("playground.tools.desc")}</DialogDescription>
+        <DialogHeader>
+          <DialogTitle>{t("playground.tools.title")}</DialogTitle>
+          <DialogDescription>{t("playground.tools.desc")}</DialogDescription>
+        </DialogHeader>
         <SegmentedTray
           aria-label={t("playground.tools.title")}
           value={tab}
@@ -268,13 +281,12 @@ export function ToolsTester({
         {tab === "tools" ? (
           <div className="space-y-1.5">
             <Field id="tools-defs" label={t("playground.tools.defs.label")}>
-              <Textarea
-                autoGrow
+              <JsonInput
+                rows={10}
                 maxRows={16}
-                className="min-h-40 font-mono text-xs"
                 value={defs}
-                spellCheck={false}
-                onChange={(e) => setDefs(e.target.value)}
+                onChange={setDefs}
+                labels={jsonLabels()}
               />
             </Field>
             <p
@@ -290,13 +302,12 @@ export function ToolsTester({
         ) : (
           <div className="space-y-1.5">
             <Field id="tools-schema" label={t("playground.tools.schema.label")}>
-              <Textarea
-                autoGrow
+              <JsonInput
+                rows={10}
                 maxRows={16}
-                className="min-h-40 font-mono text-xs"
                 value={schemaText}
-                spellCheck={false}
-                onChange={(e) => setSchemaText(e.target.value)}
+                onChange={setSchemaText}
+                labels={jsonLabels()}
               />
             </Field>
             {"error" in schema && (
@@ -322,7 +333,7 @@ export function ToolsTester({
             <Textarea
               autoGrow
               maxRows={16}
-              className="min-h-16 text-sm"
+              rows={3}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
             />
@@ -372,126 +383,138 @@ export function ToolsTester({
             {rounds.map((d, i) => {
               const r = d.round;
               return (
-                <li
-                  key={i}
-                  className="card space-y-2 p-3"
-                  data-testid="tool-round"
-                >
-                  <p className="text-sm font-semibold">
-                    {t("playground.tools.round", { n: i + 1 })}
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">
-                      {r.toolCalls.length
-                        ? t("playground.tools.round.calls", {
-                            n: r.toolCalls.length,
-                          })
-                        : t("playground.tools.round.text")}
-                      {r.finishReason &&
-                        ` · ${t("playground.tools.round.finish", { reason: r.finishReason })}`}
-                      {r.usage.prompt != null &&
-                        r.usage.completion != null &&
-                        ` · ${t("playground.tools.round.usage", {
-                          prompt: number(r.usage.prompt, 0),
-                          completion: number(r.usage.completion, 0),
-                        })}`}
-                    </span>
-                  </p>
-                  {r.toolCalls.map((c) => {
-                    const bad =
-                      !c.known || !!c.parseError || c.issues.length > 0;
-                    const validity = !c.known
-                      ? t("playground.tools.call.unknown")
-                      : c.parseError
-                        ? t("playground.tools.call.badJson")
-                        : c.issues.length
-                          ? t("playground.tools.call.invalid", {
-                              n: c.issues.length,
-                            })
-                          : t("playground.tools.call.valid");
-                    return (
-                      <div
-                        key={c.id}
-                        className="space-y-1.5"
-                        data-testid="tool-call"
-                        data-call={c.name}
-                      >
-                        <ToolCall
-                          title={c.name || "—"}
-                          status={bad ? "error" : "success"}
-                          summary={validity}
-                          input={
-                            c.parseError == null
-                              ? JSON.stringify(c.args, null, 2)
-                              : c.rawArguments
-                          }
-                          defaultOpen
-                          labels={{
-                            success: validity,
-                            error: validity,
-                            input: t("playground.tools.call.args"),
-                            copy: t("playground.tools.call.copy"),
-                            copied: t("playground.tools.call.copied"),
-                            copyFailed: t("playground.tools.call.copyFailed"),
-                            showMore: t("playground.tools.call.showMore"),
-                            showLess: t("playground.tools.call.showLess"),
-                          }}
-                        />
-                        {c.issues.length > 0 && (
-                          <ul className="space-y-0.5 font-mono text-xs text-error">
-                            {c.issues.map((x, k) => (
-                              <li key={k}>
-                                {x.path} {x.message}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {i === rounds.length - 1 && waiting && (
-                          <>
-                            <Field
-                              id={`res-${c.id}`}
-                              label={t("playground.tools.call.result", {
-                                name: c.name,
-                              })}
-                            >
-                              <Textarea
-                                autoGrow
-                                maxRows={16}
-                                className="min-h-12 font-mono text-xs"
-                                value={d.results[c.id] ?? ""}
-                                spellCheck={false}
-                                onChange={(e) =>
-                                  setRounds((all) =>
-                                    all.map((x, k) =>
-                                      k === i
-                                        ? {
-                                            ...x,
-                                            results: {
-                                              ...x.results,
-                                              [c.id]: e.target.value,
-                                            },
-                                          }
-                                        : x,
-                                    ),
-                                  )
-                                }
-                              />
-                            </Field>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {r.content.trim() && (
-                    <div data-testid="tool-final">
-                      <p className="text-xs text-muted-foreground">
-                        {t("playground.tools.final")}
+                <li key={i} data-testid="tool-round">
+                  <Card>
+                    <div className="space-y-2 p-3">
+                      <p className="text-sm font-semibold">
+                        {t("playground.tools.round", { n: i + 1 })}
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          {r.toolCalls.length
+                            ? t("playground.tools.round.calls", {
+                                n: r.toolCalls.length,
+                              })
+                            : t("playground.tools.round.text")}
+                          {r.finishReason &&
+                            ` · ${t("playground.tools.round.finish", { reason: r.finishReason })}`}
+                          {r.usage.prompt != null &&
+                            r.usage.completion != null &&
+                            ` · ${t("playground.tools.round.usage", {
+                              prompt: number(r.usage.prompt, 0),
+                              completion: number(r.usage.completion, 0),
+                            })}`}
+                        </span>
                       </p>
-                      <p className="whitespace-pre-wrap text-sm">{r.content}</p>
+                      {r.toolCalls.map((c) => {
+                        const bad =
+                          !c.known || !!c.parseError || c.issues.length > 0;
+                        const validity = !c.known
+                          ? t("playground.tools.call.unknown")
+                          : c.parseError
+                            ? t("playground.tools.call.badJson")
+                            : c.issues.length
+                              ? t("playground.tools.call.invalid", {
+                                  n: c.issues.length,
+                                })
+                              : t("playground.tools.call.valid");
+                        return (
+                          <div
+                            key={c.id}
+                            className="space-y-1.5"
+                            data-testid="tool-call"
+                            data-call={c.name}
+                          >
+                            <ToolCall
+                              title={c.name || "—"}
+                              status={bad ? "error" : "success"}
+                              summary={validity}
+                              input={
+                                c.parseError == null
+                                  ? JSON.stringify(c.args, null, 2)
+                                  : c.rawArguments
+                              }
+                              defaultOpen
+                              labels={{
+                                success: validity,
+                                error: validity,
+                                input: t("playground.tools.call.args"),
+                                copy: t("playground.tools.call.copy"),
+                                copied: t("playground.tools.call.copied"),
+                                copyFailed: t(
+                                  "playground.tools.call.copyFailed",
+                                ),
+                                showMore: t("playground.tools.call.showMore"),
+                                showLess: t("playground.tools.call.showLess"),
+                              }}
+                            />
+                            {c.issues.length > 0 && (
+                              <ul className="space-y-0.5 font-mono text-xs text-error">
+                                {c.issues.map((x, k) => (
+                                  <li key={k}>
+                                    {x.path} {x.message}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {i === rounds.length - 1 && waiting && (
+                              <>
+                                <Field
+                                  id={`res-${c.id}`}
+                                  label={t("playground.tools.call.result", {
+                                    name: c.name,
+                                  })}
+                                >
+                                  <Textarea
+                                    autoGrow
+                                    maxRows={16}
+                                    rows={2}
+                                    className="font-mono"
+                                    value={d.results[c.id] ?? ""}
+                                    spellCheck={false}
+                                    onChange={(e) =>
+                                      setRounds((all) =>
+                                        all.map((x, k) =>
+                                          k === i
+                                            ? {
+                                                ...x,
+                                                results: {
+                                                  ...x.results,
+                                                  [c.id]: e.target.value,
+                                                },
+                                              }
+                                            : x,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                </Field>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {r.content.trim() && (
+                        <div data-testid="tool-final">
+                          <p className="text-xs text-muted-foreground">
+                            {t("playground.tools.final")}
+                          </p>
+                          <p className="whitespace-pre-wrap text-sm">
+                            {r.content}
+                          </p>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </Card>
                 </li>
               );
             })}
           </ol>
+        )}
+        {busy && (
+          <StateMessage
+            status="loading"
+            size="line"
+            title={t("playground.tools.running")}
+          />
         )}
         {tab === "tools" && waiting && rounds.length < MAX_ROUNDS && (
           <div>

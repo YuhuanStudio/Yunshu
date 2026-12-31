@@ -1,6 +1,7 @@
 import { pairText } from "./pair-text.ts";
 import { useEffect, useMemo, useState } from "react";
-import { Table, Tbody, Td, Th, Thead, Tr } from "@yuhuanowo/yunui";
+import { StateMessage } from "@yuhuanowo/yunui";
+import { DataTable } from "@yuhuanowo/yunui/patterns";
 import { ChartCard } from "./AnalyticsPanels";
 import { t, useLocale } from "./i18n/index.ts";
 import type { Row } from "./RequestTrace";
@@ -10,11 +11,14 @@ import {
   type EngineSpecCounters,
 } from "./speculation";
 import { requestServerJson } from "./management-api";
-import type { Connection } from "./api";
+import { ApiError, type Connection } from "./api";
 import { number } from "./ui";
 import { ModelName } from "./ModelName";
-import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { tableLabels } from "./data-table-labels";
 import { DepthBars } from "./SpeculationDetail";
+
+/** Engines whose debug routes are off (404): asked once, not again with every finished request, which filled their log. */
+const noCounters = new Set<string>();
 
 /**
  * What speculation actually did for the engine's recent finished requests: the mode each request
@@ -32,10 +36,15 @@ export function SpeculationPanel({
   const [counters, setCounters] = useState<EngineSpecCounters[] | null>(null);
   const finishedCount = rows.length;
   useEffect(() => {
+    if (!finishedCount || noCounters.has(connection.baseUrl)) return;
     const c = new AbortController();
     requestServerJson(connection, "/debug/spec-decode", { signal: c.signal })
       .then((raw) => !c.signal.aborted && setCounters(parseSpecCounters(raw)))
-      .catch(() => !c.signal.aborted && setCounters([]));
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404)
+          noCounters.add(connection.baseUrl);
+        if (!c.signal.aborted) setCounters([]);
+      });
     return () => c.abort();
     // finishedCount: re-read the totals when a request finishes.
   }, [connection.baseUrl, connection.token, finishedCount]);
@@ -55,54 +64,75 @@ export function SpeculationPanel({
       }
     >
       {s.modes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {t("requests.spec.none")}
-        </p>
+        <StateMessage size="line" title={t("requests.spec.none")} />
       ) : (
-        <Table scrollLabel={t("requests.spec.title")} className={TABLE_CLASS}>
-          <Thead>
-            <Tr>
-              <Th className="w-full">{t("requests.spec.col.mode")}</Th>
-              <Th className="w-[1%] whitespace-nowrap" align="right">
-                {t("requests.spec.col.requests")}
-              </Th>
-              <Th
-                className="w-[1%] whitespace-nowrap"
-                align="right"
-                title={t("requests.spec.acceptHelp")}
-              >
-                {t("requests.spec.col.accept")}
-              </Th>
-              <Th
-                align="right"
-                className="hidden sm:table-cell w-[1%] whitespace-nowrap"
-              >
-                {t("requests.spec.col.tokens")}
-              </Th>
-              <Th className="w-[1%] whitespace-nowrap" align="right">
-                {t("requests.spec.col.rounds")}
-              </Th>
-            </Tr>
-          </Thead>
-          <Tbody>
-            {s.modes.map((m) => (
-              <Tr key={m.mode} data-mode={m.mode}>
-                <Td className={`${ENTITY_CELL} font-mono text-xs`}>
-                  <span className="block truncate">{m.mode}</span>
-                </Td>
-                <Td className={NUM_CELL}>{number(m.requests, 0)}</Td>
-                <Td className={NUM_CELL} title={t("requests.spec.acceptHelp")}>
+        <DataTable
+          responsive
+          label={t("requests.spec.title")}
+          labels={tableLabels()}
+          columnMenu={false}
+          rows={s.modes}
+          rowId={(m) => m.mode}
+          rowProps={(m) => ({ "data-mode": m.mode })}
+          columns={[
+            {
+              id: "mode",
+              header: t("requests.spec.col.mode"),
+              minWidth: 72,
+              sortable: true,
+              cell: (m) => (
+                <span className="block truncate font-mono text-xs">
+                  {m.mode}
+                </span>
+              ),
+            },
+            {
+              id: "requests",
+              header: t("requests.spec.col.requests"),
+              align: "right",
+              width: "content",
+              sortable: true,
+              cell: (m) => number(m.requests, 0),
+            },
+            {
+              id: "acceptance",
+              header: (
+                <span title={t("requests.spec.acceptHelp")}>
+                  {t("requests.spec.col.accept")}
+                </span>
+              ),
+              label: t("requests.spec.col.accept"),
+              align: "right",
+              width: "content",
+              sortable: true,
+              cell: (m) => (
+                <span title={t("requests.spec.acceptHelp")}>
                   {m.acceptance == null
                     ? "—"
                     : `${number(m.acceptance * 100, 1)}%`}
-                </Td>
-                <Td className={`hidden sm:table-cell ${NUM_CELL}`}>
-                  {m.counted === 0
-                    ? "—"
-                    : pairText(number(m.accepted, 0), number(m.drafted, 0))}
-                </Td>
-                <Td
-                  className={NUM_CELL}
+                </span>
+              ),
+            },
+            {
+              id: "drafted",
+              header: t("requests.spec.col.tokens"),
+              align: "right",
+              width: "content",
+              hideBelow: 480,
+              sortable: true,
+              cell: (m) =>
+                m.counted === 0
+                  ? "—"
+                  : pairText(number(m.accepted, 0), number(m.drafted, 0)),
+            },
+            {
+              id: "rounds",
+              header: t("requests.spec.col.rounds"),
+              align: "right",
+              width: "content",
+              sortable: true,
+              cell: (m) => (
+                <span
                   title={
                     m.copyRounds > 0
                       ? t("requests.spec.copy", {
@@ -113,11 +143,11 @@ export function SpeculationPanel({
                   }
                 >
                   {m.roundsReported === 0 ? "—" : number(m.rounds, 0)}
-                </Td>
-              </Tr>
-            ))}
-          </Tbody>
-        </Table>
+                </span>
+              ),
+            },
+          ]}
+        />
       )}
       <div className="mt-3 space-y-1 text-xs leading-5 text-muted-foreground">
         {s.plain > 0 && s.engaged > 0 && (
@@ -149,71 +179,69 @@ export function SpeculationPanel({
       <div className="mt-4" data-testid="spec-counters">
         {counters && counters.length > 0 ? (
           <>
-            <h3 className="text-sm font-semibold">
+            <h3 className="text-ui font-medium">
               {t("requests.spec.counters.title")}
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
               {t("requests.spec.counters.desc")}
             </p>
-            <Table
-              scrollLabel={t("requests.spec.counters.title")}
-              className={`mt-2 ${TABLE_CLASS}`}
-            >
-              <Thead>
-                <Tr>
-                  <Th className="w-full">
-                    {t("requests.spec.counters.model")}
-                  </Th>
-                  <Th className="w-[1%] whitespace-nowrap" align="right">
-                    {t("requests.spec.counters.cycles")}
-                  </Th>
-                  <Th className="w-[1%] whitespace-nowrap" align="right">
-                    {t("requests.spec.counters.accepts")}
-                  </Th>
-                  <Th className="w-[1%] whitespace-nowrap" align="right">
-                    {t("requests.spec.counters.rejects")}
-                  </Th>
-                  <Th className="w-[1%] whitespace-nowrap" align="right">
-                    {t("requests.spec.counters.adaptive")}
-                  </Th>
-                </Tr>
-              </Thead>
-              <Tbody>
-                {counters.map((c) => (
-                  <Tr key={c.model}>
-                    <Td className={ENTITY_CELL} title={c.model}>
+            <DataTable
+              className="mt-2"
+              responsive
+              label={t("requests.spec.counters.title")}
+              labels={tableLabels()}
+              columnMenu={false}
+              rows={counters}
+              rowId={(c) => c.model}
+              columns={[
+                {
+                  id: "model",
+                  header: t("requests.spec.counters.model"),
+                  minWidth: 96,
+                  sortable: true,
+                  sortValue: (c) => c.model,
+                  cell: (c) => (
+                    <div className="w-0 min-w-full" title={c.model}>
                       <ModelName id={c.model} />
-                    </Td>
-                    <Td className={NUM_CELL}>
-                      {c.mtp ? number(c.mtp.cycles, 0) : "—"}
-                    </Td>
-                    <Td className={NUM_CELL}>
-                      {c.mtp ? number(c.mtp.accepts, 0) : "—"}
-                    </Td>
-                    <Td className={NUM_CELL}>
-                      {c.mtp ? number(c.mtp.rejects, 0) : "—"}
-                    </Td>
-                    <Td className={NUM_CELL}>
-                      {c.adaptive
-                        ? t("requests.spec.counters.adaptiveValue", {
-                            accepted: number(c.adaptive.accepted, 0),
-                            drafted: number(c.adaptive.drafted, 0),
-                            k:
-                              c.adaptive.currentK == null
-                                ? "—"
-                                : number(c.adaptive.currentK, 0),
-                          })
-                        : "—"}
-                    </Td>
-                  </Tr>
-                ))}
-              </Tbody>
-            </Table>
+                    </div>
+                  ),
+                },
+                ...(["cycles", "accepts", "rejects"] as const).map((key) => ({
+                  id: key,
+                  header: t(`requests.spec.counters.${key}`),
+                  align: "right" as const,
+                  width: "content" as const,
+                  sortable: true,
+                  sortValue: (c: EngineSpecCounters) => c.mtp?.[key],
+                  cell: (c: EngineSpecCounters) =>
+                    c.mtp ? number(c.mtp[key], 0) : "—",
+                })),
+                {
+                  id: "adaptive",
+                  header: t("requests.spec.counters.adaptive"),
+                  align: "right",
+                  width: "content",
+                  hideBelow: 560,
+                  cell: (c) =>
+                    c.adaptive
+                      ? t("requests.spec.counters.adaptiveValue", {
+                          accepted: number(c.adaptive.accepted, 0),
+                          drafted: number(c.adaptive.drafted, 0),
+                          k:
+                            c.adaptive.currentK == null
+                              ? "—"
+                              : number(c.adaptive.currentK, 0),
+                        })
+                      : "—",
+                },
+              ]}
+            />
           </>
         ) : counters ? (
-          <p className="text-xs text-muted-foreground">
-            {t("requests.spec.counters.unavailable")}
-          </p>
+          <StateMessage
+            size="line"
+            title={t("requests.spec.counters.unavailable")}
+          />
         ) : null}
       </div>
     </ChartCard>

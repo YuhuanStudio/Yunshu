@@ -6,6 +6,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   FileDropzone,
   Input,
@@ -15,7 +16,7 @@ import {
 import { Mic, Square } from "lucide-react";
 import type { Connection } from "../api";
 import { t } from "../i18n/index.ts";
-import { errText } from "./studio-parts";
+import { dropLabels, errText } from "./studio-parts";
 import { useRecorder } from "./studio-audio";
 import { postJson } from "./studio-net";
 
@@ -34,9 +35,35 @@ function Take({
   const rec = useRecorder();
   return (
     <Field label={label} hint={hint}>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-2">
+        <FileDropzone
+          accept="audio/*"
+          onFiles={(f) => f[0] && onBlob(f[0])}
+          onRemove={() => onBlob(null)}
+          label={t("studio.rec.upload")}
+          labels={dropLabels()}
+          items={
+            blob
+              ? [
+                  {
+                    id: "take",
+                    name:
+                      blob instanceof File
+                        ? blob.name
+                        : t("studio.rec.recorded"),
+                    size: blob.size,
+                    status: "done",
+                  },
+                ]
+              : []
+          }
+        />
         {rec.recording ? (
-          <Button size="sm" variant="outline" onClick={() => void rec.stop().then(onBlob)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void rec.stop().then(onBlob)}
+          >
             <Square className="size-4" />
             {t("studio.rec.stop", { s: rec.seconds })}
           </Button>
@@ -46,12 +73,16 @@ function Take({
             {t("studio.rec.start")}
           </Button>
         )}
-        <span className="text-xs text-muted-foreground">
-          {blob ? t("studio.rec.have", { kb: Math.round(blob.size / 1024) }) : t("studio.rec.none")}
-        </span>
+        {rec.error && (
+          <p className="m-0 text-xs text-error">
+            {t(
+              rec.error === "insecure"
+                ? "studio.rec.insecure"
+                : "studio.rec.denied",
+            )}
+          </p>
+        )}
       </div>
-      {rec.error && <p className="text-xs text-error">{t("studio.rec.denied")}</p>}
-      <FileDropzone accept="audio/*" onFiles={(f) => f[0] && onBlob(f[0])} label={t("studio.rec.upload")} className="mt-2" />
     </Field>
   );
 }
@@ -87,14 +118,20 @@ export function VoiceCloneDialog({
       cform.append("name", name.trim());
       cform.append("language", language.trim());
       cform.append("recording", consent, "consent.webm");
-      const c = await postJson<{ id: string }>(connection, "/audio/voice_consents", { form: cform });
+      const c = await postJson<{ id: string }>(
+        connection,
+        "/audio/voice_consents",
+        { form: cform },
+      );
       const vform = new FormData();
       vform.append("type", "audio_sample");
       vform.append("name", name.trim());
       vform.append("consent", c.id);
       vform.append("audio_sample", sample, "sample.webm");
       if (refText.trim()) vform.append("ref_text", refText.trim());
-      const v = await postJson<{ id: string }>(connection, "/audio/voices", { form: vform });
+      const v = await postJson<{ id: string }>(connection, "/audio/voices", {
+        form: vform,
+      });
       onCreated(v.id);
       onClose();
     } catch (e) {
@@ -106,20 +143,46 @@ export function VoiceCloneDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto" data-testid="clone-dialog">
+      <DialogContent data-testid="clone-dialog">
         <DialogTitle>{t("studio.clone.title")}</DialogTitle>
         <DialogDescription>{t("studio.clone.desc")}</DialogDescription>
         <div className="space-y-4">
           <Field label={t("studio.clone.name")}>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
-          <Field label={t("studio.clone.language")} hint={t("studio.clone.languageHint")}>
-            <Input value={language} onChange={(e) => setLanguage(e.target.value)} placeholder="zh-TW" />
+          <Field
+            label={t("studio.clone.language")}
+            hint={t("studio.clone.languageHint")}
+          >
+            <Input
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              placeholder="zh-TW"
+            />
           </Field>
-          <Take label={t("studio.clone.consent")} hint={t("studio.clone.consentHint")} blob={consent} onBlob={setConsent} />
-          <Take label={t("studio.clone.sample")} hint={t("studio.clone.sampleHint")} blob={sample} onBlob={setSample} />
-          <Field label={t("studio.clone.refText")} hint={t("studio.clone.refTextHint")}>
-            <Textarea autoGrow maxRows={16} rows={2} value={refText} onChange={(e) => setRefText(e.target.value)} />
+          <Take
+            label={t("studio.clone.consent")}
+            hint={t("studio.clone.consentHint")}
+            blob={consent}
+            onBlob={setConsent}
+          />
+          <Take
+            label={t("studio.clone.sample")}
+            hint={t("studio.clone.sampleHint")}
+            blob={sample}
+            onBlob={setSample}
+          />
+          <Field
+            label={t("studio.clone.refText")}
+            hint={t("studio.clone.refTextHint")}
+          >
+            <Textarea
+              autoGrow
+              maxRows={16}
+              rows={2}
+              value={refText}
+              onChange={(e) => setRefText(e.target.value)}
+            />
           </Field>
           <Field layout="check" label={t("studio.clone.agree")}>
             <Checkbox
@@ -128,14 +191,14 @@ export function VoiceCloneDialog({
             />
           </Field>
           {error && <Alert variant="error">{error}</Alert>}
-          <div className="flex justify-end gap-2">
+          <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               {t("studio.cancel")}
             </Button>
             <Button disabled={!ready || busy} onClick={() => void create()}>
               {busy ? t("studio.working") : t("studio.clone.create")}
             </Button>
-          </div>
+          </DialogFooter>
         </div>
       </DialogContent>
     </Dialog>

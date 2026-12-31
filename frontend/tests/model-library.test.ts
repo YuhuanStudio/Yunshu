@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  COMPARE_MAX,
-  parsePinned,
-  sortModels,
-  toggleCompare,
-} from "../src/model-library.ts";
+import { parsePinned, sortModels } from "../src/model-library.ts";
 
 const m = (id: string, size_gb?: number) => ({ id, size_gb });
 const label = (id: string) => id.split("/").at(-1) ?? id;
@@ -44,14 +39,6 @@ test("name sorts by display label with numbers in order", () => {
     sortModels(rows, "name", new Set(), label).map((x) => x.id),
     ["gemma", "Qwen3-2B", "Qwen3-10B"],
   );
-});
-
-test("comparison ticks toggle and the oldest drops past the cap", () => {
-  let ids: string[] = [];
-  for (const id of ["a", "b", "c", "d", "e"]) ids = toggleCompare(ids, id);
-  assert.equal(ids.length, COMPARE_MAX);
-  assert.deepEqual(ids, ["b", "c", "d", "e"]);
-  assert.deepEqual(toggleCompare(ids, "c"), ["b", "d", "e"]);
 });
 
 test("a damaged pin list reads as none", () => {

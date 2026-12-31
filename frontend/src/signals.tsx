@@ -29,6 +29,7 @@ import {
   groupKey,
   markAllRead,
   markGroupRead,
+  removeGroup,
   observe,
   unreadCount,
   type DownloadFact,
@@ -59,6 +60,7 @@ export interface Signals {
   markRead: () => void;
   /** Marks one group (a kind about one subject) read. */
   markGroup: (key: string) => void;
+  dismissGroup: (key: string) => void;
   clearAll: () => void;
 }
 
@@ -72,6 +74,7 @@ const quiet: Signals = {
   unread: 0,
   markRead: () => undefined,
   markGroup: () => undefined,
+  dismissGroup: () => undefined,
   clearAll: () => undefined,
 };
 const SignalsContext = createContext<Signals>(quiet);
@@ -313,6 +316,10 @@ export function useShellSignals(
     (key: string) => setNotifications((list) => markGroupRead(list, key)),
     [setNotifications],
   );
+  const dismissGroup = useCallback(
+    (key: string) => setNotifications((list) => removeGroup(list, key)),
+    [setNotifications],
+  );
   const clearAll = useCallback(
     () => setNotifications(() => []),
     [setNotifications],
@@ -328,6 +335,7 @@ export function useShellSignals(
       unread: unreadCount(notifications),
       markRead,
       markGroup,
+      dismissGroup,
       clearAll,
     }),
     [
@@ -339,6 +347,7 @@ export function useShellSignals(
       notifications,
       markRead,
       markGroup,
+      dismissGroup,
       clearAll,
     ],
   );

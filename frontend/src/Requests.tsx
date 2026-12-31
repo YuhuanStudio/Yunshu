@@ -1,5 +1,9 @@
+import { IconButton } from "@yuhuanowo/yunui";
+import { StateMessage } from "@yuhuanowo/yunui";
+import { detailsLabels } from "./copy-labels.ts";
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
 import { requestTime, shortCount } from "./i18n/format.ts";
-import { copyLabels } from "./copy-labels.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
 import {
@@ -14,7 +18,6 @@ import { ModelFilter, UnitRateText, UnitsText } from "./RequestParts";
 import { pageOwnsEscape } from "./escape-guard.ts";
 import { liveSlots } from "./live-slots";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
-import { ErrorNote } from "./error-note";
 import { Details } from "./Details";
 import { SparkTip } from "./SparkTip";
 import { ObservePanel } from "./ObservePanel";
@@ -35,15 +38,10 @@ import { useCoalescedRows } from "./motion/useCoalescedRows";
 import {
   Button,
   Card,
-  CustomSelect,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
+  confirm,
   EmptyState,
   EmptyValue,
   HugWidth,
-  Input,
   SegmentedTray,
   Sheet,
   StatusIndicator,
@@ -57,14 +55,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
   Tr,
-  CopyButton,
-  ListItem,
+  SearchInput,
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
   GroupLabel,
-  StatCard,
-  StatGrid,
   TableState,
   WorkspaceLayout,
   Banner,
@@ -90,7 +85,6 @@ import {
   Download,
   MessageSquare,
   ScrollText,
-  Search,
 } from "lucide-react";
 import {
   ApiError,
@@ -101,7 +95,6 @@ import {
 } from "./api";
 import {
   causeOf,
-  StageRail,
   finishedFromHistory,
   isLive,
   phaseLabel,
@@ -118,11 +111,12 @@ import {
   LocalModelIcon,
   number,
   phaseDot,
-  Readout,
   relative,
-  useMinWidth,
+  useRoom,
   type Engine,
-  StatValue,
+  statFigure,
+  TileGrid,
+  SmallSelect,
 } from "./ui";
 import type { Perform } from "./Models";
 import {
@@ -138,11 +132,7 @@ import { isCalm } from "./outage-view";
 // them out of the Requests first load (the check-bundle budget).
 // The row "..." menu loads with the first row that can be cancelled.
 const RequestRowMenu = lazyPart(() => import("./RequestRowMenu"));
-const RequestTraceViews = lazyPart(() => import("./RequestTraceViews"));
-const SpeculationDetail = lazyPart(() =>
-  import("./SpeculationDetail").then((m) => ({ default: m.SpeculationDetail })),
-);
-const RequestStages = lazyPart(() => import("./RequestStages"));
+const RequestDetail = lazyPart(() => import("./RequestDetail"));
 // The two panels under the list appear as requests finish and nothing above them moves, so they load on their own.
 const LatencyDistribution = lazyPart(() =>
   import("./LatencyDistribution").then((m) => ({
@@ -223,6 +213,15 @@ function rowState(row: Row): {
     label: say(phaseLabel(row.phase)),
   };
 }
+const DETAIL_TONE = {
+  queued: "neutral",
+  prefill: "warning",
+  decode: "success",
+  running: "neutral",
+  done: "success",
+  failed: "error",
+  cancelled: "neutral",
+} as const;
 function csv(rows: Row[]) {
   const keys: (keyof Row)[] = [
     "id",
@@ -347,8 +346,6 @@ export function Requests({
     [query, setQuery] = useState(""),
     [modelsOn, setModelsOn] = useState<string[]>([]),
     [detail, setDetail] = useState<Row | null>(null),
-    [cancel, setCancel] = useState<Row | null>(null),
-    opener = useRef<HTMLButtonElement | null>(null),
     detailOpener = useRef<HTMLButtonElement | null>(null);
   // Requests whose end the detail poll found: the last sample of their phase is no longer true.
   const [over, setOver] = useState<ReadonlyMap<string, "ended" | "unknown">>(
@@ -546,12 +543,17 @@ export function Requests({
   const listRef = useRef<HTMLDivElement>(null);
   useFlip(listRef);
   const fresh = useFreshIds(paced.map((r) => r.id));
-  const restore = (e: Event) => {
-    if (opener.current?.isConnected) {
-      e.preventDefault();
-      opener.current.focus();
-    }
-  };
+  async function askCancel(row: Row) {
+    const sure = await confirm({
+      variant: "warning",
+      title: t("requests.cancel.title"),
+      message: t("requests.cancel.description", { id: row.id }),
+      confirmText: t("requests.cancel.confirm"),
+      cancelText: t("requests.cancel.keep"),
+    });
+    if (sure)
+      void perform(`cancel:${row.id}`, () => cancelRequest(connection, row.id));
+  }
   const status = engine.status,
     counts = status ? activity(status).counts : null;
   const activeSeries = engine.history.map(
@@ -646,14 +648,14 @@ export function Requests({
       trend: null,
     },
   ];
-  const xl = useMinWidth(1280);
+  const xl = useRoom(920);
   // The inspector stands beside the list from 1440 px; on a narrower window it slides in as a Sheet. Never under the
   // list: there it is out of sight when a row is opened.
-  const inline = useMinWidth(1440);
+  const inline = useRoom(1096);
   // Beside the detail there is room for the model's name or the id, not both, below 1600 px; the detail has the full id.
-  const wide = useMinWidth(1600);
+  const wide = useRoom(1240);
   // The date of an earlier day takes the same room on a tablet.
-  const tablet = useMinWidth(768);
+  const tablet = useRoom(720);
   const showId = inline ? wide : !(dated && tablet && !xl);
   // The inspector column is not a dialog, so it handles Escape itself and gives
   // focus back to the button that opened it.
@@ -698,197 +700,105 @@ export function Requests({
   const view = sample && gone ? { ...sample, phase: gone } : sample;
   const done = view?.phase === "complete";
   const detailBody = view ? (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <p
-          className="flex items-center gap-2 text-sm font-medium"
-          data-testid="request-state"
-        >
-          <StatusDot {...rowState(view)} />
-          {!done
-            ? phaseLabel(view.phase)
-            : view.outcome === "completed" && view.finish_reason
-              ? finishLabel(view.finish_reason)
-              : [
-                  outcomeLabel(view.outcome ?? "completed"),
-                  view.finish_reason && finishLabel(view.finish_reason),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-          {(classWords(view).length > 0 ||
-            view.queue_reason === "background") && (
-            <span
-              className="font-normal text-muted-foreground"
-              data-testid="request-class"
-            >
-              {[
-                ...classWords(view),
-                !done && view.queue_reason === "background"
-                  ? t("requests.list.waitPerson")
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+    <Suspense fallback={<div aria-hidden="true" className="min-h-80" />}>
+      <RequestDetail
+        row={view}
+        gone={!!gone}
+        headingLevel={3}
+        status={{
+          tone: DETAIL_TONE[rowState(view).tone],
+          label: (
+            <span data-testid="request-state">
+              {!done
+                ? phaseLabel(view.phase)
+                : view.outcome === "completed" && view.finish_reason
+                  ? finishLabel(view.finish_reason)
+                  : [
+                      outcomeLabel(view.outcome ?? "completed"),
+                      view.finish_reason && finishLabel(view.finish_reason),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+              {(classWords(view).length > 0 ||
+                view.queue_reason === "background") && (
+                <span
+                  className="ml-2 text-muted-foreground"
+                  data-testid="request-class"
+                >
+                  {[
+                    ...classWords(view),
+                    !done && view.queue_reason === "background"
+                      ? t("requests.list.waitPerson")
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
             </span>
-          )}
-        </p>
-        <div className="flex items-center gap-2">
-          {/* one line: both ends stay when it is too long, the button copies all of it */}
-          <p
-            className="flex min-w-0 flex-1 font-mono text-[11px]"
-            title={view.id}
-          >
-            <span className="truncate">{view.id.slice(0, -6)}</span>
-            <span className="shrink-0">{view.id.slice(-6)}</span>
-          </p>
-          <CopyButton
-            value={view.id}
-            aria-label={t("requests.detail.copyId")}
-            labels={copyLabels(t("requests.detail.copy"))}
-          />
-        </div>
-        {detailError && (
-          <p role="status" className="text-xs text-warning">
-            {detailError}
-          </p>
-        )}
-        {detailUpdated && (
-          <p className="text-xs text-muted-foreground">
-            {t("requests.detail.liveUpdated", { time: clock(detailUpdated) })}
-          </p>
-        )}
-      </div>
-      {done && (
-        <div
-          className="flex flex-col items-start gap-1.5"
-          data-testid="request-cause"
-        >
-          <p className="text-xs text-muted-foreground">
-            {t("requests.detail.cause")}
-          </p>
-          <p className="text-sm tabular-nums">{causeOf(view)}</p>
-          {view.model && !view.modality && (
-            <Button size="sm" variant="ghost" asChild className="-ml-2">
-              <a
-                title={t("requests.detail.tryPlaygroundWhy")}
-                href={routeHref("playground", {
-                  action: "use",
-                  model: view.model,
-                })}
-                data-testid="request-try-playground"
-              >
-                <MessageSquare size={14} />
-                {t("requests.detail.tryPlayground")}
-              </a>
-            </Button>
-          )}
-          {rowMs(view) != null && (
-            <Button size="sm" variant="ghost" asChild className="-ml-2">
-              <a
-                href={logsRangeHash(
-                  rowMs(view)! / 1000 - 30,
-                  (view.t ?? rowMs(view)! / 1000) + 30,
-                )}
-              >
-                <ScrollText size={14} />
-                {t("requests.detail.logs")}
-              </a>
-            </Button>
-          )}
-        </div>
-      )}
-      {done && (
-        <section
-          className="space-y-4"
-          aria-label={t("requests.detail.breakdownLabel")}
-        >
-          <Suspense fallback={<div aria-hidden="true" className="min-h-40" />}>
-            <RequestStages row={view} />
-          </Suspense>
-          <p className="text-xs text-muted-foreground">
-            {t("requests.detail.timelineNote")}
-          </p>
-        </section>
-      )}
-      <section
-        className="space-y-3"
-        aria-label={t("requests.detail.stagesLabel")}
-      >
-        {!done && !gone && <StageRail phase={view.phase} />}
-        {view.phase === "queued" && (
-          <div className="grid grid-cols-2 gap-5">
-            <Readout
-              label={t("requests.detail.queuePosition")}
-              value={number(view.queue_position, 0)}
-            />
-            <Readout
-              label={t("requests.detail.queueWait")}
-              value={optionalMs(view.queue_est_wait_ms)}
-            />
-          </div>
-        )}
-        <Suspense fallback={null}>
-          <RequestTraceViews row={view} />
-        </Suspense>
-      </section>
-      <div className="grid grid-cols-2 gap-5">
-        <Readout
-          label={t("requests.detail.model")}
-          value={
-            view.model ? (
-              <ModelInline id={view.model} />
-            ) : (
-              t("requests.detail.notReported")
-            )
-          }
-        />
-        {!done && (
-          <>
-            <Readout
-              label={t("requests.detail.elapsed")}
-              value={formatSeconds(view.elapsed_s)}
-            />
-            <Readout
-              label={t("requests.detail.inputTokens")}
-              value={number(view.prompt_tokens, 0)}
-            />
-            <Readout
-              label={t("requests.detail.cachedTokens")}
-              value={number(view.cached_tokens, 0)}
-            />
-            <Readout
-              label={t("requests.detail.outputTokens")}
-              value={number(view.completion_tokens, 0)}
-            />
-            <Readout
-              label={t("requests.detail.ttft")}
-              value={optionalMs(view.ttft_ms)}
-            />
-          </>
-        )}
-        <Readout
-          label={t("requests.detail.decode")}
-          value={number(
-            view.decode_tps ??
-              (view.phase === "decode" ? view.tokens_per_second : null),
-          )}
-          unit="tok/s"
-        />
-        <Readout
-          label={t("requests.detail.prefill")}
-          value={number(
-            view.prefill_tps ??
-              (view.phase === "prefill" ? view.tokens_per_second : null),
-          )}
-          unit="tok/s"
-        />
-      </div>
-      <Suspense fallback={null}>
-        <SpeculationDetail row={view} />
-      </Suspense>
-    </div>
+          ),
+        }}
+        title={
+          view.model ? (
+            <ModelInline id={view.model} />
+          ) : (
+            t("requests.detail.notReported")
+          )
+        }
+        summary={
+          done ? (
+            <span className="tabular-nums" data-testid="request-cause">
+              {causeOf(view)}
+            </span>
+          ) : detailError ? (
+            <span role="status" className="text-warning">
+              {detailError}
+            </span>
+          ) : detailUpdated ? (
+            <span className="text-xs text-muted-foreground">
+              {t("requests.detail.liveUpdated", {
+                time: clock(detailUpdated),
+              })}
+            </span>
+          ) : undefined
+        }
+        actions={
+          done && (view.model || rowMs(view) != null) ? (
+            <>
+              {view.model && !view.modality && (
+                <Button size="sm" variant="secondary" asChild>
+                  <a
+                    title={t("requests.detail.tryPlaygroundWhy")}
+                    href={routeHref("playground", {
+                      action: "use",
+                      model: view.model,
+                    })}
+                    data-testid="request-try-playground"
+                  >
+                    <MessageSquare size={14} />
+                    {t("requests.detail.tryPlayground")}
+                  </a>
+                </Button>
+              )}
+              {rowMs(view) != null && (
+                <Button size="sm" variant="secondary" asChild>
+                  <a
+                    href={logsRangeHash(
+                      rowMs(view)! / 1000 - 30,
+                      (view.t ?? rowMs(view)! / 1000) + 30,
+                    )}
+                  >
+                    <ScrollText size={14} />
+                    {t("requests.detail.logs")}
+                  </a>
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+    </Suspense>
   ) : null;
-  // The trend slot is reserved only once some tile has a trend to draw; before that the cards stay compact.
   const partial = useSyncExternalStore(
     historyLimited.subscribe,
     historyLimited.get,
@@ -916,15 +826,21 @@ export function Requests({
           },
         ]}
       />
-      <StatGrid data-stat-grid="" data-testid="request-stats">
+      <TileGrid
+        // the sub-lines carry live figures: one width per digit
+        className="tabular-nums @min-[42rem]/page:grid-cols-4"
+        data-stat-grid=""
+        data-testid="request-stats"
+      >
         {tiles.map((tile) => {
           // A trend line needs a few samples that actually vary; a flat run of zeros is not data.
           const spark = hasTrend(tile.data);
           return (
             <StatCard
-              wrapSubtext
-              key={tile.label}
               compact
+              wrapSubtext={2}
+              className="h-full"
+              key={tile.label}
               icon={tile.icon}
               label={tile.label}
               value={
@@ -938,29 +854,28 @@ export function Requests({
                         }
                       />
                     </span>
-                    {tile.unit && (
-                      <span className="ml-1 text-xs font-normal text-muted-foreground">
-                        {tile.unit}
-                      </span>
-                    )}
                   </HugWidth>
                 ) : (tile.value === "—" || "liveValue" in tile) && calmWord ? (
-                  <EmptyValue
-                    className="text-base font-semibold"
-                    label={<>{calmWord}</>}
-                  />
+                  <EmptyValue label={<>{calmWord}</>} />
                 ) : (
-                  <StatValue text={tile.value} unit={tile.unit} />
+                  statFigure(tile.value, tile.unit).value
                 )
+              }
+              unit={
+                "liveValue" in tile && !(tile.liveValue == null && calmWord)
+                  ? tile.unit
+                  : (tile.value === "—" || "liveValue" in tile) && calmWord
+                    ? undefined
+                    : statFigure(tile.value, tile.unit).unit
               }
               trend={tile.trend ?? undefined}
               subtext={
                 <span className="block min-w-0 space-y-1 sm:space-y-2">
-                  <span className="block min-h-9 whitespace-normal">
+                  <span className="block min-h-[2lh] whitespace-normal">
                     {tile.hint}
                   </span>
                   {/* The trend slot keeps its height before and after samples arrive; only the line waits for data. */}
-                  <span className="hidden h-7 sm:block">
+                  <span className="hidden h-7 sm:block" data-trend-slot="">
                     {spark && (
                       <SparkTip
                         data={tile.data.slice(-60)}
@@ -980,19 +895,18 @@ export function Requests({
             />
           );
         })}
-      </StatGrid>
+      </TileGrid>
       {/* One line where it fits; else the search field has a line of its own, and takes all of it. */}
       <div className="flex flex-wrap justify-between gap-3">
-        <div className="w-full sm:w-auto sm:min-w-44 sm:flex-1">
-          <Input
+        <div className="w-full sm:w-auto sm:min-w-36 sm:flex-1">
+          <SearchInput
+            size="sm"
             className="w-full"
             aria-label={t("requests.list.search")}
-            icon={<Search size={14} />}
             placeholder={t("requests.list.searchPlaceholder")}
             value={query}
-            clearable
             clearLabel={t("requests.list.searchClear")}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={setQuery}
           />
         </div>
         {/* The same controls in the same places in all three views, whatever the rows: one that does not apply is
@@ -1024,8 +938,8 @@ export function Requests({
               { value: "all", label: t("requests.list.scopeAll") },
             ]}
           />
-          <CustomSelect
-            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-full sm:w-28"
             aria-label={t("requests.list.sortBy")}
             value={sort.key}
             onChange={(v) => setSort({ key: v as SortKey, dir: "desc" })}
@@ -1036,8 +950,8 @@ export function Requests({
               { value: "tps", label: t("requests.list.sortTps") },
             ]}
           />
-          <CustomSelect
-            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-full sm:w-28"
             aria-label={t("requests.list.classAria")}
             value={who}
             onChange={setWho}
@@ -1050,8 +964,8 @@ export function Requests({
               },
             ]}
           />
-          <CustomSelect
-            className="w-full sm:w-32 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-full sm:w-28"
             disabled={filter === "active"}
             value={outcomeOn}
             onChange={setOutcome}
@@ -1071,8 +985,8 @@ export function Requests({
               },
             ]}
           />
-          <CustomSelect
-            className="w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs"
+          <SmallSelect
+            className="w-full sm:w-28"
             disabled={filter === "active"}
             aria-label={t("requests.list.speedAria")}
             value={speedOn}
@@ -1099,8 +1013,10 @@ export function Requests({
         )}
       </div>
       <WorkspaceLayout
-        // YunUI reserves the detail column from 1280 px
-        className={inline ? undefined : "xl:[&>[data-slot=detail]]:hidden!"}
+        // YunUI reserves the detail column from a 1280 px window; where the detail is a Sheet the column is not there
+        className={inline ? undefined : "[&>[data-slot=detail]]:hidden!"}
+        // the console's panel leaves 1104 px at a 1440 px window: the request column needs these 20
+        detailWidth={340}
         detailLabel={t("requests.detail.title")}
         list={
           <div className="space-y-5">
@@ -1108,7 +1024,7 @@ export function Requests({
               <div
                 // below xl the list is the page's last block: it keeps the busy height idle too, or the footer and
                 // whatever follows jump out of the window at the first request (CLS 0.07 at 390 and 820)
-                className={`relative ${reserved ? "min-h-[42rem]" : "min-h-[11.5rem] max-xl:min-h-[42rem]"}`}
+                className={`relative ${reserved ? "min-h-[35rem] max-xl:min-h-[42rem]" : "min-h-[11.5rem] max-xl:min-h-[42rem]"}`}
                 data-live-list=""
                 ref={listRef}
               >
@@ -1132,7 +1048,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           // a request of an earlier day has its date before the time
-                          className={`${dated ? "w-25" : "w-18"} whitespace-nowrap max-sm:hidden`}
+                          className={`${dated ? "w-[6rem]" : "w-[4.5rem]"} whitespace-nowrap max-sm:hidden`}
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
@@ -1141,7 +1057,7 @@ export function Requests({
                         </Th>
                         <Th
                           align="right"
-                          className="hidden w-44 min-[1040px]:table-cell"
+                          className="hidden w-[11rem] min-[1040px]:table-cell"
                         >
                           {t("requests.list.colUsage")}
                         </Th>
@@ -1150,7 +1066,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-[4.5rem] whitespace-nowrap md:table-cell"
+                          className="hidden w-[4.5rem] whitespace-nowrap @min-[42rem]/page:table-cell"
                         >
                           {t("requests.list.colTtft")}
                         </SortTh>
@@ -1159,7 +1075,7 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-18 whitespace-nowrap md:table-cell"
+                          className="hidden w-[4.5rem] whitespace-nowrap @min-[42rem]/page:table-cell"
                         >
                           {t("requests.list.colTotal")}
                         </SortTh>
@@ -1168,14 +1084,14 @@ export function Requests({
                           sort={sort}
                           setSort={setSort}
                           align="right"
-                          className="hidden w-16 whitespace-nowrap md:table-cell"
+                          className="hidden w-[4rem] whitespace-nowrap @min-[42rem]/page:table-cell"
                         >
                           tok/s
                         </SortTh>
-                        <Th className="hidden w-28 whitespace-nowrap text-right min-[1800px]:table-cell">
+                        <Th className="hidden w-[7rem] whitespace-nowrap text-right min-[1800px]:table-cell">
                           {t("requests.list.colSpec")}
                         </Th>
-                        <Th className="w-10 md:w-16">
+                        <Th className="w-10 @min-[42rem]/page:w-16">
                           <span className="sr-only">
                             {t("requests.list.colActions")}
                           </span>
@@ -1195,9 +1111,9 @@ export function Requests({
                               <Td className="max-sm:hidden" />
                               <Td />
                               <Td className="hidden min-[1040px]:table-cell" />
-                              <Td className="hidden md:table-cell" />
-                              <Td className="hidden md:table-cell" />
-                              <Td className="hidden md:table-cell" />
+                              <Td className="hidden @min-[42rem]/page:table-cell" />
+                              <Td className="hidden @min-[42rem]/page:table-cell" />
+                              <Td className="hidden @min-[42rem]/page:table-cell" />
                               <Td className="hidden min-[1800px]:table-cell" />
                               <Td />
                             </Tr>
@@ -1258,9 +1174,9 @@ export function Requests({
                                   )}
                                 </Td>
                                 <Td className="hidden py-1 min-[1040px]:table-cell" />
-                                <Td className="hidden py-1 md:table-cell" />
-                                <Td className="hidden py-1 md:table-cell" />
-                                <Td className="hidden py-1 md:table-cell" />
+                                <Td className="hidden py-1 @min-[42rem]/page:table-cell" />
+                                <Td className="hidden py-1 @min-[42rem]/page:table-cell" />
+                                <Td className="hidden py-1 @min-[42rem]/page:table-cell" />
                                 <Td className="hidden py-1 min-[1800px]:table-cell" />
                                 <Td className="py-1" />
                               </Tr>
@@ -1351,10 +1267,10 @@ export function Requests({
                                         row.model ? (
                                           <LocalModelIcon
                                             id={row.model}
-                                            size={24}
+                                            size={20}
                                           />
                                         ) : (
-                                          <UnknownModelIcon size={24} />
+                                          <UnknownModelIcon size={20} />
                                         )
                                       }
                                       name={
@@ -1380,7 +1296,7 @@ export function Requests({
                                   </div>
                                   {/* A phone's second line: whole readings only, what does not fit is left out. */}
                                   <Readings
-                                    className="md:hidden"
+                                    className="@min-[42rem]/page:hidden"
                                     items={[
                                       // the time column is gone on phones
                                       when != null && (
@@ -1407,7 +1323,7 @@ export function Requests({
                                   />
                                   {/* From 768 to 1040 px the usage column is gone and its numbers are the second line. */}
                                   <Readings
-                                    className="max-md:hidden min-[1040px]:hidden"
+                                    className="@max-[42rem]/page:hidden min-[1040px]:hidden"
                                     items={[
                                       t("requests.list.mobileUsage", {
                                         prompt: number(row.prompt_tokens, 0),
@@ -1463,7 +1379,7 @@ export function Requests({
                                 )}
                               </Td>
                               <Td
-                                className={`hidden md:table-cell ${NUM_CELL} ${slowAt.ttft ? "text-warning" : ""}`}
+                                className={`hidden @min-[42rem]/page:table-cell ${NUM_CELL} ${slowAt.ttft ? "text-warning" : ""}`}
                                 title={
                                   slowAt.ttft
                                     ? t("requests.list.slowMark")
@@ -1484,7 +1400,7 @@ export function Requests({
                                 </span>
                               </Td>
                               <Td
-                                className={`hidden md:table-cell ${NUM_CELL} ${slowAt.total ? "text-warning" : ""}`}
+                                className={`hidden @min-[42rem]/page:table-cell ${NUM_CELL} ${slowAt.total ? "text-warning" : ""}`}
                                 title={
                                   slowAt.total
                                     ? t("requests.list.slowMark")
@@ -1498,7 +1414,7 @@ export function Requests({
                                 </span>
                               </Td>
                               <Td
-                                className={`hidden md:table-cell ${NUM_CELL}`}
+                                className={`hidden @min-[42rem]/page:table-cell ${NUM_CELL}`}
                               >
                                 <span className="inline-block text-right min-w-[5ch]">
                                   {row.modality ? (
@@ -1514,7 +1430,7 @@ export function Requests({
                               <Td className="hidden whitespace-nowrap text-right min-[1800px]:table-cell">
                                 {row.speculative ? (
                                   <span
-                                    className="tabular-nums"
+                                    className="tabular-nums @min-[42rem]/page:grid-cols-4"
                                     title={speculativeText(row) ?? undefined}
                                   >
                                     <span className="text-muted-foreground">
@@ -1533,12 +1449,12 @@ export function Requests({
                                 )}
                               </Td>
                               <Td className="whitespace-nowrap pl-1 text-right">
-                                <div className="flex items-center justify-end gap-0.5 max-md:flex-col max-md:gap-0">
+                                <div className="flex items-center justify-end gap-0.5 @max-[42rem]/page:flex-col @max-[42rem]/page:gap-0">
                                   {/* The menu slot is always 28 px wide (a placeholder once a row completes), so the column never changes width as live rows come and go. */}
                                   {row.phase === "complete" ? (
                                     <span
                                       aria-hidden="true"
-                                      className="inline-block h-7 w-7 max-md:hidden"
+                                      className="inline-block h-7 w-7 @max-[42rem]/page:hidden"
                                     />
                                   ) : (
                                     <Suspense
@@ -1567,25 +1483,23 @@ export function Requests({
                                             ),
                                           )
                                         }
-                                        onCancel={() => setCancel(row)}
+                                        onCancel={() => void askCancel(row)}
                                       />
                                     </Suspense>
                                   )}
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7"
+                                  <IconButton
+                                    size="sm"
+                                    tooltip={false}
                                     data-open-detail=""
-                                    aria-label={t("requests.list.details")}
+                                    label={t("requests.list.details")}
                                     title={t("requests.list.details")}
                                     onClick={(e) => {
                                       e.currentTarget.focus();
                                       detailOpener.current = e.currentTarget;
                                       setDetail(row);
                                     }}
-                                  >
-                                    <PanelRight size={14} />
-                                  </Button>
+                                    icon={<PanelRight size={14} />}
+                                  />
                                 </div>
                               </Td>
                             </Tr>
@@ -1623,26 +1537,22 @@ export function Requests({
                   <p className="mb-2 text-xs font-medium text-muted-foreground">
                     {t("requests.list.recentFinished")}
                   </p>
-                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                  <RecordList className="-mx-3">
                     {recentDone.map((r) => (
-                      <li key={r.id}>
-                        <ListItem
-                          className="justify-between gap-3 text-xs font-normal text-muted-foreground tabular-nums"
-                          onClick={() => setDetail(r)}
-                        >
-                          <span className="min-w-0 truncate font-mono">
-                            {shortId(r.id)}
-                          </span>
-                          <span className="shrink-0">
-                            {r.ttft_ms != null ? formatMs(r.ttft_ms) : "—"} ·{" "}
-                            {r.decode_tps != null
-                              ? `${number(r.decode_tps)} tok/s`
-                              : "—"}
-                          </span>
-                        </ListItem>
-                      </li>
+                      <RecordRow
+                        key={r.id}
+                        title={
+                          <span className="font-mono">{shortId(r.id)}</span>
+                        }
+                        meta={`${r.ttft_ms != null ? formatMs(r.ttft_ms) : "—"} · ${
+                          r.decode_tps != null
+                            ? `${number(r.decode_tps)} tok/s`
+                            : "—"
+                        }`}
+                        onSelect={() => setDetail(r)}
+                      />
                     ))}
-                  </ul>
+                  </RecordList>
                 </div>
               )}
               {matched.length > shown.length && (
@@ -1681,11 +1591,13 @@ export function Requests({
                 )}
                 {/* An engine without the record says so on an empty list too: nothing else tells why it stays empty. */}
                 {recent.supported === false ? (
-                  <ErrorNote
-                    tone="muted"
+                  <StateMessage
+                    size="line"
+                    role="status"
                     className="min-w-0 max-w-3xl"
-                    message={t("requests.footer.unsupported")}
-                    detail={t("requests.footer.unsupportedDetail")}
+                    title={t("requests.footer.unsupported")}
+                    details={t("requests.footer.unsupportedDetail")}
+                    detailsLabels={detailsLabels()}
                   />
                 ) : (
                   rows.length > 0 &&
@@ -1753,32 +1665,34 @@ export function Requests({
         }
         detail={
           inline ? (
-            <Card className="sticky top-0 max-h-[calc(100dvh-8rem)] overflow-y-auto p-4">
-              <GroupLabel
-                className="items-center! px-0"
-                title={t("requests.detail.title")}
-                action={
-                  detail ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setDetail(null);
-                        detailOpener.current?.focus();
-                      }}
-                    >
-                      {t("requests.detail.close")}
-                    </Button>
-                  ) : undefined
-                }
-              />
-              {detailBody ?? (
-                <EmptyState
-                  size="inline"
-                  title={t("requests.detail.emptyTitle")}
-                  description={t("requests.detail.emptyBody")}
+            <Card className="sticky top-0 max-h-[calc(100dvh-8rem)] overflow-y-auto">
+              <div className="p-4">
+                <GroupLabel
+                  className="items-center! px-0"
+                  title={t("requests.detail.title")}
+                  action={
+                    detail ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setDetail(null);
+                          detailOpener.current?.focus();
+                        }}
+                      >
+                        {t("requests.detail.close")}
+                      </Button>
+                    ) : undefined
+                  }
                 />
-              )}
+                {detailBody ?? (
+                  <EmptyState
+                    size="inline"
+                    title={t("requests.detail.emptyTitle")}
+                    description={t("requests.detail.emptyBody")}
+                  />
+                )}
+              </div>
             </Card>
           ) : null
         }
@@ -1809,39 +1723,6 @@ export function Requests({
           {detailBody}
         </Sheet>
       )}
-      <Dialog
-        open={!!cancel}
-        onOpenChange={(open) => {
-          if (!open) setCancel(null);
-        }}
-      >
-        <DialogContent
-          closeLabel={t("requests.cancel.closeLabel")}
-          onCloseAutoFocus={restore}
-        >
-          <DialogTitle>{t("requests.cancel.title")}</DialogTitle>
-          <DialogDescription>
-            {t("requests.cancel.description", { id: cancel?.id ?? "" })}
-          </DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setCancel(null)}>
-              {t("requests.cancel.keep")}
-            </Button>
-            <Button
-              onClick={() => {
-                const r = cancel;
-                setCancel(null);
-                if (r)
-                  void perform(`cancel:${r.id}`, () =>
-                    cancelRequest(connection, r.id),
-                  );
-              }}
-            >
-              {t("requests.cancel.confirm")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </DashboardPage>
   );
 }

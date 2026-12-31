@@ -12,8 +12,6 @@ export const RANGES = [
   { id: "7d", seconds: 7 * 86400 },
   { id: "30d", seconds: 30 * 86400 },
 ] as const;
-export type RangeId = (typeof RANGES)[number]["id"];
-
 /** Beyond this the in-page series (2,500 ms samples, 2,400 of them) no longer reaches back far enough. */
 export const LIVE_RANGE_MAX_S = 3600;
 const TARGET_POINTS = 600;

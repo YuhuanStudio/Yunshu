@@ -17,12 +17,16 @@ test("the status pill is in the top bar and opens the detail card", async ({
   await open(page, "overview");
   const pill = page.locator("header").getByTestId("footer-compact");
   await expect(pill).toBeVisible();
-  await expect(page.getByTestId("status-band").getByTestId("footer-compact")).toHaveCount(0);
+  await expect(
+    page.getByTestId("status-band").getByTestId("footer-compact"),
+  ).toHaveCount(0);
   const title = await page.getByTestId("mobile-title").boundingBox();
   const box = (await pill.boundingBox())!;
   // the same row as the title pill, right after it (as the live pill follows the breadcrumb on a desktop)
   expect(box.x).toBeGreaterThan(title!.x + title!.width);
-  expect(Math.abs(box.y - title!.y)).toBeLessThan(6);
+  expect(
+    Math.abs(box.y + box.height / 2 - (title!.y + title!.height / 2)),
+  ).toBeLessThan(3);
   await pill.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -34,7 +38,9 @@ test("page actions are one row: the primary stays, the rest are in the more menu
 }) => {
   await open(page, "overview");
   await expect(page.getByTestId("overview")).toBeVisible();
-  const more = page.getByTestId("page-more");
+  const more = page
+    .getByRole("button", { name: "更多操作", exact: true })
+    .first();
   await expect(more).toBeVisible();
   const tops = await page
     .getByTestId("overview")
@@ -46,8 +52,11 @@ test("page actions are one row: the primary stays, the rest are in the more menu
       }),
     );
   expect(Math.abs(tops[0] - tops[1])).toBeLessThanOrEqual(2);
-  await more.click();
-  await expect(page.getByRole("menuitem")).toHaveCount(2);
+  // the menu itself is fetched after the button is drawn
+  await expect(async () => {
+    await more.click();
+    await expect(page.getByRole("menuitem")).toHaveCount(2, { timeout: 1000 });
+  }).toPass();
 });
 
 test("the Models filters sit behind one button", async ({ page }) => {
@@ -67,7 +76,7 @@ test("the page title is not said three times", async ({ page }) => {
   await expect(h1).toHaveCount(1);
   const box = await h1.boundingBox();
   // screen-reader only: no visible heading box
-  expect(!box || (box.width <= 1 && box.height <= 1)).toBe(true);
+  expect(!box || box.height <= 1).toBe(true);
 });
 
 test("resizing from a phone to a desktop keeps the page rendering", async ({
@@ -79,9 +88,11 @@ test("resizing from a phone to a desktop keeps the page rendering", async ({
   await expect(page.getByTestId("models")).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect(
-    page.getByTestId("models").getByRole("button", { name: "測試" }).first(),
+    page.getByTestId("models").getByRole("button", { name: "試用" }).first(),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator("header").getByTestId("footer-compact")).toBeVisible();
+  await expect(
+    page.locator("header").getByTestId("footer-compact"),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -63,10 +63,7 @@ async function connect(
 }
 
 async function switchTo(page: Page, base: string) {
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   const url = page.getByLabel("服務位址");
   await expect(async () => {
     await url.fill(base);
@@ -93,9 +90,9 @@ test("memory facts from service A are not shown after switching to service B", a
   await expect(band).toContainText("17.3");
   const origin = new URL(page.url()).origin;
   await switchTo(page, `${origin}/server-b`);
-  await expect(
-    page.getByTestId("overview").or(page.locator("main")),
-  ).toBeVisible();
+  // the settings are a window over the page: what is under it is read once it is closed
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
   // B answers status but its memory route fails: A's swap and pressure must be gone at once and stay gone.
   await expect(band).not.toContainText("17.3", { timeout: 8_000 });
   await page.waitForTimeout(6_000);
@@ -196,12 +193,11 @@ test("the notification list belongs to one connection: another service starts em
     "ok",
   );
   uptimeA = 7;
-  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible({
+    timeout: 20000,
+  });
   const save = async (url: string) => {
-    await page
-      .locator("nav[aria-label='控制台導覽']")
-      .getByText("設定", { exact: true })
-      .click();
+    await page.evaluate(() => (location.hash = "#/settings/connection"));
     await page.getByLabel("服務位址", { exact: true }).fill(url);
     await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
   };
@@ -209,5 +205,7 @@ test("the notification list belongs to one connection: another service starts em
   await save(`${origin}/server-b`);
   await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
   await save(origin);
-  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible();
+  await expect(
+    page.locator('[data-testid="bell"] button > span'),
+  ).toBeVisible();
 });

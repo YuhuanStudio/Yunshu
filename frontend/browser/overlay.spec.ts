@@ -1,3 +1,4 @@
+import { noticeOf } from "./support/notices";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -176,9 +177,11 @@ test("the top bar's pills float over the page: nothing is hidden at rest and con
   );
   // each pill has its own opaque surface, so scrolled content never shows through it
   const surfaces = await page.evaluate(() =>
-    [...document.querySelectorAll("header .card")].map(
-      (e) => getComputedStyle(e).backgroundColor,
-    ),
+    [
+      ...document.querySelectorAll(
+        "header > span, header > div:not([role=toolbar]) > div, header [data-toolbar-capsule]",
+      ),
+    ].map((e) => getComputedStyle(e).backgroundColor),
   );
   expect(surfaces.length).toBeGreaterThan(0);
   for (const c of surfaces)
@@ -195,24 +198,26 @@ test("alerts float: they take no page space and each says what, why and what to 
     loadError: "Out of memory loading org/big-model",
   });
   await page.goto("/console/#/overview");
-  const alerts = page.getByTestId("watch-alert");
-  // two alerts at most are open; the third folds behind a chip so a screen is never covered
-  await expect(alerts).toHaveCount(1);
-  await expect(page.getByTestId("alerts-more")).toHaveText("Show 1 more alert");
-  await expect(alerts.first()).toContainText("Engine memory is growing");
-  await expect(alerts.first()).toContainText("Caches grow on purpose");
-  await expect(
-    alerts.first().getByRole("button", { name: "Open diagnostics" }),
-  ).toBeVisible();
-  await expect(page.getByTestId("load-error")).toContainText(
+  const alerts = noticeOf(page, "watch-alert");
+  const stack = page.locator('[data-yunui="notice-stack"]');
+  // one notice on top; the others fold behind it, so a screen is never covered
+  await expect(stack.locator("li")).toHaveCount(1);
+  const more = stack.getByRole("button", { name: "Show 2 more alerts" });
+  await expect(more).toBeVisible();
+  // the most urgent is on top (a failed load and the watches are all warnings: the load leads)
+  await expect(noticeOf(page, "load-error")).toContainText(
     "Out of memory loading org/big-model",
   );
-  // floating: the layer is absolute and the page content did not move for it
-  expect(
-    await page
-      .getByTestId("alert-layer")
-      .evaluate((el) => getComputedStyle(el).position),
-  ).toBe("absolute");
+  // it takes its own room under the page: nothing of the page is behind it
+  const room = await page.evaluate(() => {
+    const scroller = document.querySelector("[data-testid=page-scroll]")!;
+    const said = document.querySelector("[data-yunui=notice-stack]")!;
+    return [
+      scroller.getBoundingClientRect().bottom,
+      said.getBoundingClientRect().top,
+    ];
+  });
+  expect(room[0]).toBeLessThanOrEqual(room[1]);
   const top = () =>
     page.evaluate(
       () =>
@@ -221,16 +226,24 @@ test("alerts float: they take no page space and each says what, why and what to 
   await page.waitForTimeout(600); // past the page fade-in
   const withAlerts = await top();
   await shot(page, "alerts-1440");
-  await page.getByTestId("alerts-more").click();
+  await more.click();
+  await expect(stack.locator("li")).toHaveCount(3);
   await expect(alerts).toHaveCount(2);
+  await expect(alerts.first()).toContainText("Engine memory is growing");
+  await expect(alerts.first()).toContainText("Caches grow on purpose");
+  await expect(
+    alerts.first().getByRole("button", { name: "Open diagnostics" }),
+  ).toBeVisible();
   await shot(page, "alerts-all-1440");
   await alerts
     .first()
     .getByRole("button", { name: /dismiss/i })
     .click();
   await expect(alerts).toHaveCount(1);
-  await expect(page.getByTestId("alerts-more")).toBeHidden();
-  expect(await top(), "dismissing an alert moves nothing").toBe(withAlerts);
+  await expect(stack.locator("li")).toHaveCount(2);
+  expect(await top(), "dismissing an alert moves nothing above it").toBe(
+    withAlerts,
+  );
 });
 
 test("a phone gets the same floating layer, readable at 390 px", async ({
@@ -239,7 +252,7 @@ test("a phone gets the same floating layer, readable at 390 px", async ({
   await page.setViewportSize({ width: 390, height: 800 });
   await install(page, { alerts: WATCH.slice(0, 1) });
   await page.goto("/console/#/overview");
-  const alert = page.getByTestId("watch-alert");
+  const alert = noticeOf(page, "watch-alert");
   await expect(alert).toBeVisible();
   const box = await alert.boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);

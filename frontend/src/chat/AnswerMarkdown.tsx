@@ -85,16 +85,20 @@ export default function AnswerMarkdown({
   content,
   streaming,
   sources,
+  linked,
 }: {
   content: string;
   streaming?: boolean;
   sources?: readonly WebSource[];
+  /** The citations are already links in `content`. */
+  linked?: boolean;
 }) {
   const siteIcon = useSiteIcons();
   return (
     <MarkdownRenderer
+      tableActions
       streaming={streaming}
-      content={linkCitations(content, sources)}
+      content={linked ? content : linkCitations(content, sources)}
       renderLink={({ href }) => {
         if (!href?.startsWith(CITE)) return undefined;
         const src = sources?.[Number(href.slice(CITE.length))];

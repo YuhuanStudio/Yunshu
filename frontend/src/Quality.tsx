@@ -1,3 +1,5 @@
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
+import { SectionCard, GroupLabel } from "@yuhuanowo/yunui/patterns";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
@@ -7,26 +9,24 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger,
   EmptyState,
   FileDropzone,
+  IconButton,
   SegmentedBar,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
+  StateMessage,
 } from "@yuhuanowo/yunui";
 import { IDBadge } from "@yuhuanowo/yunui/model";
+import {
+  DataTable,
+  type DataTableColumn,
+  DetailList,
+  DetailRow,
+} from "@yuhuanowo/yunui/patterns";
 import {
   ArrowLeft,
   FlaskConical,
   ListChecks,
-  MoreHorizontal,
   Plus,
   RefreshCw,
 } from "lucide-react";
@@ -39,8 +39,7 @@ import {
   type QualityRow as Row,
 } from "./quality-api.ts";
 import { StatusDot, type StatusTone } from "./StatusDot";
-import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
-import { SectionCard } from "./ui";
+import { tableLabels } from "./data-table-labels";
 
 const TONES: Record<string, StatusTone> = {
   queued: "queued",
@@ -79,89 +78,66 @@ const display = (value: unknown): string => {
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const at = (id: string, runId?: string) =>
   `/evals/${encodeURIComponent(id)}${runId ? `/runs/${encodeURIComponent(runId)}` : ""}`;
-const HEAD = "w-[1%] whitespace-nowrap";
-
-/** One row of either list: the name opens it, the menu at its end cancels or deletes. */
-function ItemRow({
-  row,
+/** The columns of both lists: an evaluation's runs, or the evaluations. */
+function columns({
+  runs,
   name,
-  selected,
   status,
   figure,
-  wideFigure,
-  onOpen,
-  onCancel,
-  onDelete,
 }: {
-  row: Row;
-  name: string;
-  selected?: boolean;
-  status?: string;
-  figure: ReactNode;
-  /** A phone leaves the figure out where the name needs the room. */
-  wideFigure?: boolean;
-  onOpen: () => void;
-  onCancel?: () => void;
-  onDelete: () => void;
-}) {
-  return (
-    <Tr
-      className="cursor-pointer"
-      data-state={selected ? "selected" : undefined}
-      onClick={onOpen}
-    >
-      <Td className={ENTITY_CELL}>
-        <Button
-          variant="link"
-          className="h-auto w-full min-w-0 justify-start p-0 text-sm font-medium bg-none! hover:no-underline!"
-          title={name}
-        >
-          <span className="text-left max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate">
-            {name}
-          </span>
-        </Button>
-      </Td>
-      <Td>
-        <Status status={status} />
-      </Td>
-      <Td className={`${NUM_CELL} ${wideFigure ? "max-sm:hidden" : ""}`}>
-        {figure}
-      </Td>
-      <Td className="hidden whitespace-nowrap text-right tabular-nums text-muted-foreground md:table-cell">
-        {typeof row.created_at === "number" ? (
-          <span title={dateTime(row.created_at * 1000)}>
+  runs: boolean;
+  name: (row: Row) => string;
+  status: (row: Row) => string | undefined;
+  figure: (row: Row) => ReactNode;
+}): DataTableColumn<Row>[] {
+  return [
+    {
+      id: "name",
+      header: t("qa.eval.name"),
+      resizable: false,
+      minWidth: 100,
+      cell: (row) => (
+        <span className="block truncate font-medium" title={name(row)}>
+          {name(row)}
+        </span>
+      ),
+    },
+    {
+      id: "status",
+      header: t(runs ? "qa.eval.state" : "qa.eval.latest"),
+      width: "content",
+      cell: (row) => <Status status={status(row)} />,
+    },
+    {
+      id: "figure",
+      header: t(runs ? "qa.eval.passed" : "qa.eval.runs"),
+      width: "content",
+      align: "right",
+      // a phone gives the room to the name of an evaluation
+      hideBelow: runs ? undefined : 480,
+      cell: (row) => (
+        <span className="font-mono tabular-nums">{figure(row)}</span>
+      ),
+    },
+    {
+      id: "created",
+      header: t("qa.eval.created"),
+      width: "content",
+      align: "right",
+      hideBelow: 640,
+      cell: (row) =>
+        typeof row.created_at === "number" ? (
+          <span
+            className="whitespace-nowrap tabular-nums text-muted-foreground"
+            title={dateTime(row.created_at * 1000)}
+          >
             {requestTime(row.created_at * 1000)}
           </span>
         ) : (
           "—"
-        )}
-      </Td>
-      <Td className="w-px" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              aria-label={t("requests.list.moreActions")}
-            >
-              <MoreHorizontal size={16} />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {onCancel && (
-              <DropdownMenuItem onSelect={onCancel}>
-                {t("qa.eval.cancel")}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem className="text-error" onSelect={onDelete}>
-              {t("qa.eval.delete")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </Td>
-    </Tr>
-  );
+        ),
+    },
+  ];
 }
 
 /** Create an evaluation, or start a run of one, from a JSON file that is checked before it is sent. */
@@ -264,47 +240,45 @@ function Upload({
   );
 }
 
-/** One part of an answer (question, expected, got): a long one shows its beginning until it is opened. */
+/** One part of an answer (question, expected, got): a long one is cut until it is opened. */
 function Part({ label, value }: { label: string; value: unknown }) {
-  const [open, setOpen] = useState(false);
-  const text = display(value),
-    long = text.length > 300;
   return (
-    <div className="grid gap-x-4 sm:grid-cols-[4.5rem_minmax(0,1fr)]">
-      <dt className="text-xs leading-5 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0">
-        <p className="whitespace-pre-wrap break-words">
-          {long && !open ? `${text.slice(0, 300)}…` : text}
-        </p>
-        {long && (
-          <Button
-            variant="link"
-            className="h-auto p-0 text-xs text-muted-foreground bg-none!"
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-          >
-            {t(open ? "qa.eval.less" : "qa.eval.more")}
-          </Button>
-        )}
-      </dd>
-    </div>
+    <DetailRow
+      mono={false}
+      label={label}
+      value={<span className="whitespace-pre-wrap">{display(value)}</span>}
+      maxLines={4}
+      title={display(value)}
+      labels={{
+        showAll: t("qa.eval.more"),
+        showLess: t("qa.eval.less"),
+      }}
+    />
   );
 }
 
 /** What one run answered: the counts, and every answer that did not pass. */
-function Results({ run, items }: { run: Row; items: Row[] | null }) {
+function Results({
+  run,
+  items,
+  failed,
+}: {
+  run: Row;
+  items: Row[] | null;
+  /** The answers could not be read: the page says why above. */
+  failed: boolean;
+}) {
   const counts = run.result_counts ?? {},
     wrong = items?.filter((i) => i.status !== "pass");
   return (
     <SectionCard
-      icon={ListChecks}
+      icon={<ListChecks />}
       title={t("qa.eval.results")}
       description={run.name || run.id}
       data-testid="quality-results"
     >
       <SegmentedBar
         legend
-        className="[&_.yunui-legend-value]:min-w-0!"
         height={6}
         label={t("qa.eval.results")}
         formatValue={(v) => number(v, 0)}
@@ -321,40 +295,40 @@ function Results({ run, items }: { run: Row; items: Row[] | null }) {
         }))}
       />
       {!wrong ? (
-        <p role="status" className="pt-4 text-sm text-muted-foreground">
-          {t("qa.loading")}
-        </p>
+        failed ? null : (
+          <StateMessage status="loading" size="line" title={t("qa.loading")} />
+        )
       ) : (
-        <ul className="mt-2 divide-y divide-border">
+        <RecordList className="-mx-3 mt-2">
           {wrong.map((i) => {
             const sample = (i.sample ?? {}) as Record<string, unknown>,
               row = (i.datasource_item ?? {}) as Record<string, unknown>;
             return (
-              <li
+              <RecordRow
                 key={i.id}
-                className="gap-4 space-y-2 py-4 text-sm last:pb-0 sm:flex sm:space-y-0"
-              >
-                <div className="sm:w-20">
-                  <Status status={i.status} />
-                </div>
-                <dl className="min-w-0 flex-1 space-y-2">
-                  <Part
-                    label={t("qa.eval.input")}
-                    value={sample.input ?? row.input ?? row.question}
-                  />
-                  <Part
-                    label={t("qa.eval.expected")}
-                    value={row.expected ?? row.reference ?? row.answer}
-                  />
-                  <Part
-                    label={t("qa.eval.got")}
-                    value={sample.output ?? sample.error}
-                  />
-                </dl>
-              </li>
+                title={<span className="font-mono">{i.id}</span>}
+                badges={<Status status={i.status} />}
+                defaultOpen
+                detail={
+                  <DetailList className="min-w-0">
+                    <Part
+                      label={t("qa.eval.input")}
+                      value={sample.input ?? row.input ?? row.question}
+                    />
+                    <Part
+                      label={t("qa.eval.expected")}
+                      value={row.expected ?? row.reference ?? row.answer}
+                    />
+                    <Part
+                      label={t("qa.eval.got")}
+                      value={sample.output ?? sample.error}
+                    />
+                  </DetailList>
+                }
+              />
             );
           })}
-        </ul>
+        </RecordList>
       )}
     </SectionCard>
   );
@@ -450,7 +424,9 @@ export default function Quality({ connection }: { connection: Connection }) {
       fail(e);
     }
   }
-  const current = evals.find((e) => e.id === selected),
+  const rowName = (row: Row) =>
+      row.name || (selected ? row.id : t("qa.eval.unnamed")),
+    current = evals.find((e) => e.id === selected),
     runs = selected ? (summaries[selected] ?? []) : [],
     shownRun = runs.find((r) => r.id === run),
     empty = !(selected ? runs : evals).length,
@@ -474,51 +450,52 @@ export default function Quality({ connection }: { connection: Connection }) {
           }}
         />
       )}
-      <SectionCard
-        icon={FlaskConical}
-        title={
-          selected ? current?.name || t("qa.eval.unnamed") : t("qa.eval.title")
-        }
-        description={
-          selected ? <IDBadge text={selected} /> : t("qa.eval.description")
-        }
-        action={
-          <div className="flex items-center gap-2">
-            {selected && (
-              <Button
+      <section>
+        <GroupLabel
+          as="h2"
+          title={
+            selected
+              ? current?.name || t("qa.eval.unnamed")
+              : t("qa.eval.title")
+          }
+          description={
+            selected ? <IDBadge text={selected} /> : t("qa.eval.description")
+          }
+          action={
+            <div className="flex items-center gap-2">
+              {selected && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setSelected(null);
+                    setRun(null);
+                  }}
+                >
+                  <ArrowLeft size={14} />
+                  {t("qa.eval.back")}
+                </Button>
+              )}
+              <IconButton
                 size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setSelected(null);
-                  setRun(null);
-                }}
-              >
-                <ArrowLeft size={14} />
-                {t("qa.eval.back")}
-              </Button>
-            )}
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8"
-              aria-label={t("diagnostics.action.refresh")}
-              title={t("diagnostics.action.refresh")}
-              disabled={loading}
-              onClick={refresh}
-            >
-              <RefreshCw size={14} />
-            </Button>
-            {!empty && add}
-          </div>
-        }
-      >
+                label={t("diagnostics.action.refresh")}
+                icon={<RefreshCw />}
+                disabled={loading}
+                onClick={refresh}
+              />
+              {!empty && add}
+            </div>
+          }
+        />
         {error ? (
           <Alert variant="error">{error}</Alert>
         ) : empty ? (
           loading ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              {t("qa.loading")}
-            </p>
+            <StateMessage
+              status="loading"
+              size="line"
+              title={t("qa.loading")}
+            />
           ) : (
             <EmptyState
               size="inline"
@@ -527,74 +504,60 @@ export default function Quality({ connection }: { connection: Connection }) {
             />
           )
         ) : (
-          <Table
-            scrollLabel={t(selected ? "qa.eval.runs" : "qa.eval.title")}
-            className={TABLE_CLASS}
-          >
-            <Thead>
-              <Tr>
-                <Th className="w-full">{t("qa.eval.name")}</Th>
-                <Th className={HEAD}>
-                  {t(selected ? "qa.eval.state" : "qa.eval.latest")}
-                </Th>
-                <Th
-                  className={`${HEAD} ${selected ? "" : "max-sm:hidden"}`}
-                  align="right"
+          <DataTable
+            label={t(selected ? "qa.eval.runs" : "qa.eval.title")}
+            labels={tableLabels()}
+            columnMenu={false}
+            rows={selected ? runs : evals}
+            rowId={(row) => row.id}
+            rowLabel={rowName}
+            activeRow={run ?? undefined}
+            onRowClick={(row) =>
+              selected ? setRun(row.id) : setSelected(row.id)
+            }
+            columns={columns({
+              runs: !!selected,
+              name: rowName,
+              status: (row) =>
+                selected ? row.status : summaries[row.id]?.[0]?.status,
+              figure: (row) => {
+                if (!selected) return number(summaries[row.id]?.length ?? 0, 0);
+                const c = row.result_counts ?? {},
+                  total = (c.passed ?? 0) + (c.failed ?? 0) + (c.errored ?? 0);
+                return total
+                  ? `${number(c.passed ?? 0, 0)} / ${number(total, 0)}`
+                  : "—";
+              },
+            })}
+            rowMenu={(row) => (
+              <>
+                {selected &&
+                  ["queued", "in_progress"].includes(row.status ?? "") && (
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        void act(`${at(selected, row.id)}/cancel`, "POST")
+                      }
+                    >
+                      {t("qa.eval.cancel")}
+                    </DropdownMenuItem>
+                  )}
+                <DropdownMenuItem
+                  className="text-error"
+                  onSelect={() =>
+                    void act(
+                      selected ? at(selected, row.id) : at(row.id),
+                      "DELETE",
+                    )
+                  }
                 >
-                  {t(selected ? "qa.eval.passed" : "qa.eval.runs")}
-                </Th>
-                <Th className={`${HEAD} hidden md:table-cell`} align="right">
-                  {t("qa.eval.created")}
-                </Th>
-                <Th className="w-px" />
-              </Tr>
-            </Thead>
-            <Tbody>
-              {selected
-                ? runs.map((r) => {
-                    const c = r.result_counts ?? {},
-                      total =
-                        (c.passed ?? 0) + (c.failed ?? 0) + (c.errored ?? 0);
-                    return (
-                      <ItemRow
-                        key={r.id}
-                        row={r}
-                        name={r.name || r.id}
-                        selected={r.id === run}
-                        status={r.status}
-                        figure={
-                          total
-                            ? `${number(c.passed ?? 0, 0)} / ${number(total, 0)}`
-                            : "—"
-                        }
-                        onOpen={() => setRun(r.id)}
-                        onCancel={
-                          ["queued", "in_progress"].includes(r.status ?? "")
-                            ? () =>
-                                void act(`${at(selected, r.id)}/cancel`, "POST")
-                            : undefined
-                        }
-                        onDelete={() => void act(at(selected, r.id), "DELETE")}
-                      />
-                    );
-                  })
-                : evals.map((e) => (
-                    <ItemRow
-                      key={e.id}
-                      row={e}
-                      name={e.name || t("qa.eval.unnamed")}
-                      status={summaries[e.id]?.[0]?.status}
-                      wideFigure
-                      figure={number(summaries[e.id]?.length ?? 0, 0)}
-                      onOpen={() => setSelected(e.id)}
-                      onDelete={() => void act(at(e.id), "DELETE")}
-                    />
-                  ))}
-            </Tbody>
-          </Table>
+                  {t("qa.eval.delete")}
+                </DropdownMenuItem>
+              </>
+            )}
+          />
         )}
-      </SectionCard>
-      {shownRun && <Results run={shownRun} items={items} />}
+      </section>
+      {shownRun && <Results run={shownRun} items={items} failed={!!error} />}
     </div>
   );
 }

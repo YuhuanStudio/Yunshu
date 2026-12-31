@@ -10,13 +10,18 @@ const service: Shape<typeof zh> = {
   "unavailable.unsupported.description":
     "升级 Yunshu 后即可在此查看和重新启动。",
   "unavailable.denied.title": "需要管理员密钥",
-  "unavailable.denied.description": "这里需要管理员权限。请用下方按钮输入管理员密钥。",
+  "unavailable.denied.description":
+    "这里需要管理员权限。请用下方按钮输入管理员密钥。",
   "unavailable.error.title": "无法读取",
   "unavailable.error.description": "请确认服务仍在运行，稍后再试。",
   "state.managed": "由 launchd 管理",
   "state.other": "launchd 已加载，但当前这个进程不是它启动的",
   "state.stopped": "已安装，未运行",
   "state.notInstalled": "尚未安装为服务",
+  "row.exit": "上次退出代码",
+  "cors.credentials": "允许携带登录凭证",
+  "cors.yes": "是",
+  "cors.no": "否",
   "row.status": "状态",
   "row.pid": "进程 ID",
   "row.uptime": "已运行",
@@ -97,6 +102,7 @@ const service: Shape<typeof zh> = {
   "search.reason.no_results": "没有结果",
   "search.lastTest": "最近一次测试：{what}",
   "search.lastAnswer": "最近一次回应：{what}",
-  "search.ddgNote": "DuckDuckGo 经常拒绝自动搜索。不花钱而较稳的做法是自建 SearXNG；也可以用带密钥的来源。",
+  "search.ddgNote":
+    "DuckDuckGo 经常拒绝自动搜索。不花钱而较稳的做法是自建 SearXNG；也可以用带密钥的来源。",
 };
 export default service;

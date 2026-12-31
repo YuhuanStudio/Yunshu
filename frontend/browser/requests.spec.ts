@@ -393,7 +393,7 @@ test.describe("requests page finished-request ring", () => {
     const panel = page
       .getByRole("dialog", { name: "請求詳情" })
       .or(page.getByRole("complementary", { name: "請求詳情" }));
-    const breakdown = panel.getByRole("region", { name: "耗時分解" });
+    const breakdown = panel.locator("[data-yunui=trace-inspector]");
     await expect(
       breakdown.getByText("排隊至預填開始", { exact: true }).first(),
     ).toBeVisible();
@@ -403,9 +403,9 @@ test.describe("requests page finished-request ring", () => {
     await expect(breakdown).toContainText("2.4 s");
     await expect(breakdown).toContainText("命中 token");
     await expect(breakdown).toContainText("80%");
-    const timeline = panel.getByLabel(
-      "請求 ring-req-0123456789abcdef-005 時間軸",
-    );
+    const timeline = panel.getByRole("group", {
+      name: "時間軸",
+    });
     await expect(timeline).toBeVisible();
     await expect(timeline).toContainText("預填");
     await expect(timeline).toContainText("解碼");

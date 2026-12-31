@@ -175,6 +175,8 @@ export async function installStudio(page: Page): Promise<StudioMock> {
     ws.onMessage((m) => {
       const e = JSON.parse(String(m));
       if (e.type === "session.update") ws.send(JSON.stringify({ type: "session.updated", session: {} }));
+      // as the engine does: nothing was being answered
+      if (e.type === "response.cancel") ws.send(JSON.stringify({ type: "error", error: { code: "response_cancel_not_active", message: "Cancellation failed: no active response found." } }));
     });
   });
   return mock;

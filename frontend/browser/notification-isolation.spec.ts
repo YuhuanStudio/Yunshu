@@ -21,10 +21,7 @@ const status = {
   },
 };
 async function switchConnection(page: Page, token = "") {
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   await page
     .getByLabel("服務位址", { exact: true })
     .fill(`${new URL(page.url()).origin}/server-b`);
@@ -74,24 +71,25 @@ for (const kind of ["url", "token"] as const) {
       "ok",
     );
     await expect.poll(() => aDownloads).toBeGreaterThan(0);
-    await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
+    await expect(
+      page.locator('[data-testid="bell"] button > span'),
+    ).toBeHidden();
     if (kind === "url") await switchConnection(page);
     else {
-      await page
-        .locator("nav[aria-label='控制台導覽']")
-        .getByText("設定", { exact: true })
-        .click();
+      await page.evaluate(() => (location.hash = "#/settings/connection"));
       await page.getByLabel("存取權杖", { exact: true }).fill("service-b");
       await page
         .getByRole("button", { name: "儲存並連線", exact: true })
         .click();
     }
     await expect.poll(() => bDownloads).toBeGreaterThan(0);
-    await page.getByRole("link", { name: "引擎總覽", exact: true }).click();
+    await page.evaluate(() => (location.hash = "#/overview"));
     await expect
       .poll(() => bStatus, { timeout: 8000 })
       .toBeGreaterThanOrEqual(2);
-    await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
+    await expect(
+      page.locator('[data-testid="bell"] button > span'),
+    ).toBeHidden();
     await expect(page.getByText(/引擎已重新啟動/)).toHaveCount(0);
   });
 }
@@ -117,11 +115,10 @@ test("changing credentials does not inherit the previous unread list", async ({
   await page.getByRole("button", { name: "暫停更新", exact: true }).click();
   uptime = 2;
   await page.getByRole("button", { name: "重新整理", exact: true }).click();
-  await expect(page.locator('[data-testid="bell"] button > span')).toBeVisible();
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  await expect(
+    page.locator('[data-testid="bell"] button > span'),
+  ).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/settings/connection"));
   const field = page.getByLabel("存取權杖", { exact: true });
   await expect(async () => {
     await field.fill("service-b");

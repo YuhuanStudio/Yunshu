@@ -88,6 +88,8 @@ dependencies = [
     # prompt. A coroutine lets every family's own unchanged forward be the span body; the alternative, rewriting each
     # family's layer loop (GLM, Flash-Next, Qwen3.5, ...) as layer-major, would fork all of those forwards.
     "greenlet>=3.0",
+    # The console's coding agent speaks the Agent Client Protocol to most agents (Apache-2.0, 250 KB, needs only pydantic).
+    "agent-client-protocol>=1.2,<2",
     "huggingface-hub>=1.33.0",
     # ── API Framework ──
     "fastapi>=0.168.0",

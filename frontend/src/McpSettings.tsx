@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { RecordList, RecordRow } from "@yuhuanowo/yunui/patterns";
+import { useCallback, useEffect, useState } from "react";
 import {
+  Alert,
   Badge,
   Button,
   Checkbox,
@@ -7,34 +9,33 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
   EmptyState,
   Field,
-  IconTile,
   Input,
+  ScrollFade,
   Spinner,
   StatusIndicator,
   Switch,
   confirm,
-  ScrollFade,
 } from "@yuhuanowo/yunui";
+import { SettingRow, SettingsGroup } from "@yuhuanowo/yunui/patterns";
 import {
-  Banner,
-  ConnectedAccountRow,
-  RowList,
-  SettingRow,
-} from "@yuhuanowo/yunui/patterns";
-import { MoreHorizontal, Plug, Plus, Server } from "lucide-react";
+  LogIn,
+  LogOut,
+  Pencil,
+  Plug,
+  Plus,
+  RefreshCw,
+  Server,
+  Wrench,
+} from "lucide-react";
+import { PageTitle, RowMenu } from "./settings/shared";
+import { Unread } from "./settings/unread";
 import type { Connection } from "./api";
 import { AdminError } from "./admin-settings-api";
-import { AdminKeyButton } from "./AdminKeyButton";
 import { useAdminKeyEpoch } from "./admin-key-hook.ts";
-import { SectionCard } from "./ui";
 import { copyLabels } from "./copy-labels.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import {
@@ -153,53 +154,39 @@ export default function McpSettings({
   );
 
   return (
-    <SectionCard
-      icon={Plug}
-      title={t("mcp.title")}
-      description={t("mcp.description")}
-      action={phase === "ok" ? add : undefined}
-      data-testid="mcp-servers"
-    >
-      <div className="space-y-3">
-        {notice && (
-          <Banner
-            tone="critical"
-            title={notice}
-            onDismiss={() => setNotice("")}
-          />
-        )}
-        {phase === "loading" && <Spinner label={t("mcp.loading")} />}
-        {phase === "denied" && (
-          <Banner
-            tone="warning"
-            title={t("mcp.denied")}
-            actions={<AdminKeyButton baseUrl={connection.baseUrl} />}
-          />
-        )}
-        {phase === "unsupported" && (
-          <Banner tone="info" title={t("mcp.unsupported")} />
-        )}
-        {phase === "error" && (
-          <Banner
-            tone="critical"
-            title={t("mcp.error.load")}
-            actions={
-              <Button size="sm" variant="outline" onClick={refresh}>
-                {t("mcp.retry")}
-              </Button>
-            }
-          />
-        )}
-        {phase === "ok" && servers.length === 0 && (
-          <EmptyState
-            size="inline"
-            icon={<Server size={22} />}
-            title={t("mcp.empty.title")}
-            description={t("mcp.empty.description")}
-          />
-        )}
-        {phase === "ok" && servers.length > 0 && (
-          <RowList>
+    <div className="flex flex-col gap-6" data-testid="mcp-servers">
+      <PageTitle
+        title={t("mcp.title")}
+        description={t("mcp.description")}
+        action={phase === "ok" ? add : undefined}
+      />
+      {notice && (
+        <Alert
+          variant="error"
+          onDismiss={() => setNotice("")}
+          dismissLabel={t("settings.admin.dismiss")}
+        >
+          {notice}
+        </Alert>
+      )}
+      {phase !== "ok" && (
+        <Unread
+          kind={phase}
+          loading={t("mcp.loading")}
+          title={
+            phase === "denied"
+              ? t("mcp.denied")
+              : phase === "unsupported"
+                ? t("mcp.unsupported")
+                : t("mcp.error.load")
+          }
+          baseUrl={connection.baseUrl}
+          onRetry={refresh}
+        />
+      )}
+      {phase === "ok" && (
+        <SettingsGroup>
+          <RecordList className="-mx-3 my-1">
             {servers.map((s) => (
               <ServerRow
                 key={s.name}
@@ -222,9 +209,16 @@ export default function McpSettings({
                 onRemove={() => void askRemove(s)}
               />
             ))}
-          </RowList>
-        )}
-      </div>
+          </RecordList>
+          {servers.length === 0 && (
+            <EmptyState
+              icon={<Server />}
+              title={t("mcp.empty.title")}
+              description={t("mcp.empty.description")}
+            />
+          )}
+        </SettingsGroup>
+      )}
       {editing && (
         <ServerForm
           target={editing}
@@ -257,7 +251,7 @@ export default function McpSettings({
           }}
         />
       )}
-    </SectionCard>
+    </div>
   );
 }
 
@@ -289,107 +283,100 @@ function ServerRow({
     s.enabled &&
     (s.state === "auth_required" || s.signIn === "expired");
   return (
-    <div data-testid={`mcp-server-${s.name}`} data-state={s.state}>
-      <ConnectedAccountRow
-        icon={
-          <IconTile size={28}>
-            {remote ? <Plug size={14} /> : <Server size={14} />}
-          </IconTile>
-        }
-        // as written: YunUI capitalises a provider's name, a server's name is the host's own
-        name={<span className="normal-case">{s.name}</span>}
-        detail={
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <StatusIndicator status={stateTone(s.state)}>
-              {/* i18n-keys: mcp.state. */}
-              {tr(`mcp.state.${s.state}`)}
-            </StatusIndicator>
-            <span>{t("mcp.toolCount", { count: s.tools })}</span>
-            {remote && s.signIn !== "none" && (
-              <Badge>
-                {/* i18n-keys: mcp.signIn. */}
-                {tr(`mcp.signIn.${s.signIn}`)}
-              </Badge>
-            )}
-          </span>
-        }
-        // its own line: beside the name an address was cut to "https://…" on a phone
-        time={
-          <span className="break-all">{remote ? s.url : t("mcp.local")}</span>
-        }
-        action={
-          <span className="flex items-center gap-2">
-            {needsSignIn && (
-              <Button size="sm" onClick={onSignIn}>
-                {t("mcp.signInButton")}
-              </Button>
-            )}
-            <Switch
-              label={t("mcp.enable", { name: s.name })}
-              checked={s.enabled}
-              disabled={busy || !s.editable}
-              onCheckedChange={onToggle}
-            />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("mcp.more", { name: s.name })}
-                >
-                  <MoreHorizontal size={16} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={onTools}>
-                  {t("mcp.tools.open")}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={onReconnect}
-                  disabled={!s.enabled || !s.editable}
-                >
-                  {t("mcp.reconnect")}
-                </DropdownMenuItem>
-                {remote && s.enabled && s.signIn !== "fixed" && (
-                  <DropdownMenuItem onSelect={onSignIn}>
-                    {signedIn ? t("mcp.signInAgain") : t("mcp.signInButton")}
-                  </DropdownMenuItem>
-                )}
-                {remote && signedIn && (
-                  <DropdownMenuItem onSelect={onSignOut} disabled={busy}>
-                    {t("mcp.signOut")}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem
-                  onSelect={onEdit}
-                  disabled={!s.editable || !remote}
-                >
-                  {t("mcp.edit")}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-error"
-                  onSelect={onRemove}
-                  disabled={!s.editable}
-                >
-                  {t("mcp.remove.button")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </span>
-        }
-      />
-      {!s.editable && (
-        <p className="px-4 pb-2 text-xs text-muted-foreground">
-          {t("mcp.stdioReadOnly")}
-        </p>
-      )}
-    </div>
+    <RecordRow
+      data-testid={`mcp-server-${s.name}`}
+      data-state={s.state}
+      icon={remote ? <Plug /> : <Server />}
+      title={s.name}
+      badges={
+        <StatusIndicator status={stateTone(s.state)}>
+          {/* i18n-keys: mcp.state. */}
+          {tr(`mcp.state.${s.state}`)}
+        </StatusIndicator>
+      }
+      description={
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span>{t("mcp.toolCount", { count: s.tools })}</span>
+          {s.autoApprove.length > 0 && (
+            <span>{t("mcp.autoCount", { count: s.autoApprove.length })}</span>
+          )}
+          {remote && s.signIn !== "none" && (
+            <Badge>
+              {/* i18n-keys: mcp.signIn. */}
+              {tr(`mcp.signIn.${s.signIn}`)}
+            </Badge>
+          )}
+        </span>
+      }
+      actions={
+        <span className="flex items-center gap-2">
+          <Switch
+            label={t("mcp.enable", { name: s.name })}
+            checked={s.enabled}
+            disabled={busy || !s.editable}
+            onCheckedChange={onToggle}
+          />
+          <RowMenu
+            name={s.name}
+            removeDisabled={!s.editable}
+            onRemove={onRemove}
+            items={[
+              {
+                label: t("mcp.tools.open"),
+                icon: <Wrench size={14} />,
+                onSelect: onTools,
+              },
+              {
+                label: t("mcp.reconnect"),
+                icon: <RefreshCw size={14} />,
+                disabled: !s.enabled || !s.editable,
+                onSelect: onReconnect,
+              },
+              ...(remote && s.enabled && s.signIn !== "fixed"
+                ? [
+                    {
+                      label: signedIn
+                        ? t("mcp.signInAgain")
+                        : t("mcp.signInButton"),
+                      icon: <LogIn size={14} />,
+                      onSelect: onSignIn,
+                    },
+                  ]
+                : []),
+              ...(remote && signedIn
+                ? [
+                    {
+                      label: t("mcp.signOut"),
+                      icon: <LogOut size={14} />,
+                      disabled: busy,
+                      onSelect: onSignOut,
+                    },
+                  ]
+                : []),
+              {
+                label: t("mcp.edit"),
+                icon: <Pencil size={14} />,
+                disabled: !s.editable || !remote,
+                onSelect: onEdit,
+              },
+            ]}
+          />
+        </span>
+      }
+    >
+      <div className="px-3 pb-2 ps-[2.375rem] text-2xs text-muted-foreground">
+        <span className="block break-all">
+          {remote ? s.url : t("mcp.local")}
+        </span>
+        {!s.editable && <span className="block">{t("mcp.stdioReadOnly")}</span>}
+        {needsSignIn && (
+          <Button size="sm" className="mt-1" onClick={onSignIn}>
+            {t("mcp.signInButton")}
+          </Button>
+        )}
+      </div>
+    </RecordRow>
   );
-}
-
-function Actions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap justify-end gap-2">{children}</div>;
 }
 
 function ServerForm({
@@ -438,7 +425,10 @@ function ServerForm({
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent data-testid="mcp-form">
+      <DialogContent
+        data-testid="mcp-form"
+        closeLabel={t("settings.admin.dismiss")}
+      >
         <DialogTitle>
           {old ? t("mcp.form.editTitle", { name: old.name }) : t("mcp.add")}
         </DialogTitle>
@@ -477,14 +467,14 @@ function ServerForm({
               />
             </Field>
           )}
-          <Actions>
-            <Button type="button" variant="ghost" onClick={onClose}>
+          <DialogFooter>
+            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               {t("settings.admin.cancel")}
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" size="sm" disabled={busy}>
               {t("mcp.form.save")}
             </Button>
-          </Actions>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -534,22 +524,28 @@ function ToolsDialog({
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent data-testid="mcp-tools">
+      <DialogContent
+        data-testid="mcp-tools"
+        closeLabel={t("settings.admin.dismiss")}
+      >
         <DialogTitle>{t("mcp.tools.title", { name: server.name })}</DialogTitle>
         <DialogDescription>{t("mcp.tools.cost")}</DialogDescription>
         {names.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("mcp.tools.none")}</p>
         ) : (
           <>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm">{t("mcp.tools.offerAll")}</span>
-              <Switch
-                label={t("mcp.tools.offerAll")}
-                checked={all}
-                disabled={!server.editable}
-                onCheckedChange={setAll}
-              />
-            </div>
+            <SettingRow
+              stack={false}
+              title={t("mcp.tools.offerAll")}
+              control={
+                <Switch
+                  label={t("mcp.tools.offerAll")}
+                  checked={all}
+                  disabled={!server.editable}
+                  onCheckedChange={setAll}
+                />
+              }
+            />
             <ScrollFade className="max-h-[45dvh]" data-testid="mcp-tool-list">
               <ul>
                 {names.map((n) => (
@@ -599,18 +595,19 @@ function ToolsDialog({
             </ScrollFade>
           </>
         )}
-        {error && <p className="text-sm text-error">{error}</p>}
-        <Actions>
-          <Button variant="ghost" onClick={onClose}>
+        {error && <Alert variant="error">{error}</Alert>}
+        <DialogFooter>
+          <Button variant="ghost" size="sm" onClick={onClose}>
             {t("settings.admin.cancel")}
           </Button>
           <Button
+            size="sm"
             disabled={busy || !server.editable || names.length === 0}
             onClick={() => void save()}
           >
             {t("mcp.form.save")}
           </Button>
-        </Actions>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -692,7 +689,10 @@ function SignInDialog({
   }
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent data-testid="mcp-login">
+      <DialogContent
+        data-testid="mcp-login"
+        closeLabel={t("settings.admin.dismiss")}
+      >
         <DialogTitle>{t("mcp.login.title", { name })}</DialogTitle>
         <DialogDescription>{t("mcp.login.help")}</DialogDescription>
         {state === "starting" && <Spinner label={t("mcp.login.starting")} />}
@@ -731,14 +731,18 @@ function SignInDialog({
               <Spinner size="sm" />
               <span role="status">{t("mcp.login.waiting")}</span>
             </div>
-            <Actions>
-              <Button type="button" variant="ghost" onClick={close}>
+            <DialogFooter>
+              <Button type="button" variant="ghost" size="sm" onClick={close}>
                 {t("mcp.login.cancel")}
               </Button>
-              <Button type="submit" disabled={busy || !address.trim()}>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={busy || !address.trim()}
+              >
                 {t("mcp.login.finish")}
               </Button>
-            </Actions>
+            </DialogFooter>
           </form>
         )}
         {(state === "completed" || state === "gone") && (
@@ -748,14 +752,20 @@ function SignInDialog({
                 ? t("mcp.login.done")
                 : error || t("mcp.login.expired")}
             </p>
-            <Actions>
+            <DialogFooter>
               {state === "gone" && (
-                <Button variant="outline" onClick={() => void start()}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void start()}
+                >
                   {t("mcp.login.again")}
                 </Button>
               )}
-              <Button onClick={onClose}>{t("mcp.login.close")}</Button>
-            </Actions>
+              <Button size="sm" onClick={onClose}>
+                {t("mcp.login.close")}
+              </Button>
+            </DialogFooter>
           </>
         )}
       </DialogContent>

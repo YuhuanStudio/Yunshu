@@ -39,7 +39,7 @@ for (const choice of CHOICES)
           .locator(
             width < 800
               ? "[data-theme-toggle] button"
-              : "header.shell-bar [data-theme-toggle] button",
+              : "[data-yunui=app-shell] > header [data-theme-toggle] button",
           )
           .first()
           .click();

@@ -79,6 +79,7 @@ export interface TrackerState {
   lastBurstAt: number;
   /** Last status seen while online: the baseline for restart and model changes. */
   lastStatus: EngineStatus | null;
+  lastStatusAt: number;
   offlineAnnounced: boolean;
 }
 export const initialTracker = (): TrackerState => ({
@@ -86,6 +87,7 @@ export const initialTracker = (): TrackerState => ({
   memoryWarned: false,
   lastBurstAt: 0,
   lastStatus: null,
+  lastStatusAt: 0,
   offlineAnnounced: false,
 });
 
@@ -96,6 +98,16 @@ const MEMORY_CLEAR_GAP = 0.05;
 const ACTIVE_DOWNLOAD = ["queued", "running"];
 
 const leaf = (id: string) => id.split("/").filter(Boolean).at(-1) ?? id;
+
+/**
+ * Two status answers can arrive out of order: a slow one after a newer one shows a smaller uptime too. An engine that
+ * really started again has run for less time than has passed since the last answer.
+ */
+export const hasRestarted = (
+  beforeS: number,
+  afterS: number,
+  sinceMs: number,
+) => afterS + 2 < beforeS && afterS * 1000 <= sinceMs + 5000;
 
 export function observe(
   state: TrackerState,
@@ -121,8 +133,11 @@ export function observe(
       offlineAnnounced = true;
     }
     if (after && before) {
-      // Two status answers can arrive out of order (a slow one after a newer one): a restart is a drop of more than a poll, not any dip.
-      const restarted = after.uptime_s + 2 < before.uptime_s;
+      const restarted = hasRestarted(
+        before.uptime_s,
+        after.uptime_s,
+        next.at - state.lastStatusAt,
+      );
       if (restarted) push("engine.restart", "restart");
       else if (offlineAnnounced) push("engine.back", "back");
       offlineAnnounced = false;
@@ -186,6 +201,7 @@ export function observe(
       memoryWarned,
       lastBurstAt,
       lastStatus: after ?? state.lastStatus,
+      lastStatusAt: after ? next.at : state.lastStatusAt,
       offlineAnnounced,
     },
     events,
@@ -245,6 +261,11 @@ export const markGroupRead = (
   key: string,
 ): NotifRecord[] =>
   list.map((n) => (!n.read && groupKey(n) === key ? { ...n, read: true } : n));
+/** Takes one group out of the list (the row's own dismiss). */
+export const removeGroup = (
+  list: readonly NotifRecord[],
+  key: string,
+): NotifRecord[] => list.filter((n) => groupKey(n) !== key);
 /** What the bell counts: groups with something unread, not every repeat. */
 export const unreadCount = (list: readonly NotifRecord[]) =>
   groupNotifications(list).filter((g) => g.unread).length;

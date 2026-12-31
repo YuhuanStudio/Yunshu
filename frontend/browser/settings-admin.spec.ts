@@ -366,7 +366,9 @@ test("settings rows stack on a phone: no squeezed column, no sideways overflow",
 }) => {
   await page.setViewportSize({ width: 402, height: 874 });
   await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/connection", {
+    waitUntil: "domcontentloaded",
+  });
   const settings = page.getByTestId("settings");
   await expect(settings.getByLabel("存取權杖")).toBeVisible();
   await expectNoSqueeze(page, "[data-testid=settings]");
@@ -382,7 +384,9 @@ test("the token is remembered only after an explicit opt-in", async ({
   page,
 }) => {
   await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/connection", {
+    waitUntil: "domcontentloaded",
+  });
   const sw = page.getByRole("switch", { name: "在此裝置記住權杖" });
   await expect(sw).toHaveAttribute("aria-checked", "false");
   expect(
@@ -505,8 +509,9 @@ test("service status, restart confirmation and CORS validation", async ({
   await expect(svc).toContainText("4242");
   await expect(svc).toContainText("由 launchd 管理");
   await svc.getByRole("button", { name: "重新啟動" }).click();
+  // the question stands over the settings window, which is a dialog too
   await page
-    .getByRole("dialog")
+    .getByRole("dialog", { name: "重新啟動引擎" })
     .getByRole("button", { name: "重新啟動" })
     .click();
   await expect(svc.getByText("已安排重新啟動")).toBeVisible();
@@ -662,15 +667,16 @@ test("settings uses the standard page header; effective config shows localized d
   page,
 }) => {
   await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/connection", {
+    waitUntil: "domcontentloaded",
+  });
+  // one window with one list of sections, the pages under Settings among them
+  const dialog = page.getByTestId("settings-dialog");
   await expect(
-    page.getByRole("heading", { name: "設定", level: 1 }),
+    dialog.getByRole("heading", { name: "設定" }).first(),
   ).toBeVisible();
-  // One strip: the sections and the pages under Settings in the page tabs; no second nav, never a side column.
-  await expect(page.getByTestId("page-tabs")).toContainText("引擎連線");
-  await expect(page.getByTestId("page-tabs")).toContainText("API 接入");
-  await expect(page.getByTestId("settings-nav")).toHaveCount(0);
-  await expect(page.getByTestId("settings-sidebar")).toHaveCount(0);
+  await expect(dialog).toContainText("引擎連線");
+  await expect(dialog).toContainText("API 接入");
   await page.goto("/console/#/settings/config", {
     waitUntil: "domcontentloaded",
   });
@@ -685,16 +691,17 @@ test("settings uses the standard page header; effective config shows localized d
   await expect(row).toContainText(/[一-鿿]/);
 });
 
-test("phone settings: the one strip scrolls sideways and leaves out the keyboard shortcuts", async ({
+test("phone settings: the window leaves out the keyboard shortcuts", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 402, height: 874 });
   await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
-  const tabs = page.getByTestId("page-tabs");
-  await expect(tabs).toContainText("引擎連線");
-  await expect(tabs).not.toContainText("鍵盤快速鍵");
-  await expect(page.getByTestId("settings-nav")).toHaveCount(0);
+  await page.goto("/console/#/settings/connection", {
+    waitUntil: "domcontentloaded",
+  });
+  const dialog = page.getByTestId("settings-dialog");
+  await expect(dialog).toContainText("引擎連線");
+  await expect(dialog).not.toContainText("鍵盤快速鍵");
 });
 
 test("phone settings: no rules between rows, no duplicated section title, the address help states the default port 8000", async ({
@@ -702,7 +709,9 @@ test("phone settings: no rules between rows, no duplicated section title, the ad
 }) => {
   await page.setViewportSize({ width: 402, height: 874 });
   await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/connection", {
+    waitUntil: "domcontentloaded",
+  });
   const card = page.locator("#settings-connection");
   await expect(card).toContainText("服務位址");
   await expect(card).toContainText("8000");
@@ -777,7 +786,7 @@ test("phone keys: the list is stacked cards, not a table that scrolls sideways",
   expect(scrolls).toEqual([]);
 });
 
-test("settings is one strip of sections and shows one section at a time; Keys and API access are in the same strip", async ({
+test("settings is one list of sections and shows one at a time; Keys and API access are in the same list", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -785,24 +794,19 @@ test("settings is one strip of sections and shows one section at a time; Keys an
   await page.goto("/console/#/settings/appearance", {
     waitUntil: "domcontentloaded",
   });
-  const settings = page.getByTestId("settings");
-  // the appearance card has the theme picker (a dropdown button)
-  await expect(settings.getByText("主題", { exact: true })).toBeVisible();
-  await expect(settings.locator("[data-theme-toggle] button")).toBeVisible();
+  const dialog = page.getByTestId("settings-dialog");
+  const go = (name: string) =>
+    dialog.getByText(name, { exact: true }).first().click();
+  await expect(dialog.locator("[aria-current]")).toHaveText("外觀");
   // the other sections are not on the page
-  await expect(settings.getByLabel("存取權杖")).toHaveCount(0);
+  await expect(dialog.getByLabel("存取權杖")).toHaveCount(0);
   await expect(page.getByTestId("config-view")).toHaveCount(0);
-  // exactly one tab strip, sections then Keys and API access
-  await expect(page.getByTestId("page-tabs")).toHaveCount(1);
-  const strip = page.getByTestId("page-tabs");
-  for (const name of ["引擎連線", "外觀", "鍵盤快速鍵", "API 接入"])
-    await expect(strip.getByRole("button", { name })).toBeVisible();
-  await strip.getByRole("button", { name: "引擎連線" }).click();
+  await go("引擎連線");
   await expect(page).toHaveURL(/#\/settings\/connection$/);
-  await expect(settings.getByLabel("存取權杖")).toBeVisible();
-  await strip.getByRole("button", { name: "API 接入" }).click();
+  await expect(dialog.getByLabel("存取權杖")).toBeVisible();
+  await go("API 接入");
   await expect(page).toHaveURL(/#\/api$/);
-  await expect(page.getByTestId("page-tabs")).toBeVisible();
+  await expect(dialog.locator("[aria-current]")).toHaveCount(1);
 });
 
 test("search providers page: licence and health per source, switch, key entry never echoed, one test query", async ({

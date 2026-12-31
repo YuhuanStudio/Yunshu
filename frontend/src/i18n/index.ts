@@ -83,6 +83,16 @@ async function load(next: Locale) {
 
 // Settings owns the generated `settingdesc` namespace and `service`, the Playground `playground` and the Studio `studio`; each loads before
 // its route's first render and before an already-open page changes to another locale, so none sits in the entry chunk.
+/** What only the engine's pages say. The few of these the shell needs are in overview-shell.ts and requests-shell.ts. */
+const ENGINE_NAMESPACES = [
+  "overview",
+  "requests",
+  "diagnostics",
+  "cache",
+  "keys",
+  "api",
+  "models",
+] as const;
 type LazyNamespace =
   | "parts"
   | "agent"
@@ -92,13 +102,57 @@ type LazyNamespace =
   | "qa"
   | "service"
   | "settingdesc"
-  | "studio";
+  | "studio"
+  | "work"
+  | "projects"
+  | "groups"
+  | "notes"
+  | "bench"
+  | "providers"
+  | "defaults"
+  | "works"
+  | (typeof ENGINE_NAMESPACES)[number];
 const lazyUsed = new Set<LazyNamespace>();
 const lazyLoads = new Map<string, Promise<void>>();
 const lazyLoaders: Record<
   LazyNamespace,
   Record<Locale, () => Promise<{ default: object }>>
 > = {
+  overview: {
+    "zh-TW": () => import("./locales/zh-TW/overview.ts"),
+    "zh-CN": () => import("./locales/zh-CN/overview.ts"),
+    en: () => import("./locales/en/overview.ts"),
+  },
+  requests: {
+    "zh-TW": () => import("./locales/zh-TW/requests.ts"),
+    "zh-CN": () => import("./locales/zh-CN/requests.ts"),
+    en: () => import("./locales/en/requests.ts"),
+  },
+  diagnostics: {
+    "zh-TW": () => import("./locales/zh-TW/diagnostics.ts"),
+    "zh-CN": () => import("./locales/zh-CN/diagnostics.ts"),
+    en: () => import("./locales/en/diagnostics.ts"),
+  },
+  cache: {
+    "zh-TW": () => import("./locales/zh-TW/cache.ts"),
+    "zh-CN": () => import("./locales/zh-CN/cache.ts"),
+    en: () => import("./locales/en/cache.ts"),
+  },
+  keys: {
+    "zh-TW": () => import("./locales/zh-TW/keys.ts"),
+    "zh-CN": () => import("./locales/zh-CN/keys.ts"),
+    en: () => import("./locales/en/keys.ts"),
+  },
+  api: {
+    "zh-TW": () => import("./locales/zh-TW/api.ts"),
+    "zh-CN": () => import("./locales/zh-CN/api.ts"),
+    en: () => import("./locales/en/api.ts"),
+  },
+  models: {
+    "zh-TW": () => import("./locales/zh-TW/models.ts"),
+    "zh-CN": () => import("./locales/zh-CN/models.ts"),
+    en: () => import("./locales/en/models.ts"),
+  },
   parts: {
     "zh-TW": () => import("./locales/zh-TW/parts.ts"),
     "zh-CN": () => import("./locales/zh-CN/parts.ts"),
@@ -144,6 +198,46 @@ const lazyLoaders: Record<
     "zh-CN": () => import("./locales/zh-CN/studio.ts"),
     en: () => import("./locales/en/studio.ts"),
   },
+  projects: {
+    "zh-TW": () => import("./locales/zh-TW/projects.ts"),
+    "zh-CN": () => import("./locales/zh-CN/projects.ts"),
+    en: () => import("./locales/en/projects.ts"),
+  },
+  groups: {
+    "zh-TW": () => import("./locales/zh-TW/groups.ts"),
+    "zh-CN": () => import("./locales/zh-CN/groups.ts"),
+    en: () => import("./locales/en/groups.ts"),
+  },
+  notes: {
+    "zh-TW": () => import("./locales/zh-TW/notes.ts"),
+    "zh-CN": () => import("./locales/zh-CN/notes.ts"),
+    en: () => import("./locales/en/notes.ts"),
+  },
+  bench: {
+    "zh-TW": () => import("./locales/zh-TW/bench.ts"),
+    "zh-CN": () => import("./locales/zh-CN/bench.ts"),
+    en: () => import("./locales/en/bench.ts"),
+  },
+  defaults: {
+    "zh-TW": () => import("./locales/zh-TW/defaults.ts"),
+    "zh-CN": () => import("./locales/zh-CN/defaults.ts"),
+    en: () => import("./locales/en/defaults.ts"),
+  },
+  providers: {
+    "zh-TW": () => import("./locales/zh-TW/providers.ts"),
+    "zh-CN": () => import("./locales/zh-CN/providers.ts"),
+    en: () => import("./locales/en/providers.ts"),
+  },
+  works: {
+    "zh-TW": () => import("./locales/zh-TW/works.ts"),
+    "zh-CN": () => import("./locales/zh-CN/works.ts"),
+    en: () => import("./locales/en/works.ts"),
+  },
+  work: {
+    "zh-TW": () => import("./locales/zh-TW/work.ts"),
+    "zh-CN": () => import("./locales/zh-CN/work.ts"),
+    en: () => import("./locales/en/work.ts"),
+  },
 };
 function loadLazyFor(ns: LazyNamespace, next: Locale): Promise<void> {
   const id = `${ns}:${next}`;
@@ -173,11 +267,24 @@ export const loadSettingsMessages = async () => {
     loadLazy("mcp"),
   ]);
 };
-export const loadPlaygroundMessages = () => loadLazy("playground");
+/** What is said of a model: the engine's pages say it, and whatever has a model picker or says why a load failed. */
+export const loadModelMessages = () => loadLazy("models");
+/** The conversation's words, with the model picker's (the Studio and the agent say them too). */
+export const loadPlaygroundMessages = async () => {
+  await Promise.all([loadLazy("playground"), loadLazy("models")]);
+};
 export const loadStudioMessages = () => loadLazy("studio");
 export const loadPartMessages = () => loadLazy("parts");
 export const loadAgentMessages = () => loadLazy("agent");
 export const loadLogsMessages = () => loadLazy("logs");
+/** Projects, groups, notes, the workbench and the settings that go with them. */
+export const loadWorkMessages = async (...more: LazyNamespace[]) => {
+  await Promise.all([loadLazy("work"), ...more.map(loadLazy)]);
+};
+/** An engine page is shown once its words are there. */
+export const loadEngineMessages = async () => {
+  await Promise.all(ENGINE_NAMESPACES.map(loadLazy));
+};
 export const loadQaMessages = () => loadLazy("qa");
 
 function apply(next: Locale) {

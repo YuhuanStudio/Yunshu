@@ -19,7 +19,8 @@ const PAGES: Target[] = [
   { name: "logs" },
   {
     name: "downloads",
-    nameSel: "[data-testid=download-row] [data-yunui=model-entity] div.font-medium",
+    nameSel:
+      "[data-testid=download-row] [data-yunui=model-entity] div.font-medium",
     statusSel: "[data-testid=download-row] [data-state-cell]",
   },
   {
@@ -27,8 +28,9 @@ const PAGES: Target[] = [
     nameSel: "table.yunui-table td [data-yunui=model-entity] div.font-medium",
     before: async (page) => {
       await page
+        // the engine's own tab row has one of that name too
+        .getByRole("navigation", { name: "診斷類別" })
         .locator("button.nav-tab", { hasText: "快取" })
-        .first()
         .dispatchEvent("click");
     },
   },

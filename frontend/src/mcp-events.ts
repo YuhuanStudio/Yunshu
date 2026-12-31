@@ -48,7 +48,8 @@ export function mcpItemEvent(item: unknown): McpEvent | undefined {
     name: str(it.name),
     args: text(it.arguments),
   };
-  if (it.type === "mcp_approval_request") return { type: "approval", ...common };
+  if (it.type === "mcp_approval_request")
+    return { type: "approval", ...common };
   if (it.type !== "mcp_call") return;
   const failed = it.error != null || it.status === "failed";
   const output =

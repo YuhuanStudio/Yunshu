@@ -22,7 +22,7 @@ const TARGETS: Target[] = [
     name: "models",
     hash: "models",
     table:
-      '[data-testid="models"] :is(table.yunui-table, [data-testid="model-rows-mobile"]):visible',
+      '[data-testid="models"] :is(table.yunui-table, [data-testid="model-bulk"]):visible',
   },
   { name: "requests", hash: "requests", table: "table.yunui-table >> nth=0" },
   {

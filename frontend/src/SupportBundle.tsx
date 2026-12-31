@@ -1,25 +1,28 @@
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { useState } from "react";
 import { Button, CopyButton } from "@yuhuanowo/yunui";
-import { SettingRow } from "@yuhuanowo/yunui/patterns";
+import { DetailList, DetailRow, SettingRow } from "@yuhuanowo/yunui/patterns";
 import { Download, LifeBuoy } from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import { downloadBundle } from "./admin-logs-api";
 import { copyText } from "./secure-context.ts";
 import { t, useLocale } from "./i18n/index.ts";
-import { SectionCard } from "./ui";
 
 /** What an export holds, what is masked in it and what is never there. */
 function Contents({ rows }: { rows: [string, string][] }) {
   return (
-    <dl className="mt-2 grid max-w-3xl grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+    <DetailList className="mt-2 max-w-3xl">
       {rows.map(([label, text]) => (
-        <div key={label} className="contents">
-          <dt>{label}</dt>
-          <dd className="break-words text-foreground">{text}</dd>
-        </div>
+        <DetailRow
+          key={label}
+          label={label}
+          value={text}
+          mono={false}
+          maxLines={20}
+        />
       ))}
-    </dl>
+    </DetailList>
   );
 }
 
@@ -64,10 +67,9 @@ export function SupportBundle({
   }
   return (
     <SectionCard
-      icon={LifeBuoy}
+      icon={<LifeBuoy />}
       title={t("diagnostics.preview.title")}
       description={t("diagnostics.preview.desc")}
-      bodyClassName="px-4 pb-1"
       data-testid="bundle-preview"
       action={
         <Button

@@ -1,7 +1,11 @@
 import { t } from "./i18n/index.ts";
-import { TraceTimeline } from "@yuhuanowo/yunui/patterns";
+import type {
+  TraceMarker,
+  TraceSpan,
+  TraceTimelineLabels,
+} from "@yuhuanowo/yunui/patterns";
 import type { Row } from "./RequestTrace";
-import { number, Readout } from "./ui";
+import { number } from "./ui";
 import { formatMs } from "./duration";
 
 const num = (v: unknown): number | null =>
@@ -27,18 +31,30 @@ export function breakdown(row: Row) {
   };
 }
 
-/** Time-proportional queue / prefill / decode lanes from the server's `offsets_ms`. */
-export function RequestTimeline({ row }: { row: Row }) {
+/** The words of a request's timelines. */
+export const timelineLabels = (): TraceTimelineLabels => ({
+  view: t("requests.timeline.view"),
+  timeline: t("requests.timeline.timeline"),
+  table: t("requests.timeline.table"),
+  track: t("requests.timeline.trackCol"),
+  span: t("requests.timeline.span"),
+  start: t("requests.timeline.start"),
+  end: t("requests.timeline.end"),
+  duration: t("requests.timeline.duration"),
+  marker: t("requests.timeline.marker"),
+  running: t("requests.timeline.running"),
+  expand: t("requests.timeline.expand"),
+});
+
+/** Time-proportional queue / prefill / decode spans from the server's `offsets_ms`; null when nothing was timed. */
+export function timeline(
+  row: Row,
+): { spans: TraceSpan[]; markers: TraceMarker[]; duration: number } | null {
   const b = breakdown(row),
     reload = num(row.cache?.reload_ms);
   const end = b.done ?? b.last ?? b.first ?? b.admit;
-  if (end == null || end <= 0)
-    return (
-      <p className="text-xs text-muted-foreground">
-        {t("requests.timeline.none")}
-      </p>
-    );
-  const spans = [];
+  if (end == null || end <= 0) return null;
+  const spans: TraceSpan[] = [];
   if (b.admit != null && b.admit > 0)
     spans.push({
       id: "queue",
@@ -102,83 +118,12 @@ export function RequestTimeline({ row }: { row: Row }) {
         </p>
       ),
     });
-  return (
-    <TraceTimeline
-      className="request-trace"
-      label={t("requests.timeline.label", { id: row.id })}
-      tracks={[{ id: "t", label: t("requests.timeline.track") }]}
-      spans={spans}
-      markers={
-        b.first != null
-          ? [
-              {
-                id: "ft",
-                at: b.first,
-                label: t("requests.timeline.firstToken"),
-              },
-            ]
-          : []
-      }
-      duration={end}
-      formatTime={formatMs}
-      labels={{
-        view: t("requests.timeline.view"),
-        timeline: t("requests.timeline.timeline"),
-        table: t("requests.timeline.table"),
-        track: t("requests.timeline.trackCol"),
-        span: t("requests.timeline.span"),
-        start: t("requests.timeline.start"),
-        end: t("requests.timeline.end"),
-        duration: t("requests.timeline.duration"),
-        marker: t("requests.timeline.marker"),
-        running: t("requests.timeline.running"),
-        expand: t("requests.timeline.expand"),
-      }}
-    />
-  );
-}
-
-/** Header numbers: queue, TTFT, decode, total; cached vs new tokens; spec acceptance. */
-export function RequestBreakdown({ row }: { row: Row }) {
-  const b = breakdown(row),
-    prompt = row.prompt_tokens ?? null,
-    cached = row.cached_tokens ?? 0,
-    spec = row.speculative;
-  const ms = (v: number | null) => (v == null ? "—" : formatMs(v));
-  return (
-    <div className="space-y-4">
-      <div className="grid min-h-[3.5rem] grid-cols-2 gap-x-5 gap-y-4">
-        <Readout label={t("requests.breakdown.queue")} value={ms(b.queue)} />
-        <Readout label={t("requests.breakdown.ttft")} value={ms(b.ttft)} />
-        <Readout label={t("requests.breakdown.decode")} value={ms(b.decode)} />
-        <Readout label={t("requests.breakdown.total")} value={ms(b.total)} />
-      </div>
-      <div className="grid min-h-[3.5rem] grid-cols-2 gap-x-5 gap-y-4">
-        <Readout
-          label={t("requests.breakdown.cachedTokens")}
-          value={number(prompt == null ? null : cached, 0)}
-        />
-        <Readout
-          label={t("requests.breakdown.newTokens")}
-          value={number(
-            prompt == null ? null : Math.max(prompt - cached, 0),
-            0,
-          )}
-        />
-        <Readout
-          label={t("requests.breakdown.outputTokens")}
-          value={number(row.completion_tokens, 0)}
-        />
-        <Readout
-          label={t("requests.breakdown.specAccept")}
-          value={
-            spec?.acceptance_rate == null
-              ? "—"
-              : `${number(spec.acceptance_rate * 100, 0)}%`
-          }
-          hint={spec ? undefined : t("requests.breakdown.specOff")}
-        />
-      </div>
-    </div>
-  );
+  return {
+    spans,
+    markers:
+      b.first != null
+        ? [{ id: "ft", at: b.first, label: t("requests.timeline.firstToken") }]
+        : [],
+    duration: end,
+  };
 }

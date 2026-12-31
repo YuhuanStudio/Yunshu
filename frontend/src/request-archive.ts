@@ -72,17 +72,6 @@ export function exportEnvelope(
   };
 }
 
-/** Parse an export back; anything else (wrong schema, not rows) is rejected with null. */
-export function parseEnvelope(raw: unknown): Row[] | null {
-  if (!raw || typeof raw !== "object") return null;
-  const o = raw as Record<string, unknown>;
-  if (o.schema !== ARCHIVE_SCHEMA || !Array.isArray(o.rows)) return null;
-  return o.rows.filter(
-    (r): r is Row =>
-      !!r && typeof r === "object" && typeof (r as Row).id === "string",
-  );
-}
-
 const DB = "yunshu-console";
 const STORE = "request-archive";
 

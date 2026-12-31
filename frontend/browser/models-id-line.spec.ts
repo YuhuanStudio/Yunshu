@@ -1,3 +1,4 @@
+import { noticeOf } from "./support/notices";
 import { expect, test, type Page } from "@playwright/test";
 import { away } from "./support/away";
 import { MODELS, status } from "./support/chat-fixture";
@@ -40,7 +41,7 @@ test("saved status (paused): the table shows name and id for every row", async (
   await seed(page);
   await away(page, { pause: { reason: "speed job", until: null } });
   await page.goto("/console/#/models");
-  await expect(page.getByTestId("outage-calm")).toBeVisible({
+  await expect(noticeOf(page, "outage-calm")).toBeVisible({
     timeout: 25_000,
   });
   await ids(page, "models");
@@ -65,9 +66,9 @@ test.describe("phone", () => {
     await seed(page);
     await away(page, { pause: { reason: "speed job", until: null } });
     await page.goto("/console/#/models");
-    await expect(page.getByTestId("model-rows-mobile")).toBeVisible({
+    await expect(page.locator("[data-model-row]").first()).toBeVisible({
       timeout: 25_000,
     });
-    await ids(page, "model-rows-mobile");
+    await ids(page, "models");
   });
 });

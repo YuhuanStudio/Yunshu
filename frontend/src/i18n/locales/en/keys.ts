@@ -11,7 +11,8 @@ const keys: Shape<typeof zh> = {
   "unavailable.unsupported.description":
     "Upgrade Yunshu. Until then, the YUNSHU_AUTH_TOKEN set at startup still works.",
   "unavailable.denied.title": "Admin key required",
-  "unavailable.denied.description": "Admin rights are needed for this. Enter an admin key with the button below.",
+  "unavailable.denied.description":
+    "Admin rights are needed for this. Enter an admin key with the button below.",
   "unavailable.error.title": "Could not load keys",
   "unavailable.error.description":
     "Check that the server is running, then try again.",
@@ -32,6 +33,7 @@ const keys: Shape<typeof zh> = {
   "empty.title": "No keys yet",
   "empty.description":
     "Once you create a key the server starts requiring authentication; YUNSHU_AUTH_TOKEN stays an admin key.",
+  "table.concurrent": "{n} at once max",
   "table.aria": "API keys",
   "table.name": "Name",
   "table.requests": "Requests, last 24 h",
@@ -78,7 +80,8 @@ const keys: Shape<typeof zh> = {
   "form.class": "Request class",
   "class.interactive": "Normal",
   "class.background": "Can wait",
-  "class.help": "Requests that can wait run only while nothing else is served. Use it for batch jobs and worker agents.",
+  "class.help":
+    "Requests that can wait run only while nothing else is served. Use it for batch jobs and worker agents.",
   "form.date.clear": "Clear",
   "form.date.done": "Done",
   "form.date.time": "Time",

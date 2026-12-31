@@ -1,14 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { installTables } from "./support/tables-fixture";
 
-// The theme toggle sits at the right edge of the floating top bar. With a visible classic scrollbar (about 15 px) its right margin
-// must equal the left margin of the left-most pill, and it must not touch or overlap the scrollbar (user, 12-04: a full 38 px
-// circle whose shadow looked cut at the right edge).
+// The theme toggle stands as far from the bar's right end as the left-most pill from its left end, and at the same place on
+// every page: a scrollbar inside a page does not move it (user, 12-29: the bar jumped between the chat and the engine).
 test.use({
   launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
 });
 
-const TOGGLE = 'header.shell-bar button[aria-label^="切換"]';
+const TOGGLE = '[data-yunui=app-shell] > header button[aria-label^="切換"]';
 
 // The phone header has no theme pill (it lives in the drawer), so the margin check covers the wide header only.
 for (const width of [1440, 1280])
@@ -28,39 +27,51 @@ for (const width of [1440, 1280])
         page.locator("table.yunui-table tbody tr").first(),
       ).toBeVisible({ timeout: 25_000 });
       const m = await page.evaluate((toggleSel) => {
-        const bar = document.querySelector("header.shell-bar") as HTMLElement;
+        const bar = document.querySelector(
+          "[data-yunui=app-shell] > header",
+        ) as HTMLElement;
         const toggle = bar.querySelector(toggleSel) as HTMLElement;
         // the control at the right edge is the capsule that holds the toggle
         const t = (
           toggle.closest("[data-toolbar-capsule]") ?? toggle
         ).getBoundingClientRect();
         // the left-most visible pill of the bar (breadcrumb or title) sets the left margin
-        const lefts = Array.from(bar.querySelectorAll<HTMLElement>(".bar-pill"))
+        const lefts = Array.from(
+          bar.querySelectorAll<HTMLElement>(
+            ":scope > span, :scope > div:not([role=toolbar]) > div",
+          ),
+        )
           .map((el) => el.getBoundingClientRect())
           .filter((r) => r.width > 0);
         const l = lefts.reduce((a, b) => (b.left < a.left ? b : a));
-        // the page scroller owns the visible classic scrollbar: its content edge is its border box minus the bar
-        const scroller = document.querySelector<HTMLElement>(
-          '[data-testid="page-scroll"]',
-        )!;
-        const sr = scroller.getBoundingClientRect();
-        const scrollbar = scroller.offsetWidth - scroller.clientWidth;
-        const contentRight = sr.right - scrollbar;
+        // measured on the bar, not the panel: YunUI's AppShell runs it to the window's edge, past the panel (DECISIONS 25b)
+        const end = bar.getBoundingClientRect();
         return {
-          scrollbar,
-          contentRight,
-          rightMargin: contentRight - t.right,
-          leftMargin: l.left - sr.left,
+          rightMargin: end.right - t.right,
+          leftMargin: l.left - end.left,
+          pastWindow: end.right - window.innerWidth,
           toggleRight: t.right,
         };
       }, TOGGLE);
-      expect(m.scrollbar, "visible scrollbar").toBeGreaterThan(0);
+      expect(m.rightMargin, JSON.stringify(m)).toBeGreaterThan(0);
       expect(
         Math.abs(m.rightMargin - m.leftMargin),
         JSON.stringify(m),
       ).toBeLessThanOrEqual(1);
-      expect(m.toggleRight, JSON.stringify(m)).toBeLessThanOrEqual(
-        m.contentRight,
-      );
-      expect(m.rightMargin, JSON.stringify(m)).toBeGreaterThanOrEqual(0);
+      expect(m.pastWindow, JSON.stringify(m)).toBe(0);
+      // the chat keeps it where the engine page has it
+      await page.goto("/console/#/playground");
+      await expect(page.locator(TOGGLE)).toBeVisible();
+      await expect
+        .poll(() =>
+          page
+            .locator(TOGGLE)
+            .evaluate(
+              (e) =>
+                (
+                  e.closest("[data-toolbar-capsule]") ?? e
+                ).getBoundingClientRect().right,
+            ),
+        )
+        .toBe(m.toggleRight);
     });

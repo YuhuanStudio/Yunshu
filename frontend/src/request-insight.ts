@@ -209,18 +209,6 @@ export function ttftCell(r: Timed & { phase?: string }): number | null {
   return stages(r).ttft;
 }
 
-/** Total column: the server's total once finished, the time so far while it runs. */
-export function totalCell(
-  r: Timed & { phase?: string; elapsed_s?: number | null },
-): { ms: number; running: boolean } | null {
-  const done = stages(r).total;
-  if (done != null) return { ms: done, running: false };
-  const e = num(r.elapsed_s);
-  return r.phase !== "complete" && e != null
-    ? { ms: e * 1000, running: true }
-    : null;
-}
-
 export type SortKey = "time" | "ttft" | "total" | "tps";
 export type SortState = { key: SortKey; dir: "asc" | "desc" };
 

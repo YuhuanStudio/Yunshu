@@ -11,7 +11,10 @@ const LONG_PASTE = 1500;
  * What the composer holds beside its words, the same in every chat of the console: messages waiting for the reply
  * in progress, long pastes and the passage being answered. The host keeps the words and does the sending.
  */
-export function useComposerExtras<T>() {
+export function useComposerExtras<T>(
+  /** Stops the reply being written; what is then at the head of the queue goes next. */
+  interrupt?: () => void,
+) {
   const [queue, setQueue] = useState<{ id: string; text: string; extra: T }[]>(
       [],
     ),
@@ -25,6 +28,15 @@ export function useComposerExtras<T>() {
         onEdit: (id, text) =>
           setQueue((q) => q.map((x) => (x.id === id ? { ...x, text } : x))),
         onRemove: (id) => setQueue((q) => q.filter((x) => x.id !== id)),
+        onSendNow: interrupt
+          ? (id) => {
+              setQueue((q) => [
+                ...q.filter((x) => x.id === id),
+                ...q.filter((x) => x.id !== id),
+              ]);
+              interrupt();
+            }
+          : undefined,
         onReorder: (ids) =>
           setQueue((q) => ids.map((id) => q.find((x) => x.id === id)!)),
       }

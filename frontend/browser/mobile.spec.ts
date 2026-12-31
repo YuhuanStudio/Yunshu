@@ -22,6 +22,7 @@ const status = {
     {
       id: "Qwen3.8-27B-oQ4e-mtp",
       kind: "vlm",
+      input_modalities: ["text", "image"],
       loaded: true,
       loading: false,
       pinned: false,
@@ -228,8 +229,12 @@ for (const name of PAGES) {
     // Breadcrumb pill is replaced by the page title; theme and language live in the drawer.
     await expect(page.getByTestId("mobile-title")).toBeVisible();
     await expect(page.locator("header nav[aria-label]")).toBeHidden();
-    // Footer: one compact row, not the wrapping pill band.
-    const footer = page.locator("footer");
+    // The status pill stands on the engine's own pages only: one compact row, not the wrapping pill band.
+    const footer = page.locator('[data-testid="status-band"]');
+    if (!(await footer.count())) {
+      await expect(page.getByTestId("footer-compact")).toHaveCount(0);
+      return;
+    }
     await expect(page.getByTestId("footer-compact")).toBeVisible();
     await expect(footer.locator("ul[aria-label]")).toHaveCount(0);
     const box = await footer.boundingBox();
@@ -260,15 +265,16 @@ test("safe areas: the viewport covers the notch and bars pad for it", async ({
     .locator("meta[name=viewport]")
     .getAttribute("content");
   expect(meta).toContain("viewport-fit=cover");
+  await expect(page.getByTestId("status-band")).toBeAttached();
   const css = await page.evaluate(() => {
     const pad = (sel: string) =>
       getComputedStyle(document.querySelector(sel)!).paddingBottom;
     return {
       header: getComputedStyle(document.querySelector("header")!).paddingTop,
-      footer: pad("footer"),
+      footer: pad('[data-testid="status-band"]'),
     };
   });
-  expect(parseFloat(css.header)).toBeGreaterThanOrEqual(16);
+  expect(parseFloat(css.header)).toBeGreaterThanOrEqual(12);
 });
 
 test("overview: stat cards are 2-up and short; the phase strip is not cut", async ({
@@ -301,29 +307,29 @@ test("overview: stat cards are 2-up and short; the phase strip is not cut", asyn
   );
 });
 
-test("playground header on a phone: history, more, new chat; the model is the composer menu", async ({
+test("playground header on a phone: the menu, the chat's name and more on one row; the model is the composer menu", async ({
   page,
 }) => {
   await install(page);
   await page.goto("/console/#/playground");
-  await expect(page.getByRole("group", { name: "測試模型" })).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: /^測試模型/ }),
-  ).toBeVisible();
-  // a phone's header: history, "more" and new chat on one row; compare, code and parameters are in "more"
-  const header = page.getByTestId("playground-toolbar");
+  await expect(page.getByRole("group", { name: "對話模型" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^對話模型/ })).toBeVisible();
+  // history, compare, code and parameters are in "more"; the conversations are in the menu's sidebar too
   const boxes = [];
-  for (const name of ["紀錄", "更多操作", "新測試"])
-    boxes.push(
-      (await header.getByRole("button", { name, exact: true }).boundingBox())!,
-    );
-  for (const b of boxes)
-    expect(Math.abs(b.y - boxes[0].y)).toBeLessThan(4);
+  for (const item of [
+    page.getByRole("button", { name: "開啟導覽" }),
+    page.getByTestId("mobile-title"),
+    page.getByRole("button", { name: "更多操作" }),
+  ])
+    boxes.push((await item.boundingBox())!);
+  for (const b of boxes) expect(
+      Math.abs(b.y + b.height / 2 - (boxes[0].y + boxes[0].height / 2)),
+    ).toBeLessThan(4);
   expect(boxes[2].x + boxes[2].width).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   );
   await page.getByRole("button", { name: "更多操作" }).click();
-  for (const name of ["比較", "檢視程式碼", "生成參數"])
+  for (const name of ["比較", "檢視程式碼", "生成參數", "預設與備份"])
     await expect(page.getByRole("menuitem", { name })).toBeVisible();
 });
 

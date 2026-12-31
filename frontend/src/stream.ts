@@ -1,8 +1,5 @@
-import {
-  contentText,
-  mcpItemEvent,
-  type McpEvent,
-} from "./mcp-events.ts";
+import type { GeneratedImage } from "./chat/generated-image.ts";
+import { contentText, mcpItemEvent, type McpEvent } from "./mcp-events.ts";
 import { failureMessage, statusMessage } from "./errors.ts";
 import { t } from "./i18n/index.ts";
 import { randomId } from "./secure-context.ts";
@@ -20,7 +17,10 @@ export interface CompletionMessage {
         | { type: "text"; text: string }
         | { type: "image_url"; image_url: { url: string } }
         | { type: "file"; file: { filename: string; file_data: string } }
+        | { type: "input_audio"; input_audio: { data: string; format: string } }
       )[];
+  /** Responses only: items of this turn (a drawn picture's call) that stand before the message. */
+  items?: readonly unknown[];
 }
 
 /** Messages cannot omit max_tokens; this is the console's own ceiling for the field. */
@@ -34,6 +34,7 @@ export interface CompletionBody {
   max_tokens?: number;
   stream?: boolean;
   enable_thinking?: boolean;
+  reasoning_effort?: "low" | "medium" | "high";
   response_format?: { type: "json_object" };
   /** Chat dialect only: ask for the probability of every chosen token (and its runner-ups). */
   logprobs?: boolean;
@@ -44,12 +45,18 @@ export interface CompletionBody {
   min_p?: number;
   repetition_penalty?: number;
   seed?: number;
+  /** What the person named: the model must use it. */
+  toolChoice?: unknown;
+  /** The tools of a server that may be used, when one was named. */
+  mcpTools?: Record<string, string[]>;
   /** Let the server search the web before it answers: each dialect gets its own web search switch. */
   webSearch?: boolean;
   /** Messages only: the server fetches pages the model asks for (`web_fetch_20250910`). */
   webFetch?: boolean;
   /** Responses and Messages: the server runs the model's code in a sandbox. */
   codeInterpreter?: boolean;
+  /** Responses only: the model may draw pictures with this image model. */
+  imageGeneration?: { model: string };
   /** Names of configured MCP servers whose tools the model may use. */
   mcp?: string[];
   /** Responses only: items of a paused reply and the answers to its approval requests, sent after the messages. */
@@ -124,6 +131,8 @@ export interface CompletionDelta {
   finishReason?: string;
   usage?: CompletionUsage;
   search?: SearchProgress;
+  /** A picture being drawn, or drawn. */
+  image?: GeneratedImage;
   /** An MCP tool call, or a request to approve one. */
   mcp?: McpEvent;
   /** Responses: a finished output item, to send back when an approval is answered. */
@@ -258,11 +267,6 @@ export function endpointUrl(
   return url.toString();
 }
 
-/** Normalize a server URL or API base URL to the OpenAI chat completions endpoint. */
-export function chatCompletionsUrl(baseUrl: string): string {
-  return endpointUrl(baseUrl, "chat");
-}
-
 const IMAGE_DATA_URL = /^data:([^;,]+);base64,(.*)$/s;
 
 /** A Messages `document` block for a file part: a PDF travels as base64, a text file as its text. */
@@ -304,8 +308,21 @@ export function buildPayload(
   dialect: Dialect,
   body: CompletionBody,
 ): Record<string, unknown> {
-  const { webSearch, webFetch, codeInterpreter, mcp, mcpReplay, ...plain } =
-    body;
+  const {
+    webSearch,
+    webFetch,
+    codeInterpreter,
+    imageGeneration,
+    mcp,
+    mcpReplay,
+    toolChoice,
+    mcpTools,
+    ...rest
+  } = body;
+  const plain = {
+    ...rest,
+    messages: rest.messages.map(({ items: _, ...m }) => m),
+  };
   if (dialect === "chat")
     return {
       ...plain,
@@ -323,27 +340,43 @@ export function buildPayload(
     return {
       model: body.model,
       ...(system ? { instructions: system } : {}),
-      input: [...turns.map((m) => ({
-        role: m.role,
-        content:
-          typeof m.content === "string"
-            ? m.content
-            : m.content.map((part) =>
-                part.type === "text"
-                  ? {
-                      type:
-                        m.role === "assistant" ? "output_text" : "input_text",
-                      text: part.text,
-                    }
-                  : part.type === "file"
-                    ? {
-                        type: "input_file",
-                        filename: part.file.filename,
-                        file_data: part.file.file_data,
-                      }
-                    : { type: "input_image", image_url: part.image_url.url },
-              ),
-      })), ...(mcpReplay ?? [])],
+      input: [
+        ...turns.flatMap((m) => {
+          const message = {
+            role: m.role,
+            content:
+              typeof m.content === "string"
+                ? m.content
+                : m.content.map((part) =>
+                    part.type === "text"
+                      ? {
+                          type:
+                            m.role === "assistant"
+                              ? "output_text"
+                              : "input_text",
+                          text: part.text,
+                        }
+                      : part.type === "input_audio"
+                        ? part
+                        : part.type === "file"
+                          ? {
+                              type: "input_file",
+                              filename: part.file.filename,
+                              file_data: part.file.file_data,
+                            }
+                          : {
+                              type: "input_image",
+                              image_url: part.image_url.url,
+                            },
+                  ),
+          };
+          // a reply that was only a picture has no words to send
+          return m.items?.length
+            ? [...m.items, ...(message.content ? [message] : [])]
+            : [message];
+        }),
+        ...(mcpReplay ?? []),
+      ],
       temperature: body.temperature,
       ...sampling(body),
       max_output_tokens: body.max_tokens,
@@ -351,10 +384,13 @@ export function buildPayload(
       ...(body.enable_thinking !== undefined
         ? { enable_thinking: body.enable_thinking }
         : {}),
+      ...(body.reasoning_effort
+        ? { reasoning: { effort: body.reasoning_effort } }
+        : {}),
       ...(body.response_format
         ? { text: { format: { type: "json_object" } } }
         : {}),
-      ...(webSearch || codeInterpreter || mcp?.length
+      ...(webSearch || codeInterpreter || imageGeneration || mcp?.length
         ? {
             tools: [
               // the operator's auto_approve list runs; every other tool asks first
@@ -362,12 +398,19 @@ export function buildPayload(
                 type: "mcp",
                 server_label,
                 require_approval: "never",
+                ...(mcpTools?.[server_label]
+                  ? { allowed_tools: mcpTools[server_label] }
+                  : {}),
               })),
               ...(webSearch ? [{ type: "web_search" }] : []),
+              ...(imageGeneration
+                ? [{ type: "image_generation", model: imageGeneration.model }]
+                : []),
               ...(codeInterpreter
                 ? [{ type: "code_interpreter", container: { type: "auto" } }]
                 : []),
             ],
+            ...(toolChoice ? { tool_choice: toolChoice } : {}),
           }
         : {}),
     };
@@ -386,6 +429,9 @@ export function buildPayload(
               if (part.type === "text")
                 return { type: "text", text: part.text };
               if (part.type === "file") return documentBlock(part.file);
+              // Messages has no sound: the chat sends it through another format
+              if (part.type === "input_audio")
+                return { type: "text", text: "[sound not passed on]" };
               const match = IMAGE_DATA_URL.exec(part.image_url.url);
               return match
                 ? {
@@ -422,6 +468,12 @@ export function buildPayload(
               ? [{ type: "code_execution_20250522", name: "code_execution" }]
               : []),
           ],
+          ...(toolChoice
+            ? {
+                tool_choice:
+                  toolChoice === "required" ? { type: "any" } : toolChoice,
+              }
+            : {}),
         }
       : {}),
     // Messages has no JSON mode: response_format is not sent.
@@ -435,6 +487,12 @@ export function buildPayload(
             },
           }
         : { thinking: { type: "disabled" } }),
+    ...(body.reasoning_effort
+      ? {
+          thinking: { type: "adaptive" },
+          output_config: { effort: body.reasoning_effort },
+        }
+      : {}),
   };
 }
 
@@ -521,6 +579,26 @@ export function chatSearchDelta(
   return Object.keys(out).length ? out : undefined;
 }
 
+/** An `image_generation_call` item: running when it appears, then done with its picture, or failed. */
+export function imageEvent(
+  item: Record<string, unknown> | undefined,
+  done: boolean,
+): GeneratedImage | undefined {
+  if (item?.type !== "image_generation_call" || typeof item.id !== "string")
+    return;
+  if (!done) return { id: item.id, status: "running" };
+  const data = typeof item.result === "string" ? item.result : "";
+  return {
+    id: item.id,
+    status: item.status === "completed" && data ? "done" : "failed",
+    ...(typeof item.revised_prompt === "string"
+      ? { prompt: item.revised_prompt }
+      : {}),
+    ...(typeof item.size === "string" ? { size: item.size } : {}),
+    ...(data ? { url: `data:image/png;base64,${data}` } : {}),
+  };
+}
+
 /**
  * Read one Responses API event. Returns true on the terminal event.
  * Usage (and x_yunshu, which the engine nests inside usage) arrives with it.
@@ -544,6 +622,8 @@ function handleResponsesEvent(
     type === "response.output_item.done"
   ) {
     const item = obj(record.item);
+    const picture = imageEvent(item, type === "response.output_item.done");
+    if (picture) onDelta({ image: picture });
     const call = mcpItemEvent(item);
     if (call) onDelta({ mcp: call });
     if (type === "response.output_item.done" && item)

@@ -71,7 +71,7 @@ export const AUDIT_SCRIPT = `((scope) => {
   }
 
   // 3. no overlapping controls
-  const controls = all.filter((el) => el.matches("button, a[href], input, select, textarea, [role=tab], [role=switch], [role=combobox]") && !el.closest("header, [data-testid=alert-layer], [data-testid=status-band], [data-yunui=status-island]"));
+  const controls = all.filter((el) => el.matches("button, a[href], input, select, textarea, [role=tab], [role=switch], [role=combobox]") && !el.closest("header, [data-yunui=notice-stack], [data-testid=status-band], [data-yunui=status-island]"));
   for (let i = 0; i < controls.length; i++)
     for (let j = i + 1; j < controls.length; j++) {
       const a = controls[i], b = controls[j];

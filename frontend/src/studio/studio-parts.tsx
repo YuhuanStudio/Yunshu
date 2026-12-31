@@ -1,19 +1,45 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Button,
-  Card,
-  Spinner,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Field,
-  ListItem,
-  formatDateTime,
+  IconButton,
+  NumberInput,
+  StateMessage,
 } from "@yuhuanowo/yunui";
-import { Hourglass, Trash2, X } from "lucide-react";
+import {
+  Dices,
+  FolderOpen,
+  History,
+  Hourglass,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { ApiError, loadModel, type Connection } from "../api";
 import { ModelPicker } from "../LazyModelPicker";
-import { MediaGallery, type MediaResult } from "@yuhuanowo/yunui/patterns";
-import { ErrorNote } from "../error-note";
+import {
+  GenerationWorkspace,
+  MediaEmptyState,
+  MediaGallery,
+  ResultStage,
+  type MediaResult,
+} from "@yuhuanowo/yunui/patterns";
 import { getLocale, t } from "../i18n/index.ts";
 import type { Engine } from "../ui";
+import { serving, useModelCards, type Role } from "../model-takes.ts";
+import { sayGone } from "../default-gone.ts";
+import { modelFor, type Task } from "../default-models.ts";
+import { currentCards, type ModelRow } from "../model-takes.ts";
 import {
   newId,
   studioHistory,
@@ -21,37 +47,26 @@ import {
   type StudioKind,
 } from "./studio-history";
 
-/** The model kinds each section serves (engine `kind` values). */
-export const KINDS: Record<string, readonly string[]> = {
-  image: ["image_gen"],
-  video: ["video"],
-  speech: ["tts"],
-  transcribe: ["asr"],
-  read: ["ocr", "vlm"],
-  voice: ["omni", "llm", "vlm"],
-  embedding: ["embedding"],
-  rerank: ["reranker"],
-};
-
-/** Models of the given kinds, loaded first; an unloaded one is loaded through the usual flow when a run needs it. */
-export function useStudioModels(engine: Engine, kinds: readonly string[]) {
+/** Models the engine serves this work with (their cards' endpoints), loaded first. */
+export function useServing(connection: Connection, engine: Engine, role: Role) {
   const all = engine.status?.models;
-  return useMemo(
-    () =>
-      (all ?? [])
-        .filter((m) => kinds.includes(m.kind.toLowerCase()))
-        .sort((a, b) => Number(b.loaded) - Number(a.loaded)),
-    [all, kinds],
-  );
+  const cards = useModelCards(connection, all);
+  return useMemo(() => serving(all ?? [], role, cards), [all, role, cards]);
 }
 
-/** Keeps a chosen model that still exists, else the first loaded one. */
-export function useChosenModel(models: readonly { id: string; loaded: boolean }[]) {
+/** Keeps a chosen model that still exists, else the task's default (default-models.ts). */
+export function useChosenModel(
+  models: readonly ModelRow[],
+  baseUrl: string,
+  task: Task,
+) {
   const [model, setModel] = useState("");
   useEffect(() => {
-    if (!models.some((m) => m.id === model))
-      setModel((models.find((m) => m.loaded) ?? models[0])?.id ?? "");
-  }, [models, model]);
+    if (models.some((m) => m.id === model)) return;
+    const preset = modelFor(baseUrl, task, models, currentCards());
+    if (preset.gone) sayGone(preset.gone);
+    setModel(preset.model?.id ?? "");
+  }, [models, model, baseUrl, task]);
   return [model, setModel] as const;
 }
 
@@ -77,7 +92,10 @@ export async function ensureLoaded(
 export function useRun() {
   const ctl = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; detail?: string } | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    detail?: string;
+  } | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -118,6 +136,23 @@ export function useRun() {
   return { busy, error, cancelled, start, cancel, setError };
 }
 
+/** No model of the kind: what is missing and where to get one. */
+export function NoModel({ className }: { className?: string }) {
+  return (
+    <StateMessage
+      size="line"
+      className={className}
+      data-testid="studio-no-model"
+      title={t("studio.noModel")}
+      action={
+        <Button size="sm" variant="secondary" asChild>
+          <a href="#/models">{t("studio.noModelLink")}</a>
+        </Button>
+      }
+    />
+  );
+}
+
 /** The kind-filtered picker; with no model of the kind it says where to get one. */
 export function StudioModelField({
   models,
@@ -125,7 +160,12 @@ export function StudioModelField({
   onChange,
   label,
 }: {
-  models: readonly { id: string; kind: string; loaded: boolean; size_gb?: number }[];
+  models: readonly {
+    id: string;
+    kind: string;
+    loaded: boolean;
+    size_gb?: number;
+  }[];
   value: string;
   onChange: (id: string) => void;
   label: string;
@@ -133,12 +173,7 @@ export function StudioModelField({
   if (!models.length)
     return (
       <Field label={label}>
-        <p className="text-sm text-muted-foreground" data-testid="studio-no-model">
-          {t("studio.noModel")}{" "}
-          <a className="underline" href="#/models">
-            {t("studio.noModelLink")}
-          </a>
-        </p>
+        <NoModel />
       </Field>
     );
   const picked = models.find((m) => m.id === value);
@@ -158,169 +193,368 @@ export function StudioModelField({
   );
 }
 
-/** Two-column layout: controls left, result right; stacks below 1024 px. */
+/**
+ * The controls, what they make and what was made before, on YunUI's generation workspace. The action stays in sight; where the
+ * room is narrow the part puts the stage first, so a stage with nothing in it (`empty`) is not shown there.
+ */
 export function StudioLayout({
   controls,
+  action,
+  empty = false,
+  history,
+  historyActions,
   children,
 }: {
   controls: ReactNode;
+  action: ReactNode;
+  /** Nothing made, running or failed: the stage holds its placeholder only. */
+  empty?: boolean;
+  history?: ReactNode;
+  historyActions?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-      <Card className="space-y-4 p-4 lg:self-start">{controls}</Card>
-      <div className="min-w-0 space-y-4">{children}</div>
-    </div>
+    <GenerationWorkspace
+      resizable
+      controls={controls}
+      primaryAction={action}
+      stage={
+        <div
+          className={`min-w-0 space-y-6 ${empty ? "hidden @3xl:block" : ""}`}
+        >
+          {children}
+        </div>
+      }
+      history={history}
+      historyTitle={history ? t("studio.history") : undefined}
+      historyActions={history ? historyActions : undefined}
+      labels={{ controls: t("studio.controls"), resize: t("studio.resize") }}
+    />
+  );
+}
+
+/** What is set rarely is one press away, so that the main choices and the button stay in sight. */
+export function MoreSettings({
+  children,
+  testId = "studio-more",
+}: {
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger asChild>
+        <Button size="sm" variant="ghost" data-testid={testId}>
+          <SlidersHorizontal className="size-4" />
+          {t("studio.more")}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="space-y-4 pt-3">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** The buttons over a history: clear it, and whatever else the section has. */
+export function HistoryActions({
+  count,
+  onClear,
+  children,
+}: {
+  count: number;
+  onClear: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      {count > 0 && (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={onClear}
+          data-testid="studio-clear"
+        >
+          <Trash2 className="size-4" />
+          {t("studio.clearHistory")}
+        </Button>
+      )}
+      {children}
+    </>
+  );
+}
+
+type RunFailure = { message: string; detail?: string } | null;
+
+/** A run that is going, failed or was cancelled, on YunUI's state message; nothing otherwise. */
+export function RunState({
+  busy,
+  held = false,
+  status,
+  ask,
+  onCancel,
+  error,
+  cancelled,
+  onRetry,
+  children,
+}: {
+  busy: boolean;
+  /** The run stands still for other requests: nothing on it may move. */
+  held?: boolean;
+  status?: ReactNode;
+  /** What was asked for. */
+  ask?: ReactNode;
+  onCancel?: () => void;
+  error?: RunFailure;
+  cancelled?: boolean;
+  onRetry?: () => void;
+  children?: ReactNode;
+}) {
+  const state = busy
+    ? held
+      ? "waiting"
+      : "running"
+    : error
+      ? "failed"
+      : cancelled
+        ? "cancelled"
+        : null;
+  if (!state) return null;
+  return (
+    <ResultStage
+      state={state}
+      minHeight="14rem"
+      preview={busy ? children : undefined}
+      onCancel={onCancel}
+      onRetry={onRetry}
+      icon={held ? <Hourglass aria-hidden /> : undefined}
+      error={error?.message}
+      details={error?.detail}
+      labels={{
+        running: { title: status, description: ask },
+        waiting: { title: status, description: ask },
+        failed: { title: t("studio.failed") },
+        cancelled: { title: t("studio.cancelled"), description: ask },
+        cancel: t("studio.cancel"),
+        retry: t("studio.retry"),
+      }}
+    />
   );
 }
 
 /**
  * The result area. Empty or running it holds `minH`; once it has a result (`filled`) it is as tall as the result, and a new run
- * keeps the height it had, so nothing below it moves. The status and cancel row exists only while there is something to say.
+ * keeps the height it had, so nothing below it moves.
  */
 export function ResultSlot({
   children,
-  busy,
-  held = false,
   filled = false,
-  status,
-  onCancel,
-  error,
-  cancelled,
   testId,
   minH = "min-h-80",
-}: {
+  progress,
+  ...run
+}: Omit<Parameters<typeof RunState>[0], "children"> & {
   children: ReactNode;
-  busy: boolean;
-  /** The run stands still for other requests: nothing on the card may move. */
-  held?: boolean;
+  /** What moves while the run goes on (a bar, a waveform). */
+  progress?: ReactNode;
   filled?: boolean;
-  status?: ReactNode;
-  onCancel?: () => void;
-  error?: { message: string; detail?: string } | null;
-  cancelled?: boolean;
   testId?: string;
   minH?: string;
 }) {
   const card = useRef<HTMLDivElement | null>(null);
   const kept = useRef(0);
+  const { busy } = run;
   useEffect(() => {
     if (!busy && card.current) kept.current = card.current.offsetHeight;
   });
-  const header = busy || cancelled;
   return (
-    <Card
+    <div
       ref={card}
-      className={`${filled && !busy ? "" : minH} flex flex-col gap-3 p-4`}
-      style={busy && filled && kept.current ? { minHeight: kept.current } : undefined}
+      className={`${filled && !busy ? "" : minH} flex flex-col gap-3`}
+      style={
+        busy && filled && kept.current ? { minHeight: kept.current } : undefined
+      }
       data-testid={testId}
     >
-      {header && (
-        <div className="flex min-h-8 items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
-            {busy && (held ? <Hourglass size={16} className="shrink-0" aria-hidden /> : <Spinner />)}
-            <span className="truncate">{busy ? status : t("studio.cancelled")}</span>
-          </div>
-          {busy && onCancel && (
-            <Button size="sm" variant="outline" onClick={onCancel} data-testid="studio-cancel">
-              <X className="size-4" />
-              {t("studio.cancel")}
-            </Button>
-          )}
-        </div>
-      )}
-      {error && <ErrorNote message={error.message} detail={error.detail} />}
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-    </Card>
+      <RunState {...run}>{progress}</RunState>
+      <div className="flex min-h-0 flex-1 flex-col justify-center">
+        {children}
+      </div>
+    </div>
   );
 }
 
-/** Entries of one kind from the browser history, newest first, with a reload on `refresh`. */
-export function useStudioHistory(kind: StudioKind) {
+/** Entries of one kind from the browser history (all kinds without one), newest first; read again after any write. */
+export function useStudioHistory(kind?: StudioKind) {
   const [entries, setEntries] = useState<StudioEntry[]>([]);
-  const [tick, setTick] = useState(0);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     let live = true;
-    void studioHistory()
-      .list(kind)
-      .then((rows) => live && setEntries(rows))
-      .catch(() => {});
+    let latest = 0;
+    const read = () => {
+      const turn = ++latest;
+      void studioHistory()
+        .list(kind)
+        .then((rows) => {
+          if (!live || turn !== latest) return;
+          setEntries(rows);
+          setReady(true);
+        })
+        .catch(() => {});
+    };
+    read();
+    const stop = studioHistory().subscribe(read);
     return () => {
       live = false;
+      stop();
     };
-  }, [kind, tick]);
-  const refresh = useCallback(() => setTick((n) => n + 1), []);
+  }, [kind]);
   const add = useCallback(
     async (e: Omit<StudioEntry, "id" | "kind" | "createdAt">) => {
+      const of = kind as StudioKind;
       const entry: StudioEntry = {
         ...e,
-        id: newId(kind),
-        kind,
+        id: newId(of),
+        kind: of,
         createdAt: Date.now(),
       };
       await studioHistory().put(entry);
-      refresh();
       return entry;
     },
-    [kind, refresh],
+    [kind],
   );
-  /** Rewrite one entry (a video job moving from queued to done); the list is read again. */
-  const update = useCallback(
-    async (entry: StudioEntry) => {
-      await studioHistory().put(entry);
-      refresh();
-    },
-    [refresh],
-  );
-  const remove = useCallback(
-    async (id: string) => {
-      await studioHistory().remove(id);
-      refresh();
-    },
-    [refresh],
-  );
+  /** Rewrite one entry (a video job moving from queued to done, a favourite). */
+  const update = useCallback(async (entry: StudioEntry) => {
+    await studioHistory().put(entry);
+  }, []);
+  const remove = useCallback(async (id: string) => {
+    await studioHistory().remove(id);
+  }, []);
   const clear = useCallback(async () => {
     await studioHistory().clear(kind);
-    refresh();
-  }, [kind, refresh]);
-  return { entries, add, update, remove, clear, refresh };
+  }, [kind]);
+  return { entries, ready, add, update, remove, clear };
 }
 
-/** Object URLs for the blobs of entries; revoked when the list changes. */
+/** Object URLs for the blobs of entries, one per entry for as long as it is listed (a re-read does not reload media). */
 export function useBlobUrls(entries: readonly StudioEntry[]) {
+  const made = useRef(new Map<string, string>());
   const [urls, setUrls] = useState<Record<string, string>>({});
   useEffect(() => {
-    const next: Record<string, string> = {};
-    for (const e of entries) if (e.blob) next[e.id] = URL.createObjectURL(e.blob);
-    setUrls(next);
-    return () => Object.values(next).forEach((u) => URL.revokeObjectURL(u));
+    const cache = made.current;
+    const kept = new Set<string>();
+    for (const e of entries) {
+      if (!e.blob) continue;
+      kept.add(e.id);
+      if (!cache.has(e.id)) cache.set(e.id, URL.createObjectURL(e.blob));
+    }
+    for (const [id, url] of cache)
+      if (!kept.has(id)) {
+        URL.revokeObjectURL(url);
+        cache.delete(id);
+      }
+    setUrls(Object.fromEntries(cache));
   }, [entries]);
+  useEffect(() => {
+    const cache = made.current;
+    return () => {
+      cache.forEach((u) => URL.revokeObjectURL(u));
+      cache.clear();
+    };
+  }, []);
   return urls;
 }
 
-/** The history of media results: YunUI's MediaGallery (image, video and audio tiles), with a clear action. */
+/** A tile for a record that kept words only: a sheet with lines, no picture of anything. */
+export const SHEET = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="#888" stroke-width="2" stroke-linecap="round"><path d="M34 26h24l10 10v38H34zM58 26v10h10M42 48h18M42 56h18M42 64h12"/></svg>',
+)}`;
+
+/** Every word of MediaGallery in the console's language. */
+export function galleryLabels() {
+  return {
+    download: t("studio.download"),
+    delete: t("studio.delete"),
+    preview: t("studio.view"),
+    retry: t("studio.retry"),
+    favorite: t("studio.favorite"),
+    unfavorite: t("studio.unfavorite"),
+    gridView: t("studio.gridView"),
+    listView: t("studio.listView"),
+    failed: t("studio.failed"),
+    failedShort: t("studio.failed"),
+    expired: t("studio.expired"),
+    expiredShort: t("studio.expired"),
+    processing: t("studio.working"),
+    starting: t("studio.starting"),
+    today: t("studio.today"),
+    yesterday: t("studio.yesterday"),
+    undated: t("studio.undated"),
+    date: (d: Date) =>
+      d.toLocaleDateString(getLocale(), {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      }),
+  };
+}
+
+/** Every word of FileDropzone and its list in the console's language. */
+export function dropLabels() {
+  return {
+    wrongType: t("studio.drop.wrongType"),
+    tooLarge: (limit: string) => t("studio.drop.tooLarge", { limit }),
+    tooMany: (n: number) => t("studio.drop.tooMany", { n }),
+    dismiss: (name: string) => t("studio.drop.dismiss", { name }),
+    queued: t("studio.starting"),
+    uploading: t("studio.working"),
+    done: t("studio.drop.chosen"),
+    failed: t("studio.failed"),
+    remove: (name: string) => t("studio.drop.remove", { name }),
+    retry: (name: string) => t("studio.drop.retry", { name }),
+    list: t("studio.drop.list"),
+  };
+}
+
+/**
+ * A section's history on YunUI's MediaGallery, as rows (pictures as a wall with `grid`): a sound plays in its row, a picture
+ * or a sheet of words opens when pressed. Favourites are the same ones "all works" shows.
+ */
 export function MediaHistory({
-  kind,
   entries,
+  onOpen,
   onRemove,
-  onClear,
-  onPreview,
   onDownload,
   meta,
+  grid = false,
 }: {
-  kind: "image" | "video" | "audio";
+  grid?: boolean;
   entries: readonly StudioEntry[];
+  /** Put an entry back into the page. */
+  onOpen?: (e: StudioEntry) => void;
   onRemove: (id: string) => void;
-  onClear: () => void;
-  onPreview?: (e: StudioEntry) => void;
-  onDownload: (e: StudioEntry) => void;
+  onDownload?: (e: StudioEntry) => void;
   meta?: (e: StudioEntry) => ReactNode;
 }) {
   const byId = new Map(entries.map((e) => [e.id, e]));
-  const items: MediaResult[] = entries
-    .filter((e) => e.blob)
-    .map((e) => ({ id: e.id, url: "", kind, prompt: e.title, model: e.model, meta: meta?.(e) }));
-  // the gallery asks for an address when a tile comes near the view; each is made once and released with the page
+  const kindOf = (e: StudioEntry) =>
+    e.blob && (e.kind === "speech" || e.kind === "transcribe")
+      ? ("audio" as const)
+      : ("image" as const);
+  const items: MediaResult[] = entries.map((e) => ({
+    id: e.id,
+    url: "",
+    // a record that kept words only is a written result
+    ...(!e.blob && typeof e.meta.text === "string"
+      ? { kind: "text" as const, text: e.meta.text }
+      : { kind: kindOf(e) }),
+    prompt: e.title,
+    model: e.model,
+    meta: meta?.(e),
+    date: e.createdAt,
+    favorite: e.meta.favorite === true,
+  }));
+  // the gallery asks for an address when a row comes near the view; each is made once and released with the page
   const made = useRef(new Map<string, string>());
   useEffect(() => {
     const urls = made.current;
@@ -333,39 +567,56 @@ export function MediaHistory({
     let url = made.current.get(i.id);
     const blob = byId.get(i.id)?.blob;
     if (!url && blob) made.current.set(i.id, (url = URL.createObjectURL(blob)));
-    return url ?? "";
+    return url ?? SHEET;
   };
   const pick = (f: ((e: StudioEntry) => void) | undefined) =>
-    f ? (i: MediaResult) => { const e = byId.get(i.id); if (e) f(e); } : undefined;
+    f
+      ? (i: MediaResult) => {
+          const e = byId.get(i.id);
+          if (e) f(e);
+        }
+      : undefined;
   return (
-    <div className="space-y-2" data-testid="studio-history">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium">{t("studio.history")}</h3>
-        {entries.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={onClear} data-testid="studio-clear">
-            <Trash2 className="size-4" />
-            {t("studio.clearHistory")}
-          </Button>
-        )}
-      </div>
+    <div data-testid="studio-history">
       <MediaGallery
         items={items}
         loadSrc={loadSrc}
-        {...(kind === "audio" ? { viewMode: "list" as const } : {})}
+        {...(grid ? {} : { viewMode: "list" as const, viewToggle: false })}
+        groupByDate
+        onPreview={pick(onOpen)}
+        itemActions={
+          onOpen
+            ? (i) => {
+                const e = byId.get(i.id);
+                return e && i.kind === "audio" ? (
+                  <IconButton
+                    size="sm"
+                    label={t("studio.open")}
+                    icon={<FolderOpen />}
+                    onClick={() => onOpen(e)}
+                  />
+                ) : null;
+              }
+            : undefined
+        }
+        onToggleFavorite={(i) => {
+          const e = byId.get(i.id);
+          if (e)
+            void studioHistory().put({
+              ...e,
+              meta: { ...e.meta, favorite: !i.favorite },
+            });
+        }}
         onDelete={(i) => onRemove(i.id)}
         onDownload={pick(onDownload)}
-        onPreview={pick(onPreview)}
-        empty={<p className="py-6 text-center text-sm text-muted-foreground">{t("studio.historyEmpty")}</p>}
-        labels={{
-          download: t("studio.download"),
-          delete: t("studio.delete"),
-          gridView: t("studio.gridView"),
-          listView: t("studio.listView"),
-          failed: t("studio.failed"),
-          processing: t("studio.working"),
-          starting: t("studio.starting"),
-          expired: t("studio.expired"),
-        }}
+        empty={
+          <MediaEmptyState
+            icon={History}
+            title={t("studio.historyEmptyTitle")}
+            description={t("studio.historyEmpty")}
+          />
+        }
+        labels={galleryLabels()}
       />
     </div>
   );
@@ -387,53 +638,43 @@ export const blobToB64 = (blob: Blob) =>
     r.readAsDataURL(blob);
   });
 
-/** The history of text results (transcripts, readings): a list that reopens an entry. */
-export function TextHistory({
-  entries,
-  onOpen,
-  onRemove,
-  onClear,
-  activeId,
+/** The seed of a run: typed, drawn by the dice, or cleared back to random. */
+export function SeedField({
+  value,
+  onChange,
+  ...field
 }: {
-  entries: readonly StudioEntry[];
-  onOpen: (e: StudioEntry) => void;
-  onRemove: (id: string) => void;
-  onClear: () => void;
-  activeId?: string | null;
+  value: string;
+  onChange: (value: string) => void;
+  id?: string;
 }) {
   return (
-    <div className="space-y-2" data-testid="studio-history">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium">{t("studio.history")}</h3>
-        {entries.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={onClear} data-testid="studio-clear">
-            <Trash2 className="size-4" />
-            {t("studio.clearHistory")}
-          </Button>
-        )}
-      </div>
-      {entries.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">{t("studio.historyEmpty")}</p>
-      ) : (
-        <ul className="card p-1">
-          {entries.map((e) => (
-            <li key={e.id} className="flex items-center gap-1" data-testid="studio-history-item">
-              <ListItem className="min-w-0 flex-1" selected={activeId === e.id} onClick={() => onOpen(e)}>
-                <span className="min-w-0">
-                  <span className="block truncate">{e.title}</span>
-                  <span className="block truncate text-xs font-normal text-muted-foreground">
-                    {e.model} · {formatDateTime(e.createdAt, getLocale())}
-                  </span>
-                </span>
-              </ListItem>
-              <Button size="icon" variant="ghost" aria-label={t("studio.delete")} onClick={() => onRemove(e.id)}>
-                <Trash2 className="size-4" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className="flex items-center gap-1">
+      <NumberInput
+        {...field}
+        className="min-w-0 flex-1"
+        allowEmpty
+        steppers={false}
+        min={0}
+        max={2147483647}
+        aria-label={t("studio.seed")}
+        value={value === "" ? undefined : Number(value)}
+        onChange={(v) => onChange(v === undefined ? "" : String(v))}
+        placeholder={t("studio.random")}
+      />
+      <IconButton
+        size="sm"
+        label={t("studio.seedRoll")}
+        icon={<Dices />}
+        onClick={() => onChange(String(Math.floor(Math.random() * 2 ** 31)))}
+      />
+      <IconButton
+        size="sm"
+        label={t("studio.seedClear")}
+        icon={<X />}
+        disabled={value === ""}
+        onClick={() => onChange("")}
+      />
     </div>
   );
 }
-

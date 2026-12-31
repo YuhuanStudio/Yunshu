@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { installEngine } from "./support/chat-fixture";
+import { installEngine, status } from "./support/chat-fixture";
 import { openLibrary, openParams, closeParams } from "./support/playground-ui";
 
 const composer = (page: Page) =>
@@ -109,7 +109,11 @@ test("the exported file carries the per-model defaults and import restores them"
   await page
     .getByTestId("library-transfer")
     .locator('input[type="file"]')
-    .setInputFiles({ name: "library.json", mimeType: "application/json", buffer: readFileSync(file!) });
+    .setInputFiles({
+      name: "library.json",
+      mimeType: "application/json",
+      buffer: readFileSync(file!),
+    });
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -120,4 +124,29 @@ test("the exported file carries the per-model defaults and import restores them"
       ),
     )
     .toContain('"topP":0.8');
+});
+
+test("with nothing loaded, a first chat starts on a model that can chat", async ({
+  page,
+}) => {
+  await installEngine(page);
+  const model = (id: string, kind: string) => ({
+    ...status.models[0],
+    id,
+    kind,
+    loaded: false,
+  });
+  await page.route("**/v1/yunshu/status", (route) =>
+    route.fulfill({
+      json: {
+        ...status,
+        models: [model("Z-Image-Turbo", "image"), model("Qwen3-4B", "llm")],
+      },
+    }),
+  );
+  await page.goto("/console/#/playground");
+  await expect(
+    page.locator('[data-yunui="chat-composer"]').getByText(/Qwen3/),
+  ).toBeVisible();
+  await expect(page.getByText("這個模型不能聊天")).toHaveCount(0);
 });

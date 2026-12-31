@@ -133,6 +133,49 @@ async def test_projects_come_only_from_the_configured_roots(engine, roots):
         ).status_code == 403
 
 
+async def test_the_default_folder_makes_itself_and_a_named_one_does_not(
+    engine, roots, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("YUNSHU_AGENT_ROOTS", str(tmp_path / "Typo"))
+    async with client(create_app(engine, poll=False, engine_token=TOKEN)) as c:
+        listed = (await c.get("/v1/yunshu/agent/projects")).json()
+        assert listed["roots"] == [] and not (tmp_path / "Typo").exists()
+        monkeypatch.delenv("YUNSHU_AGENT_ROOTS")
+        listed = (await c.get("/v1/yunshu/agent/projects")).json()
+        assert listed["roots"] == [str((tmp_path / "Projects").resolve())]
+
+
+async def test_a_new_project_folder_stays_inside_the_root(engine, roots):
+    root = roots.resolve()
+    async with client(create_app(engine, poll=False, engine_token=TOKEN)) as c:
+        made = await c.post("/v1/yunshu/agent/projects", json={"name": " 新網站 "})
+        assert made.status_code == 200, made.text
+        assert Path(made.json()["path"]) == root / "新網站"
+        before = sorted(root.parent.rglob("*"))
+        for bad in (
+            "新網站",
+            "",
+            " ",
+            "..",
+            ".git",
+            "../out",
+            "a/b",
+            "a\\b",
+            "a\x00",
+            "/x",
+        ):
+            r = await c.post("/v1/yunshu/agent/projects", json={"name": bad})
+            assert r.status_code == 400, bad
+        assert sorted(root.parent.rglob("*")) == before
+    async with client(
+        create_app(engine, poll=False, engine_token=TOKEN),
+        host="192.0.2.7",
+        peer="192.0.2.8",
+    ) as c:
+        r = await c.post("/v1/yunshu/agent/projects", json={"name": "lan"})
+        assert r.status_code == 403 and not (root / "lan").exists()
+
+
 # a real opencode session end to end; the adapter logic is covered by the recorded-fixture tests, this one needs the
 # binary (installed on the M5 where agentcompat runs, not on the M3 or the CI sandbox: counted in the skip budgets)
 @pytest.mark.skipif(

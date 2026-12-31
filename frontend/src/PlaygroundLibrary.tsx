@@ -2,19 +2,22 @@ import { useState } from "react";
 import type { Connection } from "./api.ts";
 import StoredChats from "./StoredChats.tsx";
 import {
+  Alert,
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   FileDropzone,
+  IconButton,
   Input,
   SegmentedTray,
   Sheet,
+  StateMessage,
 } from "@yuhuanowo/yunui";
-import { Download, MoreHorizontal, Upload } from "lucide-react";
-import { SettingRow } from "@yuhuanowo/yunui/patterns";
-import { fixed, number } from "./ui";
+import { Download, MoreHorizontal, Pencil, Trash2, Upload } from "lucide-react";
+import { SettingRow, SettingsGroup } from "@yuhuanowo/yunui/patterns";
+import { fixed, modelLabel, number } from "./ui";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import {
   BUILTIN_PRESETS,
@@ -95,136 +98,144 @@ export function PlaygroundLibrary({
           ]}
         />
         {!stored && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {t("playground.library.storageFailed")}
-          </p>
+          <div role="status">
+            <Alert variant="warning">
+              {t("playground.library.storageFailed")}
+            </Alert>
+          </div>
         )}
         {tab === "presets" ? (
           <>
-            <div aria-label={t("playground.library.tab.presets")} role="list">
-              {BUILTIN_PRESETS.map((p) => (
-                <div role="listitem" key={p.id}>
-                  <SettingRow
-                    stack={false}
-                    title={builtinName(p.id)}
-                    description={t("playground.library.builtin.summary", {
-                      temperature: fixed(p.temperature, 1),
-                    })}
-                    control={
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => onApplyBuiltin(p.id)}
-                      >
-                        {t("playground.library.preset.apply")}
-                      </Button>
-                    }
-                  />
-                </div>
-              ))}
-              {presets.map((p) => (
-                <div role="listitem" key={p.id} data-testid="saved-preset">
-                  <SettingRow
-                    stack={false}
-                    title={p.name}
-                    description={
-                      p.maxTokens == null
-                        ? t("playground.library.preset.summaryAuto", {
-                            temperature: fixed(p.temperature, 1),
-                          })
-                        : t("playground.library.preset.summary", {
-                            temperature: fixed(p.temperature, 1),
-                            tokens: number(p.maxTokens, 0),
-                          })
-                    }
-                    control={
-                      <div className="flex items-center gap-1">
+            <SettingsGroup>
+              <div aria-label={t("playground.library.tab.presets")} role="list">
+                {BUILTIN_PRESETS.map((p) => (
+                  <div role="listitem" key={p.id}>
+                    <SettingRow
+                      stack={false}
+                      title={builtinName(p.id)}
+                      description={t("playground.library.builtin.summary", {
+                        temperature: fixed(p.temperature, 1),
+                      })}
+                      control={
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => onApply(p)}
+                          onClick={() => onApplyBuiltin(p.id)}
                         >
                           {t("playground.library.preset.apply")}
                         </Button>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              aria-label={t("requests.list.moreActions")}
-                            >
-                              <MoreHorizontal size={16} />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setEditing(editing === p.id ? null : p.id);
-                                setEditName(p.name);
-                              }}
-                            >
-                              {t("playground.library.preset.edit")}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-error"
-                              onSelect={() => onDeletePreset(p.id)}
-                            >
-                              {t("playground.server.delete")}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    }
-                  />
-                  {editing === p.id && (
-                    <form
-                      className="mt-2 flex flex-wrap items-center gap-2"
-                      data-testid="preset-editor"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!editName.trim()) return;
-                        onRename(p.id, editName.trim());
-                        setEditing(null);
-                      }}
-                    >
-                      <Input
-                        className="min-w-0 flex-1"
-                        aria-label={t("playground.library.preset.rename")}
-                        value={editName}
-                        maxLength={80}
-                        onChange={(e) => setEditName(e.target.value)}
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        variant="ghost"
-                        disabled={
-                          !editName.trim() || editName.trim() === p.name
-                        }
-                      >
-                        {t("playground.library.preset.renameSave")}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          onOverwrite(p.id);
+                      }
+                    />
+                  </div>
+                ))}
+                {presets.map((p) => (
+                  <div role="listitem" key={p.id} data-testid="saved-preset">
+                    <SettingRow
+                      stack={false}
+                      title={p.name}
+                      description={[
+                        p.maxTokens == null
+                          ? t("playground.library.preset.summaryAuto", {
+                              temperature: fixed(p.temperature, 1),
+                            })
+                          : t("playground.library.preset.summary", {
+                              temperature: fixed(p.temperature, 1),
+                              tokens: number(p.maxTokens, 0),
+                            }),
+                        p.model && modelLabel(p.model),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      control={
+                        <div className="flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => onApply(p)}
+                          >
+                            {t("playground.library.preset.apply")}
+                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <IconButton
+                                size="sm"
+                                label={t("requests.list.moreActions")}
+                                icon={<MoreHorizontal size={16} />}
+                              />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  setEditing(editing === p.id ? null : p.id);
+                                  setEditName(p.name);
+                                }}
+                              >
+                                <Pencil size={14} />
+                                {t("playground.library.preset.edit")}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                className="text-error"
+                                onSelect={() => onDeletePreset(p.id)}
+                              >
+                                <Trash2 size={14} />
+                                {t("playground.server.delete")}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      }
+                    />
+                    {editing === p.id && (
+                      <form
+                        className="mt-2 flex flex-wrap items-center gap-2"
+                        data-testid="preset-editor"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!editName.trim()) return;
+                          onRename(p.id, editName.trim());
                           setEditing(null);
                         }}
                       >
-                        {t("playground.library.preset.overwrite")}
-                      </Button>
-                    </form>
-                  )}
-                </div>
-              ))}
-            </div>
+                        <Input
+                          className="min-w-0 flex-1"
+                          aria-label={t("playground.library.preset.rename")}
+                          value={editName}
+                          maxLength={80}
+                          onChange={(e) => setEditName(e.target.value)}
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          variant="ghost"
+                          disabled={
+                            !editName.trim() || editName.trim() === p.name
+                          }
+                        >
+                          {t("playground.library.preset.renameSave")}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            onOverwrite(p.id);
+                            setEditing(null);
+                          }}
+                        >
+                          {t("playground.library.preset.overwrite")}
+                        </Button>
+                      </form>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </SettingsGroup>
             {!presets.length && (
-              <p className="text-xs text-muted-foreground">
-                {t("playground.library.preset.empty")}
-              </p>
+              <StateMessage
+                status="empty"
+                size="line"
+                title={t("playground.library.preset.empty")}
+              />
             )}
             <form
               className="flex items-center gap-2"

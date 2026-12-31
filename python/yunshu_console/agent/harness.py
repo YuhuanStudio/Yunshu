@@ -1,6 +1,6 @@
 """The adapter interface between the console and one coding-agent harness.
 
-A harness (opencode, Codex, pi, dsh) runs as a subprocess in its machine mode, pointed at Yunshu's own endpoint with the
+A harness (any ACP agent) runs as a subprocess in its machine mode, pointed at Yunshu's own endpoint with the
 console's engine credential. An ``Adapter`` knows how to find and describe it (``detect``) and how to start one
 ``HarnessProcess`` for a session; the process turns the harness's output into the normalized events of ``events.py``.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 import subprocess
 from abc import ABC, abstractmethod
@@ -23,6 +24,13 @@ from yunshu_engine import paths
 
 Emit = Callable[[dict[str, Any]], None]
 
+# one line of a harness's output (a file read, a diff) can be far over asyncio's 64 KiB, and a line over the limit
+# ends the reader; every harness is spawned with this one
+LINE_LIMIT = 64 * 1024 * 1024
+
+# "build" works as before; "plan" reads only, and the harness itself must hold it to that
+MODES = ("build", "plan")
+
 
 @dataclass
 class Detection:
@@ -30,15 +38,20 @@ class Detection:
     label: str
     installed: bool
     version: str | None = None
-    command: str | None = (
-        None  # the executable that would run (path, or "npx <package>")
-    )
-    via: str | None = None  # "path" | "npx" | None
+    command: str | None = None  # the executable that would run
     install: str | None = (
         None  # the command to show the user; the console never runs it
     )
     note: str | None = None
     searched_path: str = ""
+    modes: tuple[str, ...] = ("build",)
+    # the agent is here and only this adapter is missing; ``install`` then installs the adapter alone
+    needs: str | None = None
+    # which of the settings it acts on: steps, subagents (turning them off), sandbox, map (leaving it out)
+    honours: tuple[str, ...] = ()
+    unchecked: bool = (
+        False  # newer than the version the safety results were proven with
+    )
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -47,10 +60,13 @@ class Detection:
             "installed": self.installed,
             "version": self.version,
             "command": self.command,
-            "via": self.via,
             "install": self.install,
+            "needs": self.needs,
             "note": self.note,
             "searched_path": self.searched_path,
+            "modes": list(self.modes),
+            "unchecked": self.unchecked,
+            "honours": list(self.honours),
         }
 
 
@@ -64,10 +80,18 @@ class SessionSpec:
     engine_url: str  # the engine's origin, without /v1
     api_key: str = ""
     auto_approve_edits: bool = False
+    mode: str = "build"
     context: int = 131072
     max_output: int = 32768
     reasoning: bool = False
     tools: bool = True
+    vision: bool = False  # the model sees pictures
+    # what the settings page asks of an agent; one that cannot do a thing ignores it (``Detection.honours`` says which)
+    max_steps: int | None = None
+    subagents: bool = True
+    sandbox: bool = False
+    project_map: bool = True
+    engine_tools: bool = False  # offer the engine's own MCP tools (picture, speech); off unless asked for
     home: Path = field(default_factory=lambda: paths.home() / "agent")
 
 
@@ -83,8 +107,23 @@ class HarnessProcess(ABC):
         """Launch the harness and open its event stream; raise ``HarnessError`` with a user-readable message."""
 
     @abstractmethod
-    async def send(self, text: str) -> None:
-        """Hand the harness one user turn; returns once it is accepted (events stream afterwards)."""
+    async def send(self, text: str, attachments: list[Any] | None = None) -> None:
+        """Hand the harness one user turn; returns once it is accepted (events stream afterwards). ``attachments`` are
+        content blocks built by ``attach``."""
+
+    def attach(
+        self, attachments: list[dict[str, Any]]
+    ) -> tuple[list[Any], list[dict[str, str]]]:
+        """The person's files as this agent can take them, and for each how it goes (``inline`` or ``link``)."""
+        if attachments:
+            raise HarnessError("This agent takes no attachments.")
+        return [], []
+
+    async def set_mode(self, mode: str) -> None:
+        """Change mode between messages; an adapter with a plan mode overrides this and raises if it cannot enforce it."""
+        if mode != "build":
+            raise HarnessError("This agent has no plan mode.")
+        self.spec.mode = mode
 
     @abstractmethod
     async def answer(self, approval_id: str, decision: str) -> None:
@@ -106,66 +145,58 @@ class HarnessError(RuntimeError):
 class Adapter(ABC):
     name: str
     label: str
-    package: str | None = None  # npm package, for the install hint and the npx fallback
     binary: str = ""
     version_args: tuple[str, ...] = ("--version",)
+    modes: tuple[str, ...] = ("build",)
+    checked: str = ""  # the version the safety results were proven with
+    honours: tuple[str, ...] = ()
 
     @abstractmethod
     def create(self, spec: SessionSpec, emit: Emit) -> HarnessProcess: ...
 
     def install_hint(self) -> str | None:
-        return f"npm install -g {self.package}" if self.package else None
+        return None
 
-    def executable(self) -> tuple[list[str], str | None]:
-        """The argv prefix that runs the harness and how it was found (``path`` / ``npx`` / None)."""
-        found = shutil.which(self.binary, path=search_path())
-        if found:
-            return [found], "path"
-        if self.package and shutil.which("npx", path=search_path()):
-            return [
-                shutil.which("npx", path=search_path()) or "npx",
-                "--yes",
-                self.package,
-            ], "npx"
-        return [], None
+    def version_env(self) -> dict[str, str]:
+        return clean_env()
+
+    def version_path(self, path: str) -> str:
+        return path
+
+    def executable(self) -> str | None:
+        """The installed program; the console downloads nothing."""
+        return shutil.which(self.binary, path=search_path())
 
     def detect(self) -> Detection:
-        argv, via = self.executable()
-        if via == "path":
-            return Detection(
-                self.name,
-                self.label,
-                True,
-                _version([*argv, *self.version_args]),
-                argv[0],
-                "path",
-                None,
-                searched_path=search_path(),
-            )
-        if via == "npx":
-            # Not installed: usable through npx (downloaded on first run), which is offered, never done silently.
-            return Detection(
-                self.name,
-                self.label,
-                False,
-                None,
-                f"npx {self.package}",
-                "npx",
-                self.install_hint(),
-                "Not installed. npx can fetch it on first use.",
-                search_path(),
-            )
+        path = self.executable()
+        version = (
+            _version([self.version_path(path), *self.version_args], self.version_env())
+            if path
+            else None
+        )
+        # "codex-acp 2.18.0" and the like: the number is what the page shows and compares
+        number = re.search(r"\d+\.\d+[\w.+-]*", version or "")
+        version = number[0] if number else version
         return Detection(
             self.name,
             self.label,
-            False,
-            None,
-            None,
-            None,
-            self.install_hint(),
-            "Not installed.",
+            bool(path),
+            version,
+            path,
+            None if path else self.install_hint(),
+            None if path else "Not installed.",
             search_path(),
+            self.modes,
+            unchecked=newer_major(version, self.checked),
+            honours=self.honours,
         )
+
+
+def newer_major(installed: str | None, checked: str) -> bool:
+    """Whether the installed version's major number is above the one the safety results were proven with."""
+    found = re.search(r"(\d+)\.\d+", installed or "")
+    proven = re.search(r"(\d+)\.\d+", checked)
+    return bool(found and proven and int(found[1]) > int(proven[1]))
 
 
 @lru_cache(maxsize=1)
@@ -196,10 +227,10 @@ def search_path() -> str:
     return os.pathsep.join(dict.fromkeys(p for p in parts if p))
 
 
-def _version(argv: list[str]) -> str | None:
+def _version(argv: list[str], env: dict[str, str] | None = None) -> str | None:
     try:
         out = subprocess.run(
-            argv, capture_output=True, text=True, timeout=10, env=clean_env()
+            argv, capture_output=True, text=True, timeout=10, env=env or clean_env()
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -247,7 +278,7 @@ async def read_lines(
 
 
 async def stop_tree(proc: asyncio.subprocess.Process, grace: float = 3.0) -> None:
-    """End a harness and everything it started (npx and node wrappers leave children): its whole process group.
+    """End a harness and everything it started (node wrappers leave children): its whole process group.
 
     Harnesses are spawned with ``start_new_session=True``, so the group id is the pid."""
     await process_group.stop(proc, grace, 2.0)

@@ -566,11 +566,6 @@ export function pushedPayload(
   return entry ? { data: entry.data, headers: feed.headers } : undefined;
 }
 
-export function pushStats(connection: Conn): PushStats | null {
-  const f = feeds.get(keyOf(connection));
-  return f ? { ...f.stats, live: f.connected } : null;
-}
-
 /** For the browser tests and the measurement scripts: every feed's counters on `window`. */
 export function exposePushStats() {
   (globalThis as { __yunshuPush?: () => unknown }).__yunshuPush = () =>

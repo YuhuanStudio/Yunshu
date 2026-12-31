@@ -1,12 +1,15 @@
+import { Reasoned } from "./Reasoned";
+import { detailsLabels } from "./copy-labels.ts";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { AdminKeyButton } from "./AdminKeyButton";
 import { isEmptyValue, pairText } from "./pair-text.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import { PageHead } from "./PageHead";
 import { useRouteAction } from "./useRouteAction";
-import { Details } from "./Details";
 import { downloadFailure } from "./load-failure.ts";
 import { t } from "./i18n/index.ts";
 import {
+  Alert,
   Badge,
   Button,
   Dialog,
@@ -14,17 +17,17 @@ import {
   DialogDescription,
   DialogTitle,
   Card,
-  EmptyState,
+  IconButton,
   Input,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Progress,
   Field,
+  StateMessage,
 } from "@yuhuanowo/yunui";
 import { ModelEntity } from "@yuhuanowo/yunui/model";
 import {
-  Banner,
   DashboardPage,
   DataTable,
   type DataTableColumn,
@@ -54,19 +57,18 @@ import {
   type DownloadRequest,
 } from "./admin-models-api";
 import { useDownloads } from "./admin-hooks";
+import { tableLabels } from "./data-table-labels";
 import { useMinWidth } from "./ui";
 import { bytesText, rateText } from "./byte-format";
 import { detailText } from "./errors";
 import { ByteValue } from "./ByteValue";
 import { HubSearch } from "./HubSearch";
 import { FitLines, useRepoFit } from "./DownloadFit";
-import { Reasoned } from "./Reasoned";
 import { StatusDot, type StatusTone } from "./StatusDot";
 import {
   elapsed,
   fixed,
   LocalModelIcon,
-  SectionCard,
   UnavailableNotice,
   type Engine,
 } from "./ui";
@@ -118,17 +120,15 @@ function RowAction({
   children: ReactNode;
 }) {
   return (
-    <Button
-      size="icon"
-      variant="ghost"
-      className="h-8 w-8"
+    <IconButton
+      size="sm"
       disabled={busy}
-      aria-label={`${label} ${repo}`}
+      label={`${label} ${repo}`}
       title={label}
+      tooltip={false}
+      icon={children}
       onClick={onClick}
-    >
-      {children}
-    </Button>
+    />
   );
 }
 
@@ -154,11 +154,12 @@ function jobColumns({
       header: t("downloads.col.repo"),
       resizable: false,
       minWidth: 72,
+      card: "title",
       cell: (job) => (
         <span title={job.repo}>
           <ModelEntity
             layout={wide ? "inline" : "stacked"}
-            icon={<LocalModelIcon id={job.repo} size={28} />}
+            icon={<LocalModelIcon id={job.repo} size={20} />}
             name={
               // a phone has no room for the owner: without it the rows stay tellable apart
               <>
@@ -181,6 +182,7 @@ function jobColumns({
     {
       id: "state",
       header: t("downloads.col.state"),
+      card: "aside",
       width: "content",
       align: "center",
       cell: (job) => <JobState job={job} />,
@@ -188,6 +190,7 @@ function jobColumns({
     {
       id: "progress",
       header: t("downloads.col.progress"),
+      card: "line",
       width: "content",
       align: "right",
       cell: (job) => {
@@ -197,15 +200,22 @@ function jobColumns({
         return (
           <div data-testid="download-stats">
             {active || paused || job.state === "done" ? (
-              <div className="relative ml-auto w-fit min-w-14 sm:min-w-28">
+              <div
+                className={
+                  wide
+                    ? "relative ml-auto w-fit min-w-28"
+                    : "flex w-full flex-col gap-1"
+                }
+              >
                 <div>
-                  {isEmptyValue(job.bytesDone) && isEmptyValue(job.bytesTotal) ? (
+                  {isEmptyValue(job.bytesDone) &&
+                  isEmptyValue(job.bytesTotal) ? (
                     // nothing known yet: one dash, not "— / —"
                     <span className="text-muted-foreground">—</span>
                   ) : (
                     <>
                       <ByteValue bytes={job.bytesDone} />
-                      <span className="hidden text-xs text-muted-foreground sm:inline">
+                      <span className="text-xs text-muted-foreground">
                         {" / "}
                         <ByteValue bytes={job.bytesTotal} />
                       </span>
@@ -214,14 +224,20 @@ function jobColumns({
                 </div>
                 {pct != null ? (
                   <Progress
-                    className="absolute left-0 right-0 top-full mt-1 h-1"
+                    className={
+                      wide ? "absolute left-0 right-0 top-full mt-1" : "w-full"
+                    }
                     value={pct}
                     label={t("downloads.progressAria", { repo: job.repo })}
                   />
                 ) : (
                   active && (
                     <Progress
-                      className="absolute left-0 right-0 top-full mt-1 h-1"
+                      className={
+                        wide
+                          ? "absolute left-0 right-0 top-full mt-1"
+                          : "w-full"
+                      }
                       indeterminate
                       label={t("downloads.progressAria", { repo: job.repo })}
                     />
@@ -238,6 +254,7 @@ function jobColumns({
     {
       id: "speed",
       header: t("downloads.col.speed"),
+      card: "meta",
       width: "content",
       align: "right",
       hideBelow: 640,
@@ -264,6 +281,7 @@ function jobColumns({
     {
       id: "files",
       header: t("downloads.col.files"),
+      card: "meta",
       width: "content",
       align: "right",
       hideBelow: 800,
@@ -279,6 +297,7 @@ function jobColumns({
       id: "actions",
       header: <span className="sr-only">{t("downloads.col.actions")}</span>,
       label: t("downloads.col.actions"),
+      card: "line",
       width: "content",
       align: "right",
       cell: (job) => {
@@ -318,24 +337,20 @@ function jobColumns({
               </div>
             ) : resumable ? (
               <Reasoned reason={busy ? t("downloads.busyReason") : null}>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-8 w-8"
-                  disabled={busy}
-                  aria-label={`${t("downloads.resume")} ${job.repo}`}
-                  title={t("downloads.resume")}
+                <RowAction
+                  label={t("downloads.resume")}
+                  repo={job.repo}
+                  busy={busy}
                   onClick={() => onResume(job)}
                 >
-                  <RotateCcw size={14} />
-                </Button>
+                  <RotateCcw />
+                </RowAction>
               </Reasoned>
             ) : job.state === "done" && job.registered ? (
               <Button
                 asChild
-                size="icon"
+                size="sm"
                 variant="ghost"
-                className="h-8 w-8"
                 title={t("downloads.openModel")}
               >
                 <a
@@ -376,37 +391,32 @@ function JobState({ job }: { job: DownloadJob }) {
       },
   ].filter(Boolean) as { tone: string; text: string }[];
   return (
-        <div
-      data-state-cell=""
-      className="flex items-center justify-center gap-1"
-    >
-          <StatusDot tone={jobTone(job)} label={jobLabel(job)} />
-          {notes.length > 0 && (
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-6 w-6"
-                  aria-label={t("downloads.details")}
-                  title={t("downloads.details")}
-                >
-                  <Info size={13} />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-72 space-y-2 text-xs">
-                {notes.map((n) => (
-                  <p
-                    key={n.text}
-                    className={`break-words ${n.tone === "error" ? "text-error" : "text-muted-foreground"} ${n.tone === "mono" ? "font-mono" : ""}`}
-                  >
-                    {n.text}
-                  </p>
-                ))}
-              </PopoverContent>
-            </Popover>
-          )}
-        </div>
+    <div data-state-cell="" className="flex items-center justify-center gap-1">
+      <StatusDot tone={jobTone(job)} label={jobLabel(job)} />
+      {notes.length > 0 && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <IconButton
+              size="sm"
+              tooltip={false}
+              label={t("downloads.details")}
+              title={t("downloads.details")}
+              icon={<Info />}
+            />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-72 space-y-2">
+            {notes.map((n) => (
+              <p
+                key={n.text}
+                className={`break-words ${n.tone === "error" ? "text-error" : "text-muted-foreground"} ${n.tone === "mono" ? "font-mono" : ""}`}
+              >
+                {n.text}
+              </p>
+            ))}
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
   );
 }
 
@@ -541,11 +551,11 @@ export default function Downloads({
         description={t("downloads.description")}
       />
       <SectionCard
-        icon={Download}
+        icon={<Download />}
         title={t("downloads.add.title")}
         description={t("downloads.add.description")}
       >
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit} className="space-y-3">
           <HubSearch
             connection={connection}
             online={online}
@@ -554,7 +564,7 @@ export default function Downloads({
               setFocusRepo((n) => n + 1);
             }}
           />
-          <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="grid items-start gap-3 @min-[42rem]/page:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_minmax(0,3fr)]">
             <Field
               id="dl-repo"
               label={t("downloads.add.repo")}
@@ -581,51 +591,48 @@ export default function Downloads({
                 spellCheck={false}
               />
             </Field>
+            <Field
+              id="dl-patterns"
+              label={t("downloads.add.patterns")}
+              hint={t("downloads.add.patternsHint")}
+            >
+              <Input
+                value={patterns}
+                onChange={(e) => setPatterns(e.target.value)}
+                placeholder="*.safetensors, *.json" // i18n-ignore
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
           </div>
-          <Field
-            id="dl-patterns"
-            label={t("downloads.add.patterns")}
-            hint={t("downloads.add.patternsHint")}
-          >
-            <Input
-              value={patterns}
-              onChange={(e) => setPatterns(e.target.value)}
-              placeholder="*.safetensors, *.json" // i18n-ignore
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </Field>
           {fit && <FitLines fit={fit} />}
           <div className="flex flex-wrap items-center gap-3">
-            <Reasoned
-              reason={
+            <Button
+              disabledReason={
                 !online
                   ? t("downloads.offlineReason")
                   : !valid
                     ? t("downloads.add.needRepo")
-                    : null
+                    : undefined
               }
+              type="submit"
+              disabled={!online || !valid || pending}
             >
-              <Button type="submit" disabled={!online || !valid || pending}>
-                <Download size={14} />
-                {pending
-                  ? t("downloads.add.checking")
-                  : t("downloads.add.start")}
-              </Button>
-            </Reasoned>
+              <Download size={14} />
+              {pending ? t("downloads.add.checking") : t("downloads.add.start")}
+            </Button>
             <span className="text-xs text-muted-foreground">
               {t("downloads.add.free")} <ByteValue bytes={free} />
             </span>
           </div>
           {shortfall && (
-            <div className="space-y-2" data-testid="disk-shortfall">
-              <Banner tone="critical" title={t("downloads.disk.title")} />
-              <p className="text-sm">
+            <div data-testid="disk-shortfall">
+              <Alert variant="error" title={t("downloads.disk.title")}>
                 {t("downloads.disk.body", {
                   needed: bytesText(shortfall.needed),
                   free: bytesText(shortfall.free),
                 })}
-              </p>
+              </Alert>
             </div>
           )}
           {notice && (
@@ -634,16 +641,14 @@ export default function Downloads({
             </p>
           )}
           {error && !shortfall && (
-            <div role="alert" className="text-sm text-error">
-              <p>{error.message}</p>
-              {detailText(error) && (
-                <Details label={t("downloads.details")}>
-                  <p className="mt-1 whitespace-pre-wrap break-words">
-                    {detailText(error)}
-                  </p>
-                </Details>
-              )}
-            </div>
+            <Alert
+              role="alert"
+              variant="error"
+              details={detailText(error) || undefined}
+              detailsLabels={detailsLabels()}
+            >
+              {error.message}
+            </Alert>
           )}
         </form>
         <Dialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
@@ -669,37 +674,42 @@ export default function Downloads({
           </DialogContent>
         </Dialog>
       </SectionCard>
-      <Card className="overflow-hidden p-0">
-        {data && data.jobs.length > 0 ? (
-          <DataTable
-            label={t("shell.page.downloads")}
-            columns={jobColumns({
-              wide,
-              busy: pending,
-              onCancel: (x) => void cancel(x),
-              onResume: resume,
-              onPause: (j) => void act(pauseDownload, j),
-              onFirst: (j) => void act(downloadFirst, j),
-            })}
-            rows={data.jobs}
-            rowProps={(j) => ({
-              "data-testid": "download-row",
-              "data-state": j.state,
-            })}
-            rowHeight={52}
-            columnMenu={false}
-          />
-        ) : (
-          <EmptyState
-            size="inline"
-            icon={<Download size={22} />}
+      {data && data.jobs.length > 0 ? (
+        <DataTable
+          label={t("shell.page.downloads")}
+          columns={jobColumns({
+            wide,
+            busy: pending,
+            onCancel: (x) => void cancel(x),
+            onResume: resume,
+            onPause: (j) => void act(pauseDownload, j),
+            onFirst: (j) => void act(downloadFirst, j),
+          })}
+          rows={data.jobs}
+          rowProps={(j) => ({
+            "data-testid": "download-row",
+            "data-state": j.state,
+          })}
+          rowLabel={(j) => j.repo}
+          labels={tableLabels()}
+          rowHeight={52}
+          columnMenu={false}
+          // a phone cannot hold the figures beside the name: each job is a card
+          responsive
+        />
+      ) : (
+        <Card className="overflow-hidden p-0">
+          <StateMessage
+            size="panel"
+            status={data ? "empty" : "loading"}
+            icon={data ? <Download /> : undefined}
             title={
               data ? t("downloads.emptyTitle") : t("downloads.loadingTitle")
             }
             description={data ? t("downloads.emptyDescription") : undefined}
           />
-        )}
-      </Card>
+        </Card>
+      )}
       {data?.modelsDir && (
         <p className="text-xs text-muted-foreground">
           {t("downloads.dir")}{" "}

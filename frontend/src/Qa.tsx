@@ -1,30 +1,19 @@
+import { StatCard } from "@yuhuanowo/yunui/patterns";
+import { SectionCard } from "@yuhuanowo/yunui/patterns";
 import { CodeBlock } from "./LazyCodeBlock";
 import Quality from "./Quality";
 import { pairText } from "./pair-text.ts";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PageHead } from "./PageHead";
-import {
-  Card,
-  EmptyState,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  StatusIndicator,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
-  Field,
-} from "@yuhuanowo/yunui";
+import { Card, StateMessage, StatusIndicator, Field } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
-  SectionRow,
-  StatCard,
-  StatGrid,
+  DataTable,
+  type DataTableColumn,
+  DetailList,
+  DetailRow,
+  DisclosureCard,
+  GroupLabel,
 } from "@yuhuanowo/yunui/patterns";
 import { ClipboardCheck, Layers, ListChecks, Timer } from "lucide-react";
 import type { Connection } from "./api";
@@ -35,6 +24,7 @@ import {
   isGreen,
   trendDelta,
   worstStatus,
+  type QaAb,
   type QaCell,
   type QaCoverageRun,
   type QaRun,
@@ -52,10 +42,12 @@ import {
 import { dateTime, number, percent } from "./i18n/format";
 import { has, t, tr } from "./i18n/index.ts";
 import QaLine from "./QaLine";
-import { SectionCard } from "./ui";
-import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { nameOf } from "./model-directory";
+import { SmallSelect, TileGrid } from "./ui";
+import { tableLabels } from "./data-table-labels";
 import { Details } from "./Details";
 import { StatusDot } from "./StatusDot";
+import { ModelInline } from "./ModelName";
 
 const tone = (status: string | null) =>
   status == null
@@ -114,6 +106,94 @@ function cellCounts(run: QaRun) {
 const short = (commit: string | null, fallback: string) =>
   commit ? commit.slice(0, 8) : fallback;
 
+const Mono = ({ children }: { children: ReactNode }) => (
+  <span className="font-mono text-xs">{children}</span>
+);
+
+/** A numeric column: right-aligned mono figures, as wide as its widest value. */
+function figure<Row>(
+  id: string,
+  header: string,
+  cell: (row: Row) => ReactNode,
+  more: Partial<DataTableColumn<Row>> = {},
+): DataTableColumn<Row> {
+  return {
+    id,
+    header,
+    align: "right",
+    width: "content",
+    cell: (row) => (
+      <span className="whitespace-nowrap font-mono tabular-nums">
+        {cell(row)}
+      </span>
+    ),
+    ...more,
+  };
+}
+
+/** The column that names the row: it takes the room the figures leave. */
+function named<Row>(
+  id: string,
+  header: string,
+  text: (row: Row) => ReactNode,
+): DataTableColumn<Row> {
+  return {
+    id,
+    header,
+    minWidth: 120,
+    resizable: false,
+    cell: (row) => <Mono>{text(row)}</Mono>,
+  };
+}
+
+/** One verified item: its verdict and name on the header, the reasons (and the raw probe summary) inside. */
+function CellCard({ cell: c, probes }: { cell: QaCell; probes?: boolean }) {
+  const facts = [
+    c.model ? nameOf(c.model) : null,
+    c.variant && c.variant !== "default" ? c.variant : null,
+    c.wallS != null ? t("qa.seconds", { n: number(c.wallS, 2) }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <DisclosureCard
+      title={
+        <span className="inline-flex max-w-full items-center gap-2">
+          <StatusIndicator status={tone(c.status)}>
+            {statusText(c.status)}
+          </StatusIndicator>
+          <Mono>{c.id}</Mono>
+        </span>
+      }
+      summary={facts}
+      defaultOpen={!isGreen(c.status)}
+    >
+      <div className="space-y-1 text-xs text-muted-foreground">
+        {facts && <p className="break-words">{facts}</p>}
+        {c.reasons.map((r, j) => (
+          <p key={j} className="break-words">
+            {r}
+          </p>
+        ))}
+        {probes && c.probes != null && (
+          <Details label={t("qa.receipts.probes")}>
+            <CodeBlock language="json">
+              {JSON.stringify(c.probes, null, 2)}
+            </CodeBlock>
+          </Details>
+        )}
+      </div>
+    </DisclosureCard>
+  );
+}
+
+const Loading = () => (
+  <StateMessage status="loading" size="line" title={t("qa.loading")} />
+);
+
+type Row = QaAb["comparison"][number]["rows"][number];
+type Arm = QaAb["arms"][number];
+
 /** An A/B run: the two commits, the suite, the GPU time, and per stage the paired change and noise of each metric. */
 function AbSection({
   connection,
@@ -127,62 +207,42 @@ function AbSection({
   return (
     <div data-testid="qa-ab">
       <SectionCard
-        icon={Layers}
+        icon={<Layers />}
         title={t("qa.ab.title")}
         description={t("qa.ab.description")}
       >
         {!d ? (
-          <p className="text-sm text-muted-foreground">{t("qa.loading")}</p>
+          <Loading />
         ) : (
-          <div className="space-y-5">
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  {t("qa.ab.base")}
-                </dt>
-                <dd className="font-mono text-xs" data-testid="qa-ab-base">
-                  {d.base ? d.base.slice(0, 8) : t("qa.ab.unknownBase")}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  {t("qa.ab.candidate")}
-                </dt>
-                <dd className="font-mono text-xs">
-                  {short(d.candidate, d.runId)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  {t("qa.ab.suite")}
-                </dt>
-                <dd>{d.suite ?? "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  {t("qa.ab.label")}
-                </dt>
-                <dd>{d.label ?? "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  {t("qa.ab.gpu")}
-                </dt>
-                <dd className="tabular-nums">
-                  {d.gpuS == null
+          <div className="space-y-5 py-2">
+            <DetailList ariaLabel={t("qa.ab.title")}>
+              <DetailRow
+                label={t("qa.ab.base")}
+                value={
+                  <span data-testid="qa-ab-base">
+                    {d.base ? d.base.slice(0, 8) : t("qa.ab.unknownBase")}
+                  </span>
+                }
+              />
+              <DetailRow
+                label={t("qa.ab.candidate")}
+                value={short(d.candidate, d.runId)}
+              />
+              <DetailRow label={t("qa.ab.suite")} value={d.suite ?? "—"} />
+              <DetailRow label={t("qa.ab.label")} value={d.label ?? "—"} />
+              <DetailRow
+                label={t("qa.ab.gpu")}
+                value={
+                  d.gpuS == null
                     ? "—"
-                    : t("qa.ab.minutes", { n: number(d.gpuS / 60, 1) })}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  {t("qa.ab.loads")}
-                </dt>
-                <dd className="tabular-nums">
-                  {d.loads == null ? "—" : number(d.loads, 0)}
-                </dd>
-              </div>
-            </dl>
+                    : t("qa.ab.minutes", { n: number(d.gpuS / 60, 1) })
+                }
+              />
+              <DetailRow
+                label={t("qa.ab.loads")}
+                value={d.loads == null ? "—" : number(d.loads, 0)}
+              />
+            </DetailList>
             {d.comparison.map((st) => (
               <div
                 key={st.stage}
@@ -190,7 +250,7 @@ function AbSection({
                 data-testid="qa-ab-stage"
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs">{st.stage}</span>
+                  <Mono>{st.stage}</Mono>
                   <Verdict status={st.status} />
                 </div>
                 {st.reasons.map((r) => (
@@ -202,109 +262,76 @@ function AbSection({
                   </p>
                 ))}
                 {st.rows.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    {t("qa.ab.noRows")}
-                  </p>
+                  <StateMessage size="line" title={t("qa.ab.noRows")} />
                 ) : (
-                  <Table
-                    scrollLabel={`${t("qa.ab.title")} ${st.stage}`}
-                    className={TABLE_CLASS}
-                  >
-                    <Thead>
-                      <Tr>
-                        <Th className="w-full">{t("qa.ab.metric")}</Th>
-                        <Th className="w-[1%] whitespace-nowrap" align="right">
-                          {t("qa.ab.context")}
-                        </Th>
-                        <Th className="w-[1%] whitespace-nowrap" align="right">
-                          {t("qa.ab.delta")}
-                        </Th>
-                        <Th className="w-[1%] whitespace-nowrap" align="right">
-                          {t("qa.ab.noise")}
-                        </Th>
-                        <Th className="w-[1%] whitespace-nowrap" align="right">
-                          {t("qa.ab.samples")}
-                        </Th>
-                      </Tr>
-                    </Thead>
-                    <Tbody>
-                      {st.rows.map((r) => (
-                        <Tr
-                          key={`${r.metric}@${r.ctx ?? ""}`}
-                          data-testid="qa-ab-row"
-                        >
-                          <Td className={ENTITY_CELL}>
-                            <span className="block truncate font-mono text-xs">
-                              {r.metric}
-                            </span>
-                          </Td>
-                          <Td className={NUM_CELL}>{r.ctx ?? "—"}</Td>
-                          <Td className={NUM_CELL}>
-                            {r.deltaPct == null
-                              ? "—"
-                              : `${number(r.deltaPct, 2)} %`}
-                          </Td>
-                          <Td className={`${NUM_CELL} text-muted-foreground`}>
-                            {r.noisePct == null
-                              ? "—"
-                              : `±${number(r.noisePct, 2)} %`}
-                          </Td>
-                          <Td className={NUM_CELL}>
-                            {r.n == null ? "—" : number(r.n, 0)}
-                          </Td>
-                        </Tr>
-                      ))}
-                    </Tbody>
-                  </Table>
+                  <DataTable
+                    label={`${t("qa.ab.title")} ${st.stage}`}
+                    labels={tableLabels()}
+                    columnMenu={false}
+                    rows={st.rows}
+                    rowId={(r) => `${r.metric}@${r.ctx ?? ""}`}
+                    rowProps={() => ({ "data-testid": "qa-ab-row" })}
+                    columns={[
+                      named("metric", t("qa.ab.metric"), (r: Row) => r.metric),
+                      figure(
+                        "context",
+                        t("qa.ab.context"),
+                        (r: Row) => r.ctx ?? "—",
+                      ),
+                      figure("delta", t("qa.ab.delta"), (r: Row) =>
+                        r.deltaPct == null ? "—" : `${number(r.deltaPct, 2)} %`,
+                      ),
+                      figure("noise", t("qa.ab.noise"), (r: Row) =>
+                        r.noisePct == null
+                          ? "—"
+                          : `±${number(r.noisePct, 2)} %`,
+                      ),
+                      figure("samples", t("qa.ab.samples"), (r: Row) =>
+                        r.n == null ? "—" : number(r.n, 0),
+                      ),
+                    ]}
+                  />
                 )}
               </div>
             ))}
             {d.arms.length > 0 && (
               <div className="space-y-2">
                 <h3 className="text-sm font-medium">{t("qa.ab.arms")}</h3>
-                <Table scrollLabel={t("qa.ab.arms")} className={TABLE_CLASS}>
-                  <Thead>
-                    <Tr>
-                      <Th className="w-full">{t("qa.ab.arm")}</Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("qa.ab.round")}
-                      </Th>
-                      <Th className="whitespace-nowrap w-[1%]">
-                        {t("qa.ab.cell")}
-                      </Th>
-                      <Th className="text-center w-[1%] whitespace-nowrap">
-                        {t("qa.runs.verdict")}
-                      </Th>
-                      <Th className="w-[1%] whitespace-nowrap" align="right">
-                        {t("qa.ab.wall")}
-                      </Th>
-                    </Tr>
-                  </Thead>
-                  <Tbody>
-                    {d.arms.map((a, i) => (
-                      <Tr
-                        key={`${a.arm}.${a.round}.${a.cell}.${i}`}
-                        data-testid="qa-ab-arm"
-                      >
-                        <Td className={ENTITY_CELL}>
-                          <span className="block truncate font-mono text-xs">
-                            {a.arm}
-                          </span>
-                        </Td>
-                        <Td className={NUM_CELL}>{a.round ?? "—"}</Td>
-                        <Td className="whitespace-nowrap font-mono text-xs">
-                          {a.cell}
-                        </Td>
-                        <Td className="text-center" data-state-cell="">
-                          <VerdictDot status={a.status} />
-                        </Td>
-                        <Td className={NUM_CELL}>
-                          {a.wallS == null ? "—" : number(a.wallS, 1)}
-                        </Td>
-                      </Tr>
-                    ))}
-                  </Tbody>
-                </Table>
+                <DataTable
+                  label={t("qa.ab.arms")}
+                  labels={tableLabels()}
+                  columnMenu={false}
+                  rows={d.arms.map((a, i) => ({
+                    ...a,
+                    key: `${a.arm}.${a.round}.${a.cell}.${i}`,
+                  }))}
+                  rowId={(a) => a.key}
+                  rowProps={() => ({ "data-testid": "qa-ab-arm" })}
+                  columns={[
+                    named("arm", t("qa.ab.arm"), (a: Arm) => a.arm),
+                    figure(
+                      "round",
+                      t("qa.ab.round"),
+                      (a: Arm) => a.round ?? "—",
+                    ),
+                    {
+                      id: "cell",
+                      header: t("qa.ab.cell"),
+                      width: "content",
+                      cell: (a: Arm) => <Mono>{a.cell}</Mono>,
+                    },
+                    {
+                      id: "verdict",
+                      header: t("qa.runs.verdict"),
+                      width: "content",
+                      align: "center",
+                      cell: (a: Arm) => <VerdictDot status={a.status} />,
+                    },
+                    figure("wall", t("qa.ab.wall"), (a: Arm) =>
+                      a.wallS == null ? "—" : number(a.wallS, 1),
+                    ),
+                  ]}
+                />
               </div>
             )}
           </div>
@@ -317,61 +344,27 @@ function AbSection({
 /** Every cell of the run with its verdict and reasons; the raw probe summary is collapsed under each cell. */
 function Receipts({ cells }: { cells: QaCell[] }) {
   return (
-    <SectionCard
-      icon={ClipboardCheck}
-      title={t("qa.receipts.title")}
-      description={t("qa.receipts.description")}
-    >
+    <section>
+      <GroupLabel
+        as="h2"
+        title={t("qa.receipts.title")}
+        description={t("qa.receipts.description")}
+      />
       {cells.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("qa.receipts.none")}</p>
+        <StateMessage size="line" title={t("qa.receipts.none")} />
       ) : (
-        <ul className="divide-y divide-border" data-testid="qa-receipts">
+        <div className="space-y-2" data-testid="qa-receipts">
           {cells.map((c, i) => (
-            <li
+            <div
               key={`${c.id}.${c.model}.${c.variant}.${i}`}
-              className="space-y-1 py-2 text-sm"
               data-testid="qa-receipt"
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <Verdict status={c.status} />
-                <span className="font-mono text-xs">{c.id}</span>
-                {c.model && (
-                  <span className="text-xs text-muted-foreground">
-                    {c.model}
-                  </span>
-                )}
-                {c.variant && c.variant !== "default" && (
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {c.variant}
-                  </span>
-                )}
-                {c.wallS != null && (
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {t("qa.seconds", { n: number(c.wallS, 2) })}
-                  </span>
-                )}
-              </div>
-              {c.reasons.length > 0 && (
-                <ul className="ml-6 list-disc space-y-0.5 text-xs text-muted-foreground">
-                  {c.reasons.map((r, j) => (
-                    <li key={j} className="break-words">
-                      {r}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {c.probes != null && (
-                <Details className="ml-6" label={t("qa.receipts.probes")}>
-                  <CodeBlock language="json">
-                    {JSON.stringify(c.probes, null, 2)}
-                  </CodeBlock>
-                </Details>
-              )}
-            </li>
+              <CellCard cell={c} probes />
+            </div>
           ))}
-        </ul>
+        </div>
       )}
-    </SectionCard>
+    </section>
   );
 }
 
@@ -408,78 +401,53 @@ function TrendChart({
     value: number;
     noise: number | null;
   }) =>
-    `${short(p.commit, p.runId)} · ${p.time == null ? "—" : dateTime(p.time)} · ${number(p.value, 3)}${data?.unit ? ` ${data.unit}` : ""}`;
+    `${short(p.commit, p.runId)} · ${p.time == null ? "—" : dateTime(p.time * 1000)} · ${number(p.value, 3)}${data?.unit ? ` ${data.unit}` : ""}`;
   const last = points[points.length - 1];
   return (
     <SectionCard
-      icon={Timer}
+      icon={<Timer />}
       title={t("qa.chart.title")}
       description={t("qa.chart.description")}
     >
       <div className="mb-3 flex flex-wrap gap-4 text-xs">
         <Field layout="row" label={t("qa.chart.series")} className="w-auto">
           <div>
-            <Select
+            <SmallSelect
+              aria-label={t("qa.chart.series")}
               value={String(Math.min(pick, series.length - 1))}
-              onValueChange={(v) => {
+              onChange={(v) => {
                 setPick(Number(v));
                 setCtxPick(null);
               }}
-            >
-              <SelectTrigger
-                aria-label={t("qa.chart.series")}
-                className="h-8 font-mono"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {series.map((s, i) => (
-                  <SelectItem
-                    key={`${s.model}.${s.cell}.${s.metric}`}
-                    value={String(i)}
-                  >
-                    {s.cell} / {s.metric}
-                    {s.model ? ` · ${s.model}` : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={series.map((s, i) => ({
+                value: String(i),
+                label: `${s.cell} / ${s.metric}${s.model ? ` · ${nameOf(s.model)}` : ""}`,
+              }))}
+            />
           </div>
         </Field>
         {contexts.length > 1 && (
           <Field layout="row" label={t("qa.chart.context")} className="w-auto">
             <div>
-              <Select
+              <SmallSelect
+                aria-label={t("qa.chart.context")}
                 value={String(ctx ?? "")}
-                onValueChange={(v) => setCtxPick(Number(v))}
-              >
-                <SelectTrigger
-                  aria-label={t("qa.chart.context")}
-                  className="h-8 tabular-nums"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {contexts.map((c) => (
-                    <SelectItem key={c} value={String(c)}>
-                      {c}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={(v) => setCtxPick(Number(v))}
+                options={contexts.map((c) => ({
+                  value: String(c),
+                  label: String(c),
+                }))}
+              />
             </div>
           </Field>
         )}
       </div>
       {!data ? (
-        <p className="text-sm text-muted-foreground">{t("qa.loading")}</p>
+        <Loading />
       ) : points.length === 0 ? (
-        <p
-          className="text-sm text-muted-foreground"
-          data-testid="qa-chart-empty"
-        >
-          {t("qa.chart.empty")}
-        </p>
+        <div data-testid="qa-chart-empty">
+          <StateMessage size="line" title={t("qa.chart.empty")} />
+        </div>
       ) : (
         <div className="space-y-3" data-testid="qa-chart">
           <QaLine
@@ -493,43 +461,43 @@ function TrendChart({
             format={(v) => number(v, 3)}
           />
           <Details className="" label={t("qa.chart.table")}>
-            <Table
-              scrollLabel={t("qa.chart.table")}
-              className={`mt-2 ${TABLE_CLASS}`}
-            >
-              <Thead>
-                <Tr>
-                  <Th className="w-full">{t("qa.chart.commit")}</Th>
-                  <Th className="whitespace-nowrap w-[1%]">
-                    {t("qa.chart.time")}
-                  </Th>
-                  <Th className="w-[1%] whitespace-nowrap" align="right">
-                    {t("qa.chart.value")}
-                  </Th>
-                  <Th className="w-[1%] whitespace-nowrap" align="right">
-                    {t("qa.chart.noise")}
-                  </Th>
-                </Tr>
-              </Thead>
-              <Tbody>
-                {points.map((p, i) => (
-                  <Tr key={`${p.runId}.${p.ctx ?? ""}.${i}`}>
-                    <Td className={ENTITY_CELL}>
-                      <span className="block truncate font-mono text-xs">
-                        {short(p.commit, p.runId)}
-                      </span>
-                    </Td>
-                    <Td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                      {p.time == null ? "—" : dateTime(p.time)}
-                    </Td>
-                    <Td className={NUM_CELL}>{number(p.value, 3)}</Td>
-                    <Td className={NUM_CELL}>
-                      {p.noise == null ? "—" : number(p.noise, 3)}
-                    </Td>
-                  </Tr>
-                ))}
-              </Tbody>
-            </Table>
+            <DataTable
+              className="mt-2"
+              label={t("qa.chart.table")}
+              labels={tableLabels()}
+              columnMenu={false}
+              maxHeight={320}
+              rows={points.map((p, i) => ({
+                ...p,
+                key: `${p.runId}.${p.ctx ?? ""}.${i}`,
+              }))}
+              rowId={(p) => p.key}
+              columns={[
+                named(
+                  "commit",
+                  t("qa.chart.commit"),
+                  (p: (typeof points)[number]) => short(p.commit, p.runId),
+                ),
+                {
+                  id: "time",
+                  header: t("qa.chart.time"),
+                  width: "content",
+                  cell: (p: (typeof points)[number]) =>
+                    p.time == null ? "—" : dateTime(p.time * 1000),
+                },
+                figure(
+                  "value",
+                  t("qa.chart.value"),
+                  (p: (typeof points)[number]) => number(p.value, 3),
+                ),
+                figure(
+                  "noise",
+                  t("qa.chart.noise"),
+                  (p: (typeof points)[number]) =>
+                    p.noise == null ? "—" : number(p.noise, 3),
+                ),
+              ]}
+            />
           </Details>
         </div>
       )}
@@ -541,15 +509,16 @@ function TrendChart({
 function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
   const statuses = coverageStatuses(runs);
   const label = (r: QaCoverageRun) =>
-    `${short(r.commit, r.runId)} · ${r.startedAt == null ? "—" : dateTime(r.startedAt)} · ${percent(greenShare(r.counts), 0)}`;
+    `${short(r.commit, r.runId)} · ${r.startedAt == null ? "—" : dateTime(r.startedAt * 1000)} · ${percent(greenShare(r.counts), 0)}`;
   return (
-    <SectionCard
-      icon={Layers}
-      title={t("qa.covTrend.title")}
-      description={t("qa.covTrend.description", {
-        runs: number(runs.length, 0),
-      })}
-    >
+    <section>
+      <GroupLabel
+        as="h2"
+        title={t("qa.covTrend.title")}
+        description={t("qa.covTrend.description", {
+          runs: number(runs.length, 0),
+        })}
+      />
       <div className="space-y-3" data-testid="qa-coverage-trend">
         <QaLine
           values={runs.map((r) => greenShare(r.counts))}
@@ -557,42 +526,33 @@ function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
           ariaLabel={t("qa.covTrend.share")}
           format={(v) => percent(v, 0)}
         />
-        <Table scrollLabel={t("qa.covTrend.title")} className={TABLE_CLASS}>
-          <Thead>
-            <Tr>
-              <Th className="w-full">{t("qa.covTrend.run")}</Th>
-              <Th className="w-[1%] whitespace-nowrap" align="right">
-                {t("qa.coverage.items")}
-              </Th>
-              {statuses.map((s) => (
-                <Th className="w-[1%] whitespace-nowrap" key={s} align="right">
-                  {statusText(s)}
-                </Th>
-              ))}
-            </Tr>
-          </Thead>
-          <Tbody>
-            {runs.map((r) => (
-              <Tr key={r.runId} data-testid="qa-coverage-run">
-                <Td className={ENTITY_CELL}>
-                  <span className="block truncate font-mono text-xs">
-                    {short(r.commit, r.runId)}
-                  </span>
-                </Td>
-                <Td className={NUM_CELL}>{number(r.items, 0)}</Td>
-                {statuses.map((s) => (
-                  <Td key={s} className={NUM_CELL}>
-                    {number(r.counts[s] ?? 0, 0)}
-                  </Td>
-                ))}
-              </Tr>
-            ))}
-          </Tbody>
-        </Table>
+        <DataTable
+          label={t("qa.covTrend.title")}
+          labels={tableLabels()}
+          columnMenu={false}
+          rows={runs}
+          rowId={(r) => r.runId}
+          rowProps={() => ({ "data-testid": "qa-coverage-run" })}
+          columns={[
+            named("run", t("qa.covTrend.run"), (r: QaCoverageRun) =>
+              short(r.commit, r.runId),
+            ),
+            figure("items", t("qa.coverage.items"), (r: QaCoverageRun) =>
+              number(r.items, 0),
+            ),
+            ...statuses.map((s) =>
+              figure(s, statusText(s), (r: QaCoverageRun) =>
+                number(r.counts[s] ?? 0, 0),
+              ),
+            ),
+          ]}
+        />
       </div>
-    </SectionCard>
+    </section>
   );
 }
+
+type Kind = { kind: string; row: Record<string, number> };
 
 /** The engine's own verification: the latest runs, their failing cells, trends and coverage. */
 function Verification({ connection }: { connection: Connection }) {
@@ -608,12 +568,14 @@ function Verification({ connection }: { connection: Connection }) {
   // Only a developer's engine keeps these results: without them (or before they are read) there is nothing to say.
   if (!runs.data)
     return !runs.error || runs.unsupported ? null : (
-      <Card className="p-2">
-        <EmptyState
-          size="inline"
-          icon={<ClipboardCheck size={22} />}
+      <Card>
+        <StateMessage
+          status="error"
+          size="panel"
           title={t("qa.error")}
           description={runs.error}
+          onRetry={runs.refresh}
+          retryLabel={t("models.table.retry")}
         />
       </Card>
     );
@@ -622,24 +584,30 @@ function Verification({ connection }: { connection: Connection }) {
   const failing = (cells.data ?? []).filter((c) => !isGreen(c.status));
   return (
     <>
-      <SectionRow title={t("qa.engine")} />
+      <GroupLabel as="h2" title={t("qa.engine")} />
       {latest && (
-        <StatGrid>
+        <TileGrid>
           <StatCard
-            wrapSubtext
+            compact
+            wrapSubtext={2}
+            className="h-full"
             icon={ClipboardCheck}
             label={t("qa.stat.latest")}
             value={statusText(latest.verdict)}
             subtext={latest.tier ?? undefined}
           />
           <StatCard
-            wrapSubtext
+            compact
+            wrapSubtext={2}
+            className="h-full"
             icon={Layers}
             label={t("qa.stat.runs")}
             value={number(list.length, 0)}
           />
           <StatCard
-            wrapSubtext
+            compact
+            wrapSubtext={2}
+            className="h-full"
             icon={ListChecks}
             label={t("qa.stat.coverage")}
             value={coverage.data ? percent(greenShare(totals), 1) : "—"}
@@ -650,7 +618,9 @@ function Verification({ connection }: { connection: Connection }) {
             }
           />
           <StatCard
-            wrapSubtext
+            compact
+            wrapSubtext={2}
+            className="h-full"
             icon={Timer}
             label={t("qa.stat.wall")}
             value={
@@ -659,221 +629,180 @@ function Verification({ connection }: { connection: Connection }) {
                 : t("qa.seconds", { n: number(latest.wallS, 1) })
             }
           />
-        </StatGrid>
+        </TileGrid>
       )}
-      <SectionCard
-        icon={ClipboardCheck}
-        title={t("qa.runs.title")}
-        description={t("qa.runs.description")}
-      >
-        {list.length === 0 ? (
-          <p className="text-sm text-muted-foreground" data-testid="qa-no-runs">
-            {t("qa.runs.none")}
-          </p>
-        ) : (
-          <Table scrollLabel={t("qa.runs.title")} className={TABLE_CLASS}>
-            <Thead>
-              <Tr>
-                <Th className="w-full">{t("qa.runs.run")}</Th>
-                <Th className="whitespace-nowrap w-[1%]">
-                  {t("qa.runs.tier")}
-                </Th>
-                <Th className="hidden whitespace-nowrap md:table-cell w-[1%]">
-                  {t("qa.runs.device")}
-                </Th>
-                <Th className="text-center w-[1%] whitespace-nowrap">
-                  {t("qa.runs.verdict")}
-                </Th>
-                <Th className="w-[1%] whitespace-nowrap" align="right">
-                  {t("qa.runs.cellsHead")}
-                </Th>
-                <Th
-                  align="right"
-                  className="hidden md:table-cell w-[1%] whitespace-nowrap"
-                >
-                  {t("qa.runs.started")}
-                </Th>
-              </Tr>
-            </Thead>
-            <Tbody>
-              {list.map((r) => (
-                <Tr
-                  key={r.id}
-                  data-testid="qa-run"
-                  data-selected={r.id === selected ? "true" : undefined}
-                  className="cursor-pointer"
-                  onClick={() => setPicked(r.id)}
-                >
-                  <Td className={ENTITY_CELL}>
-                    <span className="block truncate font-mono text-xs">
-                      {r.commit ? r.commit.slice(0, 8) : r.id}
-                    </span>
-                  </Td>
-                  <Td className="whitespace-nowrap text-xs">{r.tier ?? "—"}</Td>
-                  <Td className="hidden whitespace-nowrap text-xs md:table-cell">
-                    {r.device ?? "—"}
-                  </Td>
-                  <Td className="text-center" data-state-cell="">
-                    <VerdictDot status={r.verdict} />
-                  </Td>
-                  <Td className={NUM_CELL}>{cellCounts(r)}</Td>
-                  <Td
-                    className={`hidden md:table-cell ${NUM_CELL} text-muted-foreground`}
-                  >
-                    {r.startedAt == null ? "—" : dateTime(r.startedAt)}
-                  </Td>
-                </Tr>
-              ))}
-            </Tbody>
-          </Table>
-        )}
-      </SectionCard>
+      <section>
+        <GroupLabel
+          as="h2"
+          title={t("qa.runs.title")}
+          description={t("qa.runs.description")}
+        />
+        <DataTable
+          label={t("qa.runs.title")}
+          labels={tableLabels()}
+          columnMenu={false}
+          rows={list}
+          rowId={(r) => r.id}
+          activeRow={selected}
+          onRowClick={(r) => setPicked(r.id)}
+          rowProps={() => ({ "data-testid": "qa-run" })}
+          emptyState={
+            <div data-testid="qa-no-runs">
+              <StateMessage size="panel" title={t("qa.runs.none")} />
+            </div>
+          }
+          columns={[
+            named("run", t("qa.runs.run"), (r: QaRun) => short(r.commit, r.id)),
+            {
+              id: "tier",
+              header: t("qa.runs.tier"),
+              width: "content",
+              cell: (r: QaRun) => r.tier ?? "—",
+            },
+            {
+              id: "device",
+              header: t("qa.runs.device"),
+              width: "content",
+              hideBelow: 640,
+              cell: (r: QaRun) => r.device ?? "—",
+            },
+            {
+              id: "verdict",
+              header: t("qa.runs.verdict"),
+              width: "content",
+              align: "center",
+              cell: (r: QaRun) => <VerdictDot status={r.verdict} />,
+            },
+            figure("cells", t("qa.runs.cellsHead"), cellCounts),
+            figure(
+              "started",
+              t("qa.runs.started"),
+              (r: QaRun) =>
+                r.startedAt == null ? "—" : dateTime(r.startedAt * 1000),
+              { hideBelow: 640 },
+            ),
+          ]}
+        />
+      </section>
       {selectedRun?.tier === "ab" && (
         <AbSection connection={connection} runId={selected} />
       )}
       {selected && (
-        <SectionCard
-          icon={ListChecks}
-          title={t("qa.cells.title")}
-          description={t("qa.cells.description", { run: selected })}
-        >
+        <section>
+          <GroupLabel
+            as="h2"
+            title={t("qa.cells.title")}
+            description={t("qa.cells.description", { run: selected })}
+          />
           {cells.data == null ? (
-            <p className="text-sm text-muted-foreground">{t("qa.loading")}</p>
+            <Loading />
           ) : failing.length === 0 ? (
-            <p className="text-sm text-muted-foreground" data-testid="qa-green">
-              {t("qa.cells.allGreen", { count: number(cells.data.length, 0) })}
-            </p>
+            <div data-testid="qa-green">
+              <StateMessage
+                size="line"
+                title={t("qa.cells.allGreen", {
+                  count: number(cells.data.length, 0),
+                })}
+              />
+            </div>
           ) : (
-            <ul className="space-y-2" data-testid="qa-failing">
+            <div className="space-y-2" data-testid="qa-failing">
               {failing.map((c) => (
-                <li key={`${c.model}:${c.id}`} className="text-sm">
-                  <Verdict status={c.status} />
-                  <span className="ml-2 font-mono text-xs">{c.id}</span>
-                  {c.model && (
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      {c.model}
-                    </span>
-                  )}
-                  {c.reasons.map((r) => (
-                    <p
-                      key={r}
-                      className="ml-6 break-words text-xs text-muted-foreground"
-                    >
-                      {r}
-                    </p>
-                  ))}
-                </li>
+                <CellCard key={`${c.model}:${c.id}`} cell={c} />
               ))}
-            </ul>
+            </div>
           )}
-        </SectionCard>
+        </section>
       )}
       {cells.data && selected && <Receipts cells={cells.data} />}
       {trends.data && trends.data.length > 0 && (
         <TrendChart connection={connection} series={trends.data} />
       )}
       {trends.data && trends.data.length > 0 && (
-        <SectionCard
-          icon={Timer}
-          title={t("qa.trends.title")}
-          description={t("qa.trends.description")}
-        >
-          <Table scrollLabel={t("qa.trends.title")} className={TABLE_CLASS}>
-            <Thead>
-              <Tr>
-                <Th className="w-full">{t("qa.trends.metric")}</Th>
-                <Th className="whitespace-nowrap w-[1%]">
-                  {t("qa.trends.model")}
-                </Th>
-                <Th className="w-[1%] whitespace-nowrap" align="right">
-                  {t("qa.trends.latest")}
-                </Th>
-                <Th className="w-[1%] whitespace-nowrap" align="right">
-                  {t("qa.trends.change")}
-                </Th>
-                <Th className="w-[1%] whitespace-nowrap" align="right">
-                  {t("qa.trends.runs")}
-                </Th>
-              </Tr>
-            </Thead>
-            <Tbody>
-              {trends.data.slice(0, 40).map((s) => {
+        <section>
+          <GroupLabel
+            as="h2"
+            title={t("qa.trends.title")}
+            description={t("qa.trends.description")}
+          />
+          <DataTable
+            label={t("qa.trends.title")}
+            labels={tableLabels()}
+            columnMenu={false}
+            maxHeight={480}
+            rows={trends.data.slice(0, 40)}
+            rowId={(s) => `${s.model}:${s.cell}:${s.metric}`}
+            rowProps={() => ({ "data-testid": "qa-trend" })}
+            columns={[
+              named(
+                "metric",
+                t("qa.trends.metric"),
+                (s: QaTrend) => `${s.cell} / ${s.metric}`,
+              ),
+              {
+                id: "model",
+                header: t("qa.trends.model"),
+                width: "content",
+                hideBelow: 560,
+                cell: (s: QaTrend) =>
+                  s.model ? <ModelInline id={s.model} /> : "—",
+              },
+              figure(
+                "latest",
+                t("qa.trends.latest"),
+                (s: QaTrend) =>
+                  `${number(s.values[s.values.length - 1], 3)} ${s.unit}`,
+              ),
+              figure("change", t("qa.trends.change"), (s: QaTrend) => {
                 const d = trendDelta(s.values);
-                return (
-                  <Tr
-                    key={`${s.model}:${s.cell}:${s.metric}`}
-                    data-testid="qa-trend"
-                  >
-                    <Td className={ENTITY_CELL}>
-                      <span className="block truncate font-mono text-xs">
-                        {s.cell} / {s.metric}
-                      </span>
-                    </Td>
-                    <Td className="whitespace-nowrap text-xs text-muted-foreground">
-                      {s.model || "—"}
-                    </Td>
-                    <Td className={NUM_CELL}>
-                      {number(s.values[s.values.length - 1], 3)} {s.unit}
-                    </Td>
-                    <Td className={`${NUM_CELL} text-muted-foreground`}>
-                      {d == null ? "—" : percent(d, 1)}
-                    </Td>
-                    <Td className={NUM_CELL}>{number(s.values.length, 0)}</Td>
-                  </Tr>
-                );
-              })}
-            </Tbody>
-          </Table>
-        </SectionCard>
+                return d == null ? "—" : percent(d, 1);
+              }),
+              figure("runs", t("qa.trends.runs"), (s: QaTrend) =>
+                number(s.values.length, 0),
+              ),
+            ]}
+          />
+        </section>
       )}
       {coverage.data && Object.keys(coverage.data.byKind).length > 0 && (
-        <SectionCard
-          icon={Layers}
-          title={t("qa.coverage.title")}
-          description={t("qa.coverage.description", {
-            runs: number(coverage.data.runs, 0),
-          })}
-        >
-          <Table scrollLabel={t("qa.coverage.title")} className={TABLE_CLASS}>
-            <Thead>
-              <Tr>
-                <Th className="w-full">{t("qa.coverage.kind")}</Th>
-                <Th className="w-[1%] whitespace-nowrap" align="right">
-                  {t("qa.coverage.items")}
-                </Th>
-                <Th className="w-[1%] whitespace-nowrap" align="right">
-                  {t("qa.coverage.green")}
-                </Th>
-                <Th className="text-center w-[1%] whitespace-nowrap">
-                  {t("qa.coverage.worst")}
-                </Th>
-              </Tr>
-            </Thead>
-            <Tbody>
-              {Object.entries(coverage.data.byKind)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([kind, row]) => (
-                  <Tr key={kind} data-testid="qa-coverage-kind">
-                    <Td className={ENTITY_CELL}>
-                      <span className="block truncate font-mono text-xs">
-                        {kind}
-                      </span>
-                    </Td>
-                    <Td className={NUM_CELL}>
-                      {number(
-                        Object.values(row).reduce((a, b) => a + b, 0),
-                        0,
-                      )}
-                    </Td>
-                    <Td className={NUM_CELL}>{percent(greenShare(row), 0)}</Td>
-                    <Td className="text-center" data-state-cell="">
-                      <VerdictDot status={worstStatus(row)} />
-                    </Td>
-                  </Tr>
-                ))}
-            </Tbody>
-          </Table>
-        </SectionCard>
+        <section>
+          <GroupLabel
+            as="h2"
+            title={t("qa.coverage.title")}
+            description={t("qa.coverage.description", {
+              runs: number(coverage.data.runs, 0),
+            })}
+          />
+          <DataTable
+            label={t("qa.coverage.title")}
+            labels={tableLabels()}
+            columnMenu={false}
+            rows={Object.entries(coverage.data.byKind)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([kind, row]): Kind => ({ kind, row }))}
+            rowId={(x) => x.kind}
+            rowProps={() => ({ "data-testid": "qa-coverage-kind" })}
+            columns={[
+              named("kind", t("qa.coverage.kind"), (x: Kind) => x.kind),
+              figure("items", t("qa.coverage.items"), (x: Kind) =>
+                number(
+                  Object.values(x.row).reduce((a, b) => a + b, 0),
+                  0,
+                ),
+              ),
+              figure("green", t("qa.coverage.green"), (x: Kind) =>
+                percent(greenShare(x.row), 0),
+              ),
+              {
+                id: "worst",
+                header: t("qa.coverage.worst"),
+                width: "content",
+                align: "center",
+                cell: (x: Kind) => <VerdictDot status={worstStatus(x.row)} />,
+              },
+            ]}
+          />
+        </section>
       )}
       {coverageTrend.data && coverageTrend.data.length > 0 && (
         <CoverageTrend runs={coverageTrend.data} />

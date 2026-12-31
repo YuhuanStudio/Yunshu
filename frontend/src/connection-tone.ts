@@ -20,8 +20,3 @@ export function connectionTone(
     return "warning";
   return "danger";
 }
-
-/** YunUI's StatusIndicator has no tone names: amber is "away", red is "busy". */
-export function indicatorStatus(tone: StateTone): "neutral" | "away" | "busy" {
-  return tone === "neutral" ? "neutral" : tone === "warning" ? "away" : "busy";
-}

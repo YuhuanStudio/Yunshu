@@ -137,13 +137,6 @@ export async function getKeyList(
   return { keys, problem: parseKeyProblem(payload) };
 }
 
-export async function listKeys(
-  c: Connection,
-  signal?: AbortSignal,
-): Promise<ApiKey[]> {
-  return (await getKeyList(c, signal)).keys;
-}
-
 export async function getUsage(
   c: Connection,
   days: number,
@@ -262,22 +255,6 @@ export async function deleteKey(c: Connection, id: string): Promise<void> {
 
 /** Today's usage of a key in UTC (the server buckets days in UTC). */
 export const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
-
-export function todayUsage(
-  usage: readonly UsageDay[],
-  keyId: string,
-  now = Date.now(),
-): { requests: number; tokens: number } {
-  const day = utcDay(now);
-  let requests = 0,
-    tokens = 0;
-  for (const r of usage)
-    if (r.key === keyId && r.day === day) {
-      requests += r.requests;
-      tokens += r.promptTokens + r.completionTokens;
-    }
-  return { requests, tokens };
-}
 
 /** Quota fill, 0..1+; null when the quota is unlimited. */
 export function quotaFill(used: number, quota: number | null): number | null {

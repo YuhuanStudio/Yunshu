@@ -1,6 +1,7 @@
 import { Badge } from "@yuhuanowo/yunui";
 import { TraceTimeline } from "@yuhuanowo/yunui/patterns";
 import type { Row } from "./RequestTrace";
+import { timelineLabels } from "./RequestTimeline";
 import {
   LATENCY_STAGES,
   type RequestEnergy,
@@ -141,9 +142,6 @@ export function Waterfall({
   const end = Math.max(0, ...latency.spans.map((s) => s.end));
   return (
     <div className="space-y-2 tabular-nums" data-testid="request-waterfall">
-      <p className="text-xs text-muted-foreground">
-        {t("requests.waterfall.title")}
-      </p>
       {end > 0 ? (
         <TraceTimeline
           className="request-trace"
@@ -168,19 +166,7 @@ export function Waterfall({
           markers={[]}
           duration={end}
           formatTime={formatMs}
-          labels={{
-            view: t("requests.timeline.view"),
-            timeline: t("requests.timeline.timeline"),
-            table: t("requests.timeline.table"),
-            track: t("requests.timeline.trackCol"),
-            span: t("requests.timeline.span"),
-            start: t("requests.timeline.start"),
-            end: t("requests.timeline.end"),
-            duration: t("requests.timeline.duration"),
-            marker: t("requests.timeline.marker"),
-            running: t("requests.timeline.running"),
-            expand: t("requests.timeline.expand"),
-          }}
+          labels={timelineLabels()}
         />
       ) : (
         <p className="text-xs text-muted-foreground">

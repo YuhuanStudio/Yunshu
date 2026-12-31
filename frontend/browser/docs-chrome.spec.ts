@@ -54,19 +54,14 @@ test.describe("desktop", () => {
     );
   });
 
-  test("the page title is the size of every other page's title", async ({
-    page,
-  }) => {
+  test("the page title is a title, not a poster", async ({ page }) => {
     await open(page, "docs");
-    const size = (p: Page) =>
-      p
-        .locator("h1")
-        .first()
-        .evaluate((el) => getComputedStyle(el).fontSize);
-    const docs = await size(page);
-    await page.goto("/console/#/models");
-    await expect(page.getByTestId("models")).toBeVisible();
-    expect(docs).toBe(await size(page));
+    const size = await page
+      .locator("main h1")
+      .first()
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(size).toBeGreaterThanOrEqual(16);
+    expect(size).toBeLessThanOrEqual(24);
   });
 });
 
