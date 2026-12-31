@@ -831,6 +831,28 @@ Captures are queued with `--serving-ok`: teacher-forced logits do not depend on 
 traffic (memory is still admitted by `--mem-gb`). A capture gpuq marked contended is counted in the verdict's totals but
 does not make it INCONCLUSIVE; only speed measurements (`--quiet`) wait for an idle server.
 
+### What changes a quality capture key
+
+The capture dependency boundary is explicit in `scripts/kldcap/qidentity.py`. A judge-only commit and
+an uncommitted judge edit share their arm/reference captures with the original serving source. Runtime,
+checkpoint, effective switches, mode, corpus and plan still participate. The dependency classes are:
+
+| Class | Modules / files | Key behavior |
+| --- | --- | --- |
+| Serving source | `python/yunshu_engine`, `yunshu_gateway`, `yunshu_cli`, `yunshu_common`, legacy `yunshu_kv`; `pyproject.toml`, `uv.lock` | File content, including relevant dirty edits, additions and deletions; excludes the arm's commit id and `yunshu_verify` tree. Own-interpreter wheel receipts remain part of the arm identity. |
+| Corpus and request plan | `qplan`, `qlevel`; capture definitions in `qask`, `qbusy`, `qhand`, `qlong`; `scripts/data/quality_{corpus,short,long}.jsonl` | Only the suites/roles using each corpus and selected definitions change. Local definition dependencies and used imports are followed; comments, docstrings and unused imports are omitted. |
+| Forward and numerical recording | `qhooks`, numerical/tokenizer/architecture helpers of `capture`, `exactgdn`, `teacher`, `teacher_long` | Forward, forced-token, reduction and recorder edits invalidate their users. Teachers also depend on `qhooks.topk_rows`; engine-only installation hooks do not invalidate teachers. |
+| Request scheduling and parameters | `qrun.run_group`, `give_up`, `fill_cache`, `request_body`, server settings; busy-only `qleave` | Concurrency, cancellation, cache filling and request parameter changes invalidate arm captures. Plain HTTP response handling is outside the key. |
+| Mode-specific arithmetic | `qneutral` for `n-rms` arms | Changes the neutral mode's key only. |
+| Judging and reporting | `qjudge`, `qrule`, `qstats`, `qshort`, `qhandover`, `qfaults`, `metrics`; judging/reader functions in mixed plan modules; `yunshu_verify.quality*` report functions | Rejudge existing records; no capture invalidation. |
+| Transport and evidence | `qrun.ask`, `outputs`, `note_cells`, `long_cell_check`, driver/report entry points; `capture.ask/run`; `qswitches`, `ran`, `qauth`; `Recorder.note*`; `yunshu_verify` queue, target, report and judging code | No source hash in capture keys. Request parameters live separately in `request_body`; evaluated runtime switches remain explicit inputs. A transport edit that changes the workload must move that change into the plan/scheduling definitions. |
+
+`qidentity_baseline.json` is unchanged. `qidentity_projection.json` freezes the dependency projection of
+the pre-change current and historical fixture sources to existing suite ids; neither map is a
+version counter or regenerated after capture edits. The serving-content and teacher key layouts have
+a one-time namespace change with this dependency projection. Older directories are left intact; subsequent tool-only
+commits reuse the new namespace. No capture files or completion markers are renamed or rewritten.
+
 ### Why this method (design note)
 
 The first gate scored 56 windows x 128 decode tokens and failed a change when the WORST single window rose by more than a fixed margin. An

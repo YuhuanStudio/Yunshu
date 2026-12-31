@@ -1,0 +1,76 @@
+{
+  "_migration": {
+    "source": "SPEC-212; f0514bdb3 and frozen quality_identity_sources.zip",
+    "policy": "Immutable projection aliases, initialized before any capture with this implementation. Equivalent pre-change teacher sources prefer the current alias. Never regenerate after a capture edit."
+  },
+  "main:arm:change": {
+    "e19895102981d29c58a4b1cf8e6b1bbc9625ef689dac7b64979c4dd4b4e51d57": "84dc8044ffa28f41",
+    "8bb25a450bbfc238c5f1913dee73ba8c43ecf503f9888ae05805f4bfad1b5936": "38588f1538ce69c1"
+  },
+  "main:arm:release": {
+    "e19895102981d29c58a4b1cf8e6b1bbc9625ef689dac7b64979c4dd4b4e51d57": "84dc8044ffa28f41",
+    "8bb25a450bbfc238c5f1913dee73ba8c43ecf503f9888ae05805f4bfad1b5936": "38588f1538ce69c1"
+  },
+  "main:teacher:change": {
+    "ba6cf4e6ba4122dde2d8154a3963972bd1ecd2e659810c3b427d96ae0bce4894": "f21844c5fc371f32"
+  },
+  "main:teacher:release": {
+    "ba6cf4e6ba4122dde2d8154a3963972bd1ecd2e659810c3b427d96ae0bce4894": "f21844c5fc371f32"
+  },
+  "short:arm:change": {
+    "958a5a8aa8ab8f5725a0a162cdf55159a09502100cf1ca151db6be7b56f71d42": "b25ffc8cd57f",
+    "bcbd50aad78f37b6886f1e383d09cc7d029a1a194f31f577e83fe2804e0e77d6": "8454c05ba626"
+  },
+  "short:arm:release": {
+    "958a5a8aa8ab8f5725a0a162cdf55159a09502100cf1ca151db6be7b56f71d42": "b25ffc8cd57f",
+    "bcbd50aad78f37b6886f1e383d09cc7d029a1a194f31f577e83fe2804e0e77d6": "8454c05ba626"
+  },
+  "short:teacher:change": {
+    "afb4716b3fef216a1cd0ea815224ab98a4fe3615e8e8aefd56f8588ba1702eb9": "fb2b8c341339"
+  },
+  "short:teacher:release": {
+    "afb4716b3fef216a1cd0ea815224ab98a4fe3615e8e8aefd56f8588ba1702eb9": "fb2b8c341339"
+  },
+  "busy:arm:change": {
+    "f3f8599350a57be68adf5ce52bb39ca7a9438be48185e182674c19a60e9d3ca9": "f16a33917d59"
+  },
+  "busy:arm:release": {
+    "f3f8599350a57be68adf5ce52bb39ca7a9438be48185e182674c19a60e9d3ca9": "f16a33917d59"
+  },
+  "busy:teacher:change": {
+    "11b3a67b4dfd445a6589c9a329f5aef6a594bdd5d4d641b72458f5f98d51cfd1": "540a51e5379e"
+  },
+  "busy:teacher:release": {
+    "11b3a67b4dfd445a6589c9a329f5aef6a594bdd5d4d641b72458f5f98d51cfd1": "540a51e5379e"
+  },
+  "hand:arm:change": {
+    "342565026566555631c5c2b9f356ae20e220b8c55fe5d08c623802e406d7c2e5": "273af602341b",
+    "f652873cb1d7ae2e276d0869e7203b2a857396becf8e3efcb1f4a08142e01fbd": "d84e5110be05"
+  },
+  "hand:arm:release": {
+    "342565026566555631c5c2b9f356ae20e220b8c55fe5d08c623802e406d7c2e5": "273af602341b",
+    "f652873cb1d7ae2e276d0869e7203b2a857396becf8e3efcb1f4a08142e01fbd": "d84e5110be05"
+  },
+  "hand:teacher:change": {
+    "54b346d262296fd599fe362ceda38797938eafc579d277cf063ed14143d60141": "0f3aa0e1075b",
+    "8584c3571bf476cba33e1e0d540df055f857b72e610310006757e5a8021f5419": "d84e5110be05"
+  },
+  "hand:teacher:release": {
+    "54b346d262296fd599fe362ceda38797938eafc579d277cf063ed14143d60141": "0f3aa0e1075b",
+    "8584c3571bf476cba33e1e0d540df055f857b72e610310006757e5a8021f5419": "d84e5110be05"
+  },
+  "texts:arm:change": {
+    "e4637887a12a8faa3f3f375f3c77b5c93d21515f5c15b01226cc8b201d35557f": "d9862e87341c",
+    "d069f20dcf4110caf519da9eba3b46eb635ac0cc2fb51cb12874b4b5fd9b4a76": "82d79d12d6aa"
+  },
+  "texts:arm:release": {
+    "e4637887a12a8faa3f3f375f3c77b5c93d21515f5c15b01226cc8b201d35557f": "d9862e87341c",
+    "d069f20dcf4110caf519da9eba3b46eb635ac0cc2fb51cb12874b4b5fd9b4a76": "82d79d12d6aa"
+  },
+  "texts:teacher:change": {
+    "4148cfeb6d7cd1a3230edf3bec65b188c0bc5a1d14add936f6b4198e5860ad81": "2ec820a34991"
+  },
+  "texts:teacher:release": {
+    "4148cfeb6d7cd1a3230edf3bec65b188c0bc5a1d14add936f6b4198e5860ad81": "2ec820a34991"
+  }
+}

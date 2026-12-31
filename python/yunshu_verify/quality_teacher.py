@@ -5,7 +5,6 @@ One set per checkpoint, texts, mlx and teacher source: it runs none of the engin
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import sys
 from pathlib import Path
@@ -30,31 +29,30 @@ def shards(suite: str) -> int:
 
 
 def root(ctx: Ctx, suite: str) -> Path:
-    from kldcap import qask, qidentity, qplan
+    from kldcap import qask, qidentity, qlong
 
     from . import quality
 
-    key: list = [ctx.ident, refcache.runtime_id(None)]
-    if suite == "short":
-        key += [qask.sha(teacher=True)]
-    elif suite == "texts":
-        from kldcap import qlong
-
-        key += [qlong.sha(teacher=True), shards(suite)]
-    else:  # what of the plan it reads; the paths of the arms may change without a new teacher
-        used = (qplan.canonical, qplan.reference_requests, qplan.shard)
-        key += [ctx.corpus_sha, *map(inspect.getsource, used), shards(suite)]
-    # by its path, never by import: the module sets MLX_ENABLE_TF32=0 for its own process, and gpuq hands this process's environment to every job
-    source = Path(qplan.__file__).with_name("teacher.py")
-    h = hashlib.sha256(json.dumps(key).encode())
-    for f in (source, source.with_name("capture.py"), source.with_name("exactgdn.py")):
-        h.update(f.read_bytes())
-    suffix = ""
+    # Read source through the same dependency projection as the arms. Importing
+    # teacher here would change this parent's MLX_ENABLE_TF32 and every child.
+    plan = (
+        qask.sha(teacher=True)
+        if suite == "short"
+        else qlong.sha(teacher=True)
+        if suite == "texts"
+        else qidentity.sha(suite, teacher=True)
+    )
+    key = [
+        "capture-1",
+        ctx.ident,
+        refcache.runtime_id(None),
+        plan,
+        shards(suite),
+    ]
     if suite == "main":
-        plan = qidentity.sha("main", teacher=True)
-        if plan != qidentity.baseline()["legacy"]["main_change"]:
-            suffix = f".plan-{plan}"
-    return quality.ROOT / f"teacher-{suite}-{h.hexdigest()[:16]}{suffix}"
+        key.append(ctx.corpus_sha)
+    digest = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:16]
+    return quality.ROOT / f"teacher-{suite}-{digest}"
 
 
 def needs_gb(model: Path, longest: bool = False) -> float:

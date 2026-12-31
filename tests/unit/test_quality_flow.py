@@ -1185,6 +1185,7 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
 
 def test_the_teacher_does_not_depend_on_the_base_or_on_the_paths_of_the_plan(
     monkeypatch,
+    tmp_path,
 ):
     from kldcap import qask
 
@@ -1202,7 +1203,10 @@ def test_the_teacher_does_not_depend_on_the_base_or_on_the_paths_of_the_plan(
     monkeypatch.setattr(qask, "sha", lambda **kw: "other conversations")
     assert qt.root(ctx, "short") != short
     ctx.corpus_sha = "corpus"
-    monkeypatch.setattr(qplan, "canonical", lambda tok, text: [])
+    from tests.support.quality_identity_support import edit, sources
+
+    source = sources(tmp_path, monkeypatch)
+    edit(source, "qplan", "canonical")
     assert qt.root(ctx, "main") != main
 
 
@@ -1301,23 +1305,22 @@ def test_a_fail_of_the_older_reference_is_read_by_hand(capsys):
         assert ("READ THIS FAIL BY HAND" in capsys.readouterr().out) is hand
 
 
-def test_the_short_teacher_keeps_the_name_its_stored_captures_have(monkeypatch):
-    """Its key is what it was before the main paths had a teacher: jobs for it are stored and queued."""
-    import hashlib
-
-    monkeypatch.setenv(
-        "MLX_ENABLE_TF32", "0"
-    )  # its import sets it: given back after the test
-    from kldcap import qask, teacher
-
+def test_teacher_identity_includes_runtime_and_model_without_importing_teacher(
+    monkeypatch,
+):
     from yunshu_verify import quality_teacher as qt
-    from yunshu_verify import refcache
 
-    h = hashlib.sha256(json.dumps(["ident", refcache.runtime_id(None), qask.sha(teacher=True)]).encode())  # fmt: skip
-    for name in ("teacher.py", "capture.py", "exactgdn.py"):
-        h.update((Path(teacher.__file__).parent / name).read_bytes())
+    monkeypatch.delenv("MLX_ENABLE_TF32", raising=False)
+    monkeypatch.setattr(quality.refcache, "runtime_id", lambda _: "stack-1")
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
-    assert qt.root(ctx, "short").name == f"teacher-short-{h.hexdigest()[:16]}"
+    before = qt.root(ctx, "short")
+    assert qt.root(ctx, "short") == before
+    assert "MLX_ENABLE_TF32" not in __import__("os").environ
+    monkeypatch.setattr(quality.refcache, "runtime_id", lambda _: "stack-2")
+    assert qt.root(ctx, "short") != before
+    monkeypatch.setattr(quality.refcache, "runtime_id", lambda _: "stack-1")
+    ctx.ident = "another-model"
+    assert qt.root(ctx, "short") != before
 
 
 def test_records_that_were_moved_are_still_known_by_the_job_that_made_them(tmp_path, monkeypatch):  # fmt: skip
