@@ -25,7 +25,7 @@ yunshu service restart      # 只有安装过登录服务才需要
 | 编程代理改用 Agent Client Protocol。Codex、Claude Code 和 pi 各需要一个适配程序；不再提供 DeepSeek Harness。 | 代理页面会列出适配程序和安装命令。见[代理](/docs/guides/agents)。 |
 | 移除四个设置：`YUNSHU_ALLOW_AUTO_LOAD`、`YUNSHU_AUXILIARY_SCHEDULING`、`YUNSHU_DIFFUSION_SCHEDULER`、`YUNSHU_SHARED_PREFIX`。 | 配置里仍写着也能启动，日志会提示。请删掉。 |
 | `GET /v1/models` 只返回其他服务器也定义了的字段。 | `loaded`、大小和请求参数移到 `yunshu` 下面。见[模型 API](/docs/api/models)。 |
-| Z-Image 需要 `imagegen` 扩展和新的模型文件夹。 | `uv tool install "yunshu[vision,imagegen]" --python 3.13`，然后 `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`。 |
+| Z-Image 需要 `imagegen` 扩展和新的模型文件夹。 | `uv tool install "yunshu[vision,imagegen]" --python 3.13`、`yunshu install imagegen`，然后 `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`。 |
 | `/v1/audio/speech` 未给 `response_format` 时返回 MP3。 | 需要 WAV 就传 `"response_format": "wav"`。 |
 | 不带模型的 `yunshu serve` 会提供所有已下载的模型。 | 只要一个就指定它。 |
 

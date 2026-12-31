@@ -31,8 +31,8 @@ before using tools, structured output, logprobs or media. See
 | Gemma 4, Qwen-VL, Qwen-Omni and other mlx-vlm models | | Images, audio and video where the model supports them. |
 | MiniCPM-o 5.5 | `openbmb/MiniCPM-o-5_5`, converted on this Mac | Chat with text, pictures and recordings; spoken answers in Chinese and English. No live two-way talk yet. Convert with `scripts/convert_minicpm_o.py` and `scripts/convert_minicpm_voice.py` from a source checkout. |
 | MiniCPM5 and MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | Tools and thinking; MiniCPM-V 4.6 and 4.7 also take pictures and video. |
-| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | Image generation, reference edits and RGBA (`uv sync --extra imagegen`; Qwen Research License). See [IMAGE.md](IMAGE.md). |
-| FLUX.2-klein-4B and SeedVR2-3B | `mflux-community/flux2-klein-4b-mflux-q4` | Image generation and instruction edits (FLUX.2 klein), upscaling (SeedVR2), with `uv sync --extra imagegen`. See [IMAGE.md](IMAGE.md). |
+| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` | Image generation, reference edits and RGBA ([install](IMAGE.md#install); Qwen Research License). See [IMAGE.md](IMAGE.md). |
+| FLUX.2-klein-4B and SeedVR2-3B | `mflux-community/flux2-klein-4b-mflux-q4` | Image generation and instruction edits (FLUX.2 klein), upscaling (SeedVR2), see [install](IMAGE.md#install). |
 | MiniMax-H3 | `MiniMaxAI/MiniMax-H3` (8-bit bundle) | Text-to-video **with stereo audio** on `/v1/videos` (create, poll, MP4; optional 4-8 step Turbo LoRA). MiniMax H3 Community License: not for the EU, UK, South Korea or US. See [VIDEO.md](VIDEO.md). |
 | Text models from mlx-lm | | Tools, JSON schema and logprobs. |
 | Speech to text: Whisper, Qwen3-ASR, Cohere Transcribe 2 and Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | `/v1/audio/transcriptions` through mlx-audio. A long clip runs in slices, so the main model keeps decoding meanwhile. Cohere Transcribe 2 covers 14 languages, detects the language and returns word times. |

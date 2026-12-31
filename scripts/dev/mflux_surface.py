@@ -578,7 +578,7 @@ def render_doc(pkg: Path) -> str:
         "## Every picture interface mflux has",
         "",
         "What a person can ask of a picture model, and what happens when they ask. Read from the mflux that is installed",
-        "(`uv sync --extra imagegen`). The table is written by `python scripts/dev/mflux_surface.py --doc`, and a test",
+        "([install](#install)). The table is written by `python scripts/dev/mflux_surface.py --doc`, and a test",
         "fails when an upgrade of mflux brings an option this table does not answer.",
         "",
         "| what you can ask for | mflux calls it | with us |",

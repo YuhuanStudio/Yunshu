@@ -60,6 +60,14 @@ def pin_transitive(text: str, anchor: str, name: str, version: str) -> str:
     )
 
 
+def without_mflux(text: str) -> str:
+    """The published ``imagegen`` extra holds mflux's requirements and not mflux (yunshu_common/extras.py)."""
+    out, n = re.subn(r'(?m)^[ \t]+"mflux[=<>~!][^"\n]*",\n', "", text)
+    if n != 1:
+        raise ValueError(f"expected one mflux requirement to leave out, found {n}")
+    return out
+
+
 def pinned_pyproject(text: str, lock_text: str) -> str:
     lock = lock_versions(lock_text)
     missing = [n for n in PINNED if n not in lock]
@@ -67,6 +75,7 @@ def pinned_pyproject(text: str, lock_text: str) -> str:
         raise ValueError(f"uv.lock has no version for {missing}")
     out = release_pyproject(text, {n: lock[n] for n in PINNED})
     out = pin_transitive(out, "mlx-vlm", "mlx-audio", lock["mlx-audio"])
+    out = without_mflux(out)
     tomllib.loads(out)
     return out
 
