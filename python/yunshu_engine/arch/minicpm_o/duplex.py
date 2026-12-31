@@ -672,7 +672,7 @@ class DuplexSession:
         return tokens[:end], states[:end]
 
     def _speak(self, tokens, states, turn_end):
-        """At most 26 speech-head forwards, yielding after each; the last code is cached, not played.
+        """At most 26 speech-head forwards, yielding after every fourth; the last code is cached, not played.
 
         The voice reads Simplified characters: it is given the words respelled, each with the hidden state of the
         written word in its place. The transcript stays as written."""
@@ -708,7 +708,7 @@ class DuplexSession:
         before = len(said)
         minimum = 0 if first or turn_end else SPEECH_TOKENS_PER_SECOND + 1
         stop = tts.config.num_audio_tokens - 1
-        for _ in range(SPEECH_TOKENS_PER_SECOND + 1):
+        for at in range(SPEECH_TOKENS_PER_SECOND + 1):
             h = tts.model(
                 mx.zeros(embeds.shape[:2], mx.int32),
                 cache=self.speech_cache,
@@ -739,7 +739,10 @@ class DuplexSession:
                 if how.top_k is not None and 0 < how.top_k < logits.shape[-1]:
                     logits = apply_top_k(logits, int(how.top_k))
                 token = int(self._categorical(logits))
-            yield
+            # a chat beside us takes its step between our advances: one a speech token (3 ms) made a spoken
+            # second wait for some 30 of its steps
+            if at % 4 == 3:
+                yield
             if token == stop:
                 break
             said.append(token)
