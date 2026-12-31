@@ -13,8 +13,10 @@ import pytest
 from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
-pytest.importorskip("mlx.core")
+mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
+# real checkpoints from disk: minutes and tens of gigabytes a case on the CPU
+pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 
 # checkpoint -> what the probe found ("" = each image keyed at its own position, else the failing property)
 FOUND: dict[str, str] = {

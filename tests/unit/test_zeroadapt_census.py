@@ -15,6 +15,13 @@ pytest.importorskip("mlx_vlm")
 
 from tests.support import zeroadapt_census as census  # noqa: E402
 
+
+def _needs_metal() -> None:
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Metal")
+
+
 PASSING = [
     line.strip()
     for line in (
@@ -68,6 +75,7 @@ def test_the_cells_are_the_documented_ones():
 @pytest.mark.slow
 @pytest.mark.timeout(7200)
 def test_every_listed_architecture_passes_every_cell_with_no_family_entry():
+    _needs_metal()  # a family runs a Metal kernel, and the image cells commit to the GPU
     failed = {}
     for model_type in PASSING:
         verdict = census.isolated(model_type)
@@ -156,6 +164,7 @@ def test_the_image_families_are_the_ones_the_builder_knows():
 @pytest.mark.slow
 @pytest.mark.timeout(3000)
 def test_every_image_family_passes_every_image_cell():
+    _needs_metal()  # a family runs a Metal kernel, and the image cells commit to the GPU
     import json
     import subprocess
 
