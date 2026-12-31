@@ -366,6 +366,11 @@ def serve(model: str, port: int, env: dict, log: Path) -> subprocess.Popen:
             ) as r:
                 if r.status == 200:
                     return server
+        except urllib.error.HTTPError as e:
+            # a load that has failed will not come right by waiting
+            if re.search(rb'"reason_code": ?"', e.read()):
+                break
+            time.sleep(2)
         except OSError:
             time.sleep(2)
     said = ""
