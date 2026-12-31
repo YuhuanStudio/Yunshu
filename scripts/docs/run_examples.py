@@ -340,7 +340,7 @@ def extra_runs(a, every: list[Block], env: dict, work: Path) -> tuple[int, int]:
                     data = json.loads((work / "picture.json").read_text())["data"][0][
                         "b64_json"
                     ]
-                    picture.write_bytes(base64.b64decode(data))
+                    (work / "picture.png").write_bytes(base64.b64decode(data))
         finally:
             stop(server)
     return ran, failed
