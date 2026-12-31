@@ -41,6 +41,8 @@ finished. Where a benchmark records a number without a limit, the limit here is 
  then_quiet  after the answer ends (5 s without sound) it does not speak again.
  no_errors   the server refused nothing and the talk did not end.
 
+A talk in which this script's own microphone fell more than 0.3 s behind its clock is untested.
+
 Every talk must also have heard the model (or seen a tool call): a talk in which nothing happens never passes.
 """
 
@@ -75,6 +77,7 @@ STOP_S = 1.0
 GAP_S = 0.5  # a silence this long ends what is heard
 NOTICE_S = 5.0
 RESUME_S = 2.0
+MIC_LATE_S = 0.3  # a talk held with a microphone later than this is not judged
 OUT_RATE = 24000
 FRAME_S = 0.1
 FONT = "/System/Library/Fonts/STHeiti Medium.ttc"
@@ -578,7 +581,12 @@ def check(record: dict, spec) -> dict:
             if s["start"] - until >= GAP_S:
                 break
             until = s["end"]
-        return done(until - start <= STOP_S, stop_s=round(until - start, 2))
+        model = record.get("done", {}).get(was["response"])
+        return done(
+            until - start <= STOP_S,
+            stop_s=round(until - start, 2),
+            model_turn_over_s=None if model is None else round(model - start, 2),
+        )
     if kind == "then_quiet":
         mine = turns(speech, pause=5.0)
         after = [t for t in mine if t["start"] >= end]
@@ -605,6 +613,10 @@ def judge(record: dict, checks: list) -> dict:
     if not POSITIVE & {c[0] for c in checks}:
         raise ValueError("a talk needs a check that something happens")
     results = [check(record, spec) for spec in checks]
+    if record.get("microphone_late_s", 0) > MIC_LATE_S:
+        why = f"the check's own microphone was {record['microphone_late_s']} s late"
+        results.append(dict(check=["harness"], result="untested", why=why))
+        return dict(verdict="untested", checks=results, started_over_the_person=0)
     if not record["speech"] and not record["calls"]:
         verdict = "fail"
         results.append(
@@ -646,6 +658,8 @@ class Talk:
         self.steps: list[dict] = []
         self.person: list[dict] = []
         self.ended = False
+        self.late = 0.0  # the most the microphone was behind its own clock
+        self.done: dict = {}  # response id: when the model's turn was over
         self.played = np.zeros(int((spec["seconds"] + 60) * OUT_RATE), np.float32)
         self.sent = np.zeros(int((spec["seconds"] + 10) * OUT_RATE), np.float32)
         self.playback_end = 0.0
@@ -694,6 +708,8 @@ class Talk:
         if kind.endswith("audio_transcript.delta"):
             if self.chunks:
                 self.chunks[-1]["text"] += event["delta"]
+        elif kind == "response.done":
+            self.done[event["response"]["id"]] = at
         elif kind == "x_yunshu.duplex.step":
             self.steps.append(event)
         elif kind == "error":
@@ -719,6 +735,8 @@ class Talk:
             calls=self.calls,
             errors=self.errors,
             ended=self.ended,
+            done=self.done,
+            microphone_late_s=round(self.late, 2),
         )
 
 
@@ -856,7 +874,7 @@ async def hold(url: str, model: str, spec: dict, out: Path, stem: str) -> dict:
         work = out / "say"
 
         def place(item, begin):
-            samples = sound_of(item, rate, speech_rms, work, rng)
+            samples = made[item["label"]]
             sounds.append((int(begin * rate), samples))
             talk.person.append(
                 dict(
@@ -877,6 +895,11 @@ async def hold(url: str, model: str, spec: dict, out: Path, stem: str) -> dict:
         ]
         if said:
             speech_rms = float(np.mean([rms(x) for x in said]))
+        # every sound is made before the clock starts: `say` in the middle of a talk held the microphone and the
+        # reading of the socket for a second, and that second stayed in the playback for the rest of the reply
+        made = {
+            i["label"]: sound_of(i, rate, speech_rms, work, rng) for i in spec["play"]
+        }
         for item in spec["play"]:
             if "at" in item:
                 place(item, item["at"])
@@ -898,6 +921,8 @@ async def hold(url: str, model: str, spec: dict, out: Path, stem: str) -> dict:
             await asyncio.sleep(
                 max(0, talk.start + (position + FRAME_S) / speed - time.monotonic())
             )
+            if speed == 1.0 and not reconnected:
+                talk.late = max(talk.late, talk.now() - (position + FRAME_S))
             heard = (
                 turns_started(talk)
                 if any(i["cue"] == "speaks" for i in waiting)
