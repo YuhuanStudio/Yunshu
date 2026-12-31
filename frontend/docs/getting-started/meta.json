@@ -1,11 +1,8 @@
 {
- "title": "Getting started",
+ "title": "Start",
  "pages": [
   "install",
   "upgrade",
-  "quickstart",
-  "models",
-  "service",
-  "console"
+  "quickstart"
  ]
 }

@@ -1,62 +1,32 @@
 ---
 title: Introduction
-description: Yunshu is a local LLM and VLM inference engine for Apple Silicon that serves OpenAI- and Anthropic-compatible APIs from one process.
+description: Yunshu is an AI workbench that runs on your own Mac, on an inference engine built for Apple Silicon.
 ---
 
-Yunshu is a single-node inference engine for Apple Silicon Macs. One process loads a model through Apple's MLX stack (`mlx-lm`, `mlx-vlm`, `mlx-audio`) and exposes OpenAI-compatible and Anthropic-compatible HTTP endpoints on your own machine. Nothing leaves the Mac unless you configure it to.
+Yunshu is one place for the work people do with AI, on a computer they own. You install it, open it in the browser, and there is a room for each kind of work. The models run on your Mac, and your other programs can use them too.
 
-The focus is large language models and vision-language models: decode speed, time to first token (cold and with a warm prefix cache), prefix reuse, and a complete set of request features such as tools, JSON schema output, stop sequences, logprobs, reasoning output and request cancellation. Other modalities (speech recognition and synthesis, embeddings, image generation) are supported as additional capabilities.
+## The rooms
 
-## What you get
-
-- OpenAI-compatible routes such as `POST /v1/chat/completions` and `POST /v1/responses`, and the Anthropic route `POST /v1/messages`. See the [API overview](/docs/api/overview).
-- A command line (`yunshu`) for installing, checking, serving and running the engine as a login service. See the [CLI reference](/docs/guides/cli).
-- A web console to chat, create pictures and speech, run a coding agent, keep notes and manage the engine, served by its own process. See [Console](/docs/getting-started/console).
-- Prefix caching with an optional SSD tier, speculative decoding for the Qwen3.5 family, and constrained decoding for JSON schema and grammars.
-
-## How serving works
-
-Yunshu serves every model the same way: each request is a row that joins a shared decode batch, so concurrent requests do not queue behind each other. All GPU work runs on one MLX thread. The model decides which extras apply.
-
-| Model | Serving path |
+| Room | For |
 |---|---|
-| Any `mlx-vlm` model (vision-language, and the Qwen3.5 / 3.6 / 3.8 family) | Per-request sampling, an automatic prefix cache, and image, audio and video input. |
-| Qwen3.5-family models | The same path, plus speculative decoding (MTP head or a matching drafter). |
-| Text-only `mlx-lm` models | The same path with the prefix cache, constrained decoding, tools and logprobs. |
+| [Chat](/docs/guides/chat) | conversations with pictures, files, web search and tools |
+| [Agent](/docs/guides/console-agent) | coding agents working in your folders, asking before they change anything |
+| [Studio](/docs/guides/studio) | pictures, video, speech, transcripts, and all your works |
+| [Projects, groups and notes](/docs/guides/workspace) | folders with instructions, several models in one talk, linked notes |
+| [Engine pages](/docs/getting-started/console) | requests, models, downloads, logs, keys and settings |
 
-See [Model support](/docs/guides/model-support) for the details of each path.
+## Start
 
-## What Yunshu is not
+[Install](/docs/getting-started/install), then [Quickstart](/docs/getting-started/quickstart). Coming from 0.1.x: [Upgrade](/docs/getting-started/upgrade).
 
-Yunshu serves one machine. It has no multi-node or distributed mode, and it does not aim to maximize batch throughput for many tenants. Authentication supports an optional admin token (`YUNSHU_AUTH_TOKEN`) plus named API keys with scopes, expiry and quotas for this single server.
+## The engine underneath
 
-## How these docs are organised
-
-<Cards>
-  <Card title="Getting started" href="/docs/getting-started/install">
-    Install Yunshu, serve a first model, manage model files, run it as a login service and open the console.
-  </Card>
-  <Card title="API reference" href="/docs/api/overview">
-    Every route the server registers, with parameters, examples, streaming events, errors and a support status for each feature.
-  </Card>
-  <Card title="Guides" href="/docs/guides/cli">
-    The CLI reference, configuration, model support and troubleshooting, plus guides for agents, web search, prompt caching and structured output.
-  </Card>
-  <Card title="Developers" href="/docs/developers/architecture">
-    Architecture, contributing, verification, the release gate and upstream tracking.
-  </Card>
-</Cards>
-
-If you are new, follow [Install](/docs/getting-started/install) and then [Quickstart](/docs/getting-started/quickstart).
+The engine serves OpenAI, Anthropic, Gemini, Ollama and LM Studio APIs on your Mac and runs without the workbench. See [Run the engine](/docs/engine/overview) and the [API overview](/docs/api/overview).
 
 <Callout type="info">
-Each feature in the API reference is marked as supported, partial, accepted and ignored, or not supported. A parameter that the server accepts but does not act on is labelled as such rather than described as working.
+Each feature in the API reference is marked as supported, partial, accepted and ignored, or not supported.
 </Callout>
 
-## Benchmarks
+## Ask these docs
 
-Measured results, each with its date and machine, including where Yunshu is behind: [Benchmarks](/docs/guides/benchmarks).
-
-## Ask these docs locally
-
-Use **Ask AI** in the docs header or ⌘K / Ctrl+K to ask your attached Yunshu engine. Answers stream with source links; ask follow-up questions, copy or stop the answer, and leave feedback. Start a text model with `yunshu serve -m /path/to/mlx-model` first. No cloud model is used. Questions pause during measurements. Sources are found by local keyword search that ignores filler words, matches Chinese by word pairs, answers from the page language first (English for untranslated pages) and ranks by how many of your words a section covers; no model is used for retrieval.
+Use **Ask AI** in the docs header, or `⌘K` / `Ctrl K`, to ask a model on your own Mac about these pages. Load a text model first. No cloud model is used; the pages are found by a local keyword search.

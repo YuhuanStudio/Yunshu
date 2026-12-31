@@ -1,0 +1,18 @@
+{
+ "title": "Run the engine",
+ "pages": [
+  "overview",
+  "../getting-started/models",
+  "../guides/model-support",
+  "../guides/minicpm-o",
+  "../getting-started/service",
+  "../guides/cli",
+  "../guides/configuration",
+  "../guides/options",
+  "../guides/features",
+  "../guides/telemetry",
+  "../guides/debugging",
+  "../guides/troubleshooting",
+  "../guides/benchmarks"
+ ]
+}

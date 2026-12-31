@@ -1,11 +1,8 @@
 {
- "title": "快速開始",
+ "title": "開始",
  "pages": [
   "install",
   "upgrade",
-  "quickstart",
-  "models",
-  "service",
-  "console"
+  "quickstart"
  ]
 }

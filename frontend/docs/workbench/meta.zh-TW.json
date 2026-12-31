@@ -1,0 +1,12 @@
+{
+ "title": "使用工作台",
+ "pages": [
+  "../getting-started/console",
+  "../guides/chat",
+  "../guides/console-agent",
+  "../guides/studio",
+  "../guides/pictures",
+  "../guides/workspace",
+  "../guides/remote-mcp"
+ ]
+}
