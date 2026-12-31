@@ -123,6 +123,8 @@ const playground: Shape<typeof zh> = {
   "usage.used": "上下文已用 {percent}",
   "composer.live": "实时对话",
   "composer.voiceFailed": "语音输入失败",
+  "composer.voiceInsecure": "浏览器只在 HTTPS 的网页提供麦克风。",
+  "composer.voiceSecure": "用 HTTPS 打开",
   "composer.addFiles": "添加文件",
   "composer.addFilesAndTools": "添加文件与工具",
   "composer.params": "生成参数",

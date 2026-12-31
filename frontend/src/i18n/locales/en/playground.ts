@@ -128,6 +128,9 @@ const playground: Shape<typeof zh> = {
   "usage.used": "{percent} of context used",
   "composer.live": "Live conversation",
   "composer.voiceFailed": "Voice input failed",
+  "composer.voiceInsecure":
+    "Browsers give the microphone only to a page from HTTPS.",
+  "composer.voiceSecure": "Open over HTTPS",
   "composer.addFiles": "Add files",
   "composer.addFilesAndTools": "Add files and tools",
   "composer.params": "Generation settings",

@@ -1,3 +1,4 @@
+import { RecordingProblem } from "./RecordingProblem.tsx";
 import { useState } from "react";
 import {
   Alert,
@@ -73,15 +74,7 @@ function Take({
             {t("studio.rec.start")}
           </Button>
         )}
-        {rec.error && (
-          <p className="m-0 text-xs text-error">
-            {t(
-              rec.error === "insecure"
-                ? "studio.rec.insecure"
-                : "studio.rec.denied",
-            )}
-          </p>
-        )}
+        <RecordingProblem error={rec.error} />
       </div>
     </Field>
   );

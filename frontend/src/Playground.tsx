@@ -3344,6 +3344,24 @@ function PlaygroundPage({
   // a spoken prompt is a recording on the message: played back, written down or heard as it is
   const [recording, setRecording] = useState(false);
   async function toggleVoice() {
+    if (!microphoneAvailable()) {
+      // plain HTTP from another device: the same console answers in HTTPS, where the browser gives the microphone
+      const { httpsPort, openSecure } = await import("./move-origin.ts");
+      const port = await httpsPort();
+      toast.error(
+        t("playground.composer.voiceInsecure"),
+        undefined,
+        port
+          ? {
+              action: {
+                label: t("playground.composer.voiceSecure"),
+                onClick: () => openSecure(port),
+              },
+            }
+          : undefined,
+      );
+      return;
+    }
     try {
       const { toggleRecording } = await import("./chat/record");
       await toggleRecording(
@@ -3377,7 +3395,7 @@ function PlaygroundPage({
     allowSendEmpty:
       !editing && (files.length > 0 || extras.hasPastes || mentions.length > 0),
     onVoice:
-      (roles.speech || hears) && microphoneAvailable() && !compare
+      (roles.speech || hears) && !compare
         ? () => void toggleVoice()
         : undefined,
     recording,
