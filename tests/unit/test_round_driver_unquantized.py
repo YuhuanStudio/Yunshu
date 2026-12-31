@@ -57,7 +57,7 @@ def tiny():
     lm.set_dtype(
         mx.bfloat16
     )  # unquantized: no nn.quantize, nothing for the lane to convert
-    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.model_bindings import prepare
 
     omlx.apply(lm, prepare(lm))
     assert not any(isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules())

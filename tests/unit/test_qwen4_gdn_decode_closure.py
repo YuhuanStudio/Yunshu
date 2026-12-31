@@ -86,7 +86,7 @@ def bits(a):
 def test_the_planned_decode_is_the_per_call_path(monkeypatch):
     """With the one-row output tile off, every bit of the per-call path. With it on, the same recurrent state bits
     and an output that differs only by the tile's rounding (a few bf16 ULP)."""
-    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.model_bindings import prepare
 
     module = tiny_layer()
     root = nn.Module()

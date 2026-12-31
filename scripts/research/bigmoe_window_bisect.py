@@ -74,7 +74,7 @@ def install_hooks(model):
     saved = []
 
     def wrap(cls):
-        orig = cls.__dict__.get("__call__") or getattr(cls, "__call__")
+        orig = cls.__dict__.get("__call__") or cls.__call__
 
         def call(self, *a, **kw):
             out = orig(self, *a, **kw)

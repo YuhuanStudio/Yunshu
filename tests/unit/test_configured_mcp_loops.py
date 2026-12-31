@@ -489,3 +489,60 @@ def test_configured_approval_can_be_answered_without_widening_the_ceiling(
     assert configured[0] == [("alpha", "write", {})]
     assert "Approved action finished." in second.text
     assert any(t.name == "alpha__write" for t in inner.requests[0].tools)
+
+
+@pytest.mark.parametrize(
+    "choice,sent,offered",
+    [
+        (
+            {"type": "mcp", "server_label": "beta", "name": "read"},
+            {"type": "function", "name": "beta__read"},
+            None,
+        ),
+        (
+            {"type": "mcp", "server_label": "beta"},
+            "required",
+            ["beta__read", "beta__write"],
+        ),
+        (
+            {
+                "type": "allowed_tools",
+                "mode": "required",
+                "tools": [{"type": "mcp", "server_label": "alpha", "name": "write"}],
+            },
+            "required",
+            ["alpha__write"],
+        ),
+    ],
+)
+def test_the_first_round_obeys_a_choice_of_mcp_tools(
+    monkeypatch, configured, choice, sent, offered
+):
+    client, inner = client_for(monkeypatch, "responses", [[text("ok")]])
+    path, body = request_body("responses", tool_choice=choice)
+    response = client.post(path, json=body)
+    assert response.status_code == 200, response.text
+    first = inner.requests[0]
+    got = first.tool_choice
+    assert got == sent
+    if offered is not None:
+        assert sorted(t.name for t in first.tools) == offered
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        {"type": "mcp", "server_label": "gamma"},
+        {"type": "mcp", "server_label": "beta", "name": "absent"},
+        {"type": "image_generation"},
+        {"type": "file_search"},
+    ],
+)
+def test_a_choice_of_a_tool_that_is_not_there_is_refused(
+    monkeypatch, configured, choice
+):
+    client, inner = client_for(monkeypatch, "responses", [[text("ok")]])
+    path, body = request_body("responses", tool_choice=choice)
+    response = client.post(path, json=body)
+    assert response.status_code == 400, response.text
+    assert not inner.requests

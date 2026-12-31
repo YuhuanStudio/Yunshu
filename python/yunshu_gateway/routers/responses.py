@@ -122,6 +122,7 @@ from ..auth_guard import check_permission as _check_permission
 from ..auth_guard import is_admin as _is_admin
 from ..auth_guard import resolve_owner as _resolve_owner
 from ..server_tools.responses_loop import (
+    choice_without_its_tool,
     create_with_server_tools_responses,
     function_tools,
     has_server_tools_responses,
@@ -447,6 +448,8 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     # full (non-stream) generation asynchronously under the same id. Streaming +
     # background is not supported here (would require resumable SSE), so it only
     # triggers when stream is off.
+    if refused := choice_without_its_tool(req):
+        return refused
     if req.background:
         return await _start_background_response(req, request)
     if has_server_tools_responses(req):
@@ -534,9 +537,17 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     messages, _tok = await rd.fit_prompt(req, messages, engine)
 
     # Check for VLM/audio routing
-    from ._chat_shared import messages_have_audio, messages_have_images
+    from ._chat_shared import (
+        messages_have_audio,
+        messages_have_images,
+        messages_have_video,
+    )
 
-    has_media = messages_have_images(messages) or messages_have_audio(messages)
+    has_media = (
+        messages_have_images(messages)
+        or messages_have_audio(messages)
+        or messages_have_video(messages)
+    )
     from yunshu_engine.engine import Engine
 
     # A streamed media turn on the VLM engine takes the token-streaming path below: the

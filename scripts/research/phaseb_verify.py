@@ -92,7 +92,7 @@ def tiny():
     lm = LanguageModel(tiny_config())
     lm.set_dtype(mx.bfloat16)
     nn.quantize(lm, group_size=64, bits=4)
-    from yunshu_engine.arch.qwen35.bindings import prepare
+    from yunshu_engine.kernels.model_bindings import prepare
 
     omlx.apply(lm, prepare(lm))
     lane_linear.convert(lm)

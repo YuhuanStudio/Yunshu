@@ -434,6 +434,8 @@ const settingdesc = {
     "State directory: API keys, console tokens, stored objects, logs and config. A second instance with its own value leaves the first one's alone. Unset: ~/.yunshu.",
   YUNSHU_OPEN_LAN_TOOLS:
     "With no token and no API key: let callers from other machines use paid web search, code execution and MCP servers. Off (default): this Mac only.",
+  YUNSHU_BEHIND_PROXY:
+    "A reverse proxy or tunnel stands in front of the engine or the console: no address makes a caller the owner, and keys, settings, model files and the coding agent ask for the admin token or an admin key, also from this Mac. Off (default): a direct caller on this Mac is the owner.",
   YUNSHU_AGENT_FROM_LAN:
     "Let another machine drive the console's coding agent with an admin credential. Off (default): the agent answers only this Mac, where it edits files and runs commands.",
   YUNSHU_AGENT_ROOTS:

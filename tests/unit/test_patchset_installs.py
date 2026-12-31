@@ -249,7 +249,7 @@ def test_omlx_patches_uninstall_restores_every_attribute(
         import mlx.core as mx
         import mlx.nn as nn
 
-        from yunshu_engine.arch.qwen35.bindings import prepare
+        from yunshu_engine.kernels.model_bindings import prepare
 
         model = nn.Module()
         verifier = prepare(model)

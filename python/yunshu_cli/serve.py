@@ -715,3 +715,6 @@ def _print_startup_banner(
         Panel(table, title="[bold]Yunshu Server[/]", border_style="bright_blue")
     )
     console.print()
+    from yunshu_gateway.local_operator import owner_rule
+
+    console.print(owner_rule(), markup=False, highlight=False, soft_wrap=True)

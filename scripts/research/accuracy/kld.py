@@ -229,7 +229,6 @@ def run_prefill(lm, corpus, lay, sink, step: int, log) -> None:
 
 def _serve_switches(spec: bool):
     from yunshu_engine.blocks import kv as ragged_kv
-    from yunshu_engine.kernels import batch_invariant
 
     ragged_kv.set_dense_lane(spec)
 

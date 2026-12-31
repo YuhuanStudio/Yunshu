@@ -206,6 +206,7 @@ _add("YUNSHU_DEBUG_TREE_PROFILE", "bool", False, "Debugging aid: time every stag
 _add("YUNSHU_DEBUG_STREAM_CAPTURE", "path", None, "Debugging aid: append one JSON line per VLM-runner generation to this file with the generated token ids, the text pieces the engine handed to the gateway and their joined text, so a delivered answer can be compared with what was generated (soak invariant check). The file holds every reply's full text (0600); at 64 MiB it is renamed to <name>.1, replacing the previous one. Observe mode does not set it. Off when unset.", "observability", stability="internal", default_source="off: unset = off")
 _add("YUNSHU_ACTOR_IDENTITY", "str", "owner", "Identity recorded for authenticated requests in the audit log.", "auth", default_source="design: 'owner' = single-user audit label for authenticated requests")
 _add("YUNSHU_RATE_LIMIT_RPM", "int", 0, "Per-client request rate limit in requests per minute; 0 (default) turns rate limiting off. A local single-user engine has no need for it; set it when the server is exposed to other machines.", "auth", minimum=0, default_source="off: off by default (0 = no rate limit)")
+_add("YUNSHU_BEHIND_PROXY", "bool", False, "Set it when a reverse proxy or tunnel stands in front of the engine or the console. A caller's address then never makes it the owner: keys, settings, model files and the console's coding agent ask for the admin token or an admin key, also from this Mac.", "auth", host_access=True, default_source="off: off by default (no proxy in front; a direct caller on this Mac is the owner)")
 _add("YUNSHU_TRUSTED_PROXIES", "list", (), "Comma-separated proxy IPs whose X-Forwarded-For header is trusted.", "auth", default_source="off: off by default (empty = trust no proxy)")
 
 _add("YUNSHU_ALLOWED_HOSTS", "list", (), "Comma-separated Host names this server answers, besides loopback names. Empty (default): a server bound to a loopback address answers only loopback Host headers (localhost, 127.0.0.1, [::1]; this stops DNS rebinding) and one bound to 0.0.0.0 checks nothing. Set it to turn the check on for any bind address; '*' turns it off.", "auth", default_source="design: empty: loopback-only Host check on loopback bind to stop DNS rebinding")
@@ -439,6 +440,7 @@ APPLIES_CLASSES = ("live", "reload", "restart")
 _LIVE = frozenset(
     {
         "YUNSHU_AGENT_FROM_LAN",
+        "YUNSHU_BEHIND_PROXY",
         "YUNSHU_OPEN_LAN_TOOLS",
         "YUNSHU_AGENT_ROOTS",
         "YUNSHU_APC_DISK_PREFETCH",

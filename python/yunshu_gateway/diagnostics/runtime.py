@@ -141,6 +141,9 @@ def check_api_features(host: str) -> list[Check]:
         )
     else:
         out.append(Check("auth", "ok", "token set" if token else "local, open"))
+    from yunshu_gateway.local_operator import owner_rule
+
+    out.append(Check("owner", "ok", owner_rule().removeprefix("Owner: ")))
     provider = settings.get("YUNSHU_WEB_SEARCH_PROVIDER")
     fetch = settings.get_bool("YUNSHU_WEB_FETCH")
     out.append(
