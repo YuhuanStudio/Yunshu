@@ -1,3 +1,4 @@
+import { serverMessage } from "../admin-key.ts";
 import {
   useCallback,
   useEffect,
@@ -121,10 +122,9 @@ export function useRun() {
         else
           setError({
             message: errText(e) || failed,
+            // the server's sentence, however the route shaped it: a load says what is missing
             detail:
-              e instanceof ApiError && typeof e.detail === "string"
-                ? e.detail
-                : undefined,
+              e instanceof ApiError ? serverMessage(e) || undefined : undefined,
           });
       } finally {
         if (mounted.current && ctl.current === c) setBusy(false);
