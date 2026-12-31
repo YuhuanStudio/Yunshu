@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -69,6 +70,9 @@ class Session:
     group_watch: asyncio.Task[None] | None = None
     error: str | None = None
     log_bytes: int = 0
+    # whoever started the session approves with it; told once, to them, and kept out of the summary, the log and the
+    # agent's own process
+    secret: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
 
     def summary(self) -> dict[str, Any]:
         return {
