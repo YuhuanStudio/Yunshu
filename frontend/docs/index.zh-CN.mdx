@@ -11,7 +11,7 @@ Yunshu 是为 Apple Silicon Mac 设计的单机推理引擎。单个进程通过
 
 - 兼容 OpenAI 的路由，例如 `POST /v1/chat/completions` 与 `POST /v1/responses`，以及 Anthropic 路由 `POST /v1/messages`。参见 [API 概览](/docs/api/overview)。
 - 命令行工具 `yunshu`，用于安装、检查、启动，以及将引擎作为登录服务运行。参见 [CLI 参考](/docs/guides/cli)。
-- 由独立轻量进程提供的网页控制台，可查看状态、模型、请求并使用 Playground。参见[控制台](/docs/getting-started/console)。
+- 网页控制台：对话、生成图片和语音、让编程代理干活、记笔记、管理引擎，由独立进程提供。见[控制台](/docs/getting-started/console)。
 - 带有可选 SSD 层的前缀缓存、Qwen3.5 系列的推测式解码，以及针对 JSON schema 与语法的受限解码。
 
 ## 服务的工作方式
@@ -55,7 +55,7 @@ API 参考中的每项功能都会标注为支持、部分支持、接受但忽�
 
 ## 性能实测
 
-0.1.5 已发布；main 为 0.1.6 开发周期。以下保留原始数据、样本数与限制；不同权重的比较不能视为同权重结论。 [32K / 64K / 128K: results, strengths and gaps](/docs/guides/benchmarks).
+实测结果附日期和机器，也包括 Yunshu 落后的项目：[性能实测](/docs/guides/benchmarks)。
 
 ## 在本地询问文档
 

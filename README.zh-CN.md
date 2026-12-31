@@ -32,7 +32,7 @@ Yunshu 针对 Qwen3.8-27B、Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 做过调优，
 - 支持图像、音频和视频输入；语音转文字、文字转语音、OCR、图像生成和 embeddings 可另外安装扩展包。
 - 通过 WebSocket 或 WebRTC 的实时语音，以及用 MiniMax-H3 生成视频。
 - 服务器端的网页搜索与抓取、代码执行和 MCP 工具，也可接入需要登录的远程 MCP 服务器（[`yunshu mcp add`](docs/guides/MCP.md)）。批处理与评估排在交互请求之后运行。
-- 本地网页 Console，可查看实时请求、模型、缓存、日志和 API 密钥，并有聊天 Playground，以及在你的项目里运行编程代理的 Agent 页面。
+- 网页控制台：对话、生成图片、视频和语音、让编程代理在项目里干活、群组讨论、记笔记，背后是实时请求、模型、缓存、日志和 API 密钥。
 - 会管理内存：内存不足时请求会等待，或附上原因直接拒绝，不会把 Mac 推进 swap。
 - 默认保护隐私：不收集使用分析，诊断信息也不会包含提示词。
 
@@ -137,8 +137,7 @@ Splash 在解码和内存上领先两者。完整的 18 项表格和测试方法
 
 ## Console
 
-`yunshu serve` 会同时在 8100 端口启动本地网页 Console，支持英文、繁体中文和简体中文。
-它能显示实时请求、tok/s、缓存命中、模型、下载、日志和 API 密钥，引擎重启时也会保留历史数据。
+`yunshu serve` 会同时在 8100 端口启动网页控制台，支持英文、繁体中文和简体中文。
 
 ```bash runnable
 yunshu serve -m <model>
@@ -150,12 +149,19 @@ yunshu serve -m <model>
 open http://127.0.0.1:8100/console/
 ```
 
-Playground 与加载的模型聊天：回答会附上网页来源，可以编辑已发送的消息再重发、重新生成并在各版本间切换、一次附加多个文件、搜索并导出过去的对话，按 `?` 可查看键盘快捷键。Agent 页面可在项目文件夹里运行 opencode、pi、Codex 或 DeepSeek Harness，并在每次改文件或执行命令前先询问。
+打开就是对话。侧边栏可以到：
 
-每个页面的说明见 [Console 指南](docs/CONSOLE.md)，编程代理见 [Agent 指南](docs/guides/EMBEDDED_AGENT.md)。
+- **对话**：带引用来源的联网搜索、图片和文档，用 `@` 指定工具、连接器、编程代理、笔记或文件。
+- **生成**：图像、视频、语音、转录、识别图中文字，以及全部作品。
+- **代理**：Claude Code、Codex、opencode、pi、Qwen Code、Gemini CLI、Goose、Kimi Code 或 Mistral Vibe 在你的文件夹里干活，改动任何东西前先问你。代理需要自行安装。
+- **项目、群组、笔记**：带自己指令的文件夹、一段对话里的多个模型，以及可互相链接的笔记。
+- **引擎**：实时请求、每秒 token 数、缓存命中、模型、下载、日志和 API 密钥。引擎重启时历史记录照常保留。
+
+对话、作品和笔记都保存在你的浏览器里。见[控制台指南](docs/CONSOLE.md)和 [Agent 指南](docs/guides/EMBEDDED_AGENT.md)。
 
 ## 文档
 
+- [从 0.1.x 升级](frontend/docs/getting-started/upgrade.mdx)
 - [首次运行](docs/guides/FIRST_RUN.md)、[命令行](docs/guides/CLI.md)、[客户端](docs/guides/CLIENTS.md)、[故障排查](docs/guides/TROUBLESHOOTING.md)
 - [模型支持](docs/guides/MODEL_SUPPORT.md)、[推理功能](docs/guides/INFERENCE.md)、[多模态](docs/guides/MULTIMODAL.md)
 - [API 覆盖范围](docs/guides/API_SURFACE.md)、[API 扩展](docs/guides/API_EXTENSIONS.md)、[API 参考](docs/API.md)

@@ -11,7 +11,7 @@ The focus is large language models and vision-language models: decode speed, tim
 
 - OpenAI-compatible routes such as `POST /v1/chat/completions` and `POST /v1/responses`, and the Anthropic route `POST /v1/messages`. See the [API overview](/docs/api/overview).
 - A command line (`yunshu`) for installing, checking, serving and running the engine as a login service. See the [CLI reference](/docs/guides/cli).
-- A web console served by its separate lightweight console process for status, models, requests and a playground. See [Console](/docs/getting-started/console).
+- A web console to chat, create pictures and speech, run a coding agent, keep notes and manage the engine, served by its own process. See [Console](/docs/getting-started/console).
 - Prefix caching with an optional SSD tier, speculative decoding for the Qwen3.5 family, and constrained decoding for JSON schema and grammars.
 
 ## How serving works
@@ -55,7 +55,7 @@ Each feature in the API reference is marked as supported, partial, accepted and 
 
 ## Benchmarks
 
-Release 0.1.5; main is in the 0.1.6 development cycle. [32K / 64K / 128K: results, strengths and gaps](/docs/guides/benchmarks).
+Measured results, each with its date and machine, including where Yunshu is behind: [Benchmarks](/docs/guides/benchmarks).
 
 ## Ask these docs locally
 

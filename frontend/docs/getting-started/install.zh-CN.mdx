@@ -8,7 +8,7 @@ description: 通过 uv、pip 或 Homebrew 从 PyPI 安装 Yunshu，并用 yunshu
 | 要求 | 说明 |
 |---|---|
 | 硬件 | 搭载 Apple Silicon（arm64）的 Mac。MLX 无法在 Intel Mac 或通过 Rosetta 运行的 Python 上工作。 |
-| macOS | 14（Sonoma）或更新版本。版本较旧时 `yunshu doctor` 会判定为失败。 |
+| macOS | 15（Sequoia）或更新版本。版本较旧时 `yunshu doctor` 会判定为失败。 |
 | Python | 3.13 或更新版本。`uv tool install` 可以为你获取由 uv 管理的 3.13。 |
 | 内存 | 统一内存需容纳模型权重与 KV 缓存。模型放不下时，`yunshu doctor -m <model>` 会给出警告。 |
 
@@ -45,7 +45,7 @@ Yunshu 发布在共享的 tap `YuhuanStudio/homebrew-tap` 中：
 brew install yuhuanstudio/tap/yunshu
 ```
 
-该 formula 会创建 Python 3.14 虚拟环境，并安装带有 `vision` 额外依赖的 Yunshu。它需要 Apple Silicon 与 macOS Sonoma 或更新版本。formula 没有定义 Homebrew service；若要在后台运行，请使用 [`yunshu service`](/docs/getting-started/service)，所有安装方式都是同一套做法。
+该 formula 会创建 Python 3.14 虚拟环境，并安装带有 `vision` 额外依赖的 Yunshu。它需要 Apple Silicon 与 macOS 15 或更新版本。formula 没有定义 Homebrew service；若要在后台运行，请使用 [`yunshu service`](/docs/getting-started/service)，所有安装方式都是同一套做法。
 
 ## 可选的额外依赖
 

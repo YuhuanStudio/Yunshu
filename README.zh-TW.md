@@ -32,7 +32,7 @@ Yunshu 針對 Qwen3.8-27B、Qwen3.8-Flash-Next 與 Qwen4-35B-A3B 做過調校，
 - 支援影像、音訊與影片輸入；語音轉文字、文字轉語音、OCR、圖像生成與 embeddings 可另外安裝擴充套件。
 - 透過 WebSocket 或 WebRTC 的即時語音，以及用 MiniMax-H3 生成影片。
 - 伺服器端的網路搜尋與抓取、程式碼執行與 MCP 工具，也可連接需要登入的遠端 MCP 伺服器（[`yunshu mcp add`](docs/guides/MCP.md)）。批次與評估排在互動請求之後執行。
-- 本機網頁 Console，可查看即時請求、模型、快取、記錄與 API 金鑰，並有聊天 Playground，以及在你的專案裡執行程式代理的 Agent 頁面。
+- 網頁主控台：對話、生成圖片、影片與語音、讓程式代理在專案裡工作、群組討論、記筆記，背後有即時請求、模型、快取、日誌與 API 金鑰。
 - 會管理記憶體：記憶體不足時請求會等待，或是附上原因直接拒絕，不會把 Mac 推進 swap。
 - 預設保護隱私：不蒐集使用分析，診斷資訊也不會包含提示詞。
 
@@ -137,25 +137,31 @@ Splash 在解碼與記憶體上領先兩者。完整的 18 項表格與測試方
 
 ## Console
 
-`yunshu serve` 會同時在 8100 連接埠啟動本機網頁 Console，支援英文、繁體中文與簡體中文。
-它能顯示即時請求、tok/s、快取命中、模型、下載、記錄與 API 金鑰，引擎重新啟動時也會保留歷史資料。
+`yunshu serve` 會同時在 8100 連接埠啟動網頁主控台，支援英文、繁體中文與簡體中文。
 
 ```bash runnable
 yunshu serve -m <model>
 ```
 
-那個終端機留給伺服器。請在另一個終端機開啟主控台，或把網址貼到瀏覽器：
+那個終端機留給伺服器。請在另一個終端機打開主控台，或把網址貼到瀏覽器：
 
 ```bash
 open http://127.0.0.1:8100/console/
 ```
 
-Playground 與載入的模型聊天：回答會附上網頁來源，可以編輯已送出的訊息再重送、重新產生並在各版本間切換、一次附加多個檔案、搜尋與匯出過去的對話，按 `?` 可看鍵盤快速鍵。Agent 頁面可在專案資料夾裡執行 opencode、pi、Codex 或 DeepSeek Harness，並在每次改檔或執行指令前先詢問。
+打開就是對話。側欄可以到：
 
-每個頁面的說明請看 [Console 指南](docs/CONSOLE.md)，程式代理請看 [Agent 指南](docs/guides/EMBEDDED_AGENT.md)。
+- **對話**：附引用來源的網頁搜尋、圖片與文件，用 `@` 指定工具、連接器、程式代理、筆記或檔案。
+- **生成**：圖像、影片、語音、轉錄、辨識圖中文字，以及所有作品。
+- **代理**：Claude Code、Codex、opencode、pi、Qwen Code、Gemini CLI、Goose、Kimi Code 或 Mistral Vibe 在你的資料夾裡工作，變更任何東西前先問你。代理要自己安裝。
+- **專案、群組、筆記**：有自己指示的資料夾、一段對話裡的多個模型，以及可互相連結的筆記。
+- **引擎**：即時請求、每秒 token 數、快取命中、模型、下載、日誌與 API 金鑰。引擎重新啟動時歷史紀錄照樣保留。
+
+對話、作品與筆記都留在你的瀏覽器裡。見 [主控台指南](docs/CONSOLE.md)與 [Agent 指南](docs/guides/EMBEDDED_AGENT.md)。
 
 ## 文件
 
+- [從 0.1.x 升級](frontend/docs/getting-started/upgrade.mdx)
 - [首次執行](docs/guides/FIRST_RUN.md)、[命令列](docs/guides/CLI.md)、[用戶端](docs/guides/CLIENTS.md)、[疑難排解](docs/guides/TROUBLESHOOTING.md)
 - [模型支援](docs/guides/MODEL_SUPPORT.md)、[推論功能](docs/guides/INFERENCE.md)、[多模態](docs/guides/MULTIMODAL.md)
 - [API 涵蓋範圍](docs/guides/API_SURFACE.md)、[API 擴充](docs/guides/API_EXTENSIONS.md)、[API 參考](docs/API.md)

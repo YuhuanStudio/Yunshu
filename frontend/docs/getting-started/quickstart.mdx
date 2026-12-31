@@ -106,6 +106,10 @@ console.log(reply.choices[0].message.content);
 
 OpenAI clients use the base URL `http://localhost:8000/v1`. Anthropic clients use `http://localhost:8000` without `/v1`, and call `POST /v1/messages`. See the [API overview](/docs/api/overview).
 
+## Open the console
+
+`yunshu serve` also starts the web console. Open `http://127.0.0.1:8100/console/` to chat in the browser and to watch the engine. See [Console](/docs/getting-started/console).
+
 ## Chat in the terminal
 
 `yunshu chat` is an interactive client for a server that is already running. It does not download a model or start a server.

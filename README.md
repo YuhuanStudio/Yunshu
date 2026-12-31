@@ -32,7 +32,7 @@ It is tuned for Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B, and runs othe
 - Image, audio and video input; speech to text, text to speech, OCR, image generation and embeddings with optional extras.
 - Realtime voice over WebSocket or WebRTC, and video generation with MiniMax-H3.
 - Server-side web search and fetch, code execution and MCP tools, also from remote MCP servers that need a sign-in ([`yunshu mcp add`](docs/guides/MCP.md)). Batches and evals run behind your interactive requests.
-- A local web console with live requests, models, cache, logs and API keys, a chat Playground and an Agent page that runs a coding agent in your project.
+- A web console to chat, create pictures, video and speech, run a coding agent in your project, hold group conversations and keep notes, with live requests, models, cache, logs and API keys behind it.
 - Memory-aware: a request waits, or is refused with a reason, instead of pushing the Mac into swap.
 - Private by default: no analytics, and diagnostics never contain prompts.
 
@@ -137,8 +137,7 @@ Other results and how to reproduce them: [Benchmarks](docs/BENCHMARKS.md).
 
 ## Console
 
-`yunshu serve` also starts a local web console on port 8100, in English, Traditional Chinese and Simplified Chinese.
-It shows live requests, tok/s, cache hits, models, downloads, logs and API keys, and keeps its history while the engine restarts.
+`yunshu serve` also starts a web console on port 8100, in English, Traditional Chinese and Simplified Chinese.
 
 ```bash runnable
 yunshu serve -m <model>
@@ -150,12 +149,19 @@ That terminal stays with the server. Open the console from another one, or paste
 open http://127.0.0.1:8100/console/
 ```
 
-The Playground chats with the loaded model: answers cite their web sources, you can edit a sent message and resend it, regenerate and flip between versions, attach several files, search and export past chats, and press `?` for the keyboard shortcuts. The Agent page runs opencode, pi, Codex or DeepSeek Harness in a project folder and asks before every file change or command.
+It opens on the chat. The sidebar leads to:
 
-See the [Console guide](docs/CONSOLE.md) for every page and the [Agent guide](docs/guides/EMBEDDED_AGENT.md) for the coding agent.
+- **Chat**: web search with sources, pictures and documents, and `@` to name a tool, a connector, a coding agent, a note or a file.
+- **Create**: pictures, video, speech, transcripts and text from pictures, and all your works.
+- **Agent**: Claude Code, Codex, opencode, pi, Qwen Code, Gemini CLI, Goose, Kimi Code or Mistral Vibe, working in your folder and asking before it changes anything. You install the agent yourself.
+- **Projects, Groups, Notes**: folders with their own instructions, several models in one conversation, and linked notes.
+- **Engine**: live requests, tokens per second, cache hits, models, downloads, logs and API keys. History is kept while the engine restarts.
+
+Conversations, works and notes stay in your browser. See the [Console guide](docs/CONSOLE.md) and the [Agent guide](docs/guides/EMBEDDED_AGENT.md).
 
 ## Documentation
 
+- [Upgrading from 0.1.x](frontend/docs/getting-started/upgrade.mdx)
 - [First run](docs/guides/FIRST_RUN.md), [Command line](docs/guides/CLI.md), [Clients](docs/guides/CLIENTS.md), [Troubleshooting](docs/guides/TROUBLESHOOTING.md)
 - [Model support](docs/guides/MODEL_SUPPORT.md), [Inference features](docs/guides/INFERENCE.md), [Multimodal](docs/guides/MULTIMODAL.md)
 - [API surface](docs/guides/API_SURFACE.md), [API extensions](docs/guides/API_EXTENSIONS.md), [API reference](docs/API.md)
