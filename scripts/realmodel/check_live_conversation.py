@@ -1520,7 +1520,7 @@ def main(argv=None):
         from scripts.realmodel.check_duplex import serve
 
         trace_tokens(args.out / "tokens.jsonl")
-        serve(SimpleNamespace(readback_from=None, port=args.port))
+        serve(SimpleNamespace(readback_from="served", port=args.port))
         return 0
     if not args.model or not args.model.is_dir():
         parser.error("model must be a local checkpoint (no downloads)")
