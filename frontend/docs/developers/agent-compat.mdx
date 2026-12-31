@@ -55,6 +55,21 @@ With traffic to Anthropic blocked, nothing else was requested: no telemetry, OAu
 | `POST /v1/chat/completions`, `stream_options: {include_usage: true}` | Every turn; title generation runs a first request with `reasoning_effort: "low"`; headers `x-session-id`, `x-session-affinity` | Served |
 | `/models` | Not fetched; limits come from `provider.*.models.*.limit` | `yunshu launch opencode` writes them |
 
+### Newer fields and headers
+
+Seen from the newest versions of the three. What Yunshu does not use is accepted, never a reason to refuse a request.
+
+| Field or header | From | Yunshu |
+|---|---|---|
+| `anthropic-beta: thinking-display-updates-2026-08-18`, `anthropic-beta: advanced-tool-use-2025-11-20` | Claude Code | Accepted; an unknown beta is never refused |
+| `/v1/messages` `thinking.display` | Claude Code | `omitted` and `updates` hide the reasoning; `summarized` or none shows it |
+| `/v1/messages` `tools[].defer_loading` | Claude Code | Accepted; the tool stays in the prompt. Responses `tool_search` honours it |
+| `x-opencode-session-id` | opencode | Ignored: the prefix cache goes by content |
+| `/v1/responses` `input[].status` | Codex | Accepted and ignored |
+| `/v1/responses` tools of type `custom` with `tools[].format` (`tools[].format.type`: `grammar`, `tools[].format.syntax`, `tools[].format.definition`) | Codex (`apply_patch`) | Supported: the grammar shapes what the tool is given; calls come back as `custom_tool_call` |
+| `/v1/responses` `client_metadata.originator` and the ids beside it | Codex | Accepted and ignored |
+| `x-codex-exclude`, `x-codex-exclude-stream-fields` | Codex | Ignored: the whole response is sent |
+
 ## Guarantees
 
 The feature matrix below uses these labels: **works** (verified, evidence named), **partial**, **missing**, **n/a** (the agent never asks for it). Evidence: "E2E" is the real pinned agent against a real Yunshu with the launch-helper configuration and a capture proxy; "SDK" is the official SDK against a real server; "unit" is `tests/unit` with fakes.
