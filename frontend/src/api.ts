@@ -180,6 +180,8 @@ export interface RequestOptions {
   form?: FormData;
   /** Query parameters, kept apart from the path so the path stays validated. */
   search?: Readonly<Record<string, string | readonly string[]>>;
+  /** Headers of this call's own, beside the credential. */
+  headers?: Readonly<Record<string, string>>;
   /** Receives the response headers of a successful call (e.g. to learn the answer came from the console process). */
   onHeaders?: (headers: Headers) => void;
 }
@@ -337,7 +339,10 @@ async function requestOnce<T>(
   if (options.signal?.aborted) forwardAbort();
   else options.signal?.addEventListener("abort", forwardAbort, { once: true });
 
-  const headers = new Headers({ Accept: "application/json" });
+  const headers = new Headers({
+    Accept: "application/json",
+    ...options.headers,
+  });
   if (connection.token.trim())
     headers.set("Authorization", `Bearer ${connection.token.trim()}`);
   let body: string | FormData | undefined;

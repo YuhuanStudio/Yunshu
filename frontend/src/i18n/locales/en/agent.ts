@@ -70,6 +70,8 @@ const agent: Shape<typeof zh> = {
   "verb.find": "Find",
   "verb.ls": "List",
   "verb.other": "Tool",
+  watching: "This session was not started in this browser: you can watch it or stop it here. To approve, end it and start again.",
+  endAndRestart: "End and start again",
   "approval.shell": "command",
   "approval.edit": "edit",
   "approval.other": "action",
