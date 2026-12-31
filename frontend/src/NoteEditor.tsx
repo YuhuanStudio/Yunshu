@@ -221,7 +221,8 @@ export function NoteEditor({
           <Input
             aria-label={t("work.notes.title")}
             placeholder={t("work.notes.titlePlaceholder")}
-            className="h-auto border-transparent bg-transparent px-0 py-0 text-2xl font-semibold shadow-none md:text-2xl"
+            // written on the page like the text below it: no frame, also while it has the caret
+            className="h-auto rounded-none border-transparent! bg-transparent px-0 py-0 text-2xl font-semibold shadow-none! outline-none! ring-0! md:text-2xl"
             value={note.title}
             onFocus={() => (before.current = note.title)}
             onBlur={() => followRename(note.id, before.current)}
