@@ -278,7 +278,10 @@ export function newsText(task: Task, news: News): string {
       : asked;
     return t("studio.live.news.question", {
       id,
-      what: step.replace(/ \([^()]*\)$/, "").slice(0, 160),
+      what: (task.question?.step ?? step.replace(/ \([^()]*\)$/, "")).slice(
+        0,
+        160,
+      ),
     });
   }
   if (news === "failed")

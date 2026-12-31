@@ -294,6 +294,7 @@ export function agentExecutor(
                   .ask({
                     id,
                     title: `${task.title}: ${String(event.title ?? "")} (${chosen.project ?? ""})`,
+                    step: String(event.title ?? ""),
                     detail: String(event.diff ?? event.detail ?? ""),
                   })
                   .then((allow) =>
