@@ -53,25 +53,63 @@ def _console(tmp_path, monkeypatch, bind):
     )
 
 
-@pytest.mark.parametrize(
-    "bind,proxy,asks",
-    [("127.0.0.1", "", False), ("0.0.0.0", "", True), ("127.0.0.1", "1", True)],
-)
-def test_the_agent_asks_for_a_key_where_others_can_reach_the_console(
-    tmp_path, monkeypatch, bind, proxy, asks
-):
+_AGENT = "/v1/yunshu/agent/harnesses"
+
+
+def _console_auth(monkeypatch, proxy=""):
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
+    monkeypatch.delenv("YUNSHU_AGENT_FROM_LAN", raising=False)
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "server-token")
     monkeypatch.setenv("YUNSHU_BEHIND_PROXY", proxy)
-    monkeypatch.setenv("YUNSHU_AGENT_FROM_LAN", "1" if proxy else "")
-    client = _console(tmp_path, monkeypatch, bind)
-    path = "/v1/yunshu/agent/harnesses"
-    bare = client.get(path)
-    assert (bare.status_code == 403) is asks, bare.text
-    wrong = client.get(path, headers={"authorization": "Bearer nope"})
-    assert (wrong.status_code == 403) is asks or wrong.status_code == 401
-    keyed = client.get(path, headers={"authorization": "Bearer server-token"})
-    assert keyed.status_code == 200, keyed.text
+
+
+def test_at_home_the_mac_s_own_browser_uses_the_agent_of_a_shared_console(
+    tmp_path, monkeypatch
+):
+    _console_auth(monkeypatch)
+    here = _console(tmp_path, monkeypatch, "0.0.0.0")
+    assert here.get(_AGENT).status_code == 200
+    proxied = here.get(_AGENT, headers={"x-forwarded-proto": "https"})
+    assert proxied.status_code == 403 and proxied.json()["code"] == "agent_key_required"
+    elsewhere = TestClient(
+        here.app,
+        client=("203.0.113.5", 5000),
+        base_url="http://127.0.0.1:8100",
+        raise_server_exceptions=False,
+    )
+    assert elsewhere.get(_AGENT).status_code == 403
+
+
+def test_behind_a_proxy_the_agent_asks_for_the_admin_credential(tmp_path, monkeypatch):
+    _console_auth(monkeypatch, proxy="1")
+    client = _console(tmp_path, monkeypatch, "127.0.0.1")
+    key = {"authorization": "Bearer server-token"}
+    for headers in ({}, {"authorization": "Bearer nope"}):
+        refused = client.get(_AGENT, headers=headers)
+        assert refused.json()["code"] == "agent_key_required"
+    # no address shows that the caller is at this Mac: the other machines' switch is needed as well
+    assert client.get(_AGENT, headers=key).status_code == 403
+    monkeypatch.setenv("YUNSHU_AGENT_FROM_LAN", "1")
+    assert client.get(_AGENT, headers=key).status_code == 200
+
+
+def test_an_agent_socket_is_asked_too(monkeypatch):
+    import asyncio
+
+    from yunshu_console.app import AgentKeyMiddleware
+
+    _console_auth(monkeypatch, proxy="1")
+    sent: list = []
+
+    async def passed(scope, receive, send):
+        sent.append("passed")
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "websocket", "path": "/v1/yunshu/agent/x", "headers": []}
+    asyncio.run(AgentKeyMiddleware(passed)(scope, None, send))
+    assert sent == [{"type": "websocket.close", "code": 1008}]
 
 
 @pytest.mark.parametrize(

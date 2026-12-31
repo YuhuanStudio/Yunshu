@@ -8,11 +8,7 @@ from fastapi import Request
 
 from yunshu_engine import settings
 
-from .net.loopback import (
-    is_loopback_peer,
-    is_this_machine_name,
-    is_this_machine_peer,
-)
+from .net.loopback import is_this_machine_name, is_this_machine_peer
 
 _READS = frozenset({"GET", "HEAD", "OPTIONS"})
 CROSS_ORIGIN_MESSAGE = (
@@ -48,12 +44,6 @@ def came_through_proxy(headers) -> bool:
         if key.startswith("x-forwarded-") and key != "x-forwarded-for":
             return True
     return False
-
-
-def exposed_bind(host: str | None) -> bool:
-    """Whether a server listening on ``host`` is reachable from other machines."""
-    name = (host or "127.0.0.1").strip().lower()
-    return bool(name) and name != "localhost" and not is_loopback_peer(name)
 
 
 def owner_rule() -> str:

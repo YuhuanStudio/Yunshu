@@ -31,6 +31,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket
 from starlette.background import BackgroundTask
+from starlette.datastructures import Headers
 from starlette.responses import (
     JSONResponse,
     RedirectResponse,
@@ -152,16 +153,42 @@ def _key_reader():
 
 AGENT_PREFIX = "/v1/yunshu/agent"
 AGENT_KEY_MESSAGE = (
-    "This console can be reached from other machines or through a proxy, so the coding agent asks for the "
-    "admin token or an API key with the admin scope."
+    "Yunshu is behind a proxy, so it cannot tell that you are at this Mac. Enter an admin key or the admin "
+    "token in the console's Settings to use the coding agent."
 )
 
 
-def _agent_needs_key(bind_host: str) -> bool:
-    from yunshu_engine import settings
-    from yunshu_gateway.local_operator import exposed_bind
+class AgentKeyMiddleware:
+    """Behind a proxy no address is enough for the agent, which edits files and runs commands: its HTTP and
+    WebSocket routes want the admin credential there. Its routes go on to judge who the caller is. Plain ASGI, so
+    that no other answer of the console is wrapped."""
 
-    return exposed_bind(bind_host) or bool(settings.get("YUNSHU_BEHIND_PROXY"))
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket") and scope["path"].startswith(
+            AGENT_PREFIX
+        ):
+            headers = Headers(scope=scope)
+            if _agent_needs_key(headers) and not _holds_agent_key(headers):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    refused = JSONResponse(
+                        {"detail": AGENT_KEY_MESSAGE, "code": "agent_key_required"},
+                        status_code=403,
+                    )
+                    await refused(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def _agent_needs_key(headers) -> bool:
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import came_through_proxy
+
+    return bool(settings.get("YUNSHU_BEHIND_PROXY")) or came_through_proxy(headers)
 
 
 def _holds_agent_key(headers) -> bool:
@@ -454,18 +481,7 @@ def create_app(
 
     app.add_middleware(HostGuardMiddleware, bind=bind_host)
 
-    @app.middleware("http")
-    async def agent_credential(request: Request, call_next):
-        # The agent edits files and runs commands: where others can reach this console, or a proxy stands in
-        # front, no address is enough for it. Its routes go on to judge who the caller is.
-        if request.url.path.startswith(AGENT_PREFIX) and _agent_needs_key(bind_host):
-            if not _holds_agent_key(request.headers):
-                return JSONResponse(
-                    {"detail": AGENT_KEY_MESSAGE},
-                    status_code=403,
-                )
-        return await call_next(request)
-
+    app.add_middleware(AgentKeyMiddleware)
     app.state.store = store
     app.state.poller = poller
     app.state.http = http

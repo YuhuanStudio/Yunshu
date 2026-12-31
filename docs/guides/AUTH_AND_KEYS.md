@@ -80,7 +80,7 @@ Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then can
 
 Without a proxy, a program or a browser that connects from this Mac itself is treated as you: no key is needed for the console's pages, and settings and keys are writable until an admin key exists. That covers every account on the Mac. A request a proxy says it passed on (`Via`, `X-Forwarded-Proto` / `-Host`, a CDN header, `Forwarded`, or a remote address in `X-Forwarded-For`) is not.
 
-A proxy or tunnel may add no header at all, so **do not put ports 8000 or 8100 behind a reverse proxy or tunnel without `YUNSHU_BEHIND_PROXY=1`**. With it, no address makes a caller the owner: keys, settings, model files and the console's coding agent ask for the admin token or an admin key from everywhere, and web search, code execution and MCP tools ask for a key. The coding agent then also needs `YUNSHU_AGENT_FROM_LAN=1`. A console that listens beyond this Mac asks for the admin token or an admin key for the coding agent, from this Mac too.
+A proxy or tunnel may add no header at all, so **do not put ports 8000 or 8100 behind a reverse proxy or tunnel without `YUNSHU_BEHIND_PROXY=1`**. With it, no address makes a caller the owner: keys, settings, model files and the console's coding agent ask for the admin token or an admin key from everywhere, and web search, code execution and MCP tools ask for a key. The coding agent then also needs `YUNSHU_AGENT_FROM_LAN=1`.
 
 The engine, the console and the doctor command each print one line saying who counts as the owner.
 
