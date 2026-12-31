@@ -544,6 +544,21 @@ test("default models fill what is missing; a voice the model has is used", () =>
   assert.deepEqual(missingRoles(c, models), []);
   const d = resolveChoice({ main: "duplex" }, models, defaults);
   assert.deepEqual([d.voice, d.captions], ["en", ""]);
+  // an engine that writes captions beside the talk: by the recognition model there is, unless that was turned off
+  const writes = {
+    ...DUPLEX,
+    id: "writes",
+    card: { ...DUPLEX.card, duplexCaptions: true },
+  };
+  const all = [...models, writes];
+  assert.equal(
+    resolveChoice({ main: "writes" }, all, defaults).captions,
+    "asr",
+  );
+  assert.equal(
+    resolveChoice({ main: "writes", captions: "" }, all, defaults).captions,
+    "",
+  );
   assert.equal(
     resolveChoice({ main: "duplex", voice: "zh" }, models).voice,
     "zh",

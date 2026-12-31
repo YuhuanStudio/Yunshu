@@ -213,9 +213,7 @@ export function resolveChoice(
     main,
     asr,
     tts,
-    captions: wantsCaptions(m)
-      ? (saved.captions ?? (duplexes(m) ? "" : asr))
-      : "",
+    captions: wantsCaptions(m) ? (saved.captions ?? asr) : "",
     voice,
     hold: saved.hold ?? false,
     task: thinkers(models).some((x) => x.id === task) ? task : "",

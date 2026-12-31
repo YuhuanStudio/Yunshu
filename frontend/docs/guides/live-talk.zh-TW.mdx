@@ -36,9 +36,18 @@ uv run --with openai --with numpy python examples/live_talk.py --wav question.wa
 
 ## 一般 Realtime 客戶端
 
-`turn_detection`、`input_audio_transcription`、降噪、`speed` 等設定會被接受，`session.updated` 回報實際生效值
-（模型自己決定發言時機，不提供使用者逐字稿）。`alloy`、`marin` 等 OpenAI 聲音名稱代表檢查點的預設聲音（排序第一個，
+`turn_detection`、降噪、`speed` 等設定會被接受，`session.updated` 回報實際生效值
+（模型自己決定發言時機）。`alloy`、`marin` 等 OpenAI 聲音名稱代表檢查點的預設聲音（排序第一個，
 也就是英文聲音）；要用中文聲音請指定 `zh`。
+
+## 你說的話的字幕
+
+說話的模型只寫下自己說的話。要看使用者說了什麼，照平常的寫法指定語音辨識模型
+（`session.audio.input.transcription.model`，beta 為 `input_audio_transcription.model`，可加 `language`），由伺服器上的
+語音辨識在對話旁寫下來。每段話（約 0.7 秒安靜結束，最長 20 秒）成為一個使用者項目（`conversation.item.created`），
+接著是 `conversation.item.input_audio_transcription.delta` / `.completed`，失敗則為 `.failed` 並附原因；名稱不認得時用
+已載入的辨識模型，完全沒有時回報錯誤而對話繼續。辨識會在對話運算時讓路，所以字幕寧可落後也不會拖慢對話。
+沒有指定模型就沒有字幕。
 
 ## 打字與應用程式事件
 
@@ -76,7 +85,6 @@ uv run --with openai --with numpy python examples/live_talk.py --wav question.wa
 
 ## 目前還沒有
 
-- 沒有使用者逐字稿。
 - 不支援僅文字輸出與逐回覆覆寫設定。
 - 即時對話沒有 WebRTC／SIP；沒有思考通道；工具結果要整段一次送回。
 - 無法用自己的錄音當聲音。

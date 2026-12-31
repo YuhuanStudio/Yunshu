@@ -104,6 +104,7 @@ def test_the_card_of_an_omni_whose_voice_is_not_served_yet(tmp_path):
         "input": list(ALL_IN),
         "output": ["text", "audio"],
         "full_duplex": True,
+        "duplex_captions": False,
         "not_served": ["audio output", "full duplex"],
     }
     # a request is held to what is served: no speech route, and speech asked of it is refused by name

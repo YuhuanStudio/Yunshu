@@ -1428,6 +1428,8 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
             "input": list(has.inputs),
             "output": list(has.outputs),
             "full_duplex": has.full_duplex,
+            # a live talk writes the person's words with a speech recognition beside it (realtime/duplex_captions.py)
+            "duplex_captions": has.served_full_duplex,
             "not_served": has.missing(),
         }
         if (has := _senses(kind, p, config))
