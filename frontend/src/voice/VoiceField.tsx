@@ -88,16 +88,16 @@ function Said({ model, of }: { model: string; of: Playing }) {
   return (
     <div role="status" className="text-2xs w-full">
       {state?.status === "loading" && (
-        <span className="sr-only">{t("common.voice.making")}</span>
+        <span className="sr-only">{t("studio.voice.making")}</span>
       )}
       {talking && (
-        <p className="text-muted-foreground m-0">{t("common.voice.live")}</p>
+        <p className="text-muted-foreground m-0">{t("studio.voice.live")}</p>
       )}
       {state?.status === "failed" && (
         <p className="text-error m-0" data-testid="voice-failed">
           {state.code === "live_talk_running"
-            ? t("common.voice.live")
-            : t("common.voice.failed", { reason: state.reason })}
+            ? t("studio.voice.live")
+            : t("studio.voice.failed", { reason: state.reason })}
         </p>
       )}
       {state?.status === "ask" && (
@@ -106,19 +106,19 @@ function Said({ model, of }: { model: string; of: Playing }) {
           data-testid="voice-ask"
         >
           <p className="m-0">
-            {t("common.voice.askLoad", {
+            {t("studio.voice.askLoad", {
               model: modelLabel(model),
               gb: (state.bytes / 1024 ** 3).toFixed(1),
             })}
             {state.unload.length > 0 &&
-              ` ${t("common.voice.askUnload", {
+              ` ${t("studio.voice.askUnload", {
                 models: new Intl.ListFormat(locale).format(
                   state.unload.map(modelLabel),
                 ),
               })}`}
           </p>
           <Button size="sm" variant="outline" onClick={() => of.press(true)}>
-            {t("common.voice.load")}
+            {t("studio.voice.load")}
           </Button>
         </div>
       )}
@@ -188,7 +188,7 @@ function Card({
               data-play={v.id}
               aria-pressed={of.sounding}
               aria-label={t(
-                of.sounding ? "common.voice.stop" : "common.voice.play",
+                of.sounding ? "studio.voice.stop" : "studio.voice.play",
                 { name },
               )}
               disabled={of.talking}
@@ -197,10 +197,10 @@ function Card({
               <span className="flex items-center gap-1.5 [&_svg]:size-3">
                 {playIcon(of)}
                 {of.state?.status === "loading"
-                  ? t("common.voice.makingShort")
+                  ? t("studio.voice.makingShort")
                   : of.sounding
-                    ? t("common.voice.stopShort")
-                    : t("common.voice.playShort")}
+                    ? t("studio.voice.stopShort")
+                    : t("studio.voice.playShort")}
               </span>
             </Button>
             <Said model={model} of={of} />
@@ -238,11 +238,11 @@ function VoiceSheet({
   const languages = groups.filter((g) => g.key !== "custom");
   const heading = (key: string) =>
     key === "custom"
-      ? t("common.voice.yours")
+      ? t("studio.voice.yours")
       : key === "multi"
-        ? t("common.voice.multi")
+        ? t("studio.voice.multi")
         : key === "other"
-          ? t("common.voice.other")
+          ? t("studio.voice.other")
           : languageName(key, locale);
   // it opens on the chosen voice's language, else the page's; the person's choice of language after that
   const first = (
@@ -291,12 +291,12 @@ function VoiceSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title={t("common.voice.choose")}
-      closeLabel={t("common.voice.close")}
+      title={t("studio.voice.choose")}
+      closeLabel={t("studio.voice.close")}
       className="sm:w-[min(30rem,calc(100vw-1.5rem))] sm:max-w-none"
       footer={
         <Button className="w-full" onClick={onClose}>
-          {t("common.voice.done")}
+          {t("studio.voice.done")}
         </Button>
       }
     >
@@ -312,15 +312,15 @@ function VoiceSheet({
               <SearchInput
                 value={query}
                 onChange={setQuery}
-                placeholder={t("common.voice.search")}
-                aria-label={t("common.voice.search")}
-                clearLabel={t("common.voice.clearSearch")}
+                placeholder={t("studio.voice.search")}
+                aria-label={t("studio.voice.search")}
+                clearLabel={t("studio.voice.clearSearch")}
               />
             </div>
             {filtered &&
               (options.length <= 5 ? (
                 <Segmented
-                  aria-label={t("common.voice.language")}
+                  aria-label={t("studio.voice.language")}
                   value={language}
                   onChange={setPicked}
                   options={options}
@@ -329,7 +329,7 @@ function VoiceSheet({
               ) : (
                 <Picker
                   className="sm:w-44"
-                  aria-label={t("common.voice.language")}
+                  aria-label={t("studio.voice.language")}
                   value={language}
                   onChange={(v: string) => setPicked(v)}
                   options={options}
@@ -364,7 +364,7 @@ function VoiceSheet({
         ))}
         {!shown.length && (
           <p className="text-muted-foreground text-ui m-0 py-4 text-center">
-            {t(all.length ? "common.voice.noMatch" : "common.voice.noneNamed")}
+            {t(all.length ? "studio.voice.noMatch" : "studio.voice.noneNamed")}
           </p>
         )}
       </div>
@@ -418,7 +418,7 @@ export function VoiceField({
           className={`min-w-0 flex-1 text-left ${side === "end" ? "@md:flex-initial @md:text-right" : ""}`}
         >
           <span className="text-ui block truncate font-medium">
-            {title || t("common.voice.none")}
+            {title || t("studio.voice.none")}
           </span>
           {line && (
             <span
@@ -434,7 +434,7 @@ export function VoiceField({
             size="sm"
             className={`shrink-0 rounded-full ${of.sounding ? "bg-foreground! text-background!" : "bg-muted"}`}
             aria-pressed={of.sounding}
-            label={t(of.sounding ? "common.voice.stop" : "common.voice.play", {
+            label={t(of.sounding ? "studio.voice.stop" : "studio.voice.play", {
               name: title,
             })}
             disabled={of.talking}
@@ -453,7 +453,7 @@ export function VoiceField({
           }}
           data-testid="voice-change"
         >
-          {t("common.voice.change")}
+          {t("studio.voice.change")}
         </Button>
       </div>
       {of && !open && <Said model={model} of={of} />}

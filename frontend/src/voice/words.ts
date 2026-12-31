@@ -11,9 +11,9 @@ export function voiceTitle(v: Voice): string {
 
 const genderWord = (v: Voice): string =>
   v.gender === "female"
-    ? t("common.voice.female")
+    ? t("studio.voice.female")
     : v.gender === "male"
-      ? t("common.voice.male")
+      ? t("studio.voice.male")
       : "";
 
 export function voiceLine(v: Voice, locale: string): string {
@@ -21,27 +21,27 @@ export function voiceLine(v: Voice, locale: string): string {
   if (v.kind === "reference") {
     const language = v.languages[0] ? languageName(v.languages[0], locale) : "";
     return gender
-      ? t("common.voice.builtInWith", { language, gender })
-      : t("common.voice.builtIn", { language });
+      ? t("studio.voice.builtInWith", { language, gender })
+      : t("studio.voice.builtIn", { language });
   }
   const parts: string[] = [];
-  if (v.custom) parts.push(t("common.voice.custom"));
+  if (v.custom) parts.push(t("studio.voice.custom"));
   if (gender) parts.push(gender);
-  // i18n-keys: common.voice.dialect.
-  if (v.dialect) parts.push(tr(`common.voice.dialect.${v.dialect}`));
+  // i18n-keys: studio.voice.dialect.
+  if (v.dialect) parts.push(tr(`studio.voice.dialect.${v.dialect}`));
   if (v.description) {
-    const key = `common.voice.said.${v.description.code}`;
-    // i18n-keys: common.voice.said.
+    const key = `studio.voice.said.${v.description.code}`;
+    // i18n-keys: studio.voice.said.
     parts.push(has(key) ? tr(key) : v.description.text);
   }
-  // i18n-keys: common.voice.pitch.
-  if (v.pitch) parts.push(tr(`common.voice.pitch.${v.pitch}`));
+  // i18n-keys: studio.voice.pitch.
+  if (v.pitch) parts.push(tr(`studio.voice.pitch.${v.pitch}`));
   const step = qualityStep(v.grade);
-  // i18n-keys: common.voice.quality.
-  if (step) parts.push(tr(`common.voice.quality.${step}`));
+  // i18n-keys: studio.voice.quality.
+  if (step) parts.push(tr(`studio.voice.quality.${step}`));
   if (!v.languages.length && v.speaks.length)
     parts.push(
-      t("common.voice.speaks", {
+      t("studio.voice.speaks", {
         languages: new Intl.ListFormat(locale).format(
           v.speaks.map((l) => languageName(l, locale)),
         ),
@@ -52,12 +52,12 @@ export function voiceLine(v: Voice, locale: string): string {
 
 /** What the closed control says beside the name: whose language and which gender. */
 export function voiceEssence(v: Voice, locale: string): string {
-  if (v.custom) return t("common.voice.custom");
+  if (v.custom) return t("studio.voice.custom");
   const gender = genderWord(v);
   // a voice called by its language does not say it twice
   if (v.kind === "reference" || !v.languages[0]) return gender;
   const language = languageName(v.languages[0], locale);
-  return gender ? t("common.voice.essence", { language, gender }) : language;
+  return gender ? t("studio.voice.essence", { language, gender }) : language;
 }
 
 /** The one line of the closed row: whose language and which gender, and how good the maker says it is. */
@@ -66,8 +66,8 @@ export function voiceSummary(v: Voice, locale: string): string {
   const step = qualityStep(v.grade);
   return [
     voiceEssence(v, locale),
-    // i18n-keys: common.voice.quality.
-    step ? tr(`common.voice.quality.${step}`) : "",
+    // i18n-keys: studio.voice.quality.
+    step ? tr(`studio.voice.quality.${step}`) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -77,8 +77,8 @@ export function voiceSummary(v: Voice, locale: string): string {
 export function voiceNote(v: Voice, locale: string): string {
   return [
     voiceLine(v, locale),
-    v.grade ? t("common.voice.gradeNote", { grade: v.grade }) : "",
-    v.pitch ? t("common.voice.measured") : "",
+    v.grade ? t("studio.voice.gradeNote", { grade: v.grade }) : "",
+    v.pitch ? t("studio.voice.measured") : "",
   ]
     .filter(Boolean)
     .join("\n");

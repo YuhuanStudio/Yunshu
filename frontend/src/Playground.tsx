@@ -163,7 +163,7 @@ import { formatTokens, usageLabels, usageOf } from "./usage.ts";
 import { openConversation } from "./open-chat.ts";
 import { useComposerExtras } from "./use-composer-extras.ts";
 import { microphoneAvailable } from "./secure-context.ts";
-import { t, tr, useLocale } from "./i18n/index.ts";
+import { t, tr, useLocale, loadStudioMessages } from "./i18n/index.ts";
 import type { LiveResult } from "./live/LiveCall";
 import { routeHref } from "./route.ts";
 import {
@@ -199,7 +199,13 @@ import { useRouteAction } from "./useRouteAction";
 import { randomId } from "./secure-context.ts";
 const Markdown = lazyPart(() => import("./chat/Answer"));
 const GeneratedPicture = lazyPart(() => import("./chat/GeneratedPicture"));
-const SpokenVoice = lazyPart(() => import("./voice/SpokenVoice"));
+const SpokenVoice = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./voice/SpokenVoice"),
+    loadStudioMessages(),
+  ]);
+  return module;
+});
 const omni = () => import("./chat/Omni");
 const OmniWork = lazyPart(() => omni().then((m) => ({ default: m.OmniWork })));
 const OmniPending = lazyPart(() =>
