@@ -321,7 +321,7 @@ class Calib:
         os.replace(tmp, path)
 
     @classmethod
-    def load(cls, path: str) -> "Calib":
+    def load(cls, path: str) -> Calib:
         with np.load(path) as z:
             meta = json.loads(str(z["meta"]))
             self = cls({int(k): v for k, v in meta["num_experts"].items()})

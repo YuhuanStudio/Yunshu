@@ -205,7 +205,7 @@ async def main(args) -> int:
         # write the calibration JSON, and stop before the engine (a typo must never cost a
         # production-stop window).
         hist = messages1 + [{"role": "assistant", "content": "ok"}]
-        calib = {f"turn1": {"requested": args.depth, "served": depth_actual}}
+        calib = {"turn1": {"requested": args.depth, "served": depth_actual}}
         for size in args.span_sizes:
             _, added = build_delta(tok, hist, size, args.seed + size)
             calib[f"delta{size}"] = {"requested": size, "added": added}

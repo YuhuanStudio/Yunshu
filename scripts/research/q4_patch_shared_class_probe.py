@@ -56,8 +56,8 @@ def q4_only(ckpt: str) -> int:
     production_start()
     model, _ = load(ckpt)
     lm = model.language_model
-    from yunshu_engine.arch.qwen35.bindings import prepare
     from yunshu_engine.kernels.gdn_qk_eps import install_lossless_default
+    from yunshu_engine.kernels.model_bindings import prepare
 
     install_lossless_default(lm)
     verifier = prepare(lm)
@@ -96,8 +96,8 @@ def q8_state(ckpt: str) -> int:
     production_start()
     model, _ = load(ckpt)
     lm = model.language_model
-    from yunshu_engine.arch.qwen35.bindings import prepare
     from yunshu_engine.kernels.gdn_qk_eps import install_lossless_default
+    from yunshu_engine.kernels.model_bindings import prepare
 
     install_lossless_default(lm)
     verifier = prepare(lm)
@@ -180,8 +180,8 @@ def main(ckpt: str) -> int:
     production_start()
     model, _ = load(ckpt)
     lm = model.language_model
-    from yunshu_engine.arch.qwen35.bindings import prepare
     from yunshu_engine.kernels.gdn_qk_eps import install_lossless_default
+    from yunshu_engine.kernels.model_bindings import prepare
 
     install_lossless_default(lm)
     verifier = prepare(lm)

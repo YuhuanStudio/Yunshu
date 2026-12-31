@@ -153,7 +153,9 @@ class Traits:
     ``draft_block_offset`` makes drafts per round max(0, (block or 2) - offset) (None = the family sets none);
     ``frame_time_pattern`` is the wording the family's own processor gives a frame's time in a clip, and
     ``frame_time_after`` says whether it writes it after the frame's picture instead of before (the default is the
-    Gemma 4 ``mm:ss `` rule before the picture, which a family with no rule of its own also falls back to).
+    Gemma 4 ``mm:ss `` rule before the picture, which a family with no rule of its own also falls back to);
+    ``video_as_frames``: the chat template refuses a video part and takes one picture per frame, whatever the
+    processor could do with a whole video.
     """
 
     chat_encoder: str = ""
@@ -171,6 +173,7 @@ class Traits:
     prefill_chunk: int = 0  # prompt tokens per prefill atom of the generic layer's driver (0 = the driver's own); a model that builds a dense per-chunk x context bias (Inkling) bounds its prefill peak with it
     frame_time_pattern: str = "{mm:02d}:{ss:02d} "  # how a family says when one of a clip's frames was, in its processor's own words
     frame_time_after: bool = False  # the family writes that wording after the frame's picture, not before (GLM-5)
+    video_as_frames: bool = False
 
 
 class LoadHooks:

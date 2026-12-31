@@ -21,7 +21,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from yunshu_verify import hermetic, paths as host  # noqa: E402
+from yunshu_verify import hermetic  # noqa: E402
+from yunshu_verify import paths as host
 
 ROUND = re.compile(
     r"DFlash(?: chain)? round: at=(\d+) kind=(\w+) rows=(\d+) accepted=(\d+) match=(-?\d+) ms=([\d.]+)"
