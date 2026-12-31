@@ -28,6 +28,8 @@ from .harness import (
 from .workspace import resolve_project
 
 MAX_EVENTS = 20_000
+# of the text and media one session's log keeps: one event can hold a whole file
+MAX_LOG_BYTES = 128 * 1024 * 1024
 MAX_SESSIONS = 8
 # per watcher: events not yet sent, and watchers per session; a reader that falls behind is ended and resumes by seq
 MAX_QUEUED = 1000
@@ -37,6 +39,17 @@ MAX_SUBSCRIBERS = 16
 def _check_mode(adapter: Adapter, mode: str) -> None:
     if mode not in MODES or mode not in getattr(adapter, "modes", ("build",)):
         raise HarnessError(f"This agent has no {mode} mode.")
+
+
+def _size(value: Any) -> int:
+    """Roughly what a value holds: the length of its strings."""
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, dict):
+        return sum(map(_size, value.values()))
+    if isinstance(value, list):
+        return sum(map(_size, value))
+    return 8
 
 
 @dataclass
@@ -55,6 +68,7 @@ class Session:
     process: HarnessProcess | None = None
     group_watch: asyncio.Task[None] | None = None
     error: str | None = None
+    log_bytes: int = 0
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -73,13 +87,16 @@ class Session:
 
     def emit(self, ev: dict[str, Any]) -> None:
         if len(self.log) >= MAX_EVENTS:
-            del self.log[: MAX_EVENTS // 10]
+            self._forget(MAX_EVENTS // 10)
         ev = {
             **ev,
             "seq": (self.log[-1]["seq"] + 1) if self.log else 1,
             "ts": time.time(),
         }
         self.log.append(ev)
+        self.log_bytes += _size(ev)
+        while self.log_bytes > MAX_LOG_BYTES and len(self.log) > 1:
+            self._forget(1)
         kind = ev["type"]
         if kind == events.STATUS:
             self.state = ev["state"]
@@ -94,6 +111,10 @@ class Session:
                 q.put_nowait(ev)
             else:
                 self.end(q)
+
+    def _forget(self, count: int) -> None:
+        self.log_bytes -= sum(map(_size, self.log[:count]))
+        del self.log[:count]
 
     def end(self, q: asyncio.Queue[dict[str, Any] | None]) -> None:
         """Drop a watcher: what it has not read is discarded (the log keeps it) and its stream ends."""

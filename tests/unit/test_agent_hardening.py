@@ -10,7 +10,7 @@ from dataclasses import replace
 import pytest
 
 from tests.unit.test_agent_acp import asks, make, said, turn, until  # noqa: F401
-from yunshu_console.agent import workspace
+from yunshu_console.agent import events, manager, workspace
 from yunshu_console.agent.adapters import media
 from yunshu_console.agent.adapters.acp import _plain_file, private_home
 from yunshu_console.agent.adapters.acp_agents import goose, goose_plugins
@@ -187,3 +187,12 @@ def test_odd_names_are_refused_or_tidied_without_an_error(tmp_path, monkeypatch)
     for name in ("a\0b.txt", "é" * 200 + ".txt"):
         kept = media.attachment({"name": name, "data": ""})[0]
         assert media.place(tmp_path, kept, b"x").read_bytes() == b"x"
+
+
+def test_a_session_log_is_bounded_in_size_and_keeps_its_numbering(monkeypatch):
+    monkeypatch.setattr(manager, "MAX_LOG_BYTES", 10_000)
+    session = manager.Session("s", None)
+    for _ in range(50):
+        session.emit(events.text("m1", "x" * 1000))
+    assert len(session.log) < 12 and session.log_bytes <= 10_000
+    assert session.log[-1]["seq"] == 50
