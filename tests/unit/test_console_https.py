@@ -82,3 +82,17 @@ def test_both_entrances_of_the_console_hand_over_the_same_arguments(monkeypatch)
     [args] = got
     assert args.https_port == 9443
     assert vars(args).keys() == vars(cli.parser().parse_args([])).keys()
+
+
+def test_private_key_is_private_during_creation_even_if_it_already_exists(
+    tmp_path, monkeypatch
+):
+    key = tmp_path / "key"
+    key.write_text("old key")
+    key.chmod(0o644)
+    modes = []
+    monkeypatch.setattr(
+        https, "_openssl", lambda *a, **k: modes.append(key.stat().st_mode & 0o077)
+    )
+    https._key(key)
+    assert modes == [0]

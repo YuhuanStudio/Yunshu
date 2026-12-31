@@ -78,7 +78,10 @@ def _openssl(*args: str, cwd: Path) -> None:
 
 def _key(path: Path) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.close(fd)
+    try:
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
     _openssl(
         "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(path),
         cwd=path.parent,
