@@ -139,3 +139,23 @@ def test_two_consoles_do_not_create_the_authority_at_once(tmp_path, monkeypatch)
 
             ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, key_path)
             assert ": OK" in _verify(ca, cert)
+
+
+def test_failed_authority_creation_can_be_retried(tmp_path, monkeypatch):
+    original = https._openssl
+    failed = False
+
+    def openssl(*args, cwd):
+        nonlocal failed
+        if not failed and args[0] == "req" and "-x509" in args:
+            failed = True
+            Path(args[args.index("-out") + 1]).write_bytes(b"partial certificate")
+            raise OSError("disk full")
+        return original(*args, cwd=cwd)
+
+    monkeypatch.setattr(https, "_openssl", openssl)
+    assert https.prepare(tmp_path) is None
+    made = https.prepare(tmp_path)
+    assert made is not None
+    cert, _, ca = made
+    assert ": OK" in _verify(ca, cert)

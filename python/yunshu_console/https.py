@@ -94,6 +94,16 @@ def _authority(folder: Path) -> tuple[Path, Path]:
     cert, key = folder / "authority.crt", folder / "authority.key"
     if cert.is_file() and key.is_file():
         return cert, key
+    # Failed openssl/disk writes must not leave a partial authority that the next start trusts as complete.
+    with tempfile.TemporaryDirectory(dir=folder) as made:
+        staged_cert, staged_key = _make_authority(Path(made))
+        os.replace(staged_key, key)
+        os.replace(staged_cert, cert)
+    return cert, key
+
+
+def _make_authority(folder: Path) -> tuple[Path, Path]:
+    cert, key = folder / "authority.crt", folder / "authority.key"
     _key(key)
     label = socket.gethostname().split(".")[0][:40]
     config = folder / "authority.cnf"
