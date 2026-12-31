@@ -1,18 +1,17 @@
 ---
 title: 实时对话
-description: /v1/realtime 上的全双工：边听边说的模型，可以看摄像头或屏幕画面，也能用工具。
+description: "/v1/realtime 上的全双工：边说边听的模型，可以看摄像头或屏幕画面，也能用工具。"
 ---
 
-全双工模型边说边听。它每次听一秒麦克风声音，可附一张摄像头或屏幕画面，自己决定要继续听还是开口。不需要语音活动检测、
-语音识别模型或另外的语音合成模型。MiniCPM-o 5.5 就是这种模型（见 [MiniCPM-o](/docs/guides/minicpm-o)）。
+全双工模型边说边听。它每次听一秒麦克风声音，最多附一张摄像头或屏幕画面，自己决定要继续听还是开口。不需要语音活动检测器、
+语音识别模型或另外的语音模型。MiniCPM-o 5.5 就是这种模型（见 [MiniCPM-o](/docs/guides/minicpm-o)）。
 
 `session.created.session` 里有 `x_yunshu_duplex` 的连接使用本页的协议；其他模型沿用一般的
-[Realtime](/docs/guides/transports) 行为。只有出现这个字段时才显示实时对话的界面。完整的事件清单与字段说明在
-[英文版](https://github.com/YuhuanStudio/Yunshu/blob/main/frontend/docs/guides/live-talk.mdx)。
+[Realtime](/docs/guides/transports) 行为。只有出现这个字段时才提供实时对话的界面。
 
 ## 在控制台里
 
-在**设置 → 实时对话**里选主要模型，只列出它缺的：听不到就选语音识别模型，不会出声就选语音合成模型；像 MiniCPM-o 5.5 这种边听边说的模型两者都不需要。想看自己说的话可以再加一个识别模型做字幕。**后台任务**里选处理难题的帮手和项目文件夹。
+在**设置 → 实时对话**里选择主要模型。只会要求它缺少的部分：听不到就选语音识别模型，不会出声就选语音合成模型。像 MiniCPM-o 5.5 这种边说边听的模型两者都不需要。想看自己说话的字幕，可以另外加一个识别模型。在**后台任务**里选择处理难题的帮手和项目文件夹。
 
 ## 试用
 
@@ -22,74 +21,184 @@ uv run --with openai --with sounddevice --with numpy python examples/live_talk.p
 uv run --with openai --with numpy python examples/live_talk.py --wav question.wav --out reply.wav
 ```
 
-[`examples/live_talk.py`](https://github.com/YuhuanStudio/Yunshu/blob/main/examples/live_talk.py) 用的是 OpenAI 官方客户端库，附一个工具；加上 `--image`
-可让模型每秒看一张图。请戴耳机，或打开收音设备的回音消除：服务器不会把模型自己的声音从麦克风中去掉。
+[`examples/live_talk.py`](https://github.com/YuhuanStudio/Yunshu/blob/main/examples/live_talk.py) 使用 OpenAI 官方的客户端库，附一个工具；加上
+`--image` 可让模型每秒看一张图。请戴耳机，或打开收音设备的回音消除：服务器不会从麦克风声音中去掉模型自己的声音。
 
-## 声音与画面
+## 连接与配置
 
-- 输入与 OpenAI 相同：24000 Hz、单声道、16 位 PCM（base64）。GA 格式可声明其他采样率（8000、16000、24000、
-  44100、48000），或 G.711（`audio/pcmu`、`audio/pcma`）。实际送出的采样率要与声明一致。
-- 持续送麦克风声音，安静也要送：模型靠它回答与结束发言。全零的静音会自动补上很小的底噪。
-- 按照麦克风的速度送即可。会话打开需要几秒，机器忙碌时可能稍微落后，按时送出的客户端不会因此被拒绝。
-- 每秒最多一张图（base64 data URL，最大 4096×4096，超过 1024 会缩小）。
-- 输出是 24000 Hz PCM，文字转写文本跟随已送出的声音。
+用现有的 API 密钥或 client secret 认证方式连接到 `/v1/realtime?model=MODEL_ID`。以下使用 GA 的名称。
+现有的 beta 格式也可以用：`response.output_audio.*` 改为 `response.audio.*`，
+`response.output_audio_transcript.*` 改为 `response.audio_transcript.*`。
 
-## 一般 Realtime 客户端
-
-`turn_detection`、降噪、`speed` 等设置会被接受，`session.updated` 返回实际生效值
-（模型自己决定发言时机）。`alloy`、`marin` 等 OpenAI 声音名称代表检查点的默认声音（排序第一个，
-也就是英文声音）；要用中文声音请指定 `zh`。
-
-## 你说的话的字幕
-
-说话的模型只写下自己说的话。要看你说了什么，照平常的写法指定语音识别模型
-（`session.audio.input.transcription.model`，beta 为 `input_audio_transcription.model`，可加 `language`），由服务器上的
-语音识别在对话旁写下来。每段话（约 0.7 秒安静结束，最长 20 秒）成为一个用户项目（`conversation.item.created`），
-接着是 `conversation.item.input_audio_transcription.delta` / `.completed`，失败则为 `.failed` 并附原因；名称不认得时用
-已加载的识别模型，完全没有时返回错误而对话继续。识别会在对话运算时让路，所以字幕宁可落后也不会拖慢对话。
-没有指定模型就没有字幕。
-
-## 打字与应用程序事件
-
-对话进行中可以打字，应用程序也能告诉模型工具调用以外的事（计时器、传感器、后台任务完成）。两者都随下一秒声音送达。
+会话包含这项扩展（声音名称与上下文大小取自已加载的检查点与引擎的上下文上限）：
 
 ```json
-{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"改成星期四"}]}}
-{"type":"x_yunshu.duplex.app_event","kind":"timer","text":"十分钟计时器时间到了。"}
+{"x_yunshu_duplex":{"input_sample_rate":24000,"output_sample_rate":24000,"step_ms":1000,"context_tokens":32768,"voices":["alloy","en","zh"]}}
 ```
 
-`kind` 可省略；文字 1 到 2000 字。模型看到事件后要不要开口、何时开口由它决定，请在 `instructions` 说明。
+开始之前，例如发送：
 
-## 工具
+```json
+{"type":"session.update","session":{"instructions":"请用简体中文简短回答。","audio":{"input":{"format":{"type":"audio/pcm","rate":24000},"turn_detection":null,"transcription":null},"output":{"format":{"type":"audio/pcm","rate":24000},"voice":"zh"}},"output_modalities":["audio"],"tool_choice":"auto","tools":[{"type":"function","name":"clock","description":"获取当前时间","parameters":{"type":"object","properties":{}}}]}}
+```
 
-使用标准的 Realtime 函数定义。收到 `response.function_call_arguments.done` 后运行一次，再送回：
+等到 `session.updated`，发送 `{"type":"response.create"}`，再等到
+`{"type":"x_yunshu.duplex.ready", ...}` 之后才开始麦克风计时。
+ready 表示会话的提示词、参考声音与缓存都已备好。打开可能超过一秒，这段时间不计入稳定状态的每步耗时。
+`response.create` 只是打开实时对话，不会强迫模型开口。第一次追加声音也能打开，但先显式初始化可以避免开头的输入积压。
+
+影响对话的会话设置是 `instructions`、`voice`、`temperature`、`tools`、
+`tool_choice`（`auto` 或 `none`）、声音格式与 `x_yunshu_speak_threshold`。标准的 Realtime
+客户端不必修改就能连接：`turn_detection`、降噪、`speed`、输出长度、`truncation`、`include`、`tracing` 与 `prompt` 会被接受，
+`session.updated` 返回实际生效的值（`turn_detection: null`、speed 1）：发言时机由模型自己决定。`modalities` 中含有 `audio`
+就等于 `["audio"]`（文字一定随声音发送）。OpenAI 的声音名称（`alloy`、`marin` 等）代表检查点的默认声音，
+也就是公布的本地声音按名称排序的第一个（这里是英文声音；中文对话请指定 `zh`）。其他声音名称必须出现在公布的
+`voices` 列表中。工具使用标准的 Realtime 函数定义。强制的工具选择、仅文字输出与逐回复覆盖设置会返回错误。
+初始化之后，提示词、工具、采样与声音就固定了，要修改请重新连接。被拒绝的更新不会改动原有配置。
+
+### 模型何时开口
+
+每过一秒，模型都会权衡是继续听还是开口。开口的概率超过阈值（默认 0.3）时，它会自己开始回复。每个
+`x_yunshu.duplex.step` 都附上该秒的 `speak_probability`。在对话开始前或进行中，可用 `session.update` 设置
+`x_yunshu_speak_threshold`（0 到 1）：值越低，模型越容易主动开口（提醒、对看到的东西发表意见）；越高越会等待；
+`1` 让它只听不说。已经在说的回复会继续说完，要停止请发送 `response.cancel`。要留意什么、何时不出声直接行动
+（调用工具），请写在 `instructions` 里。
+
+## 麦克风、画面与积压
+
+输入声音与 OpenAI 的 Realtime API 相同：**24000 Hz、单声道、有符号小端序 PCM16**，以 base64 编码放在
+`input_audio_buffer.append.audio`，没有 WAV 文件头。GA 格式的客户端可以在 `session.audio.input.format.rate`
+声明其他采样率（8000、16000、24000、44100 或 48000），或用 `audio/pcmu`／`audio/pcma` 发送 G.711；beta 格式则是
+`g711_ulaw` 与 `g711_alaw`。服务器会把流重采样成模型的 16000 Hz，所以请声明你实际发送的采样率：与声明不符的
+声音听起来会太慢或太快。模型每一步处理一秒；较短的追加会累积到凑满一秒。
+安静时也要持续发送麦克风声音：静音让模型能回答并结束回合。整秒的数字静音（每个采样都是零，例如麦克风静音时）
+会加上 -60 dB 的安静房间噪声后才让模型听：模型是用真实录音训练的，遇到全零会没人问就自己说话。
+`input_audio_buffer.commit` 可有可无；它确认已完整的输入，并拒绝未满的一秒。它不会触发语音活动检测，也不会生成语音识别的转写文本。
+
+按麦克风的速度发送声音，想从一开始就发送也可以：会话打开需要几秒，机器忙碌时可能暂时落后，按时发送的客户端不会因此
+被拒绝（最多可有 30 秒在等待）。只有超前实时进度两秒以上的声音会被拒绝；一次追加最多 64000 字节的
+16 kHz 声音（两秒）。
+
+```json
+{"type":"x_yunshu.duplex.step","index":1,"input_audio_ms":1000,"elapsed_ms":760.2,"speaking":true,"owned_tensor_bytes":12345678}
+```
+
+`index` 从一开始计算完成的秒数。`elapsed_ms` 是该秒从开始到处理完成的实际耗时，包含中途运行聊天或其他实时对话的时间。
+`elapsed_ms / 1000` 是这一步的实时倍率，不含在输入队列里等待的时间。`owned_tensor_bytes` 是会话保留的张量大小，
+不含模型权重与分配器缓存；它是诊断用的估算值，不是进程的内存测量。扩展事件也有一般的 `event_id`，
+不会改变 GA 的声音事件名称。
+
+如果模型跟不上，请把落后显示出来，不要在背后堆积麦克风队列。输入积压的错误是 `duplex_invalid_event`，
+被拒绝的追加可以重发。来不及接收回答的客户端会先丢失最旧的声音，回合、工具调用与用量不会丢失；
+如果单次写入卡住十秒，会话就会结束。
+
+在凑满某一秒的那次声音追加之前，可以选择发送：
+
+```json
+{"type":"conversation.item.create","item":{"id":"frame_1","type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/jpeg;base64,..."}]}}
+```
+
+摄像头或屏幕合计**每秒最多一张图**。服务器只接受 base64 的图片 data URL：最大 4096×4096 像素（超过 1024 会缩小），
+data URL 最多 1400000 个字符（编码前的图片约 1 MiB）。建议用 JPEG 或 PNG。不会抓取外部图片网址。
+前一张还没用掉时，第二张会被拒绝。这张图属于下一个完整的输入秒，之后就释放。模型使用一个图片切片。
+`input_audio_buffer.clear` 会移除还没凑满的声音与待用的图片，并返回 `input_audio_buffer.cleared`；
+已经交给实时对话的完整秒数仍会处理。
+
+项目 id 必须唯一，长度 1 到 64 个字符。输入项目按到达顺序追加；无法使用 `previous_item_id`、删除过去的项目，
+也不能重放到进行中的缓存。要重置历史请重新连接。`conversation.item.retrieve` 返回保留的协议项目。
+协议上的历史有自己的上限，与模型有限的缓存无关；服务器不会把麦克风声音保存成录音。
+
+## 输出与工具
+
+输出声音是 **24000 Hz、单声道、有符号小端序 PCM16**，以 base64 传送，没有 WAV 文件头。请按到达顺序在 24 kHz
+的播放时间轴上播放。一个回复依次使用：
+
+1. `response.created`、`response.output_item.added`、`response.content_part.added`。
+2. `response.output_audio.delta`，接着是同一段声音的 `response.output_audio_transcript.delta`。每段大约一秒，
+   最后一段可能不同。转写片段只在对应的声音发送成功后才发送。
+3. `response.output_audio_transcript.done`、`response.output_audio.done`、
+   `response.content_part.done`、`response.output_item.done`、
+   `conversation.item.created`，最后是 `response.done`。
+
+请使用事件里的 `response_id`、`item_id`、`output_index` 与 `content_index`，不要假设声音消息一定是第零个输出。
+同一个回复里，工具调用可能和语音交错。每个调用会发送 `response.output_item.added`、
+`response.function_call_arguments.delta`、`response.function_call_arguments.done` 与 `response.output_item.done`。
+按 `call_id` 执行一次，然后送回：
 
 ```json
 {"type":"conversation.item.create","item":{"type":"function_call_output","call_id":"fc_call_000001","output":"现在是下午三点。"}}
 ```
 
-工具运行期间请持续送声音，对话会继续。
+结果会进入实时对话下一个开始处理的输入秒；正在处理的那一秒会先完成。工具运行期间请持续发送声音。模型可以在工具调用
+还没生成完之前就先说出应答。只有工具调用的回复可以立刻完成。打断会取消语音，已经生成的工具调用仍会送达，
+也仍接受结果。不认得或已回复过的 `call_id` 会被拒绝。最多可有 32 个未回复的调用与 32 个排队中的结果；
+每个结果是最长 65536 个字符的字符串。
 
-## 何时开口
+## 你说的话的字幕
 
-模型每秒比较“听”与“说”的概率，超过阈值（默认 0.3）才自行开始回复。用 `session.update` 的
-`x_yunshu_speak_threshold`（0 到 1）调整，对话中也可改；`1` 表示只听不主动开口。每个 `x_yunshu.duplex.step`
-都附上该秒的 `speak_probability`。
+说话的模型只写下自己说的话。会话以 `x_yunshu_duplex.captions` 表示它还能做字幕；列出全双工能力（且没有列在
+`not_served` 下）的模型卡也代表同样的意思，搭配任何语音识别模型即可。要取得用户说的话，照平常的写法指定语音识别模型
+（`session.audio.input.transcription.model`，beta 为 `input_audio_transcription.model`，可加 `language`）：
+服务器的语音识别会在对话旁把话写下来。每段话（约 0.7 秒安静后结束，最长 20 秒）成为一个用户项目
+（`conversation.item.created`），接着是 `conversation.item.input_audio_transcription.delta`／`.completed`，
+失败则是附原因的 `.failed`；名称不认得时改用已加载的识别模型，完全没有时返回错误而对话继续。
+识别会在对话运算时等待，所以字幕宁可落后也不会拖慢对话。没有指定模型就没有字幕。
 
-## 打断与长时间对话
+## 打字与应用程序事件
 
-- 打断：客户端先停止播放，再送 `response.cancel`（或 `output_audio_buffer.clear`）；也可以直接插话。
-- 长度：缓存满了（32768 个位置，约二十分钟声音）时，最旧的内容会离开，指示、工具、声音与最近几分钟保留，
-  所以很久以前说过的话可能不记得。约三到四小时后会话会结束并说明原因，请重新连接。
-- 模型卸载、设备错误或内存压力会让会话明确结束（`duplex_ended`）。
+对话进行中，用户可以打字，应用程序也能告诉模型工具调用没有要求的事。两者都随下一秒声音送到模型，
+所以请持续发送麦克风声音（或静音）。
+
+打字使用 OpenAI 原有的事件：
+
+```json
+{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"改成星期四"}]}}
+```
+
+应用程序事件（计时器、传感器、完成的后台任务）是 Yunshu 的事件：
+
+```json
+{"type":"x_yunshu.duplex.app_event","kind":"timer","text":"十分钟计时器时间到了。"}
+```
+
+`kind` 可省略（默认 `event`），长度 1 到 32，可用字母、数字、`_`、`.` 或 `-`；`text` 和打字内容一样是 1 到 2000 个字符。
+服务器返回 `x_yunshu.duplex.app_event.added`。两者内容里的特殊标记不会有任何作用。最多可有 32 个工具结果、
+打字内容与事件等待下一秒。模型要不要、何时针对事件说话由它自己决定；请在 `instructions` 写明哪种事件该做什么。
+
+## 停止、截断与关闭
+
+要打断时，立即停止并清空客户端的播放队列，再发送 `response.cancel`（或 `output_audio_buffer.clear`）。
+接收循环会丢弃排队中的声音，下一次推进会让处理中的那一秒静音。被取消的语音回复只会有一个状态为 `cancelled` 的
+`response.done`；会话继续听新的输入。`output_audio_buffer.clear` 另外会返回 `output_audio_buffer.cleared`。
+模型的下一秒会收到回合结束的标记。
+
+报告相对于助手声音项目的实际播放位置：
+
+```json
+{"type":"conversation.item.truncate","item_id":"item_assistant_id","content_index":0,"audio_end_ms":1450}
+```
+
+服务器停止说话，把该项目的转写文本更新为在 1450 ms 之前（含）结束的完整声音片段，并返回
+`conversation.item.truncated`，附 `x_yunshu_transcript_alignment: "complete_audio_chunks"`。
+没有逐字时间戳：只听到一部分的片段里的字会保守地省略。只发送取消时，转写文本保留所有已成功发送的声音；
+截断事件才提供实际播放到哪里。缓存里的历史不会回退，模型收到的是回合结束。截断不保证采样级别的文字对齐。
+
+对话长度没有短的上限：缓存满了（32768 个位置，约二十分钟声音）时，最旧的几秒会离开，指示、工具、声音与最近几分钟
+保留，所以很久以前说过的话就不再知道了。位置会一直累计，模型共有 262144 个：大约交谈三到四小时后，会话会以
+`duplex_ended` 和说明原因的消息结束，请开一个新的。
+
+关闭 WebSocket 会归还它拥有的所有缓存。模型卸载、上下文用尽、设备丢失与内存压力回收也会明确结束对话。
+仍连接着的客户端会收到 `code: "duplex_ended"` 的 `error` 与原因；进行中的回复以 `failed` 结束。
+引擎不会悄悄重置进行中的缓存，要重新开始请重新连接。打开／准入失败与无效的客户端事件返回 `duplex_invalid_event`。
+实时对话同样适用现有的 API 密钥准入、用量计算与释放。
 
 ## 目前还没有
 
-- 不支持仅文字输出与逐回复覆盖设置。
-- 实时对话没有 WebRTC／SIP；没有思考通道；工具结果要整段一次送回。
-- 无法用自己的录音当声音。
-- 模型自己判断：工具还没回来时，曾出现模型自行编造答案（例如时间）的情况。请在 `instructions` 要求它先说正在等，
-  重要答案要对照工具结果。
-- 要先后使用两个工具的事还不可靠：请它先查某人住哪里、再查当地天气，它会同时调用两个并猜一个城市。
-  请改给它一个能一次做完的工具。
-- 可以把工作交给后台时，有些简单问题（例如推荐三道小吃）它也会交出去。
+- 不接受仅文字输出与逐回复覆盖设置；文字一定随声音发送。
+- 实时对话没有 WebRTC 与 SIP；没有思考通道；工具结果以一个字符串整段送达。
+- 客户端不能提供自己的声音录音；本地声音就是检查点自带的那些。
+- 模型自己做判断。慢的工具还在运行时，曾见过它说出还没拿到的答案，例如编造的时间。请在 `instructions`
+  要求它先说正在等待，重要的答案要对照工具结果。
+- 互相依赖的两个工具还不可靠：请它查某人住在哪里、再查当地天气，它同时调用了两个并猜了城市。
+  请给它一个两件事一起做完的工具。
+- 告诉它可以把工作交出去之后，它连一些简单问题（例如推荐三道菜）也会交出去。
