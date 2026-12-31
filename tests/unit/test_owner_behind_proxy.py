@@ -72,3 +72,17 @@ def test_the_agent_asks_for_a_key_where_others_can_reach_the_console(
     assert (wrong.status_code == 403) is asks or wrong.status_code == 401
     keyed = client.get(path, headers={"authorization": "Bearer server-token"})
     assert keyed.status_code == 200, keyed.text
+
+
+@pytest.mark.parametrize(
+    "headers,proxy", [({"x-forwarded-proto": "https"}, ""), ({}, "1")]
+)
+def test_the_console_tells_the_engine_what_it_cannot_see_for_itself(
+    monkeypatch, headers, proxy
+):
+    # a WebSocket is forwarded with the two address headers only
+    from yunshu_console.app import proxy_headers
+
+    monkeypatch.setenv("YUNSHU_BEHIND_PROXY", proxy)
+    sent = proxy_headers(_request(headers))
+    assert ("forwarded", "for=unknown") in sent
