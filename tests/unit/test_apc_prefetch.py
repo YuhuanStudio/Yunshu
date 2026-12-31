@@ -706,6 +706,7 @@ def test_memory_pause_retains_read_lease_until_admission_ends(tmp_path, monkeypa
     job._restore_ticket = SimpleNamespace(release=lambda: released.append(True))
     runner = object.__new__(BatchRunner)
     runner.apc_manager = SimpleNamespace(_prefetcher=p)
+    runner.driver = None  # the slice asks it whether a live talk has a step due
     try:
         assert not p.ready([path], owner=owner, compute_s=50)
         assert entered.wait(5)

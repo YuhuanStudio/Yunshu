@@ -30,6 +30,7 @@ def _row(max_tokens=100, **over):
         finished=False,
         generated=0,
         pending=1,
+        speech_tap=None,
         req=NS(
             guide=None,
             processors=[],

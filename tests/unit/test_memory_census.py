@@ -44,7 +44,11 @@ assert "holders" in out
 """,
 }
 
-PRELUDE = "import mlx.core as mx\nfrom yunshu_engine.memory_census import census\n"
+PRELUDE = (
+    "import os\nimport mlx.core as mx\nfrom yunshu_engine.memory_census import census\n"
+    # the child is not pytest: it chooses the device of a CPU-only run itself
+    "if os.environ.get('YUNSHU_TEST_CPU') == '1': mx.set_default_device(mx.cpu)\n"
+)
 
 
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
