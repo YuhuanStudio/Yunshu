@@ -9,13 +9,16 @@ else. macOS brings the ``openssl`` that makes them.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import fcntl
 import ipaddress
 import json
 import logging
 import os
 import re
 import socket
+import ssl
 import subprocess
 import tempfile
 import time
@@ -78,7 +81,10 @@ def _openssl(*args: str, cwd: Path) -> None:
 
 def _key(path: Path) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.close(fd)
+    try:
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
     _openssl(
         "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(path),
         cwd=path.parent,
@@ -90,6 +96,16 @@ def _authority(folder: Path) -> tuple[Path, Path]:
     cert, key = folder / "authority.crt", folder / "authority.key"
     if cert.is_file() and key.is_file():
         return cert, key
+    # Failed openssl/disk writes must not leave a partial authority that the next start trusts as complete.
+    with tempfile.TemporaryDirectory(dir=folder) as made:
+        staged_cert, staged_key = _make_authority(Path(made))
+        os.replace(staged_key, key)
+        os.replace(staged_cert, cert)
+    return cert, key
+
+
+def _make_authority(folder: Path) -> tuple[Path, Path]:
+    cert, key = folder / "authority.crt", folder / "authority.key"
     _key(key)
     label = socket.gethostname().split(".")[0][:40]
     config = folder / "authority.cnf"
@@ -112,12 +128,22 @@ def certificate(
     folder: Path, names: list[str], addresses: list[str], now: float | None = None
 ) -> tuple[Path, Path, Path]:
     """(certificate, key, authority) for these names, made anew when they changed or it runs out soon."""
-    now = time.time() if now is None else now
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
+    # Both processes and threads can start consoles together. Keep one authority and one leaf pair.
+    fd = os.open(folder / ".lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _certificate(folder, names, addresses, now)
+
+
+def _certificate(
+    folder: Path, names: list[str], addresses: list[str], now: float | None
+) -> tuple[Path, Path, Path]:
+    now = time.time() if now is None else now
     ca, ca_key = _authority(folder)
     cert, key, facts = folder / "console.crt", folder / "console.key", folder / "facts"
-    wanted = {"names": sorted(names), "addresses": sorted(addresses)}
+    wanted = {"names": sorted(names), "addresses": sorted(addresses), "profile": 2}
     with contextlib.suppress(OSError, ValueError):
         had: dict[str, Any] = json.loads(facts.read_text())
         if (
@@ -129,17 +155,20 @@ def certificate(
             return cert, key, ca
     with tempfile.TemporaryDirectory(dir=folder) as made:
         at = Path(made)
-        _key(at / "k")
+        signing_key = key if key.is_file() else at / "k"
+        if signing_key != key:
+            _key(signing_key)
         sans = [f"DNS:{n}" for n in names] + [f"IP:{a}" for a in addresses]
         (at / "ext").write_text(
             "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+            "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n"
             f"extendedKeyUsage=serverAuth\nsubjectAltName={','.join(sans)}\n"
         )
         (at / "req").write_text(
             "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=Yunshu console\n"
         )
         _openssl(
-            "req", "-new", "-sha256", "-key", "k", "-config", "req", "-out", "csr",
+            "req", "-new", "-sha256", "-key", str(signing_key), "-config", "req", "-out", "csr",
             cwd=at,
         )  # fmt: skip
         serial = str(int.from_bytes(os.urandom(15), "big") | 1)
@@ -150,7 +179,10 @@ def certificate(
         )  # fmt: skip
         # the browser is given the authority too, so that it can say who signed
         (at / "chain").write_bytes((at / "c").read_bytes() + ca.read_bytes())
-        os.replace(at / "k", key)
+        # Renew only the certificate: another console may load these paths after our lock is released.
+        # Keeping its private key avoids any intermediate key/certificate mismatch.
+        if signing_key != key:
+            os.replace(signing_key, key)
         os.replace(at / "chain", cert)
     facts.write_text(json.dumps({**wanted, "until": now + _DAYS * 86400}))
     return cert, key, ca
@@ -163,3 +195,20 @@ def prepare(home: Path) -> tuple[Path, Path, Path] | None:
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         logger.warning("no HTTPS for the console: %s", exc)
         return None
+
+
+async def renew(context: ssl.SSLContext, home: Path, *, interval: float = 300.0) -> None:
+    """Refresh the running listener's certificate after address changes and before expiry."""
+
+    def reload() -> None:
+        if made := prepare(home):
+            cert, key, _ = made
+            try:
+                context.load_cert_chain(cert, key)
+            except OSError as exc:
+                # A failed refresh leaves the context's existing certificate serving.
+                logger.warning("could not refresh console HTTPS: %s", exc)
+
+    while True:
+        await asyncio.sleep(interval)
+        await asyncio.to_thread(reload)

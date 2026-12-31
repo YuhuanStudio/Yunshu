@@ -794,3 +794,216 @@ async def test_a_missing_recognition_is_an_error_on_the_caption_and_the_talk_goe
     assert not s._duplex.closed
     await talk(s, engine, [0])
     await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_disabling_captions_discards_the_partial_utterance(session):
+    s, engine, socket = captions_session(session, Ears())
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "ears"}},
+        }
+    )
+    await talk(s, engine, [8000])
+    old = s._duplex.captions
+    assert old.speaking and old.heard
+    await s._handle_event(
+        {"type": "session.update", "session": {"input_audio_transcription": None}}
+    )
+    assert s._duplex.captions is None
+    assert not old.heard and not old.rest and not old.lead
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "ears"}},
+        }
+    )
+    await talk(s, engine, [0, 0])
+    assert not any("transcription.completed" in e["type"] for e in socket.sent)
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_caption_close_releases_all_queued_audio(session):
+    from yunshu_gateway.realtime.duplex_captions import WAITING, Captions
+
+    s, engine, _ = session
+    live = duplex.DuplexRealtime(s)
+    live.row = engine.row
+    # A computing talk keeps ASR from starting; the waiting audio must stay bounded.
+    engine.row.inputs.append((None, None))
+    captions = Captions(s, live)
+    for _ in range(WAITING + 20):
+        captions.heard = bytearray(b"\0" * 32000)
+        await captions._end()
+    assert captions.stretches.qsize() <= WAITING
+    await captions.close()
+    assert captions.stretches.empty()
+
+
+@pytest.mark.asyncio
+async def test_changing_captions_fails_queued_items_and_restarts_cleanly(session):
+    s, engine, socket = captions_session(session, Ears())
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "ears"}},
+        }
+    )
+    await talk(s, engine, [8000])
+    captions = s._duplex.captions
+    engine.row.inputs.append((None, None))  # keep recognition waiting
+    await captions._end()
+    await asyncio.sleep(0)
+    ids = {
+        e["item"]["id"] for e in socket.sent if e["type"] == "conversation.item.created"
+    }
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {
+                "input_audio_transcription": {"model": "ears", "language": "zh"}
+            },
+        }
+    )
+    failed = {
+        e["item_id"] for e in socket.sent if e["type"].endswith("transcription.failed")
+    }
+    assert ids and failed == ids
+    assert captions.stretches.empty() and s._duplex.captions is None
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_caption_cancel_waits_for_recognition_before_removing_its_wav(session):
+    from pathlib import Path
+
+    class SlowEars:
+        def __init__(self):
+            self.started = asyncio.Event()
+            self.cleaned = False
+            self.path = None
+            self.existed_during_cleanup = False
+
+        async def transcribe(self, path):
+            self.path = Path(path)
+            self.started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                self.existed_during_cleanup = self.path.exists()
+                self.cleaned = True
+
+    ears = SlowEars()
+    s, engine, _ = captions_session(session, ears)
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "ears"}},
+        }
+    )
+    await talk(s, engine, [8000, 0, 0])
+    await asyncio.wait_for(ears.started.wait(), 3)
+    await s._duplex.close()
+    assert ears.cleaned and ears.existed_during_cleanup
+    assert not ears.path.exists()
+
+
+@pytest.mark.asyncio
+async def test_an_empty_caption_still_finishes_the_created_item(session):
+    class QuietEars:
+        async def transcribe(self, path):
+            return {"text": ""}
+
+    s, engine, socket = captions_session(session, QuietEars())
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "ears"}},
+        }
+    )
+    await talk(s, engine, [8000, 0, 0])
+    await s._duplex.captions.worker
+    created = [e for e in socket.sent if e["type"] == "conversation.item.created"]
+    completed = [
+        e for e in socket.sent if e["type"].endswith("transcription.completed")
+    ]
+    assert len(created) == len(completed) == 1
+    assert completed[0]["item_id"] == created[0]["item"]["id"]
+    assert completed[0]["transcript"] == ""
+    assert (
+        s.conversation.get_item(completed[0]["item_id"]).content[0]["transcript"] == ""
+    )
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_hours_of_queued_captions_keep_bounded_audio_and_history(session):
+    from yunshu_engine import settings
+    from yunshu_gateway.realtime.duplex_captions import LONGEST, WAITING, Captions
+
+    settings.set_override("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", 5)
+    s, engine, _ = session
+    live = duplex.DuplexRealtime(s)
+    live.row = engine.row
+    engine.row.inputs.append((None, None))
+    captions = Captions(s, live)
+    try:
+        # 360 twenty-second stretches represent two hours with recognition held behind the talk.
+        for _ in range(360):
+            captions.heard = bytearray(LONGEST)
+            await captions._end()
+        assert captions.stretches.qsize() <= WAITING
+        assert len(s.conversation.items) == 5
+        assert not captions.heard
+    finally:
+        await captions.close()
+        settings.clear_overrides()
+
+
+@pytest.mark.asyncio
+async def test_two_talks_have_distinct_caption_items_and_event_order(
+    session, monkeypatch
+):
+    first = captions_session(session, Ears())
+    socket, engine = Socket(), Engine()
+    second_session = RealtimeSession(socket, SimpleNamespace(model_manager=None))
+    monkeypatch.setattr(second_session, "_resolve_engine", lambda: engine)
+    duplex.configure(second_session)
+    second = captions_session((second_session, engine, socket), Ears())
+    for s, _, _ in (first, second):
+        await s._handle_event(
+            {
+                "type": "session.update",
+                "session": {"input_audio_transcription": {"model": "ears"}},
+            }
+        )
+    try:
+        await asyncio.gather(*(talk(s, e, [8000, 0, 0]) for s, e, _ in (first, second)))
+        await asyncio.gather(
+            *(s._duplex.captions.worker for s, _, _ in (first, second))
+        )
+        ids = []
+        for s, _, wire in (first, second):
+            created = next(
+                i
+                for i, ev in enumerate(wire.sent)
+                if ev["type"] == "conversation.item.created"
+            )
+            completed = next(
+                i
+                for i, ev in enumerate(wire.sent)
+                if ev["type"].endswith("transcription.completed")
+            )
+            assert created < completed
+            item_id = wire.sent[created]["item"]["id"]
+            assert wire.sent[completed]["item_id"] == item_id
+            assert s.conversation.has_item(item_id)
+            ids.append(item_id)
+        assert ids[0] != ids[1]
+        assert not first[0].conversation.has_item(ids[1])
+        assert not second[0].conversation.has_item(ids[0])
+    finally:
+        await asyncio.gather(*(s._duplex.close() for s, _, _ in (first, second)))
