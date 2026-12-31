@@ -1192,6 +1192,25 @@ def release(client, model, out, args, report):
     }
     got = ask(client, model, [user(extra, words("Name the first colour."))])
     report.note("video-options-accepted", None, **got)
+    # translation, asked two ways: the release's prompt before the recording (its own example's order), and in words
+    chinese = Path(clips_of(args.data, "zh")[4]["file"]).read_bytes()
+    foreign = Path(en[4]["file"]).read_bytes()
+    into_zh = words("Translate what is said into Chinese. Answer in Chinese only.")
+    into_en = words("Translate what is said into English. Answer in English only.")
+    for name, parts in (
+        ("translate-en-zh-release-order", [words(SAY["zh"]), clip(foreign)]),
+        ("translate-en-zh-in-words", [clip(foreign), into_zh]),
+        ("translate-zh-en-release-order", [words(SAY["en"]), clip(chinese)]),
+        ("translate-zh-en-in-words", [clip(chinese), into_en]),
+    ):
+        got = ask(client, model, [user(*parts)])
+        han = sum("\u4e00" <= c <= "\u9fff" for c in got["text"])
+        ok = (
+            han >= 10
+            if "-en-zh" in name
+            else han == 0 and len(got["text"].split()) >= 6
+        )
+        report.note(name, got["status"] == 200 and ok, **got)
     got = ask(
         client,
         model,
