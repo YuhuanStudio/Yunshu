@@ -15,6 +15,7 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
 import os
+import time
 from pathlib import Path
 
 from tests.support.cpu_models import session_dir
@@ -197,7 +198,10 @@ def test_text_hybrid_checkpoint_survives_a_restart_through_the_ssd_tier(monkeypa
     first = engine()
     cold = chat(first, messages)
     assert cold["cached_tokens"] == 0
-    # a prompt this short waits in RAM and is written when the engine ends
+    # the checkpoint is kept in the idle moment after the reply; one this short waits in RAM until the engine ends
+    deadline = time.monotonic() + 20
+    while not first._apc_backend._exact_cache and time.monotonic() < deadline:
+        time.sleep(0.1)
     asyncio.run(first.stop())
     assert list(disk_dir.rglob("*.safetensors")), "no checkpoint reached the SSD tier"
 
