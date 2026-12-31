@@ -126,7 +126,11 @@ def page_talks() -> dict:
     add(
         "hand.see",
         "你看到了什麼？",
-        [("responds", "ask"), ("calls", []), ("says", "ask", ["紅", "红", "圓", "圆"])],
+        [
+            ("responds", "ask"),
+            ("calls", []),
+            ("says", "ask", ["紅", "红", "圓", "圆"], 15),
+        ],
         pictures=[(0, red)],
     )
     for name, say, words, more in (

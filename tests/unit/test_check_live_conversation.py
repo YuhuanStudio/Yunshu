@@ -243,3 +243,13 @@ def test_a_result_told_in_another_language_fails():
     assert live.check(record, ["result_in", "zh"])["result"] == "pass"
     record["told"] = None
     assert live.check(record, ["result_in", "zh"])["result"] == "untested"
+
+
+def test_every_page_talk_can_be_judged():
+    from scripts.realmodel import check_live_page as page
+
+    for name, spec in page.page_talks().items():
+        said = [person("ask", 1.5, 3.0)]
+        record = dict(calls=[], speech=[heard(4.0, 5.0, "紅")], person=said, errors=[])
+        record.update(ended=False, duration=spec["seconds"], change=spec.get("change"))
+        assert live.judge(record, spec["checks"])["verdict"], name
