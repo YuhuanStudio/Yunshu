@@ -10,8 +10,7 @@ const service: Shape<typeof zh> = {
   "unavailable.unsupported.description":
     "升级 Yunshu 后即可在此查看和重新启动。",
   "unavailable.denied.title": "需要管理员密钥",
-  "unavailable.denied.description":
-    "这里需要管理员权限。请用下方按钮输入管理员密钥。",
+  "unavailable.denied.description": "这里需要管理员权限。请输入管理员密钥。",
   "unavailable.error.title": "无法读取",
   "unavailable.error.description": "请确认服务仍在运行，稍后再试。",
   "state.managed": "由 launchd 管理",

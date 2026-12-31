@@ -47,6 +47,7 @@ import { getLook, subscribeLook } from "./look";
 
 import { useDocTitle } from "./docs/title-store.ts";
 import { ActionSlot } from "./PageHead";
+import { EngineGate, useEngineDenied } from "./EngineGate";
 import { PageBoundary } from "./PageBoundary";
 import { CallHost } from "./live/CallHost";
 import { LanguageSwitch } from "./LanguageSwitch";
@@ -426,6 +427,7 @@ export default function App() {
   const look = useSyncExternalStore(subscribeLook, getLook);
   const chatting = page === "playground" || page === "agent";
   const engineArea = topPage(page) === "overview";
+  const denied = useEngineDenied(connection, engineArea);
   // the way out of the engine's pages leads to the page you came from
   const cameFrom = useRef(`/${HOME}`);
   if (!engineArea && page !== "docs")
@@ -1174,7 +1176,7 @@ export default function App() {
                                           ? ""
                                           : undefined
                                       }
-                                      className={`${leaving ? "motion-exit" : "yunui-fade-in"} mx-auto w-full ${page === "projects" ? "max-w-4xl" : "max-w-7xl"} ${
+                                      className={`${leaving ? "motion-exit" : "yunui-fade-in"} mx-auto w-full ${page === "projects" ? "max-w-4xl" : page === "logs" ? "" : "max-w-7xl"} ${
                                         engine.phase === "offline" &&
                                         engine.status != null &&
                                         DIM_PAGES.has(page)
@@ -1182,60 +1184,72 @@ export default function App() {
                                           : ""
                                       }`}
                                     >
-                                      {page === "projects" && <Projects />}
-                                      {page === "diagnostics" && (
-                                        <Diagnostics
-                                          connection={connection}
-                                          engine={engine}
+                                      {engineArea && denied ? (
+                                        <EngineGate
+                                          baseUrl={connection.baseUrl}
                                         />
-                                      )}
-                                      {page === "overview" && (
-                                        <Dashboard
-                                          engine={engine}
-                                          connection={connection}
-                                          navigate={navigate}
-                                        />
-                                      )}
-                                      {page === "models" && (
-                                        <Models
-                                          engine={engine}
-                                          connection={connection}
-                                          perform={perform}
-                                          busy={busy}
-                                          selected={sub}
-                                          open={(id) => navigate("models", id)}
-                                          test={(id) => {
-                                            setTestModel(id);
-                                            navigate("playground");
-                                          }}
-                                        />
-                                      )}
-                                      {page === "requests" && (
-                                        <Requests
-                                          engine={engine}
-                                          connection={connection}
-                                          perform={perform}
-                                          busy={busy}
-                                        />
-                                      )}
-                                      {page === "logs" && (
-                                        <Logs connection={connection} />
-                                      )}
-                                      {page === "qa" && (
-                                        <Qa connection={connection} />
-                                      )}
-                                      {page === "docs" && <Docs sub={sub} />}
-                                      {page === "cache" && (
-                                        <Cache
-                                          connection={connection}
-                                          engine={engine}
-                                        />
-                                      )}
-                                      {page === "downloads" && (
-                                        <Downloads
-                                          connection={connection}
-                                          engine={engine}
-                                        />
+                                      ) : (
+                                        <>
+                                          {page === "projects" && <Projects />}
+                                          {page === "diagnostics" && (
+                                            <Diagnostics
+                                              connection={connection}
+                                              engine={engine}
+                                            />
+                                          )}
+                                          {page === "overview" && (
+                                            <Dashboard
+                                              engine={engine}
+                                              connection={connection}
+                                              navigate={navigate}
+                                            />
+                                          )}
+                                          {page === "models" && (
+                                            <Models
+                                              engine={engine}
+                                              connection={connection}
+                                              perform={perform}
+                                              busy={busy}
+                                              selected={sub}
+                                              open={(id) =>
+                                                navigate("models", id)
+                                              }
+                                              test={(id) => {
+                                                setTestModel(id);
+                                                navigate("playground");
+                                              }}
+                                            />
+                                          )}
+                                          {page === "requests" && (
+                                            <Requests
+                                              engine={engine}
+                                              connection={connection}
+                                              perform={perform}
+                                              busy={busy}
+                                            />
+                                          )}
+                                          {page === "logs" && (
+                                            <Logs connection={connection} />
+                                          )}
+                                          {page === "qa" && (
+                                            <Qa connection={connection} />
+                                          )}
+                                          {page === "docs" && (
+                                            <Docs sub={sub} />
+                                          )}
+                                          {page === "cache" && (
+                                            <Cache
+                                              connection={connection}
+                                              engine={engine}
+                                            />
+                                          )}
+                                          {page === "downloads" && (
+                                            <Downloads
+                                              connection={connection}
+                                              engine={engine}
+                                            />
+                                          )}
+                                        </>
                                       )}
                                     </div>
                                   </ScrollFade>

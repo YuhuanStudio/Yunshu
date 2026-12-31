@@ -57,8 +57,7 @@ const logs: Shape<typeof zh> = {
   "state.missingBody":
     "It needs a newer engine version; until then read logs from the terminal or the service log file.",
   "state.deniedTitle": "Admin permission needed",
-  "state.deniedBody":
-    "Admin rights are needed for this. Enter an admin key with the button below.",
+  "state.deniedBody": "Admin rights are needed for this. Enter an admin key.",
   "state.errorTitle": "Logs are not available right now",
   "state.errorBody":
     "The engine did not answer. It retries once the connection is back, or change a filter to try again.",

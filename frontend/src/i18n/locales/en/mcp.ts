@@ -11,6 +11,9 @@ const mcp: Shape<typeof zh> = {
   local: "A program on the engine's computer",
   stdioReadOnly:
     "This is a program on the engine's computer, shown here read only. To change it here, set YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true on that computer.",
+  icon: "Change icon",
+  iconTitle: "Icon of {name}",
+  iconOwn: "The service's own",
   toolCount: "{count, plural, one {# tool} other {# tools}}",
   autoCount: "{count} allowed without asking",
   "state.connected": "Connected",

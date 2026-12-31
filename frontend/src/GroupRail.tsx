@@ -54,7 +54,7 @@ import {
 import type { Model } from "./ui";
 
 const GroupMemberDialog = lazyPart(() => import("./GroupMemberDialog.tsx"));
-const GroupIconDialog = lazyPart(() => import("./GroupIconDialog.tsx"));
+const IconDialog = lazyPart(() => import("./IconDialog.tsx"));
 
 /** A name or a line, read until pressed; Enter or leaving keeps it, Escape takes it back. */
 function Line({
@@ -451,8 +451,12 @@ export function GroupRail({
       )}
       {picking && (
         <Suspense fallback={null}>
-          <GroupIconDialog
-            group={group}
+          <IconDialog
+            title={t("groups.icon.title")}
+            own={t("groups.icon.members")}
+            face={<GroupFace group={group} size={64} />}
+            mark={group}
+            testId="group-icon-dialog"
             onChange={set}
             onClose={() => setPicking(false)}
           />

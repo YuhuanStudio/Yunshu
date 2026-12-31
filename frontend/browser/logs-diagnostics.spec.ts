@@ -259,7 +259,7 @@ test.describe("logs page", () => {
   }) => {
     for (const [mode, text] of [
       [404, "這個引擎還沒有日誌介面"],
-      [403, "需要管理權限"],
+      [403, "引擎頁面需要管理員金鑰"],
     ] as const) {
       const p = await page.context().newPage();
       const m = await mock(p, { logs: mode });

@@ -384,7 +384,7 @@ export default function Logs({ connection }: { connection: Connection }) {
   }
 
   return (
-    <DashboardPage width="7xl" data-testid="logs">
+    <DashboardPage width="7xl" className="max-w-none!" data-testid="logs">
       <PageHead
         title={t("logs.page.title")}
         description={t("logs.page.description")}
@@ -448,7 +448,8 @@ export default function Logs({ connection }: { connection: Connection }) {
       <LogViewer
         data-testid="logs-viewer"
         lines={lines}
-        heightClass="h-[60dvh] min-h-80"
+        // the page is this one viewer: it takes the window but for the bar, its own row of filters and the lines below
+        heightClass="h-[calc(100dvh-var(--app-top)-var(--app-bottom)-14rem)] min-h-80 max-sm:h-[calc(100dvh-var(--app-top)-var(--app-bottom)-18rem)]"
         query={text}
         onQueryChange={setText}
         levelFilter={levels}
