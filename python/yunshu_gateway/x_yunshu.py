@@ -675,7 +675,7 @@ def phase_offsets_ms(info: RequestInfo, t_first: float | None = None) -> dict:
     st = info.stats
     rounds = info.rounds
     # up to the first token it is the first round's story, from there to the last token the last one's
-    head = rounds[0] if len(rounds) > 1 else st
+    head = rounds[0] if rounds else st
     if head is not st:
         t_first = head.t_first
     t0 = info.arrived
@@ -685,7 +685,8 @@ def phase_offsets_ms(info: RequestInfo, t_first: float | None = None) -> dict:
             return None
         return round((t - t0) * 1000.0, 1)
 
-    st_first = getattr(st, "t_first", 0.0) or 0.0
+    tail = max(rounds, key=lambda r: r.t_last) if rounds else st
+    st_first = getattr(tail, "t_first", 0.0) or 0.0
     if t_first is None:
         t_first = st_first or info.t_first_chunk
     return {
@@ -695,7 +696,7 @@ def phase_offsets_ms(info: RequestInfo, t_first: float | None = None) -> dict:
         "admit": off(getattr(head, "t_admit", 0.0) or None),
         "prefill_start": off(prefill_began(head) or None),
         "first_token": off(t_first),
-        "last_token": off(getattr(st, "t_last", None) if st_first else None),
+        "last_token": off(getattr(tail, "t_last", None) if st_first else None),
         "done": off(info.t_done),
     }
 
@@ -784,8 +785,8 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         t_first = info.t_first_chunk
     rounds = info.rounds
     # what the caller waited for is the first round's first token
-    head = rounds[0] if len(rounds) > 1 else st
-    t_heard = head.t_first if len(rounds) > 1 else t_first
+    head = rounds[0] if rounds else st
+    t_heard = head.t_first if rounds else t_first
     ttft = (t_heard - info.arrived) if t_heard is not None else None
     began = prefill_began(st) if st is not None else 0.0
     head_began = prefill_began(head) if head is not None else 0.0
@@ -808,7 +809,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         else None
     )
     fresh = (prompt_tokens - cached) if prompt_tokens is not None else None
-    if len(rounds) > 1:
+    if rounds and (len(rounds) > 1 or rounds[0] is not st):
         prefill_s = sum(max(0.0, r.t_first - prefill_began(r)) for r in rounds)
         fresh = sum(max(0, r.prompt_tokens - r.cached_tokens) for r in rounds)
     prefill_tps = (
@@ -826,7 +827,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
     # An adopted orphan replays tokens decoded before this request arrived; they are no speed.
     live_tokens = (completion_tokens or 0) - int(getattr(st, "replayed", 0) or 0)
     decoded = live_tokens - 1
-    if len(rounds) > 1:
+    if rounds and (len(rounds) > 1 or rounds[0] is not st):
         # ``completion_tokens`` counts every round: over the last round's time alone, a reply that searched four times
         # was given 263 tok/s for a model that writes 140 (12-31)
         decode_s = sum(r.decode_s for r in rounds)
