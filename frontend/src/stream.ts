@@ -1,6 +1,7 @@
 import type { GeneratedImage } from "./chat/generated-image.ts";
 import { contentText, mcpItemEvent, type McpEvent } from "./mcp-events.ts";
 import { failureMessage, statusMessage } from "./errors.ts";
+import { refusalWords } from "./refusal.ts";
 import { t } from "./i18n/index.ts";
 import { randomId } from "./secure-context.ts";
 
@@ -507,6 +508,16 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** A refusal that arrived in a stream, already in the person's words; `detail` keeps the engine's. */
+export class Refused extends Error {
+  readonly detail: string;
+  constructor(said: string, detail: string) {
+    super(said);
+    this.name = "Refused";
+    this.detail = detail;
+  }
+}
+
 /** The engine's "no memory yet" refusal says how long to wait (`x_yunshu.retry_after_s`). */
 export class MemoryBusy extends Error {
   readonly retryAfterS: number;
@@ -527,6 +538,8 @@ function busyAfter(error: unknown): number | undefined {
 
 function streamError(error: unknown, fallback: string): Error {
   const message = `OpenAI stream error: ${errorMessage(error, fallback)}`;
+  const said = refusalWords(error);
+  if (said) return new Refused(said, message);
   const after = busyAfter(error);
   return after === undefined
     ? new Error(message)
@@ -877,15 +890,18 @@ export class StreamHttpError extends Error {
     statusText: string,
     detail: string,
     retryAfterS: number | null = null,
+    /** The refusal in the person's words, where the engine names what it refused. */
+    said: string | null = null,
   ) {
     // A refusal says why in the server's words; a fault (500) keeps them behind the details.
     super(
       [
         // a chat request's 404 is a missing model, not an old engine
-        status === 404 && detail
-          ? t("errors.status.missing")
-          : statusMessage(status),
-        SAYS_WHY.has(status) ? detail : "",
+        said ??
+          (status === 404 && detail
+            ? t("errors.status.missing")
+            : statusMessage(status)),
+        !said && SAYS_WHY.has(status) ? detail : "",
         retryAfterS ? t("errors.status.retryAfter", { s: retryAfterS }) : "",
       ]
         .filter(Boolean)
@@ -907,7 +923,7 @@ export function describeStreamError(error: unknown): {
   message: string;
   detail?: string;
 } {
-  if (error instanceof StreamHttpError)
+  if (error instanceof StreamHttpError || error instanceof Refused)
     return { message: error.message, detail: error.detail };
   if (error instanceof TypeError)
     return { message: failureMessage("network"), detail: error.message };
@@ -921,6 +937,7 @@ export function describeStreamError(error: unknown): {
 async function httpError(response: Response): Promise<Error> {
   let detail = "";
   let busy: number | undefined;
+  let said: string | null = null;
   try {
     const text = await response.text();
     if (text) {
@@ -930,6 +947,7 @@ async function httpError(response: Response): Promise<Error> {
           const record = payload as Record<string, unknown>;
           const error = record.error;
           busy = busyAfter(error);
+          said = refusalWords(error);
           if (typeof error === "string") detail = error;
           else if (
             error &&
@@ -955,6 +973,7 @@ async function httpError(response: Response): Promise<Error> {
     response.statusText,
     detail,
     Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+    said,
   );
 }
 
