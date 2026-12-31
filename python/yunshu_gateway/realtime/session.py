@@ -1302,6 +1302,7 @@ class RealtimeSession:
             call(lambda p: loop.call_soon_threadsafe(pieces.put_nowait, p))
         )
         sent = ""
+        getter = None
         try:
             while not (task.done() and pieces.empty()):
                 getter = asyncio.ensure_future(pieces.get())
@@ -1317,8 +1318,13 @@ class RealtimeSession:
                 await self._send_delta(item_id, piece)
                 sent += piece
         finally:
+            if getter is not None and not getter.done():
+                getter.cancel()
             if not task.done():
                 task.cancel()
+            # The caller owns the WAV: finish recognition cleanup before it can unlink it.
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         out = await task
         text = out.get("text", "") if isinstance(out, dict) else str(out or "")
         if not text:

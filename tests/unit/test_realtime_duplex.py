@@ -873,3 +873,39 @@ async def test_changing_captions_fails_queued_items_and_restarts_cleanly(session
     assert ids and failed == ids
     assert captions.stretches.empty() and s._duplex.captions is None
     await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_caption_cancel_waits_for_recognition_before_removing_its_wav(session):
+    from pathlib import Path
+
+    class SlowEars:
+        def __init__(self):
+            self.started = asyncio.Event()
+            self.cleaned = False
+            self.path = None
+            self.existed_during_cleanup = False
+
+        async def transcribe(self, path):
+            self.path = Path(path)
+            self.started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                self.existed_during_cleanup = self.path.exists()
+                self.cleaned = True
+
+    ears = SlowEars()
+    s, engine, _ = captions_session(session, ears)
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "ears"}},
+        }
+    )
+    await talk(s, engine, [8000, 0, 0])
+    await asyncio.wait_for(ears.started.wait(), 3)
+    await s._duplex.close()
+    assert ears.cleaned and ears.existed_during_cleanup
+    assert not ears.path.exists()
