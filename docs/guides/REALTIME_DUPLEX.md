@@ -165,7 +165,9 @@ and 32 queued results are accepted; each result is a string up to 65536 characte
 
 ## Captions of what the person says
 
-The talking model writes down only what it says. For the person's words, name a transcription model as usual
+The talking model writes down only what it says. A session says it can do more with
+`x_yunshu_duplex.captions`; a model card that lists full duplex (and not under `not_served`) means the same, with any
+speech recognition model. For the person's words, name a transcription model as usual
 (`session.audio.input.transcription.model`, beta `input_audio_transcription.model`, optionally `language`): the server's
 speech recognition writes them beside the talk. Each stretch of speech (ended by about 0.7 s of quiet, at most 20 s)
 becomes a user item (`conversation.item.created`) followed by

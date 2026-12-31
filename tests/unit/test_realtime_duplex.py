@@ -729,6 +729,8 @@ async def test_captions_come_from_the_served_recognition_beside_the_talk(session
     )
     done = next(e for e in socket.sent if e["type"].endswith("completed"))
     item = s.conversation.get_item(done["item_id"])
+    facts = s.session.to_dict()["x_yunshu_duplex"]
+    assert facts["captions"] == "input_audio_transcription.model"
     assert done["transcript"] == "你好" and item.role == "user"
     assert item.content[0]["transcript"] == "你好"
     [(seconds, kwargs)] = ears.heard
