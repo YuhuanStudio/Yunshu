@@ -19,6 +19,10 @@ export interface ModelSays {
   tools?: boolean;
   input?: readonly string[];
   output?: readonly string[];
+  /** The engine serves it as one that listens while it speaks. */
+  duplex?: boolean;
+  /** Such a talk can also write down what the person says, with a recognition model beside it. */
+  duplexCaptions?: boolean;
   /** The picture model redraws from a source picture by a strength, rather than following an instruction. */
   redraws?: boolean;
   /** The picture model makes a picture bigger; it takes no words. */
@@ -35,6 +39,14 @@ const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => {
   listeners.add(cb);
   return () => void listeners.delete(cb);
+};
+/** The checkpoint can, and the engine does not list it among what it does not serve yet. */
+export const servesDuplex = (c: unknown): boolean => {
+  const own = c as { full_duplex?: unknown; not_served?: unknown } | null;
+  return (
+    own?.full_duplex === true &&
+    !(list(own.not_served) ?? []).includes("full duplex")
+  );
 };
 const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : undefined);
 
@@ -53,6 +65,8 @@ export function readCards(body: unknown): Map<string, ModelSays> {
               : undefined,
           input: list(y.input_modalities),
           output: list(y.output_modalities),
+          duplex: servesDuplex(y.checkpoint_modalities),
+          duplexCaptions: y.checkpoint_modalities?.duplex_captions === true,
           redraws: !!y.request_parameters?.denoise_strength,
           upscales: !!y.request_parameters?.softness,
           voices: list(y.audio?.voices),
