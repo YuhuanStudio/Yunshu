@@ -135,3 +135,16 @@ step = [
   {method = "GET", path = "/v1/yunshu/usage", params = {key = "${kid}"}, expect = [{status = 200}, {json = "data", type = "list"}]},
   {method = "DELETE", path = "/v1/yunshu/keys/${kid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
 ]
+
+[cell.session_secret_lifecycle]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["route:POST /v1/yunshu/session-secrets", "route:POST /v1/yunshu/session-secrets/revoke", "legacy:route_checks.session_secrets"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+est_s = 2
+step = [
+  {method = "POST", path = "/v1/yunshu/session-secrets", json = {secret = "ys-session-verify-0123456789abcdefghijklmnop"}, expect = [{status = 200}, {json = "expires", type = "number"}]},
+  {method = "POST", path = "/v1/yunshu/session-secrets", json = {secret = "short"}, expect = [{status = 400}, {json = "error.message", contains = "session secret"}]},
+  {method = "POST", path = "/v1/yunshu/session-secrets/revoke", json = {secret = "ys-session-verify-0123456789abcdefghijklmnop"}, expect = [{status = 200}, {json = "deleted", eq = true}]},
+]

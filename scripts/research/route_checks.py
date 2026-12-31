@@ -333,6 +333,47 @@ def _api_keys(c: Ctx):
 
 
 @check(
+    "session_secrets",
+    "POST /v1/yunshu/session-secrets",
+    "POST /v1/yunshu/session-secrets/revoke",
+    served=True,
+)
+def _session_secrets(c: Ctx):
+    secret = "ys-session-route-check-0123456789abcdefghij"
+    h = {"Authorization": f"Bearer {secret}"}
+    # a stored key switches authentication on, so a revoked secret is told apart from an open server
+    k = c.req("POST", "/v1/yunshu/keys", json={"name": "route-check-gate"})
+    expect(k.status_code == 201, f"create key {k.status_code} {k.text[:120]}")
+    try:
+        r = c.req("POST", "/v1/yunshu/session-secrets", json={"secret": secret})
+        expect(r.status_code == 200, f"register {r.status_code} {r.text[:120]}")
+        chat = c.http.post(
+            "/v1/chat/completions",
+            headers=h,
+            json={
+                "model": c.model,
+                "messages": [{"role": "user", "content": "Say hi."}],
+                "max_tokens": 8,
+            },
+            timeout=240,
+        )
+        expect(
+            chat.status_code == 200 and chat.json()["choices"],
+            f"chat with the secret {chat.status_code} {chat.text[:120]}",
+        )
+        a = c.http.get("/v1/yunshu/keys", headers=h)
+        expect(
+            a.status_code == 403, f"session secret on admin route -> {a.status_code}"
+        )
+        r = c.req("POST", "/v1/yunshu/session-secrets/revoke", json={"secret": secret})
+        expect(r.status_code == 200, f"revoke {r.status_code} {r.text[:120]}")
+        m = c.http.get("/v1/models", headers=h)
+        expect(m.status_code == 401, f"revoked secret -> {m.status_code}")
+    finally:
+        c.req("DELETE", f"/v1/yunshu/keys/{k.json()['id']}")
+
+
+@check(
     "operations",
     "GET /v1/yunshu/status",
     "GET /v1/active-generations",

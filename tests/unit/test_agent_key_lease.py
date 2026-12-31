@@ -61,7 +61,7 @@ async def test_an_admin_credential_becomes_an_inference_secret_and_no_key(keyed)
     url, store, admin = keyed
     before = [k["id"] for k in store.list_keys()]
     key, revoke = await lease.inference_credential(url, admin, "abc")
-    assert key.startswith(lease.PREFIX) and revoke
+    assert key.startswith(lease._PREFIX) and revoke
     # not a key: nothing written, listed or counted, and no change to who needs a key
     assert [k["id"] for k in store.list_keys()] == before
     assert get(url, "/v1/models", key).json() == {"role": "key"}
@@ -70,7 +70,7 @@ async def test_an_admin_credential_becomes_an_inference_secret_and_no_key(keyed)
         httpx.post(
             url + "/v1/yunshu/session-secrets",
             headers={"authorization": f"Bearer {key}"},
-            json={"secret": lease.PREFIX + "x" * 40},
+            json={"secret": lease._PREFIX + "x" * 40},
         ).status_code
         == 403
     )
@@ -85,7 +85,7 @@ async def test_a_server_without_keys_stays_one(engine):
     assert await lease.inference_credential(url, "", "abc") == ("", None)
     # even registering one by hand on this Mac switches nothing on
     httpx.post(
-        url + "/v1/yunshu/session-secrets", json={"secret": lease.PREFIX + "x" * 40}
+        url + "/v1/yunshu/session-secrets", json={"secret": lease._PREFIX + "x" * 40}
     ).raise_for_status()
     assert not store.has_keys() and not store.path.exists()
     assert get(url, "/v1/models").status_code == 200
@@ -99,7 +99,7 @@ async def test_another_machine_registers_only_with_an_admin_credential(engine):
     away = httpx.ASGITransport(app=app, client=("192.0.2.8", 5000))
     async with httpx.AsyncClient(transport=away, base_url="http://192.0.2.7") as c:
         r = await c.post(
-            "/v1/yunshu/session-secrets", json={"secret": lease.PREFIX + "x" * 40}
+            "/v1/yunshu/session-secrets", json={"secret": lease._PREFIX + "x" * 40}
         )
         assert r.status_code in (401, 403)
     assert not session_secrets._live
@@ -115,7 +115,7 @@ async def test_the_secret_lapses_unless_renewed_and_renewal_restores_it(
     keyed, monkeypatch
 ):
     url, _store, admin = keyed
-    monkeypatch.setattr(lease, "RENEW_S", 0.05)
+    monkeypatch.setattr(lease, "_RENEW_S", 0.05)
     key, revoke = await lease.inference_credential(url, admin, "abc")
     session_secrets._live.clear()  # as after an engine restart
     for _ in range(200):
@@ -124,7 +124,7 @@ async def test_the_secret_lapses_unless_renewed_and_renewal_restores_it(
             break
     assert get(url, "/v1/models", key).status_code == 200
     await revoke()
-    assert session_secrets.register(key, now=0) == session_secrets.TTL_S
+    assert session_secrets.register(key, now=0) == session_secrets._TTL_S
     assert session_secrets.lookup(key) is None  # long past
 
 
