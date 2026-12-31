@@ -96,7 +96,8 @@ export function LiveTasks({
               onDeny={task.question ? () => answer(task, false) : undefined}
               labels={labels()}
             />
-            <div className="flex items-center justify-end gap-1 pt-1">
+            {/* on the line of the card's own words above */}
+            <div className="flex items-center justify-end gap-1 px-3 pt-1">
               {task.images?.map((src, i) => (
                 <img
                   key={i}

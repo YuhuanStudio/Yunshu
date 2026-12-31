@@ -655,10 +655,10 @@ export function Call({
       />
       {beside && tasks.length > 0 && (
         <aside
-          className="w-80 shrink-0 overflow-y-auto py-4 pr-4"
+          className="w-80 shrink-0 overflow-y-auto p-4"
           aria-label={t("studio.live.task.title")}
         >
-          <h3 className="m-0 pb-3 text-sm font-semibold">
+          <h3 className="m-0 px-3 pb-3 text-sm font-semibold">
             {t("studio.live.task.title")}
           </h3>
           <LiveTasks bus={bus} tasks={tasks} />
