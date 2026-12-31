@@ -175,10 +175,10 @@ def _detect_model_type(model_path: str) -> ModelType:
     5. Default: LLM
     """
     p = Path(model_path)
-
     # Decision models: a trained head sits next to the backbone. Loaded as a plain LLM/VLM the
     # head would be dropped silently, so the head's files decide, before any other signal.
     from .decision_engine import is_decision_checkpoint
+    from .model_discovery import folder_name
 
     if is_decision_checkpoint(p):
         return ModelType.DECISION
@@ -216,7 +216,7 @@ def _detect_model_type(model_path: str) -> ModelType:
     if not config_path.exists():
         # No config: the directory name decides (ordered rules in engine_kind)
         kind = engine_kind.kind_from_name(
-            p.name.lower(), engine_kind.NAME_RULES_NO_CONFIG
+            folder_name(p).lower(), engine_kind.NAME_RULES_NO_CONFIG
         )
         return ModelType[kind] if kind else ModelType.LLM
 
@@ -231,7 +231,7 @@ def _detect_model_type(model_path: str) -> ModelType:
         return ModelType.ENCODER
     model_type = str(config.get("model_type") or "").lower().replace("-", "_")
     architectures = config.get("architectures") or []
-    name_lower = p.name.lower()
+    name_lower = folder_name(p).lower()
     if any(str(a).endswith("DraftModel") for a in architectures):
         # DFlash2DraftModel and friends: offered as a chat model they failed to load (12-15 console model menu)
         return ModelType.DRAFTER
@@ -382,7 +382,7 @@ def _detect_model_type(model_path: str) -> ModelType:
     if not mlx_lm_supported and not mlx_vlm_supported:
         # Neither mlx-lm nor mlx-vlm supports this model_type: the directory name decides
         kind = engine_kind.kind_from_name(
-            p.name.lower(), engine_kind.NAME_RULES_UNSUPPORTED
+            folder_name(p).lower(), engine_kind.NAME_RULES_UNSUPPORTED
         )
         return ModelType[kind] if kind else ModelType.LLM
 

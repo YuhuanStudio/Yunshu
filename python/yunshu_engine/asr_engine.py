@@ -23,6 +23,7 @@ from .audio_wav import (
 )
 from .engine_work import run_engine_work
 from .modality_engine import ModalityEngine
+from .model_discovery import folder_name, hf_repo_id_for
 from .types import EngineConfig
 
 _REPO_SUFFIXES = ("-mlx", "-bf16", "-fp16", "-4bit", "-8bit", "-q4", "-q8")
@@ -53,6 +54,8 @@ def _ensure_whisper_processor(model_path: str) -> None:
     # Only LOCAL dirs — an HF repo id resolves its own processor on download.
     if not os.path.isdir(model_path):
         return
+    if hf_repo_id_for(model_path):
+        return  # nothing is written into the cache: ``_whisper_processor`` reads the base repository after the load
     base = os.path.basename(model_path.rstrip("/"))
     if "whisper" not in base.lower():
         return
@@ -88,6 +91,34 @@ def _ensure_whisper_processor(model_path: str) -> None:
             e,
             model_path,
         )
+
+
+def _whisper_processor(model: Any, model_path: str) -> None:
+    """A Whisper model that loaded without its processor answers no request: take the base repository's, and fail
+    the load with the reason when there is none."""
+    if not hasattr(model, "_processor") or model._processor is not None:
+        return
+    repo = f"openai/{_whisper_base_name(folder_name(model_path))}"
+    try:
+        from transformers import WhisperProcessor
+
+        model._processor = WhisperProcessor.from_pretrained(repo)
+    except Exception as e:
+        raise RuntimeError(
+            f"this Whisper checkpoint has no processor (preprocessor_config.json and the tokenizer files) and "
+            f"{repo} could not give one ({type(e).__name__}). Add the files to the model folder."
+        ) from e
+
+
+def mlx_audio_names(model_path: str) -> dict[str, Any]:
+    """What ``load_model`` of mlx-audio needs beside a path: it guesses the model family from the folder's name, which
+    in the Hugging Face cache is a commit hash."""
+    repo = hf_repo_id_for(model_path)
+    if repo is None:
+        return {}
+    from mlx_audio.utils import get_model_name_parts
+
+    return {"model_name_parts": get_model_name_parts(repo)}
 
 
 _HINT_NAMES = ("initial_prompt", "system_prompt", "prompt", "context")
@@ -147,7 +178,9 @@ class ASREngine(ModalityEngine):
 
         # Whisper repos that ship only weights lack the HF processor → fetch it first.
         _ensure_whisper_processor(self._model_path)
-        self._model = load_model(self._model_path)
+        model = load_model(self._model_path, **mlx_audio_names(self._model_path))
+        _whisper_processor(model, self._model_path)
+        self._model = model
         logger.info(f"ASR engine loaded: {self._model_path}")
 
     def _release(self) -> None:
