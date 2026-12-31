@@ -49,6 +49,7 @@ function convert(text: string, { words, letters }: Converters): string {
   if (!simplified) return text;
   const done = parts.map((p, i) => (i % 2 ? p : words(p))).join("");
   // the dictionaries write the formal letter of "Taiwan" and "Tainan"; people write the plain one, as the text did
+  // i18n-ignore: dictionary characters, not interface text
   return text.includes("\u81fa") ? done : done.replaceAll("\u81fa", "\u53f0");
 }
 
