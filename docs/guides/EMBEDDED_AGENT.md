@@ -48,10 +48,13 @@ enough. Scripts send the `approval_secret` of the create answer as `X-Yunshu-App
   setting; Codex plans in a read-only one), that is the only wall, and it is the agent's.
 - What asks before it acts is the agent's own behaviour. Review what you allow.
 - The agent is given an engine credential for inference only, in its environment or its private config. Where the console's
-  own credential has admin rights, the console makes an `infer` key for the session (it shows on the Keys page as
-  `agent-...`) and deletes it when the session ends; a key left by a console that was killed expires after 7 days. The
-  config is in the session's own folder under `~/.yunshu/agent/`, removed with the session. This limits what the agent is
-  handed, not what it can read: credentials kept in files of your user are within its reach like any other file.
+  own credential has admin rights, the console registers a secret for the session with the engine: held in the engine's
+  memory, not an API key (nothing on the Keys page, no change to who needs a key), revoked when the session ends and
+  lapsing within 10 minutes if the console is gone. The config is in the session's own folder under `~/.yunshu/agent/`,
+  removed with the session. This limits what the agent is handed, not what it can read: credentials kept in files of your
+  user are within its reach like any other file.
+- The `~/.yunshu/agent/` folders of earlier development builds are kept (they may hold your sessions and settings); only
+  the credential written there is removed. You may delete them by hand.
 - A project's own agent settings, plugins, hooks and MCP servers are not loaded; where an agent cannot be told not to load
   them, the console refuses to start it in that project and says why. Instruction files (`AGENTS.md`, `CLAUDE.md`) are read.
 

@@ -1,17 +1,20 @@
-"""What an agent is given of the console's engine credential, against the gateway's own key routes and auth."""
+"""What an agent is given of the console's engine credential, against the gateway's own auth and routes: a server with
+no key, with an admin key, with a static token, and a caller from another machine."""
 
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from tests.unit.test_agent_acp import make  # noqa: F401
 from tests.unit.test_agent_routes import serve
-from yunshu_console.agent.lease import inference_credential
+from yunshu_console.agent import lease
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import admin_keys
-from yunshu_gateway.security import key_store
+from yunshu_gateway.security import key_store, session_secrets
 
 TOKEN = "lease-test-token-0123456789abcdef"
 
@@ -22,6 +25,7 @@ def engine(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
+    monkeypatch.setattr(session_secrets, "_live", {})
     store = key_store.KeyStore(tmp_path / "keys.json")
     monkeypatch.setattr(key_store, "get_store", lambda: store)
     app = FastAPI()
@@ -29,8 +33,8 @@ def engine(tmp_path, monkeypatch):
     app.include_router(admin_keys.router, prefix="/v1")
 
     @app.get("/v1/models")
-    async def models():
-        return {"data": []}
+    async def models(request: Request):
+        return {"role": getattr(request.state, "role", None)}
 
     url, server, thread = serve(app)
     yield url, store
@@ -38,41 +42,90 @@ def engine(tmp_path, monkeypatch):
     thread.join(5)
 
 
-def get(url, path, key):
-    return httpx.get(url + path, headers={"authorization": f"Bearer {key}"}).status_code
+def get(url, path, key=None):
+    headers = {"authorization": f"Bearer {key}"} if key else {}
+    return httpx.get(url + path, headers=headers)
 
 
-async def test_an_admin_credential_is_exchanged_for_an_inference_key_and_back(
-    engine, monkeypatch
-):
+@pytest.fixture(params=["static token", "admin key"])
+def keyed(engine, monkeypatch, request):
     url, store = engine
-    monkeypatch.setenv("YUNSHU_AUTH_TOKEN", TOKEN)
-    key, revoke = await inference_credential(url, TOKEN, "abc")
-    assert key and key != TOKEN and revoke
-    (row,) = store.list_keys()
-    assert row["scopes"] == ["infer"] and row["name"] == "agent-abc" and row["expires"]
-    assert get(url, "/v1/models", key) == 200
-    assert get(url, "/v1/yunshu/keys", key) == 403
+    if request.param == "static token":
+        monkeypatch.setenv("YUNSHU_AUTH_TOKEN", TOKEN)
+        return url, store, TOKEN
+    _rec, secret = store.create("me", scopes=["admin", "infer"])
+    return url, store, secret
+
+
+async def test_an_admin_credential_becomes_an_inference_secret_and_no_key(keyed):
+    url, store, admin = keyed
+    before = [k["id"] for k in store.list_keys()]
+    key, revoke = await lease.inference_credential(url, admin, "abc")
+    assert key.startswith(lease.PREFIX) and revoke
+    # not a key: nothing written, listed or counted, and no change to who needs a key
+    assert [k["id"] for k in store.list_keys()] == before
+    assert get(url, "/v1/models", key).json() == {"role": "key"}
+    assert get(url, "/v1/yunshu/keys", key).status_code == 403
+    assert (
+        httpx.post(
+            url + "/v1/yunshu/session-secrets",
+            headers={"authorization": f"Bearer {key}"},
+            json={"secret": lease.PREFIX + "x" * 40},
+        ).status_code
+        == 403
+    )
     await revoke()
-    assert not store.list_keys() and get(url, "/v1/models", key) == 401
-    assert get(url, "/v1/models", TOKEN) == 200
+    assert get(url, "/v1/models", key).status_code == 401
+    assert get(url, "/v1/models", admin).status_code == 200
 
 
-async def test_a_credential_without_admin_rights_is_handed_on_as_it_is(
-    engine, monkeypatch
-):
+async def test_a_server_without_keys_stays_one(engine):
     url, store = engine
-    monkeypatch.setenv("YUNSHU_AUTH_TOKEN", TOKEN)
+    assert await lease.inference_credential(url, "leftover-token", "abc") == ("", None)
+    assert await lease.inference_credential(url, "", "abc") == ("", None)
+    # even registering one by hand on this Mac switches nothing on
+    httpx.post(
+        url + "/v1/yunshu/session-secrets", json={"secret": lease.PREFIX + "x" * 40}
+    ).raise_for_status()
+    assert not store.has_keys() and not store.path.exists()
+    assert get(url, "/v1/models").status_code == 200
+
+
+async def test_another_machine_registers_only_with_an_admin_credential(engine):
+    _url, _store = engine
+    app = FastAPI()
+    app.add_middleware(AuthMiddleware)
+    app.include_router(admin_keys.router, prefix="/v1")
+    away = httpx.ASGITransport(app=app, client=("192.0.2.8", 5000))
+    async with httpx.AsyncClient(transport=away, base_url="http://192.0.2.7") as c:
+        r = await c.post(
+            "/v1/yunshu/session-secrets", json={"secret": lease.PREFIX + "x" * 40}
+        )
+        assert r.status_code in (401, 403)
+    assert not session_secrets._live
+
+
+async def test_a_credential_without_admin_rights_is_handed_on_as_it_is(engine):
+    url, store = engine
     _rec, secret = store.create("user", scopes=["infer"])
-    assert await inference_credential(url, secret, "abc") == (secret, None)
-    assert len(store.list_keys()) == 1
+    assert await lease.inference_credential(url, secret, "abc") == (secret, None)
 
 
-async def test_an_open_engine_gets_no_key_that_would_lock_it(engine):
-    url, store = engine
-    assert await inference_credential(url, "leftover-token", "abc") == ("", None)
-    assert await inference_credential(url, "", "abc") == ("", None)
-    assert not store.has_keys()
+async def test_the_secret_lapses_unless_renewed_and_renewal_restores_it(
+    keyed, monkeypatch
+):
+    url, _store, admin = keyed
+    monkeypatch.setattr(lease, "RENEW_S", 0.05)
+    key, revoke = await lease.inference_credential(url, admin, "abc")
+    session_secrets._live.clear()  # as after an engine restart
+    for _ in range(200):
+        await asyncio.sleep(0.02)
+        if session_secrets._live:
+            break
+    assert get(url, "/v1/models", key).status_code == 200
+    await revoke()
+    assert session_secrets.register(key, now=0) == session_secrets.TTL_S
+    assert session_secrets.lookup(key) is None  # long past
 
 
 async def test_the_key_goes_when_its_session_goes(make):
