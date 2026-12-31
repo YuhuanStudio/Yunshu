@@ -138,7 +138,6 @@ async def load_media_engine(manager, model: str):
         MemoryError as EngineMemoryError,
     )
     from yunshu_engine.exceptions import (
-        ModelLoadError,
         ServingPausedError,
     )
     from yunshu_engine.memory_admission import MemoryBusyError
@@ -161,12 +160,9 @@ async def load_media_engine(manager, model: str):
     except Exception as e:
         failure = e
     logger.error("loading %r failed", model, exc_info=failure)
-    # load and missing-package errors are written for the user; others may name host paths
-    why = (
-        str(failure)
-        if isinstance(failure, (ModelLoadError, ImportError))
-        else type(failure).__name__
-    )
+    from ..registry import load_reason
+
+    why = load_reason(failure, other=f": {type(failure).__name__}")
     raise HTTPException(
-        status_code=503, detail=f"Model '{model}' failed to load: {why}"
+        status_code=503, detail=f"Model '{model}' failed to load{why}"
     ) from None

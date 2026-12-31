@@ -77,6 +77,11 @@ _RULES: list[tuple[int | None, re.Pattern[str], str]] = [
     ),
     (
         503,
+        re.compile(r"failed to load: ", re.I),
+        "do what the message says, then send the request again; `yunshu doctor` lists what is missing",
+    ),
+    (
+        503,
         re.compile(r".*", re.S),
         "the model may still be loading: poll GET /health/ready (or GET /v1/yunshu/status) and "
         "retry after the Retry-After header",
