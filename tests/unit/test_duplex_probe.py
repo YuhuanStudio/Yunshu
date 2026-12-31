@@ -162,3 +162,60 @@ async def test_probe_runs_the_wire_exchange_and_saves_the_heard_audio(
         recorded = [json.loads(line)["event"] for line in trace]
     audio = [e for e in recorded if e["type"] == "response.output_audio.delta"]
     assert audio[0]["delta"] == "<24000 samples saved to WAV>"
+
+
+@pytest.mark.asyncio
+async def test_probe_times_the_stop_button_and_a_person_talking_over(monkeypatch):
+    import asyncio
+    import json
+
+    import websockets.asyncio.client
+    from scripts.realmodel.check_duplex import interruption
+
+    class Socket:
+        def __init__(self):
+            self.queue = asyncio.Queue()
+            self.appends = 0
+            self.pressed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            return json.dumps(await self.queue.get())
+
+        def put(self, kind, **words):
+            self.queue.put_nowait({"type": kind, **words})
+
+        async def send(self, raw):
+            event = json.loads(raw)
+            kind = event["type"]
+            if kind == "session.update":
+                self.put("session.updated")
+            elif kind == "response.create":
+                self.put("x_yunshu.duplex.ready")
+            elif kind == "response.cancel":
+                self.pressed = True
+                self.put("response.done", response={"status": "cancelled"})
+            elif kind == "input_audio_buffer.append":
+                self.put("response.audio.delta", delta="")
+                if self.pressed:
+                    self.appends += 1
+                    if self.appends == 8:  # after the quiet time the probe listens to
+                        self.put("response.done", response={"status": "completed"})
+
+    monkeypatch.setattr(
+        websockets.asyncio.client, "connect", lambda *args, **kwargs: Socket()
+    )
+    result = await asyncio.wait_for(
+        interruption("http://127.0.0.1:18768", "tiny", b"\0" * 32000, 500, "zh"), 30
+    )
+    assert result["button"]["status"] == "cancelled"
+    assert result["voice"]["status"] == "completed"
+    assert result["voice"]["sound_stopped_after_s"] >= 0

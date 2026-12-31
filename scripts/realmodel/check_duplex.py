@@ -312,6 +312,115 @@ async def memory(url, stop, rows):
                 await asyncio.wait_for(stop.wait(), 5)
 
 
+async def interruption(url, model, pcm, question_end_ms, voice):
+    """A stop button, then a person who talks over the reply: how long until the sound ends."""
+    from websockets.asyncio.client import connect
+
+    target = (
+        url.replace("http://", "ws://") + "/v1/realtime?" + urlencode({"model": model})
+    )
+    seen: asyncio.Queue = asyncio.Queue()
+    outbox = bytearray()
+    sound = ("response.audio.delta", "response.output_audio.delta")
+
+    async with connect(target, proxy=None, open_timeout=60, max_size=2 << 20) as ws:
+
+        async def read():
+            async for raw in ws:
+                event = json.loads(raw)
+                if event["type"] == "error":
+                    raise RuntimeError(str(event))
+                seen.put_nowait((time.monotonic(), event["type"], event))
+
+        async def microphone():
+            started, index = time.monotonic(), 0
+            while True:
+                index += 1
+                await asyncio.sleep(max(0, started + index - time.monotonic()))
+                chunk = bytes(outbox[:32000]).ljust(32000, b"\0")
+                del outbox[:32000]
+                audio = base64.b64encode(chunk).decode()
+                await ws.send(
+                    json.dumps(dict(type="input_audio_buffer.append", audio=audio))
+                )
+
+        async def until(*kinds, timeout=60):
+            async with asyncio.timeout(timeout):
+                while True:
+                    at, kind, event = await seen.get()
+                    if kind in kinds:
+                        return at, kind, event
+
+        async def drain(seconds):
+            events, end = [], time.monotonic() + seconds
+            while (left := end - time.monotonic()) > 0:
+                try:
+                    events.append(await asyncio.wait_for(seen.get(), left))
+                except TimeoutError:
+                    break
+            return events
+
+        reader, feeder = asyncio.create_task(read()), None
+        try:
+            await ws.send(
+                json.dumps(
+                    dict(
+                        type="session.update",
+                        session=dict(
+                            voice=voice,
+                            instructions="請用繁體中文詳細回答，聽到問題後再回答。",
+                            turn_detection=None,
+                            input_audio_transcription=None,
+                        ),
+                    )
+                )
+            )
+            await until("session.updated")
+            await ws.send(json.dumps(dict(type="response.create")))
+            await until("x_yunshu.duplex.ready", timeout=600)
+            feeder = asyncio.create_task(microphone())
+
+            outbox.extend(pcm)
+            await until(*sound)
+            await asyncio.sleep(1.5)
+            pressed = time.monotonic()
+            await ws.send(json.dumps(dict(type="response.cancel")))
+            done_at, _, done = await until("response.done")
+            after = [e for e in await drain(4) if e[1] in sound]
+            button = dict(
+                status=done["response"]["status"],
+                stop_s=done_at - pressed,
+                audio_events_after=len(after),
+            )
+
+            outbox.clear()
+            outbox.extend(pcm)
+            first_at, _, _ = await until(*sound, timeout=60)
+            await asyncio.sleep(1.0)
+            spoken_over = time.monotonic()
+            outbox.extend(pcm)
+            last, status = first_at, None
+            async with asyncio.timeout(90):
+                while status is None:
+                    at, kind, event = await seen.get()
+                    if kind in sound:
+                        last = at
+                    elif kind == "response.done":
+                        status = event["response"]["status"]
+            voice_over = dict(
+                status=status,
+                ended_before_the_talker_started=last < spoken_over,
+                sound_stopped_after_s=max(0.0, last - spoken_over),
+            )
+        finally:
+            for task in (feeder, reader):
+                if task:
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
+    return dict(button=button, voice=voice_over)
+
+
 def memory_summary(rows, since=0):
     warm = [r for r in rows if r["at_s"] >= since + 30]
     if len(warm) < 3:
@@ -334,6 +443,8 @@ async def generation(url, model, args):
     cases, scenarios = [], []
     baseline_chat = []
     await chats(url, model, asyncio.Event(), baseline_chat, max_requests=2)
+    interrupted = await interruption(url, model, pcm, args.question_end_ms, args.voice)
+    print(json.dumps(interrupted), flush=True)
     for name, count, seconds in (
         ("one", 1, args.measure_seconds),
         ("two", 2, args.measure_seconds),
@@ -395,6 +506,7 @@ async def generation(url, model, args):
                     cases=cases,
                     scenarios=scenarios,
                     baseline_chat=baseline_chat,
+                    interruption=interrupted,
                     qualification="lead review required; this script does not promote senses.py",
                 ),
                 ensure_ascii=False,
@@ -482,6 +594,7 @@ def main(argv=None):
                     "YUNSHU_MODEL": str(args.model.resolve()),
                     "YUNSHU_AUTH_DISABLED": "true",
                     "YUNSHU_APC_DISK": "0",
+                    "YUNSHU_DEBUG_ROUTES": "1",  # /debug/system for the memory curve
                 }
             ),
             stdout=log,
