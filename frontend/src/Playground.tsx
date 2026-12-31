@@ -38,9 +38,9 @@ import { BrandMark } from "./BrandMark";
 import { pairText } from "./pair-text.ts";
 import {
   AgentChat,
+  AgentLoading,
   type AgentChatEntry,
   type AgentChatMessage,
-  type AgentChatStatus,
   type AgentReplyPart,
   type AgentReplyProps,
   type AgentTimelineEntry,
@@ -98,7 +98,11 @@ import type { McpCall } from "./mcp-entries";
 import { loadMcpEntries, mcpEntries } from "./mcp-lazy";
 import { useMcpConnectors } from "./use-mcp-connectors";
 import { ModelPicker } from "./LazyModelPicker";
-import { useCodeOff, useLoadCapabilities } from "./model-capabilities.ts";
+import {
+  useCodeOff,
+  useLoadCapabilities,
+  useThinkingLevels,
+} from "./model-capabilities.ts";
 import { bytesText } from "./byte-format";
 import { UNDO_WINDOW_MS } from "./playground-ui-state";
 
@@ -138,8 +142,8 @@ import {
   upsertHistory,
   MAX_BRANCHES,
   BUILTIN_PRESETS,
-  THINKING,
   thinkingFields,
+  thinkingIn,
   thinkingOf,
   type HistoryBranch,
   type HistoryMessage,
@@ -488,74 +492,18 @@ const toolDuration = (q: SearchProgress) =>
   q.startedAt != null && q.endedAt != null
     ? `${number(Math.max(0, q.endedAt - q.startedAt) / 1000, 1)}s`
     : undefined;
-type ReplyPhase = {
-  label: string;
-  phase: "thinking" | "acting" | "responding" | "waiting" | "completed";
-  active: boolean;
-};
-/** What the reply is doing now, in the words of the run-status badge (YunUI AgentRunStatus). */
-function replyPhase(run: Run, streaming: boolean): ReplyPhase {
-  const last = run.searches?.[run.searches.length - 1];
-  const verb = (q: SearchProgress) =>
-    q.kind === "fetch"
-      ? t("playground.web.verbFetch")
-      : q.kind === "code"
-        ? t("playground.web.verbRun")
-        : t("playground.web.verbSearch");
-  if (!streaming)
-    return {
-      label: t("playground.web.statusDone"),
-      phase: "completed",
-      active: false,
-    };
-  if (run.images?.some((i) => i.status === "running"))
-    return {
-      label: t("playground.image.drawing"),
-      phase: "acting",
-      active: true,
-    };
-  if (last?.status === "searching")
-    return {
-      label: `${verb(last)} ${last.query ?? ""}`.trim(),
-      phase: "acting",
-      active: true,
-    };
-  if (!run.content && run.reasoning)
-    return {
-      label: t("playground.reply.thinkTitle"),
-      phase: "thinking",
-      active: true,
-    };
-  if (!run.content)
-    return {
-      label: t("playground.reply.waiting"),
-      phase: "thinking",
-      active: true,
-    };
-  return {
-    label: t("playground.reply.responding"),
-    phase: "responding",
-    active: true,
-  };
-}
-/** The run-status badge beside the model name: what the reply is doing, with the seconds it has waited. */
-function replyStatus(
-  run: Run,
-  streaming: boolean,
-  now?: number,
-): AgentChatStatus | undefined {
-  // Only while the reply runs: once it is done the stats on the name line say so, and a phone keeps them on that line.
-  if (!streaming) return undefined;
-  const p = replyPhase(run, streaming);
-  return {
-    label: p.label,
-    phase: p.phase,
-    active: p.active,
-    elapsed:
-      streaming && now != null && run.timing
-        ? `${number(Math.max(0, now - run.timing.start) / 1000, 0)} s`
-        : undefined,
-  };
+/**
+ * A reply with nothing under way to look at yet: no words, no thinking, no call that runs. YunUI's own chat shows the
+ * loader in the reply then; beside the name, a status came and went with every call and moved the lines under it.
+ */
+function awaitsModel(run: Run, parts: readonly AgentReplyPart[]) {
+  if (run.images?.some((i) => i.status === "running")) return false;
+  const last = parts[parts.length - 1];
+  return (
+    !last ||
+    (last.type === "tools" &&
+      last.entries.every((e) => e.kind === "tool" && e.status !== "running"))
+  );
 }
 const renderAnswer = (run: Run): AgentReplyProps["renderContent"] =>
   function renderAnswerText(text, { streaming }) {
@@ -580,7 +528,6 @@ type ToolAt = {
 function replyParts(
   run: Run,
   streaming: boolean,
-  thinkingNow: boolean,
   thinkMs: number | undefined,
   tools: ToolAt[],
 ): AgentReplyPart[] {
@@ -588,30 +535,32 @@ function replyParts(
   const reasoning = run.reasoning ?? "";
   let r = 0,
     c = 0;
-  const words = (toR: number, toC: number) => {
+  /** `open`: nothing follows these words yet, so they may still be growing. */
+  const words = (toR: number, toC: number, open = false) => {
+    const text = run.content.slice(c, toC);
     const thought = reasoning.slice(r, toR);
     const last = toR >= reasoning.length;
+    const thinking = streaming && open && last && !text;
     if (thought.trim())
       parts.push({
         id: `reasoning-${r}`,
         type: "reasoning",
         content: thought,
-        streaming: thinkingNow && last,
+        streaming: thinking,
         doneLabel:
-          !thinkingNow && last && thinkMs != null
+          !streaming && last && thinkMs != null
             ? t("playground.reply.thoughtFor", {
                 s: number(thinkMs / 1000, 1),
               })
             : undefined,
         labels: { title: t("playground.reply.thinkTitle") },
       });
-    const text = run.content.slice(c, toC);
     if (text)
       parts.push({
         id: `text-${c}`,
         type: "text",
         content: text,
-        streaming: streaming && toC >= run.content.length,
+        streaming: streaming && open,
       });
     r = Math.max(r, toR);
     c = Math.max(c, toC);
@@ -634,7 +583,7 @@ function replyParts(
       });
     if (after) parts.push(after);
   });
-  words(reasoning.length, run.content.length);
+  words(reasoning.length, run.content.length, true);
   return parts;
 }
 function replyProps(
@@ -643,7 +592,6 @@ function replyProps(
   siteIcon: (domain: string) => string | undefined,
   picture?: (image: GeneratedImage) => ReactNode,
 ): Omit<AgentReplyProps, "actions" | "className"> {
-  const thinkingNow = streaming && !run.content;
   const thinkMs = thinkTime(run.timing);
   const searched: AgentTimelineEntry[] = (run.searches ?? []).map((q, i) => ({
     kind: "tool" as const,
@@ -717,7 +665,7 @@ function replyProps(
   );
   return {
     content: run.content,
-    parts: replyParts(run, streaming, thinkingNow, thinkMs, tools),
+    parts: replyParts(run, streaming, thinkMs, tools),
     streaming,
     sources: run.sources?.map((src) => ({
       id: src.url,
@@ -1090,16 +1038,11 @@ function PlaygroundPage({
     canSend = compare
       ? colModels.every((id) => runnable(models.find((m) => m.id === id)))
       : runnable(chosen);
-  /** What a reply that has no words yet is waiting for: its model, while the engine loads it. */
-  const loadingStatus = (run: Run, status: AgentChatStatus | undefined) => {
-    const id = run.model ?? model;
-    if (!status || run.content || run.reasoning) return status;
-    if (models.find((m) => m.id === id)?.loaded !== false) return status;
-    return {
-      ...status,
-      label: t("playground.model.loadingNow", { name: modelLabel(id) }),
-    };
-  };
+  /** The words of the loader: the model itself, while the engine loads it. */
+  const waitingFor = (id: string) =>
+    models.find((m) => m.id === id)?.loaded === false
+      ? t("playground.model.loadingNow", { name: modelLabel(id) })
+      : t("playground.reply.waiting");
   const listRef = useRef<ChatMessageListHandle>(null);
   /** The message a search of the words asked for, until its conversation is on the page. */
   const goTo = useRef<{ chat: string | null; at: number } | null>(null);
@@ -1384,6 +1327,7 @@ function PlaygroundPage({
     engine.phase === "online",
   );
   const codeOff = useCodeOff(model);
+  const levels = useThinkingLevels(model);
   const running = codeTool && !codeOff;
   /** How sound and video are put into a request: fetched before the first one is sent. */
   const helpers = useRef<typeof import("./chat/attached")>(null);
@@ -1503,7 +1447,7 @@ function PlaygroundPage({
       ...(maxTokens != null ? { max_tokens: maxTokens } : {}),
       ...wireSampling(sampling),
       stream_options: { include_usage: true },
-      ...thinkingFields(thinking),
+      ...thinkingFields(thinking, levels),
       ...(speakFor(cfg.model, history)
         ? { speak: speakFor(cfg.model, history) }
         : {
@@ -3237,10 +3181,6 @@ function PlaygroundPage({
                     <SentSound src={m.sound} />
                   </Suspense>
                 ) : undefined,
-                status: loadingStatus(
-                  m,
-                  replyStatus(m, loading && lastId === m.id, now),
-                ),
                 badges: (
                   <>
                     <AnsweredWith model={m.model} />
@@ -3282,6 +3222,16 @@ function PlaygroundPage({
         if (row.role === "assistant")
           row.footer = (
             <>
+              {loading &&
+                lastId === m.id &&
+                m.timing &&
+                awaitsModel(m, row.parts ?? []) && (
+                  <AgentLoading
+                    label={waitingFor(m.model ?? model)}
+                    startedAt={performance.timeOrigin + m.timing.start}
+                    formatElapsed={(s) => `${number(s, 1)} s`}
+                  />
+                )}
               {row.footer}
               <Suspense fallback={null}>
                 <Translation id={row.id} />
@@ -3527,17 +3477,18 @@ function PlaygroundPage({
             "audio/*,video/*",
           ].join(","),
         },
-    effort: {
-      label: t("playground.params.thinking"),
-      value: thinking,
-      options: THINKING.map((v) => ({
-        // "on" was kept before there were levels: it stands where "medium" does
-        value: v === "medium" && thinking === "on" ? "on" : v,
-        // i18n-keys: playground.params.effort.
-        label: tr(`playground.params.effort.${v}`),
-      })),
-      onChange: (v) => setThinking(thinkingOf(v)),
-    },
+    effort: levels.length
+      ? {
+          label: t("playground.params.thinking"),
+          value: thinkingIn(thinking, levels),
+          options: levels.map((v) => ({
+            value: v,
+            // i18n-keys: playground.params.effort.
+            label: tr(`playground.params.effort.${v}`),
+          })),
+          onChange: (v) => setThinking(thinkingOf(v)),
+        }
+      : undefined,
     attachments:
       files.length || editing || named.source ? (
         <div className="flex w-full min-w-0 flex-col gap-2">

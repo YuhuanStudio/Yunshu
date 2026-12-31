@@ -78,7 +78,6 @@ const shell: Shape<typeof zh> = {
   "nav.tools": "Page tools",
   "nav.skip": "Skip to main content",
   "nav.back": "Back",
-  "nav.tabs": "Tabs",
   "nav.ariaLabel": "Console navigation",
   "nav.close": "Close navigation",
   "nav.open": "Open navigation",

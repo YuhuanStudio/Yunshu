@@ -1,5 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { requestJson, type Connection } from "./api.ts";
+import {
+  THINKING,
+  THINKING_SWITCH,
+  type Thinking,
+} from "./playground-library.ts";
 import { identityOf, modalitiesOf } from "./model-directory.ts";
 
 /**
@@ -10,9 +15,14 @@ type Card = {
   id: string;
   yunshu?: { capability_tags?: unknown };
   capabilities?: {
+    thinking?: { supported?: boolean };
+    effort?: { supported?: boolean };
     server_tools?: { code_execution?: { supported?: boolean } };
   };
 };
+/** The marks of a model that has a switch for thinking and no efforts, and of one that does not think. */
+const THINK_SWITCH = "think-switch",
+  THINK_NOT = "think-not";
 /** The mark of a model whose engine has its code sandbox off. */
 export const NO_CODE = "no-code";
 
@@ -66,6 +76,11 @@ export function useLoadCapabilities(
                 false
                   ? [NO_CODE]
                   : []),
+                ...(m.capabilities?.thinking?.supported === false
+                  ? [THINK_NOT]
+                  : m.capabilities?.effort?.supported === false
+                    ? [THINK_SWITCH]
+                    : []),
               ],
             ];
           }),
@@ -126,4 +141,20 @@ export const useCodeOff = (id: string): boolean =>
     subscribe,
     () => !!known.get(id)?.includes(NO_CODE),
     () => false,
+  );
+
+const NONE: readonly Thinking[] = [];
+/** The choices of thinking a model has: none, a switch, or efforts. An engine that does not say gets them all. */
+export const useThinkingLevels = (id: string): readonly Thinking[] =>
+  useSyncExternalStore(
+    subscribe,
+    () => {
+      const marks = known.get(id);
+      return marks?.includes(THINK_NOT)
+        ? NONE
+        : marks?.includes(THINK_SWITCH)
+          ? THINKING_SWITCH
+          : THINKING;
+    },
+    () => THINKING,
   );

@@ -73,6 +73,7 @@ const providers: Shape<typeof zh> = {
   "general.effortFor": "Kept for {name}",
   "general.effortNoModel": "The engine has no chat model yet",
   "general.effort.off": "Off",
+  "general.effort.on": "Think",
   "general.effort.auto": "Auto",
   "general.notStored":
     "This browser will not keep it; it is gone after a reload.",

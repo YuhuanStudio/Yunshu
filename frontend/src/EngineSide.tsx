@@ -29,10 +29,13 @@ const ROWS = [
 export default function EngineSide({
   page,
   back,
+  onNavigate,
 }: {
   page: Page;
   /** The page you came from. */
   back: string;
+  /** After a row was pressed: the drawer of a narrow screen shuts. */
+  onNavigate: () => void;
 }) {
   useLocale();
   return (
@@ -44,6 +47,7 @@ export default function EngineSide({
         href={back}
         icon={<ArrowLeft size={16} className="shrink-0" />}
         label={t("shell.nav.back")}
+        onClick={onNavigate}
       />
       <SidebarSection title={t("shell.nav.engine")}>
         {ROWS.map(([id, Icon]) => (
@@ -58,6 +62,7 @@ export default function EngineSide({
                 : tr(`shell.engineNav.${id}`)
             }
             active={page === id}
+            onClick={onNavigate}
           />
         ))}
       </SidebarSection>

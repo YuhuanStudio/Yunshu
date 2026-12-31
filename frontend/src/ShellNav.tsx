@@ -62,7 +62,8 @@ export function ShellNav({
   const top = topPage(page);
   const at: Page = top === "playground" && inProject ? "projects" : top;
   return (
-    <div className="flex h-full min-h-0 flex-col px-2">
+    // in the drawer of a narrow screen the places and the list scroll as one: on a phone the list alone had no room left
+    <div className="flex h-full min-h-0 flex-col px-2 max-lg:overflow-y-auto">
       <div
         className="flex shrink-0 flex-col gap-0.5 pb-2"
         data-testid="shell-places"
@@ -99,7 +100,7 @@ export function ShellNav({
         )}
       </div>
       <div
-        className="yunui-rail-full min-h-0 flex-1 overflow-y-auto pb-2"
+        className="yunui-rail-full min-h-0 flex-1 overflow-y-auto pb-2 max-lg:flex-none max-lg:overflow-visible"
         data-testid="shell-chats"
       >
         {children(at, setInProject)}

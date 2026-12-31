@@ -1,3 +1,9 @@
+import {
+  THINKING,
+  THINKING_SWITCH,
+  thinkingFields,
+  thinkingIn,
+} from "../src/playground-library.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -365,4 +371,19 @@ test("undoing an import brings back what the limit pushed out", () => {
       .sort(),
     own.map((p) => p.id).sort(),
   );
+});
+
+test("a model with a switch for thinking is never sent an effort it ignores", () => {
+  // MiniCPM-o 5.5 (12-31): "high" was sent as an effort, and the model answered without a thought
+  assert.deepEqual(thinkingFields("high", THINKING_SWITCH), {
+    enable_thinking: true,
+  });
+  assert.deepEqual(thinkingFields("off", THINKING_SWITCH), {
+    enable_thinking: false,
+  });
+  assert.deepEqual(thinkingFields("auto", THINKING_SWITCH), {});
+  assert.deepEqual(thinkingFields("high"), { reasoning_effort: "high" });
+  assert.deepEqual(thinkingFields("high", []), {});
+  assert.equal(thinkingIn("on", THINKING), "medium");
+  assert.equal(thinkingIn("low", THINKING_SWITCH), "on");
 });

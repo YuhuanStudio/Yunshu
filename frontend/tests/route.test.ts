@@ -59,7 +59,7 @@ test("one-shot intent keys are stripped, other keys and the sub-route stay", () 
   assert.equal(withoutIntent("#/logs?from=1&to=2"), "#/logs?from=1&to=2");
 });
 
-import { PARENT, TABS, topPage } from "../src/route.ts";
+import { PARENT, topPage } from "../src/route.ts";
 test("every engine page is behind the one engine entry and keeps its own address", () => {
   assert.equal(parseRoute("#/qa").page, "qa");
   for (const p of [
@@ -74,7 +74,6 @@ test("every engine page is behind the one engine entry and keeps its own address
     assert.equal(parseRoute(`#/${p}`).page, p);
     assert.equal(PARENT[p], "overview");
     assert.equal(topPage(p), "overview");
-    assert.ok(TABS.overview?.includes(p));
   }
 });
 

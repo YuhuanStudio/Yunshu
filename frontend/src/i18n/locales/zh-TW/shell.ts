@@ -70,7 +70,6 @@ const shell = {
   "nav.tools": "頁面工具",
   "nav.skip": "跳到主要內容",
   "nav.back": "返回",
-  "nav.tabs": "分頁",
   "nav.ariaLabel": "控制台導覽",
   "nav.close": "關閉導覽",
   "nav.open": "開啟導覽",

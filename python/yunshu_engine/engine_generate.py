@@ -454,17 +454,16 @@ class GenerateMixin:
             audio_paths = await self._extract_audio(messages)
             videos = await self._resolve_videos(messages, image_paths)
 
+            constrained = constrains_initial_output(kwargs.get("json_schema"))
+            if not constrained:
+                enable_thinking = self._effort_as_switch(enable_thinking, kwargs)
             enable_thinking = self._default_enable_thinking(
-                enable_thinking,
-                constrained=constrains_initial_output(kwargs.get("json_schema")),
+                enable_thinking, constrained=constrained
             )
             tpl_extra, enable_thinking = answer_now.resolve(
                 tpl_extra,
                 enable_thinking,
-                self._default_enable_thinking(
-                    None,
-                    constrained=constrains_initial_output(kwargs.get("json_schema")),
-                ),
+                self._default_enable_thinking(None, constrained=constrained),
             )
             self._check_request_supported(image_paths, audio_paths, kwargs, videos)
             _raw_text = self._raw_prompt_text(messages, kwargs)

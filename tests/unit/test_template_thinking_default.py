@@ -37,3 +37,16 @@ def test_template_open_by_default_resolves_true():
 
 def test_no_toggle_template_is_left_alone():
     assert _engine("plain {{ messages }}")._default_enable_thinking(None) is None
+
+
+def test_an_effort_is_the_switch_of_a_template_without_efforts():
+    """MiniCPM-o 5.5 (12-31): reasoning_effort "high" was ignored, and the model answered without a thought."""
+    off, on = _engine(OFF_BY_DEFAULT), _engine(ON_BY_DEFAULT)
+    high = {"reasoning_effort": "high"}
+    assert off._effort_as_switch(None, high) is True
+    assert off._effort_as_switch(None, {"chat_template_kwargs": high}) is True
+    assert off._effort_as_switch(False, high) is False  # the request's own switch wins
+    assert off._effort_as_switch(None, {}) is None
+    assert on._effort_as_switch(None, high) is None  # open by itself
+    off._template_has_effort = True  # the template is given the effort
+    assert off._effort_as_switch(None, high) is None
