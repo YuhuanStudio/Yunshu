@@ -1,3 +1,4 @@
+import { readTurn } from "../next-turn.ts";
 import { ApiError, buildUrl, requestJson, type Connection } from "../api";
 import { keptFrom, secretHeaders } from "./secret.ts";
 
@@ -156,7 +157,7 @@ export async function followSession(
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await readTurn(reader);
     if (done) return;
     buffer += value;
     let at: number;

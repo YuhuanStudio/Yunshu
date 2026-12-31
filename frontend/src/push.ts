@@ -13,6 +13,7 @@
  *   closes). Without those APIs each tab keeps its own stream.
  * - The stream closes after HIDDEN_CLOSE_MS with no visible tab; a visible tab reopens it (snapshot first).
  */
+import { readTurn } from "./next-turn.ts";
 import { retryDelayMs } from "./backoff.ts";
 
 export type PushTopic = "status" | "host" | "memory" | "requests" | "downloads";
@@ -447,7 +448,7 @@ class Feed {
     const decoder = new TextDecoder();
     try {
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await readTurn(reader);
         if (done) return;
         this.lastMessageAt = Date.now();
         parse(decoder.decode(value, { stream: true }));

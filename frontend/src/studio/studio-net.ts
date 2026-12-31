@@ -1,3 +1,4 @@
+import { readTurn } from "../next-turn.ts";
 import { ApiError, buildUrl, type Connection } from "../api";
 import { statusMessage } from "../errors.ts";
 import { parseSse, type SseEvent } from "./studio-lib";
@@ -129,7 +130,7 @@ export async function postStream(
   const dec = new TextDecoder();
   let buf = "";
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await readTurn(reader);
     if (done) break;
     buf += dec.decode(value, { stream: true });
     const { events, rest } = parseSse(buf);

@@ -1,3 +1,4 @@
+import { nextTurn } from "./next-turn.ts";
 import { pushedPayload } from "./push.ts";
 import { readGb } from "./byte-format.ts";
 import { failureMessage, statusMessage } from "./errors.ts";
@@ -363,6 +364,7 @@ async function requestOnce<T>(
     let payload: unknown;
     try {
       payload = await readJson(response);
+      await nextTurn();
     } catch (error) {
       if (!response.ok && error instanceof ApiError) {
         throw new ApiError(

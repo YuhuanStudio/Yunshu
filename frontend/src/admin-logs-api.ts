@@ -1,3 +1,4 @@
+import { readTurn } from "./next-turn.ts";
 import { ApiError, type Connection } from "./api.ts";
 import { saveBlob } from "./save-blob.ts";
 
@@ -160,7 +161,7 @@ export async function streamLogs(
   const decoder = new TextDecoder();
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readTurn(reader);
       if (done) return;
       feed(decoder.decode(value, { stream: true }));
     }

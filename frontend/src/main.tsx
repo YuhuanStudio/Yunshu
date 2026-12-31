@@ -10,7 +10,10 @@ import "./styles.css";
 import { applyLook } from "./look.ts";
 import { initI18n } from "./i18n/index.ts";
 import { installStaleBuildReload } from "./lazy-page";
+import { keepTyped } from "./typed-guard.ts";
 
+// before anything else listens
+keepTyped();
 applyLook();
 installStaleBuildReload();
 exposePushStats();

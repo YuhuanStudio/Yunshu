@@ -1,3 +1,4 @@
+import { readTurn } from "./next-turn.ts";
 import type { GeneratedImage } from "./chat/generated-image.ts";
 import { contentText, mcpItemEvent, type McpEvent } from "./mcp-events.ts";
 import { failureMessage, statusMessage } from "./errors.ts";
@@ -1190,7 +1191,7 @@ export async function streamCompletion(
   try {
     while (!receivedDone) {
       throwIfAborted(signal);
-      const { value, done } = await reader.read();
+      const { value, done } = await readTurn(reader);
       throwIfAborted(signal);
       if (done) break;
 

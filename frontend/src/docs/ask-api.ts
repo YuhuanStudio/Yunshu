@@ -1,3 +1,4 @@
+import { readTurn } from "../next-turn.ts";
 import type { Connection } from "../api.ts";
 
 export type Source = {
@@ -79,7 +80,7 @@ export async function readAskStream(
     done = false;
   try {
     while (true) {
-      const next = await reader.read();
+      const next = await readTurn(reader);
       buffer = (
         buffer + decoder.decode(next.value, { stream: !next.done })
       ).replace(/\r\n/g, "\n");

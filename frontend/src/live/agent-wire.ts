@@ -2,6 +2,7 @@
  * The console's agent routes, as far as a task needs them. Not the agent page's own client: sharing that module would
  * split it out of that page's first load, which has no room.
  */
+import { readTurn } from "../next-turn.ts";
 import type { AgentEvent, Harness, Project } from "../agent/api";
 import { keptFrom, secretHeaders } from "../agent/secret.ts";
 import { ApiError, buildUrl, requestJson, type Connection } from "../api";
@@ -67,7 +68,7 @@ export async function followSession(
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await readTurn(reader);
     if (done) return;
     const { events, rest } = parseSse(buffer + value);
     buffer = rest;
