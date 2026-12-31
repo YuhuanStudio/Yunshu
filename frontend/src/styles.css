@@ -48,6 +48,10 @@ output {
 .shell-panel {
   background: var(--color-background);
 }
+/* The button kept at the foot of a generation form lies on the panel it stands in, not on the window's grey. */
+.shell-panel [data-yunui="generation-action"] {
+  background: var(--color-background);
+}
 @media (min-width: 1024px) {
   .shell-column {
     padding-right: 0.5rem;

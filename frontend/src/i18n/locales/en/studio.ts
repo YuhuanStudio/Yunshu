@@ -61,6 +61,7 @@ const studio: Shape<typeof zh> = {
     "Output with an alpha channel; RGBA-capable models only, and no step previews.",
   "image.step": "Step {step} of {total}",
   "image.previewAlt": "Preview of the current step",
+  "image.refsFull": "The panel holds as many pictures as this model takes.",
   "image.useRef": "Use as reference",
   "image.variation": "Variation",
   "speech.failed": "The speech could not be made.",
