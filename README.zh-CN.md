@@ -38,7 +38,7 @@ Yunshu 针对 Qwen3.8-27B、Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 做过调优，
 
 ## 安装
 
-需要 macOS 14 及以上的 Apple Silicon Mac、Python 3.13 和 [uv](https://docs.astral.sh/uv/)。
+需要 macOS 15 及以上的 Apple Silicon Mac、Python 3.13 和 [uv](https://docs.astral.sh/uv/)。
 M5 级别的 Mac 需要 macOS 26.2 及以上，才能使用 NAX 矩阵单元内核；在较旧的 macOS 上 Yunshu 仍可运行，只是不会用到它。
 
 ```bash runnable

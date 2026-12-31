@@ -73,10 +73,10 @@ classifiers = [
 # mlx-embeddings) are OPTIONAL EXTRAS.
 dependencies = [
     # ── Apple ML Stack ──
-    # MLX main at a pinned commit (see [tool.uv.sources]); qmv copies select version-matched arithmetic (0.32.4 and later).
-    "mlx>=0.32.5.dev0",
+    # The official PyPI release, exactly: the Metal kernels and ports are qualified against it.
+    "mlx==0.33.0",
     # >=0.7.3: APC (semantic_extra_hash / resident_bytes) and speculative MTP, both used by the Qwen3.5/3.8 path.
-    "mlx-vlm>=0.8.4",
+    "mlx-vlm>=0.8.6",
     # mlx-lm stays a library for what is outside the generation path: the tokenizer wrapper and chat templates, the sampler helpers, the LoRA tuner
     "mlx-lm>=0.32.2",
     # ── Model / Tokenizer ──
@@ -170,7 +170,7 @@ audio-ja = [
 # to keep turn 2+ correct for text and speech input (2026-09-28), so the fork's
 # position_ids patch is gone.
 omni = [
-    "mlx-vlm>=0.8.4",
+    "mlx-vlm>=0.8.6",
     "torch>=2.1.0",
     "torchvision>=0.16.0",
     "Pillow>=10.0.0",
@@ -226,15 +226,10 @@ dev = [
 ]
 
 [tool.uv]
-# mflux (the optional imagegen extra) pins mlx==0.32.2 and mlx[cuda13]; Yunshu runs one MLX build (the git rev below),
-# and mflux's Qwen-Image-2.1 code runs on it (SPEC-37 measured bit-identical output against mflux's own run), so the
-# pin is overridden instead of resolving a second MLX.
-override-dependencies = ["mlx>=0.32.5.dev0"]
-
-[tool.uv.sources]
-# One MLX build for every platform path: main at 9898e9925 (g/beta float32 gated_delta_update, staged NAX QMM, qmv_nax),
-# built into a single wheel with Metal. Re-pin by changing rev, then update vendor.json and run just vendor-check.
-mlx = { git = "https://github.com/ml-explore/mlx", rev = "9898e992508cf607584fb1ed5d7194fc7f44661e" }
+# mflux (the optional imagegen extra) pins mlx==0.32.2 and mlx[cuda13]; Yunshu runs one MLX build (the official 0.33.0
+# above, no git source), and mflux's Qwen-Image-2.1 code runs on it (SPEC-37 measured bit-identical output against
+# mflux's own run), so the pin is overridden instead of resolving a second MLX.
+override-dependencies = ["mlx==0.33.0"]
 
 [tool.ruff]
 line-length = 88

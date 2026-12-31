@@ -20,7 +20,7 @@ class Yunshu < Formula
   end
 
   depends_on arch: :arm64
-  depends_on macos: :sonoma
+  depends_on macos: :sequoia
   depends_on "python@3.14"
 
   def install
