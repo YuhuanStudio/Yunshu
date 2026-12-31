@@ -98,6 +98,10 @@ Tool-calling works on **both** paths — a tool turn emits `function_call` items
 spoken JSON is suppressed (the voice doesn't read the tool call aloud).
 See [examples/talk.py](../examples/talk.py) for a live mic↔speaker client.
 
+Extensions on `session`: `x_yunshu_speech_model` chooses the speech model of the cascade (it is loaded if needed), and
+its own voice names are then accepted in `voice`. `session.created` / `session.updated` report
+`x_yunshu_model` (`hears_directly`, `full_duplex` of the answering model), `x_yunshu_speech_model` and `x_yunshu_voices`.
+
 ### POST `/v1/decisions` — typed decisions (OpenAI Decisions API)
 
 Answers user-defined questions about shared evidence with probabilities, not prose; one forward pass of a

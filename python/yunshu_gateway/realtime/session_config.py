@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable
 from typing import Any, cast
 
 from yunshu_engine import settings
@@ -113,6 +114,24 @@ def _coerce_max_response_tokens(value, fallback: int) -> int:
     return value
 
 
+#: what a session says about itself; a client that sends its session back changes nothing with these
+FACTS = ("x_yunshu_model", "x_yunshu_voices", "x_yunshu_duplex")
+
+
+class Ask:
+    """A question put to the session that owns a config: a copy of the config (made to try an update) asks the same
+    session, and the session itself is not copied with it."""
+
+    def __init__(self, question: Callable[[], Any]) -> None:
+        self.question = question
+
+    def __call__(self) -> Any:
+        return self.question()
+
+    def __deepcopy__(self, memo: dict) -> Ask:
+        return self
+
+
 class SessionConfig:
     """Mutable session state for a realtime connection."""
 
@@ -124,6 +143,11 @@ class SessionConfig:
         self.model = "default"
         self.modalities = ["text"]
         self.voice = Voice.ALLOY
+        # which speech model speaks (None: the first loaded one)
+        self.x_yunshu_speech_model: str | None = None
+        # set by the session: the speaking model's own voice names, and what the session says about its models
+        self.extra_voices: Callable[[], Any] = tuple
+        self.facts: Callable[[], dict] = dict
         self.duplex = False
         self.duplex_voices: list[str] = []
         self.duplex_context_tokens = 32768
@@ -190,6 +214,7 @@ class SessionConfig:
             "tracing",
             "audio",
             "output_modalities",
+            *FACTS,
         }
     )
     UPDATABLE = frozenset(
@@ -197,6 +222,7 @@ class SessionConfig:
             "model",
             "modalities",
             "voice",
+            "x_yunshu_speech_model",
             "speed",
             "input_audio_format",
             "output_audio_format",
@@ -297,8 +323,15 @@ class SessionConfig:
                     return None, f"unsupported local duplex voice {value!r}"
                 return value.lower(), None
             # a saved voice's existence and owner are checked by the session
-            if not (voices.is_saved(value) or _is_valid_realtime_voice(value)):
+            if not (
+                voices.is_saved(value)
+                or _is_valid_realtime_voice(value)
+                or value in self.extra_voices()
+            ):
                 return None, f"unsupported voice {value!r}"
+        elif key == "x_yunshu_speech_model":
+            if value is not None and not (isinstance(value, str) and value):
+                return None, "x_yunshu_speech_model must be a model id or null"
         elif key == "speed":
             if not self._is_number(value, 0.25, 1.5):
                 return None, "speed must be a number in [0.25, 1.5]"
@@ -440,4 +473,5 @@ class SessionConfig:
             "tools": self.tools,
             **({"truncation": self.truncation} if self.truncation else {}),
             "instructions": self.instructions,
+            **self.facts(),
         }
