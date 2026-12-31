@@ -21,7 +21,7 @@ export default function StyleSheet({ add }: { add: (words: string) => void }) {
     <>
       <Button
         variant="outline"
-        className="w-full justify-between"
+        className="w-full justify-between font-normal"
         onClick={() => setOpen(true)}
         data-testid="style-open"
       >
