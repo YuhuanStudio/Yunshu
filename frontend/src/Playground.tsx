@@ -106,7 +106,7 @@ import type { CodeLanguage } from "./playground-code";
 import { modelFor } from "./default-models.ts";
 import { sayGone } from "./default-gone.ts";
 import { useEscStop } from "./use-esc-stop.ts";
-import { currentCards } from "./model-takes.ts";
+import { currentCards, useModelCards } from "./model-takes.ts";
 import { startCall } from "./live/call.ts";
 import { cancelRequest, loadModel, type Connection } from "./api";
 import {
@@ -1283,13 +1283,19 @@ function PlaygroundPage({
     setSpoken(next);
     writeSpoken(next);
   };
-  const voicesHere = currentCards().get(model)?.voices ?? [];
-  const canSpeak = !compare && speaks(chosen, currentCards().get(model));
+  // subscribed: a quiet engine's feed pushes nothing that would redraw the page when the cards arrive
+  const cards = useModelCards(
+    connection,
+    engine.status?.models,
+    engine.phase === "online",
+  );
+  const voicesHere = cards.get(model)?.voices ?? [];
+  const canSpeak = !compare && speaks(chosen, cards.get(model));
   const speaking = canSpeak && spoken.on;
   const voice = voiceFor(spoken.voice, voicesHere);
   /** The voice a reply of `id` is spoken in; undefined when it is only written. */
   const speakFor = (id: string, history: readonly Message[]) => {
-    const card = currentCards().get(id);
+    const card = cards.get(id);
     return !compare &&
       spoken.on &&
       !namedIn(history) &&
@@ -1304,7 +1310,7 @@ function PlaygroundPage({
   const drawing =
     imageTool && !!imageModel?.loaded && !noTools && !webFetch && !speaking;
   const watches = can(chosen, "video");
-  const videoSound = watches && !!currentCards().get(model)?.videoSound;
+  const videoSound = watches && !!cards.get(model)?.videoSound;
   const mediaUnready = files.some(
     (f) =>
       f.state === "working" ||
@@ -1440,7 +1446,7 @@ function PlaygroundPage({
                         can(target, "audio"),
                         can(target, "image"),
                         can(target, "video"),
-                        !!currentCards().get(cfg.model)?.videoSound,
+                        !!cards.get(cfg.model)?.videoSound,
                       ) ?? []
                     );
                   }),
