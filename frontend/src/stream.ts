@@ -78,6 +78,8 @@ export interface WebSource {
 
 /** Progress of one server-side web search (the query is known once the model has written it). */
 export interface SearchProgress {
+  /** The call it is about, when the API names it. */
+  id?: string;
   status: "searching" | "completed" | "failed";
   /** Results the tool returned, when the API says how many. */
   count?: number;
@@ -92,6 +94,8 @@ export interface SearchProgress {
   /** Which server tool: a web search (default), a page fetch or code execution. */
   kind?: "search" | "fetch" | "code";
 }
+
+const callId = (id: unknown) => (typeof id === "string" && id ? { id } : {});
 
 /** The server tool a Messages `server_tool_use` / result block belongs to. */
 function toolKind(name: unknown): SearchProgress["kind"] | undefined {
@@ -683,6 +687,7 @@ function handleResponsesEvent(
                 ? "failed"
                 : "searching",
           kind: "code",
+          ...callId(item.id),
         },
       });
     if (item?.type === "web_search_call") {
@@ -696,6 +701,7 @@ function handleResponsesEvent(
                 ? "failed"
                 : "searching",
           ...(typeof query === "string" && query ? { query } : {}),
+          ...callId(item.id),
         },
       });
     }
@@ -745,7 +751,7 @@ export interface MessagesState {
   /** Partial JSON of a `web_search` server tool call, by content block index. */
   searches?: Map<
     number,
-    { raw: string; kind: NonNullable<SearchProgress["kind"]> }
+    { id?: string; raw: string; kind: NonNullable<SearchProgress["kind"]> }
   >;
   /** MCP calls whose input is being streamed, by content block index. */
   mcp?: Map<number, { id: string; raw: string }>;
@@ -812,8 +818,11 @@ function handleMessagesEvent(
       (state.searches ??= new Map()).set(num(record.index) ?? -1, {
         raw: "",
         kind,
+        ...callId(block.id),
       });
-      onDelta({ search: { status: "searching", kind } });
+      onDelta({
+        search: { status: "searching", kind, ...callId(block.id) },
+      });
     } else if (
       typeof block?.type === "string" &&
       block.type.endsWith("_tool_result") &&
@@ -825,6 +834,7 @@ function handleMessagesEvent(
         search: {
           status: failed ? "failed" : "completed",
           kind,
+          ...callId(block.tool_use_id),
           ...(Array.isArray(content) ? { count: content.length } : {}),
         },
       });
@@ -850,7 +860,14 @@ function handleMessagesEvent(
         query = undefined;
       }
       if (typeof query === "string" && query)
-        onDelta({ search: { status: "searching", query, kind: pending.kind } });
+        onDelta({
+          search: {
+            status: "searching",
+            query,
+            kind: pending.kind,
+            ...callId(pending.id),
+          },
+        });
     }
     return false;
   }

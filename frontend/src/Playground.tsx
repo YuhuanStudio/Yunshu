@@ -606,7 +606,9 @@ function replyProps(
       q.kind === "code" ? t("playground.web.codeLabel") : (q.query ?? ""),
     status:
       q.status === "searching"
-        ? ("running" as const)
+        ? streaming
+          ? ("running" as const)
+          : ("cancelled" as const)
         : q.status === "failed"
           ? ("error" as const)
           : ("done" as const),

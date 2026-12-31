@@ -205,13 +205,19 @@ test("messages stream: server_tool_use query, result, citations_delta", async ()
     data({ type: "message_stop" }, "message_stop"),
   ]);
   const searches = d.filter((x) => x.search).map((x) => x.search);
-  assert.deepEqual(searches[0], { status: "searching", kind: "search" });
+  assert.deepEqual(searches[0], {
+    id: "s",
+    status: "searching",
+    kind: "search",
+  });
   assert.deepEqual(searches[1], {
+    id: "s",
     status: "searching",
     query: "taipei",
     kind: "search",
   });
   assert.deepEqual(searches[2], {
+    id: "s",
     status: "completed",
     kind: "search",
     count: 0,
@@ -316,14 +322,14 @@ test("messages stream: a fetch shows its address, code execution its kind", asyn
     data({ type: "message_stop" }, "message_stop"),
   ]);
   const s = d.filter((x) => x.search).map((x) => x.search);
-  assert.deepEqual(s[1], {
+  assert.partialDeepStrictEqual(s[1], {
     status: "searching",
     query: "https://a.example/p",
     kind: "fetch",
   });
-  assert.deepEqual(s[2], { status: "completed", kind: "fetch" });
-  assert.deepEqual(s[3], { status: "searching", kind: "code" });
-  assert.deepEqual(s[4], { status: "completed", kind: "code" });
+  assert.partialDeepStrictEqual(s[2], { status: "completed", kind: "fetch" });
+  assert.partialDeepStrictEqual(s[3], { status: "searching", kind: "code" });
+  assert.partialDeepStrictEqual(s[4], { status: "completed", kind: "code" });
 });
 
 test("responses stream: a code_interpreter_call is progress of kind code", async () => {
@@ -367,5 +373,22 @@ test("mergeSearch keeps the tool kind and does not pair different tools", () => 
   assert.deepEqual(s, [
     { status: "completed", kind: "fetch", query: "https://a.example" },
     { status: "searching", kind: "code" },
+  ]);
+});
+
+test("two searches at once are two rows, each ended by its own news", () => {
+  // a model that sent two queries together was shown four rows, two of them running for ever (12-31)
+  let s = mergeSearch(undefined, {
+    id: "a",
+    status: "searching",
+    query: "x",
+    at: 1,
+  });
+  s = mergeSearch(s, { id: "b", status: "searching", query: "y", at: 2 });
+  s = mergeSearch(s, { id: "a", status: "completed", query: "x", at: 5 });
+  s = mergeSearch(s, { id: "b", status: "failed", at: 7 });
+  assert.deepEqual(s, [
+    { id: "a", status: "completed", query: "x", startedAt: 1, endedAt: 5 },
+    { id: "b", status: "failed", query: "y", startedAt: 2, endedAt: 7 },
   ]);
 });
