@@ -5,7 +5,8 @@ Sessions of ten spoken turns at speaking pace follow each other, semantic_vad an
 ``--minutes`` are over. Reported: first audio after the end of speech (p50, p95), dropped sessions, requests that
 failed beside them, and the server's physical footprint over time (peak, and how much it grew after warm-up).
 
-The server is always killed. No turn at all, or a failed first session, ends the run at once.
+The server is always killed. A failed first session ends the run at once. The run is judged (``judge``): one line for
+each limit it broke and exit code 1; a run that did not reach its end is not a success.
 """
 
 import argparse
@@ -50,6 +51,47 @@ def memory_summary(samples: list[tuple[float, float]], warmup_s: float) -> dict:
     return out
 
 
+def judge(result: dict, limits: argparse.Namespace) -> list[str]:
+    """What this run broke, one line each; empty when it passed."""
+    summary = result.get("summary") or {}
+    broken = []
+    if not result.get("finished"):
+        broken.append("the run did not reach its end")
+    if not summary.get("turns"):
+        broken.append("no turn completed")
+    if (lost := summary.get("dropped_sessions", 0)) > limits.max_dropped:
+        broken.append(f"{lost} session(s) lost, {limits.max_dropped} allowed")
+    if (errors := summary.get("beside_errors", 0)) > limits.max_errors:
+        broken.append(f"{errors} failed request(s) beside, {limits.max_errors} allowed")
+    growth = (summary.get("memory") or {}).get("growth_gib")
+    if growth is None:
+        broken.append("memory growth was not measured (too short a run)")
+    elif growth > limits.max_growth_gib:
+        broken.append(
+            f"memory grew {growth} GiB after warm-up, {limits.max_growth_gib} allowed"
+        )
+    for kind, row in (summary.get("first_audio_ms") or {}).items():
+        if (
+            isinstance(row, dict)
+            and row.get("p95") is not None
+            and row["p95"] > limits.max_first_audio_p95_ms
+        ):
+            broken.append(
+                f"{kind}: first audio p95 {row['p95']} ms, {limits.max_first_audio_p95_ms} allowed"
+            )
+    return broken
+
+
+def add_limits(parser: argparse.ArgumentParser) -> None:
+    # a lost session is a person cut off in the middle of a talk; a refused request beside is a failed answer
+    parser.add_argument("--max-dropped", type=int, default=0)
+    parser.add_argument("--max-errors", type=int, default=0)
+    # 1 GiB in ten minutes is 6 GiB an hour; a sound run of 716 s drifted by 0.1 GiB (12-25)
+    parser.add_argument("--max-growth-gib", type=float, default=1.0)
+    # under a decoding model the energy VAD's p95 was 7.0 s (12-25); beyond 8 s a person speaks again
+    parser.add_argument("--max-first-audio-p95-ms", type=float, default=8000.0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drama", type=Path, required=True)
@@ -61,6 +103,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="directory")
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--src", default=str(HERE.parents[1] / "python"))
+    add_limits(parser)
     args = parser.parse_args()
 
     import httpx
@@ -167,6 +210,7 @@ def main():
                     raise
             result["turns"] += [{**r, "kind": kind} for r in rows]
             session_no += 1
+        result["finished"] = True
     finally:
         stop.set()
         time.sleep(0.5)
@@ -187,6 +231,7 @@ def main():
             "memory": memory_summary(samples, warmup_s=60),
         }
         result["errors"], result["samples"] = errors[:20], samples
+        result["broken"] = judge(result, args)
         (args.out / "server.log").write_bytes(
             (home / "server.log").read_bytes()[-300_000:]
         )
@@ -194,8 +239,10 @@ def main():
             json.dumps(result, ensure_ascii=False, indent=1)
         )
         print(json.dumps(result["summary"]), flush=True)
-    if not result["turns"]:
-        raise SystemExit("no turn completed")
+    for line in result["broken"]:
+        print(f"BROKEN: {line}", flush=True)
+    if result["broken"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
