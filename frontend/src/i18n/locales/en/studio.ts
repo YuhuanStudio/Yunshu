@@ -416,6 +416,11 @@ const studio: Shape<typeof zh> = {
     "Things that take a while are done in the background while you keep talking.",
   "live.cannotSee": "this model cannot see pictures",
   "live.duplexCaptions": "A live talk writes down only what the model says.",
+  // what the talking model is told, in the language of the page: it follows it better, and writes its script
+  "live.prompt.spoken":
+    "You are in a spoken conversation. Answer the way people talk: short, natural sentences, in the language the person spoke. Never use Markdown, lists, code blocks or emoji.",
+  "live.prompt.tasks":
+    "Answer small talk, common knowledge, recommendations, explanations and what you see yourself, briefly. Only for hard things such as careful calculation, looking something up, writing a long text, drawing or work on files, call delegate_task, and tell the person in one sentence that you handed it over; when the result comes back, say its gist in one or two sentences. A message starting with [Task ...] is from the system, not from the person. You can never approve anything; only the person can, with the buttons on screen.",
   "live.noShare": "this browser cannot share the screen",
   "live.more": "More",
   "live.transcript.open": "Transcript",

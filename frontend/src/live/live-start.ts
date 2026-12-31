@@ -14,10 +14,6 @@ import {
   type LiveModel,
 } from "./live-models";
 import type { LiveConfig } from "./live-session";
-import { TASK_INSTRUCTIONS } from "./task-tools";
-
-/** What the model is told about speaking. It reads nothing aloud, so no markup. */
-const SPOKEN = `You are in a spoken conversation. Answer the way people talk: short, natural sentences, in the language the person spoke. Never use Markdown, lists, code blocks or emoji.`;
 
 export async function prepareModels(
   connection: Connection,
@@ -74,8 +70,8 @@ export function liveConfig(
     voice: choice.voice,
     instructions: [
       chat.system?.trim(),
-      SPOKEN,
-      chat.tools?.length ? TASK_INSTRUCTIONS : "",
+      t("studio.live.prompt.spoken"),
+      chat.tools?.length ? t("studio.live.prompt.tasks") : "",
     ]
       .filter(Boolean)
       .join("\n\n"),

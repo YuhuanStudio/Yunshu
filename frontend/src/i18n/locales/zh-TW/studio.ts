@@ -387,6 +387,11 @@ const studio = {
   "live.task.about": "要花時間的事會在背景做，你可以繼續聊。",
   "live.cannotSee": "這個模型看不到畫面",
   "live.duplexCaptions": "全雙工對話只記下模型說的話。",
+  // what the talking model is told, in the language of the page: it follows it better, and writes its script
+  "live.prompt.spoken":
+    "你正在和人用語音對話。像平常說話一樣回答：句子短、自然，用對方說的語言；說中文時一律寫繁體字、用台灣的說法。不要用 Markdown、清單、程式碼區塊或表情符號。",
+  "live.prompt.tasks":
+    "閒聊、常識、推薦、解釋、你看到的畫面，自己簡短回答。只有仔細計算、查資料、寫長文章、畫圖、動檔案這類困難的事，才呼叫 delegate_task 交給背景，同時用一句話告訴對方你交出去了；結果回來後用一兩句話說出重點。以 [Task 開頭的訊息來自系統，不是對方說的，請用對方說的語言轉告。你不能核准任何事，只有對方能按畫面上的按鈕核准。",
   "live.noShare": "這個瀏覽器不能分享螢幕",
   "live.more": "更多",
   "live.transcript.open": "逐字稿",

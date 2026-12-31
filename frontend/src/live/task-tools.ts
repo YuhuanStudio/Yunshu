@@ -8,12 +8,6 @@ import {
   type TaskBus,
 } from "./task-bus.ts";
 
-/**
- * Measured on the talking model (ten hard and eleven easy requests in each of two languages: every hard one handed over,
- * no easy one). "Work that takes time" made it hand over what it could have said itself.
- */
-export const TASK_INSTRUCTIONS = `Small talk, common knowledge, explanations, recommendations, short lists and what you see: answer yourself, briefly, at once. Only for hard things such as careful calculation, looking something up, writing a long text, drawing, or work on files, call delegate_task, and tell the person in one short sentence that you handed it over; do not pretend it is done. A message starting with [Task ...] is from the system, not from the person: say its gist in one or two sentences, in the language the person speaks. You can never approve anything; only the person can, with the buttons on screen.`;
-
 const KIND_WORDS = {
   agent:
     "agent: an agent works in the person's project (anything with several steps, code, files)",
@@ -88,7 +82,7 @@ export function taskTools(host: ToolHost): LiveTool[] {
   const kinds = bus.kinds();
   const delegate: LiveTool = {
     name: "delegate_task",
-    description: `Hand work to the background: careful calculation, looking something up, a long text, work on files, a picture. What you can say yourself in a few sentences, also a list or an explanation, you say yourself. Returns at once. The task hears none of this talk and may be given none of the person's words, so the request must carry every name, number and detail they gave, in full sentences. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
+    description: `Give a hard task (careful calculation, lookup, long writing, work on files, a picture) to the background; the answer comes back later. Returns at once. The task hears none of this talk and may be given none of the person's words, so the request must carry every name, number and detail they gave, in full sentences. kind is ${kinds.map((k) => KIND_WORDS[k]).join("; ")}.`,
     parameters: params(
       {
         kind: { type: "string", enum: kinds },
