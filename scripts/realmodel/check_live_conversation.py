@@ -889,6 +889,7 @@ async def hold(url: str, model: str, spec: dict, out: Path, stem: str) -> dict:
         )
         frame = int(rate * FRAME_S)
         talk.start = time.monotonic()
+        talk.wall = time.time()  # to find its seconds in the server's token trace
         speed = net.get("speed", 1.0)
         held: list[str] = []
         reconnected = stopped_it = False
@@ -1001,6 +1002,7 @@ async def hold(url: str, model: str, spec: dict, out: Path, stem: str) -> dict:
             await ws.close()
         trace.close()
     record = talk.record()
+    record["wall_start"] = talk.wall
     write_wav(out / f"{stem}.wav", talk)
     record["step_ms_max"] = max((s["elapsed_ms"] for s in talk.steps), default=None)
     record["speak_probability"] = [
@@ -1269,6 +1271,44 @@ async def unload(url: str, model: str) -> str:
 # ---------------------------------------------------------------- the server
 
 
+def trace_tokens(path: Path):
+    """In the test server only: every second of every talk as the tokens the model was fed, marks and all."""
+    from yunshu_engine.arch.minicpm_o.duplex import DuplexSession
+
+    embed, step = DuplexSession._embed, DuplexSession.step
+
+    def traced_embed(self, token_ids):
+        seen = self.__dict__.get("_fed_trace")
+        if seen is not None:
+            seen.extend(
+                token_ids if len(token_ids) < 64 else [None]
+            )  # a picture is one gap
+        return embed(self, token_ids)
+
+    def traced_step(self, second, *args, **kwargs):
+        self._fed_trace = []
+        result = yield from step(self, second, *args, **kwargs)
+        text = "".join(
+            "<picture>"
+            if t is None
+            else self.tokenizer.decode([int(t)], skip_special_tokens=False)
+            for t in self._fed_trace
+        )
+        row = dict(
+            at=time.time(),
+            talk=id(self),
+            second=self.seconds,
+            p=round(result.speak_probability, 3),
+            peak=round(float(np.abs(second).max()), 3),
+            fed=text,
+        )
+        with path.open("a") as out:
+            out.write(json.dumps(row, ensure_ascii=False) + "\n")
+        return result
+
+    DuplexSession._embed, DuplexSession.step = traced_embed, traced_step
+
+
 def free_port() -> int:
     for port in range(18990, 18997):
         with socket.socket() as sock:
@@ -1358,6 +1398,7 @@ def main(argv=None):
     if args.serve:
         from scripts.realmodel.check_duplex import serve
 
+        trace_tokens(args.out / "tokens.jsonl")
         serve(SimpleNamespace(readback_from=None, port=args.port))
         return 0
     if not args.model or not args.model.is_dir():
