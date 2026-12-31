@@ -1,9 +1,9 @@
 /** Which models a live conversation uses, and which loaded ones would stand in their way. No React, no network. */
 import { canChat } from "../default-models.ts";
 import {
-  currentCards,
   serves,
   type ModelRow,
+  type ModelSays,
   type Role,
 } from "../model-takes.ts";
 
@@ -14,23 +14,28 @@ export interface LiveModel {
   /** What the engine reports the checkpoint takes and gives: text, image, audio, video. */
   input_modalities?: readonly string[];
   output_modalities?: readonly string[];
+  /** Its model card, once read (`GET /models`). */
+  card?: ModelSays;
 }
 
 /**
- * "combo": a recognition model writes down what was said and a chat model answers. "hear": the chat model takes the
- * sound itself. Both speak with a speech model. "omni": one model hears and speaks.
+ * The status rows with their cards. The caller listens for the cards (useModelCards), so that what a model can do is
+ * worked out again when they arrive.
  */
-export type LiveMode = "combo" | "hear" | "omni";
-export const MODES: readonly LiveMode[] = ["combo", "hear", "omni"];
+export const withCards = <M extends { id: string }>(
+  models: readonly M[],
+  cards: ReadonlyMap<string, ModelSays>,
+) => models.map((m) => ({ ...m, card: cards.get(m.id) }));
 
+/**
+ * The main model answers. Only what it cannot do itself is asked of another: a recognition model writes down what was
+ * said when it cannot hear, a speech model reads the answer out when it does not speak.
+ */
 export interface LiveChoice {
-  mode: LiveMode;
+  main: string;
   asr: string;
-  think: string;
   tts: string;
-  hear: string;
-  omni: string;
-  /** The recognition model that writes the captions when the model hears; empty: none. */
+  /** The recognition model that writes the person's captions when the main model hears by itself; empty: none. */
   captions: string;
   voice: string;
   /** Hold a button to talk instead of hands-free. */
@@ -40,49 +45,57 @@ export interface LiveChoice {
   /** Searches and pictures may be handed to the background. */
   web: boolean;
   draw: boolean;
-  /** The agent and project for tasks of more than one step; both empty: none. */
+  /** The helper for hard questions: an agent with the project it works in, or a local model; all empty: none. */
   harness: string;
   project: string;
+  helper: string;
   /** Long-term memory, kept in two notes. */
   memory: boolean;
 }
 
-export type LiveRole = "asr" | "think" | "tts" | "hear" | "omni";
+export type LiveRole = "main" | "asr" | "tts";
 
-const cardOf = (m: LiveModel) => currentCards().get(m.id);
 /** What it takes and gives: the status row's word, else the card's. */
 const reads = (m: LiveModel, what: string) =>
-  (m.input_modalities ?? cardOf(m)?.input)?.includes(what) ?? false;
+  (m.input_modalities ?? m.card?.input)?.includes(what) ?? false;
 const gives = (m: LiveModel, what: string) =>
-  (m.output_modalities ?? cardOf(m)?.output)?.includes(what) ?? false;
-const does = (m: LiveModel, role: Role) => serves(rowOf(m), role, cardOf(m));
+  (m.output_modalities ?? m.card?.output)?.includes(what) ?? false;
+const does = (m: LiveModel, role: Role) => serves(rowOf(m), role, m.card);
 const rowOf = (m: LiveModel) => m as ModelRow;
 
-const chats = (m: LiveModel) => canChat(rowOf(m), cardOf(m));
-/** It answers in speech itself, and hears. */
-const speaks = (m: LiveModel) =>
-  chats(m) && reads(m, "audio") && gives(m, "audio");
+const chats = (m: LiveModel) => canChat(rowOf(m), m.card);
+export const hears = (m: LiveModel | undefined) => !!m && reads(m, "audio");
+/** It hears and answers in speech itself. */
+export const ownVoice = (m: LiveModel | undefined) =>
+  !!m && hears(m) && gives(m, "audio");
+/** The engine serves it as listening while it speaks: its calls are full duplex, and it takes the turns itself. */
+export const duplexes = (m: LiveModel | undefined) => !!m?.card?.duplex;
+
+/** Whether captions of the person can be had from another model: it hears by itself and writes none of its own. */
+export const wantsCaptions = (m: LiveModel | undefined) =>
+  hears(m) && (!ownVoice(m) || (duplexes(m) && !!m?.card?.duplexCaptions));
+
+/** What has to be named for a call with this model. */
+export const needs = (main: LiveModel | undefined): LiveRole[] =>
+  !main
+    ? ["main"]
+    : [
+        "main",
+        ...(hears(main) ? [] : (["asr"] as const)),
+        ...(ownVoice(main) ? [] : (["tts"] as const)),
+      ];
 
 /** A picture model: the engine draws with it. */
 export const draws = (m: LiveModel) => does(m, "draw") && !chats(m);
 
 const CAN: Record<LiveRole, (m: LiveModel) => boolean> = {
+  main: chats,
   // sound to words, and no talk of its own
   asr: (m) => does(m, "transcribe") && !chats(m),
-  think: (m) => chats(m) && !speaks(m),
   tts: (m) => does(m, "speak") && !chats(m),
-  hear: (m) => chats(m) && !speaks(m) && reads(m, "audio"),
-  omni: speaks,
 };
 
-const ROLES: Record<LiveMode, readonly LiveRole[]> = {
-  combo: ["asr", "think", "tts"],
-  hear: ["hear", "tts"],
-  omni: ["omni"],
-};
-export const rolesOf = (mode: LiveMode) => ROLES[mode];
-
-/** The voice names the realtime socket accepts for a separate speech model (session_config.py). */
+/** The voice names the realtime socket takes for a speech model that lists none of its own (session_config.py). */
 export const CASCADE_VOICES = [
   "alloy",
   "ash",
@@ -101,19 +114,14 @@ export const modelsFor = <M extends LiveModel>(
   role: LiveRole,
 ): M[] => models.filter(CAN[role]);
 
-/** The ways the models at hand can do. */
-export const waysFor = (models: readonly LiveModel[]) =>
-  MODES.filter((mode) => ROLES[mode].every((r) => models.some(CAN[r])));
+/** The chat models that can take a request of their own beside a call: a search, a hard question. */
+export const thinkers = <M extends LiveModel>(models: readonly M[]): M[] =>
+  models.filter((m) => chats(m) && !ownVoice(m));
 
 export const canSee = (m: LiveModel | undefined) => !!m && reads(m, "image");
 
-/** The model that answers in the chosen way. */
-export const answering = (choice: LiveChoice) =>
-  choice.mode === "omni"
-    ? choice.omni
-    : choice.mode === "hear"
-      ? choice.hear
-      : choice.think;
+/** The model that answers. */
+export const answering = (choice: LiveChoice) => choice.main;
 
 /** The console's default models, for what was not chosen for live conversation itself. */
 export interface LiveDefaults {
@@ -124,12 +132,10 @@ export interface LiveDefaults {
   voice?: string;
 }
 
-const FOLLOWS: Record<LiveRole, keyof LiveDefaults | undefined> = {
+const FOLLOWS: Record<LiveRole, keyof LiveDefaults> = {
+  main: "chat",
   asr: "transcribe",
-  think: "chat",
   tts: "speak",
-  hear: "chat",
-  omni: undefined,
 };
 
 /** The model named for a role: chosen for live conversation, else the console's default for the task. */
@@ -137,23 +143,23 @@ const named = (
   role: LiveRole,
   saved: Partial<LiveChoice>,
   defaults: LiveDefaults,
-) => {
-  const follows = FOLLOWS[role];
-  return saved[role] || (follows && defaults[follows]) || "";
-};
+) => saved[role] || defaults[FOLLOWS[role]] || "";
 
 /** Named models that are not there any more: the call asks for another, and takes none in their place. */
 export function goneFor(
-  mode: LiveMode,
   saved: Partial<LiveChoice>,
   models: readonly LiveModel[],
   defaults: LiveDefaults = {},
 ): string[] {
   if (!models.length) return [];
+  const main = models.find(
+    (m) => m.id === resolveChoice(saved, models, defaults).main,
+  );
   const names = [
-    ...ROLES[mode].map((role) => named(role, saved, defaults)),
+    ...needs(main).map((role) => named(role, saved, defaults)),
     saved.web === false ? "" : saved.task || defaults.search || "",
-    mode === "hear" ? (saved.captions ?? "") : "",
+    saved.helper ?? "",
+    wantsCaptions(main) ? (saved.captions ?? "") : "",
   ];
   return [
     ...new Set(names.filter((n) => n && !models.some((m) => m.id === n))),
@@ -173,68 +179,90 @@ export function resolveChoice(
     const list = modelsFor(models, role);
     const want = named(role, saved, defaults);
     if (list.some((m) => m.id === want)) return want;
-    // a chat default that cannot hear is not lost: the first that hears starts this way
-    const unfit =
-      role === "hear" && !saved.hear && models.some((m) => m.id === want);
-    return want && !unfit ? "" : (list[0]?.id ?? "");
+    return want ? "" : (list[0]?.id ?? "");
   };
-  const omni = pick("omni");
+  const main = pick("main");
+  const m = models.find((x) => x.id === main);
   const asr = pick("asr");
-  const ways = waysFor(models);
-  const think = pick("think");
-  const mode =
-    saved.mode && ways.includes(saved.mode) ? saved.mode : (ways[0] ?? "combo");
+  const own = ownVoice(m);
+  const listed = own ? (m?.card?.voices ?? []) : [];
   const spoken = defaults.voice ?? "";
   // a separate speech model takes the realtime socket's names and the cloned voices only
   const offered =
-    mode === "omni" ||
+    own ||
     spoken.startsWith("voice_") ||
     (CASCADE_VOICES as readonly string[]).includes(spoken);
-  const task = saved.task || defaults.search || think;
+  let voice = saved.voice || (offered && spoken) || "alloy";
+  // a model with voices of its own speaks in one of them
+  if (listed.length && !listed.includes(voice)) voice = listed[0];
+  const others = thinkers(models).filter((x) => x.id !== main);
+  const task = saved.task || defaults.search || (own ? "" : main);
   return {
-    mode,
+    main,
     asr,
-    think,
     tts: pick("tts"),
-    hear: pick("hear"),
-    omni,
-    captions: saved.captions ?? asr,
-    voice: saved.voice || (offered && spoken) || "alloy",
+    captions: wantsCaptions(m)
+      ? (saved.captions ?? (duplexes(m) ? "" : asr))
+      : "",
+    voice,
     hold: saved.hold ?? false,
-    task: modelsFor(models, "think").some((m) => m.id === task) ? task : "",
+    task: thinkers(models).some((x) => x.id === task) ? task : "",
     web: saved.web ?? true,
     draw: saved.draw ?? false,
     harness: saved.harness ?? "",
     project: saved.project ?? "",
+    helper: others.some((x) => x.id === saved.helper) ? saved.helper! : "",
     memory: saved.memory ?? false,
   };
 }
 
-/** The roles of the chosen way that have no model. */
-export const missingRoles = (choice: LiveChoice): LiveRole[] =>
-  ROLES[choice.mode].filter((r) => !choice[r]);
+/** What the call needs and has no model for. */
+export const missingRoles = (
+  choice: LiveChoice,
+  models: readonly LiveModel[],
+): LiveRole[] =>
+  needs(models.find((m) => m.id === choice.main)).filter((r) => !choice[r]);
 
 /**
- * Loaded models that would take the chosen ones' place: the engine answers every realtime session with a loaded omni
- * model, and speaks with the first loaded speech model.
+ * Loaded models that would take the chosen one's place: the engine answers every realtime session with a loaded model
+ * that speaks for itself. A speech model need not be unloaded: the session names the one it speaks with.
  */
 export function toUnload<M extends LiveModel>(
   choice: LiveChoice,
   models: readonly M[],
 ): M[] {
-  return models.filter((m) => {
-    if (!m.loaded) return false;
-    if (choice.mode === "omni") return speaks(m) && m.id !== choice.omni;
-    return speaks(m) || (CAN.tts(m) && m.id !== choice.tts);
-  });
+  const own = ownVoice(models.find((m) => m.id === choice.main));
+  return models.filter(
+    (m) =>
+      m.loaded && chats(m) && ownVoice(m) && !(own && m.id === choice.main),
+  );
 }
 
 const KEY = "yunshu.live.choice";
 
+/** A choice saved before there was a main model: its way's model becomes the main one, once. */
+function carried(saved: Record<string, unknown>): Partial<LiveChoice> {
+  const { mode, think, hear, omni, ...rest } = saved;
+  const main =
+    (mode === "omni" ? omni : mode === "hear" ? hear : think) ||
+    think ||
+    hear ||
+    omni;
+  return {
+    ...(rest as Partial<LiveChoice>),
+    ...(typeof main === "string" && main ? { main } : {}),
+  };
+}
+
 export function loadChoice(): Partial<LiveChoice> {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as unknown;
-    return v && typeof v === "object" ? (v as Partial<LiveChoice>) : {};
+    if (!v || typeof v !== "object") return {};
+    if (!["mode", "think", "hear", "omni"].some((k) => k in v))
+      return v as Partial<LiveChoice>;
+    const now = carried(v as Record<string, unknown>);
+    saveChoice(now);
+    return now;
   } catch {
     return {};
   }

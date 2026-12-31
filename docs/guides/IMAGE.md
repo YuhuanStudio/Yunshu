@@ -114,9 +114,22 @@ canvas/mask preparation and seam tests; depth maps need another checkpoint and i
 
 `num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1, 8 for its Turbo.
 
+## Install
+
+```bash
+uv tool install --python 3.13 "yunshu[vision,imagegen]"   # or: pip install "yunshu[imagegen]"
+yunshu install imagegen
+```
+
+The second command adds mflux 0.24.0, the picture models' code, without its requirements: the released mflux asks for an
+older MLX than Yunshu runs, so a package extra cannot name it. It works for `uv tool`, pip and Homebrew installs (with
+Homebrew, first add the extra with the environment's own pip: `"$(brew --prefix)"/opt/yunshu/libexec/bin/pip install "yunshu[imagegen]"`).
+Running it again changes nothing. An upgrade of Yunshu may remove mflux; `yunshu doctor` says so. From a source checkout,
+`uv sync --extra imagegen` is enough.
+
 ## Z-Image-Turbo
 
-The model code is mflux's (`uv sync --extra imagegen`); Yunshu puts the server around it: one engine task per part of a
+The model code is mflux's ([install](#install)); Yunshu puts the server around it: one engine task per part of a
 picture (text encoding, each denoise step, the VAE) so that a chat model keeps answering, cancellation between parts,
 files found in the models directory, and a bounded buffer cache. A checkpoint in the former `Z-Image-Turbo-MLX-4bit`
 packing is refused at load with the name to pull instead.
@@ -195,7 +208,7 @@ has no leaves to read and mflux reports no level either — nothing is claimed t
 ## Qwen-Image-2.1
 
 A 7.1B block-causal transformer with a 64-channel causal VAE and a Qwen3-VL text encoder: one model for generation and
-instruction editing. The model code is mflux's (`mflux.models.qwen21`, MIT): `uv sync --extra imagegen`. Yunshu adds the
+instruction editing. The model code is mflux's (`mflux.models.qwen21`, MIT; [install](#install)). Yunshu adds the
 stepping (one engine task per denoise step, so a decode round of the main LLM runs between two steps), cancellation at a
 step boundary, the engine lifecycle and the HTTP contract. See "Backend decision" below.
 
@@ -282,7 +295,7 @@ settings, or one another tool wrote as a bare `parameters` line, reads as `None`
 ## Every picture interface mflux has
 
 What a person can ask of a picture model, and what happens when they ask. Read from the mflux that is installed
-(`uv sync --extra imagegen`). The table is written by `python scripts/dev/mflux_surface.py --doc`, and a test
+([install](#install)). The table is written by `python scripts/dev/mflux_surface.py --doc`, and a test
 fails when an upgrade of mflux brings an option this table does not answer.
 
 | what you can ask for | mflux calls it | with us |

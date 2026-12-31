@@ -1,3 +1,4 @@
+import { askedForNewChat } from "./new-chat.ts";
 import { LivePill } from "./LivePill";
 import { IconConnection } from "./icon-connection";
 import {
@@ -607,6 +608,7 @@ export default function App() {
       }
       if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyN") {
         e.preventDefault();
+        askedForNewChat();
         go(routeHref("playground", { action: "new" }));
         return;
       }

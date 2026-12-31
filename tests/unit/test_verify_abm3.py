@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -341,6 +342,8 @@ def test_m3run_refuses_a_bad_also_tree_before_it_touches_the_helper():
             capture_output=True,
             text=True,
             timeout=60,
+            # a fake remote: a hold on the real helper does not answer for it, and nothing can reach it
+            env={**os.environ, "M3RUN_SSH": "/usr/bin/false"},
         )
 
     for bad in ("lower=HEAD", "NOREF", "BASE=not-a-commit-xyz"):

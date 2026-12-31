@@ -76,7 +76,7 @@ const rowsOf = (key: string): string[] => {
     ];
   if (key === "live")
     return [
-      t("studio.live.way"),
+      t("studio.live.role.main"),
       t("studio.live.voice"),
       t("studio.live.turns"),
       t("studio.live.captionsModel"),

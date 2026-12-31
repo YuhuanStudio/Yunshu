@@ -1,4 +1,5 @@
 /** The one bus of the page: tasks go on when the conversation is closed, and are there when it is opened again. */
+import { helperExecutor } from "./helper-executor";
 import type { Connection } from "../api";
 import { getLocale, t } from "../i18n/index.ts";
 import { modelLabel } from "../ui";
@@ -42,6 +43,7 @@ export function taskBus(connection: Connection): TaskBus {
   const search = searchExecutor(at, loadChoice, words);
   const picture = pictureExecutor(at, words);
   const agent = agentExecutor(at, loadChoice, words);
+  const helper = helperExecutor(at, loadChoice, words);
   // each is offered only while it can do something
   const executors = {
     get search() {
@@ -49,6 +51,9 @@ export function taskBus(connection: Connection): TaskBus {
     },
     get picture() {
       return loadChoice().draw ? picture : undefined;
+    },
+    get helper() {
+      return loadChoice().helper ? helper : undefined;
     },
     get agent() {
       const chosen = loadChoice();

@@ -116,6 +116,7 @@ from .console_cmd import console_command
 from .diagnose import diagnose_app
 from .doctor import doctor
 from .eval import eval_app
+from .install import install as install_command
 from .integrations import launch_app
 from .keys import keys_app
 from .mcp import mcp_app
@@ -139,6 +140,7 @@ app.command("top", rich_help_panel=_SERVER)(top)
 app.command("console", rich_help_panel=_SERVER)(console_command)
 app.command("completion", rich_help_panel=_START)(completion)
 app.command("doctor", rich_help_panel=_START)(doctor)
+app.command("install", rich_help_panel=_START)(install_command)
 app.command("pull", rich_help_panel=_START)(pull)
 app.command("prepare", rich_help_panel=_SERVER)(prepare)
 app.add_typer(serve_app, name="serve", rich_help_panel=_START)

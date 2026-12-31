@@ -277,9 +277,9 @@ def scan_disk(refresh: bool) -> list[dict]:
             and now - _inv_cache[0] < _INV_TTL_S
         ):
             return _inv_cache[2]
-    from yunshu_engine.model_discovery import scan_hf_cache, scan_models_dir
+    from yunshu_engine.model_discovery import scan_local
 
-    rows = scan_models_dir(paths.models_dir()) + scan_hf_cache()
+    rows = scan_local(paths.models_dir())
     with _inv_lock:
         _inv_cache = (time.monotonic(), base, rows)
     return rows

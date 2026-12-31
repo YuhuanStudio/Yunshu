@@ -142,6 +142,9 @@ function openSpeaker(): Speaker {
     duck(value) {
       gain.gain.setTargetAtTime(value, ctx.currentTime, 0.02);
     },
+    // the context has its own clock: it stands still while held, so the queue and what was heard stay true
+    hold: () => void ctx.suspend(),
+    release: () => void ctx.resume(),
     flush() {
       for (const source of sources) {
         try {
