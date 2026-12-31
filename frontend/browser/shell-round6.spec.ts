@@ -309,10 +309,12 @@ test("playground: the first message can be sent to a model that is not loaded", 
   const w = world({ models: [UNLOADED] });
   await install(page, w);
   await page.goto("/console/#/playground");
-  // opening the page loads nothing, and nothing stands between the person and the first message
+  // opening the page loads nothing; Load is offered, and a message can be sent without it
   const box = page.getByRole("textbox").first();
   await box.fill("哈囉");
-  await expect(page.getByTestId("load-inline")).toHaveCount(0);
+  await expect(page.getByTestId("load-inline")).toContainText(
+    "載入 Qwen3.5-9B",
+  );
   expect(w.loadCalls).toEqual([]);
   const asked = page.waitForRequest(
     (r) =>
@@ -321,6 +323,16 @@ test("playground: the first message can be sent to a model that is not loaded", 
   );
   await box.press("Enter");
   expect((await asked).postDataJSON().model).toBe("Qwen3.5-9B");
+});
+
+test("playground: Load under the message box loads the model", async ({
+  page,
+}) => {
+  const w = world({ models: [UNLOADED] });
+  await install(page, w);
+  await page.goto("/console/#/playground");
+  await page.getByTestId("load-inline").getByRole("button").click();
+  await expect.poll(() => w.loadCalls).toEqual(["Qwen3.5-9B"]);
 });
 
 test("playground: a compare asks for each unloaded model; why there is no spec switch", async ({
