@@ -39,7 +39,7 @@ PY = host.PYTHON
 CORPUS = [  # (name, source file relative to the repo, characters)
     ("short", "docs/ARCHITECTURES.md", 1200),
     ("mid", "docs/ARCHITECTURES.md", 6000),
-    ("long", "docs/CONFIGURATION.md", 30000),
+    ("long", "frontend/docs/guides/configuration.mdx", 30000),
 ]
 
 

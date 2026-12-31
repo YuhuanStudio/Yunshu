@@ -137,3 +137,11 @@ A non-loopback client address that presents a wrong credential 20 times within 6
 - `web_fetch` blocks private, loopback and link-local addresses, also after redirects, unless `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1`. Repository IDs with path traversal are rejected before disk access.
 - `YUNSHU_RATE_LIMIT_RPM` (default `0`, off) limits requests per client per minute; set it when the server is exposed to other machines.
 - No usage analytics are sent. See [Host telemetry](/docs/guides/telemetry) for what is sampled locally.
+
+## Proxies, tunnels and local access
+
+Set `YUNSHU_BEHIND_PROXY=1` before putting the engine or console behind a proxy or tunnel. Then no caller becomes the local operator by address: sensitive writes and the coding agent need an admin credential everywhere, and web search, code execution and MCP tools need a key. The coding agent also needs `YUNSHU_AGENT_FROM_LAN=1`.
+
+Without that setting, direct callers on this Mac are the local operator, including other user accounts. Requests with proxy headers do not get that privilege. A tunnel may add no headers, so header detection alone is insufficient. See [HTTPS](/docs/guides/https) for `YUNSHU_ALLOWED_HOSTS` and forwarding headers.
+
+When a console tab asks for an admin key, run `yunshu keys create console --scope admin --copy` on the engine's Mac. The console shows the command for that installation and checks the key against that engine. `yunshu keys create` can also recover a damaged key file.

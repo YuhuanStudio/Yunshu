@@ -303,7 +303,7 @@ def serve(
         None,
         "--config",
         "-c",
-        help="TOML file of YUNSHU_* settings (see docs/CONFIGURATION.md).",
+        help="TOML file of YUNSHU_* settings (see frontend/docs/guides/configuration.mdx).",
     ),
     set_: list[str] = typer.Option(
         [],

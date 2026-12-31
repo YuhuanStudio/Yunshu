@@ -2,7 +2,7 @@
  "title": "開始",
  "pages": [
   "install",
-  "upgrade",
-  "quickstart"
+  "quickstart",
+  "upgrade"
  ]
 }

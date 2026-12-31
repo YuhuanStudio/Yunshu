@@ -22,7 +22,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 CORPUS = (
     "README.md",
-    "docs/guides/TRANSPORTS.md",
+    "frontend/docs/guides/transports.mdx",
     "frontend/docs/guides/configuration.zh-TW.mdx",
     "frontend/docs/guides/configuration.zh-CN.mdx",
 )

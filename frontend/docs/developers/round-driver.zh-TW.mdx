@@ -3,7 +3,7 @@ title: Round driver
 description: "服務所有 mlx-vlm 模型的 packed-row 引擎：每一步對所有解碼中的 row 做一次 forward、row 不變的運算，以及同時為多個 row 做成本感知的 MTP 或 DFlash 草稿。"
 ---
 
-Round driver（`python/yunshu_engine/round_driver/`）是所有經由 `mlx-vlm` 載入的模型的服務路徑。每個請求都是一個 row，driver 透過三種模型層服務這些 row：packed Qwen3.5 層（dense 與 MoE 的 Qwen3.5 系列模型）、packed Flash-Next 層（Qwen4），以及 generic 層（每個 row 直接使用模型自己的 upstream forward，預設不做草稿），供其他所有模型家族與 Apple Paravirtual Metal 使用。推測解碼跑在 packed 層上：並行請求也能做草稿（MTP 鏈，或共用公平 32 節點驗證預算的 DFlash2 草稿）。設定 `YUNSHU_DRAFT=off` 時，driver 仍服務所有請求，只是不做草稿；推測開啟與關閉的輸出逐 token 相同。本頁是維護者參考；其他服務路徑請見[架構](/docs/developers/architecture)。
+Round driver（`python/yunshu_engine/round_driver/`）服務所有透過 `mlx-vlm` 載入的語言與視覺語言模型。每個請求是一列，由模型結構選擇 packed Qwen3.5、packed Flash-Next、dense text 或 generic layer。Packed 列使用宣告的 MTP 或 DFlash 草稿；generic 與 dense 列可明確啟用符合資格的草稿。並行列共用同一 driver。Apple Paravirtual Metal 使用 generic layer，不啟用 APC 或推測。
 
 每個模型家族是 `python/yunshu_engine/arch/<family>/` 下的一個架構套件，以 manifest 宣告它的能力（每項功能是支援，或附理由拒絕：MTP、prompt-copy 草稿、int8 KV、split-invariant prefill、row adapter、upstream row），並綁定 `python/yunshu_engine/blocks/` 中共用的最佳化區塊。Driver 從 manifest 讀取這些能力，而不是比對層的名稱。
 
@@ -47,16 +47,9 @@ flowchart LR
 
 所有請求（文字或多媒體）都是同一個 driver 的 row。多媒體 prompt 攜帶自己的 prompt features（packed 層為 `BatchRunner._media_request`，generic 層為 `_generic_request`）。row 只有在其 processor 允許時才會做草稿（見下文）。
 
-## 為什麼
+## 排程
 
-Upstream `mlx-vlm` 的 `BatchGenerator` 一次只跑一個 prompt batch，推測 batch 不能接受新加入的 row，且 MTP drafter 狀態只對應一個 batch。在 27B（M5 Max）上的量測：
-
-- MMLU-Pro 300 b8（長推理，8 個並行）：Yunshu 139 tok/s（只在請求獨自執行時做草稿）；另外兩個引擎量到 159 與 223。
-- 8 個並行 1K prompt：最後一個的 TTFT 約 10 秒（prefill 一次只處理一個請求）。
-
-這些數字來自先前的原始共用 batch 路徑，保留作為 driver 的設計動機。
-
-Driver 是 Yunshu 自己的迴圈（其 lane matmul kernel 與草稿分配規則是以 MIT 授權 vendored 或衍生而來；見[上游追蹤](/docs/developers/upstream-tracking)），讓多個 row 能共用一次 forward、在任何一步加入，並仍產生與單獨執行時相同的 token。早期原型量測顯示，先前的原始路徑在並行長推理負載下落後競爭對手；這個 driver 的最新跨引擎比較（Yunshu 0.1.7.dev0，2026-11-04 至 2026-11-08）見[效能基準](/docs/guides/benchmarks)，上文數字來自先前的原始路徑。
+列可加入或離開，不需先排空批次。預填片段在解碼步驟之間執行；執行中的回覆過了前 48 個 token 後，`YUNSHU_DECODE_TAIL_SHARE` 分配解碼時間給它們。背景列讓位給互動工作。請見[請求等級](/docs/developers/request-classes)。
 
 ## 保證
 
@@ -71,7 +64,7 @@ Driver 是 Yunshu 自己的迴圈（其 lane matmul kernel 與草稿分配規則
 
 在 packed 層上，草稿使用 checkpoint 的 MTP head（或選定時的 DFlash2 草稿模型），對每個可做草稿的 row 都適用。head 的 KV 每一步都會更新，所以任何 row 在任何一步都能開始做草稿。每個 row 的草稿深度來自 `round_driver/allocate.py`（衍生程式碼，MIT；見 THIRD_PARTY_NOTICES.md）：以 EMA 追蹤每個深度的接受率，依邊際期望 token 數貪婪地分配草稿，並選擇每毫秒期望提交 token 數最大的分配，forward 成本是在執行中線上量測的。不使用以 row 數為準的門檻。
 
-每個模型都使用 `APCManager` 前綴快取，透過 `APCCoordinator`（checkpoint 策略），適用於所有沒有 sliding-window 快取的模型家族。項目以模型與 processor 的身分做鹽值（`BatchRunner._driver_extra_hash`），因此在一種身分下快取的前綴，對另一種身分來說是冷的。
+每個快取元件都可快照、複製與還原時，列透過 `APCCoordinator` 使用模型的 `APCManager`，包含已支援的視窗與池化快取。模型與處理器身分會加入鍵（`BatchRunner._driver_extra_hash`）。預設的解碼快取回覆重用與精確提示檢查點，對冷重算有不同保證；請見[前綴快取](/docs/internals/prefix-cache)。
 
 ## 設定
 
@@ -91,3 +84,5 @@ Driver 是 Yunshu 自己的迴圈（其 lane matmul kernel 與草稿分配規則
 
 - `tests/unit/test_round_driver.py`（隨機小型 Qwen3.5 上的貪婪不變性）、`tests/unit/test_round_driver_apc.py`（命中等於未命中）、`tests/unit/test_round_driver_routing.py`（模型層與草稿路由），以及 `tests/unit/test_round_driver_generic.py`（generic 層）。
 - `scripts/research/sweep_round_driver.py` 在真實 checkpoint 上（單獨、batch、錯開加入與自迴歸的一致性）。這些需要 GPU 佇列；見[驗證](/docs/developers/verification)。
+
+較早的詳細測量與實作筆記保留在[參考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/ROUND_DRIVER_2026-12-31.md)。目前行為請以本頁的設定和指令為準。

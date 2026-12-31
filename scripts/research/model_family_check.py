@@ -1,4 +1,4 @@
-"""Per-model pass/fail receipt for docs/guides/MODEL_SUPPORT.md: load + chat + stream + tools + vision.
+"""Per-model pass/fail receipt for frontend/docs/guides/model-support.mdx: load + chat + stream + tools + vision.
 
     model_family_check.py --model DIR --out F [--no-vision] [--timeout S]
 

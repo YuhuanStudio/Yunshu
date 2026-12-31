@@ -31,16 +31,17 @@ flowchart LR
 
 查询会在所有层级中挑成本最低的候选，再只预填没有任何 checkpoint 覆盖的部分。
 
-## 为什么这样设计
+## 设计
 
-- **精确 checkpoint，而非近似复用。** 还原出来的 checkpoint 就是存储的数组，所以命中不会引入误差。解码期间的 KV 不会用于下一轮，因为解码与预填的算术不同，缓存就不会等于未命中。
-- **预算而非条数。** RAM 预算以字节计。未设置时，是权重与操作系统及activation 预留量之后剩余内存的一半，最多为机器内存的四分之一与 32 GiB；若剩余不足 1 GiB 则自动关闭缓存。
-- **默认开启 SSD。** 重新加载远比重算长前缀便宜，而且重启后仍在。RAM 淘汰 checkpoint 时写入磁盘，常驻的则在关机时于时限内写出。存储的状态以 checkpoint 权重（路径、文件大小、修改时间）做命名空间，因此原地替换模型不会读到旧状态。
-- **每次查询用成本模型。** 有多个存储层时，查询会依观察到的还原速度，挑“还原时间加上剩余部分预填”最低者。
+精确提示检查点还原的是储存的阵列。预设 `YUNSHU_NEXT_TURN_PREFILL=decode` 另外重用回复的解码快取，下一轮数值可能与冷重算不同。请见[预填与回复重用](/docs/internals/prefill-and-rehearsal)。
+
+自动 RAM 预算为扣除权重及系统／启用值保留空间后的一半，最多为整机四分之一；有可用 SSD 时上限 1 GiB，没有时可增至 32 GiB。不到 1 GiB 就停用。明确的 `YUNSHU_APC_MEMORY_GB` 是所有已载入模型共用的总预算。
+
+SSD 预设开启。检查点依模型档案与运算设定区分命名空间，损坏的项目会丢弃。查找依还原成本加上剩余预填成本选择。
 
 ## 保证
 
-- **命中等于未命中。** 命中会精确还原存储的 checkpoint，而在 split-invariant 路径上冷预填使用的分段相同，所以 token 一致。`tests/unit/test_apc_identity_probe.py` 与 `tests/unit/test_apc_canonical_prefill.py` 覆盖此项，缓存工作的输出一致性检查也比较了 HOT、WARM-lossless、SSD 与冷请求的 greedy 文本。
+- **切分不变预填的精确提示检查点。** 命中会精确还原存储的 checkpoint，而在 split-invariant 路径上冷预填使用的分段相同，所以 token 一致。`tests/unit/test_apc_identity_probe.py` 与 `tests/unit/test_apc_canonical_prefill.py` 覆盖此项，缓存工作的输出一致性检查也比较了 HOT、WARM-lossless、SSD 与冷请求的 greedy 文本。
 - **WARM lossless 与 SSD 位精确。** SSD 层永远存储精确状态，即使 WARM 是有损的。损坏或校验失败的条目会被丢弃，查询会落到下一层或重算。
 - **有损需明确启用。** `YUNSHU_APC_WARM=int8` 或 `int4` 会量化 WARM 层的 K/V，且永远不会成为默认。
 - **磁盘安全。** 一个预算覆盖整个缓存根目录；过期的命名空间优先清除；保留剩余空间下限；写入错误只丢弃该 checkpoint，不影响进行中的请求。
@@ -58,10 +59,9 @@ flowchart LR
 
 ## 限制
 
-- **使用滑动窗口（sliding-window）缓存的模型系列不在 batch runner 的 APC 范围内**，因为轮转缓存无法由稠密 KV 块组装。例外是 `gemma4`：其原生快照包含窗口、绝对 offset 与环形索引；它的精确窗口还原是针对 checkpoint 的，有范围明确的一致性检查，而不是对所有滑动窗口模型的全面声明。`runner_build.build_batch_runner` 依 `model_apc_plan` 与后端缓存能力逐模型判断。
-- Apple Paravirtual Metal 使用通用层（generic layer），没有 APC。
-- 命中需要精确的 token 前缀：提示前段有任何变动，其后所有内容都会位移。
-- WARM lossless 会压缩缓存；在 2026-10-02 于 Qwen3.8-27B 上记录的重放中，它的首 token 时间并未胜过 SSD 层，因此默认关闭。
+快取支援依快照与还原能力判断，不依家族名称。视窗、池化与复合快取在每个元件都可精确还原时可用；Gemma 4 与 DeepSeek-V4 有这样的计划。无法复制的快取类别不使用 APC，载入时会回报原因。
+
+命中需要完全相同的 token 与媒体前缀。提示前段改变会使后段前缀失效。Apple Paravirtual Metal 在 generic layer 执行，不使用 APC。
 
 ## 如何验证
 
@@ -71,3 +71,33 @@ yunshu cache status
 ```
 
 `yunshu cache status` 显示磁盘上有什么，`GET /v1/yunshu/cache`（以 `limit`（默认 500，上限 5000）与 `offset` 分页）与控制台 Cache 页面显示条目、层级与命中。每个响应都在 `x_yunshu.cache.tier` 说明由哪一层服务。缓存精确（cache-exact）规则是[验证](/docs/developers/verification)所述检查之一。
+
+## 精度与请求控制
+
+`YUNSHU_KV_PRECISION=bf16` 是预设。`int8` 在支援的 packed、dense 与 generic layer 节省解码 KV 记忆体；generic layer 会反量化供上游注意力使用。Flash-Next 拒绝量化 KV。纯文字的 `auto`、`q2`、`q3` 与 `q4` 是品质选项；`qwen2` 因实测品质损失拒绝 2–4-bit KV。不储存量化回复快取。
+
+`X-Yunshu-Cache-Store: off` 跳过储存但仍查找。`cache_salt` 在 Chat Completions、Completions、Responses 与 Messages 中隔离快取；使用 `previous_response_id` 时必须再次传入。
+
+非串流回应提供 `X-Yunshu-Cache-Tier`、`X-Yunshu-Cache-Reload-Ms` 和 `x_yunshu.cache`：层级为 `ram`、`warm`、`ssd` 或 `none`，附快取 token 数及载入时间。额外储存层也回报装置。`yunshu cache status` 检查磁碟，`yunshu cache gc` 列出清理候选，`--apply` 才删除。
+
+所有已载入模型共用 RAM 预算。背景检查点先让位，其次是闲置超过 `YUNSHU_APC_CONVERSATION_IDLE_S` 的对话。储存的检查点必须为下一轮 KV 与预填工作区留空间；`YUNSHU_APC_RESERVE_GB` 可覆写保留量。
+
+{/* BEGIN model-table:kv */}
+| feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
+|---|---|---|---|
+| prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | engaged |
+| cache hit equals cold prefill (stride rule) (`prefill_stride_rule`) | engaged | engaged | engaged |
+| split-invariant prefill (`split_invariant_prefill`) | engaged | engaged | na |
+| KV precision option (int8 / quantized) (`kv_precision`) | engaged | na | engaged |
+| ragged KV decode attention (`ragged_kv`) | engaged | na | na |
+| per-request cache-store opt-out (`cache_store_opt_out`) | engaged | engaged | engaged |
+{/* END model-table:kv */}
+
+{/* BEGIN model-table:settings-kv */}
+| setting | default | choices | stability |
+|---|---|---|---|
+| `YUNSHU_KV_PRECISION` | `bf16` | `bf16`, `int8`, `auto`, `q2`, `q3`, `q4` | stable |
+| `YUNSHU_APC_DISK` | `True` |  | stable |
+| `YUNSHU_APC_WARM` | `off` | `off`, `lossless`, `int8`, `int4` | stable |
+| `YUNSHU_APC_MEMORY_GB` | unset |  | stable |
+{/* END model-table:settings-kv */}

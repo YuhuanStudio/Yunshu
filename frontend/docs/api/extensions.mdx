@@ -99,7 +99,7 @@ Overload is refused instead of queued without bound. Chat, Completions, Messages
 ```json
 {
   "object": "yunshu.status",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "state": "running",
   "uptime_s": 17.3,
   "load_error": null,
@@ -261,6 +261,10 @@ OpenAI-format errors, middleware ones included, get the fix twice: appended to `
 | `WS /v1/stream` | <Support status="extension">Yunshu protocol</Support> |
 | Progress for non-streaming requests | <Support status="unsupported">poll `GET /v1/requests/{request_id}` instead</Support> |
 | Native speech | <Support status="partial">needs a model with a Talker</Support> |
+
+## Memory units
+
+All `*_gb` memory fields use binary GiB: **1 GiB = 1024^3 bytes**. A 128 GiB machine reports `128.0`, not decimal GB. Where present, `*_bytes` fields are the exact byte count. The suffix is retained for API compatibility.
 
 ## Related
 

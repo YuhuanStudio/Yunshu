@@ -112,7 +112,7 @@ def test_frontend_scripts_and_unit_conftest_name_no_machine_path():
 
 # what a reader outside gets: the top-level docs, the guides, the console's own docs pages, the README, the
 # changelog and the setting texts (docs/archive and docs/reports are internal notes and keep their labels).
-# Every setting text reaches a reader through docs/CONFIGURATION.md, which is generated from them.
+# Every setting text reaches a reader through frontend/docs/guides/configuration.mdx, which is generated from them.
 PUBLIC_TEXT = (
     sorted(str(p.relative_to(REPO)) for p in REPO.glob("docs/*.md"))
     + sorted(str(p.relative_to(REPO)) for p in (REPO / "docs/guides").rglob("*.md"))

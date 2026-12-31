@@ -46,9 +46,9 @@ just dev-multi                              # 多模型模式，模型放在 ./m
 | `just test-unit` | 单元测试（`tests/`，排除集成测试）；不需要任何模型 |
 | `just test` | 目前与上面相同，运行单元测试 |
 | `just test-integration` | 集成测试，需要真实模型或运行中的服务（需主动运行） |
-| `just test-single tests/unit/test_foo.py` | 只跑一个文件 |
+| `just test-single tests/unit/test_settings.py` | 只跑一个文件 |
 
-单一测试也可以用 `uv run pytest tests/unit/test_foo.py -q` 运行。pytest 配置在 `pyproject.toml`：严格的 `xfail`、asyncio auto 模式，以及 `gpu`、`integration`、`slow` 三个标记。
+单一测试也可以用 `uv run pytest tests/unit/test_settings.py -q` 运行。pytest 配置在 `pyproject.toml`：严格的 `xfail`、asyncio auto 模式，以及 `gpu`、`integration`、`slow` 三个标记。
 
 程序风格：Python 3.13，以 ruff 格式化，行宽 88，lint 规则为 `E, F, W, I, N, UP, B, SIM`，以 `just lint` 为准。注解应说明「为什么」（隐藏的限制、细微的不变式、变通办法），而不是重述代码。
 
@@ -73,7 +73,7 @@ just dev-multi                              # 多模型模式，模型放在 ./m
 添加配置的步骤：
 
 1. 在 `settings.py` 加一行 `_add(...)`，包含名称、类型、默认值、一行说明与分类。
-2. 在使用的地方以 `settings.get("YUNSHU_NAME")` 读取。
+2. 在使用的地方以 `settings.get("YUNSHU_<NAME>")` 读取。
 3. 重新产生参考文档并一并提交：
 
    ```bash

@@ -44,7 +44,7 @@ sequenceDiagram
 | Area | Rule |
 |---|---|
 | Writes | The container directory only (`work/`, `home/`, `tmp/` and a per-call `out/`) |
-| Reads | `/Users`, `/Volumes`, `/home` and the shared containers root are denied. Only this container and the Python interpreter's prefix are allowed back, so your home, keys, `~/.yunshu` and other containers are unreadable. System libraries elsewhere stay readable. |
+| Reads | Read access is allowlisted to the container, attached request files, interpreter prefixes and read-only system roots (`/usr`, `/System`, `/Library`, `/dev`, `/etc`). Shared temp directories, `/opt`, user files and other containers are unreadable. |
 | Network | None unless hosts are listed. Loopback is never reachable (`allowLocalBinding` is false), and allowed names cannot resolve into private ranges (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`). |
 | Other | Unix sockets, Apple Events and `open` are off |
 | Environment | The command sees only `PATH`, `HOME` (the container), `TMPDIR`, `OUTPUT_DIR` and locale variables, never the server's environment |

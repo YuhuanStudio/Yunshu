@@ -93,7 +93,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8000 ANTHROPIC_AUTH_TOKEN=local ANTHROPIC_MO
 </Tab>
 <Tab value="Codex, OpenCode, Pi">
 
-`yunshu launch <tool>` 会写入该工具的设置，使其指向正在运行的服务器。`yunshu launch list` 会列出已安装的工具。
+`yunshu launch <tool>` 让该次工作阶段连到执行中的伺服器。`yunshu launch list` 列出已安装的工具。Claude Code 使用环境变数，Codex 使用指令列覆写，opencode 使用 `OPENCODE_CONFIG_CONTENT`。Pi 只更新自己的 `providers.yunshu` 项目，并保留备份。手动设定与旧版启动设定的迁移请见[代理](/docs/guides/agents)。
 
 </Tab>
 <Tab value="Cline and Roo Code">
@@ -149,6 +149,34 @@ Yunmo 是另一个用户的项目，它的 `llm_adapter` 兼容 OpenAI：把 `ba
 | `GET /metrics` | 有设置时需 token | Prometheus 指标 |
 
 `yunshu status` 会在命令行打印相同信息。
+
+## 启动并检查伺服器
+
+```sh runnable
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu status
+yunshu model list --url http://127.0.0.1:8000
+yunshu complete 'Hello' --max-tokens 32
+```
+
+让 `serve` 留在自己的终端机。受保护的伺服器请在 `launch` 传入 `--api-key` 或汇出 `YUNSHU_API_KEY`。启动器只会对这台 Mac 的伺服器使用 `YUNSHU_AUTH_TOKEN`。含 `user:password@` 的 URL 会被拒绝；HTTPS、代理路径前缀与 IPv6 则会保留。
+
+## Ollama 用户端
+
+```python
+from ollama import Client
+
+client = Client(host="http://127.0.0.1:8000")
+r = client.chat(model="local", messages=[{"role": "user", "content": "Hello"}])
+print(r["message"]["content"])
+```
+
+Ollama 指令列使用 `OLLAMA_HOST=http://127.0.0.1:8000`。请见 [Ollama](/docs/api/ollama)。
+
+## 重试中断的回复
+
+`YUNSHU_ORPHAN_GRACE_SECONDS`（预设 120，`0` 立即取消）会短暂保留断线的生成。完全相同的重试，不论是否串流，会重播已有 token 并接续同一个生成。两个仍连线的请求各自独立；明确取消或期限仍会立即停止。`YUNSHU_ORPHAN_MAX`（预设 2）限制保留生成数。状态端点以 `orphans` 列出它们。
 
 ## 相关文档
 

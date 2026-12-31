@@ -23,7 +23,11 @@ def main():
     root = Path(__file__).resolve().parents[2]
     corpus = " ".join(
         (root / f).read_text(errors="replace")
-        for f in ("CHANGELOG.md", "README.md", "docs/guides/ROUND_DRIVER.md")
+        for f in (
+            "CHANGELOG.md",
+            "README.md",
+            "frontend/docs/developers/round-driver.mdx",
+        )
     )
     corpus = re.sub(r"\s+", " ", corpus)
     home = os.path.join(a.work, "home")

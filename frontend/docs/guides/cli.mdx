@@ -15,7 +15,7 @@ The `yunshu` command starts and manages the server, and also works as a client f
 | `--json` | Machine-readable output. A finite command prints one JSON result on stdout and sends progress and tables to stderr. Failures print `{"error": "..."}` and exit non-zero. |
 | `--version`, `-V` | Print the version and exit. |
 
-```bash
+```bash runnable
 yunshu --json model list
 yunshu --url http://localhost:8001 --json complete "Hello"
 ```
@@ -72,7 +72,7 @@ Start the inference server. The model may be given as the positional argument or
 |---|---|
 | `--model`, `-m` | Model path or Hugging Face id (single-model mode). |
 | `--models-dir`, `-d` | Directory to scan for models (multi-model mode). |
-| `--host`, `-h` | Bind host. Default `127.0.0.1`. A non-local host without a token prints a warning. |
+| `--host`, `-h` | Bind host, default `127.0.0.1`. A non-loopback address without credentials is refused; `--allow-unauthenticated` opens it explicitly. |
 | `--port`, `-p` | Bind port. Default `8000`. |
 | `--uds` | Serve on this Unix domain socket instead of TCP; `--host` and `--port` are ignored. |
 | `--workers`, `-w` | Only `1` (the default): each worker would load its own copy of the model; one server already batches concurrent requests. |
@@ -103,7 +103,7 @@ Run the console process on its own: the web console and docs, a reverse proxy to
 | Option | Meaning |
 |---|---|
 | `--engine`, `-e` | Engine URL to watch and proxy to. Default `http://127.0.0.1:8000` (`YUNSHU_CONSOLE_ENGINE`). |
-| `--host`, `-h` | Bind host. Default `127.0.0.1`. |
+| `--host`, `-h` | Bind host, default `127.0.0.1`. A non-loopback address without credentials is refused; `--allow-unauthenticated` opens it explicitly. |
 | `--port`, `-p` | Bind port. Default `8100`. |
 | `--engine-token` | Bearer token for reading the engine (`YUNSHU_CONSOLE_ENGINE_TOKEN`, else `YUNSHU_AUTH_TOKEN`). |
 | `--config`, `-c` | TOML file of `YUNSHU_*` settings. |
@@ -137,7 +137,7 @@ In the session: `/clear`, `/thinking`, `/model <name>`, `/help`, `/quit` (also `
 
 Print a shell completion script for `zsh`, `bash` or `fish`. It does not edit your shell files.
 
-```bash
+```bash runnable
 mkdir -p ~/.zfunc
 yunshu completion zsh > ~/.zfunc/_yunshu     # add ~/.zfunc to fpath before compinit
 yunshu completion bash > ~/.yunshu-completion.bash
@@ -302,7 +302,7 @@ These send one request to a running server (`--url`/`-u`, default `http://localh
 | `image-variations FILE` | `POST /v1/images/variations` | Required `--out`/`-o`; `--model`/`-m`, `--steps`. |
 | `cancel [REQUEST_ID]` | `POST /v1/cancel` | Cancel one generation, or all with `--all`. |
 
-```bash
+```bash runnable
 yunshu complete "Explain unified memory in one sentence." --max-tokens 80
 yunshu tokenize "hello world" --ids
 yunshu rerank "apple pie recipe" "How to bake a pie" "Stock prices today"
@@ -311,8 +311,16 @@ yunshu speak "Hello from Yunshu" --out hello.wav
 
 Whether a request succeeds depends on the loaded model and installed extras; see [Model support](/docs/guides/model-support).
 
+An M5-class Mac needs macOS 26.2 or newer for NAX. `yunshu doctor` reports when NAX is unavailable; other kernels still serve the model.
+
+## Starter models and disk space
+
+`yunshu model starters` lists checkpoints with passing real-server checks, marks which fit this Mac and recommends one. `yunshu pull` checks the required disk space and the free-space reserve (`YUNSHU_CACHE_RESERVE_GB`, `YUNSHU_CACHE_RESERVE_PCT`) before downloading. Use `yunshu config set models_dir ~/models` to change the destination.
+
 ## Related
 
 - [Quickstart](/docs/getting-started/quickstart)
 - [Configuration](/docs/guides/configuration)
 - [Troubleshooting](/docs/guides/troubleshooting)
+
+`yunshu top --once` and `yunshu --json top` exit 2 when the snapshot cannot be read; other server-facing commands report connection failures as exit 1.

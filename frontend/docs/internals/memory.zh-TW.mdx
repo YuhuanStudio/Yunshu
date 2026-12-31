@@ -24,7 +24,7 @@ batch runner 沒有工作時會呼叫 `IdleMemory.drained()`；新請求會呼�
 
 - 經過 `COLLECT_AFTER_S` = 2 秒後執行一次 `gc.collect()`。只被參照循環持有的陣列（已結束請求的產生器、閉包、快取）否則得等 Python 的循環回收器，而閒置的伺服器上它可能很久都不會執行。這段延遲讓連續到來的請求不必承擔此成本。
 - 連續 `IDLE_TRIM_S` = 30 秒沒有請求後執行修剪：清除還原緩衝區、釋放 MLX 的配置器緩衝池，並在 macOS 上把已釋放的大塊堆積記憶體還給系統。模型載入或卸載後也會做同樣的事：macOS 會替行程留著最近 64 塊，並算在它的記憶體裡。仍在使用中的物件維持配置。
-- 兩者之間有一個**保持暖機心跳**，每 `HEARTBEAT_S` = 1 秒把 Metal 的 wired 記憶體上限維持在裝置建議的工作集，並執行一個不碰任何模型陣列的小型 matmul。沒有它的話，Metal 約 2 秒後就不再讓權重常駐，下一個請求得重新鎖定。原始碼記錄 27B 約需 200 ms（2026-10-22 實測：閒置後的追問首 token 延遲在 2 秒內為 0.23 秒，4 秒起為 0.44 至 0.66 秒）。
+- **保溫心跳**（`HEARTBEAT_S = 1`）執行不碰模型陣列的微小矩陣乘法。它維持已鎖定權重駐留，不提高 wired-memory 上限；該上限由生成建立，記憶體壓力會釋放它。
 - 修剪之後，**只要 Mac 還有空間，權重就繼續鎖在記憶體裡**，心跳也繼續。gateway 每 2 秒確認一次：沒有記憶體壓力、swap 在一分鐘內沒有增加，而且留給 macOS 的記憶體全部真的空著（要開始鎖定則需兩倍）。任何一項不成立，就立刻還原先前的 wired 上限，並停用這條規則 5 分鐘。載入模型或請求缺空間時，會先放開權重，再考慮卸載模型。在 128 GB 的 M5 Max 上以 Qwen4-35B 實測：休息 45 秒後的首 token 是 71 到 74 ms，原本是 434 到 553 ms；連續閒置十分鐘沒有壓縮或 swap，GPU 平均功率 0.03 W。空間不夠的 Mac 會在修剪時放開權重。
 
 計時器執行緒只負責提交工作。所有 MLX 呼叫都在序列化的 MLX executor 上執行，且每個階段都會再次確認 runner 仍處於閒置。
@@ -41,7 +41,7 @@ stateDiagram-v2
     Collected --> Busy: "新請求"
     Trimmed --> Busy: "新請求"
     note right of Draining
-        1 Hz 心跳維持 wired 上限
+        1 Hz 心跳維持既有駐留
     end note
 ```
 
@@ -49,10 +49,10 @@ stateDiagram-v2
 
 | 持有者 | 預算 | 預設行為 |
 |---|---|---|
-| APC RAM（batch runner） | `YUNSHU_APC_MEMORY_GB` | 扣除權重與保留量後剩餘記憶體的一半，上限為機器記憶體的四分之一與 32 GiB；若剩下不到 1 GiB 則關閉 |
+| APC RAM | `YUNSHU_APC_MEMORY_GB` | 扣除權重與保留量後的一半，最多整機四分之一；有可用 SSD 時上限 1 GiB，沒有時 32 GiB；不足 1 GiB 停用 |
 | APC SSD 層 | `YUNSHU_APC_DISK_GB` | 磁碟區的四分之一，最多 64 GiB；整個目錄共用一份預算，最久未使用的檔案先被移除 |
 | 其他 APC 層 | `YUNSHU_APC_DISK_TIERS` | 未設定：僅 SSD |
-| MLX 已釋放緩衝池 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | RAM 的 5%，最多 6 GiB；權重佔用後餘裕很小時為 0.5 GiB |
+| MLX 已釋放緩衝區池 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | 自動上限 1 GiB；權重剩餘空間少時更小 |
 | APC 旁的草稿視窗 | `YUNSHU_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
 
 RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算的 `YUNSHU_APC_WARM_SHARE`（預設 0.4），所以 APC 的 RAM 總量不會增加。各層本身請見[提示詞快取](/docs/guides/prompt-caching)。

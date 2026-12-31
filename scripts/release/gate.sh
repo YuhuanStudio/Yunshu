@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Yunshu release gate: is main usable enough to ship? (docs/guides/RELEASE_GATE.md)
+# Yunshu release gate: is main usable enough to ship? (frontend/docs/developers/release-gate.mdx)
 #
 #   zsh scripts/release/gate.sh                         # install, serve-27b, families, soak
 #   STAGE=install,serve-27b zsh scripts/release/gate.sh # any subset, comma-separated
@@ -309,7 +309,7 @@ if has soak || has soak-mmlu || has soak-realistic; then
   fi
 fi
 
-# ── 4b. agent-sessions: what long agent traffic does (docs/guides/RELEASE_GATE.md) ───
+# ── 4b. agent-sessions: what long agent traffic does (frontend/docs/developers/release-gate.mdx) ───
 # Each check starts its own server (isolated HOME, cold cache) on the installed binary and
 # ends with a RESULT PASS/FAIL line. The first three need the 27B; the stock-parity ones use small models.
 if has agent-sessions; then

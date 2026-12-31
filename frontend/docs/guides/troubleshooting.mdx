@@ -5,7 +5,7 @@ description: Fixes for common problems with installing, starting and calling Yun
 
 Start with `yunshu doctor`. Add `-m <model>` to check a model as well. It checks the platform, MLX and Metal, memory, settings, the models directory, the port and the login service, and prints a fix for each problem. It exits with status 1 when something blocks serving.
 
-```bash
+```bash runnable
 yunshu doctor -m <model>
 yunshu --json doctor -m <model>
 ```
@@ -159,7 +159,7 @@ Run `yunshu prepare <model>` once: it repacks the n-gram table (about 32 GB of d
 
 The prefix cache SSD tier (default `~/.yunshu/cache/apc`) has one budget per cache root and keeps a free-space reserve. When a write fails, spilling to disk pauses with one warning. `yunshu doctor` warns when the disk is short.
 
-```bash
+```bash runnable
 yunshu cache status        # entries per namespace, size and cap
 yunshu cache gc            # report what could be removed
 yunshu cache gc --apply    # remove truncated, corrupt and old-format entries, trim to the cap
@@ -171,7 +171,7 @@ yunshu cache gc --apply    # remove truncated, corrupt and old-format entries, t
 
 `yunshu diagnose bundle` writes a local diagnostics file with the version, platform, package versions, settings with secrets redacted, the doctor output, SSD cache state and recent error lines from the service log with their trace ids. It never contains prompts or completions and is never uploaded.
 
-```bash
+```bash runnable
 yunshu diagnose bundle --out yunshu-diagnostics.json
 ```
 

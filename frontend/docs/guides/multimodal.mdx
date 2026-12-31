@@ -53,3 +53,41 @@ For Realtime over WebSocket or WebRTC see [Transports](/docs/guides/transports).
 
 - Prefix reuse depends on the cache layout. Gemma 4 has scoped exact-window restore receipts; do not infer support for every rotating-cache model.
 - Qwen3-Omni repeated-image prefix reuse has scoped hit and miss parity receipts; combined image and audio cache reuse is unverified. See [Model support](/docs/guides/model-support).
+
+## Video and media limits
+
+A `video_url` part is sampled off the MLX thread. Qwen3-VL processors receive native video tensors and timestamps; other processors receive frame images. Mixed image and video input uses frame images.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `YUNSHU_VIDEO_FPS` | `0` | Use the processor's frame rate; Qwen3-VL uses 2 fps. |
+| `YUNSHU_VIDEO_MAX_FRAMES` | `0` | Use the processor's limit; Qwen3-VL permits 768. |
+| `YUNSHU_VIDEO_DECODE_MB` | `512` | Bound decoded RGB frames in MiB; reduce the sampled count to fit. |
+| `YUNSHU_MEDIA_MAX_VIDEO_BYTES` | `104857600` | Maximum referenced video bytes. |
+| `YUNSHU_MEDIA_MAX_IMAGE_BYTES` | `26214400` | Maximum referenced image bytes. |
+
+Qwen3.5-family models accept images and video but refuse audio input. Gemma 4 and Qwen3-Omni accept audio where their processors support it. `glm_ocr`, `phi3_v`, `florence2` and `moondream` use only the first image. Per-request LoRA is refused on VLM rows.
+
+## Retrieval token tasks
+
+BGE-M3 checkpoints with `sparse_linear` or `colbert_linear` heads support `/pooling` and `/v1/pooling`. `token_classify` returns per-token sparse scores; `token_embed` returns normalized ColBERT vectors. Safetensors heads take precedence over `.pt` (which needs PyTorch and is read on CPU with `weights_only=True`). Missing heads return `400`.
+
+```json
+{"model":"bge-m3","input":["A cat on a windowsill."],"task":"token_embed","encoding_format":"float"}
+```
+
+At most 32 nonempty texts of 8192 characters are accepted; `token_embed` has a combined 32768-character cap. Token-id input, base64 token output and the plugin task are unavailable. Dense sentence vectors remain on `/v1/embeddings`.
+
+## Memory
+
+Weights are only part of the required memory: activations and caches grow with input length and resolution. Qwen-Image 2.1 has about 31 GB of bf16 weights on disk. MiniMax-H3 releases its approximately 30 GB text encoder before the 20.5 GB denoising phase; video and audio decoders (about 5 GB and 0.6 GB) run separately. Only one video generation runs at once. Check fit with `yunshu doctor -m <model>` or the console Models page.
+
+{/* BEGIN model-table:modality */}
+| feature | image | video | audio in | omni speech | OCR |
+|---|---|---|---|---|---|
+| image / audio / video input (`media_input`) | engaged | engaged | na | engaged | partial |
+| prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | na | partial | engaged |
+| KV precision option (int8 / quantized) (`kv_precision`) | engaged | engaged | na | engaged | engaged |
+| MoE expert streaming (`expert_stream`) | partial | partial | na | engaged | na |
+| per-request LoRA (`lora_adapters`) | missing | missing | na | na | na |
+{/* END model-table:modality */}

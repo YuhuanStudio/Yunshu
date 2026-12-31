@@ -20,7 +20,7 @@ def test_notes_are_versioned_and_bounded():
     changelog = """## [Unreleased]
 Future changes
 ## [0.1.3] - 2026-10-03
-- Current changes [bench](docs/BENCHMARKS.md#results)
+- Current changes [bench](frontend/docs/guides/benchmarks.mdx#results)
 [Full changelog: draft](https://example.com/main)
 ## [0.1.2] - 2026-10-02
 Older changes
@@ -29,7 +29,7 @@ Older changes
     assert "Current changes" in notes
     assert "Future changes" not in notes and "Older changes" not in notes
     assert "example.com" not in notes
-    assert "/blob/v0.1.3/docs/BENCHMARKS.md#results" in notes
+    assert "/blob/v0.1.3/frontend/docs/guides/benchmarks.mdx#results" in notes
     assert 'python -m pip install --upgrade "yunshu[vision]==0.1.3"' in notes
     assert 'uv tool install --upgrade --python 3.14 "yunshu[vision]==0.1.3"' in notes
     assert "brew upgrade yuhuanstudio/tap/yunshu" in notes

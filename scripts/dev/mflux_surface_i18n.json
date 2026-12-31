@@ -1,0 +1,366 @@
+{
+  "zh-TW": {
+    "prompt": {
+      "label": "畫什麼",
+      "answer": "支援 — `prompt`"
+    },
+    "prompt_file": {
+      "label": "從檔案讀取文字",
+      "answer": "不提供 — 請由用戶端讀取檔案再送出 `prompt`"
+    },
+    "negative_prompt": {
+      "label": "圖片中不要出現什麼",
+      "answer": "Qwen-Image-2.1 支援；Z-Image-Turbo 沒有 guidance，回 `400`"
+    },
+    "guidance": {
+      "label": "文字影響的強度",
+      "answer": "Qwen-Image-2.1 用 `guidance_scale`；Z-Image-Turbo 回 `400`"
+    },
+    "steps": {
+      "label": "步數（品質與時間的取捨）",
+      "answer": "支援 — `num_inference_steps`：Z-Image Turbo 4，Qwen-Image-2.1 40/Turbo 8，Klein 4，Edit-2511 20，Ming 12；SeedVR2 固定為 1"
+    },
+    "seed": {
+      "label": "重現相同圖片",
+      "answer": "支援 — `seed`"
+    },
+    "count": {
+      "label": "一次多張圖片",
+      "answer": "支援 — `n`，最多 10"
+    },
+    "size": {
+      "label": "圖片寬高",
+      "answer": "支援 — `size`，單邊最多 2048 px"
+    },
+    "scheduler": {
+      "label": "雜訊排程",
+      "answer": "不提供 — 使用模型原本的排程"
+    },
+    "strength": {
+      "label": "結果偏離來源圖的程度",
+      "answer": "支援 — 編輯的 `denoise_strength`（0 保留來源，1 忽略來源）"
+    },
+    "references": {
+      "label": "編輯參考圖片",
+      "answer": "Qwen-Image-2.1 編輯最多 10 張圖片"
+    },
+    "references_redux": {
+      "label": "不同權重的多圖混合",
+      "answer": "尚未提供"
+    },
+    "mask": {
+      "label": "只修改部分圖片",
+      "answer": "支援 — 編輯的 `mask`，透明區域重新繪製"
+    },
+    "snapback": {
+      "label": "把沒改動的區域放回來源",
+      "answer": "尚未提供"
+    },
+    "auto_mask": {
+      "label": "依文字選區而不畫遮罩",
+      "answer": "尚未提供 — 自行繪製遮罩"
+    },
+    "outpaint": {
+      "label": "擴展圖片邊緣",
+      "answer": "尚未提供"
+    },
+    "upscale_softness": {
+      "label": "放大前先平滑來源",
+      "answer": "支援 — SeedVR2 編輯的 `softness`，0 到 1（預設 0）；這是預先縮小取樣，不是擴圖"
+    },
+    "control": {
+      "label": "構圖的草圖、邊緣或深度圖",
+      "answer": "支援 — `control_image` 和 `control_scale`，自行提供邊緣、深度或姿態圖"
+    },
+    "control_weights": {
+      "label": "選擇控制檔",
+      "answer": "支援 — 模型目錄的 `*controlnet*.safetensors`"
+    },
+    "control_output": {
+      "label": "儲存計算的邊緣或深度圖",
+      "answer": "尚未提供 — 引擎不執行前處理器，請自行製作"
+    },
+    "depth": {
+      "label": "深度圖",
+      "answer": "尚未提供 — 自行以 `control_image` 傳入深度圖"
+    },
+    "lora": {
+      "label": "風格或角色附加權重",
+      "answer": "支援 — 文字中的 `<lora:name:scale>` 或 `load_lora_adapter`"
+    },
+    "lora_bake": {
+      "label": "把附加權重融合進模型",
+      "answer": "尚未提供"
+    },
+    "step_cache": {
+      "label": "跳過步驟加速（會失去細節）",
+      "answer": "尚未提供 — 會失去細節，有損捷徑不會預設開啟"
+    },
+    "kv_cache": {
+      "label": "在步驟間重用注意力",
+      "answer": "尚未提供"
+    },
+    "vae_tiling": {
+      "label": "分塊產生大圖",
+      "answer": "超過一百萬像素時自動分塊，讓同時進行的聊天可繼續"
+    },
+    "precision": {
+      "label": "運算精度",
+      "answer": "不提供 — 使用檢查點原本的精度"
+    },
+    "small_parts": {
+      "label": "較小的解碼器或文字編碼器（會失去細節）",
+      "answer": "尚未提供 — 會失去細節"
+    },
+    "prompt_enhance": {
+      "label": "先用模型改寫文字",
+      "answer": "支援 — Qwen-Image-2.1（一般／Turbo）的 `enhance_prompt: true` 使用已載入編碼器；需明確啟用，不能與 `control_image` 合用，其他模型明確拒絕"
+    },
+    "verify": {
+      "label": "檢查圖片並重試",
+      "answer": "尚未提供"
+    },
+    "captions": {
+      "label": "在圖中繪製文字",
+      "answer": "尚未提供"
+    },
+    "alpha": {
+      "label": "透明背景",
+      "answer": "Qwen-Image-2.1 支援 — `background: transparent`"
+    },
+    "pixel_decode": {
+      "label": "像素空間解碼器",
+      "answer": "尚未提供"
+    },
+    "concept": {
+      "label": "模型注意位置的熱圖",
+      "answer": "尚未提供"
+    },
+    "try_on": {
+      "label": "替照片中的人試穿衣服",
+      "answer": "尚未提供"
+    },
+    "preset": {
+      "label": "具名設定組",
+      "answer": "尚未提供"
+    },
+    "model": {
+      "label": "模型檔案",
+      "answer": "支援 — `model`"
+    },
+    "quantize": {
+      "label": "載入時縮小權重",
+      "answer": "支援 — `YUNSHU_IMAGE_QUANTIZE`（或檢查點 `model_settings.json` 的 `quantize`），4 或 8；需明確啟用，檔案已有的量化精度優先，不改寫磁碟，統計回報實際模式"
+    },
+    "memory": {
+      "label": "記憶體上限",
+      "answer": "不提供 — 引擎記憶體帳本與圖片層快取上限統一管理"
+    },
+    "model_stream": {
+      "label": "執行時從 SSD 讀取模型層",
+      "answer": "尚未提供"
+    },
+    "battery": {
+      "label": "電量不足時停止繪圖",
+      "answer": "尚未提供"
+    },
+    "output": {
+      "label": "寫入指定檔案",
+      "answer": "不提供 — 回應傳回圖片（b64_json 或 url），伺服器不寫入呼叫者指定路徑"
+    },
+    "metadata": {
+      "label": "圖片內保存的設定",
+      "answer": "支援 — 請求的 `embed_metadata` 或 `YUNSHU_IMAGE_METADATA`；需明確啟用，分享檔案也會分享其中提示"
+    },
+    "preview": {
+      "label": "中途步驟圖片",
+      "answer": "Z-Image 和 Qwen-Image-2.1（一般／Turbo）支援：進度串流的 `preview_interval`，或生成的 `stream` 與 `partial_images`；其他宣告模型只送出完成圖片"
+    },
+    "tooling": {
+      "label": "mflux 自己的指令工具",
+      "answer": "不提供 — 這些是 mflux 自己的補全、檢查、資料庫、轉換與訓練指令選項"
+    }
+  },
+  "zh-CN": {
+    "prompt": {
+      "label": "画什么",
+      "answer": "支援 — `prompt`"
+    },
+    "prompt_file": {
+      "label": "从档案读取文字",
+      "answer": "不提供 — 请由用户端读取档案再送出 `prompt`"
+    },
+    "negative_prompt": {
+      "label": "图片中不要出现什么",
+      "answer": "Qwen-Image-2.1 支援；Z-Image-Turbo 没有 guidance，回 `400`"
+    },
+    "guidance": {
+      "label": "文字影响的强度",
+      "answer": "Qwen-Image-2.1 用 `guidance_scale`；Z-Image-Turbo 回 `400`"
+    },
+    "steps": {
+      "label": "步数（品质与时间的取舍）",
+      "answer": "支援 — `num_inference_steps`：Z-Image Turbo 4，Qwen-Image-2.1 40/Turbo 8，Klein 4，Edit-2511 20，Ming 12；SeedVR2 固定为 1"
+    },
+    "seed": {
+      "label": "重现相同图片",
+      "answer": "支援 — `seed`"
+    },
+    "count": {
+      "label": "一次多张图片",
+      "answer": "支援 — `n`，最多 10"
+    },
+    "size": {
+      "label": "图片宽高",
+      "answer": "支援 — `size`，单边最多 2048 px"
+    },
+    "scheduler": {
+      "label": "杂讯排程",
+      "answer": "不提供 — 使用模型原本的排程"
+    },
+    "strength": {
+      "label": "结果偏离来源图的程度",
+      "answer": "支援 — 编辑的 `denoise_strength`（0 保留来源，1 忽略来源）"
+    },
+    "references": {
+      "label": "编辑参考图片",
+      "answer": "Qwen-Image-2.1 编辑最多 10 张图片"
+    },
+    "references_redux": {
+      "label": "不同权重的多图混合",
+      "answer": "尚未提供"
+    },
+    "mask": {
+      "label": "只修改部分图片",
+      "answer": "支援 — 编辑的 `mask`，透明区域重新绘制"
+    },
+    "snapback": {
+      "label": "把没改动的区域放回来源",
+      "answer": "尚未提供"
+    },
+    "auto_mask": {
+      "label": "依文字选区而不画遮罩",
+      "answer": "尚未提供 — 自行绘制遮罩"
+    },
+    "outpaint": {
+      "label": "扩展图片边缘",
+      "answer": "尚未提供"
+    },
+    "upscale_softness": {
+      "label": "放大前先平滑来源",
+      "answer": "支援 — SeedVR2 编辑的 `softness`，0 到 1（预设 0）；这是预先缩小取样，不是扩图"
+    },
+    "control": {
+      "label": "构图的草图、边缘或深度图",
+      "answer": "支援 — `control_image` 和 `control_scale`，自行提供边缘、深度或姿态图"
+    },
+    "control_weights": {
+      "label": "选择控制档",
+      "answer": "支援 — 模型目录的 `*controlnet*.safetensors`"
+    },
+    "control_output": {
+      "label": "储存计算的边缘或深度图",
+      "answer": "尚未提供 — 引擎不执行前处理器，请自行制作"
+    },
+    "depth": {
+      "label": "深度图",
+      "answer": "尚未提供 — 自行以 `control_image` 传入深度图"
+    },
+    "lora": {
+      "label": "风格或角色附加权重",
+      "answer": "支援 — 文字中的 `<lora:name:scale>` 或 `load_lora_adapter`"
+    },
+    "lora_bake": {
+      "label": "把附加权重融合进模型",
+      "answer": "尚未提供"
+    },
+    "step_cache": {
+      "label": "跳过步骤加速（会失去细节）",
+      "answer": "尚未提供 — 会失去细节，有损捷径不会预设开启"
+    },
+    "kv_cache": {
+      "label": "在步骤间重用注意力",
+      "answer": "尚未提供"
+    },
+    "vae_tiling": {
+      "label": "分块产生大图",
+      "answer": "超过一百万像素时自动分块，让同时进行的聊天可继续"
+    },
+    "precision": {
+      "label": "运算精度",
+      "answer": "不提供 — 使用检查点原本的精度"
+    },
+    "small_parts": {
+      "label": "较小的解码器或文字编码器（会失去细节）",
+      "answer": "尚未提供 — 会失去细节"
+    },
+    "prompt_enhance": {
+      "label": "先用模型改写文字",
+      "answer": "支援 — Qwen-Image-2.1（一般／Turbo）的 `enhance_prompt: true` 使用已载入编码器；需明确启用，不能与 `control_image` 合用，其他模型明确拒绝"
+    },
+    "verify": {
+      "label": "检查图片并重试",
+      "answer": "尚未提供"
+    },
+    "captions": {
+      "label": "在图中绘制文字",
+      "answer": "尚未提供"
+    },
+    "alpha": {
+      "label": "透明背景",
+      "answer": "Qwen-Image-2.1 支援 — `background: transparent`"
+    },
+    "pixel_decode": {
+      "label": "像素空间解码器",
+      "answer": "尚未提供"
+    },
+    "concept": {
+      "label": "模型注意位置的热图",
+      "answer": "尚未提供"
+    },
+    "try_on": {
+      "label": "替照片中的人试穿衣服",
+      "answer": "尚未提供"
+    },
+    "preset": {
+      "label": "具名设定组",
+      "answer": "尚未提供"
+    },
+    "model": {
+      "label": "模型档案",
+      "answer": "支援 — `model`"
+    },
+    "quantize": {
+      "label": "载入时缩小权重",
+      "answer": "支援 — `YUNSHU_IMAGE_QUANTIZE`（或检查点 `model_settings.json` 的 `quantize`），4 或 8；需明确启用，档案已有的量化精度优先，不改写磁碟，统计回报实际模式"
+    },
+    "memory": {
+      "label": "记忆体上限",
+      "answer": "不提供 — 引擎记忆体帐本与图片层快取上限统一管理"
+    },
+    "model_stream": {
+      "label": "执行时从 SSD 读取模型层",
+      "answer": "尚未提供"
+    },
+    "battery": {
+      "label": "电量不足时停止绘图",
+      "answer": "尚未提供"
+    },
+    "output": {
+      "label": "写入指定档案",
+      "answer": "不提供 — 回应传回图片（b64_json 或 url），伺服器不写入呼叫者指定路径"
+    },
+    "metadata": {
+      "label": "图片内保存的设定",
+      "answer": "支援 — 请求的 `embed_metadata` 或 `YUNSHU_IMAGE_METADATA`；需明确启用，分享档案也会分享其中提示"
+    },
+    "preview": {
+      "label": "中途步骤图片",
+      "answer": "Z-Image 和 Qwen-Image-2.1（一般／Turbo）支援：进度串流的 `preview_interval`，或生成的 `stream` 与 `partial_images`；其他宣告模型只送出完成图片"
+    },
+    "tooling": {
+      "label": "mflux 自己的指令工具",
+      "answer": "不提供 — 这些是 mflux 自己的补全、检查、资料库、转换与训练指令选项"
+    }
+  }
+}

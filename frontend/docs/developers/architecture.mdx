@@ -28,7 +28,7 @@ client ── HTTP ──> middleware ──> router ──> engine dispatch
                               one MLX thread, one Metal stream
 ```
 
-1. **Middleware** authenticates the request (a token is required only when `YUNSHU_AUTH_TOKEN` is set), assigns an `X-Request-Id`, records metrics and watches for client disconnects, which cancel the generation.
+1. **Middleware** authenticates tokens and named API keys, checks scopes and quotas, assigns `X-Request-Id` and records metrics. The local-operator rules are in [Authentication](/docs/guides/auth-and-keys). A disconnect can retain an orphan for a matching retry; explicit cancellation stops immediately.
 2. **A router** validates the body against its dialect's schema, normalizes it (null fields mean unset, `guided_*` and `structured_outputs` fold into one constraint form, tool choice is validated) and turns it into one internal generation request.
 3. **Engine dispatch** looks up the model (`ModelManager` loads models lazily, evicts by LRU under memory pressure and can pin models) and hands the request to the engine for its type.
 4. The engine returns tokens; the gateway turns them into the dialect's response or stream, including usage, tool-call blocks, reasoning split and the additive `x_yunshu` fields.
@@ -39,12 +39,12 @@ All GPU work runs on **one MLX thread**: a global single-worker executor owns a 
 
 ### batch runner
 
-Every model (`Engine`, vision-language or text-only) runs on the batch runner (`batch_runner.py`), built by `runner_build.build_batch_runner`, which hosts the round driver. The driver serves every row through one of three model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
+Every model (`Engine`, vision-language or text-only) runs on the batch runner (`batch_runner.py`), built by `runner_build.build_batch_runner`, which hosts the round driver. The driver serves every row through one of four model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), the structurally selected dense text layer, and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
 
 - **Continuous batching** with per-request sampling parameters and seeds (`RowSampler`). Prefill is admitted one request at a time and interleaved with decode of the other rows.
-- **Prefix cache (APC)** for every family without a sliding-window cache, using exact checkpoints for hybrid models, image-pixel and audio-feature keys for media, and an optional SSD tier. See [Prompt caching](/docs/guides/prompt-caching).
+- **Prefix cache (APC)** for cache plans whose components snapshot, clone and restore. This includes supported windowed and pooled caches; it is not a model-name exclusion. Media hashes are part of the key. See [Prefix cache](/docs/internals/prefix-cache).
 - **Image, audio and video input** through the media preparation step of the runner.
-- **Speculative decoding** for the Qwen3.5 family only (see below).
+- **Speculation** on declared packed MTP/DFlash paths and eligible opt-in generic or dense rows. See [Speculative decoding](/docs/internals/speculative-decoding).
 - LoRA adapters and custom logits processors are rejected for VLMs.
 
 The runner only yields token ids. Detokenizing, stop strings, thinking state and delivery to the HTTP layer stay in `Engine`, so every text path reports results the same way.
@@ -57,7 +57,7 @@ The runner only yields token ids. Detokenizing, stop strings, thinking state and
 
 ## Prefix cache
 
-Both paths reuse the KV cache of an earlier prompt that shares a prefix with the new one. The batch runner's APC stores exact checkpoints (attention KV plus recurrent state at a token position), keeps a head checkpoint per distinct system-prompt-plus-tools, supersedes older checkpoints of the same conversation, and writes evicted checkpoints to an SSD tier that survives restarts. Exact-window restore is checkpoint-specific; Gemma 4 has scoped parity receipts, without certifying every sliding-window model. The lossless and lossy options, and what appears in usage, are described in [Prompt caching](/docs/guides/prompt-caching).
+The shared runner reuses the KV cache of an earlier prompt that shares a prefix with the new one. The batch runner's APC stores exact checkpoints (attention KV plus recurrent state at a token position), keeps a head checkpoint per distinct system-prompt-plus-tools, supersedes older checkpoints of the same conversation, and writes evicted checkpoints to an SSD tier that survives restarts. Exact-window restore is checkpoint-specific; Gemma 4 has scoped parity receipts, without certifying every sliding-window model. The lossless and lossy options, and what appears in usage, are described in [Prompt caching](/docs/guides/prompt-caching).
 
 ## Speculative decoding
 
@@ -66,11 +66,11 @@ For the Qwen3.5 family on the batch runner (model types `qwen3_5`, `qwen3_6` and
 - **MTP**: draft with the checkpoint's own multi-token-prediction head. This is the default (`YUNSHU_MTP`), with a default block of 6 tokens (`YUNSHU_MTP_BLOCK_SIZE`).
 - **DFlash**: draft with an external block-diffusion drafter. `YUNSHU_DRAFT` points at a drafter directory, forces `mtp`, or turns drafting `off`; when unset, a matching drafter found in the models directory or the Hugging Face cache is used.
 
-Speculative decoding runs on the round driver's packed rows, so concurrent requests draft too. Other model families use the generic paths without speculation.
+Speculative decoding runs on the round driver's packed rows, so concurrent requests draft too. Generic and dense layers can use eligible opt-in drafters; their cache and processor contracts decide whether a row drafts.
 
 ### Batch-invariant kernels and the lossless guarantee
 
-The guarantee Yunshu makes is: **with speculative decoding on, greedy output is token-identical to the same engine with it off.** To get it, every target-model matmul for decode (one row) and verify (a few rows) goes through one kernel whose per-row result does not depend on how many rows share the call, and the attention and GatedDeltaNet verify paths are bit-exact against single-row decode. Only modules the engine marks as targets are rerouted; draft models keep stock kernels. Prefill chunks keep the stock kernels.
+The guarantee Yunshu makes is: **with speculative decoding on, greedy output is token-identical to the same engine with it off.** To get it, every target-model matmul for decode (one row) and verify (a few rows) goes through one kernel whose per-row result does not depend on how many rows share the call, and the attention and GatedDeltaNet verify paths are bit-exact against single-row decode. Only modules the engine marks as targets are rerouted; draft models keep stock kernels. Prefill uses the selected prefill kernels; qualified paths install split-invariant prefill.
 
 What the guarantee does not say: the output is not required to be bit-identical to stock MLX single-row decoding. Different reductions move logits by rounding-level amounts, and that drift is expected. The kernels are Metal kernels compiled at runtime (`mx.fast.metal_kernel`) and live in `python/yunshu_engine/kernels/`; some are vendored or derived from other projects, tracked in [Upstream tracking](/docs/developers/upstream-tracking). A custom kernel is adopted only when a same-checkpoint end-to-end comparison shows a real win with identical (or tolerance-checked) output; see [Verification](/docs/developers/verification).
 

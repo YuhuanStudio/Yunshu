@@ -101,9 +101,70 @@ Yunshu 加载 MLX 检查点。它会根据文件夹中的文件和 `config.json`
 
 默认是 `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp`（磁盘 77 GB，n-gram embedding 从 SSD 读取）；`Jundot/Qwen3.8-Flash-Next-oQ3e-mtp`（86 GB）精度更高。`yunshu prepare <model>` 把该表重新封装一次，加快冷启动。内存与速度见[性能实测](/docs/guides/benchmarks)。
 
+较早的 MiniCPM 速度与记忆体结果、Flash-Next 储存测量和 Omni 快取记录保留于[模型验证参考](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/MODEL_SUPPORT_2026-12-31.md)，以各自记载的检查点与测试限制为准。
+
 ## 相关页面
 
 - [结构化输出](/docs/guides/structured-output)
 - [提示缓存](/docs/guides/prompt-caching)
 - [CLI 参考](/docs/guides/cli)
 - [故障排查](/docs/guides/troubleshooting)
+
+## Family x feature matrix
+
+{/* BEGIN model-table:serving */}
+| feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
+|---|---|---|---|
+| prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | engaged |
+| cache hit equals cold prefill (stride rule) (`prefill_stride_rule`) | engaged | engaged | engaged |
+| split-invariant prefill (`split_invariant_prefill`) | engaged | engaged | na |
+| KV precision option (int8 / quantized) (`kv_precision`) | engaged | na | engaged |
+| drafter families beyond MTP / DFlash (`draft_family_coverage`) | na | engaged | partial |
+| speculative decode with concurrent rows (`spec_under_concurrency`) | engaged | engaged | engaged |
+| n-gram speculation (`ngram_spec`) | na | na | engaged |
+| jump-forward (constrained decoding) (`jump_forward`) | engaged | engaged | engaged |
+| per-request LoRA (`lora_adapters`) | na | missing | engaged |
+| image / audio / video input (`media_input`) | engaged | engaged | engaged |
+| MoE expert streaming (`expert_stream`) | engaged | engaged | engaged |
+| PLE rows from SSD (`ple_ssd_rows`) | engaged | engaged | engaged |
+{/* END model-table:serving */}
+
+{/* BEGIN model-table:settings-models */}
+| setting | default | choices | stability |
+|---|---|---|---|
+| `YUNSHU_DRAFT` | unset |  | stable |
+| `YUNSHU_MTP` | `True` |  | stable |
+| `YUNSHU_MTP_BLOCK_SIZE` | unset |  | stable |
+| `YUNSHU_DRAFT_BITS` | `8` |  | stable |
+| `YUNSHU_GENERIC_HEAD` | `off` | `off`, `request`, `default` | stable |
+| `YUNSHU_NGRAM_DEFAULT` | `False` |  | stable |
+| `YUNSHU_PLE_STORAGE` | `auto` | `auto`, `ssd`, `ssd-rows`, `memory` | stable |
+| `YUNSHU_YARN_FACTOR` | `1.0` |  | stable |
+{/* END model-table:settings-models */}
+
+## 逐检查点测试
+
+这是已记录的真实伺服器测试，并非对所有功能的保证。`not run` 表示没有完成测试，`untested` 表示模型未宣告该能力。MiniCPM 列测于 2026-12-30，其他列为较早的记录。
+
+| Checkpoint | Family and path | Load | Chat | Stream | Tools | Vision | Notes |
+|---|---|---|---|---|---|---|---|
+| `Qwen3.8-27B oQ4e-mtp` | qwen3_5 (round driver, tuned) | not run | not run | not run | not run | not run | 未执行 |
+| `Qwen3.8-27B MLX-4bit (third-party build)` | qwen3_5 (round driver) | not run | not run | not run | not run | not run | 未执行 |
+| `qwen3.8-27b-4bit (kapitsa)` | qwen3_5 (round driver) | not run | not run | not run | not run | not run | 未执行 |
+| `openjev-MLX-4bit` | qwen3_5 (round driver) | pass | pass | pass | pass | untested | 未宣告图片输入 |
+| `Qwen3.5-9B-MLX-4bit` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen3.5-2B-MLX-bf16` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen3.5-0.8B-MLX-bf16` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen2.5-3B-Instruct-4bit` | qwen2 (text-only, round driver) | pass | pass | pass | pass | untested | 未宣告图片输入 |
+| `gemma-4-e4b-it-bf16` | gemma4 (round driver) | pass | pass | pass | pass | pass |  |
+| `gemma-4-e2b-it-4bit` | gemma4 (round driver) | pass | pass | pass | FAIL | pass | 请见下列限制 |
+| `Qwen3-Omni-30B-A3B-Instruct-4bit` | qwen3_omni_moe (round driver) | pass | pass | pass | pass | pass |  |
+| `Nemotron-3-Nano-Omni-30B-A3B-4bit` | nemotron_h_nano_omni (round driver) | pass | pass | pass | pass | pass |  |
+| `d1-3B` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
+| `d1-3B-MLX-8bit` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
+| `Lance-3B-bf16` | qwen2_5_vl image specialist | FAIL | untested | untested | untested | untested | 未宣告图片输入 |
+| `MiniCPM5-2B-mlx-4Bit` | `llama` (generic layer, an OpenBMB model) | pass | pass | pass | pass | untested | 未宣告图片输入 |
+| `MiniCPM-V-4.6-4bit` | `minicpmv4_6` (generic layer) | pass | pass | pass | pass | pass |  |
+| `MiniCPM-V-4.7-1B-4bit` | `minicpmv4_7` (generic layer) | pass | pass | pass | pass | pass |  |
+
+Gemma 4 E2B 4-bit 未通过强制工具测试；E4B 接受 `auto`，但拒绝强制 `tool_choice`。Lance-3B 在该次测试未就绪。Gemma 4 E4B 4-bit 音讯输入请把文字放在录音之前：40 段 LibriSpeech 测得文字在前的字错率为 0.052，音讯在前为 0.126；原生 mlx-vlm 也相近。

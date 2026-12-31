@@ -11,7 +11,7 @@ and forwarded as JSON messages. Two wire dialects share the machinery:
   WebSocket mode -- ``response.create`` in, raw ``response.*`` events out,
   ``stream_id`` lanes (FIFO within a lane, parallel across lanes).
 
-See docs/guides/TRANSPORTS.md.
+See frontend/docs/guides/transports.mdx.
 """
 
 from __future__ import annotations

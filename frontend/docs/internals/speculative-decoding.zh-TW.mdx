@@ -70,7 +70,7 @@ flowchart TD
 ## 限制
 
 - 無損保證不涵蓋 `YUNSHU_DRAFT_MODEL`：其輸出可能與一般解碼不同。見[可能改變輸出的選項](/docs/guides/options)。
-- 封裝層（Qwen3.5 系列、Flash-Next）起草；其他 VLM 系列使用 generic 層，直接解碼不起草。
+- Packed layer 使用宣告的 MTP 或 DFlash 路徑。Generic 與 dense 列只使用符合資格、明確啟用的草稿；不支援的快取或處理器維持一般解碼。
 - 不在 driver 可逐 window row 套用的集合內的 processor、XTC 取樣與非 invariant guide 的 row，每輪只解碼一個 token，不起草。
 - Apple Paravirtual Metal 主機使用 generic 層，沒有推測。
 - VLM 會拒絕 LoRA adapter 與自訂 logits processor，而不適合起草（not draft-safe）的 processor 會讓該 row 不起草。
@@ -78,3 +78,9 @@ flowchart TD
 ## 如何驗證
 
 計數器可由 `GET /v1/yunshu/spec-decode`、Prometheus 的 `yunshu_spec_decode_*` 指標取得，每個請求的資料在 `x_yunshu.speculative`。啟動日誌會印出所選路徑（「Speculative decoding: ...」）。一致性由 `yunshu-verify ab` 工具檢查（見[驗證](/docs/developers/verification)）；相關單元測試有 `tests/unit/test_spec_off_invariant.py`、`tests/unit/test_spec_select.py`、`tests/unit/test_dflash_draft.py`。實測的解碼數字見[基準測試](/docs/guides/benchmarks)。
+
+## 其他草稿選項
+
+Flash-Next 的 `YUNSHU_DRAFT=dmtp` 需要 MTP head 和相符的 DFlash2 草稿模型。它依近期每毫秒提交 token 數選擇輪次，並偶爾重試另一種。它不訓練 adapter，每個草稿仍由目標模型驗證。`yunshu tune spec <model>` 會測量可用模式。
+
+`YUNSHU_GENERIC_HEAD=off` 不載入檢查點草稿 head。`request` 載入已宣告的 head，只在請求設定 `spec_decode` 時使用；`default` 也為 greedy 列啟用。已宣告 head 包含 DeepSeek-V4-Flash DSpark 與 GLM-5.3 MTP。Generic layer 的驗證視窗讓每個位置使用單 token 運算；實測家族有範圍明確的一致性測試，並非對每個上游架構的保證。

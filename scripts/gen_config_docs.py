@@ -1,4 +1,4 @@
-"""Generate docs/CONFIGURATION.md from the settings registry.
+"""Generate the three configuration pages and their repository compatibility pointer.
 
 uv run python scripts/gen_config_docs.py          # write the file
 uv run python scripts/gen_config_docs.py --check  # exit 1 if out of date
@@ -6,6 +6,7 @@ uv run python scripts/gen_config_docs.py --check  # exit 1 if out of date
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -114,7 +115,9 @@ def render() -> str:
         if not rows:
             continue
         out.append(f"### {cat}\n")
-        out.append("| Setting | Type | Default | Default source | Applies | Description |")
+        out.append(
+            "| Setting | Type | Default | Default source | Applies | Description |"
+        )
         out.append("|---|---|---|---|---|---|")
         for s in rows:
             out.append(
@@ -141,7 +144,9 @@ def render() -> str:
                     f"| {_cell(s.decide)} | {s.added} |"
                 )
         else:
-            out.append("| Setting | Type | Default | Default source | Applies | Description |")
+            out.append(
+                "| Setting | Type | Default | Default source | Applies | Description |"
+            )
             out.append("|---|---|---|---|---|---|")
             for s in rows:
                 out.append(
@@ -151,18 +156,33 @@ def render() -> str:
     return "\n".join(out).rstrip("\n") + "\n"
 
 
+def pointer() -> str:
+    return "# Configuration\n\nRead the [configuration guide](../frontend/docs/guides/configuration.mdx) for settings, defaults and precedence.\n"
+
+
+def configuration_pages(*, check: bool) -> int:
+    spec = importlib.util.spec_from_file_location(
+        "frontend_gen_docs_config", ROOT / "frontend/scripts/gen_docs_config.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.main(check=check)
+
+
 def main() -> int:
-    text = render()
-    if "--check" in sys.argv:
+    text = pointer()
+    check = "--check" in sys.argv
+    if check:
         if not OUT.exists() or OUT.read_text() != text:
             print(
                 f"{OUT.relative_to(ROOT)} is out of date; run scripts/gen_config_docs.py"
             )
             return 1
-        return 0
+        return configuration_pages(check=True)
     OUT.write_text(text)
     print(f"wrote {OUT.relative_to(ROOT)}")
-    return 0
+    return configuration_pages(check=False)
 
 
 if __name__ == "__main__":

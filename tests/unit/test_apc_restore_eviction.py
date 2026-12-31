@@ -1,7 +1,7 @@
 """Rapid-MLX 66b39f56 re-check: a restore evicts other HOT entries before the one it restores from,
 and the restored cache is independent of the stored one.
 
-Known and documented (docs/guides/KV_CACHE_MATRIX.md): when the restore cannot get room at all
+Known and documented (frontend/docs/internals/prefix-cache.mdx): when the restore cannot get room at all
 (nothing but the source left and still no headroom), upstream ``_make_room`` evicts the source too
 (spilled to the SSD tier when there is one) and then refuses. That case is pinned here as it is,
 so a change to it is deliberate.

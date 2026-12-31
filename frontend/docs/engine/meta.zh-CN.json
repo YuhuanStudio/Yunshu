@@ -5,14 +5,14 @@
   "../getting-started/models",
   "../guides/model-support",
   "../guides/minicpm-o",
-  "../getting-started/service",
   "../guides/cli",
   "../guides/configuration",
+  "../getting-started/service",
   "../guides/options",
-  "../guides/features",
   "../guides/telemetry",
   "../guides/debugging",
   "../guides/troubleshooting",
+  "../guides/features",
   "../guides/benchmarks"
  ]
 }

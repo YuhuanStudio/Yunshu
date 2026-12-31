@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 
@@ -83,9 +84,22 @@ def test_structure_detects_reordered_sections_and_missing_code():
     assert readme_structure(base) != readme_structure("## A\n## B\n")
 
 
-@pytest.mark.parametrize("path", DOCS, ids=lambda p: str(p.relative_to(ROOT)))
+@pytest.mark.parametrize(
+    "path",
+    DOCS + sorted((ROOT / "frontend/docs").rglob("*.mdx")),
+    ids=lambda p: str(p.relative_to(ROOT)),
+)
 def test_public_settings_are_registered(path):
     names = set(re.findall(r"\bYUNSHU_[A-Z][A-Z_0-9]+\b", path.read_text()))
+    if path.name.startswith("upgrade"):
+        retired = {
+            "YUNSHU_ALLOW_AUTO_LOAD",
+            "YUNSHU_AUXILIARY_SCHEDULING",
+            "YUNSHU_DIFFUSION_SCHEDULER",
+            "YUNSHU_SHARED_PREFIX",
+        }
+        assert not retired & settings.REGISTRY.keys()
+        names -= retired
     assert not names - settings.REGISTRY.keys(), (
         path,
         names - settings.REGISTRY.keys(),
@@ -143,14 +157,11 @@ def test_documented_endpoints_exist(path, routes):
             "/v1/uploads": "not applicable",
             "/api/v1/gw/monitoring/prometheus": "Was",
         },
-        "PROMPT_CACHING_APIS.md": {"/v1/cachedContents": "no longer offers"},
         # Answered by the console process (yunshu console), not by the engine's own app.
         "CONSOLE.md": {
             "/v1/yunshu/console": "console process",
             "/v1/yunshu/metrics/history": "console process",
         },
-        # The embedded agent's routes are the console process's too.
-        "EMBEDDED_AGENT.md": {"/v1/yunshu/agent/": "console process"},
     }.get(path.name, {})
     mentions = endpoint_mentions(text)
     for endpoint, explanation in exceptions.items():
@@ -278,8 +289,39 @@ def test_memory_unit_contract_is_documented(name):
     # source-scan: the guide's wording of the unit contract is the thing under test
     from yunshu_engine.units import GIB
 
-    text = (ROOT / "docs/guides" / name).read_text()
+    path = ROOT / (
+        "frontend/docs/api/extensions.mdx"
+        if name == "API_EXTENSIONS.md"
+        else "docs/guides/API_SURFACE.md"
+    )
+    text = path.read_text()
     assert GIB == 1024**3
     assert "1 GiB = 1024^3 bytes" in text
     assert "`*_bytes`" in text
     assert "128.0" in text
+
+
+def test_corpus_reads_canonical_guide_content_once_instead_of_pointers(
+    tmp_path, monkeypatch
+):
+    spec = importlib.util.spec_from_file_location(
+        "quality_corpus_builder", ROOT / "scripts/data/build_quality_corpus.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    (tmp_path / "docs/guides").mkdir(parents=True)
+    (tmp_path / "frontend/docs/guides").mkdir(parents=True)
+    (tmp_path / "docs/guides/A.md").write_text("# A\n\nRead the current guide.\n")
+    (tmp_path / "docs/guides/B.md").write_text("# B\n\nRead the current guide.\n")
+    body = "Current guide content. " * 200
+    (tmp_path / "frontend/docs/guides/a.mdx").write_text(body)
+    (tmp_path / "docs/doc_sources.json").write_text(
+        json.dumps(
+            {
+                "docs/guides/A.md": "frontend/docs/guides/a.mdx",
+                "docs/guides/B.md": "frontend/docs/guides/a.mdx",
+            }
+        )
+    )
+    assert module.sources("prose", tmp_path / "unused") == [body]

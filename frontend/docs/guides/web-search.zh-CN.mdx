@@ -25,7 +25,7 @@ description: 服务器端的 web_search 与 web_fetch 工具、背后的搜索�
 
 | 值 | 行为 |
 |---|---|
-| `auto` | 同时运行免密钥来源（Wikipedia，以及天气与新闻源；启用下表中的开关后还包括 DuckDuckGo HTML）以及所有已配置凭证的来源。结果会去重并以 reciprocal-rank fusion 融合；每个来源都有健康度退避，失败的来源不会一直拖慢查找 |
+| `auto` | 先并行查询免费来源；结果少于三笔才查询计费提供者。结果去重并融合排名，来源失败时会退避。 |
 | `none` | 停用服务器端搜索。声明了搜索工具的请求会得到 `unavailable` 工具错误 |
 | `searxng`、`brave`、`tavily`、`exa`、`serper`、`perplexity`、`mojeek`、`marginalia`、`ddg_html`、`wikipedia`、`mwmbl` | 只使用指定的来源 |
 
@@ -155,6 +155,12 @@ const result = await client.search("MLX inference");
 | 网域过滤（`allowed_domains`、`blocked_domains`） | <Support status="partial">由服务器应用在结果上；Responses 支持 `allowed_domains`</Support> |
 | 脱机搜索 | <Support status="unsupported">搜索一定需要网络；要停用请用 `none`</Support> |
 | Tavily API 的图片搜索 | <Support status="partial">只能通过已配置的 SearXNG 或 Brave 来源</Support> |
+
+## 免费来源与付费备援
+
+`auto` 会先并行查询免费来源。只有免费来源少于三笔结果时，才查询按量计费的提供者（Tavily、Brave、Exa、Serper、Perplexity 与 Mojeek）。`YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT` 预设限制每个计费提供者每天 30 次；`0` 取消上限。次数会跨重新启动保存。
+
+设定 → 网页搜寻显示今日次数、提供者条款、健康状态与最近错误。`YUNSHU_WEB_SEARCH_DISABLED` 可停用指定提供者；金钥栏位只写不读。`GET /v1/yunshu/search/providers` 读取清单，`POST /v1/yunshu/search/test` 测试单一提供者。
 
 ## 相关页面
 

@@ -498,7 +498,7 @@ class ModelCard:
     request_parameters: dict = field(default_factory=dict)
     speculative: dict = field(default_factory=lambda: {"available": False})
     prefix_cache: dict = field(default_factory=lambda: {"supported": False})
-    # Where the model sits in docs/guides/MODEL_SUPPORT.md: {"tier": key, "label": text}.
+    # Where the model sits in frontend/docs/guides/model-support.mdx: {"tier": key, "label": text}.
     support: dict = field(default_factory=dict)
     # Runtime facts of a loaded engine: {"layer", "drafter": {"in_use", "kind"}, "expert_streaming": {...}}; {} unloaded.
     serving: dict = field(default_factory=dict)

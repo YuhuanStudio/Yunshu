@@ -159,8 +159,10 @@ def docs_in_sync() -> str | None:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     out = REPO_ROOT / "docs/CONFIGURATION.md"
-    if not out.exists() or out.read_text() != mod.render():
+    if not out.exists() or out.read_text() != mod.pointer():
         return "docs/CONFIGURATION.md is out of date: run scripts/gen_config_docs.py"
+    if mod.configuration_pages(check=True):
+        return "frontend configuration pages are out of date: run scripts/gen_config_docs.py"
     return None
 
 

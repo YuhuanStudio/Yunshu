@@ -45,7 +45,7 @@ const client = tavily({apiKey: 'tvly-local', apiBaseURL: 'http://localhost:8000/
 
 ## 检索与延迟
 
-SERP 是一个提供商。内置的 metasearch 会并行运行免密钥来源（Wikipedia 以及天气与新闻源）与已设置的需要密钥的来源，并以 reciprocal-rank fusion 去除重复的候选项。
+先并行查询免费来源；结果少于三笔才查询计费提供者。结果去重并融合排名，来源失败时会退避。
 
 <Callout type="warn">
 查询文本会离开这台机器，送往这些提供商。DDG HTML 需要用 `YUNSHU_WEB_DDG=1` 选择加入：它属于尽力而为，会拦截自动化访问，因此默认关闭。SearXNG 是可选的，需要明确指定实例，既非必需，也不推荐。

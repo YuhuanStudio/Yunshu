@@ -1,8 +1,8 @@
 # Model family bring-up
 
 This guide is the step-by-step path for bringing a new model family onto the round driver, as the code stands on
-main at `8f9b2c48c` (release 0.1.8, 2026-12-07; line numbers below were last checked at `81c73c0f2` and may have moved). Every claim names a file and a symbol; line numbers are given only where stable. Where the code does not do what a principle says,
-the gap is listed in section 5. Record results in [MODEL_SUPPORT](MODEL_SUPPORT.md), which also holds the tier definitions (first tier, tier 1, generic)
+the current source tree. Every claim names a file and a symbol; line numbers are given only where stable. Where the code does not do what a principle says,
+the gap is listed in section 5. Record results in [MODEL_SUPPORT](../../frontend/docs/guides/model-support.mdx), which also holds the tier definitions (first tier, tier 1, generic)
 and the family x feature matrix generated from `path_matrix.json`; this page holds no receipts. A family brought up here
 is generic-tier until it has its own packed layer and measured drafter choice.
 
@@ -14,7 +14,7 @@ layer chosen by `LayerRegistry.select` (`python/yunshu_engine/round_driver/layer
 layer always supports the model, so every family has a layer. Text-only checkpoints are rows of the same driver, loaded
 through mlx-vlm's text model classes like every other checkpoint (`LoadMixin._setup_text_only` adds their LoRA bank,
 embedder and per-model settings); there is no separate loading or single-request path. See
-[ROUND_DRIVER](ROUND_DRIVER.md).
+[ROUND_DRIVER](../../frontend/docs/developers/round-driver.mdx).
 
 **Families are declared data, not branches.** A family is an arch package, `python/yunshu_engine/arch/<name>/`,
 whose module-level declarations are read through `python/yunshu_engine/arch/registry.py`:

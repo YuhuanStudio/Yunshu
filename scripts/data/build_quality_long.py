@@ -267,7 +267,7 @@ def more(tok, refs: Path, others: Path) -> None:
         text = (refs / repo / path).read_text()
         add(name, "tables", text, f"{repo} {commit(refs / repo)} {path} ({licence})")
     for name, path in (
-        ("text-38", "docs/CONFIGURATION.md"),
+        ("text-38", "frontend/docs/guides/configuration.mdx"),
         ("text-39", "docs/guides/API_SURFACE.md"),
     ):
         add(name, "tables", (ROOT / path).read_text(), f"this repository, {path}")

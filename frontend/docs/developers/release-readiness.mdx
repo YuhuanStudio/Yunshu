@@ -121,6 +121,8 @@ uv run python scripts/release/notes.py <version> --output /path/to/review-notes.
 
 `scripts/release/notes.py` adds pinned pip and uv commands, Homebrew instructions with the tap-delay caveat and the previous-version comparison. Before tagging, review `git log <previous-tag>..main`, reconcile numbers with `docs/reports/PERF_TREND.md`, state machine, checkpoint, modes and repetition count, include workload regressions, and resolve every TODO.
 
+Detailed earlier measurements and implementation notes are retained in the [reference snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/RELEASE_READINESS_2026-12-31.md). Use the settings and commands on this page for current behavior.
+
 ## Related
 
 - [Release gate](/docs/developers/release-gate)

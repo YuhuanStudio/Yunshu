@@ -1,7 +1,7 @@
 # Upstream (inspired): ashhart/TensorFold (MIT) src/tensorfold/engine/lane_engine.py, src/tensorfold/engine/lane_family.py @ 34bae79a
 """Round driver: rows advance in packed forwards, prefill and decode interleaved.
 
-See docs/guides/ROUND_DRIVER.md. Each step is one forward of one kind:
+See frontend/docs/developers/round-driver.mdx. Each step is one forward of one kind:
 
 - a **decode step**: every decoding row's window (pending token + drafts) in
   one launch per layer (``decode_batch.DecodeBatch``: shared KV slot buffers and GDN
@@ -231,7 +231,7 @@ LANE_ROWS = 128  # rows one lane-matmul call keeps row-invariant
 # MLX's freed-buffer cache: long prompts allocate transient buffers of ever
 # new sizes (KV growth, attention scores), and left unbounded the cache grew
 # to ~95 GiB in a 4 x 32K run, after which every step took 5-10x as long
-# (docs/guides/ROUND_DRIVER.md). The driver keeps it under this bound.
+# (frontend/docs/developers/round-driver.mdx). The driver keeps it under this bound.
 CACHE_LIMIT = 8 * 2**30
 
 

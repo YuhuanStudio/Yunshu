@@ -25,7 +25,7 @@ Without a token or a key, another machine on your network can use the models but
 
 | Value | Behavior |
 |---|---|
-| `auto` | Runs the keyless sources (Wikipedia, plus weather and news feeds, and DuckDuckGo HTML if you enable it below) and every provider that has credentials in parallel. Results are deduplicated and fused with reciprocal-rank fusion, and each source has health backoff so a failing source stops slowing queries down |
+| `auto` | Runs the keyless sources (Wikipedia, plus weather and news feeds, and DuckDuckGo HTML if you enable it below) first, then metered providers if fewer than three results are found. Results are deduplicated and fused with reciprocal-rank fusion, and each source has health backoff so a failing source stops slowing queries down |
 | `none` | Disables server-side search. Requests that declare a search tool get an `unavailable` tool error |
 | `searxng`, `brave`, `tavily`, `exa`, `serper`, `perplexity`, `mojeek`, `marginalia`, `ddg_html`, `wikipedia`, `mwmbl` | Use exactly that provider |
 
@@ -155,6 +155,12 @@ Things to know:
 | Domain filters (`allowed_domains`, `blocked_domains`) | <Support status="partial">applied to results by the server; Responses supports `allowed_domains`</Support> |
 | Offline search | <Support status="unsupported">search always needs the network; use `none` to disable</Support> |
 | Image search in the Tavily API | <Support status="partial">only through a configured SearXNG or Brave provider</Support> |
+
+## Free sources and paid fallback
+
+In `auto`, free sources run together first. Metered providers (Tavily, Brave, Exa, Serper, Perplexity and Mojeek) run only when the free sources return fewer than three results. `YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT` caps each metered provider at 30 calls per day by default; `0` removes the cap. Counts survive restarts.
+
+Settings → Web search shows calls today, provider terms, health and the last error. `YUNSHU_WEB_SEARCH_DISABLED` disables selected providers; key fields are write-only. `GET /v1/yunshu/search/providers` reads the list and `POST /v1/yunshu/search/test` tests one provider.
 
 ## Related
 

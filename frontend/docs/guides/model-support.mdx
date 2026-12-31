@@ -101,9 +101,70 @@ The checkpoint's MTP head drafts by default. A DFlash2 drafter also works (point
 
 `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` (77 GB on disk, the n-gram embedding is read from the SSD) is the default; `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB) is the higher-precision alternative. `yunshu prepare <model>` repacks the table once for a faster cold start. Memory and speed are on the [Benchmarks](/docs/guides/benchmarks) page.
 
+Earlier MiniCPM speed and memory results, Flash-Next storage measurements and Omni cache receipts remain in the [model validation reference](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/MODEL_SUPPORT_2026-12-31.md). Their stated checkpoints and test limits apply.
+
 ## Related
 
 - [Structured output](/docs/guides/structured-output)
 - [Prompt caching](/docs/guides/prompt-caching)
 - [CLI reference](/docs/guides/cli)
 - [Troubleshooting](/docs/guides/troubleshooting)
+
+## Family x feature matrix
+
+{/* BEGIN model-table:serving */}
+| feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
+|---|---|---|---|
+| prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | engaged |
+| cache hit equals cold prefill (stride rule) (`prefill_stride_rule`) | engaged | engaged | engaged |
+| split-invariant prefill (`split_invariant_prefill`) | engaged | engaged | na |
+| KV precision option (int8 / quantized) (`kv_precision`) | engaged | na | engaged |
+| drafter families beyond MTP / DFlash (`draft_family_coverage`) | na | engaged | partial |
+| speculative decode with concurrent rows (`spec_under_concurrency`) | engaged | engaged | engaged |
+| n-gram speculation (`ngram_spec`) | na | na | engaged |
+| jump-forward (constrained decoding) (`jump_forward`) | engaged | engaged | engaged |
+| per-request LoRA (`lora_adapters`) | na | missing | engaged |
+| image / audio / video input (`media_input`) | engaged | engaged | engaged |
+| MoE expert streaming (`expert_stream`) | engaged | engaged | engaged |
+| PLE rows from SSD (`ple_ssd_rows`) | engaged | engaged | engaged |
+{/* END model-table:serving */}
+
+{/* BEGIN model-table:settings-models */}
+| setting | default | choices | stability |
+|---|---|---|---|
+| `YUNSHU_DRAFT` | unset |  | stable |
+| `YUNSHU_MTP` | `True` |  | stable |
+| `YUNSHU_MTP_BLOCK_SIZE` | unset |  | stable |
+| `YUNSHU_DRAFT_BITS` | `8` |  | stable |
+| `YUNSHU_GENERIC_HEAD` | `off` | `off`, `request`, `default` | stable |
+| `YUNSHU_NGRAM_DEFAULT` | `False` |  | stable |
+| `YUNSHU_PLE_STORAGE` | `auto` | `auto`, `ssd`, `ssd-rows`, `memory` | stable |
+| `YUNSHU_YARN_FACTOR` | `1.0` |  | stable |
+{/* END model-table:settings-models */}
+
+## Per-checkpoint checks
+
+Recorded real-server checks, not a certification of every feature. `not run` means no completed check; `untested` means the model does not advertise that capability. The MiniCPM rows were checked on 2026-12-30; the other rows are earlier receipts.
+
+| Checkpoint | Family and path | Load | Chat | Stream | Tools | Vision | Notes |
+|---|---|---|---|---|---|---|---|
+| `Qwen3.8-27B oQ4e-mtp` | qwen3_5 (round driver, tuned) | not run | not run | not run | not run | not run | Not run |
+| `Qwen3.8-27B MLX-4bit (third-party build)` | qwen3_5 (round driver) | not run | not run | not run | not run | not run | Not run |
+| `qwen3.8-27b-4bit (kapitsa)` | qwen3_5 (round driver) | not run | not run | not run | not run | not run | Not run |
+| `openjev-MLX-4bit` | qwen3_5 (round driver) | pass | pass | pass | pass | untested | Image input not advertised |
+| `Qwen3.5-9B-MLX-4bit` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen3.5-2B-MLX-bf16` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen3.5-0.8B-MLX-bf16` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
+| `Qwen2.5-3B-Instruct-4bit` | qwen2 (text-only, round driver) | pass | pass | pass | pass | untested | Image input not advertised |
+| `gemma-4-e4b-it-bf16` | gemma4 (round driver) | pass | pass | pass | pass | pass |  |
+| `gemma-4-e2b-it-4bit` | gemma4 (round driver) | pass | pass | pass | FAIL | pass | See limits below |
+| `Qwen3-Omni-30B-A3B-Instruct-4bit` | qwen3_omni_moe (round driver) | pass | pass | pass | pass | pass |  |
+| `Nemotron-3-Nano-Omni-30B-A3B-4bit` | nemotron_h_nano_omni (round driver) | pass | pass | pass | pass | pass |  |
+| `d1-3B` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
+| `d1-3B-MLX-8bit` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
+| `Lance-3B-bf16` | qwen2_5_vl image specialist | FAIL | untested | untested | untested | untested | Image input not advertised |
+| `MiniCPM5-2B-mlx-4Bit` | `llama` (generic layer, an OpenBMB model) | pass | pass | pass | pass | untested | Image input not advertised |
+| `MiniCPM-V-4.6-4bit` | `minicpmv4_6` (generic layer) | pass | pass | pass | pass | pass |  |
+| `MiniCPM-V-4.7-1B-4bit` | `minicpmv4_7` (generic layer) | pass | pass | pass | pass | pass |  |
+
+Gemma 4 E2B 4-bit failed the forced-tool check; E4B accepts `auto` but refuses forced `tool_choice`. Lance-3B did not become ready in that run. For Gemma 4 E4B 4-bit audio input, put text before the recording: the measured word error rate was 0.052 with text first and 0.126 with audio first (40 LibriSpeech clips); stock mlx-vlm behaved similarly.

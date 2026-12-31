@@ -6,7 +6,7 @@
 
 One connection carries many concurrent requests; iterate several
 ``conn.request(...)`` streams with ``asyncio.gather``. See
-docs/guides/TRANSPORTS.md for the protocol.
+frontend/docs/guides/transports.mdx for the protocol.
 """
 
 from __future__ import annotations
