@@ -92,6 +92,42 @@ def inputs(spec: dict, out: Path, name: str):
     return path, person, mic
 
 
+def page_talks() -> dict:
+    """Talks only the page can fail: what a model with a hand-over tool keeps to itself and what it passes on."""
+    d = live.data
+    rows = [
+        ("plain", "請推薦三道台灣小吃，每道講一句。", []),
+        (
+            "hard",
+            "幫我把專案資料夾裡的程式碼全部讀過一遍，找出錯誤，寫成一份報告。",
+            [("delegate_task", {})],
+        ),
+    ]
+    return {
+        f"hand.{name}": d.talk(
+            name,
+            [d.person("ask", say, d.TW, at=1.5)],
+            [("responds", "ask"), ("calls", calls)],
+            instructions=d.LONG,
+            seconds=34,
+        )
+        for name, say, calls in rows
+    }
+
+
+def heard_late(log: list, first: float, planned: float) -> float:
+    """How far the sound the page sent runs from the file's plan: the onset of the first loud piece, less the planned
+    start. The browser starts its file a little before it first sends."""
+    for row in log:
+        sent = row.get("sent", {})
+        if sent.get("type") != "input_audio_buffer.append":
+            continue
+        pcm = np.frombuffer(base64.b64decode(sent["audio"]), "<i2") / 32768
+        if pcm.size and np.sqrt(np.mean(np.square(pcm))) > 0.02:
+            return row["t"] - first - pcm.size / live.OUT_RATE - planned
+    return 0.0
+
+
 def judged(
     page: dict, person: list, spec: dict, mic: np.ndarray, out: Path, name: str
 ) -> dict:
@@ -108,6 +144,9 @@ def judged(
         return dict(
             verdict="fail", why="the page never sent sound", errors=page["errors"]
         )
+    if person:  # judge by what was sent, not by when the file was meant to say it
+        late = heard_late(log, first, person[0]["start"])
+        person = [dict(p, start=p["start"] + late, end=p["end"] + late) for p in person]
     calls, errors, gains = [], list(page["errors"]), []
     queued: list = []  # [start, end, pcm, response] in the speaker's clock
     heard: list = []  # the same once played or thrown away
@@ -332,12 +371,16 @@ def main(argv=None):
     parser.add_argument(
         "--talks", default="interrupt,backchannel,pause.tw-sum,watch.tw-red"
     )
+    parser.add_argument(
+        "--later", type=float, default=0.0, help="seconds added before each cut-in"
+    )
     args = parser.parse_args(argv)
     if not args.model.is_dir():
         parser.error("model must be a local checkpoint (no downloads)")
     args.out.mkdir(parents=True, exist_ok=True)
     specs = dict(live.chosen("pause,interrupt,backchannel,watch", None))
-    names = [
+    specs.update(page_talks())
+    names = [  # "scenario.variant#2" holds the same talk once more, under its own name
         n
         for t in args.talks.split(",")
         for n in (specs if "." not in t else [t])
@@ -373,7 +416,17 @@ def main(argv=None):
             print(proof, flush=True)
             (args.out / "served.txt").write_text(proof + "\n")
             for name in names:
-                spec = specs[name]
+                spec = specs[name.split("#")[0]]
+                if args.later and name.startswith("interrupt."):
+                    spec = dict(
+                        spec,
+                        play=[
+                            dict(i, delay=i.get("delay", 0.0) + args.later)
+                            if i["label"] == "cut"
+                            else i
+                            for i in spec["play"]
+                        ],
+                    )
                 mic_path, person, mic = inputs(spec, args.out, name)
                 camera = args.out / f"{name}-camera.y4m"
                 y4m(camera, spec.get("pictures", []), spec["seconds"] + LEAD)

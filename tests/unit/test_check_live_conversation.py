@@ -8,6 +8,23 @@ def person(label, start, end):
     return dict(label=label, start=start, end=end, text=label, noise=None, voice=None)
 
 
+def test_the_page_is_judged_from_when_its_sound_left():
+    import base64
+
+    import numpy as np
+    from scripts.realmodel import check_live_page as page
+
+    def sent(t, level):
+        pcm = np.full(2400, level * 32767, np.int16).tobytes()
+        audio = base64.b64encode(pcm).decode()
+        return dict(t=t, sent=dict(type="input_audio_buffer.append", audio=audio))
+
+    log = [sent(10.0, 0.0), sent(16.6, 0.0), sent(17.0, 0.2)]
+    # planned at 7.5 s of the file, sent from 0.1 s before the append at 7.0 s
+    assert page.heard_late(log, 10.0, 7.5) == pytest.approx(-0.6)
+    assert page.heard_late(log[:2], 10.0, 7.5) == 0.0
+
+
 def heard(start, end, text, response="r1"):
     return dict(start=start, end=end, text=text, response=response)
 
