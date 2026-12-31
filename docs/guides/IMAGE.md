@@ -121,7 +121,7 @@ uv tool install --python 3.13 "yunshu[vision,imagegen]"   # or: pip install "yun
 yunshu install imagegen
 ```
 
-The second command adds mflux 0.24.0, the picture models' code, without its requirements: the released mflux asks for an
+The second command adds mflux 0.25.0, the picture models' code, without its requirements: the released mflux asks for an
 older MLX than Yunshu runs, so a package extra cannot name it. Running it again changes nothing. From a source
 checkout, `uv sync --extra imagegen` is enough.
 
@@ -314,7 +314,7 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | what to draw | `--prompt` | yes — `prompt` |
 | the text read from a file | `--prompt-file` | no — the request carries the prompt; a server does not read a path a caller names |
 | what to keep out of the picture | `--negative-prompt` | yes for Qwen-Image-2.1; Z-Image-Turbo runs without guidance and answers `400` |
-| how strongly the text is followed | `--guidance`, `--cfg-end`, `--uncond-skip-layers` | yes for Qwen-Image-2.1 as `guidance_scale`; Z-Image-Turbo answers `400` |
+| how strongly the text is followed | `--guidance`, `--image-guidance`, `--cfg-end`, `--uncond-skip-layers` | yes for Qwen-Image-2.1 as `guidance_scale`; Z-Image-Turbo answers `400` |
 | how many passes (quality against time) | `--steps` | yes — `num_inference_steps`: Z-Image Turbo 4, Qwen-Image-2.1 40/Turbo 8, Klein 4, Edit-2511 20, Ming 12; SeedVR2 is fixed at 1 |
 | the same picture again | `--seed` | yes — `seed` |
 | several pictures at once | `--auto-seeds` | yes — `n`, up to 10 |
@@ -349,10 +349,11 @@ fails when an upgrade of mflux brings an option this table does not answer.
 | which model file | `--base-model`, `--model-reference`, `--model`, `--path` | yes — `model` |
 | shrink the model's weights as it loads | `--quantize` | yes — `YUNSHU_IMAGE_QUANTIZE` (or `quantize` in the checkpoint's own `model_settings.json`), 4 or 8; off unless asked, and a level the checkpoint's files already carry wins over it — nothing is refused, nothing on disk is rewritten, and the stats say what runs |
 | a limit on memory | `--low-ram`, `--mlx-cache-limit-gb` | no — the engine's memory ledger and the picture layer's cache limit do this for every model |
-| read the model's layers from the SSD as it runs | its Python call | not yet |
+| read the model's layers from the SSD as it runs | `--ssd-stream`, `--stream-lora` | not yet |
 | stop making pictures when the battery runs low | `--battery-percentage-stop-limit` | not yet |
 | write the picture to a file you name | `--format`, `--dir`, `--output`, `--save-full-image` | no — the reply carries the picture (b64_json or url); a server does not write to a path a caller names |
 | the settings saved inside the picture | `--config-from-metadata`, `--no-metadata` | yes — `embed_metadata` on a picture request, or `YUNSHU_IMAGE_METADATA`; off unless asked, because a prompt inside a file somebody shares is told to everybody |
+| put the source back where an edit changed nothing | `--no-snapback` | not yet |
 | pictures of the halfway steps | `--stepwise-image-output-dir` | yes for Z-Image and Qwen-Image-2.1 (plain/Turbo): `preview_interval` on the progress stream, or `stream` with `partial_images` on generations; other declared models send no halfway picture, only the finished one |
-| mflux's own command-line tools | `--command`, `--fix`, `--print`, `--update`, `--check`, `--make-conf`, `--paths`, `--hf-symlink`, `--config`, `--resume`, `--dry-run` | no — options of mflux's own commands (completions, checks, library, conversion, training) |
+| mflux's own command-line tools | `--command`, `--fix`, `--print`, `--update`, `--check`, `--make-conf`, `--paths`, `--json`, `--hf-symlink`, `--config`, `--resume`, `--dry-run` | no — options of mflux's own commands (completions, checks, library, conversion, training) |
 <!-- END mflux-surface -->

@@ -13,7 +13,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
-- Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.24.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
+- Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.25.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
 - Hardening: a request a proxy passed on (a `Via`, `X-Forwarded-Proto` / `-Host`, CDN or `Forwarded` header) no longer counts as the person at this Mac. With a reverse proxy or tunnel in front, set the new `YUNSHU_BEHIND_PROXY=1`: keys, settings, model files and the console's coding agent then ask for the admin token or an admin key from everywhere. Do not put ports 8000 or 8100 behind a proxy or tunnel without the setting. `yunshu serve`, the console and `yunshu doctor` say who counts as the owner.
 
 - Hardening: a stdio MCP server no longer inherits the whole environment of `yunshu serve`. It gets `PATH`, `HOME`, the user and shell, the locale, `TMPDIR`, certificate and cache locations and its `env`; name anything else it needs (a proxy, its own token) in the new `env_vars` list of its entry.
@@ -204,6 +204,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Fish Omni speech-to-text works on a fresh install again (mlx-audio 0.6.13 or later is required), and Qwen-Image-2.1 takes `enhance_prompt` for text-to-image (mflux 0.25.0, which `yunshu install imagegen` now adds).
 - A model that is both in the models directory and in the Hugging Face cache is listed once. It could disappear from `yunshu model list`, hidden as a copy of itself.
 - A fetched web page starts with what it is about: menus, navigation and side columns are left out when the page marks them, so a model no longer reads thousands of tokens of links first (on a Wikipedia article the text began at character 20,000, now at 4,000).
 - `/v1/omni/speech/stream` takes `repetition_penalty`, `frequency_penalty`, `presence_penalty` and `logit_bias`, and refuses a field it does not have (`stop`, `response_format`, ...) instead of dropping it.
