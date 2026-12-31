@@ -198,4 +198,22 @@ client = openai.OpenAI(
 
 Qwen3-TTS、Orpheus、CSM 與 Drama-3 依 `YUNSHU_TTS_STREAM_INTERVAL` 串流區塊。CSM 與 Drama-3 一次處理一個語音請求。Kokoro 按句回傳；Chatterbox、Echo-TTS、Irodori、Higgs Audio v3 與 MOSS-TTS-Nano 回傳完整片段。模型不支援的速度調整也需要完整片段。
 
-Fish 檢查點由使用者提供，完全選用。轉換後權重保留原授權與聲明；使用前請查閱 `THIRD_PARTY_NOTICES.md` 與檢查點授權。轉換指令與模型限制請見[音訊](/docs/api/audio)。MiniCPM-o 全雙工使用另外的[即時對話協定](/docs/guides/live-talk)。
+Fish 檢查點由使用者提供，完全選用。轉換後權重保留原授權與聲明；使用前請查閱 `THIRD_PARTY_NOTICES.md` 與檢查點授權。轉換指令見下文；請求欄位與聲音登錄請見[音訊](/docs/api/audio)。MiniCPM-o 全雙工使用另外的[即時對話協定](/docs/guides/live-talk)。
+
+## 轉換選用的 Fish 檢查點
+
+在原始碼專案中使用自己提供的檢查點執行。Yunshu 不附帶或預設選擇 Fish 權重。轉換後保留來源授權與 Notice；請閱讀檢查點附帶的授權與[第三方聲明](https://github.com/YuhuanStudio/Yunshu/blob/main/THIRD_PARTY_NOTICES.md)。
+
+```bash
+python scripts/convert_fish_atd.py <realtime1-mini-atd> --output <models>/atd-8 --bits 8
+python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4
+python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4
+```
+
+語音轉換需要 PyTorch。ATD 的 8-bit 權重約 4.7 GiB；Thinker 的 4-bit 約 21 GiB、8-bit 約 37 GiB；Drama-3 約 21 GiB。這些是權重大小，不是總工作記憶體。Thinker 仍屬實驗性：短對話可能重新預填而非重用前綴。它的 mel 校準來自 ATD 的 `mel_calibration.json`。
+
+```bash
+yunshu serve --models-dir <models> --set YUNSHU_REALTIME_TURN_MODEL=<models>/atd-8
+```
+
+不希望 ATD 出現在模型清單時，把它放在服務模型目錄以外。工作階段選擇 `turn_detection: {"type":"semantic_vad"}`。Drama-3 沒有具名聲音：使用 `alloy`、省略聲音，或透過[聲音 API](/docs/api/audio)登錄錄音。朗讀提示寫在文字裡；模型不套用 `instruct` 與 `speed`。

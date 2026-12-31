@@ -198,4 +198,22 @@ With `YUNSHU_REALTIME_TURN_MODEL` pointing to a converted Fish ATD checkpoint, `
 
 Qwen3-TTS, Orpheus, CSM and Drama-3 stream chunks at `YUNSHU_TTS_STREAM_INTERVAL`. CSM and Drama-3 serve one speech request at a time. Kokoro returns sentences; Chatterbox, Echo-TTS, Irodori, Higgs Audio v3 and MOSS-TTS-Nano return completed segments. A speed adjustment unsupported by the model also requires whole segments.
 
-Fish checkpoints are user-supplied and optional. Their licences and notices stay with converted weights; consult `THIRD_PARTY_NOTICES.md` and the checkpoint's licence before use. Conversion commands and model limits are in [Audio](/docs/api/audio). MiniCPM-o full duplex uses a separate [live-talk contract](/docs/guides/live-talk).
+Fish checkpoints are user-supplied and optional. Their licences and notices stay with converted weights; consult `THIRD_PARTY_NOTICES.md` and the checkpoint's licence before use. Conversion commands are below; request fields and voice enrollment are in [Audio](/docs/api/audio). MiniCPM-o full duplex uses a separate [live-talk contract](/docs/guides/live-talk).
+
+## Convert the optional Fish checkpoints
+
+Run these from a source checkout with checkpoints you supplied. Fish weights are not bundled or selected by default. Converted weights keep the source licence and Notice; read the licence shipped with your checkpoint and [third-party notices](https://github.com/YuhuanStudio/Yunshu/blob/main/THIRD_PARTY_NOTICES.md).
+
+```bash
+python scripts/convert_fish_atd.py <realtime1-mini-atd> --output <models>/atd-8 --bits 8
+python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4
+python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4
+```
+
+Voice conversion needs PyTorch. The ATD is about 4.7 GiB at 8 bits; the Thinker is about 21 GiB at 4 bits or 37 GiB at 8 bits; Drama-3 is about 21 GiB. These are weight sizes, not total working memory. The Thinker is experimental: short conversations may prefill again instead of reusing a prefix. Its mel calibration comes from the ATD's `mel_calibration.json`.
+
+```bash
+yunshu serve --models-dir <models> --set YUNSHU_REALTIME_TURN_MODEL=<models>/atd-8
+```
+
+Keep the ATD outside the served models directory if it should not appear in model lists. Select `turn_detection: {"type":"semantic_vad"}` in the session. Drama-3 has no named voices: use `alloy`, omit the voice, or enroll a recording through the [voice API](/docs/api/audio#custom-voices). Delivery cues go in the text; `instruct` and `speed` are not applied by this model.
