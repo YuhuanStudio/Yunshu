@@ -422,3 +422,26 @@ test("query correlation takes precedence over the newest unnamed search", () => 
   assert.equal(merged[1].status, "searching");
   assert.equal(merged[1].query, undefined);
 });
+
+test("Messages tools can provide their input in the initial block", async () => {
+  const d = await run("messages", [
+    data(
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: {
+          type: "server_tool_use",
+          id: "s",
+          name: "web_search",
+          input: { query: "initial query" },
+        },
+      },
+      "content_block_start",
+    ),
+    data({ type: "content_block_stop", index: 0 }, "content_block_stop"),
+    data({ type: "message_stop" }, "message_stop"),
+  ]);
+  assert.ok(
+    d.some((x) => x.search?.id === "s" && x.search.query === "initial query"),
+  );
+});
