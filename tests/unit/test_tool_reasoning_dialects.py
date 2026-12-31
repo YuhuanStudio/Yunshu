@@ -136,3 +136,54 @@ def test_another_salt_gets_nothing(monkeypatch, dialect):
     assert not _replayed(engine)
     _post(client, path, body)
     assert _replayed(engine) == PLAN
+
+
+def _closing(client, dialect, stream):
+    """A tool conversation whose turn ends in a text answer, and the follow-up that replays it without its reasoning."""
+    again = {"role": "user", "content": "again"}
+    tool = {"name": "ls", "parameters": SCHEMA}
+    if dialect == "chat":
+        base = {"tools": [{"type": "function", "function": tool}], "stream": stream}
+        path = "/v1/chat/completions"
+        first = {"messages": [ASK], **base}
+        second = {
+            "messages": [ASK, {"role": "assistant", "content": "done"}, again],
+            **base,
+        }
+    elif dialect == "messages":
+        base = {
+            "tools": [{"name": "ls", "input_schema": SCHEMA}],
+            "max_tokens": 2048,
+            "stream": stream,
+            "thinking": {"type": "enabled", "budget_tokens": 1024},
+        }
+        path = "/v1/messages"
+        first = {"messages": [ASK], **base}
+        answer = {"role": "assistant", "content": [{"type": "text", "text": "done"}]}
+        second = {"messages": [ASK, answer, again], **base}
+    else:
+        base = {
+            "tools": [{"type": "function", **tool}],
+            "stream": stream,
+            "store": False,
+        }
+        path = "/v1/responses"
+        first = {"input": "list", **base}
+        answer = {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "done"}],
+        }
+        second = {"input": [ASK, answer, again], **base}
+    _post(client, path, first)
+    _post(client, path, second)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("dialect", ["chat", "messages", "responses"])
+def test_the_closing_answer_of_a_tool_turn_keeps_its_reasoning(
+    monkeypatch, dialect, stream
+):
+    client, engine = install(monkeypatch, Script(pieces=[(PLAN, "reasoning"), "done"]))
+    _closing(client, dialect, stream)
+    assert _replayed(engine) == PLAN
