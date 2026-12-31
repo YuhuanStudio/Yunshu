@@ -74,7 +74,7 @@ def audio_bytes(pcm: bytes, rate: int, format: str) -> bytes:
 async def spoken_chat(
     req, request, served, messages, completion_id, *, json_schema=None
 ) -> ClosingStreamingResponse | JSONResponse:
-    from .routers.omni import _cleanup_media, _get_omni_engine
+    from .routers.omni import _cleanup_media, get_omni_engine
 
     # These features need the chat parser / grammar loop; refuse them explicitly
     # until that loop can return spoken output too.
@@ -103,7 +103,7 @@ async def spoken_chat(
             400,
             "Audio format must be pcm16 for streaming, or wav / pcm16 for a complete reply",
         )
-    engine = _get_omni_engine(
+    engine = get_omni_engine(
         request.app.state.registry, served=served, model_id=req.model
     )
     try:

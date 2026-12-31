@@ -51,7 +51,7 @@ def test_a_loaded_manager_model_with_a_talker_is_used_and_leased():
     reg = _registry(
         [_entry("chat", _engine(talker=False)), _entry("omni", speaking)], leased
     )
-    eng = omni._get_omni_engine(reg)
+    eng = omni.get_omni_engine(reg)
     assert eng.model is speaking.hf_model and eng._runner is speaking._batch_runner
 
     async def turn():
@@ -65,9 +65,9 @@ def test_a_loaded_manager_model_with_a_talker_is_used_and_leased():
 def test_a_reloaded_model_replaces_the_held_one():
     entries = [_entry("omni", _engine())]
     reg = _registry(entries, [])
-    first = omni._get_omni_engine(reg)
+    first = omni.get_omni_engine(reg)
     entries[0] = _entry("omni", _engine())
-    assert omni._get_omni_engine(reg).model is not first.model
+    assert omni.get_omni_engine(reg).model is not first.model
 
 
 def test_nothing_loaded_that_speaks_is_still_a_503():
@@ -75,7 +75,7 @@ def test_nothing_loaded_that_speaks_is_still_a_503():
 
     reg = _registry([_entry("omni", _engine(), loaded=False)], [])
     with pytest.raises(HTTPException) as got:
-        omni._get_omni_engine(reg)
+        omni.get_omni_engine(reg)
     assert got.value.status_code == 503
 
 
@@ -95,7 +95,7 @@ def test_an_unloaded_model_is_let_go_at_once_and_not_served_again():
     ref = weakref.ref(speaking.hf_model)
     entry = _entry("omni", speaking)
     reg = _registry([entry], [])
-    held = omni._get_omni_engine(reg)  # a session may keep the object past the reply
+    held = omni.get_omni_engine(reg)  # a session may keep the object past the reply
 
     entry.is_loaded, entry.engine = False, None
     del speaking
@@ -103,5 +103,5 @@ def test_an_unloaded_model_is_let_go_at_once_and_not_served_again():
     gc.collect()
     assert ref() is None and held.model is None
     with pytest.raises(HTTPException) as got:
-        omni._get_omni_engine(reg)
+        omni.get_omni_engine(reg)
     assert got.value.status_code == 503

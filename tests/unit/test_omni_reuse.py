@@ -89,7 +89,7 @@ def test_get_omni_engine_reuses_shared_model(monkeypatch):
     served = SimpleNamespace(hf_model=model, processor=processor)
     monkeypatch.setattr(omni, "_speakable_engine", lambda _r: (served, None))
 
-    eng = omni._get_omni_engine(registry())
+    eng = omni.get_omni_engine(registry())
     assert eng.model is model  # adopted, not loaded from a path
     assert eng.model_path is None
     omni._omni_engine = None
@@ -104,7 +104,7 @@ def test_get_omni_engine_503_when_no_model(monkeypatch):
     monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: None)
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     with pytest.raises(HTTPException) as ei:
-        omni._get_omni_engine(registry())
+        omni.get_omni_engine(registry())
     assert ei.value.status_code == 503
     omni._omni_engine = None
 

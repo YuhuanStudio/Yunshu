@@ -2603,9 +2603,9 @@ class RealtimeSession:
                 if _tools_sys:
                     prompt = f"{_tools_sys}\n\n{prompt}" if prompt else _tools_sys
 
-            from ..routers.omni import _get_omni_engine
+            from ..routers.omni import get_omni_engine
 
-            eng = self._resp_engine = _get_omni_engine(self.registry)
+            eng = self._resp_engine = get_omni_engine(self.registry)
 
             # Lifecycle open (flag set BEFORE the awaits so a cancel landing mid-send
             # still balances via _close_response_item — mirrors the cascade's R1 fix).
@@ -4255,12 +4255,12 @@ class RealtimeSession:
         """The words of one committed audio turn from the omni Thinker, as the transcription events of the spec."""
         path: str | None = None
         try:
-            from ..routers.omni import _get_omni_engine
+            from ..routers.omni import get_omni_engine
 
             path = audio_codec._write_pcm16_wav(pcm, rate)
             text = await self._transcribe_with_deltas(
                 item.item_id,
-                _asr_call(_get_omni_engine(self.registry).transcribe, path, {}),
+                _asr_call(get_omni_engine(self.registry).transcribe, path, {}),
                 _wav_seconds(path),
             )
             if not text:

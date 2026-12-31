@@ -61,7 +61,7 @@ class _Fake:
 
 @pytest.mark.parametrize("name", ["text_only", "text_and_audio", "empty", "error"])
 def test_omni_stream_equals_golden(monkeypatch, name):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _Fake(_chunks(name)))
+    monkeypatch.setattr(omni, "get_omni_engine", lambda _r: _Fake(_chunks(name)))
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(omni.router)

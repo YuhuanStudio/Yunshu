@@ -244,7 +244,7 @@ def _served_suppress_ids(engine) -> list[int] | None:
     return list(getter() or []) if callable(getter) else None
 
 
-def _get_omni_engine(registry: EngineRegistry, *, served=None, model_id=None):
+def get_omni_engine(registry: EngineRegistry, *, served=None, model_id=None):
     global _omni_engine, _omni_source
     _drop_unloaded()
     if served is None:
@@ -299,7 +299,7 @@ async def preload_and_warmup(registry: EngineRegistry) -> None:
     if not (settings.get("YUNSHU_OMNI_MODEL") or _shared_speakable_model(registry)):
         return
     try:
-        eng = _get_omni_engine(registry)
+        eng = get_omni_engine(registry)
         logger.info("Preloading omni model (warmup at boot)…")
         await eng.warmup()
     except Exception:  # noqa: BLE001
@@ -378,7 +378,7 @@ async def omni_speech_stream(
     ``{"type":"done",...}``, then ``data: [DONE]``.
     """
     _check_permission(request, "can_infer")
-    eng = _get_omni_engine(request.app.state.registry)
+    eng = get_omni_engine(request.app.state.registry)
     if hasattr(eng, "aload"):
         try:
             await eng.aload()

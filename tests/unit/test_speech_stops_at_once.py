@@ -75,7 +75,7 @@ def test_a_gone_client_stops_a_speech_call_within_a_fraction_of_a_second():
         streaming.client_disconnected = gone
         try:
             try:
-                await audio._cancellable_engine_call(request, call)
+                await audio.cancellable_engine_call(request, call)
             except Exception as e:  # noqa: BLE001 - the route's 499
                 stopped["status"] = getattr(e, "status_code", None)
         finally:

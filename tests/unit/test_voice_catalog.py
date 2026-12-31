@@ -326,10 +326,10 @@ def test_a_saved_voice_of_another_key_is_not_played(served, monkeypatch):
 
 
 def test_what_a_preset_tells_the_model_is_what_the_list_says():
-    from yunshu_gateway.routers.audio import _speech_instruct
+    from yunshu_gateway.routers.audio import speech_instruct
 
     request = SimpleNamespace(instruct=None, voice="chelsie")
-    said = _speech_instruct(request, SimpleNamespace())
+    said = speech_instruct(request, SimpleNamespace())
     assert said == voice_catalog.PRESET_DESCRIPTIONS["chelsie"]
 
 

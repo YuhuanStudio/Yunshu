@@ -38,7 +38,7 @@ from ._api_common import load_media_engine
 logger = logging.getLogger(__name__)
 
 
-async def _cancellable_engine_call(request: Request, call):
+async def cancellable_engine_call(request: Request, call):
     """Await ``call(cancel_event)`` (an engine coroutine taking ``cancel_event=``) and stop it when the
     client disconnects: the engine drops it before the next chunk, or before it starts when it is still
     queued behind other GPU work. A disconnect is a 499, not a 500."""
@@ -323,7 +323,7 @@ def _split_text_segments(text: str, max_chars: int = 300) -> list[str]:
 # ── TTS (Text-to-Speech) ──
 
 
-def _speech_instruct(req: Any, engine: Any) -> str | None:
+def speech_instruct(req: Any, engine: Any) -> str | None:
     """The request's own voice description; without one, a default from the voice name (VoiceDesign models need
     one), unless the model takes none."""
     own: str | None = req.instruct
@@ -549,7 +549,7 @@ async def _speech_events(engine: Any, req: Any, request: Request):
             segments = [text]
         whole = engine.text_language(text, req.voice, req.language)
         spoken = {} if whole is None else {"lang_code": whole}
-        instruct = _speech_instruct(req, engine)
+        instruct = speech_instruct(req, engine)
         for segment in segments:
             first = True
             async for chunk in engine.synthesize_stream(
@@ -687,9 +687,9 @@ async def create_speech(request: Request) -> Response:
             headers={"Cache-Control": "no-cache"},
         )
     try:
-        instruct = _speech_instruct(req, tts_engine)
+        instruct = speech_instruct(req, tts_engine)
 
-        wav_bytes = await _cancellable_engine_call(
+        wav_bytes = await cancellable_engine_call(
             request,
             lambda cancel: tts_engine.synthesize(
                 cancel_event=cancel,
@@ -841,7 +841,7 @@ async def stream_speech(req: TTSRequest, request: Request):
         # click/garbage. (Bug: this flag used to be set ONCE before the loop, so only
         # segment 0's header was stripped — every later segment leaked its header.)
 
-        stream_instruct = _speech_instruct(req, tts_engine)
+        stream_instruct = speech_instruct(req, tts_engine)
 
         # Split long text into segments for progressive synthesis
         text = req.input
@@ -1170,7 +1170,7 @@ async def create_transcription(
         if raw_suffix in _VIDEO_EXTENSIONS:
             asr_path = await _extract_audio_from_video(tmp_path)
 
-        result = await _cancellable_engine_call(
+        result = await cancellable_engine_call(
             request,
             lambda cancel: asr_engine.transcribe(
                 audio_path=asr_path,
@@ -1294,7 +1294,7 @@ async def create_translation(
         if raw_suffix in _VIDEO_EXTENSIONS:
             asr_path = await _extract_audio_from_video(tmp_path)
         # task="translate" → Whisper decodes into English regardless of source language.
-        result = await _cancellable_engine_call(
+        result = await cancellable_engine_call(
             request,
             lambda cancel: asr_engine.transcribe(
                 audio_path=asr_path,

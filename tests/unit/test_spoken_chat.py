@@ -52,7 +52,7 @@ class Speaker:
 
 
 def client(monkeypatch, speaker):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda *a, **kw: speaker)
+    monkeypatch.setattr(omni, "get_omni_engine", lambda *a, **kw: speaker)
     app = FastAPI()
     app.state.registry = object()
 
@@ -165,7 +165,7 @@ async def test_a_gone_stream_unregisters_cancel_and_closes_the_turn(monkeypatch)
     from yunshu_engine.request_tracker import get_request_tracker
 
     speaker = Speaker()
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda *a, **kw: speaker)
+    monkeypatch.setattr(omni, "get_omni_engine", lambda *a, **kw: speaker)
     req = ChatCompletionRequest(**body(stream=True))
     request = SimpleNamespace(
         app=SimpleNamespace(state=SimpleNamespace(registry=None)), headers={}
@@ -214,7 +214,7 @@ def test_public_chat_route_keeps_the_release_gate_and_dispatches_qualified_audio
         )
 
     monkeypatch.setattr(model_cards, "find_card", card)
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda *a, **kw: speaker)
+    monkeypatch.setattr(omni, "get_omni_engine", lambda *a, **kw: speaker)
     set_engine(engine)
     try:
         http = TestClient(create_app())

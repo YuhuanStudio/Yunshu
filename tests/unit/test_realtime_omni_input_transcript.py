@@ -53,7 +53,7 @@ def test_the_audio_turn_is_an_item_without_a_transcript_when_transcription_is_of
     monkeypatch,
 ):
     fake = _FakeOmni()
-    monkeypatch.setattr(omni_router, "_get_omni_engine", lambda _r: fake)
+    monkeypatch.setattr(omni_router, "get_omni_engine", lambda _r: fake)
 
     async def run():
         s, sent = _session()
@@ -74,7 +74,7 @@ def test_a_configured_session_gets_the_thinkers_transcript_and_history_carries_i
     monkeypatch,
 ):
     fake = _FakeOmni()
-    monkeypatch.setattr(omni_router, "_get_omni_engine", lambda _r: fake)
+    monkeypatch.setattr(omni_router, "get_omni_engine", lambda _r: fake)
 
     async def run():
         s, sent = _session()
@@ -100,9 +100,7 @@ def test_a_configured_session_gets_the_thinkers_transcript_and_history_carries_i
 
 
 def test_a_failed_transcript_is_an_event_and_never_ends_the_session(monkeypatch):
-    monkeypatch.setattr(
-        omni_router, "_get_omni_engine", lambda _r: _FakeOmni(fail=True)
-    )
+    monkeypatch.setattr(omni_router, "get_omni_engine", lambda _r: _FakeOmni(fail=True))
 
     async def run():
         s, sent = _session()

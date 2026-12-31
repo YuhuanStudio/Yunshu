@@ -37,6 +37,7 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/image_pipeline.py": "image-generation pipeline for Z-Image / Qwen-Image: a modality engine, not an LLM/VLM arch",
     "yunshu_engine/image_processor_fixes.py": "mlx-vlm image-processor monkeypatch targets (vendor.json): upstream class names, not an arch branch",
     "yunshu_gateway/routers/images.py": "image-generation model names: the images modality",
+    "yunshu_engine/voice_catalog.py": "what each speech model's maker says of its voices: the speech modality",
     "yunshu_engine/ocr_engine.py": "GLM-OCR processor import: the OCR modality engine",
     "yunshu_engine/cohere_steps.py": "Cohere Transcribe 2's stepped generator: the speech-to-text modality's module for one family",
     "yunshu_engine/stt_steps.py": "the stepped speech-to-text registry: the one place that names its family modules",

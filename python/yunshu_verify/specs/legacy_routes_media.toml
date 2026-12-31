@@ -111,7 +111,7 @@ step = [
 # tts_served: voices, WAV and mp3 over HTTP, the speech stream (header event, audio chunks, [DONE]) and an empty input. Byte-level audio analysis is not here (see parity.toml).
 [cell.media_tts_http_wire]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
-covers = ["route:POST /v1/audio/speech", "route:POST /v1/audio/speech/stream", "route:GET /v1/audio/voices"]
+covers = ["route:POST /v1/audio/speech", "route:POST /v1/audio/speech/stream", "route:GET /v1/audio/voices", "route:POST /v1/audio/voices/preview"]
 level = "L1"
 kind = "http_case"
 target = ["server"]

@@ -166,14 +166,14 @@ async def _speech(
     request: Request, engine: Any, body: PreviewRequest, name: str, text: str
 ) -> bytes:
     """The sentence from a text-to-speech model, in the voice asked for."""
-    from .audio import TTSRequest, _cancellable_engine_call, _speech_instruct
+    from .audio import TTSRequest, cancellable_engine_call, speech_instruct
     from .voices import resolve_voice
 
     req = TTSRequest(model=name, input=text, voice=body.voice, response_format="wav")
     with file_access_for(request):
         req = resolve_voice(req, engine)
-    instruct = _speech_instruct(req, engine)
-    sound: bytes = await _cancellable_engine_call(
+    instruct = speech_instruct(req, engine)
+    sound: bytes = await cancellable_engine_call(
         request,
         lambda cancel: engine.synthesize(
             cancel_event=cancel,
@@ -192,9 +192,9 @@ async def _spoken(
 ) -> bytes:
     """The sentence from a model that speaks its own answers: it is asked to repeat it."""
     from ..spoken_chat import audio_bytes, pcm16
-    from .omni import _get_omni_engine
+    from .omni import get_omni_engine
 
-    omni = _get_omni_engine(request.app.state.registry, served=engine, model_id=name)
+    omni = get_omni_engine(request.app.state.registry, served=engine, model_id=name)
     await omni.aload()
     speaker = omni.resolve_speaker(voice)
     if speaker is None:

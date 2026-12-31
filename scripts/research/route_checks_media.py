@@ -136,12 +136,23 @@ def _speech_body(c: Ctx, **kw):
     "POST /v1/audio/speech",
     "POST /v1/audio/speech/stream",
     "GET /v1/audio/voices",
+    "POST /v1/audio/voices/preview",
     needs="tts",
     served=True,
 )
 def _tts(c: Ctx):
     v = c.req("GET", "/v1/audio/voices")
     expect(v.status_code == 200 and v.json(), f"voices {v.status_code} {v.text[:100]}")
+    named = [x["id"] for x in v.json().get("data", []) if not x.get("custom")]
+    if named:  # a model that designs its voice from words has none to sample
+        p = c.req(
+            "POST",
+            "/v1/audio/voices/preview",
+            json={"model": c.model, "voice": named[0]},
+            timeout=600,
+        )
+        expect(p.status_code == 200, f"preview {p.status_code} {p.text[:200]}")
+        expect(wav_info(p.content)[1] > 1.0, "the sample is too short")
     r = c.req("POST", "/v1/audio/speech", json=_speech_body(c), timeout=600)
     expect(r.status_code == 200, f"speech {r.status_code} {r.text[:200]}")
     expect(

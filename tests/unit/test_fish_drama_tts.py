@@ -212,16 +212,16 @@ async def test_a_drama_stream_closed_half_way_lets_the_next_one_run():
 def test_the_speech_route_makes_up_no_voice_description_for_drama(
     model_type, described
 ):
-    from yunshu_gateway.routers.audio import TTSRequest, _speech_instruct
+    from yunshu_gateway.routers.audio import TTSRequest, speech_instruct
 
     model = DramaStub()
     model.config = SimpleNamespace(model_type=model_type)
     engine = engine_for(model)
     req = TTSRequest(model="m", input="hello")
     try:
-        assert (_speech_instruct(req, engine) is not None) is described
+        assert (speech_instruct(req, engine) is not None) is described
         assert engine.splits_long_text is not described
-        assert _speech_instruct(req.model_copy(update={"instruct": "i"}), engine) == "i"
+        assert speech_instruct(req.model_copy(update={"instruct": "i"}), engine) == "i"
     finally:
         engine._executor.shutdown(wait=True)
 

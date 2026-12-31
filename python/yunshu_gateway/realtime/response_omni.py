@@ -49,9 +49,9 @@ def _omni_speech_ready(registry: EngineRegistry) -> bool:
     """
     global _OMNI_SPEECH_READY
     try:
-        from ..routers.omni import _get_omni_engine
+        from ..routers.omni import get_omni_engine
 
-        eng = _get_omni_engine(registry)
+        eng = get_omni_engine(registry)
         _OMNI_SPEECH_READY = eng.can_speak()
     except HTTPException:
         return (

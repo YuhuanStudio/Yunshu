@@ -32,7 +32,7 @@ class _Speaking:
 
 def test_a_cancel_during_a_slow_send_closes_the_model_stream(monkeypatch):
     engine = _Speaking()
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: engine)
+    monkeypatch.setattr(omni, "get_omni_engine", lambda _r: engine)
 
     async def run():
         sending = asyncio.Event()
@@ -102,7 +102,7 @@ def test_closing_a_turn_closes_the_driver_under_it():
 
 def test_a_gone_speech_client_closes_the_model_stream(monkeypatch):
     engine = _Speaking()
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: engine)
+    monkeypatch.setattr(omni, "get_omni_engine", lambda _r: engine)
     monkeypatch.setattr(omni, "_check_permission", lambda *a: None)
 
     async def run():

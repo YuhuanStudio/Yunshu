@@ -36,7 +36,7 @@ def test_no_speaking_model_yet_is_asked_again(monkeypatch):
             raise exc
         return _Engine()
 
-    monkeypatch.setattr(omni, "_get_omni_engine", get)
+    monkeypatch.setattr(omni, "get_omni_engine", get)
     assert response_omni._omni_speech_ready(object()) is False
     assert response_omni._omni_speech_ready(object()) is True
 

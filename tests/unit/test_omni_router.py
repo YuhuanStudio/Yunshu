@@ -59,7 +59,7 @@ class _FakeOmni:
 
 
 def test_unknown_voice_returns_400(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmni())
+    monkeypatch.setattr(omni, "get_omni_engine", lambda _r: _FakeOmni())
     client = TestClient(_app())
     r = client.post("/v1/omni/speech/stream", json={"text": "hi", "speaker": "bogus"})
     assert r.status_code == 400
@@ -69,14 +69,14 @@ def test_unknown_voice_returns_400(monkeypatch):
 
 
 def test_valid_voice_passes_validation(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmni())
+    monkeypatch.setattr(omni, "get_omni_engine", lambda _r: _FakeOmni())
     client = TestClient(_app())
     r = client.post("/v1/omni/speech/stream", json={"text": "hi", "speaker": "chelsie"})
     assert r.status_code == 200  # validation passed → SSE stream opened
 
 
 def test_no_speaker_skips_validation(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmni())
+    monkeypatch.setattr(omni, "get_omni_engine", lambda _r: _FakeOmni())
     client = TestClient(_app())
     r = client.post("/v1/omni/speech/stream", json={"text": "hi"})
     assert r.status_code == 200  # no speaker → default, no 400
@@ -123,7 +123,7 @@ def test_cache_store_header_reaches_the_engine_stream(monkeypatch):
             return
             yield
 
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda registry: Spy())
+    monkeypatch.setattr(omni, "get_omni_engine", lambda registry: Spy())
     client = TestClient(_app())
     for headers in (
         {},
