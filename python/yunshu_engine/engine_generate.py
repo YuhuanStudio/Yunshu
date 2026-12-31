@@ -186,6 +186,7 @@ class GenerateMixin:
     _extract_audio: Callable[..., Any]
     _resolve_videos: Callable[..., Any]
     _default_enable_thinking: Callable[..., Any]
+    _effort_as_switch: Callable[..., Any]
     _raw_prompt_text: Callable[..., Any]
     _request_template_extra: Callable[..., Any]
     _check_request_supported: Callable[..., Any]

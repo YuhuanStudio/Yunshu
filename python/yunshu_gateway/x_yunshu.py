@@ -291,7 +291,7 @@ class RequestInfo:
             st = gen.stats if gen is not None else None
             if (
                 st is not None
-                and getattr(st, "t_first", 0.0)
+                and getattr(st, "t_first", None)
                 and not any(st is had for had in found)
             ):
                 found.append(st)

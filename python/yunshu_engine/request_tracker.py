@@ -160,8 +160,9 @@ class RequestTracker:
                     gen.cancel_event.client_echoes_reasoning = echo  # type: ignore[attr-defined]
                 # a reply made in rounds (a search between them) or with several choices: each has its own record
                 earlier = getattr(info, "earlier", None)
-                if earlier is not None and getattr(info, "gen", None) is not None:
-                    earlier.append(info.gen)
+                before = getattr(info, "gen", None)
+                if earlier is not None and before is not None:
+                    earlier.append(before)
                 info.gen = gen  # type: ignore[attr-defined]
                 info.engine_request_id = request_id  # type: ignore[attr-defined]
                 if getattr(info, "cancel_requested", False):
