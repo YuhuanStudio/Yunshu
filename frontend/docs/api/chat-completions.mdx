@@ -54,7 +54,6 @@ Unknown top-level fields are ignored, so a client can keep sending OpenAI fields
 | `suppress_tokens` | array of integer | none | Token ids that may never be produced. | extension |
 | `stop_token_ids` | array of integer | none | Up to 16 token ids that end generation. | extension |
 | `spec_decode` | boolean | `false` | Ask for speculative decoding on this request. Takes effect only where the model and path have a drafter; otherwise ignored. | partial |
-| `priority` | integer | `0` | `0` to `100`. Forwarded to the engine as a request priority. | partial |
 | `lora_adapter` | string | none | LoRA adapter id for this request. Text models only; a VLM answers `400`. | partial |
 | `logits_processors` | array | none | Custom logits processors. A VLM answers `400`. | partial |
 

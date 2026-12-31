@@ -70,7 +70,7 @@ When the summary can be written as the conversation's own next turn, the engine 
 | `response_format`, `grammar` | object | no | Chat-style structured output and grammar constraints (`json`, `regex`, `choice`, `cfg`). | extension |
 | `stream` | boolean | no | Server-Sent Events. | supported |
 | `stream_options` | object | no | Accepted. Usage always arrives in the final event. | accepted and ignored |
-| `timeout`, `priority`, `lora_adapter`, `spec_decode` | various | no | Engine controls shared with the other routes. `lora_adapter` and custom `logits_processors` are rejected for vision-language models. | extension |
+| `timeout`, `lora_adapter`, `spec_decode` | various | no | Engine controls shared with the other routes. `lora_adapter` and custom `logits_processors` are rejected for vision-language models. | extension |
 
 ### Tools
 

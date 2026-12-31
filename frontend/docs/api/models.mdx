@@ -81,9 +81,6 @@ An abbreviated item:
       },
       "context_length": 262144,
       "max_model_len": 262144,
-      "task": "generate",
-      "state": "loaded",
-      "compatibility_type": "mlx",
       "yunshu": {
         "kind": "vlm",
         "family": "qwen3_5",
@@ -106,10 +103,10 @@ The values are illustrative and many fields are omitted; a real item has every f
 | Dialect | Fields |
 | --- | --- |
 | OpenAI | `id`, `object` (`"model"`), `created`, `owned_by` (`"yunshu"`) |
-| Anthropic | `type` (`"model"`), `display_name`, `created_at`, `max_input_tokens`, `max_tokens`, `capabilities` |
+| Anthropic | `type` (`"model"`), `display_name`, `created_at`, `lifecycle`, `max_input_tokens`, `max_tokens`, `capabilities` |
 | OpenRouter | `name`, `canonical_slug`, `description`, `context_length`, `architecture` (`modality`, `input_modalities`, `output_modalities`, `tokenizer`), `pricing` (all `"0"`), `top_provider`, `supported_parameters`, `default_parameters` |
-| vLLM | `root`, `parent`, `max_model_len`, `task` (`generate`, `embed`, `score`, `transcription`, `speech`, `image_generation`, `ocr`) |
-| LM Studio | `arch`, `quantization`, `state` (`loaded` or `not-loaded`), `max_context_length`, `publisher`, `compatibility_type` (`"mlx"`), `model_type` |
+| vLLM | `root`, `parent`, `max_model_len`, `permission` |
+| LM Studio | `publisher`, `model_type` |
 | Yunshu | `yunshu`: the full card, described below |
 
 The Anthropic `capabilities` object has every key the Anthropic SDK model requires (`batch`, `citations`, `code_execution`, `context_management`, `effort`, `image_input`, `pdf_input`, `structured_outputs`, `thinking`) with `supported` flags that come from the card. Flat booleans used by LM Studio and vLLM clients (`vision`, `trained_for_tool_use`, `tools`, `function_calling`, `reasoning`, `embedding`) ride inside the same object.

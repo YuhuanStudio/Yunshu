@@ -54,7 +54,6 @@ description: OpenAI Chat Completions 端点，支持 tools、结构化输出、l
 | `suppress_tokens` | array of integer | 无 | 永远不会被生成的 token id。 | 扩展 |
 | `stop_token_ids` | array of integer | 无 | 最多 16 个会结束生成的 token id。 | 扩展 |
 | `spec_decode` | boolean | `false` | 要求此请求使用推测解码。只有在模型与路径具备 drafter 时才生效，否则忽略。 | 部分支持 |
-| `priority` | integer | `0` | `0` 至 `100`。以请求优先级的形式转交给引擎。 | 部分支持 |
 | `lora_adapter` | string | 无 | 此请求使用的 LoRA adapter id。仅限文本模型；VLM 会返回 `400`。 | 部分支持 |
 | `logits_processors` | array | 无 | 自定义 logits processor。VLM 会返回 `400`。 | 部分支持 |
 

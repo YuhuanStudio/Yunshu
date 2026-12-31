@@ -70,7 +70,7 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周边路由
 | `response_format`、`grammar` | object | 否 | Chat 风格的结构化输出与语法限制（`json`、`regex`、`choice`、`cfg`）。 | 扩展 |
 | `stream` | boolean | 否 | Server-Sent Events。 | 支持 |
 | `stream_options` | object | 否 | 接受。用量一律出现在最后的事件中。 | 接受但忽略 |
-| `timeout`、`priority`、`lora_adapter`、`spec_decode` | 各种 | 否 | 与其他路由共用的引擎控制。视觉语言模型会拒绝 `lora_adapter` 与自订 `logits_processors`。 | 扩展 |
+| `timeout`、`lora_adapter`、`spec_decode` | 各种 | 否 | 与其他路由共用的引擎控制。视觉语言模型会拒绝 `lora_adapter` 与自订 `logits_processors`。 | 扩展 |
 
 ### 工具
 
