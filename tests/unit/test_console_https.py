@@ -159,3 +159,24 @@ def test_failed_authority_creation_can_be_retried(tmp_path, monkeypatch):
     assert made is not None
     cert, _, ca = made
     assert ": OK" in _verify(ca, cert)
+
+
+def test_leaf_renewal_never_exposes_a_mismatched_key_pair(tmp_path, monkeypatch):
+    import ssl
+
+    folder = tmp_path / "h"
+    cert, key, ca = https.certificate(folder, ["localhost"], ["127.0.0.1"])
+    previous = key.read_bytes()
+    original = https.os.replace
+    checks = []
+
+    def replace(src, dst):
+        original(src, dst)
+        if Path(dst) in (key, cert):
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, key)
+            checks.append(Path(dst))
+
+    monkeypatch.setattr(https.os, "replace", replace)
+    https.certificate(folder, ["localhost", "other.local"], ["127.0.0.1"])
+    assert checks and key.read_bytes() == previous
+    assert ": OK" in _verify(ca, cert)

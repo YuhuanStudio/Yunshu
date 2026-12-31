@@ -153,7 +153,9 @@ def _certificate(
             return cert, key, ca
     with tempfile.TemporaryDirectory(dir=folder) as made:
         at = Path(made)
-        _key(at / "k")
+        signing_key = key if key.is_file() else at / "k"
+        if signing_key != key:
+            _key(signing_key)
         sans = [f"DNS:{n}" for n in names] + [f"IP:{a}" for a in addresses]
         (at / "ext").write_text(
             "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
@@ -163,7 +165,7 @@ def _certificate(
             "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=Yunshu console\n"
         )
         _openssl(
-            "req", "-new", "-sha256", "-key", "k", "-config", "req", "-out", "csr",
+            "req", "-new", "-sha256", "-key", str(signing_key), "-config", "req", "-out", "csr",
             cwd=at,
         )  # fmt: skip
         serial = str(int.from_bytes(os.urandom(15), "big") | 1)
@@ -174,7 +176,10 @@ def _certificate(
         )  # fmt: skip
         # the browser is given the authority too, so that it can say who signed
         (at / "chain").write_bytes((at / "c").read_bytes() + ca.read_bytes())
-        os.replace(at / "k", key)
+        # Renew only the certificate: another console may load these paths after our lock is released.
+        # Keeping its private key avoids any intermediate key/certificate mismatch.
+        if signing_key != key:
+            os.replace(signing_key, key)
         os.replace(at / "chain", cert)
     facts.write_text(json.dumps({**wanted, "until": now + _DAYS * 86400}))
     return cert, key, ca
