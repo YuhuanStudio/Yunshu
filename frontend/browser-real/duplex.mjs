@@ -1,0 +1,141 @@
+/**
+ * The live page in a real browser against a real engine: a microphone and a camera fed from files, both sides
+ * recorded as the page played them, and screenshots. Not part of the stubbed browser tests; run by
+ * scripts/realmodel/check_live_page.py through the GPU queue.
+ *
+ *   node browser-real/duplex.mjs <plan.json>
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { chromium } from "@playwright/test";
+
+const plan = JSON.parse(readFileSync(process.argv[2], "utf8"));
+
+// written into the page before anything runs: what goes over the socket, what sounds and how loud
+const observe = () => {
+  const log = (window.__log = []);
+  const at = () => performance.now() / 1000;
+  const b64 = (floats) => {
+    const bytes = new Uint8Array(floats.buffer.slice(0));
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  const Socket = window.WebSocket;
+  window.WebSocket = class extends Socket {
+    constructor(url, protocols) {
+      super(url, protocols);
+      if (!String(url).includes("/v1/realtime")) return;
+      this.addEventListener("message", (m) =>
+        log.push({ t: at(), got: JSON.parse(m.data) }),
+      );
+      const send = this.send.bind(this);
+      this.send = (data) => {
+        log.push({ t: at(), sent: JSON.parse(data) });
+        send(data);
+      };
+    }
+  };
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (when = 0) {
+    const now = this.context.currentTime;
+    if (this.buffer)
+      log.push({
+        t: at(),
+        play: {
+          at: at() + Math.max(0, when - now),
+          rate: this.buffer.sampleRate,
+          pcm: b64(this.buffer.getChannelData(0)),
+        },
+      });
+    return start.call(this, when);
+  };
+  const stop = AudioBufferSourceNode.prototype.stop;
+  AudioBufferSourceNode.prototype.stop = function (...args) {
+    log.push({ t: at(), flush: true });
+    return stop.apply(this, args);
+  };
+  const target = AudioParam.prototype.setTargetAtTime;
+  AudioParam.prototype.setTargetAtTime = function (value, ...rest) {
+    log.push({ t: at(), gain: value });
+    return target.call(this, value, ...rest);
+  };
+};
+
+const browser = await chromium.launch({
+  args: [
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+    `--use-file-for-fake-audio-capture=${plan.microphone}%noloop`,
+    `--use-file-for-fake-video-capture=${plan.camera}`,
+    "--autoplay-policy=no-user-gesture-required",
+  ],
+});
+const result = { errors: [], shots: [] };
+try {
+  const context = await browser.newContext({
+    locale: "zh-TW",
+    viewport: { width: 1440, height: 900 },
+    permissions: ["microphone", "camera"],
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => result.errors.push(String(e)));
+  await page.addInitScript(observe);
+  await page.addInitScript(
+    (choice) =>
+      localStorage.setItem("yunshu.live.choice", JSON.stringify(choice)),
+    {
+      mode: "omni",
+      omni: plan.model,
+      voice: "zh",
+      web: false,
+      draw: false,
+      memory: false,
+    },
+  );
+  await page.goto(`${plan.url}/console/#/playground`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.getByRole("button", { name: "即時對話", exact: true }).click();
+  const call = page.getByTestId("live-call");
+  await call.waitFor({ timeout: 60_000 });
+  await page.waitForFunction(
+    () => window.__log.some((x) => x.got?.type === "x_yunshu.duplex.ready"),
+    null,
+    {
+      timeout: 600_000,
+    },
+  );
+  if (plan.share)
+    await call.getByRole("button", { name: plan.share, exact: true }).click();
+  // screenshots while the talk goes on: both themes, a desk and a telephone
+  await page.waitForTimeout(plan.shootAt * 1000);
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(400);
+      const file = `${plan.out}/${plan.name}-${width}-${scheme}.png`;
+      await page.screenshot({ path: file });
+      result.shots.push(file);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(
+    Math.max(0, plan.seconds - plan.shootAt - 4) * 1000,
+  );
+  result.log = await page.evaluate(() => window.__log);
+} catch (e) {
+  result.errors.push(String(e));
+  result.log = await browser
+    .contexts()[0]
+    ?.pages()[0]
+    ?.evaluate(() => window.__log)
+    .catch(() => []);
+} finally {
+  writeFileSync(`${plan.out}/${plan.name}-page.json`, JSON.stringify(result));
+  await browser.close();
+}
