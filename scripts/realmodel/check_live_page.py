@@ -239,7 +239,7 @@ def judged(
             c[1] = [t + LEAD for t in c[1]]
     verdict = live.judge(record, checks)
     # the page only lowers its sound when the person cuts in: how long after their first word
-    lowered, silent = {}, {}
+    lowered, silent, audible = {}, {}, {}
     for p in person[1:]:
         hit = next((t for t, g in gains if g < 1 and t >= p["start"]), None)
         going = live.speaking_at(record["speech"], p["start"])
@@ -249,11 +249,19 @@ def judged(
                 (
                     row["t"] - first
                     for row in log
-                    if "flush" in row and row["t"] - first >= p["start"]
+                    if (row.get("held") or "flush" in row)
+                    and row["t"] - first >= p["start"]
                 ),
                 None,
             )
             silent[p["label"]] = None if flush is None else round(flush - p["start"], 3)
+            # how much of the reply was still heard in the eight seconds after the person began
+            span = (p["start"], p["start"] + 8.0)
+            heard_on = sum(
+                max(0.0, min(x["end"], span[1]) - max(x["start"], span[0]))
+                for x in record["speech"]
+            )
+            audible[p["label"]] = round(heard_on, 2)
     length = int((spec["seconds"] + LEAD) * live.OUT_RATE)
     both = np.zeros((length, 2), np.float32)
     at = np.arange(length) * (RATE / live.OUT_RATE)
@@ -269,6 +277,7 @@ def judged(
         **verdict,
         page_lowered_after_s=lowered,
         page_stopped_after_s=silent,
+        audible_s_in_8s_after_person=audible,
         errors=errors[:5],
         shots=page["shots"],
     )
@@ -286,9 +295,7 @@ def served_is_the_tree(frontend: Path, url: str, proc) -> str:
     deadline = time.monotonic() + 120
     while True:
         if proc.poll() is not None or time.monotonic() > deadline:
-            raise RuntimeError(
-                "the preview of the console did not start; see preview.log"
-            )
+            raise RuntimeError("the console did not start; see console.log")
         try:
             got = httpx.get(f"{url}/console/", trust_env=False, timeout=10)
             got.raise_for_status()
@@ -339,23 +346,29 @@ def main(argv=None):
     port = 18995
     results = {}
     with live.server(args.model, args.out) as (url, model, _proc):
-        env = {**os.environ, "VITE_CONSOLE_PROXY": url}
-        preview = subprocess.Popen(
+        # the console process of the tree under test, as a user has it: it proxies the engine and serves this build
+        tree = args.frontend.parent
+        console = subprocess.Popen(
             [
-                str(args.frontend / "node_modules/.bin/vite"),
-                "preview",
+                sys.executable,
+                "-m",
+                "yunshu_cli",
+                "console",
+                "--engine",
+                url,
                 "--port",
                 str(port),
-                "--strictPort",
+                "--static-dir",
+                str(tree / "python/yunshu_gateway/console_static"),
             ],
-            cwd=args.frontend,
-            env=env,
-            stdout=(args.out / "preview.log").open("w"),
+            cwd=tree,
+            env={**os.environ, "PYTHONPATH": str(tree / "python")},
+            stdout=(args.out / "console.log").open("w"),
             stderr=subprocess.STDOUT,
         )
         try:
             proof = served_is_the_tree(
-                args.frontend, f"http://127.0.0.1:{port}", preview
+                args.frontend, f"http://127.0.0.1:{port}", console
             )
             print(proof, flush=True)
             (args.out / "served.txt").write_text(proof + "\n")
@@ -378,7 +391,8 @@ def main(argv=None):
                 (args.out / f"{name}-plan.json").write_text(
                     json.dumps(plan, ensure_ascii=False)
                 )
-                subprocess.run(
+                print(name, "starting", flush=True)
+                held = subprocess.run(
                     [
                         "node",
                         "browser-real/duplex.mjs",
@@ -389,6 +403,12 @@ def main(argv=None):
                     timeout=900,
                 )
                 page = json.loads((args.out / f"{name}-page.json").read_text())
+                if (
+                    held.returncode == 2
+                ):  # no talk of this build will open: do not spend the queue on the rest
+                    raise SystemExit(
+                        f"{name}: the talk never became ready: {json.dumps(page.get('notReady'))[:900]}"
+                    )
                 results[name] = judged(page, person, spec, mic, args.out, name)
                 print(
                     name,
@@ -399,8 +419,8 @@ def main(argv=None):
                     json.dumps(results, ensure_ascii=False, indent=1) + "\n"
                 )
         finally:
-            preview.terminate()
-            preview.wait(timeout=30)
+            console.terminate()
+            console.wait(timeout=30)
     return 0
 
 
