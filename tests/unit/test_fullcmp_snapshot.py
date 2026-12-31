@@ -360,11 +360,12 @@ def test_fake_paths_are_refused_outside_pytest():
 
 
 def test_submit_refuses_before_any_gpuq_call(monkeypatch, tmp_path):
+    job = _plan_one_job()  # before the patch: planning imports helpers that run git
     calls = []
     monkeypatch.setattr(run.subprocess, "run", lambda *a, **k: calls.append(a) or None)
     monkeypatch.setenv("GPUQ_DIR", run.REAL_GPUQ_DIR)
     with pytest.raises(run.RealQueueRefused):
-        run._submit_and_wait(_plan_one_job())
+        run._submit_and_wait(job)
     assert (
         calls == []
     )  # the refusal happens before the wrapper is written or gpuq is called
