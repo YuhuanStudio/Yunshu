@@ -4,6 +4,7 @@ import mlx.core as mx
 import pytest
 
 from tests.support.apc_manager_support import _coordinator, _mgr
+from yunshu_engine.blocks.span import AtomGrid
 
 
 @pytest.fixture(autouse=True)
@@ -209,12 +210,19 @@ def _judged(c, others=0):
     return hits, reach
 
 
+LAYERS = {  # split-invariant (Qwen3.5) and on the grid only (Qwen4, Flash-Next)
+    "invariant": {"prefill_alignment": 64},
+    "grid": {"prefill_stride": 2048, "prefill_grid": AtomGrid(64, 1 << 60, 64)},
+}
+
+
+@pytest.mark.parametrize("layer", LAYERS)
 @pytest.mark.parametrize("others", [0, 2])
-def test_a_question_put_behind_a_growing_conversation_reads_it_once(others):
+def test_a_question_put_behind_a_growing_conversation_reads_it_once(others, layer):
     """Claude Code asks for a judgement in JSON after every step: the conversation so far and one closing instruction, with
     cache marks. Each parts from the last one in front of the instruction, where nothing was kept: 40,000 tokens were
     read again each time (12-31, production)."""
-    hits, reach = _judged(_coordinator(_mgr(prefill_alignment=64)), others)
+    hits, reach = _judged(_coordinator(_mgr(**LAYERS[layer])), others)
     assert hits[0] == 0
     # the second finds where it parts from the first; from the third on only what is new is read
     for step in (2, 3, 4):

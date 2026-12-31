@@ -13,6 +13,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- MCP servers have icons: their service's own, or one you choose (Settings → MCP servers → Change icon). Menus that list models and agents show icons too. The log page takes the height of the window. The engine's pages ask for the admin key once, for all of them. With opencode, the Agent page shows a change before it asks to allow it.
 - Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.25.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.
 - Voices can be chosen by ear: the Studio, default voice, live talk and chat open one sheet of voice cards with each voice's language, gender, character, pitch, the quality its maker states, and a button to hear it. `GET /v1/audio/voices` takes `?model=` and carries those facts; `POST /v1/audio/voices/preview` says a sentence in a voice. A model with no voices of its own (Fish S2 Pro, VoxCPM, Qwen3-TTS Base) no longer lists four that are not its own, and Orpheus lists its own.
 - Picture models need one more step after the `imagegen` extra: `yunshu install imagegen`. It adds mflux 0.24.0 without its requirements (the released mflux asks for an older MLX than Yunshu runs, so the extra cannot name it). An upgrade may remove mflux again; `yunshu doctor` says so.

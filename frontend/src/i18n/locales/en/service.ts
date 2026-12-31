@@ -12,7 +12,7 @@ const service: Shape<typeof zh> = {
     "Upgrade Yunshu to see status and restart from here.",
   "unavailable.denied.title": "Admin key required",
   "unavailable.denied.description":
-    "Admin rights are needed for this. Enter an admin key with the button below.",
+    "Admin rights are needed for this. Enter an admin key.",
   "unavailable.error.title": "Could not load",
   "unavailable.error.description":
     "Check that the server is running, then try again.",

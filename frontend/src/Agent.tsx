@@ -49,6 +49,7 @@ import {
 import { AnsweredWith } from "./chat/AnsweredWith";
 import { FolderLine } from "./chat/FolderLine";
 import { t, tr, useLocale } from "./i18n/index.ts";
+import HarnessIcon from "./HarnessIcon";
 import {
   answerApproval,
   cancelSession,
@@ -819,6 +820,7 @@ export function Agent({
                       options={harnesses.map((h) => ({
                         value: h.harness,
                         label: h.label,
+                        icon: <HarnessIcon id={h.harness} />,
                         // i18n-keys: agent.standing.
                         group: standing(h),
                         groupLabel: tr(`agent.standing.${standing(h)}`),

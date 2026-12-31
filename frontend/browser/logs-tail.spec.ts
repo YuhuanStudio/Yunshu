@@ -155,3 +155,53 @@ test("a live tail does not move the rows above it (layout shift stays near zero,
     `rows moved across the trim: ${JSON.stringify(moved.slice(0, 2))}`,
   ).toEqual([]);
 });
+
+for (const [width, height] of [
+  [2560, 1400],
+  [1440, 900],
+  [1280, 720],
+  [390, 844],
+] as const)
+  test(`the lines take the height of the window at ${width}x${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await mock(page);
+    await page.goto(LOGS_URL);
+    const lines = page.getByTestId("logs-viewer");
+    await expect(lines).toBeVisible();
+    await expect(lines).toContainText("step 59");
+    const at = await page.evaluate(() => {
+      const box = (id: string) =>
+        document
+          .querySelector(`[data-testid="${id}"]`)!
+          .getBoundingClientRect();
+      const scroll = document.querySelector('[data-testid="page-scroll"]')!;
+      return {
+        over: scroll.scrollHeight - scroll.clientHeight,
+        empty:
+          scroll.getBoundingClientRect().bottom - box("logs-redaction").bottom,
+      };
+    });
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/logs-${width}.png` });
+    // nothing below but the status islands; the width is that of every engine page
+    expect(at.empty).toBeLessThan(110);
+    expect(at.over).toBeLessThanOrEqual(1);
+  });
+
+test("the engine's pages ask for the admin key once, together", async ({
+  page,
+}) => {
+  await mock(page, { logs: 403 });
+  for (const at of ["overview", "models", "requests", "logs", "cache"]) {
+    await page.goto(`/console/#/${at}`);
+    await expect(page.getByTestId("engine-gate")).toBeVisible();
+    await expect(page.getByTestId("enter-admin-key")).toHaveCount(1);
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/gate-${at}.png` });
+  }
+  // the rest of the workbench asks for nothing
+  await page.goto("/console/#/notes");
+  await expect(page.getByTestId("engine-gate")).toHaveCount(0);
+});

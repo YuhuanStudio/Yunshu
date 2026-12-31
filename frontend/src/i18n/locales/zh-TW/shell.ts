@@ -1,5 +1,8 @@
 const shell = {
   "brand.name": "雲樞",
+  "engine.gate.title": "引擎頁面需要管理員金鑰",
+  "engine.gate.body":
+    "輸入一次，總覽、模型、下載、請求、診斷、日誌、品質驗證和快取就會一起開啟。",
   "engine.phase.idle": "閒置",
   "engine.phase.queued": "排隊",
   "engine.phase.prefill": "預填",

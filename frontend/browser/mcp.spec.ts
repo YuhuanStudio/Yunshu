@@ -437,3 +437,28 @@ test("playground: Messages names the servers as its API does", async ({
   expect(bodies[0].mcp_servers).toEqual([{ type: "url", name: "design" }]);
   await expect(page.getByRole("button", { name: /who_am_i/ })).toBeVisible();
 });
+
+test("a server has an icon in the composer and in Settings, and a person may choose another", async ({
+  page,
+}) => {
+  const state = await engine(page);
+  state.rows.push(row("kling", { url: "https://mcp.kling.example/mcp" }));
+  await settings(page);
+  const server = page.getByTestId("mcp-server-kling");
+  // YunUI carries this one's mark, under the server's own name
+  await expect(server.locator("img").first()).toBeVisible();
+  await page.getByRole("button", { name: "kling 的更多操作" }).click();
+  await page.getByRole("menuitem", { name: "更換圖示" }).click();
+  const dialog = page.getByTestId("server-icon-dialog");
+  await dialog.getByRole("button", { name: "火箭" }).click();
+  await expect(dialog.getByTestId("server-icon-face")).toBeVisible();
+  await dialog.getByRole("button", { name: "完成" }).click();
+  await expect(server.getByTestId("server-icon-face")).toBeVisible();
+  await page.reload();
+  await expect(server.getByTestId("server-icon-face")).toBeVisible();
+  await page.goto("#/playground");
+  await page.getByRole("button", { name: /MCP 伺服器/ }).click();
+  await expect(page.getByTestId("server-icon-face")).toBeVisible();
+  if (process.env.SHOTS)
+    await page.screenshot({ path: `${process.env.SHOTS}/composer.png` });
+});

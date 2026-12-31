@@ -8,6 +8,9 @@ const mcp = {
   local: "引擎那台電腦上的程式",
   stdioReadOnly:
     "這是引擎電腦上的程式，這裡只能查看。要在這裡修改，請在那台電腦設定 YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true。",
+  icon: "更換圖示",
+  iconTitle: "{name} 的圖示",
+  iconOwn: "服務自己的圖示",
   toolCount: "{count} 個工具",
   autoCount: "{count} 個自動允許",
   "state.connected": "已連線",
