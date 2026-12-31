@@ -5527,28 +5527,28 @@ expires = 2027-03-31
 [[exclude]]
 id = "legacy:realmodel.check_live_beside"
 kind = "legacy-exempt"
-reason = "Lead-owned native duplex qualification: one/two sessions beside chat, question-end sound onset, step RTF, ten-minute memory plateau and separate one-checkpoint ASR readback. Needs local converted speech assets and a recorded Traditional Chinese question. CPU tests exercise the wire exchange, WAV capture, metric units and production-port refusal; the served duplex gate remains off pending real-model review."
+reason = "Live talks on the real model with voices made by macOS say: whole conversations, long talks, the console's own page in a browser, a second model beside a talk. Needs local converted speech assets; run by the lead before a release, judged by its own rules (tests/unit/test_check_live_conversation.py)."
 owner = "lead-duplex"
 expires = 2027-03-31
 
 [[exclude]]
 id = "legacy:realmodel.check_live_conversation"
 kind = "legacy-exempt"
-reason = "Lead-owned native duplex qualification: one/two sessions beside chat, question-end sound onset, step RTF, ten-minute memory plateau and separate one-checkpoint ASR readback. Needs local converted speech assets and a recorded Traditional Chinese question. CPU tests exercise the wire exchange, WAV capture, metric units and production-port refusal; the served duplex gate remains off pending real-model review."
+reason = "Live talks on the real model with voices made by macOS say: whole conversations, long talks, the console's own page in a browser, a second model beside a talk. Needs local converted speech assets; run by the lead before a release, judged by its own rules (tests/unit/test_check_live_conversation.py)."
 owner = "lead-duplex"
 expires = 2027-03-31
 
 [[exclude]]
 id = "legacy:realmodel.check_live_page"
 kind = "legacy-exempt"
-reason = "Lead-owned native duplex qualification: one/two sessions beside chat, question-end sound onset, step RTF, ten-minute memory plateau and separate one-checkpoint ASR readback. Needs local converted speech assets and a recorded Traditional Chinese question. CPU tests exercise the wire exchange, WAV capture, metric units and production-port refusal; the served duplex gate remains off pending real-model review."
+reason = "Live talks on the real model with voices made by macOS say: whole conversations, long talks, the console's own page in a browser, a second model beside a talk. Needs local converted speech assets; run by the lead before a release, judged by its own rules (tests/unit/test_check_live_conversation.py)."
 owner = "lead-duplex"
 expires = 2027-03-31
 
 [[exclude]]
 id = "legacy:realmodel.live_conversation_scenarios"
 kind = "legacy-exempt"
-reason = "Lead-owned native duplex qualification: one/two sessions beside chat, question-end sound onset, step RTF, ten-minute memory plateau and separate one-checkpoint ASR readback. Needs local converted speech assets and a recorded Traditional Chinese question. CPU tests exercise the wire exchange, WAV capture, metric units and production-port refusal; the served duplex gate remains off pending real-model review."
+reason = "Live talks on the real model with voices made by macOS say: whole conversations, long talks, the console's own page in a browser, a second model beside a talk. Needs local converted speech assets; run by the lead before a release, judged by its own rules (tests/unit/test_check_live_conversation.py)."
 owner = "lead-duplex"
 expires = 2027-03-31
 
