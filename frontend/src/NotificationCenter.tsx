@@ -43,7 +43,7 @@ export function NotificationCenter() {
   const groups = groupNotifications(notifications);
   const fresh = useFreshIds(groups.map((g) => g.latest.id));
   const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLSpanElement>(null);
+  const anchor = useRef<HTMLDivElement>(null);
   const change = (next: boolean) => {
     setOpen(next);
     if (!next) markRead();
@@ -51,7 +51,8 @@ export function NotificationCenter() {
   return (
     <Popover open={open} onOpenChange={change}>
       <PopoverAnchor asChild>
-        <span ref={anchor} className="relative inline-flex" data-testid="bell">
+        {/* not a span: the toolbar cuts a span off as one line of words, and with it the count at the bell's corner */}
+        <div ref={anchor} className="relative inline-flex" data-testid="bell">
           <NotificationBell
             className="size-7 rounded-full p-0"
             count={unread}
@@ -63,7 +64,7 @@ export function NotificationCenter() {
             }
             onClick={() => change(!open)}
           />
-        </span>
+        </div>
       </PopoverAnchor>
       <PopoverContent
         align="end"

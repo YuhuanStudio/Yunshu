@@ -128,3 +128,53 @@ test("changing credentials does not inherit the previous unread list", async ({
   await expect.poll(() => bStatus).toBeGreaterThan(0);
   await expect(page.locator('[data-testid="bell"] button > span')).toBeHidden();
 });
+
+test("the count at the bell's corner is whole", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let done = false;
+  await page.route("**/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/status")) return route.fulfill({ json: status });
+    if (path.endsWith("/downloads"))
+      return route.fulfill({
+        json: {
+          downloads: [
+            {
+              id: "a",
+              repo: "org/model",
+              state: done ? "done" : "running",
+              error: null,
+            },
+          ],
+        },
+      });
+    return route.fulfill({ status: 404, json: { detail: "fixture" } });
+  });
+  await page.goto("/console/#/downloads");
+  await expect(page.getByText("org/model").first()).toBeVisible();
+  done = true;
+  const count = page.getByTestId("bell").locator("button > span");
+  await expect(count).toHaveText("1", { timeout: 20_000 });
+  if (process.env.OUT)
+    await page.screenshot({
+      path: `${process.env.OUT}/bell.png`,
+      clip: { x: 1100, y: 0, width: 340, height: 60 },
+    });
+  // nothing between it and the window that cuts and is smaller than it
+  const cut = await count.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflow === "visible") continue;
+      const b = p.getBoundingClientRect();
+      if (
+        box.top < b.top - 0.5 ||
+        box.right > b.right + 0.5 ||
+        box.left < b.left - 0.5 ||
+        box.bottom > b.bottom + 0.5
+      )
+        return p.className;
+    }
+    return null;
+  });
+  expect(cut).toBeNull();
+});

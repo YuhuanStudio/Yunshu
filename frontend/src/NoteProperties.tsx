@@ -238,8 +238,10 @@ export function NoteProperties({
     label: string,
     used: string[],
     add: (text: string) => void,
+    className?: string,
   ) => (
     <Picker
+      className={className}
       aria-label={label}
       size="sm"
       variant="ghost"
@@ -293,7 +295,13 @@ export function NoteProperties({
               </Pressable>
             </Badge>
           ))}
-          {adder(t("notes.addTag"), tags, addTag)}
+          {/* first in its row, its words begin where the title does */}
+          {adder(
+            t("notes.addTag"),
+            tags,
+            addTag,
+            note.tags.length ? undefined : "-ml-3",
+          )}
         </div>
         <Button
           size="sm"

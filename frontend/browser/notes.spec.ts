@@ -98,3 +98,24 @@ test("search, a tag added by the picker, and a property", async ({ page }) => {
     .poll(async () => (await stored(page)).notes[0].properties?.[0]?.name)
     .toBe("作者");
 });
+
+test("the title is written on the page: no frame round it, also with the caret in it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("treeitem", { name: "排程" }).click();
+  const title = page.getByRole("textbox", { name: "筆記標題", exact: true });
+  await expect(title).toHaveValue("排程");
+  await title.click();
+  await title.hover();
+  if (process.env.OUT)
+    await page.screenshot({ path: `${process.env.OUT}/note.png` });
+  const look = await title.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return [s.borderTopColor, s.outlineStyle, s.boxShadow];
+  });
+  expect(look[0]).toBe("rgba(0, 0, 0, 0)");
+  expect(look[1]).toBe("none");
+  // a ring of no width is no ring
+  expect(look[2]).not.toMatch(/ [1-9]\d*(\.\d+)?px/);
+});
