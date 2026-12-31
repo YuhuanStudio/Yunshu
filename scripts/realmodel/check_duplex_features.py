@@ -64,10 +64,19 @@ def picture(color: str = "white", shape: str | None = None, text: str = "") -> s
 
 
 async def case(
-    url, model, out, name, *, seconds, session, tool_results=None, tool_delay=0
+    url,
+    model,
+    out,
+    name,
+    *,
+    seconds,
+    session,
+    tool_results=None,
+    tool_delay=0,
+    sends=None,
 ):
     """``seconds``: one (sound or None, picture or None) a second; ``tool_delay``: seconds a tool takes to answer.
-    Returns what came back."""
+    ``sends``: {second: event} a client event sent beside that second's sound. Returns what came back."""
     from websockets.asyncio.client import connect
 
     target = (
@@ -136,6 +145,8 @@ async def case(
                     await asyncio.sleep(
                         max(0, clock["start"] + index + 1 - time.monotonic())
                     )
+                    if extra := (sends or {}).get(index):
+                        await ws.send(json.dumps(extra))
                     if shown is not None:
                         content = [dict(type="input_image", image_url=shown)]
                         item = dict(type="message", role="user", content=content)
@@ -273,6 +284,49 @@ async def features(url, model, out: Path):
             seconds=timeline(18, sounds=[(1, ask["clock"])]),
             session=dict(**brief, tools=[tool("clock", "取得現在時間")]),
             tool_results={"clock": "錯誤：時間服務目前無法使用。"},
+        ),
+        "typed": dict(  # no sound, only typed words
+            seconds=timeline(14),
+            session=brief,
+            sends={
+                2: dict(
+                    type="conversation.item.create",
+                    item=dict(
+                        type="message",
+                        role="user",
+                        content=[dict(type="input_text", text="七加八等於多少？")],
+                    ),
+                )
+            },
+        ),
+        "app_event": dict(
+            seconds=timeline(16),
+            session=dict(
+                voice="zh",
+                instructions="收到計時器事件時，立刻用繁體中文提醒使用者。其他時候保持安靜。",
+                tools=[tool("clock", "取得現在時間")],
+            ),
+            sends={
+                4: dict(
+                    type="x_yunshu.duplex.app_event",
+                    kind="timer",
+                    text="十分鐘計時器時間到了：泡麵好了。",
+                )
+            },
+        ),
+        "app_event_no_tools": dict(
+            seconds=timeline(16),
+            session=dict(
+                voice="zh",
+                instructions="收到計時器事件時，立刻用繁體中文提醒使用者。其他時候保持安靜。",
+            ),
+            sends={
+                4: dict(
+                    type="x_yunshu.duplex.app_event",
+                    kind="timer",
+                    text="十分鐘計時器時間到了：泡麵好了。",
+                )
+            },
         ),
         "camera": dict(
             seconds=timeline(
