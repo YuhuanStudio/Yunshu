@@ -105,3 +105,44 @@ async def test_watchers_of_one_session_are_capped(agent):
     assert queues[0].get_nowait() is None  # the oldest was ended
     assert queues[-1] in session.subscribers
     await asyncio.sleep(0)
+
+
+async def test_cancelled_start_closes_the_agent_and_revokes_its_credential(
+    agent, tmp_path, monkeypatch
+):
+    mgr, adapter, _new = agent
+    entered = asyncio.Event()
+    revoked = []
+
+    async def start(self):
+        entered.set()
+        await asyncio.Event().wait()
+
+    async def lend(sid):
+        async def revoke():
+            revoked.append(sid)
+
+        return "session-secret", revoke
+
+    monkeypatch.setattr(Process, "start", start)
+    task = asyncio.create_task(
+        mgr.create(
+            {
+                "harness": "fake",
+                "project": str(tmp_path),
+                "model": "m",
+                "engine_url": "http://127.0.0.1:1",
+                "home": tmp_path / "private",
+            },
+            lend=lend,
+        )
+    )
+    await asyncio.wait_for(entered.wait(), 5)
+    session = next(iter(mgr.sessions.values()))
+    session.spec.private_home.mkdir(parents=True)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert adapter.made[-1].closed
+    assert revoked == [session.id]
+    assert session.state == "closed" and not session.spec.private_home.exists()
