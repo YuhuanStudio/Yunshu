@@ -12,8 +12,14 @@ export const RATE = 24000;
 /** Root mean square above which the microphone is hearing somebody (the turn adapter's measure). */
 const LOUD = 0.02;
 const DUCKED = 0.2;
-/** Quiet this long and the voice comes back. */
+/** Quiet this long and the voice comes back to full. */
 const RESTORE_S = 0.6;
+/** A voice that goes on this long is meant: a cough or "mm" is over before. */
+const YIELD_S = 0.6;
+/** The pause after "Stop," or "Hold on." does not end a voice. */
+const GAP_S = 0.5;
+/** A reply that was stopped here and that the model goes on with is heard again after this long. */
+const DROP_S = 3;
 /** The engine holds at most two seconds that it has not taken yet. */
 const MAX_AHEAD = 2;
 
@@ -76,6 +82,11 @@ export class DuplexWire {
   private dead = false;
   private ducked = false;
   private loudAt = 0;
+  /** How long the voice at the microphone has been going on, and how long it has been quiet since. */
+  private voice = 0;
+  private quiet = 0;
+  /** The reply stopped here for the person: its later sound is not played, for a while. */
+  private yielded: { responseId: string; until: number } | null = null;
   private typed = 0;
 
   constructor(settings: DuplexSettings, host: DuplexHost) {
@@ -145,20 +156,55 @@ export class DuplexWire {
   }
 
   /**
-   * While the person speaks the voice is only made quieter, at once; whether it stops is the model's decision, so
-   * nothing is cancelled. The browser's echo cancelling keeps its own voice out of this.
+   * The person speaking makes the voice quieter at once, and stops the speaker when they go on. The model ends its
+   * turn by itself (about a second later, and what was already sent would still sound), so nothing is cancelled: a
+   * cancel would also keep its next answer back. The browser's echo cancelling keeps its own voice out of this.
    */
   private listen(samples: Float32Array): void {
     let sum = 0;
     for (const v of samples) sum += v * v;
     const loud = samples.length > 0 && Math.sqrt(sum / samples.length) > LOUD;
-    if (loud) this.loudAt = this.host.now();
+    const seconds = samples.length / RATE;
+    if (loud) {
+      this.loudAt = this.host.now();
+      this.voice += seconds + this.quiet;
+      this.quiet = 0;
+    } else if (this.voice && (this.quiet += seconds) > GAP_S)
+      this.voice = this.quiet = 0;
+    if (this.voice >= YIELD_S && this.playing()) return this.giveWay();
     const lower = loud
       ? this.playing()
       : this.ducked && this.host.now() - this.loudAt < RESTORE_S;
     if (lower === this.ducked) return;
     this.ducked = lower;
     this.host.duck(lower ? DUCKED : 1);
+  }
+
+  /** Stop the speaker, drop what is queued, and say how far it was heard. */
+  private giveWay(): void {
+    const reply = this.reply!;
+    const ms = this.heardMs();
+    this.host.flush();
+    this.host.duck(1);
+    this.ducked = false;
+    this.host.markCut(reply.itemId);
+    this.reply = null;
+    if (this.generating === reply.responseId) {
+      this.yielded = {
+        responseId: reply.responseId,
+        until: this.host.now() + DROP_S,
+      };
+      // the engine takes a cut of a reply still being made as a stop of it: told when it is over
+      this.truncateLater = { itemId: reply.itemId, ms };
+    } else this.truncate(reply.itemId, ms);
+    this.host.changed();
+  }
+
+  /** Sound or words of a reply that is not to be heard any more. */
+  private unheard(responseId: string): boolean {
+    if (this.dropped.has(responseId)) return true;
+    const y = this.yielded;
+    return y?.responseId === responseId && this.host.now() < y.until;
   }
 
   /** Words typed during the talk; the model takes them with its next second. */
@@ -276,14 +322,14 @@ export class DuplexWire {
         break;
       case "response.output_audio.delta": {
         const responseId = str(e.response_id);
-        if (this.dropped.has(responseId)) return;
+        if (this.unheard(responseId)) return;
         if (this.reply?.responseId !== responseId)
           this.reply = { responseId, itemId: str(e.item_id), pieces: [] };
         this.reply.pieces.push(this.host.play(this.host.decode(str(e.delta))));
         break;
       }
       case "response.output_audio_transcript.delta":
-        if (this.dropped.has(str(e.response_id))) return;
+        if (this.unheard(str(e.response_id))) return;
         this.host.caption(str(e.item_id), str(e.delta));
         break;
       case "response.function_call_arguments.done":

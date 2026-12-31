@@ -157,27 +157,74 @@ test("the engine ends the talk: flushed, told, and nothing more is sent", () => 
   assert.equal(r.sent.length, n);
 });
 
-test("while the person speaks the voice is only lowered, never cancelled", () => {
+/** 40 ms of voice or of silence, as the capture worklet hands them in. */
+const chunk = (loud: boolean) => new Float32Array(960).fill(loud ? 0.1 : 0);
+const say = (wire: DuplexWire, seconds: number, loud: boolean) => {
+  for (let i = 0; i < Math.round(seconds / 0.04); i++) wire.mic(chunk(loud));
+};
+
+test("a short sound only lowers the voice, which comes back", () => {
   const r = rig();
   r.go();
   speak(r.wire);
-  r.wire.mic(new Float32Array(960).fill(0.1));
-  assert.deepEqual(
-    r.log.filter((l) => l.startsWith("duck")),
-    ["duck 0.2"],
-  );
-  r.at(0.3);
-  r.wire.mic(new Float32Array(960));
-  r.at(0.9);
-  r.wire.mic(new Float32Array(960));
+  say(r.wire, 0.4, true);
+  r.at(0.5);
+  say(r.wire, 0.3, false);
+  r.at(1.2);
+  say(r.wire, 0.1, false);
   assert.deepEqual(
     r.log.filter((l) => l.startsWith("duck")),
     ["duck 0.2", "duck 1"],
   );
+  assert.equal(r.log.includes("flush"), false);
+});
+
+test("a voice that goes on stops the speaker: nothing cancelled, the place said when the reply is over", () => {
+  const r = rig();
+  r.go();
+  speak(r.wire);
+  r.at(0.3);
+  say(r.wire, 0.3, true);
+  say(r.wire, 0.4, false); // the pause after "Stop,"
+  say(r.wire, 0.3, true);
+  assert.ok(r.log.includes("flush") && r.log.includes("cut i1"));
+  assert.equal(r.wire.playing(), false);
   assert.equal(
     r.sent.some((e) => e.type === "response.cancel"),
     false,
   );
+  assert.equal(
+    r.sent.some((e) => e.type === "conversation.item.truncate"),
+    false,
+  );
+  speak(r.wire); // the model's last second of the old reply is not played
+  assert.equal(r.log.filter((l) => l.startsWith("caption")).length, 1);
+  r.wire.event({ type: "response.done", response: { id: "r1" } });
+  assert.equal(r.sent.at(-1).type, "conversation.item.truncate");
+  assert.equal(r.sent.at(-1).audio_end_ms, 300);
+  speak(r.wire, "r2", "i2"); // the answer is heard
+  assert.equal(r.wire.playing(), true);
+});
+
+test("two short sounds well apart do not add up to a voice", () => {
+  const r = rig();
+  r.go();
+  speak(r.wire);
+  for (let i = 0; i < 2; i++) {
+    say(r.wire, 0.44, true);
+    say(r.wire, 0.56, false);
+  }
+  assert.equal(r.log.includes("flush"), false);
+});
+
+test("a reply the model does not give up is heard again after a while", () => {
+  const r = rig();
+  r.go();
+  speak(r.wire);
+  say(r.wire, 0.7, true);
+  r.at(3.5);
+  speak(r.wire);
+  assert.equal(r.wire.playing(), true);
 });
 
 test("typed words and app events go on the wire only when ready", () => {
