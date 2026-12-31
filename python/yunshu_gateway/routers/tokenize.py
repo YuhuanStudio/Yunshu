@@ -116,10 +116,13 @@ def _template_input(
     eng = _owning_engine(registry, tokenizer)
     if eng is not None:
         # the chat route's own request normalisation (null content, text-part joins) first
+        from ..wire.parsers.history_parts import fold_history_parts
         from ..wire.parsers.openai_messages import ChatMessage, extract_messages
 
         try:
-            messages = extract_messages([ChatMessage(**m) for m in messages])
+            messages = extract_messages(
+                [ChatMessage(**f) for m in messages for f in fold_history_parts(m)]
+            )
         except Exception:
             messages = [
                 {**m, "content": _flatten_content(m.get("content"))} for m in messages
