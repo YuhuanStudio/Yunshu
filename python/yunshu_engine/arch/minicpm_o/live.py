@@ -62,6 +62,9 @@ class LiveBackend:
         # mono at the model's rate, resampled as every other sound it hears
         self.voice = load_audio(str(speaker.assets.references[name]), sr=SAMPLE_RATE)
         self.muted = False
+        self.busy = self.cancel_asked = (
+            False  # a second in progress, and a stop that came during it
+        )
         self.noise = np.random.default_rng(0)
         self.last_fed = self.last_generated = 0
 
@@ -71,7 +74,8 @@ class LiveBackend:
 
     def second(self, sound, picture, emit):
         started = time.monotonic()
-        self.muted = False
+        self.muted = self.cancel_asked = False
+        self.busy = True
 
         def spoken(step):
             if self.muted:
@@ -79,9 +83,15 @@ class LiveBackend:
             audio = self.decoder(step.speech_tokens, final=step.turn_end)
             emit(("speech", replace(step, tool_calls=[]), audio))
 
-        step = yield from self.session.step(
-            heard(sound, self.noise), on_speech=spoken, picture=picture
-        )
+        try:
+            step = yield from self.session.step(
+                heard(sound, self.noise), on_speech=spoken, picture=picture
+            )
+        finally:
+            self.busy = False
+        if self.cancel_asked and self.session.in_turn:
+            self.session.cut = True  # the turn this second opened or went on with
+
         if not step.speaking:
             emit(("listen", step, None))
         for call in step.tool_calls:
@@ -110,11 +120,16 @@ class LiveBackend:
         self.session.config.speak_threshold = value
 
     def interrupt(self):
+        # Clients send a cancel whenever the person starts to talk, mostly with nothing being said: only a spoken
+        # turn is cut. A cut with none would write a turn's end and keep the next answer back.
         self.muted = True
-        # Even before a turn_start reaches the socket, an in-flight second may be
-        # generating words or codes. Let it finish its cache writes, discard its
-        # sound, then write the reference's turn-end markers at the next second.
-        self.session.cut = True
+        if self.session.in_turn:
+            # the next second writes the reference's turn-end markers; one in flight finishes its cache writes
+            self.session.cut = True
+        elif self.busy:
+            self.cancel_asked = True
+        else:
+            return
         self.decoder.restart()
 
     def tool_result(self, call_id, result):

@@ -788,3 +788,45 @@ def test_a_long_spoken_turn_renews_the_voice_memory_and_goes_on(live):
     full = live.speech_cache[0].offset
     drain(live._speak([word], hidden, False))
     assert full > 72 and live.speech_cache[0].offset < full
+
+
+def test_a_cancel_with_nothing_being_said_leaves_the_next_answer_alone(monkeypatch):
+    from yunshu_engine.arch.minicpm_o.live import LiveBackend
+
+    restarted = []
+    backend = LiveBackend.__new__(LiveBackend)
+    backend.session = SimpleNamespace(in_turn=False, cut=False)
+    backend.decoder = SimpleNamespace(restart=lambda: restarted.append(1))
+    backend.busy = backend.cancel_asked = False
+    backend.interrupt()
+    assert not backend.session.cut and not restarted
+    backend.session.in_turn = True
+    backend.interrupt()
+    assert backend.session.cut and restarted
+
+
+def test_a_cancel_during_the_second_that_opens_a_turn_cuts_it(monkeypatch):
+    from yunshu_engine.arch.minicpm_o.live import LiveBackend
+
+    backend = LiveBackend.__new__(LiveBackend)
+    session = SimpleNamespace(
+        in_turn=False, cut=False, fed_tokens=0, generated_tokens=0, seconds=1
+    )
+
+    def step(sound, on_speech=None, picture=None):
+        yield
+        session.in_turn = True
+        return SimpleNamespace(speaking=True, speak_probability=1.0, tool_calls=[])
+
+    session.step = step
+    backend.session = session
+    backend.decoder = SimpleNamespace(restart=lambda: None)
+    backend.noise = np.random.default_rng(0)
+    backend.busy = backend.cancel_asked = backend.muted = False
+    backend.last_fed = backend.last_generated = 0
+    monkeypatch.setattr(LiveBackend, "nbytes", 0)
+    work = backend.second(np.zeros(16000, np.float32), None, lambda event: None)
+    next(work)
+    backend.interrupt()
+    drain(work)
+    assert session.cut
