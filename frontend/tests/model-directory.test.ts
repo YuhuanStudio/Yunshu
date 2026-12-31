@@ -22,7 +22,9 @@ const row = (extra: Partial<EngineModelStatus>): EngineModelStatus => ({
 test("the engine's display name is the name; an id the engine did not name stays the id", () => {
   clearModelDirectory();
   updateModelDirectory([
-    identityFromStatus(row({ display_name: "Gemma 4 E2B IT", developer: "Google" })),
+    identityFromStatus(
+      row({ display_name: "Gemma 4 E2B IT", developer: "Google" }),
+    ),
     identityFromStatus(row({ id: "old-engine-model" })),
   ]);
   assert.equal(nameOf("gemma-4-e2b-it-4bit"), "Gemma 4 E2B IT");
@@ -34,20 +36,29 @@ test("the engine's display name is the name; an id the engine did not name stays
 
 test("an org-prefixed alias resolves by its last segment", () => {
   clearModelDirectory();
-  updateModelDirectory([identityFromStatus(row({ id: "Kokoro-82M-bf16", display_name: "Kokoro 82M" }))]);
+  updateModelDirectory([
+    identityFromStatus(
+      row({ id: "Kokoro-82M-bf16", display_name: "Kokoro 82M" }),
+    ),
+  ]);
   assert.equal(nameOf("hexgrad/Kokoro-82M-bf16"), "Kokoro 82M");
 });
 
 test("a row without identity does not erase a name already known", () => {
   clearModelDirectory();
-  updateModelDirectory([identityFromStatus(row({ display_name: "Gemma 4 E2B IT" }))]);
+  updateModelDirectory([
+    identityFromStatus(row({ display_name: "Gemma 4 E2B IT" })),
+  ]);
   updateModelDirectory([identityFromStatus(row({}))]);
   assert.equal(nameOf("gemma-4-e2b-it-4bit"), "Gemma 4 E2B IT");
 });
 
 test("modalities: the engine's lists win, else the kind's shape; Gemma 4 takes audio in and answers in text", () => {
   const gemma = identityFromStatus(
-    row({ input_modalities: ["text", "image", "audio", "video"], output_modalities: ["text"] }),
+    row({
+      input_modalities: ["text", "image", "audio", "video"],
+      output_modalities: ["text"],
+    }),
   );
   assert.deepEqual(modalitiesOf(gemma), {
     inputs: ["text", "image", "audio", "video"],

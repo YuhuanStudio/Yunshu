@@ -8,7 +8,13 @@ test("the documented sample parses; missing counters stay null, never 0", () => 
       state: "partial",
       sampled_at: 1791400000.0,
       interval_s: 1.0,
-      watts: { cpu: 5.0, gpu: 30.0, ane: 0.0, dram: null, reported_domains_sum: 37.0 },
+      watts: {
+        cpu: 5.0,
+        gpu: 30.0,
+        ane: 0.0,
+        dram: null,
+        reported_domains_sum: 37.0,
+      },
       gpu: { frequency_mhz: 900.0, active_residency_ratio: 0.75 },
       temperature: {
         state: "ok",

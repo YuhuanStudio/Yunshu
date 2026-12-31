@@ -21,8 +21,8 @@ from .harness import HarnessError
 
 logger = logging.getLogger(__name__)
 
-PREFIX = "ys-session-"  # as the engine requires
-RENEW_S = 60.0  # well inside the engine's lifetime for one
+_PREFIX = "ys-session-"  # as the engine requires
+_RENEW_S = 60.0  # well inside the engine's lifetime for one
 
 Revoke = Callable[[], Awaitable[None]]
 
@@ -35,7 +35,7 @@ async def inference_credential(
         return "", None
     headers = {"authorization": f"Bearer {credential}"}
     url = f"{origin}/v1/yunshu/session-secrets"
-    secret = PREFIX + secrets.token_urlsafe(32)
+    secret = _PREFIX + secrets.token_urlsafe(32)
 
     async def post(path: str) -> httpx.Response:
         async with httpx.AsyncClient(timeout=10) as c:
@@ -61,7 +61,7 @@ async def inference_credential(
 
     async def keep() -> None:
         while True:
-            await asyncio.sleep(RENEW_S)
+            await asyncio.sleep(_RENEW_S)
             with contextlib.suppress(httpx.HTTPError):
                 await post(url)
 

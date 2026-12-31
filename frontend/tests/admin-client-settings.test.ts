@@ -100,12 +100,15 @@ test("adminRequest maps status to AdminError with server detail code", async () 
       );
     },
   );
-  await withFetch(() => new Response("<html>", { status: 502 }), async () => {
-    await assert.rejects(
-      adminRequest(c, "GET", "/p"),
-      (e: AdminError) => e.status === 502 && e.code === "",
-    );
-  });
+  await withFetch(
+    () => new Response("<html>", { status: 502 }),
+    async () => {
+      await assert.rejects(
+        adminRequest(c, "GET", "/p"),
+        (e: AdminError) => e.status === 502 && e.code === "",
+      );
+    },
+  );
 });
 
 test("adminRequest turns a fetch failure into a network AdminError, but rethrows aborts", async () => {

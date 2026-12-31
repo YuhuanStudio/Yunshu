@@ -9,7 +9,10 @@ export async function pageShot(page: Page, path: string, minHeight = 700) {
   const scroller = page.getByTestId("page-scroll");
   const full = await scroller.evaluate((e) => e.scrollHeight + 8);
   const width = page.viewportSize()?.width ?? 1440;
-  await page.setViewportSize({ width, height: Math.min(4000, Math.max(minHeight, full)) });
+  await page.setViewportSize({
+    width,
+    height: Math.min(4000, Math.max(minHeight, full)),
+  });
   await scroller.evaluate((e) => (e.scrollTop = 0));
   await page.waitForTimeout(400);
   await page.screenshot({ path });

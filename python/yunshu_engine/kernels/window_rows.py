@@ -34,7 +34,6 @@ from __future__ import annotations
 import contextlib
 import importlib
 import types
-import weakref
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -56,11 +55,11 @@ _PATCHES = (
 )
 # the modules mark() swapped to an owning subclass; uninstall() puts their own class back
 _SWAPS = ClassSwaps()
-_CLASSES: weakref.WeakValueDictionary[tuple[type, type], type] = (
-    weakref.WeakValueDictionary()
-)
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
+_HELPERS: dict[
+    Any, Any
+] = {}  # an upstream helper: its copy reading this module's ``mx``
 
 
 def get_quantized_linear() -> Callable[[Any, mx.array], mx.array]:
@@ -202,21 +201,9 @@ def _switch_bases() -> list[type]:
 def _owned_by_window(mixin: type, own_class: type) -> type:
     """The subclass of ``own_class`` (the module's current class) with ``mixin`` in front; same ``__name__`` / ``__module__``, and the
     model's own class behind ``blocks.owned.base_class`` so every strict class gate keeps working."""
-    from ..blocks.owned import _base_attr
+    from ..blocks.owned import owned_class
 
-    key = (own_class, mixin)
-    cls = _CLASSES.get(key)
-    if cls is None:
-        cls = _CLASSES[key] = type(
-            own_class.__name__,
-            (mixin, own_class),
-            {
-                "__module__": own_class.__module__,
-                "__qualname__": own_class.__qualname__,
-                _base_attr: own_class,
-            },
-        )
-    return cls
+    return owned_class(own_class, mixin)
 
 
 def _own_call(module: Any, base: type, mixin: type, attr: str) -> bool:
@@ -257,8 +244,20 @@ def mark(language_model: Any) -> int:
     return n
 
 
+def _window_helper(helper: Any) -> Any:
+    """``helper`` reading this module's ``mx``: one copy per upstream helper, so binding a model again is a no-op."""
+    from ..blocks.owned import function_globals
+
+    if helper.__globals__["mx"] is _STATE["mx"]:
+        return helper
+    copy = _HELPERS.get(helper)
+    if copy is None or copy.__globals__["mx"] is not _STATE["mx"]:
+        copy = _HELPERS[helper] = function_globals(helper, {"mx": _STATE["mx"]})
+    return copy
+
+
 def _bind_attention(module: Any) -> None:
-    from ..blocks.owned import bind_globals, function_globals
+    from ..blocks.owned import bind_globals
 
     replacements = {"mx": _STATE["mx"]}
     for cls in type(module).__mro__:
@@ -267,9 +266,7 @@ def _bind_attention(module: Any) -> None:
                 continue
             helper = fn.__globals__.get("scaled_dot_product_attention")
             if isinstance(helper, types.FunctionType) and "mx" in helper.__globals__:
-                replacements["scaled_dot_product_attention"] = function_globals(
-                    helper, {"mx": _STATE["mx"]}
-                )
+                replacements["scaled_dot_product_attention"] = _window_helper(helper)
     bind_globals(module, replacements)
 
 

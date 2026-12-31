@@ -71,7 +71,10 @@ test("an approval tied to a tool call folds into that call's row; the path is re
   const { relPath, timelineEntries } = await import("../src/agent/timeline.ts");
   const view = replay(load("session_opencode_real.jsonl"));
   const turn = view.turns[0];
-  const entries = timelineEntries(turn, "/Volumes/P5Plus/yunshu-build/sonnet-agent-run/shots-root/calc-demo");
+  const entries = timelineEntries(
+    turn,
+    "/Volumes/P5Plus/yunshu-build/sonnet-agent-run/shots-root/calc-demo",
+  );
   // no separate approval block: each tool row that needed a decision carries it
   assert.equal(entries.filter((e) => e.kind === "approval").length, 0);
   const rows = entries.filter((e) => e.kind === "tool");
@@ -83,7 +86,9 @@ test("an approval tied to a tool call folds into that call's row; the path is re
 
 test("an approval the harness does not tie to a call stays a block of its own", async () => {
   const { timelineEntries } = await import("../src/agent/timeline.ts");
-  const events = load("session_pi_real.jsonl").map((e) => (e.type === "approval" ? { ...e, tool: undefined } : e));
+  const events = load("session_pi_real.jsonl").map((e) =>
+    e.type === "approval" ? { ...e, tool: undefined } : e,
+  );
   const entries = timelineEntries(replay(events).turns[0]);
   assert.equal(entries.filter((e) => e.kind === "approval").length, 2);
 });

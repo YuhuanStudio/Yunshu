@@ -9,6 +9,18 @@ const errors: Shape<typeof zh> = {
   "status.missing":
     "The engine does not have the requested model or interface.",
   "status.413": "The request is too large. Shorten it or remove an attachment.",
+  "field.temperature": "Temperature",
+  "field.topP": "Top P",
+  "field.topK": "Top K",
+  "field.minP": "Min P",
+  "field.maxTokens": "Max output tokens",
+  "field.repetitionPenalty": "Repetition penalty",
+  "refused.atLeast": "The value of {field} must be at least {n}.",
+  "refused.atMost": "The value of {field} must be at most {n}.",
+  "refused.value": "The engine does not accept this value of {field}.",
+  "refused.part": "The engine does not take this kind of content: {type}.",
+  "refused.memory":
+    "The Mac ran out of memory while working on this. Try again, or unload another model first.",
   "status.503":
     "The engine cannot take the request right now. You can try again.",
   "status.507":

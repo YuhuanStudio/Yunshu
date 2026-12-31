@@ -8,6 +8,18 @@ const errors: Shape<typeof zh> = {
   "status.404": "找不到资源，此引擎版本可能尚未提供这个接口。",
   "status.missing": "引擎没有要求的模型或接口。",
   "status.413": "请求太大。请缩短内容或移除附件。",
+  "field.temperature": "温度",
+  "field.topP": "Top P",
+  "field.topK": "Top K",
+  "field.minP": "Min P",
+  "field.maxTokens": "最大输出 tokens",
+  "field.repetitionPenalty": "重复惩罚",
+  "refused.atLeast": "“{field}”至少要是 {n}。",
+  "refused.atMost": "“{field}”最多只能是 {n}。",
+  "refused.value": "引擎不接受“{field}”的这个值。",
+  "refused.part": "引擎不接受这一类内容：{type}。",
+  "refused.memory":
+    "处理到一半时这台 Mac 的内存不够了。请再试一次，或先卸载其他模型。",
   "status.503": "引擎目前无法受理这个请求，可以稍后重试。",
   "status.507":
     "内存或存储空间不足以处理这个请求。请缩短内容，或卸载其他模型后重试。",
