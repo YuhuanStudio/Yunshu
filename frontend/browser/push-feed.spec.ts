@@ -56,6 +56,13 @@ const prefilling: Json = {
   },
 };
 
+const downloads = {
+  downloads: [],
+  active: 0,
+  free_bytes: 5 * 1024 ** 3,
+  models_dir: "/models",
+};
+
 class Engine {
   server!: Server;
   url = "";
@@ -79,6 +86,9 @@ class Engine {
         this.statusGets++;
         res.writeHead(200, { ...cors, "content-type": "application/json" });
         res.end(JSON.stringify(this.status));
+      } else if (path === "/v1/yunshu/downloads") {
+        res.writeHead(200, { ...cors, "content-type": "application/json" });
+        res.end(JSON.stringify(downloads));
       } else if (path === "/v1/yunshu/events") {
         this.eventOpens++;
         if (this.eventsMode === "refuse") {
@@ -90,6 +100,7 @@ class Engine {
         res.on("close", () => this.streams.delete(res));
         this.send(res, "hello", { boot_id: "B1", topics: ["status"] });
         this.send(res, "status", { v: 1, skipped: 0, d: this.status });
+        this.send(res, "downloads", { v: 1, skipped: 0, d: downloads });
       } else {
         res.writeHead(404, cors).end("{}");
       }
@@ -145,6 +156,22 @@ test.describe("console change feed", () => {
       await page.waitForTimeout(6000);
       expect(engine.statusGets - polls).toBeLessThanOrEqual(1);
       expect(engine.eventOpens).toBe(1);
+    } finally {
+      await engine.stop();
+    }
+  });
+
+  test("a page opened while the stream is already live has its data", async ({
+    page,
+  }) => {
+    const engine = new Engine();
+    await engine.start();
+    try {
+      await open(page, engine);
+      await expect.poll(() => engine.streams.size).toBe(1);
+      await page.waitForTimeout(500);
+      await page.evaluate(() => (location.hash = "#/downloads"));
+      await expect(page.getByTestId("downloads")).toContainText(/5\.0\s*GB/);
     } finally {
       await engine.stop();
     }
