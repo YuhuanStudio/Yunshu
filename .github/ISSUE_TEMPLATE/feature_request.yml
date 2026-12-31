@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Yunshu prioritizes local LLM/VLM decode speed, first-token latency,
-        prompt reuse and API completeness on Apple Silicon. Read docs/ROADMAP.md
-        for priorities and proposal guidance before suggesting substantial changes.
+        Yunshu is an AI workbench on one Mac, with an inference engine of its own.
+        [The roadmap](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/ROADMAP.md) says where it is going
+        and how to propose a large change.
 
   - type: textarea
     id: problem
@@ -21,22 +21,24 @@ body:
     id: proposal
     attributes:
       label: What would you like Yunshu to do?
-      description: A sketch of the API or behavior. An example `curl`/`python` call is the clearest spec.
+      description: How it would look on the page, or an example call.
     validations:
       required: true
 
   - type: dropdown
     id: modality
     attributes:
-      label: Modality this touches
+      label: What it is about
       options:
-        - Text
-        - Vision / OCR
-        - Speech-to-text / Text-to-speech
-        - Realtime voice
-        - Image / video generation
-        - Embeddings
-        - CLI / packaging / DX
+        - "Workbench: chat, live talk"
+        - "Workbench: agent"
+        - "Workbench: studio"
+        - "Workbench: projects, groups, notes"
+        - "Workbench: engine pages and settings"
+        - Models
+        - API
+        - Speed, memory
+        - Command line, installation
         - Other
     validations:
       required: true

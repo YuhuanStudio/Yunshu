@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to file a bug! A few things that help us triage faster:
-        - Yunshu is **single-node, single-consumer, Apple Silicon only**. Issues about multi-node
-          clustering or multi-tenant throughput are likely out of scope (see README "non-goals").
+        Thank you. Three things make it quick to repair:
+        - Say what you did, what you saw and what you expected. A picture of the page helps when it is about the workbench.
+        - Yunshu runs on one Mac with Apple Silicon. Several Macs working as one is out of scope.
         - Report vulnerabilities privately using SECURITY.md, never in this form.
         - Remove credentials, prompts and personal paths from attached logs.
 
@@ -15,8 +15,8 @@ body:
     id: what-happened
     attributes:
       label: What happened?
-      description: A clear description of the unexpected behavior. Include the smallest reproduction.
-      placeholder: "I ran `yunshu serve -m <model>` and ... I expected ... but got ..."
+      description: What you did, what you saw, what you expected.
+      placeholder: "In Chat I attached a PDF and asked ... The answer stopped after ... I expected ..."
     validations:
       required: true
 
@@ -24,26 +24,30 @@ body:
     id: reproduce
     attributes:
       label: Steps to reproduce
-      description: Exact commands. A self-contained `curl`/`python` snippet is ideal.
+      description: The clicks on the page, or the exact commands.
       placeholder: |
-        yunshu serve -m mlx-community/Qwen2.5-0.5B-Instruct-4bit --port 8000
-        curl http://localhost:8000/v1/chat/completions ...
+        1. Open Chat, choose the model ...
+        2. Attach ..., send ...
     validations:
       required: true
 
   - type: dropdown
     id: modality
     attributes:
-      label: Modality affected
+      label: Where does it happen?
       options:
-        - Text (/v1/chat/completions, /v1/messages)
-        - Vision / VLM (/v1/chat/completions with image)
-        - Speech-to-text (/v1/audio/transcriptions)
-        - Text-to-speech (/v1/audio/speech)
-        - Realtime voice (WS /v1/realtime)
-        - Image generation (/v1/images/generations)
-        - Embeddings (/v1/embeddings)
-        - CLI (yunshu serve / chat / model)
+        - "Workbench: chat"
+        - "Workbench: live talk"
+        - "Workbench: agent"
+        - "Workbench: studio (pictures, video, speech)"
+        - "Workbench: projects, groups, notes"
+        - "Workbench: engine pages and settings"
+        - "API: text"
+        - "API: pictures or video as input"
+        - "API: speech, transcription, realtime voice"
+        - "API: making pictures or video"
+        - "API: embeddings, rerank"
+        - "Command line, installation, updates"
         - Other
     validations:
       required: true
@@ -52,20 +56,18 @@ body:
     id: install
     attributes:
       label: How did you install?
-      placeholder: 'e.g. `pip install "yunshu[audio]"`  /  `uv sync` from git  /  editable'
+      placeholder: uv tool install, Homebrew, or from source
 
   - type: textarea
     id: env
     attributes:
       label: Environment
-      description: Run `yunshu diagnose` if it boots; review/redact before attaching. Include dependency versions and exact checkpoint revision.
+      description: "`yunshu doctor` prints most of it. `yunshu diagnose` writes a report to attach: read it before you do."
       placeholder: |
-        - macOS / chip:    (e.g. macOS 15.2, M3 Max)
-        - Python:
-        - Yunshu version:  (`pip show yunshu` or git SHA)
-        - Model + revision + quant:
-        - MLX / mlx-lm / mlx-vlm versions:
-        - Cold / repeated / follow-up request; speculative mode if known:
+        - macOS, chip, memory:  (macOS 26.2, M5 Max, 128 GB)
+        - yunshu --version:
+        - Model:
+        - Browser, if it is about the workbench:
     validations:
       required: true
 
@@ -73,5 +75,5 @@ body:
     id: logs
     attributes:
       label: Logs / traceback
-      description: Server logs around the failure, the full Python traceback, or the gateway's structured log line. No screenshots of text.
+      description: The lines around the failure, from Engine > Logs or the terminal. As text, please.
       render: shell

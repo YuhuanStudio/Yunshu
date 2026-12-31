@@ -79,7 +79,6 @@ docs/
   reports/
     PERF_TREND.md       ← absolute-KPI trend log (append-only, honest; records regressions)
     perf_history/       ← time-named KPI snapshots (perf_<UTC>.json)
-    img/                ← trend charts
   guides/               # hand-written guides and reference notes
     CLIENTS.md, SERVICE.md, TROUBLESHOOTING.md, RELEASE_READINESS.md, RELEASE_GATE.md, VERIFICATION.md, FULLCOMPARE.md
     KV_CACHE_MATRIX.md, PROMPT_CACHING_APIS.md
