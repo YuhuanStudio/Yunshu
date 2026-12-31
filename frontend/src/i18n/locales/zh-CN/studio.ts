@@ -29,8 +29,7 @@ const studio = {
   "rec.start": "开始录音",
   "rec.stop": "停止（{s} 秒）",
   "rec.denied": "无法使用麦克风；请在浏览器允许麦克风，或改为上传文件。",
-  "rec.insecure":
-    "浏览器只在 HTTPS 或这台 Mac 本机（localhost）上开放麦克风。请在 Mac 上打开 console，或改为上传文件。",
+  "rec.insecure": "浏览器只在 HTTPS 的网页提供麦克风。也可以改为上传文件。",
   "rec.upload": "拖放音频文件到这里，或点击选择",
   "section.transcribe": "转录",
   copy: "复制",

@@ -120,6 +120,8 @@ const playground = {
   "usage.used": "上下文已用 {percent}",
   "composer.live": "即時對話",
   "composer.voiceFailed": "語音輸入失敗",
+  "composer.voiceInsecure": "瀏覽器只在 HTTPS 的網頁提供麥克風。",
+  "composer.voiceSecure": "用 HTTPS 開啟",
   "composer.addFiles": "加入檔案",
   "composer.addFilesAndTools": "加入檔案與工具",
   "composer.params": "生成參數",

@@ -1,3 +1,4 @@
+import { RecordingProblem } from "./RecordingProblem.tsx";
 import { playerLabels } from "../copy-labels.ts";
 import { copyLabels } from "../copy-labels.ts";
 import { useEffect, useRef, useState } from "react";
@@ -308,15 +309,7 @@ export function TranscribeSection({
               {t("studio.rec.start")}
             </Button>
           )}
-          {rec.error && (
-            <p className="text-xs text-error">
-              {t(
-                rec.error === "insecure"
-                  ? "studio.rec.insecure"
-                  : "studio.rec.denied",
-              )}
-            </p>
-          )}
+          <RecordingProblem error={rec.error} />
         </div>
       </Field>
       <MoreSettings>

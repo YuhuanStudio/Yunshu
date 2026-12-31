@@ -1115,3 +1115,29 @@ test("opened over plain HTTP from another device, the call offers the same conso
     /^https:\/\/[^/]+:19443\/console\/\?from=http/,
   );
 });
+
+test("the chat's voice button says why there is no microphone and leads to HTTPS", async ({
+  page,
+}) => {
+  await live(page);
+  await page.route("**/console/https.json", (route) =>
+    route.fulfill({ json: { port: 19443 } }),
+  );
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { value: undefined });
+    window.open = (url) => {
+      document.documentElement.dataset.opened = String(url);
+      return null;
+    };
+  });
+  await chat(page);
+  await page
+    .getByRole("button", { name: /語音輸入|錄音/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "用 HTTPS 開啟" }).click();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-opened",
+    /^https:\/\/[^/]+:19443\/console\//,
+  );
+});
