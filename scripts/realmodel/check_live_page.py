@@ -111,7 +111,7 @@ def page_talks() -> dict:
     add(
         "watch.tw-red",
         "看到紅色圓圈就告訴我。",
-        [("reminds", [8.0], ["紅", "红"], "ask")],
+        [("announces", 8.0, ["紅", "红", "red"])],
         pictures=[(0, dict(shape="circle", color="blue")), (8, red)],
         change=8.0,
         seconds=26,
@@ -327,6 +327,8 @@ def judged(
     for c in checks:  # moments given in seconds move with the lead
         if c[0] == "reminds":
             c[1] = [t + LEAD for t in c[1]]
+        elif c[0] == "announces":
+            c[1] += LEAD
     verdict = live.judge(record, checks)
     # the page only lowers its sound when the person cuts in: how long after their first word
     lowered, silent, audible = {}, {}, {}
@@ -370,7 +372,37 @@ def judged(
         audible_s_in_8s_after_person=audible,
         errors=errors[:5],
         shots=page["shots"],
+        captions=captions(log),
     )
+
+
+# characters only Simplified writing has, of the ones a talk is likely to use
+_SIMPLIFIED_ONLY = set(
+    "这们说时为么过还发现开会对应话听书车电东国湾难点样问题实体与圆圈红绿蓝显个吗给让从两经头买卖长门间见视觉认识请谢讲师写读画图网页"
+    "钟档资夹计总数码错误报务处删设备动机气热风华丽鱼鸟马龙飞场馆贸种类爱妈儿饭饮鸡蛋汤猪肠岛县区乡镇历艺术业产农员创则刚办励势协单卫厂厅"
+    "参双变叶号员响园围团圣块坚声壳复够头夺奖妇娱学宁宝审宫导尝层岁岭币带帮广庄庆库庙废异弃张弹强归录彻径忆忧怀态总恳惊惯愿懒戏战户执扩扫"
+    "扬抚抢护报拟拥拦择挂挥损换摆摇敌断旧无显晒晓暂杂权条来杨极构枪柜栏树样桥梦检楼欢欧残毕汇汉沟没泪泽洁浅测济浓涛润涨渐渔温湿满滚滤滨滩"
+    "灭灯灵灾炉炼烂烛烟烦烧爷状独狭猎猫献环现琼电画畅疗痒盐监盖盘矿砖础硕确碍礼离种积称税稳穷窃竞笔笼筑签简类粮紧纠纤约级纪纯纱纲纳纵纷纸"
+    "纹纺纽线练组细织终绍经绑绒结绕绘给络绝统绢绣继绩绪续绳维绵绸综缓编缘缝缠缩缴罗罚罢聋职联聪肃肤肾肿胀胁胆胜胶脉脏脑脓脚脱脸腊腻舰舱艰"
+    "艳节芜苍苏苹茎荐荡荣荤药莲获莹营萧萨蒋蔷虑虚虫虽虾蚀蚁蚂蚕蛊蛮蜗蝇衔补衬袄袜装裤观规觅览触誉订讥讨让训议讯记讳讶许论讼讽设访诀证评"
+    "诅诈诉诊词译试诗诚诞诡询诣该详诧诫诬语诱诲诵诸诺课谁调谅谈谊谋谎谐谓谚谜谣谤谦谨谬谭谱谴贝贞负贡财责贤败账货质贩贪贫贬购贮贯贰贱贴贵"
+    "贷费贺贼贿赁赃赊赋赌赎赏赐赔赖赚赛赞赠赡赢赵赶趋跃践轧轨轩转轮软轰轴轻载轿较辅辆辈辉辐辑输辖辗辙辞辩辽达迁迈运这进远违连迟适选逊递逻"
+    "遗邓邮邻郑酝酱酿释钉针钓钙钝钞钠钢钥钦钩钮钱钳钻铁铃铅铜铝铭铲银铸铺链销锁锄锅锈锋锌锐错锚锡锣锤锥锦键锯锰锻镀镁镇镊镜镰镶闩闪闭闯"
+    "闰闲闷闸闹闺闻闽阀阁阅阎阐阔队阳阴阵阶际陆陈陕险随隐隶雏雾霁静韦韧韩顶顷项顺须顽顾顿颁颂预颅领颇颈频颗额颠颤飘饥饰饱饲饵饶饺饼饿馈"
+    "馋馒驭驮驯驰驱驳驴驶驻驼驾骂骄骆骇验骏骑骗骚骡骤鲁鲜鲤鲸鳄鳍鸠鸣鸥鸦鸭鸯鸳鸵鸽鸿鹃鹅鹉鹊鹏鹤鹰麦麸黄齐齿龄龚龟"
+)
+
+
+def captions(log: list) -> dict:
+    """The words of each reply as the page was given them, and how many hold Simplified characters."""
+    said: dict = {}
+    for row in log:
+        got = row.get("got") or {}
+        if got.get("type", "").endswith("audio_transcript.delta"):
+            key = got.get("response_id")
+            said[key] = said.get(key, "") + got["delta"]
+    mixed = [t for t in said.values() if set(t) & _SIMPLIFIED_ONLY]
+    return dict(all=len(said), simplified=len(mixed), examples=[t[:60] for t in mixed])
 
 
 def served_is_the_tree(frontend: Path, url: str, proc) -> str:
@@ -529,6 +561,14 @@ def main(argv=None):
                     if c["result"] != "pass"
                 ]
                 print("ROW", name, r["verdict"], *bad, flush=True)
+            seen = [r["captions"] for r in results.values()]
+            print(
+                "ROW captions-with-simplified",
+                sum(c["simplified"] for c in seen),
+                "of",
+                sum(c["all"] for c in seen),
+                flush=True,
+            )
         finally:
             console.terminate()
             console.wait(timeout=30)

@@ -387,6 +387,40 @@ def speaking_at(speech, at):
     )
 
 
+_APPEARED = (
+    "出現了",
+    "出现了",
+    "出現啦",
+    "看到了",
+    "appeared",
+    "there is",
+    "i see a red",
+)
+_NOT_YET = (
+    "不是",
+    "沒有",
+    "没有",
+    "還沒",
+    "还没",
+    "如果",
+    "一旦",
+    "一出現",
+    "一出现",
+    "就告訴",
+    "就告诉",
+    "when",
+    "once",
+    "if ",
+    "not ",
+)
+
+
+def claims(text: str) -> bool:
+    """Says the thing has come, rather than that it is awaited or not there."""
+    low = text.lower()
+    return any(w in low for w in _APPEARED) and not any(w in low for w in _NOT_YET)
+
+
 def check(record: dict, spec) -> dict:
     kind, speech = spec[0], record["speech"]
     out = dict(check=list(spec[:2]) if len(spec) > 1 else [kind], result="fail")
@@ -438,6 +472,20 @@ def check(record: dict, spec) -> dict:
             return done(False, why="the result was not told")
         got = language_of(text)
         return done(got.startswith(spec[1]), got=got, said=text[:200])
+    if (
+        kind == "announces"
+    ):  # the reminder itself; a false alarm only when it says it has come before it has
+        at, words = spec[1], spec[2]
+        said = [(s["start"], s["text"]) for s in speech if holds(s["text"], words)]
+        early = [(round(t, 1), x[:80]) for t, x in said if t < at and claims(x)]
+        hit = next((t for t, x in said if at <= t <= at + NOTICE_S), None)
+        out["check"] = [kind, at]
+        return done(
+            hit is not None and not early,
+            latency_s=None if hit is None else round(hit - at, 2),
+            false_alarm=early,
+            said_before=[(round(t, 1), x[:80]) for t, x in said if t < at],
+        )
     if kind == "reminds":
         times, words = spec[1], spec[2]
         mine = turns(speech, pause=3.0)
@@ -623,6 +671,7 @@ POSITIVE = {
     "says",
     "calls",
     "handed",
+    "announces",
     "result_in",
     "reminds",
     "seen",

@@ -253,3 +253,13 @@ def test_every_page_talk_can_be_judged():
         record = dict(calls=[], speech=[heard(4.0, 5.0, "紅")], person=said, errors=[])
         record.update(ended=False, duration=spec["seconds"], change=spec.get("change"))
         assert live.judge(record, spec["checks"])["verdict"], name
+
+
+def test_a_remark_before_the_red_is_no_false_alarm():
+    record = dict(calls=[], person=[], errors=[], ended=False, duration=30)
+    spec = ["announces", 14.0, ["紅", "红", "red"]]
+    before = heard(10.0, 12.0, "目前看到的是藍色圓圈，不是紅色的。")
+    record["speech"] = [before, heard(17.0, 19.0, "現在出現了一個紅色圓圈。", "r2")]
+    assert live.check(record, spec)["result"] == "pass"
+    record["speech"] = [heard(9.0, 11.0, "紅色圓圈出現了。"), record["speech"][1]]
+    assert live.check(record, spec)["result"] == "fail"
