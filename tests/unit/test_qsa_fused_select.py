@@ -105,7 +105,7 @@ def test_install_replaces_the_method_and_pins_the_patched_signature():
     from tests.support.qwen4_mtp_support import tiny_config
 
     base = qfs._language().Qwen4ExpQSAIndexer
-    module = base(TextConfig.from_dict(tiny_config()))
+    module = base(TextConfig.from_dict(tiny_config()), None)  # its rotary is not asked
     qfs.install(module)
     qfs.install(module)
     cls = type(module)

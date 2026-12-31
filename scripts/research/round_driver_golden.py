@@ -54,16 +54,12 @@ STATE_SUFFIXES = ("_STATE", "_STATS")
 
 
 def _layer_for(name, model):
-    """The explicit layer of the generic arm; None keeps the driver's own packed / Flash-Next choice."""
-    from yunshu_engine.arch import registry
-    from yunshu_engine.round_driver.composed import ComposedLayer
+    """The layer under test, built as the driver's own tests build theirs: the driver takes it from its caller."""
+    from tests.support.driver_layers import layer
     from yunshu_engine.round_driver.layer import language_model
 
-    return (
-        ComposedLayer(registry.adapter("generic"), language_model(model))
-        if name == "generic"
-        else None
-    )
+    family = {"qwen3_5_moe": "qwen3_5"}.get(name, name)
+    return layer(family, language_model(model))
 
 
 def digest(payload):
@@ -94,7 +90,9 @@ def global_state():
         "batch_invariant._STATE": {
             k: v for k, v in batch_invariant._STATE.items() if k != "providers"
         },
-        "gdn_prefill._STATE": dict(gdn_prefill._STATE),
+        "gdn_prefill._STATE": {
+            k: getattr(v, "__qualname__", v) for k, v in gdn_prefill._STATE.items()
+        },
         "gdn_prefill._PREFILL": gdn_prefill.in_prefill(),
         "gdn_prefill._TAIL": gdn_prefill.in_tail(),
         # the keys keep their old names (stored goldens are keyed by them); the values are read through kernels.arming
@@ -328,7 +326,7 @@ def build(layer, model):
     if layer == "flash_next":
         from types import SimpleNamespace
 
-        from tests.unit.test_round_driver_flashnext import PROMPTS, make_tiny
+        from tests.support.round_driver_flashnext_support import PROMPTS, make_tiny
 
         lm, head = make_tiny()
         return SimpleNamespace(language_model=lm), lm, head, PROMPTS, None
