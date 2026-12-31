@@ -988,5 +988,8 @@
   "yunshu_engine/round_driver/duplex.py:WAITING_SECONDS": "Sound of a client on time that may wait for a late model (opening, other talks, a busy machine) before it is refused.",
   "yunshu_gateway/realtime/duplex.py:MAX_WORDS": "Characters of one typed message or app event in a live talk.",
   "yunshu_engine/round_driver/driver.py:LIVE_SLICE_S": "Live rows' turn between chat steps: two talks fell behind real time with one advance (a few ms) a turn.",
-  "yunshu_engine/video_sound.py:MAX_SOUND_S": "The longest sound of one video: held in memory and read in one prompt."
+  "yunshu_engine/video_sound.py:MAX_SOUND_S": "The longest sound of one video: held in memory and read in one prompt.",
+  "yunshu_gateway/realtime/duplex_captions.py:RATE": "The rate of the sound a live talk hears: 16000 Hz.",
+  "yunshu_gateway/realtime/duplex_captions.py:QUIET_MS": "Silence that ends a captioned stretch: longer than the pauses inside a sentence, shorter than a turn's wait.",
+  "yunshu_gateway/realtime/duplex_captions.py:WAITING": "Captioned stretches that may wait for the transcriber before the oldest is given up."
 }

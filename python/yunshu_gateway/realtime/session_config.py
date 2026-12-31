@@ -452,6 +452,8 @@ class SessionConfig:
                         "context_tokens": self.duplex_context_tokens,
                         "voices": self.duplex_voices,
                         "speak_threshold": self.duplex_speak_threshold,
+                        # what a client names to get captions of the person, written by a speech recognition beside
+                        "captions": "input_audio_transcription.model",
                     }
                 }
                 if self.__dict__.get("duplex")

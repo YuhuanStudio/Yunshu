@@ -603,7 +603,7 @@ async def test_an_ordinary_client_can_connect_to_a_live_talk(session, dialect):
     await s._handle_event({"type": "session.update", "session": words})
     assert socket.sent[-1]["type"] == "session.updated", socket.sent[-1]
     assert s.session.turn_detection is None
-    assert s.session.input_audio_transcription is None
+    assert s.session.input_audio_transcription["model"]  # captions, when it is there
     assert s.session.modalities == ["audio"] and s.session.voice == "alloy"
     await s._handle_event({"type": "response.create"})
     # sent again while the talk goes on, as some clients do: nothing that holds has changed
@@ -665,4 +665,132 @@ async def test_the_session_it_was_given_can_be_sent_back(session, dialect):
     assert "x_yunshu_model" in given
     await s._handle_event({"type": "session.update", "session": given})
     assert socket.sent[-1]["type"] == "session.updated", socket.sent[-1]
+    await s._duplex.close()
+
+
+class Ears:
+    """A transcriber: it says what it was given, and waits when asked to."""
+
+    def __init__(self):
+        self.heard = []
+
+    async def transcribe(self, path, **kwargs):
+        import wave
+
+        with wave.open(path, "rb") as wav:
+            self.heard.append((wav.getnframes() / wav.getframerate(), kwargs))
+        return {"text": "你好"}
+
+
+def captions_session(session, ears):
+    s, engine, socket = session
+    entries = (
+        [SimpleNamespace(model_id="ears", is_loaded=True, engine=ears)] if ears else []
+    )
+    s.registry = SimpleNamespace(
+        model_manager=SimpleNamespace(
+            list_entries=lambda: entries,
+            resolve_model_id=lambda name: name,
+            get_entry=lambda name: None,
+        )
+    )
+    return s, engine, socket
+
+
+def one_second(level):
+    wave_ = np.sin(2 * np.pi * 300 * np.arange(24000) / 24000) * level
+    return base64.b64encode(wave_.astype("<i2").tobytes()).decode()
+
+
+async def talk(s, engine, seconds):
+    for level in seconds:
+        await s._handle_event(
+            {"type": "input_audio_buffer.append", "audio": one_second(level)}
+        )
+        engine.row.inputs.clear()  # the model takes them
+        await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_captions_come_from_the_served_recognition_beside_the_talk(session):
+    ears = Ears()
+    s, engine, socket = captions_session(session, ears)
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {
+                "input_audio_transcription": {"model": "whisper-1", "language": "zh"}
+            },
+        }
+    )
+    await talk(s, engine, [0, 8000, 8000, 0, 0])
+    await until(
+        lambda: any(e["type"].endswith("transcription.completed") for e in socket.sent)
+    )
+    done = next(e for e in socket.sent if e["type"].endswith("completed"))
+    item = s.conversation.get_item(done["item_id"])
+    facts = s.session.to_dict()["x_yunshu_duplex"]
+    assert facts["captions"] == "input_audio_transcription.model"
+    assert done["transcript"] == "你好" and item.role == "user"
+    assert item.content[0]["transcript"] == "你好"
+    [(seconds, kwargs)] = ears.heard
+    assert 1.8 < seconds < 3.2  # the voiced stretch with its lead and the quiet end
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_captions_wait_while_the_talk_computes_a_second(session):
+    ears = Ears()
+    s, engine, socket = captions_session(session, ears)
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "ears"}},
+        }
+    )
+    engine.row.inputs.clear()
+    await s._handle_event({"type": "response.create"})
+    for level in (8000, 0):
+        await s._handle_event(
+            {"type": "input_audio_buffer.append", "audio": one_second(level)}
+        )
+    assert engine.row.ready  # two seconds wait for the model
+    await asyncio.sleep(0.1)
+    assert not ears.heard
+    engine.row.inputs.clear()
+    await until(lambda: ears.heard)
+    await s._duplex.close()
+
+
+@pytest.mark.parametrize("words", [None, {}, {"language": "zh"}])
+@pytest.mark.asyncio
+async def test_no_model_named_means_no_captions(session, words):
+    s, engine, socket = captions_session(session, Ears())
+    await s._handle_event(
+        {"type": "session.update", "session": {"input_audio_transcription": words}}
+    )
+    await talk(s, engine, [8000, 0, 0])
+    assert s.session.input_audio_transcription is None
+    assert not any("transcription" in e["type"] for e in socket.sent)
+    await s._duplex.close()
+
+
+@pytest.mark.asyncio
+async def test_a_missing_recognition_is_an_error_on_the_caption_and_the_talk_goes_on(
+    session,
+):
+    s, engine, socket = captions_session(session, None)
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"input_audio_transcription": {"model": "nobody"}},
+        }
+    )
+    assert any(e.get("error", {}).get("code") == "model_not_found" for e in socket.sent)
+    await talk(s, engine, [8000, 0, 0])
+    await until(
+        lambda: any(e["type"].endswith("transcription.failed") for e in socket.sent)
+    )
+    assert not s._duplex.closed
+    await talk(s, engine, [0])
     await s._duplex.close()
