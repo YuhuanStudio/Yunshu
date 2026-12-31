@@ -35,7 +35,10 @@ FIRST_SAMPLES = 16480
 FIRST_PADDING = 560
 SPEECH_TOKENS_PER_SECOND = 25
 SAME_CALL_SECONDS = 5
-# of the context: when the oldest seconds leave, and down to what
+CONTEXT_FULL, CONTEXT_KEPT = (
+    0.85,
+    0.6,
+)  # of the context: when the oldest seconds leave, and down to what
 TOOLS_PROMPT = "You are operating in duplex Agent mode. The timeline is organized into units of approximately one second. In the user_audio_slot, you receive the user's speech for the current unit. When you need to speak, make a speak decision in the ai_spoken_slot and generate the text to be spoken during the current unit; otherwise, make a listen decision. In the ai_non_spoken_slot, you may generate tool_call content, but you must not generate think content; if no additional action is needed, generate no_action. In the input_event_slot, you receive tool results or other independent event information. Unless there are other special requirements, you must follow these interaction principles: you should not speak while the user is speaking. You should begin replying to the user in the unit where the user finishes expressing their intent. If the user's intent can be answered without any tool call, you should only generate the text to be spoken in the ai_spoken_slot. If the user's request requires a tool call to fulfill, then in that same unit you should begin generating a short filler sentence in the ai_spoken_slot to acknowledge the task, and at the same time begin generating the tool call content in the ai_non_spoken_slot of that unit."
 VIDEO_PROMPT = "In the user_video_slot, you receive one frame of the user's video for the current unit. "
 VOICE_PROMPT = " Speak using the voice in the following audio."
@@ -472,6 +475,18 @@ class DuplexSession:
             size -= gone[-1][1] - gone[-1][0]
         self._drop(gone)
 
+    def _make_room(self):
+        """A talk longer than the context goes on: the oldest seconds leave, the system text, the tools and the voice
+        at its head and the newest minutes stay."""
+        if self.kept_tokens <= self.context_limit * CONTEXT_FULL:
+            return
+        gone, kept = [], self.kept_tokens
+        while self.units and kept > self.context_limit * CONTEXT_KEPT:
+            start, end = self.units.pop(0)
+            gone.append((start, end))
+            kept -= end - start
+        self._drop(gone)
+
     def _drop(self, gone):
         """Take the spans ``gone`` (in order, apart from each other) out of the caches: the places of everything else
         stay as they are, and the linear layers keep what they made of what leaves."""
@@ -616,6 +631,7 @@ class DuplexSession:
             for call, when in self.answered.items()
             if self.seconds < when + SAME_CALL_SECONDS
         }
+        self._make_room()
         self.unit_start = self._offset()
         parts = [self._embed([ids["unit"]])]
         if picture is not None:

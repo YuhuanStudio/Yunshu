@@ -859,6 +859,29 @@ def test_spoken_answers_and_the_live_talk_share_one_voice_in_memory(
     assert live_talk.prepare_served == "the served preparation"
 
 
+def test_a_talk_longer_than_the_context_goes_on_and_keeps_its_head(live):
+    from mlx_vlm.models.cache import KVCache
+
+    session = DuplexSession(
+        live.model,
+        live.processor,
+        config=DuplexConfig(temperature=0, max_tokens_per_second=5, context_tokens=160),
+    )
+    drain(session.reset())
+    head = session.kept_tokens
+    layer = next(x for x in session.cache if isinstance(x, KVCache))
+    before = mx.array(layer.keys[..., :head, :])
+    decision(session, False)
+    used = []
+    for _ in range(40):  # about 20 positions a second: several times the context
+        drain(session.step(np.zeros(16000, np.float32)))
+        used.append(session.kept_tokens)
+    assert max(used) <= 160 and session.fed_tokens > 3 * 160  # usage keeps counting
+    assert session.kept_tokens == layer.offset and session.units[0][0] >= head
+    assert mx.array_equal(layer.keys[..., :head, :], before)
+    session.close()
+
+
 def test_usage_counts_what_leaves_the_cache_too_and_a_retracted_call_frees_its_room(
     live,
 ):
