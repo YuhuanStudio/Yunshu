@@ -18,10 +18,7 @@ on:
       - "LICENSE"
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/PULL_REQUEST_TEMPLATE.md"
-  # The macOS test job runs on these (see its `if:` below): cutting a release, or a
-  # manual run from the Actions tab.
-  release:
-    types: [published]
+  # The macOS unit tests run only on a manual run from the Actions tab (see the `if:` of that job).
   workflow_dispatch:
 
 concurrency:
@@ -164,16 +161,13 @@ jobs:
           path: dist/yunshu-*.whl
           retention-days: 7
 
-  # The only macOS job (10× minutes). MLX is a core dep and ~58 unit files import
-  # it, and a Linux runner has no Metal (CPU-only MLX), so the suite needs Apple
-  # Silicon. To save the quota, it does NOT run on ordinary pushes — only when you
-  # publish a release or trigger it manually from the Actions tab. Day-to-day,
-  # verify locally with `just test`.
+  # The unit tests need Apple Silicon (MLX). They do not run on a push: run them locally with `just test`, or here by
+  # hand. A release does not repeat them; they ran on its commit before the tag (RELEASING.md).
   # One job per tier (tests/support/tiers.py: cpu / mlx / e2e; the gpu tier needs real models and runs only through gpuq), so a red job says
   # which kind of test broke. The tiers sum to the whole suite (tests/unit/test_tier_markers.py).
   test-unit:
     name: Unit Tests (${{ matrix.tier }}, macOS, py${{ matrix.python }})
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     needs: lint
     runs-on: macos-15
     strategy:

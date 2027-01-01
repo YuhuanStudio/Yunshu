@@ -62,7 +62,7 @@ these must pass. It also submits the agent benchmark, which does not block. It p
 result; run it later and write the result down. A GPU check that already passed on a commit differing only in `docs/`,
 `tests/`, `.github/` or Markdown files is reused. `--no-reuse` turns that off.
 
-4. Push `main`, wait for CI to be green, then tag the same commit and push the tag:
+4. Push `main`, then tag the same commit and push the tag:
 
 ```bash
 git push origin main
@@ -77,7 +77,7 @@ git push origin v0.2.1
 `.github/workflows/release.yml` runs when the tag arrives:
 
 1. Checks that the tag matches `pyproject.toml` and that `CHANGELOG.md` has a section for it.
-2. Runs lint, types, the unit tests and the console checks on an Apple Silicon runner.
+2. Checks that the tagged commit is on `main`, and builds the console. It runs no tests: they ran before the tag.
 3. Pins `mlx-lm`, `mlx-vlm` and `mlx-audio` to the versions in `uv.lock`, then builds the packages.
 4. Installs the wheel into an empty environment, checks each extra and the installed versions, and serves a tiny model.
 5. Publishes to PyPI.
@@ -96,7 +96,7 @@ again from the Actions tab with the existing tag.
 
 1. Install the published package with an empty home folder: `uv tool install --python 3.13 "yunshu[vision]"`, then
    `yunshu --version` and `yunshu doctor`.
-2. Read the draft GitHub release and publish it. Publishing also starts the macOS unit tests.
+2. Read the draft GitHub release and publish it.
 3. Update the Homebrew formula as [packaging/homebrew](packaging/homebrew/README.md) describes.
 
 ## Start the next cycle
