@@ -1,5 +1,5 @@
 ---
-title: 主控台里的代理
+title: 控制台里的代理
 description: 在浏览器里让编程代理处理你的某个文件夹，改动由你批准。
 ---
 
@@ -25,7 +25,7 @@ Yunshu 不会帮你下载代理。在这台 Mac 的终端里执行你要的那�
 | Qwen Code | `npm install -g @qwen-code/qwen-code` |
 | Gemini CLI | `npm install -g @google/gemini-cli` |
 
-主控台通过 [Agent Client Protocol](https://agentclientprotocol.com)（简称 ACP）和每个代理通信。Codex、Claude Code 和 pi 需要 ACP 连接组件，上面的命令会一起装好。代理已经装了、只缺连接组件时，页面会说明并显示命令。
+控制台通过 [Agent Client Protocol](https://agentclientprotocol.com)（简称 ACP）和每个代理通信。Codex、Claude Code 和 pi 需要 ACP 连接组件，上面的命令会一起装好。代理已经装了、只缺连接组件时，页面会说明并显示命令。
 
 Goose、Kimi Code 和 Mistral Vibe 还没有在本机引擎上试过，所以没有提供。DeepSeek Harness 有些命令不问就执行，也没有提供。
 
@@ -50,7 +50,7 @@ Goose、Kimi Code 和 Mistral Vibe 还没有在本机引擎上试过，所以没
 - 一条消息最多附四个 8 MB 的文件。
 - 代理工作时可以继续输入，消息会在这一轮结束后发出。按 **Esc** 停止。
 - 在另一台设备打开同一个会话可以跟着看。那个浏览器能停止，但只有开始它的浏览器能批准。
-- 最多同时八个会话。重启主控台会结束它们，记录还在。
+- 最多同时八个会话。重启控制台会结束它们，记录还在。
 
 也可以在对话里用 [`@`](/docs/guides/chat) 把任务交给代理，或在[实时对话](/docs/guides/live-talk)中交办。
 
@@ -70,7 +70,7 @@ Goose、Kimi Code 和 Mistral Vibe 还没有在本机引擎上试过，所以没
 
 ## 用程序操作
 
-主控台提供 `/v1/yunshu/agent/`：`harnesses`、`projects`、`sessions`，以及每个会话的 `events`、`messages`、`approvals` 和 `cancel`。事件是 server-sent events，可以用 `after` 或 `Last-Event-ID` 续接。
+控制台提供 `/v1/yunshu/agent/`：`harnesses`、`projects`、`sessions`，以及每个会话的 `events`、`messages`、`approvals` 和 `cancel`。事件是 server-sent events，可以用 `after` 或 `Last-Event-ID` 续接。
 
 创建会话的响应会带 `approval_secret`。这台 Mac 上的程序要在批准或退出规划模式时，用 `X-Yunshu-Approval-Secret` 标头发回它。
 

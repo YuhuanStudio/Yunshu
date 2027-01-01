@@ -1,6 +1,6 @@
 ---
 title: 在后台运行
-description: 用 yunshu service 让 Yunshu 在你登录 Mac 时自动启动，并管理它。
+description: 把 Yunshu 安装成后台服务，开机登录后自动启动，并用 yunshu service 管理它。
 ---
 
 `yunshu service` 让 Yunshu 不用开着终端窗口也能运行。你登录时它会启动，崩溃后会自己重启。它以你的身份运行，不需要管理员密码。
@@ -11,7 +11,7 @@ description: 用 yunshu service 让 Yunshu 在你登录 Mac 时自动启动，�
 yunshu service install
 ```
 
-服务会提供你手上所有模型。主控台在 [http://127.0.0.1:8100/console/](http://127.0.0.1:8100/console/)。
+服务会提供你手上所有模型。控制台在 [http://127.0.0.1:8100/console/](http://127.0.0.1:8100/console/)。
 
 只想提供一个模型时，用 `-m` 指定。模型不存在、没下载完或太大时，命令会拒绝。
 
@@ -42,8 +42,8 @@ yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit
 | `--models-dir`, `-d` | 提供这个文件夹里的模型 |
 | `--host` | 监听地址，默认 `127.0.0.1` |
 | `--port`, `-p` | 端口，默认 `8000` |
-| `--console-port` | 主控台端口，默认 `8100` |
-| `--no-console` | 不运行网页主控台 |
+| `--console-port` | 控制台端口，默认 `8100` |
+| `--no-console` | 不运行网页控制台 |
 | `--config`, `-c` | 每次启动时读取的配置文件 |
 | `--set KEY=VALUE` | 单项设置，可重复使用，不能放密钥类内容 |
 | `--no-start` | 只设置，暂不启动 |

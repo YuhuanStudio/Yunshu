@@ -260,7 +260,7 @@ test.describe("shell accessibility", () => {
     await page.goto("/console/#/overview");
     await expect(page.getByTestId("overview")).toBeVisible();
     const order = await page.evaluate(() => {
-      const nav = document.querySelector("nav[aria-label='控制台導覽']");
+      const nav = document.querySelector("nav[aria-label='主控台導覽']");
       const main = document.querySelector("main");
       return {
         navFirst:
@@ -269,7 +269,7 @@ test.describe("shell accessibility", () => {
           !!(
             nav.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING
           ),
-        navs: document.querySelectorAll("nav[aria-label='控制台導覽']").length,
+        navs: document.querySelectorAll("nav[aria-label='主控台導覽']").length,
         nestedNav: document.querySelectorAll("nav nav").length,
         mains: document.querySelectorAll("main").length,
         asideNav: document.querySelectorAll("aside[role=navigation]").length,

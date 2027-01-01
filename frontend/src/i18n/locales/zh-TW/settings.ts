@@ -46,7 +46,7 @@ const settings = {
   "search.mwmblNote": "開啟 Mwmbl 即同意使用其非商業資料。",
   "nav.shortcuts": "鍵盤快速鍵",
   "connection.title": "引擎連線",
-  "connection.description": "控制台要連到哪一個 Yunshu 服務。",
+  "connection.description": "主控台要連到哪一個 Yunshu 服務。",
   "connection.url": "服務位址",
   "connection.urlHelp":
     "預設使用同一個服務來源；本機啟動的預設埠為 8000。開發模式由 Vite 轉送至所設定的引擎位址。",
@@ -101,7 +101,7 @@ const settings = {
   "config.overriddenCli": "命令列參數已設定，優先於此處的值。",
   "config.invalidCount":
     "{count, plural, other {# 項設定未通過檢查}}，沒有任何設定被修改",
-  "config.unsupported": "此引擎版本還不能從控制台修改設定",
+  "config.unsupported": "此引擎版本還不能從主控台修改設定",
   "config.unsupportedHelp":
     "請使用 yunshu config set，或編輯設定檔後重新啟動。",
   "config.experimentalTitle": "修改實驗性設定",

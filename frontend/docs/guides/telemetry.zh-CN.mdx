@@ -14,7 +14,7 @@ yunshu top
 
 `yunshu status` 打印一份摘要：加载了哪些模型、占用多少 GPU 内存、有几个请求在处理。`yunshu top` 会一直刷新。只看一次用 `yunshu top --once`，给程序读用 `yunshu --json top`。
 
-在主控台打开“引擎”。“总览”“请求”和“诊断”把同样的信息画成图表和列表。
+在控制台打开“引擎”。“总览”“请求”和“诊断”把同样的信息画成图表和列表。
 
 程序可以读取 `GET /v1/yunshu/status`。字段列在 [Extensions](/docs/api/extensions) 页。
 
@@ -90,11 +90,11 @@ curl http://localhost:8000/metrics
 
 草稿器是一个小助手，先猜后面的字，让回复快一些。模型会检查每一个猜测，所以草稿器变差只会变慢。
 
-Yunshu 会记住每个模型平时有多少猜测被接受。降到一半时，`yunshu status` 打印一行 `Drafter:`，主控台也会发出告警。`GET /v1/yunshu/status` 在 `drafter_alarms` 中列出它。
+Yunshu 会记住每个模型平时有多少猜测被接受。降到一半时，`yunshu status` 打印一行 `Drafter:`，控制台也会发出告警。`GET /v1/yunshu/status` 在 `drafter_alarms` 中列出它。
 
 ## 不轮询，直接接收变化
 
-`GET /v1/yunshu/events?topics=status,host,memory,requests,downloads` 是一条变化的流，主控台用的就是它。没有管理权限的密钥只能收到 `status` 和 `requests`。
+`GET /v1/yunshu/events?topics=status,host,memory,requests,downloads` 是一条变化的流，控制台用的就是它。没有管理权限的密钥只能收到 `status` 和 `requests`。
 
 ## 下一步
 

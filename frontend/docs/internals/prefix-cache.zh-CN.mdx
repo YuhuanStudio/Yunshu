@@ -76,7 +76,7 @@ curl -s -D - http://localhost:8000/v1/chat/completions \
 
 看响应体里的 `usage` 和 `x_yunshu.cache`，以及 `X-Yunshu-Cached-Tokens`、`X-Yunshu-Cache-Tier` 标头。层级是 `ram`、`warm`、`ssd` 或 `none`。
 
-主控台的“缓存”页面和 `GET /v1/yunshu/cache` 会列出条目。`yunshu cache status` 显示磁盘上有什么，`yunshu cache gc --apply` 清理残留文件。
+控制台的“缓存”页面和 `GET /v1/yunshu/cache` 会列出条目。`yunshu cache status` 显示磁盘上有什么，`yunshu cache gc --apply` 清理残留文件。
 
 ## 单个请求不写入缓存
 

@@ -7,7 +7,7 @@ Yunshu 按你的文字画图、修改你给的图片，也能把小图放大。�
 
 两个地方可以用：
 
-- 主控台的 **生成 → 图像**，设置最完整。见[生成](/docs/guides/studio)。
+- 控制台的 **生成 → 图像**，设置最完整。见[生成](/docs/guides/studio)。
 - [对话](/docs/guides/chat)：用 `@` 指定 **图片生成**，或开启工具让模型自己画。要修改某张图，点 **改这张图**。
 
 ## Install
@@ -59,7 +59,7 @@ curl http://127.0.0.1:8000/v1/images/generations \
 
 ## 各模型接受什么
 
-模型用不到的选项会直接拒绝，主控台也只显示用得到的。
+模型用不到的选项会直接拒绝，控制台也只显示用得到的。
 
 - **FLUX.2 klein**：提示词、尺寸、seed、步数、最多四张参考图。不支持蒙版、负面提示词、控制图、LoRA 和透明背景。
 - **Qwen-Image 2.1**：最多十张参考图。Turbo 版默认 8 步（一般版 40 步），不接受引导强度和负面提示词。
@@ -72,7 +72,7 @@ Qwen-Image 2.1 可以用 `enhance_prompt: true` 让模型先改写提示词。�
 
 ## 分享和保存图片
 
-在主控台做的图片保存在 **所有作品**。**把设置写进图片** 会把提示词和 seed 存进图片文件，分享前想一下。
+在控制台做的图片保存在 **所有作品**。**把设置写进图片** 会把提示词和 seed 存进图片文件，分享前想一下。
 
 改过名字的模型文件夹要能让 Yunshu 认出是哪个模型。文件夹名称要包含模型家族名，或放一个 `model_index.json`，内容像 `{"yunshu_image_family": "flux2-klein-4b"}`。其他名称见[模型目录](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/MFLUX_MODELS.md)。
 

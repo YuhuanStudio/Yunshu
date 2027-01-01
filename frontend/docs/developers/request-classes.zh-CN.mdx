@@ -16,7 +16,7 @@ curl -s http://localhost:8000/v1/chat/completions \
   -d '{"model":"YOUR_MODEL","messages":[{"role":"user","content":"Summarize the log."}]}'
 ```
 
-也可以标在密钥上：在主控台的密钥页面选**可以等**，或运行 `yunshu keys create NAME --background`。
+也可以标在密钥上：在控制台的密钥页面选**可以等**，或运行 `yunshu keys create NAME --background`。
 
 下面这些工作不用指定就是后台：
 
@@ -33,7 +33,7 @@ curl -s -X PATCH http://localhost:8000/v1/requests/REQUEST_ID \
   -d '{"class":"background"}'
 ```
 
-`REQUEST_ID` 是该请求的 `X-Request-Id`。主控台“请求与性能”页面上每一行有**设为可以等**和**改回普通**，“生成”页面有**可以等**开关。
+`REQUEST_ID` 是该请求的 `X-Request-Id`。控制台“请求与性能”页面上每一行有**设为可以等**和**改回普通**，“生成”页面有**可以等**开关。
 
 密钥可以修改自己的请求。由密钥、标头或管理员设为后台的请求，只有管理员能改回交互。
 

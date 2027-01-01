@@ -41,7 +41,7 @@ uv run pytest tests/unit -q -m serial
 
 ## 修改網頁
 
-網頁控制台和這些文件放在 `frontend/`。需要 Node 22.18 以上。
+網頁主控台和這些文件放在 `frontend/`。需要 Node 22.18 以上。
 
 ```bash
 cd frontend
@@ -59,7 +59,7 @@ pnpm test:browser
 
 - `python/yunshu_engine/`：模型、處理每個請求的 round driver、前綴快取、kernel。
 - `python/yunshu_gateway/`：各種 API。
-- `python/yunshu_console/`：網頁控制台背後的程序，永遠不匯入 MLX。
+- `python/yunshu_console/`：網頁主控台背後的程序，永遠不匯入 MLX。
 - `python/yunshu_cli/`：`yunshu` 指令。
 - `python/yunshu_verify/`：驗證工具，不在安裝套件裡。
 - `tests/`、`scripts/`、`docs/`：測試、工具、參考筆記。
@@ -103,7 +103,7 @@ fix(gateway): correct streaming SSE keepalive interval
 
 對 `main` 開 pull request，照範本填寫。寫清楚使用者會看到什麼改變、你跑過什麼、哪些還沒確認。用了 AI 工具就註明，結果要自己讀過。
 
-GitHub 會在每個 pull request 檢查 lint、型別、網頁控制台和套件打包，但不會在那裡跑 Python 單元測試，所以 `just test-unit` 要自己跑。
+GitHub 會在每個 pull request 檢查 lint、型別、網頁主控台和套件打包，但不會在那裡跑 Python 單元測試，所以 `just test-unit` 要自己跑。
 
 大型改動請先寫[提案](/docs/developers/roadmap)。你的貢獻以 Apache 2.0 授權。
 

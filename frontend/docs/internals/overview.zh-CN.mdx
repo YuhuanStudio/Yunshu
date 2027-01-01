@@ -30,13 +30,13 @@ flowchart TD
 
 每个文本和视觉模型的服务方式都一样：每个请求在 round driver 里是一个 **row**，一步可以同时解码很多个 row。
 
-网页主控台是另一个进程。它不加载 MLX，引擎重启时它照常工作。
+网页控制台是另一个进程。它不加载 MLX，引擎重启时它照常工作。
 
 ## 代码在哪里
 
 - `python/yunshu_gateway/` 是 HTTP、WebSocket 和 MCP 的入口。
 - `python/yunshu_engine/` 负责运行模型。
-- `python/yunshu_console/` 是主控台进程。
+- `python/yunshu_console/` 是控制台进程。
 
 所有 `YUNSHU_*` 设置都声明在 `python/yunshu_engine/settings.py` 里。`yunshu config` 会列出当前生效的值，以及每个值的来源。
 
@@ -70,8 +70,8 @@ Yunshu 只在一台 Mac 上运行，没有多机模式。
   <Card title="工具调用解析" href="/docs/internals/tool-call-parsing">
     把模型写的文字变成结构化的工具调用。
   </Card>
-  <Card title="主控台进程" href="/docs/internals/console-process">
-    网页主控台背后的独立进程。
+  <Card title="控制台进程" href="/docs/internals/console-process">
+    网页控制台背后的独立进程。
   </Card>
   <Card title="代码执行沙箱" href="/docs/internals/code-execution-sandbox">
     安全地运行模型写的代码。

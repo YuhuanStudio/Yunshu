@@ -257,7 +257,7 @@ test("the sidebar has the places to work in, the engine and the settings; on an 
   await install(page, world());
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/console/#/playground");
-  const nav = page.getByRole("navigation", { name: "控制台導覽" });
+  const nav = page.getByRole("navigation", { name: "主控台導覽" });
   for (const place of [
     "新對話",
     "生成",

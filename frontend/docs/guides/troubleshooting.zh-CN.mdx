@@ -52,7 +52,7 @@ Yunshu 需要 macOS 15 或更高版本。请更新 macOS。
 <Accordions>
 <Accordion title="Refusing to serve on ... without authentication">
 
-你要服务其他电脑，却没有任何保护。加 `--auth-token auto`，或在主控台创建 API 密钥。只服务本机不需要这些：去掉 `--host` 即可。
+你要服务其他电脑，却没有任何保护。加 `--auth-token auto`，或在控制台创建 API 密钥。只服务本机不需要这些：去掉 `--host` 即可。
 
 </Accordion>
 <Accordion title="Cannot listen on host:port">
@@ -67,7 +67,7 @@ Yunshu 需要 macOS 15 或更高版本。请更新 macOS。
 </Accordion>
 <Accordion title="No model in ... yet">
 
-没有可以服务的模型。运行 `yunshu setup`、`yunshu pull org/name`，或在主控台的“模型库”下载。
+没有可以服务的模型。运行 `yunshu setup`、`yunshu pull org/name`，或在控制台的“模型库”下载。
 
 </Accordion>
 <Accordion title="下载中断，或缺少权重分片">
@@ -188,7 +188,7 @@ Yunshu 无法强制执行那部分内容，所以直接拒绝，不会悄悄忽�
 </Accordion>
 <Accordion title="503 服务已暂停（maintenance）">
 
-有人暂停服务器以释放内存。在主控台恢复，或向 `/v1/yunshu/maintenance` 发送 `POST`，请求体为 `{"paused": false}`。
+有人暂停服务器以释放内存。在控制台恢复，或向 `/v1/yunshu/maintenance` 发送 `POST`，请求体为 `{"paused": false}`。
 
 </Accordion>
 <Accordion title="503 failed to load，或 507 内存不足">
@@ -208,12 +208,12 @@ Yunshu 无法强制执行那部分内容，所以直接拒绝，不会悄悄忽�
 </Accordion>
 </Accordions>
 
-## 主控台
+## 控制台
 
 <Accordions>
 <Accordion title="无法连接引擎">
 
-主控台开着，但服务器没有运行，或在别的地址。用 `yunshu serve` 或 `yunshu service start` 启动，再到“设置 → 引擎连接”检查。
+控制台开着，但服务器没有运行，或在别的地址。用 `yunshu serve` 或 `yunshu service start` 启动，再到“设置 → 引擎连接”检查。
 
 </Accordion>
 <Accordion title="引擎页面需要管理员密钥，或需要有效的访问令牌">
@@ -221,9 +221,9 @@ Yunshu 无法强制执行那部分内容，所以直接拒绝，不会悄悄忽�
 服务器受保护。输入一次令牌或管理员密钥。
 
 </Accordion>
-<Accordion title="主控台网页打不开">
+<Accordion title="控制台网页打不开">
 
-只有引擎在运行。用 `yunshu console` 启动主控台，或用 `yunshu serve`，它会在端口 8100 一并启动主控台。
+只有引擎在运行。用 `yunshu console` 启动控制台，或用 `yunshu serve`，它会在端口 8100 一并启动控制台。
 
 </Accordion>
 </Accordions>
@@ -233,12 +233,12 @@ Yunshu 无法强制执行那部分内容，所以直接拒绝，不会悄悄忽�
 <Accordions>
 <Accordion title="Qwen3.8-Flash-Next 首次回复的首 token 很慢">
 
-对模型运行一次 `yunshu prepare`。它会多占一些磁盘。主控台的模型页也有“准备（加快冷启动）”。
+对模型运行一次 `yunshu prepare`。它会多占一些磁盘。控制台的模型页也有“准备（加快冷启动）”。
 
 </Accordion>
 <Accordion title="长时间空闲后第一次回复很慢">
 
-macOS 为腾出空间，把空闲模型的一部分移到了 SSD。`yunshu status` 和主控台会说明发生时间。
+macOS 为腾出空间，把空闲模型的一部分移到了 SSD。`yunshu status` 和控制台会说明发生时间。
 
 </Accordion>
 <Accordion title="yunshu status 出现 Drafter 那一行">
@@ -276,7 +276,7 @@ yunshu cache gc --apply
 yunshu diagnose bundle --out yunshu-diagnostics.json
 ```
 
-文件里有版本、去除机密的设置、doctor 结果和最近的错误行。没有提示词或回复，也不会上传到任何地方。在主控台可以用“诊断”页的“下载诊断包”。
+文件里有版本、去除机密的设置、doctor 结果和最近的错误行。没有提示词或回复，也不会上传到任何地方。在控制台可以用“诊断”页的“下载诊断包”。
 
 到 [github.com/YuhuanStudio/Yunshu](https://github.com/YuhuanStudio/Yunshu/issues) 提交 issue，附上这个文件、模型名称和失败的请求。
 

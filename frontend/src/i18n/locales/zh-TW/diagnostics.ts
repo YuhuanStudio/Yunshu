@@ -83,7 +83,7 @@ const diagnostics = {
   "observe.unreadable":
     "引擎在觀察模式，但詳細診斷讀不到：需要權杖，或從這台 Mac 連線。",
   "off.body":
-    "以 {flag} 啟動引擎後重新連線；另需存取權杖，或設定 {authFlag}。控制台不會自行變更引擎設定。",
+    "以 {flag} 啟動引擎後重新連線；另需存取權杖，或設定 {authFlag}。主控台不會自行變更引擎設定。",
   "off.description": "主機、請求、快取、解碼與記憶體的細節需要它。",
   "off.title": "詳細診斷沒有開啟",
   "page.description": "這台 Mac 與引擎現在的狀況。",

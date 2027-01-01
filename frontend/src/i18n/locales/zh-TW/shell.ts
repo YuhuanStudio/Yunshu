@@ -73,7 +73,7 @@ const shell = {
   "nav.tools": "頁面工具",
   "nav.skip": "跳到主要內容",
   "nav.back": "返回",
-  "nav.ariaLabel": "控制台導覽",
+  "nav.ariaLabel": "主控台導覽",
   "nav.close": "關閉導覽",
   "nav.open": "開啟導覽",
   "nav.collapse": "收合導覽",
@@ -183,7 +183,7 @@ const shell = {
   "notif.kind.engine.restart.body": "執行中的請求已被中斷，請重新送出。",
   "notif.kind.engine.offline.title": "引擎無法連線",
   "notif.kind.engine.offline.body":
-    "{time} 起沒有回應。控制台會持續重試，請確認引擎仍在執行。",
+    "{time} 起沒有回應。主控台會持續重試，請確認引擎仍在執行。",
   "notif.kind.engine.back.title": "引擎已恢復連線",
   "notif.kind.engine.back.body": "{time} 恢復。",
   "notif.kind.memory.warn.title": "記憶體壓力偏高",

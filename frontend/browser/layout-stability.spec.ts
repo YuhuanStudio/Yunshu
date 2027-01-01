@@ -93,7 +93,7 @@ const ZONES: Record<string, string> = {
   // their text (HugWidth) and step in width when a digit count changes: live-stability.spec.ts holds
   // those (no dead room, no flip-flop, nothing before the phase pill wanders).
   "status pills": "ul[aria-label='引擎狀態'] > li:nth-child(1)",
-  sidebar: "[aria-label='控制台導覽']",
+  sidebar: "[aria-label='主控台導覽']",
   "stat tiles":
     "[data-testid='overview-stats'], [data-testid='request-stats'], [data-testid='resource-readouts'], [data-testid='health-checks'], [data-testid='models']",
 };

@@ -19,7 +19,7 @@ curl http://localhost:8000/v1/chat/completions \
 - 结束后：`GET /v1/yunshu/requests/recent` 列出已完成的请求和每一步的时间。
 - 响应里的 `x_yunshu` 字段给出首 token 时间、从缓存复用的 token 数和速度。
 
-主控台的“请求”页显示同样的信息，每个请求都有时间线。
+控制台的“请求”页显示同样的信息，每个请求都有时间线。
 
 ## 查看日志
 
@@ -27,7 +27,7 @@ curl http://localhost:8000/v1/chat/completions \
 |---|---|
 | `yunshu serve` | 终端 |
 | 登录服务 | `yunshu service logs -f`，或 `~/Library/Logs/Yunshu/yunshu.log` |
-| 主控台 | “引擎”下的“日志”页 |
+| 控制台 | “引擎”下的“日志”页 |
 
 想看得更细，用 `yunshu serve --log-level debug` 启动，或把 `YUNSHU_LOG_LEVEL` 设为 `DEBUG`。
 
@@ -57,7 +57,7 @@ yunshu serve --observe
 
 设置了令牌或密钥时，请带上令牌或有管理权限的密钥。没有设置令牌时，观察模式只应答本机。来自网络的请求和经过代理的请求都会被拒绝。
 
-观察模式下，主控台的“诊断”页会注明。“请求”页多出一个“调试数据”区域。它把页面显示的值和 `/debug/requests` 报告的值并排，不一致处标红。
+观察模式下，控制台的“诊断”页会注明。“请求”页多出一个“调试数据”区域。它把页面显示的值和 `/debug/requests` 报告的值并排，不一致处标红。
 
 ## 记录回复的文字
 

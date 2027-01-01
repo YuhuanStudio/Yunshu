@@ -29,7 +29,7 @@ const open = async (page: Page, theme: "light" | "dark" = "light") => {
   await page.getByRole("navigation").first().waitFor();
 };
 // by name: the folded sidebar is out of the accessibility tree, and "the first navigation" would be the breadcrumb
-const rail = (page: Page) => page.locator('nav[aria-label="控制台導覽"]');
+const rail = (page: Page) => page.locator('nav[aria-label="主控台導覽"]');
 const block = (page: Page) => rail(page).locator("a").first();
 
 test("the asset set is declared and every file resolves", async ({

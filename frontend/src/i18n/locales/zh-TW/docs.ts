@@ -39,7 +39,7 @@ const docs = {
   sse: "伺服器傳送事件（SSE）",
   "toc.title": "本頁內容",
   "nav.hidden": "還有 {n} 頁",
-  "nav.back": "返回控制台",
+  "nav.back": "返回主控台",
   "nav.reference": "互動式 API 參考（OpenAPI）",
   pager: "上一頁與下一頁",
   prev: "上一頁",

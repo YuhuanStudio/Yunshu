@@ -19,6 +19,8 @@ yunshu chat
 
 Checks that this Mac can run Yunshu and prints a fix for each problem. It exits with code 1 when a check fails.
 
+An M5-class Mac needs macOS 26.2 or newer for its NAX acceleration. The line `NAX disabled` in the server's log says when it is off.
+
 ```bash runnable
 yunshu doctor -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```

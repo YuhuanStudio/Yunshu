@@ -144,7 +144,7 @@ const requests = {
     "自 {time} 起 {count} 筆請求，讀取 {prompt} 個 prompt token（重用 {cached}）",
   "footer.about": "關於這份紀錄",
   "footer.ring":
-    "引擎保留最近 {capacity} 筆；更早的來自控制台程序的紀錄，引擎重新啟動或離線也不中斷。記錄只含統計，不含 prompt 與輸出文字。",
+    "引擎保留最近 {capacity} 筆；更早的來自主控台程序的紀錄，引擎重新啟動或離線也不中斷。記錄只含統計，不含 prompt 與輸出文字。",
   "footer.unsupported":
     "此引擎版本沒有提供完成記錄，「已結束」只含本頁採樣到的最近請求",
   "footer.unsupportedDetail":
@@ -291,7 +291,7 @@ const requests = {
     "引擎累計計數器：這個引擎沒有提供（/debug 關閉，或此引擎不回報推測解碼計數）。",
   "archive.label": "在這個瀏覽器保存請求紀錄",
   "archive.help":
-    "也存在這個瀏覽器，最多 {rows} 筆、{days} 天。引擎沒有控制台程序時，重新啟動後仍看得到。",
+    "也存在這個瀏覽器，最多 {rows} 筆、{days} 天。引擎沒有主控台程序時，重新啟動後仍看得到。",
   "archive.count": "另有 {n} 筆只在瀏覽器保存",
   "archive.export": "匯出目前列表 (JSON)",
   "archive.exportDisabled": "目前列表沒有可匯出的請求。",

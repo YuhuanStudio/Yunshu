@@ -33,7 +33,7 @@ const service = {
     "會先等待進行中的請求完成，之後強制重啟。重啟期間服務暫時無法連線，已載入的模型需要重新載入。",
   "restart.confirm": "重新啟動",
   "restart.accepted":
-    "已安排重新啟動：正在等待 {count} 個進行中的請求（最久 {seconds} 秒）。完成後控制台會自動重新連線。",
+    "已安排重新啟動：正在等待 {count} 個進行中的請求（最久 {seconds} 秒）。完成後主控台會自動重新連線。",
   "restart.failed": "重新啟動沒有成功送出，請稍後再試。",
   "restart.notLaunchd":
     "這個引擎不是由 launchd 服務啟動的，無法自行重啟。請手動重新啟動：",
@@ -43,7 +43,7 @@ const service = {
   "network.title": "網路",
   "network.description":
     "服務監聽的位址（唯讀）。要改變監聽位址，請重新安裝服務。",
-  "network.address": "控制台連線的位址",
+  "network.address": "主控台連線的位址",
   "network.addressHelp": "來自目前的服務位址設定。",
   "network.exposure": "可連線範圍",
   "network.exposureHelp":
@@ -74,9 +74,9 @@ const service = {
   "cors.wildcardTitle": "任何網站都能呼叫這個服務",
   "cors.wildcardBody":
     "* 讓任何網站的瀏覽器頁面都能向此服務發請求，且不會帶憑證。除非服務只在本機可連，否則請改用明確的來源。",
-  "cors.thisAllowed": "目前的控制台來源 {origin} 已被允許。",
+  "cors.thisAllowed": "目前的主控台來源 {origin} 已被允許。",
   "cors.thisBlocked":
-    "目前的控制台來源 {origin} 不在清單中，其他瀏覽器頁面會被擋下。",
+    "目前的主控台來源 {origin} 不在清單中，其他瀏覽器頁面會被擋下。",
   "cors.listAria": "允許的來源",
   "cors.remove": "移除 {origin}",
   "cors.none": "清單是空的",

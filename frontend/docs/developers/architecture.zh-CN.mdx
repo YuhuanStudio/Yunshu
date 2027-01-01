@@ -10,11 +10,11 @@ description: 仓库里有哪些包、彼此怎样分工，改东西时该看哪�
 ```mermaid
 flowchart LR
   C["客户端"] --> G["引擎进程：网关与 MLX 引擎"]
-  B["浏览器"] --> K["主控台进程"]
+  B["浏览器"] --> K["控制台进程"]
   K --> G
 ```
 
-引擎进程提供 API 并运行模型。主控台进程提供网页主控台，从不加载 MLX。
+引擎进程提供 API 并运行模型。控制台进程提供网页控制台，从不加载 MLX。
 
 ## 包
 
@@ -24,13 +24,13 @@ flowchart LR
 |---|---|
 | `yunshu_gateway` | HTTP、WebSocket 和 MCP |
 | `yunshu_engine` | 模型、缓存、解码、内存、设置 |
-| `yunshu_console` | 主控台进程 |
+| `yunshu_console` | 控制台进程 |
 | `yunshu_cli` | `yunshu` 命令 |
 | `yunshu_client` | 文本 WebSocket 客户端 |
-| `yunshu_common` | 网关与主控台共用的工具 |
+| `yunshu_common` | 网关与控制台共用的工具 |
 | `yunshu_verify` | 验证工具，不进 wheel |
 
-网页主控台的源码在 `frontend/`，这些文档在 `frontend/docs/`。
+网页控制台的源码在 `frontend/`，这些文档在 `frontend/docs/`。
 
 ## 网关内部
 
