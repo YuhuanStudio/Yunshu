@@ -130,9 +130,13 @@ if has install; then
   log "stage install"
   rm -rf $GATE_ROOT/dist $GATE_ROOT/tool-* $GATE_ROOT/bin-* $GH
   mkdir -p $GATE_ROOT/dist $GH
-  if uv build --out-dir $GATE_ROOT/dist > $OUT/install-build.log 2>&1; then
+  # the package as the release workflow makes it: pinned, and without what cannot be a requirement
+  cp pyproject.toml $OUT/pyproject.before
+  if $PY scripts/release/release_metadata.py pin > $OUT/install-build.log 2>&1 \
+      && uv build --out-dir $GATE_ROOT/dist >> $OUT/install-build.log 2>&1; then
     rec install.build PASS "$(cd $GATE_ROOT/dist && ls | tr '\n' ' ')"
   else rec install.build FAIL "uv build failed (install-build.log)"; fi
+  cp $OUT/pyproject.before pyproject.toml
   WHEEL=$(ls $GATE_ROOT/dist/*.whl 2>/dev/null | head -1)
   # the published package pins these exactly (release_metadata.py pin); an unpinned install would test newer versions
   $PY scripts/release/release_metadata.py constraints > $OUT/install-constraints.txt \
