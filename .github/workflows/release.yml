@@ -20,6 +20,10 @@ env:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash # with pipefail: a pipe into tee keeps the exit code
+
 jobs:
   build:
     name: Build, install and try the package
@@ -109,12 +113,21 @@ jobs:
       - name: Serve a tiny model from that venv
         timeout-minutes: 15
         run: |
-          "$RUNNER_TEMP/fresh/bin/yunshu" --version
-          "$RUNNER_TEMP/fresh/bin/hf" download mlx-community/Qwen2.5-0.5B-Instruct-4bit --local-dir "$RUNNER_TEMP/model"
-          mkdir -p "$RUNNER_TEMP/home"
-          # the project's Python: the check reads the environment a service gets from the CLI module
-          uv run --no-sync python scripts/release/install_smoke.py --yunshu "$RUNNER_TEMP/fresh/bin/yunshu" \
-            --model "$RUNNER_TEMP/model" --home "$RUNNER_TEMP/home" --port 18990
+          {
+            "$RUNNER_TEMP/fresh/bin/yunshu" --version
+            "$RUNNER_TEMP/fresh/bin/hf" download mlx-community/Qwen2.5-0.5B-Instruct-4bit --local-dir "$RUNNER_TEMP/model"
+            mkdir -p "$RUNNER_TEMP/home"
+            # the project's Python: the check reads the environment a service gets from the CLI module
+            uv run --no-sync python scripts/release/install_smoke.py --yunshu "$RUNNER_TEMP/fresh/bin/yunshu" \
+              --model "$RUNNER_TEMP/model" --home "$RUNNER_TEMP/home" --port 18990
+          } 2>&1 | tee "$RUNNER_TEMP/serve.log"
+
+      # the log of a run needs a sign-in to read, an annotation does not
+      - name: The last lines of the served model's log
+        if: failure()
+        run: |
+          [ -f "$RUNNER_TEMP/serve.log" ] || exit 0
+          echo "::error title=serve.log::$(tail -n 40 "$RUNNER_TEMP/serve.log" | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
 
       - uses: actions/upload-artifact@v4
         with:
