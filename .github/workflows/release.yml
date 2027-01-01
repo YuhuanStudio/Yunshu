@@ -112,7 +112,8 @@ jobs:
           "$RUNNER_TEMP/fresh/bin/yunshu" --version
           "$RUNNER_TEMP/fresh/bin/hf" download mlx-community/Qwen2.5-0.5B-Instruct-4bit --local-dir "$RUNNER_TEMP/model"
           mkdir -p "$RUNNER_TEMP/home"
-          python3 scripts/release/install_smoke.py --yunshu "$RUNNER_TEMP/fresh/bin/yunshu" \
+          # the project's Python: the check reads the environment a service gets from the CLI module
+          uv run --no-sync python scripts/release/install_smoke.py --yunshu "$RUNNER_TEMP/fresh/bin/yunshu" \
             --model "$RUNNER_TEMP/model" --home "$RUNNER_TEMP/home" --port 18990
 
       - uses: actions/upload-artifact@v4
