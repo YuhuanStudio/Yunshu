@@ -78,7 +78,7 @@ const work: Shape<typeof zh> = {
   "settings.connectors.connectTo": "连接 {name}",
   "settings.skills.title": "Skills",
   "settings.skills.description":
-    "把做事的方法写成说明，模型需要时会自己拿来用。",
+    "把做事的方法写成说明。在对话框输入「@」选它，模型就会照着做。",
   "settings.skills.none": "还没有 Skill",
   "settings.skills.noneHelp": "可以自己写，或从文件夹和 .zip 添加。",
   "settings.skills.add": "添加 Skill",

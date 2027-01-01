@@ -75,7 +75,7 @@ const work = {
   "settings.connectors.connectTo": "連接 {name}",
   "settings.skills.title": "Skills",
   "settings.skills.description":
-    "把做事的方法寫成說明，模型需要時會自己拿來用。",
+    "把做事的方法寫成說明。在對話框打「@」選它，模型就會照著做。",
   "settings.skills.none": "還沒有 Skill",
   "settings.skills.noneHelp": "可以自己寫，或從資料夾和 .zip 加入。",
   "settings.skills.add": "新增 Skill",

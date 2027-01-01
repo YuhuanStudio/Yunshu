@@ -81,7 +81,7 @@ const work: Shape<typeof zh> = {
   "settings.connectors.connectTo": "Connect {name}",
   "settings.skills.title": "Skills",
   "settings.skills.description":
-    "Written instructions for a kind of task, which the model picks up when it needs them.",
+    "Written instructions for a kind of task. Type @ in a chat to give one to the model.",
   "settings.skills.none": "No skills yet",
   "settings.skills.noneHelp": "Write one, or add one from a folder or a .zip.",
   "settings.skills.add": "Add a skill",
