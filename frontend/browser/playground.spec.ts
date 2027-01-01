@@ -2800,3 +2800,78 @@ test("branch from an earlier reply: the chat ends there, the whole one stays in 
   await expect(playground).toContainText("first turn");
   await expect(historyList(page).locator("[data-id]")).toHaveCount(2);
 });
+
+for (const iconStatus of [200, 404])
+  test(`a reply with more source sites than the icon cache does not refetch them forever (${iconStatus})`, async ({
+    page,
+  }) => {
+    const api = createApiFixture();
+    await api.attach(page);
+    let icons = 0;
+    await page.route("**/v1/yunshu/icons/site/**", (route) => {
+      icons += 1;
+      return route.fulfill({
+        status: iconStatus,
+        contentType: "image/png",
+        body:
+          iconStatus === 200
+            ? Buffer.from(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+                "base64",
+              )
+            : "",
+      });
+    });
+    const playground = await openPlayground(page, api);
+    await pickDialect(page, playground, "Responses");
+    await openWebSearchPanel(page);
+    const annotations = Array.from(
+      { length: 205 },
+      (_, i) =>
+        [
+          "response.output_text.annotation.added",
+          {
+            type: "response.output_text.annotation.added",
+            annotation: {
+              type: "url_citation",
+              url: `https://site-${i}.example.com/page`,
+              title: `Source ${i}`,
+            },
+          },
+        ] as const,
+    );
+    await page.route("**/v1/responses", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: searchSse([
+          [
+            "response.output_text.delta",
+            {
+              type: "response.output_text.delta",
+              delta: "A many-source reply.",
+            },
+          ],
+          ...annotations,
+          [
+            "response.completed",
+            { type: "response.completed", response: { output: [] } },
+          ],
+        ]),
+      }),
+    );
+    await playground.locator("textarea").first().fill("Compare these sources");
+    await page.getByRole("button", { name: "傳送", exact: true }).click();
+    await expect(playground).toContainText("A many-source reply.");
+    await expect(playground.getByTestId("agent-reply-sources")).toContainText(
+      "205",
+    );
+    await expect.poll(() => icons).toBeGreaterThanOrEqual(200);
+    // A suspended initial tree may remount and retry evicted sites. Once mounted, both successful and failed lookups
+    // must settle, rather than each new paint starting the same 205 requests again.
+    await page.waitForTimeout(1000);
+    const settled = icons;
+    await page.waitForTimeout(1000);
+    expect(icons).toBe(settled);
+    expect(icons).toBeLessThanOrEqual(2 * 205);
+  });
