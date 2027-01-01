@@ -1,175 +1,104 @@
 # Contributing to Yunshu
 
-Thank you for contributing to Yunshu. This guide covers what you need for a working development loop.
-Read [AGENTS.md](AGENTS.md) for the project scope and the rules for settings. By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+Thank you for helping. [AGENTS.md](AGENTS.md) says what the project is for. By taking part you agree to the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Prerequisites
+## Set up
 
-- An Apple Silicon Mac running macOS, with a native arm64 Python.
-- Python 3.13 or later. `just setup` uses 3.14, and CI tests both 3.13 and 3.14.
-- [uv](https://github.com/astral-sh/uv) package manager
-- [just](https://github.com/casey/just) command runner (`brew install just`)
-
-## Setup
+You need an Apple Silicon Mac, [uv](https://github.com/astral-sh/uv) and [just](https://github.com/casey/just).
 
 ```bash
 git clone https://github.com/YuhuanStudio/Yunshu.git
 cd Yunshu
 just setup
+uv run python -m tests.support.cpu_models
 ```
 
-This runs `uv sync --python 3.14 --all-extras --dev`. For a lighter
-checkout, pick just the extras you need instead of `--all-extras`:
+`just setup` installs Python 3.14 dependencies with every extra. The last line downloads the small vocabulary the model
+tests use. To run the server from your checkout: `YUNSHU_MODEL=/path/to/mlx-model just dev`.
+
+## Check your change
 
 ```bash
-uv sync --extra omni          # mlx-vlm + torch — native Qwen3-Omni speech-to-speech (a supported capability)
-uv sync --extra vision        # Pillow (image input, OCR)
-uv sync --extra audio         # mlx-audio (ASR / TTS / Realtime voice cascade)
-uv sync --extra generation    # torch + Pillow (image generation)
-uv sync --extra embeddings    # mlx-embeddings (/v1/embeddings, /v1/rerank)
-uv sync --all-extras          # everything — what most contributors want
+just format
+just lint
+just test-unit
+uv run scripts/dev/yunshu-verify preflight --base main --cand HEAD
 ```
 
-## Development loop
+- `just test-unit` uses 12 workers. With little memory, run `uv run pytest tests/unit -q`, which uses one process.
+- `preflight` lists changed Python modules that no unit test covers. It runs no tests and needs no GPU.
+- Changes to kernels, caches or scheduling also need the [quality check](frontend/docs/developers/verification.mdx).
+- Changes in `frontend/`: `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm build` and `pnpm test:browser`, with
+  Node 22.18 or newer.
 
-```bash
-just lint              # ruff check + mypy baseline gate
-just format            # ruff format
-just test-unit         # unit tests only (fast — no models needed)
-just test              # unit suite (integration tests are opt-in, ignored by default)
-just test-single tests/unit/test_foo.py   # one file
-just test-tier cpu     # one tier of tests/unit: cpu (any host, no MLX), mlx, e2e (whole app / server) or gpu (real GPU / M5)
-python3 scripts/dev/test_tiers.py          # how many test files each tier holds (--list cpu names them)
-```
+CI checks lint, types, the web console and the package on every pull request. It does not run the Python unit tests
+there, so run them yourself.
 
-Every unit test file has one tier marker (`cpu`, `mlx`, `e2e` or `gpu`), set by `tests/support/tiers.py`. A file that imports MLX, directly or through another module, is `mlx`.
-The full suite (`just test-unit`) runs all tiers and keeps the skip budget.
-
-Run `just dev` to start the gateway on `:8000` against a local model.
-CI runs lint, type, frontend and package checks on every push and pull request. The macOS unit suite runs on releases and manual triggers, so run the full unit suite locally before you open a pull request.
-The [hardware validation plan](frontend/docs/developers/hardware-validation.mdx) describes the planned coverage.
+`scripts/dev/ci-local <commit>` repeats the release build in a clean checkout. Set `YV_BUILD_ROOT` to a folder such as
+`$HOME/yunshu-ci/build` first; the tests are run without access to its parent folder. `YUNSHU_CI_STAGE=cpu` leaves out
+the unit tests. The full run uses the GPU and asks for the job queue, or for `YUNSHU_CI_OUTSIDE_GPUQ=1`.
 
 ## Where things live
 
-Yunshu is a flat monorepo (no `yunshu/` subdir):
+| Folder | What is in it |
+|---|---|
+| `python/yunshu_engine/` | models, the round driver that serves every request, prefix cache, kernels |
+| `python/yunshu_gateway/` | the APIs |
+| `python/yunshu_console/` | the web console's own process; it never imports MLX |
+| `python/yunshu_cli/`, `yunshu_client/`, `yunshu_common/` | commands, a small WebSocket client, shared helpers |
+| `python/yunshu_verify/` | the verification tool; not in the package |
+| `frontend/` | the web console and the documents shown in it |
+| `tests/`, `scripts/`, `docs/` | tests, tools, reference documents |
 
-| Package | Directory | Responsibility |
-|---------|-----------|----------------|
-| Gateway | `python/yunshu_gateway/` | FastAPI HTTP server, OpenAI/Anthropic/MCP/Realtime routers |
-| Engine | `python/yunshu_engine/` | Inference engine (text + vision + audio + image) |
-| CLI | `python/yunshu_cli/` | `yunshu serve / chat / model / ...` |
-| Console server | `python/yunshu_console/` | The console process: serves the web console and docs, proxies to the engine, records history; never imports MLX |
-| Client | `python/yunshu_client/` | Minimal Python client for the text WebSocket (`/v1/stream`) |
-| Console UI | `frontend/` | Web console and its docs section (`frontend/docs/`, MDX in en, zh-TW and zh-CN) |
-
-> **Note:** the maintainers are actively refactoring `python/yunshu_engine/`. For a large engine change, open an issue first.
-
-Yunshu builds on MLX and includes custom and vendored Metal kernels. They compile at runtime, so there is no kernel build step.
-Adopt a new kernel only with a same-checkpoint end-to-end A/B and output checks.
-The performance priorities are decode speed, cold and cached TTFT, and prefix reuse.
-
-**Kernel selection.** One registry, `python/yunshu_engine/kernels/select.py`, decides whether a fast kernel may take a call
-(shape, dtype, quantization, device capability).
-
-- A kernel module registers a rule once with `select.register(op, impl, rule)`. A rule is a pure function that returns `None` to accept, or a short constant reason to decline.
-- Call sites ask `select.accepts(op, impl, shape, dtype, quant, ...)` or `select.select(op, ...)`. Do not keep a private `eligible()` or `supported()` check.
-- Every decline is counted as `select.decline.<op>.<impl>.<reason>`; `select.declines()` returns the counts. Reasons are constants because they become counter names.
-- A call that no implementation of an op accepts also records a `select_<op>` fallback. `GET /debug/kernel-fallbacks` shows it when `YUNSHU_DEBUG_ROUTES=1`.
-- `tests/unit/test_eligibility_registry.py` replays recorded decision tables (`tests/fixtures/eligibility/`, written by `scripts/research/elig_oracle.py record`) and checks that every call site queries a registered rule. A new gate belongs in the registry.
-
-## Commit & PR conventions
-
-We follow [Conventional Commits](https://www.conventionalcommits.org/):
-
-```
-feat(cli): add `yunshu pull` subcommand
-fix(gateway): correct streaming SSE keepalive interval
-docs(readme): clarify non-goals
-```
-
-Open a PR against `main`. Include:
-
-- **What** changed and **why**
-- `just test-unit` output (counts)
-- A benchmark comparison only if your change touches the hot path
-
-## Code style
-
-- **Python:** ruff-formatted, 88-char line, Python 3.13+ (develop on 3.14). `just lint` is authoritative.
-- Comments explain the **why** (hidden constraint, subtle invariant, workaround), not the what.
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the
-[Apache License 2.0](LICENSE).
-
-
-## Review expectations
-
-Keep changes focused and explain the user-visible before/after behavior. Fixes
-need a regression test that fails before the fix. Document commands, results and
-anything unverified; doc-only changes do not need model benchmarks. Disclose AI
-assistance and review the result yourself, including sources and license notices.
-
-A reviewer checks correctness, project scope, compatibility, failure/cancellation
-behavior and evidence before recommending a merge. Maintainers resolve substantive
-objections and record tradeoffs. Hot-path changes need same-checkpoint output
-checks and end-to-end measurements; a faster isolated kernel alone is insufficient.
-
-Public settings belong in the settings registry; regenerate CONFIGURATION.md.
-List API/CLI/default changes and migration steps in Unreleased. Stable interfaces
-follow the [deprecation policy](RELEASING.md#compatibility-and-deprecation-policy).
-Large architecture changes use the [RFC process](frontend/docs/developers/roadmap.mdx#lightweight-rfc-process).
-Triage uses the [label vocabulary](.github/LABELS.md).
-
-## Standing engineering rules and where they are enforced
+## Rules and what enforces them
 
 | Rule | Enforced by |
 |---|---|
-| A deleted path needs a parity row (mechanism, where it lives now or why it is not needed, evidence) | `yunshu_verify.refactor_parity`, `tests/unit/test_refactor_parity.py` |
-| Tests verify behaviour, not the implementation's source text | `tests/unit/test_no_new_source_text_tests.py` (new offenders fail; the known list in `tests/fixtures/source_text_tests_known.txt` only shrinks; a repo-wide structure guard carries `# source-scan: reason`) |
-| Every `YUNSHU_*` setting is registered and documented | `python/yunshu_engine/settings.py`, `scripts/gen_config_docs.py`, the configuration-doc test |
+| Every `YUNSHU_*` setting is registered in `settings.py` and documented | `scripts/gen_config_docs.py` and its test |
+| A deleted code path records where its function went | `tests/unit/test_refactor_parity.py` |
+| Tests check behaviour, not source text | `tests/unit/test_no_new_source_text_tests.py` |
 | Machine paths live in one module | `tests/unit/test_hostpaths_single_source.py` |
-| Gateway code does not reach into engine private names | `tests/unit/test_gateway_engine_private_names.py` (known list only shrinks) |
-| A fast kernel's eligibility is a rule in `kernels/select.py`, never a private predicate; every decline is counted | `tests/unit/test_eligibility_registry.py` |
-| Every shipped feature is indexed and its guide is linked from a README or docs/README.md | `tests/unit/test_feature_index.py` |
-| Upstream copies, patches and pins are registered and checked | `vendor.json`, `just vendor-check`, run weekly by the daily verification tick ([guide](docs/guides/VENDOR_SYNC.md#weekly-check)) |
-| Lossless optimizations are never deleted for being small, and a lossy option never becomes the default | review rule; the settings registry carries `decide=` / `added=` for experimental flags |
-| Look at prior work (guides, `ORIGINAL_IDEAS`, git log) before starting a direction; improve Yunshu before measuring others | review rule |
+| The gateway does not use private names of the engine | `tests/unit/test_gateway_engine_private_names.py` |
+| A fast kernel's conditions are a rule in `kernels/select.py` | `tests/unit/test_eligibility_registry.py` |
+| Every feature is indexed and its guide linked | `tests/unit/test_feature_index.py` |
+| Copied and patched code is recorded | `vendor.json` and `just vendor-check` |
+| A lossless speed-up is kept however small; a lossy option is never the default | review |
 
-## Local CI and shared GPU verification
+After adding a setting, run `uv run python scripts/gen_config_docs.py` and
+`PYTHONPATH=python uv run python frontend/scripts/gen_docs_config.py`.
 
-`scripts/dev/ci-local <commit-sha>` reproduces release build-and-check in a clean
-Python 3.14 checkout: lint/format/mypy, frontend type/tests/build and YunUI checks, sandboxed unit tests, package build, twine validation
-and wheel-install smoke. It is CPU only. Use `nice -n 15` for heavy test/build
-commands on a shared benchmark Mac. The user docs live in the console (`frontend/docs/`);
-`docs/*.md` stay the GitHub-facing reference. Focused public-doc checks are:
+## Kernel selection
 
-```bash
-nice -n 15 uv run pytest tests/unit/test_public_docs.py tests/unit/test_doc_source_consistency.py -q
-uv run python scripts/gen_config_docs.py --check
-PYTHONPATH=python uv run python frontend/scripts/gen_docs_config.py   # regenerate the console's configuration pages
-nice -n 15 uv run pytest tests/unit/test_docs_routes.py -q   # docs name only routes the server registers
-(cd frontend && pnpm test)   # includes the docs link and heading-anchor check
-uv run python scripts/dev/api_coverage.py
-```
+Metal kernels compile at run time, so there is no build step. One registry, `python/yunshu_engine/kernels/select.py`,
+decides whether a fast kernel may take a call.
 
-On the project's shared test machine, every model run goes through
-`scripts/dev/gpuq`; run candidate comparisons through [`yunshu-verify ab`](docs/guides/VERIFICATION.md)
-with distinct committed base/candidate SHAs. A queue job being done is insufficient:
-read its exit status and complete output record. Timing jobs use `--quiet`;
-correctness jobs do not. Labels identify their owner; experimental work uses
-priority -1 (>=80 GB uses -2). Priority 0 is reserved for designated snapshot/sync
-work; do not use positive priorities. Servers share ports 18990–18999 and wait
-for a free port. Never stop a user's server to make a test fit.
+- A kernel module registers a rule with `select.register(op, impl, rule)`. The rule returns `None` to accept, or a short
+  constant reason to decline.
+- Call sites ask `select.accepts(...)` or `select.select(...)`. Do not write a private check.
+- Declines are counted by reason. With `YUNSHU_DEBUG_ROUTES=1`, `GET /debug/kernel-fallbacks` shows calls that no kernel
+  accepted.
 
-`gpuq submit --gate` moves a gate ahead of same-priority backlog. Declared short
-jobs (`--timeout` <=10 minutes or `--short`) may interleave between long cells,
-without preempting active work. See `scripts/dev/gpuq --help` for current options.
-Documentation-only changes can use `scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>` without GPU jobs (CPU only; it maps the changed modules to unit tests).
+A new kernel needs a comparison of the same model before and after, covering both speed and output.
 
-For release planning, `scripts/dev/release_check <commit-sha> --dry-run` prints the
-SHA-pinned checklist without CI, trees or GPU jobs. Maintainers run the real command
-only when ready to schedule model checks: ci-local first, then gate, M3 sweep,
-agent compatibility and a separately collected informational agentbench (priority -3).
-See [Releasing](RELEASING.md) for the blocking stages and collection steps.
+## Pull requests
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/), for example
+`fix(gateway): correct streaming keepalive interval`.
+
+Open the pull request against `main` and fill in the template.
+
+- Say what changes for the user.
+- A bug fix has a test that fails without the fix.
+- Say what you ran and what you did not check.
+- Say if an AI tool helped, and review the result yourself, including sources and licences.
+- Add user-visible changes to `[Unreleased]` in `CHANGELOG.md`. Removals and changed defaults follow the
+  [compatibility policy](RELEASING.md#compatibility-and-deprecation-policy).
+- Large architecture changes use the [RFC process](frontend/docs/developers/roadmap.mdx#lightweight-rfc-process).
+
+Reviewers check correctness, scope, compatibility, failure and cancel behaviour, and the evidence. Code is ruff-formatted
+with 88-character lines. Comments explain why. Labels are listed in [.github/LABELS.md](.github/LABELS.md).
+
+## Licence
+
+Contributions are licensed under the [Apache License 2.0](LICENSE).

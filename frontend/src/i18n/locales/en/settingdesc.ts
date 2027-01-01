@@ -1,511 +1,508 @@
 const settingdesc = {
   YUNSHU_DOCS_ASK_MAX_QUESTION:
-    "Maximum question and history-message length for local documentation Ask AI (characters).",
+    "The longest question, in characters, that the documentation assistant accepts.",
   YUNSHU_DOCS_ASK_MAX_HISTORY:
-    "Maximum prior user/assistant messages for documentation Ask AI; also bounded by model context.",
+    "How many earlier messages the documentation assistant keeps in mind.",
   YUNSHU_DOCS_ASK_MAX_TOKENS:
-    "Maximum answer tokens for local documentation Ask AI. Only an already loaded model is used; measurement pause blocks questions.",
+    "The longest answer the documentation assistant writes, in tokens.",
 
   YUNSHU_MODEL:
-    "Model path or Hugging Face id served in single-model mode; every requested model name maps to it.",
+    "The one model the server serves. Give a folder or a Hugging Face id. Every request gets this model, whatever name it asks for.",
   YUNSHU_MULTI_MODEL:
-    "Multi-model mode: discover models under `YUNSHU_MODELS_DIR` and load them on demand. Ignored when `YUNSHU_MODEL` is set.",
+    "Serves every model in the models folder, loading each when it is first asked for. It is ignored when `YUNSHU_MODEL` is set.",
   YUNSHU_MODELS_DIR:
-    "Directory of model folders for multi-model mode (folder name is the model id). Unset: `~/.yunshu/models`, which is also where `yunshu pull` downloads to.",
+    "Where your models live, one folder per model. Unset means `~/.yunshu/models`, which is also where `yunshu pull` downloads. Point it at another drive to save space.",
   YUNSHU_ICON_LOOKUP:
-    "Fetch missing model and provider icons from public sites and cache them locally.",
+    "Downloads missing model and provider icons and keeps them on this Mac. Turn it off to avoid those requests.",
   YUNSHU_HUB_LOOKUP:
-    "Look local models up on the Hugging Face Hub: who made each build and how, and the original model’s introduction, licence and languages. Only public repository names are sent.",
+    "Looks up your models on Hugging Face to show who made them, their licence and languages. Only public model names are sent.",
   YUNSHU_HF_CACHE_MODELS:
-    "Multi-model mode: also offer models already in the Hugging Face cache (the models directory wins on name clashes). `yunshu serve -m org/name` uses a cached copy either way.",
+    "Also offers the models already in your Hugging Face cache. Turn it off to list only the models folder.",
   YUNSHU_MODEL_TTL_SECONDS:
-    "Multi-model mode: unload a model idle for this many seconds. Unset: never.",
+    "Unloads a model that nobody has used for this many seconds, to free memory. Unset keeps models loaded. It applies when serving several models.",
   YUNSHU_ALLOW_AUTO_LOAD:
     "Multi-model mode: let audio requests load a model that is not loaded yet (otherwise they are rejected).",
-  YUNSHU_MAX_LORAS: "Maximum LoRA adapters kept loaded (text models).",
+  YUNSHU_MAX_LORAS:
+    "How many LoRA add-ons a text model keeps loaded at once. Raise it if you switch between many of them.",
   YUNSHU_TRUST_REMOTE_CODE:
-    "Allow Hugging Face tokenizers/processors that need `trust_remote_code`.",
+    "Lets a model run its own Python code for tokenizing or input processing. Turn it on only for a model whose source you trust.",
   YUNSHU_WARM_PROMPTS:
-    "Prompts prefilled at startup to warm the prefix cache: text or file paths separated by `||`.",
+    "Text the server reads at startup so that later requests beginning the same way start sooner. Give text or file paths separated by `||`.",
   YUNSHU_CONFIG:
-    "TOML config file with `YUNSHU_*` settings (lower precedence than the environment).",
+    "The TOML settings file to read. Environment variables and command options win over it.",
   YUNSHU_DECODE_TAIL_SHARE:
-    "Share of GPU time owed to running replies after each prefill atom of a newcomer (once they are past their first 48 tokens). Higher keeps a running reply faster; lower gives the newcomer its first token sooner. Measured on the 27B: 0.25 gave 5.0 tok/s, 0.5 (default) 7.6 tok/s, for a first token about 0.8 s later at 4K.",
+    "When a new request arrives while replies are being written, this splits the GPU between them. Higher keeps running replies fast. Lower starts the new one sooner.",
   YUNSHU_BACKGROUND_LINGER_S:
-    "Seconds after the last interactive request before a new background turn may start, leaving the GPU free for an agent's next tool call. Running background replies continue whenever no interactive request is being served. 0 = start at once.",
+    "How long background jobs wait after your last interactive request before they start. This keeps the GPU free for the next step of an agent. 0 starts them at once.",
   YUNSHU_QUEUE_LIMIT:
-    "Generation requests in flight at once, running and waiting together, for each request class on its own; the next one is refused at once with 429, `Retry-After` and the queue depth in `error.x_yunshu`. 0 = no limit.",
+    "How many generation requests may run or wait at once. Further ones are refused with an error telling the app to retry later. 0 means no limit.",
   YUNSHU_ORPHAN_GRACE_SECONDS:
-    "When a client disconnects mid-generation (an agent timing out a long streamed reply), keep that generation running for this many seconds. An identical request in the window, streaming or not, is attached to it: tokens already generated replay at once and the rest follow live, so the work is not repeated. Unadopted generations are cancelled when the window ends; an explicit cancel stops at once. 0 = cancel at disconnect.",
+    "When an app disconnects mid-reply, the server keeps writing this many seconds. If the same request is sent again, it picks up that reply. 0 stops at once.",
   YUNSHU_ORPHAN_MAX:
-    "Most orphaned generations kept at once; each holds its decode row and KV until adopted or expired. The oldest is cancelled beyond this.",
+    "The most disconnected replies kept going at once. Each one holds memory, and the oldest is dropped first.",
   YUNSHU_MEMORY_PRESSURE_REJECT:
-    "Share of the Metal working set above which a new generation request is refused with 503 and `Retry-After` while other requests are running, to avoid an OOM. An idle server never refuses. 0 = off.",
+    "Refuses new requests when GPU memory is this full while others are running, so the server does not crash. It is a share from 0 to 1, and 0 turns it off.",
   YUNSHU_SAMPLING_DEFAULTS:
-    "Where a request that omits a sampling parameter gets it: the model's published per-mode recommendation, then its generation_config.json, then the API default (model), or the API default only (api). A value in the request always wins.",
+    "Where a request gets temperature and similar values when it does not give them. `model` uses the model's recommended values. `api` uses the API standard ones, such as temperature 1.0.",
   YUNSHU_DEFAULT_MAX_TOKENS:
-    "Completion length when a chat or responses request omits `max_tokens`; the context budget still clamps it.",
+    "Caps the length of replies to requests that give no `max_tokens`. 0 uses the model's own output limit. Set it to stop very long replies.",
   YUNSHU_MAX_PREFILL_TOKENS:
-    "Reject prompts longer than this many tokens (0: no limit beyond the model context).",
+    "Rejects prompts longer than this many tokens. 0 leaves only the model's own limit.",
   YUNSHU_STARTUP_TIMEOUT:
-    "Seconds to wait for the model to load before startup fails.",
-  YUNSHU_DRAIN_TIMEOUT: "Seconds to wait for in-flight requests on shutdown.",
+    "Seconds to wait for a model to load before startup fails. Raise it for very large models or slow drives.",
+  YUNSHU_DRAIN_TIMEOUT:
+    "Seconds that running requests get to finish when the server shuts down.",
   YUNSHU_KEEP_ALIVE_TIMEOUT: "Seconds an idle HTTP connection stays open.",
   YUNSHU_UDS:
-    "Serve on this Unix domain socket instead of a TCP port (same app; `curl --unix-socket`, httpx `uds=`).",
+    "Listens on a Unix socket file instead of a network port, for programs on this Mac.",
   YUNSHU_WS_MAX_INFLIGHT:
-    "Text WebSocket (`/v1/stream`, wss `/v1/responses`): maximum concurrent requests per connection.",
+    "How many requests one WebSocket connection may run at once.",
   YUNSHU_WS_PING_INTERVAL:
-    "Text WebSocket: seconds between server heartbeat pings (0 disables).",
+    "Seconds between the server's keep-alive pings on a WebSocket. 0 turns them off.",
   YUNSHU_WS_SEND_QUEUE:
-    "Text WebSocket: outbound events buffered per connection before generation is paused (backpressure).",
-  YUNSHU_MAX_REQUEST_SIZE: "Maximum request body size in bytes.",
+    "How many outgoing messages may pile up on a WebSocket before generation pauses for a slow client.",
+  YUNSHU_MAX_REQUEST_SIZE:
+    "The largest request body in bytes. The default is 32 MiB. Raise it if long chats with images are refused as too large.",
   YUNSHU_PROGRESS_INTERVAL_S:
-    "Streaming chat/completions: seconds between `: yunshu-progress` SSE comments (queue and prefill progress, ETA) before the first token; 0 turns them off. Strict SSE clients ignore comment lines.",
+    "While a streamed reply has not started yet, sends a progress note this often, in seconds. 0 turns the notes off.",
   YUNSHU_SLOW_REQUEST_THRESHOLD:
-    "Log a warning for requests slower than this many seconds.",
+    "Writes a warning in the log for requests slower than this many seconds.",
   YUNSHU_CORS_ORIGINS:
-    "Comma-separated allowed CORS origins (`*` for any); also checked against the Realtime WebSocket Origin header.",
-  YUNSHU_RESPONSE_CACHE: "Cache identical non-streaming responses in memory.",
+    "The web pages that may call the server from a browser, separated by commas. `*` allows any. Add your web app's address here if the browser blocks it.",
+  YUNSHU_RESPONSE_CACHE:
+    "Remembers non-streaming answers in memory and returns the same one for an identical request.",
   YUNSHU_REPLAY_TOKEN_IDS:
-    "Include the exact token_id in requested chat logprobs for local lossless replay verification. Off by default; token IDs are never written to the serve log.",
+    "Adds the exact token numbers to requested log probabilities, for checking that replies are reproducible.",
   YUNSHU_RESEARCH_ACTIVITY_FILE:
-    "Opt-in local gpuq pause handshake file (set the same file in gpuq serving.json activity_files). No request content is written. Requests wait for a fresh safe acknowledgement before inference; a timeout returns 503.",
+    "A file used to pause the server while a benchmarking queue runs on this Mac. Leave it unset unless you run one.",
   YUNSHU_RESEARCH_PAUSE_TIMEOUT_S:
-    "Maximum wait, in seconds, for the gpuq pause acknowledgement before a request is admitted.",
-  YUNSHU_BATCH_MAX_ITEMS: "Batch API: maximum requests per batch.",
+    "Seconds a request waits for that pause handshake before it is refused.",
+  YUNSHU_BATCH_MAX_ITEMS:
+    "The most requests one batch may hold. The API's own limits of 50,000 and 100,000 still apply.",
   YUNSHU_BATCH_TIMEOUT:
-    "Batch API: timeout in seconds for each request a batch runs (0: no timeout).",
+    "Seconds each request in a batch may take before it is recorded as failed. 0 means no limit.",
   YUNSHU_ALLOW_LOCAL_FILES:
-    "Allow requests to reference any local file path (default: only under `YUNSHU_MEDIA_DIR`).",
+    "Lets requests name any file on this Mac. When off, only files under the media folder can be read. Turn it on only if every caller is you.",
   YUNSHU_MEDIA_DIR:
-    "Directory that local media paths must live under. Unset: `$TMPDIR/yunshu_media`.",
+    "The folder that local image, audio and video paths must be under. Unset means a folder in the system's temporary directory.",
   YUNSHU_FILES_DIR:
-    "Directory of the local Files / Batch API store. Unset: `~/.yunshu/files`.",
+    "Where files uploaded through the Files and Batch APIs are stored. Unset means `~/.yunshu/files`.",
   YUNSHU_FILES_MAX_BYTES:
-    "Files API: maximum size of one uploaded file in bytes (default 512 MB).",
+    "The largest single file that may be uploaded, in bytes.",
   YUNSHU_FILES_TTL_DAYS:
-    "Files API: delete uploaded files after this many days. Unset: keep forever.",
+    "Deletes uploaded files, and finished batches with their results, after this many days. Unset means keep forever.",
   YUNSHU_FILES_MAX_TOTAL_BYTES:
-    "Files API: total bytes the store may hold; an upload that would exceed it fails with 413 `storage_quota_exceeded` (expired files are reaped first). 0: unlimited.",
+    "The total space the file store may use, in bytes. An upload beyond it is refused. 0 means no limit.",
   YUNSHU_CONVERSATIONS_DIR:
-    "Directory of the Conversations API store (JSON, one file per conversation). Unset: `~/.yunshu/conversations`.",
+    "Where Conversations API data is stored. Unset means `~/.yunshu/conversations`.",
   YUNSHU_CHAT_COMPLETIONS_DIR:
-    "Directory of stored chat completions (`store=true`; JSON, one file per completion). Unset: `~/.yunshu/chat_completions`.",
+    "Where chat completions saved with `store` are kept. Unset means `~/.yunshu/chat_completions`.",
   YUNSHU_CHAT_COMPLETIONS_MAX:
-    "Stored chat completions kept; the oldest are evicted past this count.",
+    "How many saved chat completions are kept. The oldest are deleted first.",
   YUNSHU_CONVERSATION_MAX_ITEMS:
-    "Conversations API: maximum number of items one conversation may hold.",
+    "The most items one saved conversation may hold.",
   YUNSHU_COMPACT_MAX_TOKENS:
-    "Responses compaction: maximum tokens of the model-written summary.",
+    "The longest summary written when a long conversation is compacted.",
   YUNSHU_AUTH_TOKEN:
-    "Bearer token. When set, every request except health, version and docs needs it; unset: inference is open and operational endpoints are denied.",
+    "A password-like token that every request must send, except health, version and documentation pages. Set one before opening the server to your network.",
   YUNSHU_ADMIN_WRITE_EXEC_SETTINGS:
-    "Let `PATCH /v1/yunshu/config` (the console settings editor) change settings that run host code or touch arbitrary host paths: every path setting, `YUNSHU_MCP_SERVERS`, `YUNSHU_TRUST_REMOTE_CODE`, `YUNSHU_CODE_EXECUTION`, `YUNSHU_ALLOW_LOCAL_FILES`. Off (default): they are read-only over HTTP; edit the config file on the host. Not writable over HTTP itself.",
+    "Lets the console change settings that can run programs or reach any file on this Mac. Off, change those in the settings file on this Mac instead.",
   YUNSHU_AUTH_DISABLED:
-    "Disable auth entirely (operational endpoints open too). Local development only.",
+    "Turns off all access checks, including management. Use it only for local development.",
   YUNSHU_DEBUG_TREE_PROFILE:
-    "Debugging aid: time each stage of the DFlash tree verify (GDN mixer, attention, MLP, norms, commit) and log per-round means when a request ends. Adds a sync after every stage, so it slows decoding; use only to find the dominant stage.",
+    "Times each step of DFlash checking and logs it. It slows replies and is for developers.",
   YUNSHU_OBSERVE:
-    "Observe mode (`yunshu serve --observe`): turns on every observability feature you did not set yourself: `/debug/*` routes, host telemetry, the serve log, the audit log file, token ids in logprobs and the generation capture file. An explicit value wins. Telemetry costs about +1.8% follow-up TTFT at 1K, so keep it off for speed benchmarks. Without a token, `/debug/*` answers this Mac only.",
-  YUNSHU_DEBUG_ROUTES:
-    "Mount the `/debug/*` diagnostic routes (engine, system, kv-cache, spec-decode, ...). They need the auth token or `YUNSHU_AUTH_DISABLED`. `/metrics` is always mounted.",
+    "Turns on the recording features below that you have not set yourself, for troubleshooting. It does not record prompts or replies.",
+  YUNSHU_DEBUG_ROUTES: "Adds the `/debug/` diagnostic pages to the server.",
   YUNSHU_DEBUG_STREAM_CAPTURE:
-    "Debugging aid: append one JSON line per VLM-runner generation to this file, with the generated token ids, the text pieces handed to the gateway and their joined text, so a delivered answer can be compared with what was generated. Off when unset.",
+    "Writes the full text of every reply to this file, for debugging. The file holds private content.",
   YUNSHU_ACTOR_IDENTITY:
-    "Identity recorded for authenticated requests in the audit log.",
+    "The name written in the audit log for requests made as the owner.",
   YUNSHU_RATE_LIMIT_RPM:
-    "Per-client request rate limit in requests per minute; 0 (default) turns it off. A local single-user engine does not need it; set it when the server is exposed to other machines.",
+    "Limits how many requests one client may send per minute. 0 means no limit. Set it when other people can reach the server.",
   YUNSHU_TRUSTED_PROXIES:
-    "Comma-separated proxy IPs whose `X-Forwarded-For` header is trusted.",
+    "IP addresses of proxies whose forwarded client address is believed, separated by commas.",
   YUNSHU_ALLOWED_HOSTS:
-    "Comma-separated Host names this server answers, besides loopback names. Empty (default): a server bound to a loopback address answers only loopback Host headers (localhost, 127.0.0.1, [::1]; this stops DNS rebinding) and one bound to 0.0.0.0 checks nothing. Set it to turn the check on for any bind address; '*' turns it off.",
+    "Extra host names the server answers to, separated by commas. A server on `127.0.0.1` answers only local names unless you list more. `*` turns the check off.",
   YUNSHU_FOOTPRINT_SAMPLE_MS:
-    "Sample this process’s `phys_footprint` every N ms on a background thread and export the peak as `yunshu_process_footprint_bytes` on `/metrics`. 0 (default) = off.",
+    "Measures the server's memory this often, in milliseconds, and reports the peak at `/metrics`. 0 turns it off. It is for measuring.",
   YUNSHU_MAX_MEMORY_GB:
-    "Memory ceiling in GiB, e.g. `48` or `48GB` (multi-model mode, and the batch runner's load-time budget and request admission: a request waits in the queue instead of growing past the ceiling); `disabled` turns the enforcer off. Unset: 80% of unified memory.",
+    "The most memory models may use, in GiB, such as `48`. Requests wait rather than go over it. Unset means 80% of the Mac's memory, and `disabled` removes the model eviction limit.",
   YUNSHU_MEMORY_ADMISSION:
-    "batch runner: hold a new request in the queue while the host has no memory headroom for its KV and prefill workspace (live macOS available memory, kernel pressure, swap growth, the memory ceiling), shed APC RAM entries when available memory falls below the reserve, and shrink the APC budget at load to fit the weights. The first request of an idle server is always admitted. Scheduling only; outputs are unchanged. 0 turns it off.",
+    "Makes a new request wait while the Mac is short of memory, instead of letting it swap or crash. The first request on an idle server always runs. Leave it on.",
   YUNSHU_MEMORY_RESERVE_GB:
-    "Memory kept free for macOS in GiB. Unset: 5% of physical RAM, at least 4 GiB. Also the line below which APC RAM entries are shed.",
+    "Memory in GiB that the waiting rule above keeps free for macOS and other apps. Unset means 5% of memory, at least 4 GiB. Raise it if the Mac feels slow.",
   YUNSHU_SSD_CACHE: "Text engine: persist prefix KV to SSD.",
   YUNSHU_SSD_CACHE_DIR: "Text engine: SSD prefix-cache directory.",
   YUNSHU_SSD_CACHE_MAX_GB:
     "Text engine: SSD prefix-cache size cap in GiB, one budget for the whole directory (all models together).",
   YUNSHU_CACHE_RESERVE_PCT:
-    "SSD prefix caches (APC and text): free space, as a percentage of the volume, that no cache write may eat into. The reserve is the larger of this and `YUNSHU_CACHE_RESERVE_GB`, and also limits a cache root’s effective cap.",
+    "Free space, as a percentage of the drive, that the disk caches never fill. The larger of this and the GiB value below applies.",
   YUNSHU_CACHE_RESERVE_GB:
-    "SSD prefix caches (APC and text): minimum free space in GiB left on the volume (see `YUNSHU_CACHE_RESERVE_PCT`). A write that would leave less is dropped and spilling pauses until space is back.",
+    "The least free space in GiB the disk caches leave on the drive. Writes that would leave less are skipped.",
   YUNSHU_CACHE_STALE_DAYS:
-    "SSD prefix caches (APC and text): a checkpoint namespace unused for this many days, or whose checkpoint no longer exists or has changed, is removed before anything else is evicted (0 = never by age).",
+    "Deletes cache data for a model not used for this many days, or that no longer exists. 0 never deletes by age.",
   YUNSHU_ESTREAM_RESIDENT:
-    "MoE expert streaming: the share of each layer's routed experts kept resident in a slot arena; the rest are read from the checkpoint files when the router picks them. -1 (default): automatic, streaming only when the weights plus the KV cache for `YUNSHU_ESTREAM_CONTEXT_TOKENS` do not fit the memory budget. 0: never stream. 0.05 to 1: that share, always (1.0 loads a full arena up front). Lossless: outputs equal the fully resident run bit for bit; the cost is speed and TTFT. Needs a checkpoint that stores stacked experts (switch_mlp tensors).",
+    "For large expert-based (MoE) models that do not fit in memory, sets the share of experts kept loaded. The rest are read from disk when needed, which is slower but gives the same output. -1 decides automatically and 0 never does this.",
   YUNSHU_ESTREAM_CONTEXT_TOKENS:
-    "Context length that automatic expert streaming plans memory for: when the weights plus the KV cache of this many tokens do not fit, experts are streamed. Raise it to serve longer prompts on a model that barely fits (more experts are then streamed). 0: the minimum context.",
+    "The prompt length that automatic expert streaming plans memory for. Raise it to fit longer prompts, and more experts will be read from disk. 0 plans for the shortest.",
   YUNSHU_ESTREAM_PRUNE_COVERAGE:
-    "LOSSY, off by default. MoE expert streaming: drop each layer's cold routed experts. The value is the share of a layer's profiled routing traffic the kept experts must cover (0.97 = the most used experts that carry 97% of the picks); 0 = off. Dropped experts are masked out of the router (its top-k renormalizes over the kept ones) and never loaded, so the weights shrink. Not the checkpoint's output: measure the KL divergence first. Needs a routing profile; hash-routed layers stay whole.",
+    "Never loads the experts a large MoE model uses least, which saves memory but changes the output. 0 is off. A value such as 0.97 keeps the most used experts covering 97% of past picks. Compare the quality before relying on it.",
   YUNSHU_APC_DRAFT_WINDOW_GB:
-    "RAM budget (GiB) for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each). On a prefix hit the drafter starts with the stored window, restoring its acceptance. Lossless: the target verifies every draft. 0 disables.",
+    "Memory in GiB for what the DFlash helper model needs to stay effective when a conversation is reused. 0 turns it off.",
   YUNSHU_APC_CONVERSATION_IDLE_S:
-    "How long a conversation stays active protects its newest checkpoint (tip) from APC budget eviction: the conversation's last store or exact serve refreshes the bound. Default 1800 s covers production turn gaps of 3-17 min; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+    "Keeps the latest saved state of a conversation in memory while it has been active within this many seconds. Raise it if your pauses are long.",
   YUNSHU_CHINESE_ENGLISH_PENALTY:
-    "Keep stray English words and Simplified characters out of Chinese answers: lower-case English word tokens the prompt does not use (inside Chinese prose) and, for a Traditional Chinese prompt, tokens with a Simplified-only character are made less likely by this much. Names, units, code, math, tool calls, thinking and requests with a schema or grammar are untouched, and drafting stays on. 0 (default) is off; a request sets its own with chinese_english_penalty.",
+    "Discourages stray English words and Simplified characters in Chinese answers. 0 is off. Names, code and math are left alone.",
   YUNSHU_REPEAT_STOP_TOKENS:
-    "End a reply that has repeated one block (a word up to a paragraph) at least three times over this many tokens; finish_reason stays length and x_yunshu.stopped_by says repeat. 0 (default) never does. 512 is a sensible value: 64 and 128 cut code and tables with many equal lines, 256 still cuts long runs of zeros or of equal rows.",
+    "Ends a reply that keeps repeating the same block over this many tokens. 0 never does. 512 is a sensible value.",
   YUNSHU_PREVENT_SLEEP:
-    "Keeps the Mac from idle-sleeping while a reply is being generated, so that a remote client's reply is not cut off. The display may still sleep. 0 turns it off.",
+    "Keeps the Mac awake while a reply is being generated. The display can still sleep. Turn it off if the Mac should sleep anyway.",
   YUNSHU_VISION_CACHE_GB:
-    "RAM for the encoded features of images, kept by content: a turn of a conversation with images encodes only the new ones. Unset: room for 64 screenshots of the loaded model, at most 2% of the Mac's RAM. Given back first under memory pressure. 0 encodes every image in every request.",
-  YUNSHU_TTS_CACHE_DIR:
-    "Folder for the language data a speech model needs (Kokoro's English reader). It is downloaded once, before the first English speech.",
+    "Memory for pictures already processed, so each turn only processes new ones. Unset is chosen for the model, and 0 processes every picture again.",
+  YUNSHU_TTS_CACHE_DIR: "Where downloaded language data for speech is kept.",
   YUNSHU_APC_MEMORY_GB:
-    "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 1 GiB (32 GiB when the SSD tier is off or its volume is nearly full), and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
+    "Memory in GiB for remembering what has already been read, so follow-up messages start faster. Unset lets Yunshu choose, and 0 turns it off.",
   YUNSHU_APC_DISK:
-    "APC SSD tier: prefix checkpoints that RAM evicts (and, at shutdown, those still resident) are written to disk and read back instead of re-prefilling (bit-exact, lossless; a 27B checkpoint reloads about 20x faster than it prefills). Set 0 to keep the prefix cache in RAM only.",
+    "Also keeps that memory of what was read on disk, so it survives restarts. Turn it off to keep it in memory only.",
   YUNSHU_APC_DISK_DIR:
-    "Directory of the APC SSD tier. Unset: `~/.yunshu/cache/apc` (internal disk). Put it on a fast volume to keep the internal disk clean.",
+    "Folder for the disk copy of what was read. Unset means `~/.yunshu/cache/apc`. Put it on a fast drive to spare the built-in one.",
   YUNSHU_KV_PRECISION:
-    "KV cache precision of the Qwen3.5-family runner’s decode rows: `bf16` (lossless) or `int8` (about 0.53x the KV memory and read bandwidth for a small attention error; memory vs quality). With int8 every decode row’s KV is int8, a lone request and concurrent rows alike, and speculative drafting and verification read it, so a reply never depends on whether other requests overlapped it. Prefill and the prefix cache stay bf16. On text-only checkpoints it also takes `auto` (8-bit once the KV passes about 2 GiB) and `q2` / `q3` / `q4` (that many bits); every value but `bf16` is lossy.",
+    "How precisely the model stores the conversation it is reading. `bf16` is full quality. `int8`, `auto`, `q2`, `q3` and `q4` save memory but are lossy. Lower it only when long prompts run out of memory.",
   YUNSHU_DECODE_ATTN_QUANT:
-    "Decode-only quantized copies of the dense attention projections of an Inkling-2 model (lossy; speed vs quality): `off` (default, exact dense weights) or `8` / `6` bits (affine, group 64) for the single-token decode step. Prefill, verify blocks and the prefix cache keep the dense weights; the copies cost 8/16 or 6/16 of the attention weights again in memory. Measured on Inkling-2-Mini: decode +7 to +13%, mean KL about 1e-3 against the dense decode.",
+    "For Inkling-2 models, uses smaller copies of some weights while writing a reply to gain speed. `8` or `6` bits is lossy and `off` keeps full quality.",
   YUNSHU_APC_RESERVE_GB:
-    "Memory in GiB the prefix cache (APC) keeps free under the Metal working set when it decides whether to store a checkpoint in RAM (a checkpoint that would leave less is skipped, `memory_skips`). Unset: where the model's prefill workspace was measured at load (the generic layer), what the gate estimates the next request at the checkpoint's own context needs (its KV, expansion and measured prefill workspace), so a checkpoint is stored whenever the conversation's next turn still fits; elsewhere the upstream default of a tenth of the working set. Lossless; scheduling only.",
+    "Memory in GiB that must stay free before something read is kept in memory. Unset lets Yunshu work it out from the model.",
   YUNSHU_APC_PERSIST:
-    "When a prefix checkpoint reaches the APC SSD tier. 'store' (default): it is queued to the disk writer thread as soon as it is stored (off the request path, atomic temp file + rename, the disk cap and free-space reserve apply; a newer checkpoint of the same conversation replaces it), so a killed or crashed server restarts with its cache. 'evict': written only when RAM evicts it and at a clean shutdown (fewest SSD writes; a kill loses what was still in RAM).",
+    "When the saved reading goes to disk. `store` writes it soon after it is made, so a crash keeps most of it. `evict` writes only when memory fills or at shutdown, which wears the drive less.",
   YUNSHU_APC_DISK_CHUNKS:
-    "Prefix cache SSD tier: store a checkpoint of at least 32768 tokens as shared chunks. Each full 16384-token range of its per-token arrays goes to a chunk file named by the hash of its bytes, so the next turn of a long conversation writes only its new ranges instead of the whole context again, and the SSD keeps one copy of a conversation instead of one per turn. Chunks are shared only when the bytes are identical: a restore is the stored checkpoint bit for bit. Off: one file per checkpoint. Not used with extra storage tiers.",
+    "Stores long conversations in shared pieces, so each turn writes only the new part to disk.",
   YUNSHU_APC_DISK_PREFETCH:
-    "Prefix cache SSD tier: when a request's prefix-cache hit lives on the SSD tier and other requests are decoding, a worker thread reads the checkpoint file (and its shared chunks) into the OS page cache first, and the request is admitted once they are in memory, so the restore no longer blocks every decoding request on the disk. The wait is bounded (60 s) and applies only while other requests run; a file the page cache already holds is not read again. Lossless: file bytes are only read. Off: the restore reads the file itself.",
+    "Reads a saved conversation from disk in the background so other replies do not pause. Leave it on.",
   YUNSHU_SHARED_PREFIX:
     "Concurrent requests that restore the same prefix-cache checkpoint share its attention K/V rows instead of each holding a private copy (Qwen4 and Flash-Next models, 4096+ cached tokens). Lossless: the same bits are read through two pointers. Experimental. Off: every request gets a private padded copy.",
   YUNSHU_APC_DISK_GB:
-    "Size cap of the APC SSD tier in GiB, one budget for the whole directory (least recently used files go first across namespaces; 0 = no configured cap, the free-space reserve still applies). Unset: a quarter of the volume, at most 64 GiB. A 27B checkpoint costs about 130 KiB per token, so 64 GiB holds about 500K tokens.",
+    "Largest total size of the disk cache in GiB. Old entries are removed first. Unset means a quarter of the drive, at most 64 GiB, and 0 removes the cap.",
   YUNSHU_PREFILL_MATMUL:
-    "Qwen3.5-family VLM prefill matmul. On the qualified Qwen3.8-27B / M5 Max / MLX 0.32.3-or-newer path, stock selects native NAX for every prompt piece (short pieces pad input rows to 64 and crop output); narrow gates and the vocabulary head keep their row-invariant lane arithmetic. Decode and speculative verify keep their existing kernels. Other configurations retain the legacy stock dispatch above 512 rows. lane keeps lane matmul throughout. Prefill arithmetic is isolated by APC kernel_id and SSD namespace.",
+    "Chooses the math routine used while reading a prompt on Qwen3.5-family models. `stock` is the fast one. Change it only to investigate a problem.",
   YUNSHU_GIL_SWITCH_MS:
-    "Serving process: how long (ms) a Python thread may hold the GIL before another thread that wants it gets it. CPython's 5 ms made the event loop wake up to 5 ms late while the generation thread ran Python (27B decode: loop lag p99 5.3 ms, 0.5 ms gives 2.0 ms; tokens/s unchanged). Scheduling only; output unchanged. 0 = CPython default.",
+    "How quickly the server switches between its internal tasks, in milliseconds. There is normally no reason to change it. 0 uses Python's own value.",
   YUNSHU_PLE_READ_THREADS:
-    "Qwen3.8-Flash-Next with the n-gram embedding (PLE) read from SSD: threads that read a token's 48 PLE rows in parallel instead of one after another (about 7 ms per token on fresh text). Rows are byte-identical, so output is unchanged. 0 = upstream serial reads.",
+    "How many threads read that table from disk at the same time. 0 reads one at a time.",
   YUNSHU_PLE_ROW_CACHE:
-    "Qwen3.8-Flash-Next: rows of the PLE table kept in a small in-memory cache for decode and MTP drafts (about 100 MB at the default 200000). 0 turns it off.",
+    "How many table rows are remembered in memory to avoid reading them again, about 0.5 KB each. 0 turns it off.",
   YUNSHU_PLE_ROWS_DIR:
-    "Qwen3.8-Flash-Next with ssd-rows: directory of the repacked PLE table (about 32 GB per model). Unset: ~/.yunshu/cache/ple.",
+    "Folder for the prepared copy of that table, about 32 GB per model. Unset means `~/.yunshu/cache/ple`.",
   YUNSHU_PLE_STORAGE:
-    "Qwen3.8-Flash-Next: where the n-gram embedding (PLE) table lives. auto (default): ssd-rows when `yunshu prepare` has repacked the model, else ssd. ssd reads its rows from the checkpoint files, so the ~30 GB table never enters memory (peak 82.9 → 54.5 GB on oQ2.5e, output unchanged); memory loads it like any weight.",
+    "Where a Qwen3.8-Flash-Next model keeps its large word table. `auto` chooses for your memory, `memory` loads it, `ssd` reads it from disk as needed, and `ssd-rows` uses a faster prepared copy. The replies are the same.",
   YUNSHU_PREFILL_BUFFER_CACHE_GB:
-    "batch runner: GiB of MLX’s freed-buffer cache kept across prefill steps. Unset: 5% of physical RAM, at most 6 GiB, but 0.5 GiB when the resident weights leave little memory headroom (cuts the long-prefill peak of very large models). Keeps long-prefix restore buffers warm across requests; 0 = upstream clear after every chunk. Allocator only; output unchanged.",
+    "Memory in GiB that the GPU library may keep for reuse between steps of reading a prompt. Unset is chosen for your Mac, and 0 releases it after every step.",
   YUNSHU_PREFILL_GDN:
-    "Qwen3.5-family VLM prefill recurrence. chunked uses mx.fast.gated_delta_update; the qualified split-invariant 27B path uses it for every prompt piece, padding short tails to 64 with identity updates that preserve fp32 state. Checkpoints and resumable cuts are absolute 64-token boundaries. step retains the per-token kernel and disables split-invariant mode. Decode and speculative verify retain their existing kernels. Part of the APC arithmetic namespace.",
+    "Chooses how Qwen3.5-family and Flash-Next models process the recurrent part of a prompt. `step` is the accurate default. `chunked` is faster per layer but less accurate, and `off` uses plain reading.",
   YUNSHU_PREFILL_ATTENTION:
-    "Qwen3.5-family VLM prefill attention on the qualified M5 Max / MLX 0.32.3-or-newer pair (bf16, D=256, causal, plain KV). tile uses BQ32 NAX attention; the qualified split-invariant 27B path uses it for every query length, including unaligned short tails. Other configurations retain the 1024-row threshold. stock disables split-invariant mode. Decode and speculative verify retain their kernels. Split-invariant attention is included in the APC arithmetic namespace.",
+    "Chooses the attention routine used while reading a prompt on supported Macs. `tile` is the fast one. Change it only to investigate a problem.",
   YUNSHU_APC_DISK_TIERS:
-    "Further APC storage tiers below the SSD directory, comma-separated `PATH[@GiB]` (external SSD, HDD, NAS). Volumes are profiled at startup and ordered by read speed; evicted checkpoints move down instead of being deleted, and a tier serves a hit only when restoring beats re-prefilling. Unmounted tiers are skipped. Lossless; unset: SSD only.",
+    "Extra, slower places where old cache entries move instead of being deleted, such as an external drive. Give `PATH@GiB` items separated by commas. Unset means the main cache only.",
   YUNSHU_APC_DISK_ENCODING:
-    "How lower APC storage tiers (`YUNSHU_APC_DISK_TIERS`) hold a checkpoint: `raw` (copy of the SSD file), `zstd` (lossless byte-plane shuffle plus zstd), or `auto` (zstd only where it measurably raises effective read bandwidth, such as slow disks and network shares). Never lossy.",
+    "How those extra places store entries. `raw` copies them, `zstd` compresses them without loss, and `auto` picks compression only where it helps.",
   YUNSHU_APC_WARM:
-    "APC WARM tier: what happens to a prefix checkpoint leaving the RAM (HOT) tier before it goes to SSD. `off`: straight to SSD; `lossless`: kept compressed in RAM (bit-exact, costs CPU); `int8` / `int4`: attention K/V kept as quantized codes (lossy; the SSD tier keeps exact states). The WARM tier takes `YUNSHU_APC_WARM_SHARE` of the APC RAM budget.",
+    "Adds a compressed middle layer in memory before entries go to disk. `off` skips it, `lossless` compresses exactly, and `int8` or `int4` save more but can change replies.",
   YUNSHU_APC_WARM_SHARE:
-    "Share of the APC RAM budget (`YUNSHU_APC_MEMORY_GB`) taken by the WARM tier when `YUNSHU_APC_WARM` is on; the HOT tier keeps the rest. Total APC RAM does not grow.",
+    "The part of the cache memory that the compressed layer may use, from 0 to 1. The total does not grow.",
   YUNSHU_MEDIA_MAX_IMAGE_BYTES:
-    "Largest image a request may reference by URL, in bytes.",
+    "The largest image a request may link to, in bytes.",
   YUNSHU_MEDIA_INSECURE_SSL:
-    "Retry image downloads without TLS verification when verification fails.",
+    "Retries an image download without checking the site's certificate when the check fails. Turn it on only for sites you trust.",
   YUNSHU_MTP:
-    "Qwen3.5-family VLMs: draft with the checkpoint’s MTP head (batch-invariant; speculative on equals off).",
+    "Lets a Qwen3.5-family model guess several words ahead with its built-in helper and check them, which is faster. Turn it off to compare without it. Replies may differ between runs.",
   YUNSHU_DRAFT:
-    "Qwen3.5-family VLMs: speculative draft override. A DFlash drafter directory; `mtp` forces the checkpoint MTP head; `dmtp` runs the MTP head and a matching DFlash2 drafter together (each round takes whichever measures faster; training-free, not the paper's trained adapter); `off` (default) disables drafting. Unset: a matching DFlash2 drafter in the models dir or Hugging Face cache is used automatically, else the MTP head.",
+    "Which helper does the guessing ahead: `mtp`, `dmtp`, a DFlash drafter folder, or `off`. Unset lets Yunshu choose. `yunshu tune spec MODEL --write` measures and saves the best one.",
   YUNSHU_SPEC_CALIBRATE:
-    "Qwen3.5-family VLMs: when the automatic choice would be the checkpoint MTP head, decode a short greedy request with and without the head at the first warm-up (in this process, no second model load), keep the faster one and remember it per device and checkpoint. Speculative on equals off, so the choice is lossless. Off: a static per-shape table decides.",
+    "Lets the server test, while idle, whether guessing ahead actually helps this model on this Mac, and remember the answer.",
   YUNSHU_MTP_BLOCK_SIZE:
-    "Draft block size (for DFlash, the ceiling its acceptance-driven depth stays under). Unset: 2 for Flash-Next (qwen4) MTP, 6 for other MTP, the drafter’s trained block for DFlash.",
+    "How many words are guessed at a time. Unset is 2 for Flash-Next (qwen4) MTP, 6 for other MTP, and the drafter's own size for DFlash.",
   YUNSHU_SPEC_COPY_ROWS:
-    "Dense and MoE Qwen3.5-family DFlash drafts on the round driver (Flash-Next DFlash rows have no copy drafter): verify rows a prompt-copy round may use (copy drafts = rows - 1; values below 3 turn copy rounds off). A copy round proposes the continuation of the longest earlier occurrence of the current tail in the request's prompt plus its generated text; the copied drafts are checked by the same verify, so output is unchanged (greedy: identical to plain decode; sampled: keyed-sampler exact). Agent, code-editing and multi-turn traffic that quotes its context commits several times more tokens per round. Rows under a plain guide or a forced token do not copy. The width is capped to the backend's certified verify width (32 for dense lane projections with compatible tile attention, 8 otherwise) and to the driver's 32-row pack. Default 32 rows (2026-10-20 32K screen, DFlash code +14.5%, identical output). MTP-drafted rows on the round driver have no prompt-copy drafter, so this value does not change them.",
+    "Speeds up replies that quote text already in the conversation, such as code edits. It sets how far ahead to copy, and values below 3 turn copying off.",
   YUNSHU_DRAFT_BITS:
-    "Qwen3.5-family DFlash drafter weight bits: 8 (default), 4, or 0 to keep the shipped bf16. Drafts are verified by the target, so output is token-identical for every value; fewer bits cut the drafter’s bytes per round but can lower acceptance.",
+    "Precision of the DFlash helper model on Qwen3.5-family: 8 bits, 4 bits, or 0 to keep it as shipped. Replies stay the same, only speed and memory change.",
   YUNSHU_DFLASH_POSITIONS:
-    "Qwen4 (Flash-Next) DFlash2: the most drafter positions a round may use. The depth that actually runs is chosen from measured tokens per millisecond for each batch shape; this only caps it. 0 = the drafter’s trained block minus one (7).",
+    "Flash-Next only: the most guesses a DFlash round may use. 0 means the drafter's own size.",
   YUNSHU_SPEC_TREE:
-    "Qwen3.5-family DFlash speculative trees: the round driver builds the draft tree for every DFlash row itself, and this value does not choose whether it does. auto (default) also pre-compiles the fast-tree verify kernels at load when prompt-copy is engaged on a supported dense 27B lane, so the first long request skips those Metal compiles; off and tree add nothing to the served path (tree installs hooks into mlx-vlm's single-request loop, which the served path does not call). With the same seed, speculative tokens and requested logprobs match plain decode.",
+    "`auto` prepares extra GPU programs at load so the first long request with copying does not wait. `off` and `tree` skip that step. Replies do not change.",
   YUNSHU_NGRAM_DEFAULT:
-    "Text models: lossless n-gram speculation on greedy requests by default (per-request `spec_decode` also enables it). Wins on repetitive output.",
+    "Guesses ahead by copying earlier text, without any helper model. It helps repetitive output and can slow ordinary writing.",
   YUNSHU_SPEC_PROPOSER:
     "Text models: speculative proposer family for n-gram speculation.",
   YUNSHU_GENERIC_HEAD:
-    "Round-driver generic layer: the draft head the served checkpoint ships (DeepSeek-V4-Flash DSpark). `off` (default) does not load it; `request` drafts for requests with spec_decode; `default` also drafts for every greedy row.",
+    "Lets other model families use the guessing helper shipped with them. `off` never loads it, `request` uses it when a request asks, and `default` uses it for every greedy reply.",
   YUNSHU_GEMMA4_ASSISTANT:
-    "Text Gemma-4 models: assistant drafter directory (KV-shared speculative drafter).",
+    "Folder of the helper model for Gemma 4, used to guess ahead.",
   YUNSHU_BG_STREAM_MAX_FRAMES:
-    "Responses background streams: SSE frames kept per stream for a reconnect (default covers a 64K-token reply). Past the cap the oldest frames go and a reconnect older than them gets a 410 error.",
+    "How much of a background streamed reply is kept so an app can reconnect to it. Older parts beyond this are dropped.",
   YUNSHU_BG_STREAMS_MAX_LIVE:
-    "Responses background streams that may run at once; a new one at the cap is refused with a 429 error.",
+    "How many background streamed replies may run at once. More are refused until one finishes.",
   YUNSHU_STREAM_STALL_S:
-    "Seconds one response write may stay blocked before the client counts as disconnected (a client that holds its socket open but stops reading). The request then takes the normal disconnect path: its row is cancelled and its KV released. A slow client whose writes finish under the bound is never cut; 0 = no bound.",
+    "Treats a client as gone when it stops reading for this many seconds, and frees its memory. 0 waits forever.",
   YUNSHU_SDPA_CHUNK:
-    "M1-M4, head_dim 256: chunk the stock long-prefill attention fallback by query rows so its score tensor stays under 1 GiB (opt-in: not bit-identical on causal masks, about 1 bf16 ulp).",
+    "On older Macs without the newer GPU (M1 to M4), lowers peak memory for some long prompts. Results can differ very slightly.",
   YUNSHU_JUMP_FORWARD:
-    "Text models: emit grammar-forced structural tokens of JSON-schema output without a forward pass.",
+    "Writes text that a format rule makes certain in one go. It is faster, but some models may round slightly differently.",
   YUNSHU_JSON_SCHEMA_ENGINE:
-    "Engine that masks JSON-schema and `json_object` constrained decoding: `llguidance` (about 0.25 ms median per-token mask on a 248K vocabulary; properties in schema order) or `inhouse` (Python state machine, about 3 ms median; any property order). A schema llguidance cannot compile falls back to the in-house engine when it supports it.",
+    "Which engine forces replies to follow your JSON schema. `llguidance` is fast. `inhouse` is slower and accepts properties in any order.",
   YUNSHU_GRAMMAR_PREWARM:
-    "Build the llguidance token tables in the background when a model loads, so the first constrained request does not spend about a second walking the vocabulary. Costs about 0.45 GiB of native heap per mask width; 0 builds them on first use.",
+    "Prepares structured output when a model loads, so the first such request is not slow. Turn it off to save memory until needed.",
   YUNSHU_QUANT_MODE:
-    "Quantize weights in memory at load (lossy; memory vs quality): `mxfp4`, `nvfp4`, `mxfp8` or `affine` (empty keeps the checkpoint).",
+    "Shrinks the model's weights as it loads to save memory. This is lossy: quality can drop. Empty keeps the model as it is, and the choices are `mxfp4`, `nvfp4`, `mxfp8` and `affine`.",
   YUNSHU_QUANT_CONFIG:
-    "Bits and group size for `affine` in-memory quantization: JSON (with `bits` and `group_size` keys) or `bits` / `bits,group`.",
+    "Bits and group size for `affine` shrinking, written as `bits` or `bits,group`. JSON with `bits` and `group_size` fields also works.",
   YUNSHU_GC_POLICY:
-    "Python cyclic-collector policy of the batch runner: `defer` (default) freezes the startup heap and holds the collector from request arrival to the first token, so a generation-2 pass cannot delay the first token; `freeze` only freezes; `default` is Python's own. Output is unchanged.",
+    "When Python tidies up unused objects. `defer` avoids doing it just before a reply starts. `freeze` and `default` are other choices for troubleshooting.",
   YUNSHU_NEXT_TURN_PREFILL:
-    "VLM plain-text chats: while idle after a reply, prefill its rendered assistant text and store APC checkpoints; decode-time KV is never reused. Default stride on qualified split-invariant 27B stops at the last absolute 64-token boundary at or before assistant end; without split-invariant kernels it retains the full prefill-atom grid. A matching arriving request adopts in-flight work; other requests cancel at a preemptible boundary. off disables rehearsal. boundary/exact retain the legacy assistant-end split policy on unsupported configurations and may change their cold rounding. Costs idle GPU time and one cached prefix.",
+    "How a reply is remembered so the next message starts faster. `decode` saves it as it was written. `stride`, `boundary` and `exact` read it again while the server is idle, and `off` does neither.",
   YUNSHU_NEXT_TURN_DELAY_S:
-    "Seconds between a finished reply and next-turn rehearsal. Default 0.3 lets an immediate follow-up (agent loops) arrive before rehearsal starts and prefill once, while a later one adopts running work; 0 starts as soon as idle, which costs an immediate follow-up about 0.15-0.25 s (rehearsal plus a short tail request). No GPU work is started while foreground requests are waiting.",
+    "Seconds to wait after a reply before re-reading it in the idle time. It only matters for the idle re-reading modes.",
   YUNSHU_APC_REFERENCE_MIN_GB:
-    "Prefix cache: store the final planned checkpoint of a prompt whose K/V is at least this many GiB as a reference checkpoint: the finished row's own buffers move into the cache, so the checkpoint needs no second copy (a 1M-token Qwen4 conversation would otherwise copy 25 GiB and swap). The entry holds the same bytes as a copied one. 0 always copies; a cache type not yet supported (the 27B) copies as before.",
+    "Saves memory for very long prompts by keeping their saved state without making a second copy. It applies above this size in GiB. 0 always copies.",
   YUNSHU_QSA_SPARSE_PREFILL:
-    "Qwen3.8-Flash-Next (qwen4_exp), M5-class GPUs: run the prompt rows’ indexed-sparse QSA attention on the tensor units, one threadgroup per (row, key head) with the 12 query heads that share a key head as one matmul operand and the selected keys read once, instead of upstream’s scalar kernel that re-reads the selected keys for every query head. Each row’s result depends on that row alone, so prefill stays independent of chunking; the arithmetic differs from upstream’s (fp32 accumulate in a different order, not a quality change). Decode and speculative verify are untouched. On by default: cold TTFT at 8K/32K/128K drops 25/24/20% on Flash-Next oQ2.5e, spec on == off and cache hit == miss hold, and the output is closer to an fp32-attention reference than the stock kernel (KLD 0.0685 vs 0.0731). Off: upstream’s scalar kernel.",
+    "Flash-Next on M5-class Macs: a faster way of reading prompts. Turn it off only to investigate a problem.",
   YUNSHU_QSA_ZEN_SELECT:
-    "Qwen4 / Qwen3.8-Flash-Next (qwen4_exp) QSA indexer prefill (prompt rows of at least 64 tokens, more blocks than the top-k): the pooled blocks are scored and picked by the ported ZenQSA-Metal block indexer instead of an fp32 matmul plus one 1024-thread threadgroup per row. The score runs on the M5 tensor units with 64 query rows per threadgroup sharing each staged tile of 32 pooled keys, so a key tile is read from memory once per 64 rows instead of once per row, and the selection is a 12-bit histogram pass plus a ballot pass that refines the cut bin inside threadgroup memory. Same picks apart from scores that differ in their last bits, which can flip a near tie at the cut. Decode and speculative verify are untouched. On by default: 1.27-1.34x the fp32-matmul select at 32K-128K, -7.2% 128K cold TTFT with identical output, quality gate PASS bit-identical on all nine paths. The leftover rows and ineligible shapes (under 64 rows, no more blocks than the top-k, non-bf16) always run the fp32 matmul path. Off: the fp32 matmul path.",
+    "Flash-Next and Qwen4: a faster way of picking which parts of a long prompt to attend to. Turn it off only to investigate a problem.",
   YUNSHU_QWEN4_OMLX_DECODE:
-    "Qwen3.8-Flash-Next / Qwen4: plain decode of one packed row runs the oMLX hyper-connection and routed-MoE decode kernels instead of the engine's own. Several concurrent rows, verify windows and prefill keep the engine's kernels. The arithmetic is oMLX's; quality is judged by yunshu-verify quality. Off: the engine's own kernels (for A/B only).",
+    "Flash-Next and Qwen4: uses alternative GPU programs when writing a single reply. Turn it off only to compare or investigate.",
   YUNSHU_DRAFT_MODEL:
-    "External mlx-lm draft checkpoint (an ordinary LM draft, not a trained EAGLE head).",
+    "A separate small model used to guess ahead for requests that ask for it. It must use the same vocabulary as the main model.",
   YUNSHU_REALTIME_OMNI:
-    "Native Qwen3-Omni speech on the Realtime socket: `auto` when a speakable model is served, `on`, or `off` (ASR, LLM, TTS cascade).",
+    "Whether live voice uses a model that hears and speaks itself. `auto` does so when such a model is served. `off` uses separate speech recognition and speech synthesis.",
   YUNSHU_OMNI_MODEL:
-    "Voice path model when it differs from the served model (an omni served model is reused automatically).",
+    "A different model to use for voice. Unset reuses the served model if it can speak.",
   YUNSHU_OMNI_PRELOAD:
-    "Warm the omni model at boot so the first voice request is not cold.",
-  YUNSHU_OMNI_THINKER_MAX:
-    "Maximum tokens the omni Thinker writes per voice turn (the spoken reply’s length cap).",
+    "Loads the voice model at startup so the first voice request does not wait.",
+  YUNSHU_OMNI_THINKER_MAX: "The longest spoken reply per turn, in tokens.",
   YUNSHU_OMNI_PERSONA:
-    "Realtime system persona when the request has none; empty string disables it. Unset: a built-in concise spoken style.",
+    "How the voice assistant should talk when a session gives no instructions. Empty removes it. Unset uses a short spoken style.",
   YUNSHU_REALTIME_SILENCE_MS:
-    "Server VAD: pause before the model answers, in ms.",
+    "How long you must pause before the assistant answers, in milliseconds. Raise it if it cuts you off.",
   YUNSHU_REALTIME_BARGE_IN_MS:
-    "Sustained speech needed to interrupt the model mid-reply, in ms.",
-  YUNSHU_REALTIME_VAD_THRESHOLD: "Server VAD speech-detection threshold.",
+    "How long you must speak to interrupt the assistant, in milliseconds. Raise it if noises interrupt it.",
+  YUNSHU_REALTIME_VAD_THRESHOLD:
+    "How loud or clear sound must be to count as speech. Raise it in a noisy room.",
   YUNSHU_REALTIME_PREFIX_PADDING_MS:
-    "Server VAD: audio kept before detected speech, in ms.",
-  YUNSHU_REALTIME_VAD: "Server VAD implementation: `energy` or `silero`.",
+    "Audio kept from just before speech is detected, in milliseconds, so the first word is not cut.",
+  YUNSHU_REALTIME_VAD:
+    "How speech is detected. `energy` uses loudness. `silero` uses a small model and copes better with noise.",
   YUNSHU_REALTIME_VAD_MODEL:
-    "Silero VAD model id when `YUNSHU_REALTIME_VAD=silero`.",
+    "The model used when speech detection is `silero`.",
   YUNSHU_REALTIME_TURN_MODEL:
-    "Converted Fish ATD checkpoint: `semantic_vad` turn detection (turn start/end, backchannels, held drafts) uses it. Unset: `semantic_vad` runs on the energy VAD.",
+    "Folder of a converted Fish turn-detection model, used to tell when you have finished speaking. Unset judges by sound level.",
   YUNSHU_REALTIME_AUDIO_INPUT:
-    "Realtime cascade, for a chat model that declares audio input: `direct` sends it the committed audio, `transcript` the ASR model's words. `auto` is `transcript` until a measurement supports hearing. A session may override it with `input_audio_mode`.",
+    "In the separate-models voice mode, whether a chat model that hears audio gets your voice (`direct`) or the transcript (`transcript`). `auto` currently sends the transcript.",
   YUNSHU_REALTIME_TURN_SESSIONS:
-    "Realtime sessions that may use the turn model at once, 0 for no limit; a session beyond the limit uses the energy VAD, is told so, and takes the next free place. Each holds up to about 0.65 GB and runs every 320 ms on the shared GPU thread.",
+    "How many voice sessions may use the turn-detection model at once. 0 means no limit. The others use sound level instead.",
   YUNSHU_TTS_STREAM_INTERVAL:
-    "Seconds of audio per chunk of streamed speech (Qwen3-TTS, Orpheus, CSM, Drama-3), at least 0.08. Shorter starts and stops sooner; 0 sends one chunk per segment.",
+    "Seconds of audio in each piece of streamed speech. Shorter pieces start and stop sooner. 0 sends a whole sentence at a time.",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
-    "Realtime: largest buffered input audio, in bytes.",
+    "The most audio a voice session holds before it is processed, in bytes.",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
-    "Realtime: conversation items kept per session.",
+    "How many conversation items a voice session keeps.",
   YUNSHU_DIFFUSION_SCHEDULER:
     "Image generation sampler override (empty uses the pipeline’s own).",
   YUNSHU_IMAGE_QUANTIZE:
-    "Bits a picture model is quantized to as it loads (0 = as the files are). Lossy, so off by default: 8 keeps composition and colour, 4 composes differently. A part already quantized in its files keeps that.",
+    "Shrinks a picture model as it loads to save memory. It is lossy: 8 stays close to the original, 4 changes the picture more, and 0 keeps the model as it is.",
   YUNSHU_IMAGE_METADATA:
-    "Write the prompt, seed, steps, size and model names of a generated picture into the picture. Off by default: whoever opens a shared picture can read the prompt.",
+    "Writes the prompt and settings into each generated picture. Anyone who gets the file can read them.",
   YUNSHU_MCP_CONFIG:
-    "MCP client config file (JSON) listing tool servers. Unset: `~/.yunshu/mcp.json` when it exists.",
+    "The file listing your MCP tool servers. Unset uses `~/.yunshu/mcp.json` if it exists.",
   YUNSHU_MCP_SERVERS:
-    "MCP tool servers as a JSON array (alternative to `YUNSHU_MCP_CONFIG`).",
+    "MCP tool servers written as a JSON list, instead of a file.",
   YUNSHU_WEB_SEARCH_PROVIDER:
-    "Search backend for the server-side `web_search` tool. `auto` picks the first configured of searxng, brave, tavily, exa; `none` disables. Unconfigured: requests get the API’s `unavailable` error with a hint.",
+    "Which service web search uses. `auto` combines free sources and any you have keys for, `none` turns search off, and you can name one such as `tavily` or `searxng`. Search words leave your Mac.",
   YUNSHU_SEARXNG_URL:
-    "Base URL of a self-hosted SearXNG instance (JSON output enabled), e.g. `http://127.0.0.1:8080`. The recommended privacy-friendly default.",
-  YUNSHU_BRAVE_API_KEY: "Brave Search API key.",
-  YUNSHU_TAVILY_API_KEY: "Tavily API key.",
-  YUNSHU_EXA_API_KEY: "Exa API key.",
-  YUNSHU_WEB_SEARCH_RESULTS: "Results returned per `web_search` call.",
+    "Address of your own SearXNG server, such as `http://127.0.0.1:8080`, with JSON output on. It is optional.",
+  YUNSHU_BRAVE_API_KEY: "Your Brave Search API key.",
+  YUNSHU_TAVILY_API_KEY: "Your Tavily API key. It adds Tavily to web search.",
+  YUNSHU_EXA_API_KEY: "Your Exa API key.",
+  YUNSHU_WEB_SEARCH_RESULTS: "How many results each search returns.",
   YUNSHU_WEB_SEARCH_CACHE_TTL:
-    "Seconds an identical `web_search` query is answered from memory before the backend is asked again. 0 disables the cache.",
+    "Seconds the same search is answered from memory. 0 always searches again.",
   YUNSHU_WEB_FETCH:
-    "Serve the server-side `web_fetch` tool (needs no provider). Off: `web_fetch` requests get an `unavailable` error.",
+    "Lets the model read a web page by address. Turn it off to stop all page fetching by the model.",
   YUNSHU_WEB_FETCH_ALLOW_PRIVATE:
-    "Let `web_fetch` reach private, loopback and link-local addresses. Off (default) blocks them, including after redirects and DNS resolution (SSRF protection).",
-  YUNSHU_WEB_FETCH_MAX_BYTES: "Largest response body `web_fetch` downloads.",
-  YUNSHU_WEB_FETCH_TIMEOUT: "Seconds `web_fetch` waits for a page.",
+    "Lets web fetch reach this Mac and your local network. Keep it off unless you need it.",
+  YUNSHU_WEB_FETCH_MAX_BYTES: "The largest page that is downloaded, in bytes.",
+  YUNSHU_WEB_FETCH_TIMEOUT: "Seconds to wait for a page.",
   YUNSHU_WEB_FETCH_MAX_TEXT_CHARS:
-    "Extracted page text handed to the model is cut to this many characters (a request’s `max_content_tokens` can lower it).",
+    "How much page text is given to the model, in characters.",
   YUNSHU_CODE_EXECUTION:
-    "Serve the code execution tools (Anthropic `code_execution_*`, OpenAI Responses `code_interpreter` and hosted `shell`, the OpenAI `/v1/containers` API) on this machine inside the Anthropic sandbox-runtime (srt; optional, needs Node 22.12 or newer). Off: requests that declare them get a 400. On without srt: 503, never an unsandboxed run.",
+    "Lets the model run code on this Mac inside a sandbox. It needs the sandbox runtime installed, and refuses rather than run without it. The sandbox cannot read your home folder.",
   YUNSHU_CODE_EXECUTION_ROOT:
-    "Directory holding the code execution containers (one sub-directory each, mode 0700).",
+    "Folder that holds the sandbox working directories.",
   YUNSHU_CODE_EXECUTION_TIMEOUT:
-    "Wall-clock seconds one code execution call may run before it is killed. Also the CPU-time limit. A Python cell waiting for the client’s tool results does not count.",
+    "Seconds one code run may take before it is stopped.",
   YUNSHU_CODE_EXECUTION_MEMORY_MB:
-    "Resident memory (MB) a code execution call may use, sampled over its whole process group; above it the call is killed. An OpenAI container’s `memory_limit` can only lower it.",
+    "Memory one code run may use, in MB. It is stopped if it uses more.",
   YUNSHU_CODE_EXECUTION_NETWORK_ALLOW:
-    "Comma-separated hosts the sandbox may reach (`example.com`, `*.example.com`, `host:443`). Empty: no network at all, loopback included. An OpenAI container’s `network_policy` can only narrow this list.",
+    "Web hosts the sandbox may reach, separated by commas. Unset means no network at all.",
   YUNSHU_CODE_EXECUTION_TTL_MIN:
-    "Minutes a code execution container may sit unused before it and its files are deleted. An OpenAI container’s `expires_after.minutes` can only shorten it.",
+    "Minutes an unused sandbox and its files are kept before deletion.",
   YUNSHU_MCP_CONNECTOR:
-    "Serve the MCP connector: Anthropic `mcp_servers` and OpenAI Responses `mcp` tools are executed by this server, which connects to the named MCP servers over streamable HTTP / SSE.",
+    "Lets API requests name MCP servers whose tools the server then calls.",
   YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE:
-    "Let the MCP connector reach private and loopback MCP servers (local tool servers are the common case). Off: only public addresses.",
-  YUNSHU_MCP_CONNECTOR_TIMEOUT:
-    "Seconds an MCP connector call (initialize, `tools/list`, `tools/call`) may take, DNS included.",
+    "Lets such requests reach MCP servers on this Mac or your local network. Servers you configured yourself are always allowed.",
+  YUNSHU_MCP_CONNECTOR_TIMEOUT: "Seconds each call to such a server may take.",
   YUNSHU_MCP_CONNECTOR_MAX_BYTES:
-    "Largest single reply (JSON body, or one SSE event) an MCP connector server may send, after decompression.",
+    "The largest reply one MCP server may send, in bytes.",
   YUNSHU_SERVER_TOOL_MAX_ITERATIONS:
-    "Most generate, run-tool, continue rounds one request may take. The round that reaches it runs without the server tools, so the model answers from what it gathered.",
+    "How many rounds of tool use one request may take before the model must answer.",
   YUNSHU_MODEL_ALIASES:
-    "Multi-model mode: map model names agents ask for (`claude-sonnet-4-5`, `opus`, `gpt-5`) onto a served model, as a JSON object of pattern to served model id; patterns are exact names, `prefix*` or `*` (first match wins; a real model name always wins). Single-model mode answers to every name already.",
+    "Maps model names your apps ask for onto a model you serve, as a JSON object from name to model. A name may end in `*`, such as `claude-*`. Use it when apps insist on a fixed name.",
   YUNSHU_LOG_LEVEL:
-    "Log level for Yunshu’s loggers (third-party loggers stay at WARNING).",
-  YUNSHU_AUDIT_LOG_FILE: "Also write the audit log to this file.",
+    "How much Yunshu writes to its log: `DEBUG`, `INFO`, `WARNING` or `ERROR`.",
+  YUNSHU_AUDIT_LOG_FILE:
+    "Also writes the audit log of who did what to this file.",
   YUNSHU_LOG_MAX_MB:
-    "Service log (launchd): rotate the log file at this size in MiB; 0 turns size rotation off.",
+    "Starts a new background-service log file when it reaches this size in MiB. 0 never does it by size.",
   YUNSHU_LOG_ROTATE_HOURS:
-    "Service log: also rotate when this many hours have passed since the last rotation; 0 turns time rotation off.",
+    "Also starts a new log file after this many hours. 0 never does it by time.",
   YUNSHU_LOG_KEEP:
-    "Service log: number of rotated files kept (gzip, secrets redacted).",
+    "How many old log files are kept, compressed and with secrets removed.",
   YUNSHU_LOG_RETENTION_DAYS:
-    "Service log: delete rotated files older than this many days; 0 keeps them until `YUNSHU_LOG_KEEP` prunes them.",
+    "Deletes old log files after this many days. 0 keeps them until the count above is reached.",
   YUNSHU_SERVE_LOG:
-    "Write one numbers-only JSON line per finished generation request (timings, token counts, speculative acceptance, cache tier, concurrency, arm, build) to a local, size-capped, rotated file. Never prompts, outputs or token ids. Off by default; nothing leaves the machine.",
-  YUNSHU_SERVE_LOG_DIR: "Directory of the serve log. Unset: `~/.yunshu/logs`.",
+    "Keeps one line of numbers, such as timing and token counts, for every request on this Mac. No prompts or replies are stored.",
+  YUNSHU_SERVE_LOG_DIR:
+    "Folder for that request log. Unset means `~/.yunshu/logs`.",
   YUNSHU_SERVE_LOG_MAX_MB:
-    "Serve log: rotate at this size in MiB; with `YUNSHU_SERVE_LOG_KEEP` the directory is capped at max * (keep + 1).",
-  YUNSHU_SERVE_LOG_KEEP: "Serve log: number of rotated files kept.",
+    "Size in MiB at which the request log starts a new file.",
+  YUNSHU_SERVE_LOG_KEEP: "How many old request log files are kept.",
   YUNSHU_ARM:
-    "Label recorded in the serve log for the configuration arm this server runs (for offline A/B analysis); it changes no behaviour.",
-  YUNSHU_GATEWAY_URL: "Server URL used by the `yunshu` CLI client commands.",
+    "A label written into the request log, to tell test setups apart. It changes nothing else.",
+  YUNSHU_GATEWAY_URL: "The server the `yunshu` commands talk to.",
   YUNSHU_API_KEY:
-    "Client side: the Bearer key the `yunshu` CLI sends to the server (`yunshu statusline`) and passes to the coding agents `yunshu launch` starts (Codex reads it as its provider key). The server never reads it; set `YUNSHU_AUTH_TOKEN` there.",
+    "The key `yunshu` commands send to the server and pass on to coding tools. The server itself does not read it. Set `YUNSHU_AUTH_TOKEN` there instead.",
   YUNSHU_HF_ENDPOINT:
-    "Hugging Face Hub endpoint for `yunshu serve` (exported as `HF_ENDPOINT`).",
+    "Another Hugging Face address for `yunshu serve` to download from, such as a mirror.",
   YUNSHU_HISTORY_INTERVAL_S:
-    "Console history: seconds between samples of the in-memory ring behind GET /v1/yunshu/history (throughput, request counts, memory, TTFT percentiles); 0 turns sampling off. The ring has a fixed size and never grows.",
-  YUNSHU_HISTORY_HOURS:
-    "Console history: hours the history ring keeps (capacity = hours × 3600 ÷ sample interval, allocated once; 12 h at 5 s is about 0.4 MiB).",
+    "Seconds between samples of the server's recent-activity charts. 0 turns sampling off.",
+  YUNSHU_HISTORY_HOURS: "How many hours of those samples are kept in memory.",
   YUNSHU_EVALS_DIR:
-    "Folder of the local Evals API JSON store; unset: `~/.yunshu/evals`.",
+    "Where Evals API data is stored. Unset means `~/.yunshu/evals`.",
   YUNSHU_MEDIA_MAX_VIDEO_BYTES:
-    "Largest video a request may reference by URL, in bytes.",
+    "The largest video a request may link to, in bytes.",
   YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT:
-    "Per-provider deadline of the combined web search, in seconds; a slow provider cannot hold up the whole query.",
+    "Seconds to wait for each search service.",
   YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT:
-    "Calls per day each paid search provider (Tavily, Brave, Exa, Serper, Perplexity, Mojeek) may take; 0 = no cap. Auto search asks paid providers only when the free sources return fewer than 3 results.",
+    "Daily calls allowed to each paid search service in `auto` mode, so you do not run up a bill. 0 means no limit.",
   YUNSHU_WEB_SEARCH_HEALTH_FILE:
-    "Small snapshot of provider health (no queries, results or credentials) read by `yunshu config`.",
+    "Where the status of search services is noted for `yunshu config` to show. No searches are saved.",
   YUNSHU_WEB_SEARCH_DISABLED:
-    "Search providers left out of automatic web search, as a comma-separated list such as ddg_html,mwmbl, whatever keys are set. The console's search providers page writes it.",
+    "Search services to leave out of `auto`, separated by commas, such as `ddg_html,mwmbl`.",
   YUNSHU_WEB_DDG:
-    "Opts in to DuckDuckGo's HTML endpoint in automatic web search. It answered a bot challenge to every request from the test host, so it is off by default; asking for provider=ddg_html also opts in.",
+    "Adds DuckDuckGo to `auto` search. It often blocks automated requests.",
   YUNSHU_WEB_MWMBL:
-    "Adds Mwmbl's open small-web index to automatic web search (CC-BY-NC-SA 4.0 data, noncommercial); asking for provider=mwmbl also opts in.",
+    "Adds the Mwmbl search index to `auto` search. Its data may only be used non-commercially.",
   YUNSHU_WEB_KEYLESS:
-    "Allows keyless DuckDuckGo (best effort, may be blocked) and Wikipedia search; the query text and IP leave this machine.",
-  YUNSHU_MOJEEK_API_KEY:
-    "API key for Mojeek's independent index; once set it joins automatic web search.",
+    "Lets `auto` search use sources that need no key, such as Wikipedia and weather or news feeds. Your search words and address leave the Mac.",
+  YUNSHU_MOJEEK_API_KEY: "Your Mojeek search API key.",
   YUNSHU_MARGINALIA_API_KEY:
-    "Explicit opt-in to Marginalia small-web search; public API data is CC-BY-NC-SA 4.0 (noncommercial), commercial keys have their own terms, and there is no implicit public key.",
-  YUNSHU_SERPER_API_KEY: "API key for Serper (Google search results).",
-  YUNSHU_PERPLEXITY_API_KEY:
-    "API key for Perplexity Search (raw results, not Sonar).",
+    "Your Marginalia search API key. The public data may only be used non-commercially.",
+  YUNSHU_SERPER_API_KEY: "Your Serper (Google results) API key.",
+  YUNSHU_PERPLEXITY_API_KEY: "Your Perplexity Search API key.",
   YUNSHU_WEB_RESEARCH:
-    "Enriches search snippets with origin pages, untrusted excerpts and local ranking; a stable opt-in pending quality evaluation; fetched URLs leave this machine.",
+    "Also opens the pages behind search results to give the model better excerpts. The page addresses are fetched from your Mac.",
   YUNSHU_WEB_RENDER:
-    "Local Chromium fallback for pages that are only a JavaScript shell in advanced Tavily extract/crawl/map (needs the web-render extra and an installed Playwright Chromium; same-origin GET only, no cookies, never downloads a browser).",
+    "Uses a local browser for pages that need JavaScript in the Tavily-style extract and crawl calls. You must install it yourself.",
   YUNSHU_WEB_RESEARCH_BUDGET:
-    "Overall deadline for enriching search snippets, in seconds (at most 4).",
-  YUNSHU_WEB_RESEARCH_PAGES:
-    "Most origin pages used per enrichment (capped at 6).",
+    "Total seconds allowed for opening result pages, at most 4.",
+  YUNSHU_WEB_RESEARCH_PAGES: "How many result pages are opened, at most 6.",
   YUNSHU_WEB_RESEARCH_MODEL:
-    "Id of an already-loaded local embedding model; it never loads one, and without it ranking is BM25 only. Qwen3-Embedding-0.6B is recommended.",
+    "A loaded local embedding model used to choose the best excerpts. Without one, word matching is used.",
   YUNSHU_TELEMETRY:
-    "Unprivileged Apple power, GPU and temperature sampler (`on` or `off`); restart required.",
-  YUNSHU_TELEMETRY_INTERVAL_S:
-    "Host telemetry sampling interval in seconds (restart required).",
+    "Samples GPU, power and temperature for the console's charts. `on` can make follow-up replies slightly slower.",
+  YUNSHU_TELEMETRY_INTERVAL_S: "Seconds between those samples.",
   YUNSHU_SERVE_LOG_RETENTION_DAYS:
-    "History API metadata retention window in days; 0 disables age filtering.",
+    "How many days of request history the history API returns. 0 shows all that is still stored.",
   YUNSHU_CONSOLE:
-    "`yunshu serve` also starts the console process (web console, docs, history recorder) as a sibling. It never loads MLX and keeps running when the engine restarts or crashes. `--no-console` turns it off.",
+    "Starts the web console together with `yunshu serve`. Turn it off to run the server alone.",
   YUNSHU_CONSOLE_HTTPS_PORT:
-    "Port on which the console also answers in HTTPS, with a certificate it makes itself. Opened from another device, a browser gives the microphone, the camera and notifications only to HTTPS. Unset: the next port when the console listens on the network; 0 turns it off.",
-  YUNSHU_CONSOLE_PORT:
-    "Port of the console process. 8100 stays clear of the engine's 8000 and of common dev servers.",
+    "Port for HTTPS access to the console, which other devices need to use the microphone and camera. Unset picks the next port when other devices can connect, and 0 turns it off.",
+  YUNSHU_CONSOLE_PORT: "Port of the web console. Change it if 8100 is taken.",
   YUNSHU_HOST:
-    "Bind host of the engine (--host wins). 127.0.0.1 serves this Mac only; 0.0.0.0 also serves the local network (set an auth token then).",
+    "The address the server listens on. `127.0.0.1` allows only this Mac. `0.0.0.0` also allows your network, so set a token or API key first.",
   YUNSHU_CONSOLE_HOST:
-    "Bind host of the console process. Unset: the engine's host for the sibling, 127.0.0.1 standalone (0.0.0.0 also serves the local network).",
+    "The address the console listens on. Unset follows the server, or `127.0.0.1` on its own. `0.0.0.0` allows your network.",
   YUNSHU_CONSOLE_ENGINE:
-    "Engine URL the console process watches and proxies to. Unset: the engine that started it, else http://127.0.0.1:8000.",
+    "The server the console shows. Unset means the one that started it, or `http://127.0.0.1:8000`. `auto` follows whichever local server is running.",
   YUNSHU_HOME:
-    "State directory: API keys, console tokens, stored objects, logs and config. A second instance with its own value leaves the first one's alone. Unset: ~/.yunshu.",
+    "The folder for API keys, saved conversations, files and logs. Set it as an environment variable only. A second server with its own folder leaves the first one alone.",
   YUNSHU_OPEN_LAN_TOOLS:
-    "With no token and no API key: let callers from other machines use paid web search, code execution and MCP servers. Off (default): this Mac only.",
+    "Only matters when no token or API key exists. Turning it on lets other computers use paid web search, code execution and MCP servers.",
   YUNSHU_BEHIND_PROXY:
-    "A reverse proxy or tunnel stands in front of the engine or the console: no address makes a caller the owner, and keys, settings, model files and the coding agent ask for the admin token or an admin key, also from this Mac. Off (default): a direct caller on this Mac is the owner.",
+    "Turn this on when a reverse proxy or tunnel sits in front of the server. Management then asks for an admin token or key, even from this Mac.",
   YUNSHU_AGENT_FROM_LAN:
-    "Let another machine drive the console's coding agent with an admin credential. Off (default): the agent answers only this Mac, where it edits files and runs commands.",
+    "Lets other computers use the console's coding agent with an admin token or key. The agent edits files and runs commands on this Mac, so leave it off unless needed.",
   YUNSHU_AGENT_ROOTS:
-    "Directories the console's embedded coding agent may work in, comma-separated (default ~/Projects). The agent opens a project inside one of them and can touch nothing outside; every file write and shell command asks first. Listing a directory lets any console user with the admin scope work under it.",
+    "Folders the console's coding agent may be started in, separated by commas. It is a starting place, not a wall: the agent can still read other files.",
   YUNSHU_CONSOLE_ENGINE_TOKEN:
-    "Bearer token the console process uses to read the engine while recording history. Unset: YUNSHU_AUTH_TOKEN.",
+    "Token the console uses to read a protected server. Unset falls back to `YUNSHU_AUTH_TOKEN` or the one saved by `yunshu service install`.",
   YUNSHU_CONSOLE_DISCOVER_PORTS:
-    "Where the console looks for Yunshu engines with --engine auto: all (default) = every listening port on this Mac, minus consoles; or a comma list and ranges on 127.0.0.1. Only a /health that answers like Yunshu counts.",
-  YUNSHU_CONSOLE_DISCOVER_S:
-    "Seconds between the console's engine discovery probes with --engine auto.",
+    "Where `auto` mode looks for servers: `all` open ports, or a list such as `8000,18990-18999`.",
+  YUNSHU_CONSOLE_DISCOVER_S: "Seconds between those searches.",
   YUNSHU_CONSOLE_PAUSE_FILE:
-    "Path of a JSON pause file (pause, until, reason). While it exists and is not stale the console sends no request to any engine (no polling, no discovery probes), so a timing A/B is not perturbed. gpuq writes it for timing jobs.",
-  YUNSHU_CONSOLE_POLL_S:
-    "Seconds between the console process's reads of the engine; 1 s gives the 1 s history resolution.",
+    "A file that makes the console stop asking the server for data, used during speed measurements. Leave it unset normally.",
+  YUNSHU_CONSOLE_POLL_S: "Seconds between the console's reads of the server.",
   YUNSHU_CONSOLE_DRAIN_TIMEOUT:
-    "Seconds open proxied streams get to finish after SIGTERM before the console cancels them and exits.",
+    "Seconds open streams may finish when the console stops. 0 cuts them at once.",
   YUNSHU_CONSOLE_HISTORY:
-    "Record metrics history and the request log (metadata only) to ~/.yunshu/console-history.sqlite, with engine outages kept as gaps and events.",
+    "Saves charts and the request list to disk, without prompts or replies. Turn it off for a live view only.",
   YUNSHU_CONSOLE_RETENTION_DAYS:
-    "Days the console keeps 1-minute history, the request log and engine events.",
+    "How many days the console keeps its history and request list.",
   YUNSHU_CONSOLE_DB_MAX_MB:
-    "Size cap of the console history file in MiB; the oldest rows are dropped when it is exceeded.",
+    "Largest size of the console history file in MiB. The oldest data is removed first.",
   YUNSHU_CONSOLE_DB:
-    "Where the console process keeps its history (SQLite). Unset: ~/.yunshu/console-history.sqlite.",
+    "Where the console history is saved. Unset means `~/.yunshu/console-history.sqlite`.",
   YUNSHU_VERIFY_RESULTS:
-    "Directory of the verification result store (`yunshu-verify` writes it; the console's QA page reads it through its QA routes). Unset: those routes answer 404 and say so. The same variable moves the store the `yunshu-verify` command writes to.",
+    "For developers: the folder of `yunshu-verify` results shown on the console's QA page.",
   YUNSHU_VERIFY_GOLDEN:
-    "Directory of the recorded golden outputs the verification quality cells compare against, per checkpoint. Unset: `golden` inside the verification result store.",
+    "For developers: the folder of reference outputs that quality checks compare against.",
   YUNSHU_ANE_FFN_SPLIT:
-    "Qwen3.5-family prefill (lossy, off by default): `splash` splits each dense FFN layer by intermediate channel between the GPU and the Apple Neural Engine, which runs a W8A8 share through the private AppleNeuralEngine API on IOSurface memory shared with Metal, ordered by a shared event. The ANE's part differs from the GPU's by about 2-3% RMS, so outputs differ slightly from off; prefix-cache states are kept apart. Share and least step are calibrated at first start. Any ANE failure stops it and the GPU reruns the step. About 3 GiB extra memory.",
+    "Lets the Neural Engine share some of the work of reading a prompt on Qwen3.5-family models. `splash` makes the first reply start sooner, uses more memory and changes results slightly. Models need whole 2560-channel segments.",
   YUNSHU_ANE_FFN_SHARE:
-    "With the ANE FFN split: fixed fraction (0-1) of intermediate channels the ANE takes, skipping calibration (512-channel units). Unset: calibrated.",
+    "With the Neural Engine split on, fixes the share of work it takes, from 0 to 1. Unset lets Yunshu measure it on your Mac.",
   YUNSHU_ANE_FFN_MIN_ROWS:
-    "With a fixed ANE FFN share: least prompt-step rows that take the split (512-2048). Unset: 512.",
+    "With a fixed share set, the smallest amount of prompt text processed with the split, from 512 to 2048. Unset means 512.",
   YUNSHU_ANE_FFN_CACHE:
-    "Directory of the compiled ANE programs' sources and the remembered calibration. Unset: ~/.yunshu/ane_cache/ffn.",
+    "Folder for the Neural Engine split's compiled programs and measured values. Unset means `~/.yunshu/ane_cache/ffn`.",
   YUNSHU_ANE_FFN_TRACE:
-    "Log, per split prompt step, the ANE's milliseconds per layer and the GPU-side gap between layers (diagnostics).",
+    "Logs timings of the Neural Engine split, for troubleshooting.",
   YUNSHU_BF16_ACTIVATIONS:
-    "For checkpoints that store fp32 norms (the converted Fish Thinker): run activations in bf16. Faster decoding, slightly less exact. Off by default.",
+    "Makes a model that stores its normalization weights in 32-bit run its calculations in 16-bit. Replies come faster but differ slightly from the original. Only checkpoints like the converted Fish model are affected.",
   YUNSHU_YARN_FACTOR:
-    "YaRN context extension factor for Qwen3.5-family models (quality option, read at model load). 1 = the checkpoint's native rope; 4 = declare YaRN factor 4 (262144 -> 1048576 on Qwen3.8-27B). Every request then runs the YaRN arithmetic (a small loss on short text).",
+    "Lets a Qwen3.5-family model read longer prompts than it was trained for. 1 keeps the normal limit and 4 makes it four times longer. Short chats may get slightly worse, so raise it only when you need the length.",
   YUNSHU_RESPONSES_STORE_MAX_BYTES:
-    "Byte cap of the in-memory Responses API store behind store: true / previous_response_id. Least recently used responses are evicted past it (the newest is always kept). 0 = no byte cap.",
+    "Memory limit for saved Responses API replies, used to continue a conversation by id. The oldest are dropped first and can no longer be continued. 0 removes the limit.",
   YUNSHU_VIDEO_FPS:
-    "Frames per second sampled from a video input of models whose processor takes whole videos (Qwen3-VL family). 0 = the processor's own rate.",
+    "Frames per second taken from a video sent to a model that understands video. 0 uses the model's own rate.",
   YUNSHU_VIDEO_MAX_FRAMES:
-    "Most frames sampled from one video. 0 = the processor's own limit, still capped by the decode memory bound. More frames mean more prompt tokens and a longer prefill.",
+    "The most frames taken from one video. More frames make a longer prompt. 0 uses the model's limit.",
   YUNSHU_VIDEO_DECODE_MB:
-    "Memory bound of one decoded video in MiB of 8-bit RGB frames; the sampled frame count is cut so the clip fits.",
+    "Memory limit in MiB for the frames of one video. Fewer frames are taken if it would be exceeded.",
   YUNSHU_MLX_MAX_OPS_PER_BUFFER:
-    "Metal command-buffer op cap (4-400). Unset: the loading family's declared value, or MLX's own. Read once before the first GPU op, so it holds for the first model a process loads.",
+    "How many GPU operations are grouped together before being sent. Unset follows the model. There is normally no reason to change it.",
   YUNSHU_MLX_INT8_QMM:
-    "MLX's int8 activation path for quantized matmul on prefill. Off (default) keeps full-precision activations: bit-identical to the earlier MLX and faster on Qwen4 prefill; on is MLX's lossy int8 path; auto follows the environment, else MLX's own default. Read once before the first GPU op.",
+    "A faster but less accurate way to read prompts on some Macs with compressed models. `off` keeps accuracy. `on` uses it, and `auto` follows the MLX library.",
   YUNSHU_MLX_MAX_MB_PER_BUFFER:
-    "Metal command-buffer size cap in MB. MLX commits a command buffer once the inputs bound to it pass this size, so a MoE layer's stacked expert weights ended one per layer. Unset: the environment's value, else 65536 (no size commits). Read once before the first GPU op, so it holds for the first model a process loads. Scheduling only.",
+    "How much data is grouped together before being sent to the GPU, in MB. There is normally no reason to change it.",
   YUNSHU_ESTREAM_PRUNE_MODE:
-    "Lossy, only with a prune coverage above 0. What a pick of a dropped expert does: mask (router picks the next best kept expert), alias (run the most similar kept expert) or skip (add nothing).",
+    "What happens when the model asks for a dropped expert. `mask` picks the next best one, `alias` uses the most similar one, and `skip` adds nothing. It only matters when pruning is on.",
   YUNSHU_ESTREAM_PRUNE_CRITERION:
-    "Lossy, only with a prune coverage above 0. Which experts survive: frequency (most picked), reap (highest mean saliency) or contribution (saliency times picks). reap and contribution need a calibrated profile.",
+    "How pruning decides which experts to keep. `frequency` keeps the most used. `reap` and `contribution` weigh how much each one matters and need extra measured data.",
   YUNSHU_SERVER_TOOL_DEADLINE:
-    "Wall-clock seconds one server-side tool call (web search / fetch, MCP connector, code execution, shell) may take in total. Past it the call ends with a typed error the model reads.",
+    "Total seconds one tool call (search, fetch, MCP or code) may take. The model then gets an error and continues.",
   YUNSHU_QSA_SCORE_BUDGET_MB:
-    "Qwen4 long-context prefill: the working memory (MiB) the sparse-attention block indexer may use per call. Bigger batches mean fewer host syncs, but past the measured 256 MiB the allocation cost wins. Lossless: the picked blocks do not depend on it.",
+    "Scratch memory in MiB for the picking step above. Lower it to save memory at some cost in speed. 0 uses the default.",
   YUNSHU_AUX_PLACEMENT:
-    "Where each non-LLM engine runs, as modality=device pairs (ocr, asr, tts, embedding, rerank, image; gpu, ane, cpu), e.g. `rerank=ane,ocr=ane`. `ane` runs embedding / rerank on the native Neural Engine (fp16, slightly lossy) and `ocr=ane` uses Apple Vision, so they no longer share the GPU with the main LLM. Unset: everything on the GPU.",
+    "Where helper engines such as embeddings or OCR run, as pairs like `rerank=ane,ocr=ane`. Moving them off the GPU leaves it to the chat model, and `ane` results differ slightly. Unset keeps everything on the GPU.",
   YUNSHU_AUX_SLICE_MS:
-    "Fairness between helper models and the main LLM: embedding, rerank, speech, OCR vision and image calls run as small GPU tasks of about this many milliseconds, so the main model keeps decoding between them instead of freezing. Outputs do not change. 0 = one task per call.",
+    "Splits embedding, speech and image work into pieces this long, in milliseconds, so chat replies keep flowing. 0 runs each call in one go.",
 };
 export default settingdesc;

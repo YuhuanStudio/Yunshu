@@ -1,116 +1,127 @@
 ---
 title: 模型支持
-description: Yunshu 支持哪些模型系列和模态，以及每一种使用哪条服务路径和可选的额外依赖。
+description: Yunshu 能运行哪些模型、怎样挑一个你的 Mac 跑得动的，以及各类模型需要什么。
 ---
 
-Yunshu 加载 MLX 检查点。它会根据文件夹中的文件和 `config.json` 检测模型种类，再为它选择引擎。上游（`mlx-lm`、`mlx-vlm` 或 `mlx-audio`）能加载某个模型，并不代表 Yunshu 的每个端点和功能都已针对该模型验证。`GET /v1/models` 为每个模型返回的模型卡（位于每个条目的 `yunshu` 字段）描述了已加载模型能做什么；在依赖工具调用、结构化输出、logprobs 或媒体输入之前，请先查看它。
+Yunshu 运行 MLX 格式的模型，也就是 Apple 为自家芯片设计的格式。它读取模型文件夹、判断模型类型，然后提供服务。Hugging Face 缓存里的模型也能用。
 
-## 支持层级
+## 挑一个跑得动的模型
 
-| 层级 | 模型 | 含义 |
+```bash
+yunshu model starters
+```
+
+它列出经过检查的模型，并告诉你每个能否在你的 Mac 上运行。列表就是这三个：
+
+| 模型 | 适合 | 权重大小 |
 |---|---|---|
-| 完整调优 | Qwen3.8-27B（第一个完整调优的检查点）、Qwen3.8-Flash-Next 与官方 Qwen4-35B-A3B | 自己的 packed 层、MTP 与 DFlash2 草稿、split-invariant prefill 与精确的前缀缓存；这些项目的任何改动只能通过[质量闸门](/docs/developers/verification)才能上线。 |
-| 第一级 | Qwen3.5 系列（`qwen3_5`、`qwen3_6`、`qwen3_5_moe` 模型类型） | 推测式解码（MTP 或匹配的 drafter）和前缀缓存。 |
-| 通用文本 | `mlx-vlm` 能加载的其他文本模型 | 由 batch runner 服务（通用层或 dense 层）。上限取决于上游支持。 |
-| 通用视觉语言 | 其他 `mlx-vlm` 模型 | 由 batch runner 服务。适用各模型特有的媒体、模板和能力限制。 |
-| 其他模态 | 语音、嵌入、排序、OCR、图像生成 | 通过各自的引擎和可选额外依赖提供；见下文。 |
+| `mlx-community/Qwen3.5-0.8B-MLX-bf16` | 首次试用，能看图 | 约 1.6 GB |
+| `mlx-community/Qwen2.5-3B-Instruct-4bit` | 小而快的文本模型 | 约 1.8 GB |
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 日常聊天、工具和图片 | 约 5.5 GB |
 
-在加载时就拒绝（不加载任何权重），并在模型卡的 `error` 字段与服务器启动原因中给出明确的 `ModelLoadError`：扩散语言模型（`model_type` 为 `diffusion_gemma`、`llada2_moe`、`nemotron_labs_diffusion`、`sdar`），因为 Yunshu 以自回归方式解码，会输出乱码；以及没有 `transformer/` 目录的平面布局图像 checkpoint（Lance / Wan）。
+用 `yunshu pull` 下载，再用 `yunshu serve` 启动。启动前可以运行 `yunshu doctor -m <model>`，它会告诉你能否放得下。
 
-## 模型系列与示例检查点
+## 哪些模型表现最好
 
-| 系列 | 示例检查点 | 说明 |
+| 级别 | 模型 | 你会得到 |
 |---|---|---|
-| Qwen3.8-27B | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 调优过。MTP head，安装了 DFlash2 草稿模型时也可用。 |
-| Qwen4-35B-A3B | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 调优过。磁盘 35 GB，支持图片和很长的对话。 |
-| Qwen3.8-Flash-Next | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 调优过。磁盘 77 GB，需要大内存的 Mac。`yunshu prepare` 可加快冷启动。 |
-| 其他 Qwen3.5 / 3.6 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 同一套引擎和缓存；检查点有 MTP head 时使用推测解码。 |
-| GLM-5.3、DeepSeek-V4-Flash | | 大模型；专家可以从 SSD 流式读取。 |
-| Gemma 4、Qwen-VL、Qwen-Omni 及其他 mlx-vlm 模型 | | 视模型支持图片、音频和视频。 |
-| MiniCPM-o 5.5 | 在你的 Mac 上转换 | 文字、图片、视频、录音；语音回答。见 [MiniCPM-o 5.5](/docs/guides/minicpm-o)。 |
-| MiniCPM5、MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | 工具与思考；V 系列支持图片和视频。 |
-| 图片 | Z-Image、Qwen-Image 2.1、FLUX.2 klein、SeedVR2 | 见[图片](/docs/guides/pictures)。 |
-| 视频 | MiniMax-H3 | 文字生成带声音的视频；许可排除欧盟、英国、韩国和美国。 |
-| 语音转文字 | Whisper、Qwen3-ASR、Cohere Transcribe 2 与 Nano | 长录音分段处理。 |
+| 调优过 | Qwen3.8-27B、Qwen4-35B-A3B、Qwen3.8-Flash-Next | 专门的速度优化、草稿推测和精确的提示词缓存 |
+| Qwen3.5 系列 | Qwen3.5 和 3.6 模型 | 草稿推测和提示词缓存 |
+| 其他文本与图片模型 | `mlx-vlm` 能加载的 | 可以运行，限制就是模型本身的限制 |
 
-## 选择推测模式与长上下文
+草稿推测是让一个小助手先猜后面的字，回复更快。提示词缓存是不把同一段文字读两遍。
 
-`yunshu tune spec <model>` 经由一般的 `yunshu serve` 服务器，在同一个短工作负载上测量关闭推测、MTP head 与 DFlash2 草稿模型（检查点有提供的那些），`--write` 把胜者存为 `YUNSHU_DRAFT`。`YUNSHU_YARN_FACTOR`（默认 1，即检查点原生的 rope）在加载时以 YaRN 延伸 Qwen3.5 与 Qwen3.5-MoE 检查点的窗口（系数 4 让 Qwen3.8-27B 从 262144 扩到 1048576 个 token）。这是有损的质量选项，绝不是默认。
+## 示例模型
+
+| 系列 | 示例 | 备注 |
+|---|---|---|
+| Qwen3.8-27B | `Jundot/Qwen3.8-27B-oQ4e-mtp` | 调优过 |
+| Qwen4-35B-A3B | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | 调优过，能看图，适合长对话 |
+| Qwen3.8-Flash-Next | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | 调优过，77 GB，需要大内存的 Mac |
+| Qwen3.5 / 3.6 | `mlx-community/Qwen3.5-9B-MLX-4bit` | 同样的速度优化 |
+| GLM-5.3、DeepSeek-V4-Flash | | 很大；部分可留在 SSD |
+| Gemma 4、Qwen-VL、Qwen3-Omni | | 模型支持时可处理图片、音频或视频 |
+| MiniCPM5、MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | 支持工具；V 系列能看图片和视频 |
+| MiniCPM-o 5.5 | 在你的 Mac 上转换 | [指南](/docs/guides/minicpm-o) |
+| Inkling-2-Mini | `thinkingmachines/Inkling-2-Mini` | 文本与图片；请设 `max_tokens`，它可能思考很久 |
+
+Qwen3.8-Flash-Next 另有精度更高的 `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp`（86 GB）。对 Flash-Next 运行一次 `yunshu prepare`，可缩短缓慢的首次回复。
+
+## 各类模型需要什么
+
+extra 是[安装](/docs/getting-started/install)时添加的可选部分。
+
+| 类型 | 示例 | 通过哪些路由 | extra | 状态 |
+|---|---|---|---|---|
+| 文本 | 大多数聊天模型 | `/v1/chat/completions`、`/v1/responses`、`/v1/messages` | 无 | <Support status="supported">支持</Support> |
+| 看图 | Qwen-VL、Pixtral、Qwen3.5 | 同上 | `vision` | <Support status="supported">支持</Support> |
+| 语音转文字 | Whisper、Qwen3-ASR、Parakeet | `/v1/audio/transcriptions` | `audio` | <Support status="supported">支持</Support> |
+| 文字转语音 | Qwen3-TTS、Kokoro、Chatterbox | `/v1/audio/speech` | `audio` | <Support status="supported">支持</Support> |
+| 语音到语音 | Qwen3-Omni | `/v1/realtime`、`/v1/omni/speech/stream` | `omni` | <Support status="partial">部分</Support> |
+| 图中文字 | OCR 模型 | `/v1/ocr` | `vision` | <Support status="supported">支持</Support> |
+| 嵌入 | EmbeddingGemma、Qwen3-VL-Embedding、BGE | `/v1/embeddings` | `embeddings` | <Support status="supported">支持</Support> |
+| 重排序与评分 | 重排序器、分类器 | `/v1/rerank`、`/v1/score`、`/v1/classify` | 视模型而定 | <Support status="supported">支持</Support> |
+| 生成图片 | Z-Image、Qwen-Image、FLUX.2 klein、SeedVR2 | `/v1/images/*` | `imagegen` | <Support status="supported">支持</Support> |
+| 生成视频 | MiniMax-H3 | `/v1/videos` | `audio` | <Support status="supported">支持</Support> |
+| 决策 | Clef | `/v1/decisions` | `vision` | <Support status="partial">部分</Support> |
+| 声音转换、语音降噪 | | | | <Support status="unsupported">不支持</Support> |
+
+- 语音到语音使用同一个已加载的模型。设 `YUNSHU_REALTIME_OMNI=off` 或使用别的模型时，实时对话改走语音转文字、聊天模型、文字转语音。
+- 决策只接受 Clef 这一类模型。
+- 缺少 extra 时，对应路由返回说明原因的错误。
+- MiniMax-H3 的许可不含欧盟、英国、韩国和美国。
+
+以下模型在加载权重前就被拒绝，并说明原因：
+
+- 扩散语言模型（`diffusion_gemma`、`llada2_moe`、`nemotron_labs_diffusion`、`sdar`）。
+- 只有 `mlx-lm` 能加载的模型。
+- 文件夹结构不符的图片或视频模型，例如 Lance 和 Wan。
+- 单独的草稿器或纯编码器。
+
+## 服务一个或多个模型
+
+`yunshu serve -m <model>` 服务一个模型，请求里写什么名称都可以。只执行 `yunshu serve` 或加 `--models-dir <dir>`，会服务找到的所有模型，被点名时才加载。见[模型](/docs/getting-started/models)。
+
+## 依赖之前先检查
+
+1. 运行 `yunshu doctor -m <model>`，确认文件夹完整且放得下。
+2. 查看 `GET /v1/models` 里这个模型能做什么。
+3. 你需要的每项功能各发一个请求，例如工具、JSON 输出或图片。
 
 ## 服务方式
 
-所有语言与视觉语言模型的服务方式相同：每个请求是共享批次里的一行，有自己的采样；模型缓存能精确还原时有前缀缓存；图片、音频和视频在同一个提示词里。封装的 Qwen3.5 与 Flash-Next 层另有推测解码（`YUNSHU_MTP`、`YUNSHU_DRAFT`），多个请求同时进行时也可用；其他模型使用通用层。
+所有文本和图片模型的服务方式相同。同时到达的请求一起运行，各有自己的采样。Qwen3.5 系列和 Flash-Next 多了草稿推测。`lora_adapter` 只对纯文本模型有效。
 
-`lora_adapter` 请求只在通用层或 dense 层的纯文本模型上可用，其他模型会拒绝。`yunshu doctor -m <model>` 说明 Qwen3.5 系列模型会走哪条推测路径。
+### 速度选择
 
-## 模态与对应的路由
+`yunshu tune spec <model>` 会测量不推测、模型自带草稿器和 DFlash2 草稿器三种方式。加 `--write` 保存最快的一种。`YUNSHU_YARN_FACTOR` 让 Qwen3.5 系列读更长的内容，见[会改变回答的设置](/docs/guides/options)。
 
-检测是针对模型文件夹进行。“额外依赖”列指的是[安装](/docs/getting-started/install)中该引擎所需的可选额外依赖。
+## 实机检查结果
 
-| 模型种类 | 检测到的类型示例 | 路由 | 额外依赖 | 状态 |
-|---|---|---|---|---|
-| 文本 LLM | `mlx-vlm` 能加载的任何文本架构（只有 `mlx-lm` 实现的架构在加载时会被拒绝） | `POST /v1/chat/completions`、`POST /v1/completions`、`POST /v1/responses`、`POST /v1/messages` | 无 | <Support status="supported">支持</Support> |
-| 视觉语言 | 具有 `vision_config` 的模型，例如 Qwen-VL、Pixtral、Mistral 3 和 Qwen3.5 系列 | 相同的对话路由，并可带入图片 | `vision` | <Support status="supported">支持</Support> |
-| 语音转文字 | `whisper`、`qwen3_asr`、`parakeet`、`qwen2_audio` | `POST /v1/audio/transcriptions`、`POST /v1/audio/translations` | `audio` | <Support status="supported">支持</Support> |
-| 文字转语音 | `qwen3_tts`、`kokoro`、`chatterbox` | `POST /v1/audio/speech` | `audio` | <Support status="supported">支持</Support> |
-| 原生语音到语音 | Qwen3-Omni（具有 Talker 的模型） | `POST /v1/omni/speech/stream`，以及 Realtime socket | `omni` | <Support status="partial">部分支持</Support> |
-| OCR | 类型或名称含 `ocr` 的模型 | `POST /v1/ocr` | `vision` | <Support status="supported">支持</Support> |
-| 嵌入 | `mlx-embeddings` 模型、EmbeddingGemma 2、Qwen3-VL-Embedding | `POST /v1/embeddings` | `embeddings` | <Support status="supported">支持</Support> |
-| 重排序与评分 | Cross-encoder 重排序模型、序列分类头 | `POST /v1/rerank`、`POST /v1/classify`、`POST /v1/score` | 视模型而定（`embeddings` 或 `vision`） | <Support status="supported">支持</Support> |
-| 图像生成 | Z-Image、Qwen-Image、FLUX.2 klein、SeedVR2 | `POST /v1/images/generations`、`POST /v1/images/edits`、`POST /v1/images/variations` | `imagegen` | <Support status="supported">支持</Support> |
-| 类型化决策 | Clef / Clef-flash 联合 schema 头 | `POST /v1/decisions` | `vision` | <Support status="partial">部分支持</Support> |
-| 视频生成 | MiniMax-H3 | `POST /v1/videos` | `audio` | <Support status="supported">支持</Support> |
-| 独立的语音到语音 | 语音转换、语音增强模型 | 无 | | <Support status="unsupported">暂不支持</Support> |
+`pass` 表示在该检查点上这个调用成功。同系列的其他检查点可能不同。
 
-关于部分支持的行：
+| 检查点 | 系列 | 加载 | 聊天 | 流式 | 工具 | 图片 | 备注 |
+|---|---|---|---|---|---|---|---|
+| `openjev-MLX-4bit` | Qwen3.5 | pass | pass | pass | pass | untested | 不看图 |
+| `Qwen3.5-9B-MLX-4bit` | Qwen3.5 | pass | pass | pass | pass | pass | |
+| `Qwen3.5-2B-MLX-bf16` | Qwen3.5 | pass | pass | pass | pass | pass | |
+| `Qwen3.5-0.8B-MLX-bf16` | Qwen3.5 | pass | pass | pass | pass | pass | |
+| `Qwen2.5-3B-Instruct-4bit` | Qwen2 | pass | pass | pass | pass | untested | 仅文本 |
+| `gemma-4-e4b-it-bf16` | Gemma 4 | pass | pass | pass | pass | pass | 拒绝强制指定工具 |
+| `gemma-4-e2b-it-4bit` | Gemma 4 | pass | pass | pass | FAIL | pass | 强制工具调用失败 |
+| `Qwen3-Omni-30B-A3B-Instruct-4bit` | Qwen3-Omni | pass | pass | pass | pass | pass | |
+| `Nemotron-3-Nano-Omni-30B-A3B-4bit` | Nemotron | pass | pass | pass | pass | pass | |
+| `d1-3B` | LFM2-VL | pass | pass | pass | pass | pass | |
+| `d1-3B-MLX-8bit` | LFM2-VL | pass | pass | pass | pass | pass | |
+| `MiniCPM5-2B-mlx-4Bit` | MiniCPM | pass | pass | pass | pass | untested | 不看图 |
+| `MiniCPM-V-4.6-4bit` | MiniCPM-V | pass | pass | pass | pass | pass | |
+| `MiniCPM-V-4.7-1B-4bit` | MiniCPM-V | pass | pass | pass | pass | pass | |
 
-- **原生语音到语音**在所服务的模型具有 Talker（Qwen3-Omni）时工作。语音路径会复用已加载的模型，而不会另外加载第二份。对其他模型，或设置 `YUNSHU_REALTIME_OMNI=off` 时会关闭，此时 Realtime 会退回“语音转文字、再交给 LLM、再文字转语音”的串联流程。大型 Omni 检查点需要大量统一内存。
-- **类型化决策**只接受 Clef 联合 schema 头。其他决策头系列会被拒绝，把对话模型发送到决策路由会返回错误。
+使用 Gemma 4 E4B 时，把文字放在录音之前，识别更准。
 
-独立语音到语音的模型，或 MiniMax-H3 以外的视频模型，会加载失败并附上说明。缺少额外依赖时，相关路由会报告缺少的依赖，而不是返回占位输出（例如没有 `imagegen` 额外依赖时，`POST /v1/images/generations` 会返回 503）。
+## 系列与功能对照表
 
-## 单模型与多模型服务
-
-`yunshu serve -m <model>` 服务单个模型，并把请求的 `model` 字段视为参考用途。`yunshu serve --models-dir <dir>` 会注册它找到的所有模型并按需加载；每个模型的引擎类型（文本、视觉、音频、图像、决策）按上述检测结果决定。参见[模型](/docs/getting-started/models)。
-
-## 验证模型
-
-在依赖某个检查点之前，请先检查：
-
-1. `yunshu doctor -m <model>` 检查文件夹是否完整、内存是否放得下。
-2. 在 `GET /v1/models` 中查看该模型条目的能力。
-3. 针对你依赖的每项功能（工具调用、JSON schema、流式、停止序列、logprobs、取消），对运行中的服务器发送请求实测。
-
-此表描述的是代码所处理的范围，并不保证某个系列的每个检查点都能配合每项功能工作。
-
-## Inkling-2-Mini(Thinking Machines)
-
-循环式混合专家模型:24 层中间的 12 层每个 token 运行三次,128 个专家、每次路由 8 个,总参数 26.4B、每趟激活 3.4B,上下文 1M token,支持文字与图片输入。以 generic 层运行,引擎内没有该家族的专用代码。
-
-- **权重:**采用原厂 `thinkingmachines/Inkling-2-Mini`(19.5 GB,专家为 NVFP4 与 MXFP8),即无损基准。张量排布不同的社区 MLX 转档不提供服务。
-- **输出:**回复是分帧的消息;服务器将其拆成 `reasoning_content`、`content` 与 `tool_calls`,帧标记不会出现在文字中。
-- **推理:**默认开启。`reasoning_effort` 接受 `none` 到 `max`;`none` 使用模板最低一档,原厂说明这并不会完全关闭推理。请设置 `max_tokens`:模型在长推理时可能陷入循环。
-- **前缀缓存:**RAM 与 SSD 两层。**推测解码:**默认不启用。
-- **内存:**M5 Max 上峰值约 27.6 GB。真实服务器验收(2026-11-30):加载、对话、流式、工具、推理与视觉均通过。
-
-## Qwen4-35B-A3B
-
-默认用检查点的 MTP head 起草。也可以用 DFlash2 草稿模型（把 `YUNSHU_DRAFT` 指向它的目录）；`yunshu tune spec <model>` 在你的机器上测量各种选择。推测解码不会改变输出。
-
-## Qwen3.8-Flash-Next（qwen4_exp）
-
-默认是 `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp`（磁盘 77 GB，n-gram embedding 从 SSD 读取）；`Jundot/Qwen3.8-Flash-Next-oQ3e-mtp`（86 GB）精度更高。`yunshu prepare <model>` 把该表重新封装一次，加快冷启动。内存与速度见[性能实测](/docs/guides/benchmarks)。
-
-较早的 MiniCPM 速度与内存结果、Flash-Next 存储测量和 Omni 缓存记录保留于[模型验证参考](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/MODEL_SUPPORT_2026-12-31.md)，以各自记载的检查点与测试限制为准。
-
-## 相关页面
-
-- [结构化输出](/docs/guides/structured-output)
-- [提示缓存](/docs/guides/prompt-caching)
-- [CLI 参考](/docs/guides/cli)
-- [故障排查](/docs/guides/troubleshooting)
-
-## Family x feature matrix
+这张表由引擎自身的功能清单生成，使用引擎术语。
 
 {/* BEGIN model-table:serving */}
 | feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
@@ -129,6 +140,8 @@ Yunshu 加载 MLX 检查点。它会根据文件夹中的文件和 `config.json`
 | PLE rows from SSD (`ple_ssd_rows`) | engaged | engaged | engaged |
 {/* END model-table:serving */}
 
+## 模型相关设置
+
 {/* BEGIN model-table:settings-models */}
 | setting | default | choices | stability |
 |---|---|---|---|
@@ -142,29 +155,8 @@ Yunshu 加载 MLX 检查点。它会根据文件夹中的文件和 `config.json`
 | `YUNSHU_YARN_FACTOR` | `1.0` |  | stable |
 {/* END model-table:settings-models */}
 
-## 逐检查点测试
+## 下一步
 
-这是已记录的真实服务器测试，并非对所有功能的保证。`not run` 表示没有完成测试，`untested` 表示模型未宣告该能力。MiniCPM 列测于 2026-12-30，其他列为较早的记录。
-
-| Checkpoint | Family and path | Load | Chat | Stream | Tools | Vision | Notes |
-|---|---|---|---|---|---|---|---|
-| `Qwen3.8-27B oQ4e-mtp` | qwen3_5 (round driver, tuned) | not run | not run | not run | not run | not run | 未执行 |
-| `Qwen3.8-27B MLX-4bit (third-party build)` | qwen3_5 (round driver) | not run | not run | not run | not run | not run | 未执行 |
-| `qwen3.8-27b-4bit (kapitsa)` | qwen3_5 (round driver) | not run | not run | not run | not run | not run | 未执行 |
-| `openjev-MLX-4bit` | qwen3_5 (round driver) | pass | pass | pass | pass | untested | 未宣告图片输入 |
-| `Qwen3.5-9B-MLX-4bit` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen3.5-2B-MLX-bf16` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen3.5-0.8B-MLX-bf16` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen2.5-3B-Instruct-4bit` | qwen2 (text-only, round driver) | pass | pass | pass | pass | untested | 未宣告图片输入 |
-| `gemma-4-e4b-it-bf16` | gemma4 (round driver) | pass | pass | pass | pass | pass |  |
-| `gemma-4-e2b-it-4bit` | gemma4 (round driver) | pass | pass | pass | FAIL | pass | 请见下列限制 |
-| `Qwen3-Omni-30B-A3B-Instruct-4bit` | qwen3_omni_moe (round driver) | pass | pass | pass | pass | pass |  |
-| `Nemotron-3-Nano-Omni-30B-A3B-4bit` | nemotron_h_nano_omni (round driver) | pass | pass | pass | pass | pass |  |
-| `d1-3B` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
-| `d1-3B-MLX-8bit` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
-| `Lance-3B-bf16` | qwen2_5_vl image specialist | FAIL | untested | untested | untested | untested | 未宣告图片输入 |
-| `MiniCPM5-2B-mlx-4Bit` | `llama` (generic layer, an OpenBMB model) | pass | pass | pass | pass | untested | 未宣告图片输入 |
-| `MiniCPM-V-4.6-4bit` | `minicpmv4_6` (generic layer) | pass | pass | pass | pass | pass |  |
-| `MiniCPM-V-4.7-1B-4bit` | `minicpmv4_7` (generic layer) | pass | pass | pass | pass | pass |  |
-
-Gemma 4 E2B 4-bit 未通过强制工具测试；E4B 接受 `auto`，但拒绝强制 `tool_choice`。Lance-3B 在该次测试未就绪。Gemma 4 E4B 4-bit 音频输入请把文字放在录音之前：40 段 LibriSpeech 测得文字在前的字错率为 0.052，音频在前为 0.126；原生 mlx-vlm 也相近。
+- [模型：下载与删除](/docs/getting-started/models)
+- [会改变回答的设置](/docs/guides/options)
+- [故障排除](/docs/guides/troubleshooting)

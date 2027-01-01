@@ -1,191 +1,123 @@
 ---
 title: Prompt caching
-description: How Yunshu reuses the KV cache of a shared prompt prefix, how cache hits show up in usage, and which options control memory, SSD storage and precision.
+description: Long conversations reply quickly because Yunshu reuses what the model has already read.
 ---
 
-Agent and chat traffic repeats itself: every turn resends the system prompt, the tool list and the whole conversation so far. Yunshu keeps the attention state (the KV cache) of earlier prompts and, when a new prompt starts with the same tokens, skips the prefill for that part and only processes the new tokens. This lowers time to first token on every turn after the first, and it needs no client changes.
+The longer a conversation gets, the more the model has to read again on every turn. Yunshu remembers what it has already read and reads only what is new, so long chats still start replying quickly. It happens by itself and your program needs no change.
 
-Reuse is **automatic**. The dialect-specific fields below (`cache_control`, `prompt_cache_breakpoint`) are hints and reporting controls on top of the same cache; they are never required.
+This memory is called the prefix cache (APC). A prefix is the beginning of a prompt.
 
-## How the cache works
+## Check that it is working
 
-Every model is served the same way, with one prefix cache.
-
-| Serving path | Serves | Prefix cache | Notes |
-|---|---|---|---|
-| Engine | every model (vision-language and text-only), including the Qwen3.5 family | APC (automatic prefix cache) with exact checkpoints | keyed by the prompt tokens and, for vision and audio input, by the media content. On by default with a RAM budget and an SSD tier |
-
-A hit requires the new prompt to begin with exactly the cached tokens. Changing anything early in the prompt (for example a system reminder that varies per turn) moves everything after it and reduces reuse. For models with recurrent layers (the Qwen3.5 family mixes attention with GatedDeltaNet layers), the engine stores exact checkpoints that hold both the attention KV and the recurrent state at one token position, so a hit restores precisely the state a cold prefill would have produced.
-
-The engine keeps a checkpoint for the end of the system turn (system prompt plus tool list) in addition to checkpoints for the conversation, so a new session that starts with the same system prompt and tools reuses that head. When a conversation grows, the newer checkpoint replaces earlier ones that are prefixes of it, so a long session holds one copy rather than one per turn.
-
-Requests that arrive together with the same long opening (parallel agents, a batch over one document) read it once: the later ones wait for the first one's checkpoint while it keeps moving and the wait is shorter than reading it themselves, then continue from it.
-
-## See cache hits in usage
-
-The standard usage fields of each dialect report how many prompt tokens came from the cache.
-
-| API | Field |
-|---|---|
-| Chat Completions | `usage.prompt_tokens_details.cached_tokens` |
-| Responses | `usage.input_tokens_details.cached_tokens` |
-| Messages | `usage.cache_read_input_tokens` (tokens served from the cache) and `usage.cache_creation_input_tokens` (the cacheable prefix written this turn). `input_tokens` is the remainder, so the three add up to the prompt size |
-
-For streams, the same fields arrive in the usage chunk (chat, with `stream_options: {"include_usage": true}`), the `response.completed` event (Responses) and the Messages usage events.
-
-```json
-{
-  "usage": {
-    "prompt_tokens": 3273,
-    "completion_tokens": 120,
-    "total_tokens": 3393,
-    "prompt_tokens_details": { "cached_tokens": 3264 }
-  }
-}
-```
-
-Yunshu also adds an `x_yunshu` object (and `X-Yunshu-Cached-Tokens`, `X-Yunshu-Cache-Tier` and `X-Yunshu-Cache-Reload-Ms` headers on non-streaming responses) that says which tier served the hit. These are additive fields; SDKs ignore them.
-
-```json
-"x_yunshu": {
-  "cached_tokens": 13867,
-  "cache": { "tier": "ram", "cached_tokens": 13867, "reload_ms": 41.2 }
-}
-```
-
-`tier` is `ram`, `warm`, `ssd` or `none`. `reload_ms` is the time the lookup took, including reading from SSD. With more than one storage tier configured, an `ssd` hit also carries `device`. Fields are `null` when unknown.
-
-### Check it with the OpenAI SDK
+Send two requests that share a long beginning, and look at `cached_tokens`.
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="local")
+notes = "You answer questions about these notes. " + "The meeting is on Friday. " * 600
 
-long_context = "You are a careful assistant. " + "Reference text. " * 600
-for question in ["What is this about?", "Summarize it in one line."]:
+for question in ["When is the meeting?", "Say it in one word."]:
     r = client.chat.completions.create(
-        model="local",
-        messages=[
-            {"role": "system", "content": long_context},
-            {"role": "user", "content": question},
-        ],
+        model="Qwen3.5-9B-MLX-4bit",
+        messages=[{"role": "system", "content": notes}, {"role": "user", "content": question}],
         max_tokens=64,
     )
     print(r.usage.prompt_tokens, r.usage.prompt_tokens_details.cached_tokens)
 ```
 
-The first call reports a small or zero `cached_tokens`; the second reports most of the prompt.
+The first line shows `0` or a small number. The second shows most of the prompt.
 
-## Request fields
+## Make it hit more often
 
-### Anthropic `cache_control`
+The reused part must be exactly the same, from the very first token.
 
-On `POST /v1/messages`, `cache_control: {"type": "ephemeral"}` marks a cache breakpoint on a system block, a message content block or a tool, and a top-level `cache_control` is accepted as an automatic marker. `ttl` may be `"5m"` (default) or `"1h"`; at most four breakpoints are supported.
+1. Keep the system prompt and the tool list unchanged between turns.
+2. Put anything that changes, such as the time or a random id, near the end.
+
+A single change early in the prompt makes everything after it be read again.
+
+## Where to read the numbers
+
+| API | Field with the reused tokens |
+|---|---|
+| Chat Completions | `usage.prompt_tokens_details.cached_tokens` |
+| Responses | `usage.input_tokens_details.cached_tokens` |
+| Messages | `usage.cache_read_input_tokens` |
+
+On Messages, `input_tokens`, `cache_creation_input_tokens` and `cache_read_input_tokens` add up to the prompt size. `cache_creation_input_tokens` is above zero only when you mark breakpoints yourself.
+
+Yunshu also says where the reused part came from. Look for `x_yunshu.cache.tier`, which is `ram`, `warm`, `ssd` or `none`. It is at the top level on Chat Completions and inside `usage` on Messages and Responses. Replies that do not stream also carry the `X-Yunshu-Cached-Tokens` and `X-Yunshu-Cache-Tier` headers.
+
+## Choose how much it keeps
+
+The cache lives in memory first. What does not fit moves to the SSD, and survives a restart.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `YUNSHU_APC_MEMORY_GB` | automatic | memory for the cache, for all models together. `0` turns the cache off. |
+| `YUNSHU_APC_DISK` | on | keep evicted entries on the SSD |
+| `YUNSHU_APC_DISK_DIR` | `~/.yunshu/cache/apc` | where on the SSD |
+| `YUNSHU_APC_DISK_GB` | automatic | largest size. Automatic is a quarter of the disk, at most 64 GiB. |
+| `YUNSHU_APC_DISK_TIERS` | none | more places below the SSD, as `PATH[@GiB]`, comma separated |
+| `YUNSHU_CACHE_RESERVE_GB`, `YUNSHU_CACHE_RESERVE_PCT` | `20`, `10` | free space on the disk the cache never uses. The larger one applies. |
+| `YUNSHU_CACHE_STALE_DAYS` | `7` | unused entries older than this are removed first |
+
+Replacing a model with another version never reuses the old entries.
+
+To see the size on disk and clean up, use the `cache` commands. `gc` only reports until you add `--apply`.
+
+```bash
+yunshu cache status
+yunshu cache gc
+yunshu cache gc --apply
+```
+
+## Mark what to keep
+
+You do not have to mark anything. Use these when your program already sends them, or when you want a breakpoint at an exact place.
+
+On Messages, `cache_control: {"type": "ephemeral"}` marks a system block, a message block or a tool. `ttl` is `5m` or `1h`, and a request can have at most four breakpoints.
 
 ```python
 import anthropic
 
-client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="sk-local")
+client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="local")
+notes = "The meeting is on Friday. " * 600
 
-msg = client.messages.create(
-    model="local",
+r = client.messages.create(
+    model="Qwen3.5-9B-MLX-4bit",
     max_tokens=128,
-    system=[
-        {"type": "text", "text": "<long reference document>", "cache_control": {"type": "ephemeral"}},
-    ],
-    messages=[{"role": "user", "content": "Question about the document."}],
+    system=[{"type": "text", "text": notes, "cache_control": {"type": "ephemeral"}}],
+    messages=[{"role": "user", "content": "When is the meeting?"}],
 )
-print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
+print(r.usage.cache_creation_input_tokens, r.usage.cache_read_input_tokens)
 ```
 
-Behavior to know:
+On Chat Completions and Responses:
 
-- Markers are hints. A request is never rejected because of one. If the model's chat template drops or repeats a marker (Qwen templates remove the reasoning of earlier turns, so a marker on a thinking block disappears), the request is served without explicit checkpoints and the server log names the reason.
-- Markers are mapped through the actual chat template, including native tool definitions, and `cache_creation_input_tokens` and `cache_read_input_tokens` report real checkpoint writes and reads.
+- `prompt_cache_options` takes `{"mode": "implicit" | "explicit", "ttl": "30m"}`.
+- `prompt_cache_breakpoint` on a text part marks the end of that part.
+- `prompt_cache_key` is accepted but changes nothing. Only the prompt itself decides what is reused.
 
-### OpenAI `prompt_cache_*`
+## Keep clients apart, or keep nothing
 
-The OpenAI-style fields are accepted on Chat Completions and Responses.
+Everybody who uses one server shares one cache. A fast reply can then show that someone else sent the same beginning.
 
-| Field | Behavior |
-|---|---|
-| `prompt_cache_key` | <Support status="partial">accepted and passed through; it does not route or partition the cache. Reuse is decided by the prompt tokens alone</Support> |
-| `prompt_cache_retention` | <Support status="partial">accepted; it supplies the default `ttl` for `prompt_cache_options`</Support> |
-| `prompt_cache_options` | <Support status="supported">supported</Support> `{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`. Without it, the default automatic reuse applies |
-| `prompt_cache_breakpoint` on a text content part | <Support status="supported">supported</Support> an explicit breakpoint at the end of that part. It must be on a text part |
+- Send a different `cache_salt` for each user to separate them. Chat Completions, Completions, Responses and Messages accept it.
+- Send the header `X-Yunshu-Cache-Store: off` to use what is cached but save nothing from this request. Responses then also does not store the reply, unless you send `store: true`.
 
-## Keep clients apart: `cache_salt`
+## Save memory at the cost of quality
 
-Requests with different `cache_salt` values share no prefix-cache entry. Send it on Chat Completions, Completions, Responses or Messages when two users of one server must not learn from each other's cache timing; requests without it share as before.
+Reused entries give the same result as reading again. These two options save memory but can change the output, so both are off by default.
 
-## Keep nothing: `X-Yunshu-Cache-Store: off`
+- `YUNSHU_KV_PRECISION=int8` stores the model's working memory in 8 bits.
+- `YUNSHU_APC_WARM=int8` or `int4` keeps older entries in memory in compressed, inexact form. `lossless` compresses without changing output.
 
-With this header a request still reuses what is cached, but leaves nothing of itself behind in any cache: not its prompt, media, tool results or reply. A Responses request that does not name `store` is not stored either; `store: true` in the body still is. Logs are not affected.
+Some models refuse `int8` when they load, and say so.
 
-## Which models are excluded
+## Next
 
-Prefix reuse requires a restorable checkpoint at a prefix boundary. The engine has checkpoint-specific exact-window support (Gemma 4 has dated hit/miss parity receipts); this does not certify every rotating-cache model. See [model support](/docs/guides/model-support) and the loaded model contract.
-
-## Memory and storage options
-
-All settings are in the settings registry; see [Configuration](/docs/guides/configuration) for the full list.
-
-### Automatic prefix cache (APC)
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `YUNSHU_APC_MEMORY_GB` | auto | RAM for the prefix cache in GiB, shared by all loaded models; `0` disables it. Unset: 1 GiB in front of the SSD tier; without the SSD tier, up to half of what is free, at most 32 GiB |
-| `YUNSHU_APC_DISK` | on | SSD tier: checkpoints that RAM evicts (and those still resident at shutdown) are written to disk and read back instead of recomputed. Bit-exact and lossless; the cache survives a restart. Set to `0` for RAM only |
-| `YUNSHU_APC_DISK_DIR` | `~/.yunshu/cache/apc` | where the SSD tier lives; point it at a fast volume to keep the internal disk clean |
-| `YUNSHU_APC_DISK_GB` | auto | size cap of the SSD tier for the whole directory (unset: a quarter of the volume, at most 64 GiB) |
-| `YUNSHU_APC_DISK_TIERS` | unset | further storage tiers below the SSD directory (an external SSD, an HDD, a NAS mount), each `PATH[@GiB]`; volumes are profiled at startup and ordered by measured read speed |
-| `YUNSHU_APC_WARM` | `off` | an extra RAM tier for evicted checkpoints: `lossless` (compressed, bit-exact) or the lossy `int8` / `int4` |
-| `YUNSHU_APC_DISK_CHUNKS` | on | long conversations (32768 tokens or more) are stored on the SSD as shared chunks, so the next turn writes only what is new and the tier keeps one copy of a conversation instead of one per turn. A restored prompt is identical to the stored one. `0` stores one file per checkpoint. Not used with `YUNSHU_APC_DISK_TIERS` |
-| `YUNSHU_CACHE_RESERVE_PCT`, `YUNSHU_CACHE_RESERVE_GB` | `10`, `20` | free space on the volume that no cache write may use |
-| `YUNSHU_CACHE_STALE_DAYS` | `7` | namespaces unused this long, or whose model changed, are removed first |
-
-SSD states are namespaced by the checkpoint's weights, so replacing a model in place never reads stale states.
-
-### Very long prompts on the SSD
-
-When a long conversation (hundreds of thousands of tokens) has been moved to the SSD, the next turn reads it back instead of prefilling it again, as long as the read fits in the memory that is free; a lookup for a prompt of 32768 tokens or more also waits a few seconds for a checkpoint that is still being written, so a fast follow-up turn finds it. When memory is too tight even for that, the prompt is prefilled from scratch, which is correct but slower. `x_yunshu.cache.tier` shows `ssd` for a restored prompt.
-
-### Manage the SSD caches
-
-```bash
-yunshu cache status        # size, cap and problems of each SSD cache
-yunshu cache gc            # dry run: report stale or corrupt entries
-yunshu cache gc --apply    # delete them and trim to the size cap
-```
-
-`yunshu doctor` also prints the cache directory, its size and the free space.
-
-## Lossless by default, lossy by choice
-
-Reuse of an exact checkpoint, from RAM or from SSD, gives the same state a cold prefill would. The options below trade output quality for memory. They are user options with a lossless default, and nothing enables them for you.
-
-| Setting | Effect |
-|---|---|
-| `YUNSHU_KV_PRECISION` | Qwen3.5-family rows on the packed layer: `int8` stores the KV as int8 codes with a per-group scale, about half the memory and read bandwidth. Default `bf16`. Flash-Next and generic-layer models refuse it at load |
-| `YUNSHU_APC_WARM` = `int8` or `int4` | keep evicted checkpoints quantized in RAM; a hit restores dequantized K/V, so output can differ from a cold prefill. The SSD tier keeps exact states |
-
-## Support
-
-| Capability | Status |
-|---|---|
-| Automatic prefix reuse | <Support status="supported">supported</Support> |
-| `cached_tokens` and `cache_read_input_tokens` in usage | <Support status="supported">supported</Support> |
-| `cache_control` on `system` blocks | <Support status="supported">supported</Support> |
-| `cache_control` on message blocks and tools | <Support status="partial">as far as the chat template keeps the marker</Support> |
-| `prompt_cache_key` | <Support status="partial">accepted, no effect</Support> |
-| `prompt_cache_options`, `prompt_cache_breakpoint` | <Support status="partial">explicit breakpoints on text parts</Support> |
-| Prefix cache for sliding-window models | <Support status="partial">where the cache restores exactly (for example Gemma 4)</Support> |
-| Named cached-content objects (Gemini-style `cachedContents`) | <Support status="unsupported">not provided</Support> |
-
-## Related
-
-- [Messages](/docs/api/messages), [Chat Completions](/docs/api/chat-completions) and [Responses](/docs/api/responses)
-- [Architecture](/docs/developers/architecture)
+- [Chat Completions](/docs/api/chat-completions)
+- [Messages](/docs/api/messages)
 - [Configuration](/docs/guides/configuration)
-- [Model support](/docs/guides/model-support)

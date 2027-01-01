@@ -1,59 +1,80 @@
 ---
 title: MiniCPM-o 5.5
-description: 读得懂文字、图片、视频和语音，用文字或语音回答的模型。
+description: 一个模型看文字、图片、视频和录音，能开口回答，还能边说边听。
 ---
 
-MiniCPM-o 5.5 是 35B 的专家混合（MoE）模型，读文字、图片、视频和语音，用文字或语音回答（中文和英文）。许可：Apache-2.0。加载后约占 22 GB 内存，说话时约 24 GB。
+MiniCPM-o 5.5 一个模型就能承担整段对话。它看文字、图片、视频和录音，用文字回答，或用中文、英文说出来。许可是 Apache-2.0。
 
-它能边说边听，见[实时对话](/docs/guides/live-talk)。
+加载后大约占 22 GB 内存，说话时约 24 GB。它也能边说边听，就是[实时对话](/docs/guides/live-talk)。
 
 ## 获取模型
 
-把官方版本（73 GB 的 bf16 分片；磁盘上一次只需要一个分片）转成 4-bit，再加上声音。在源码目录里运行：
+你要在自己的 Mac 上把官方权重转换一次。官方版本约 73 GB，磁盘上一次只需要放其中一块。下面的命令要在[源码目录](https://github.com/YuhuanStudio/Yunshu)里执行。
+
+1. 把 `openbmb/MiniCPM-o-5_5` 下载到一个文件夹。
+2. 转成 4-bit 模型。
+3. 加上声音。你指定为 `RELEASE_VOICE_DIR` 的官方文件夹要有 `token2wav_causal_vocoder`，以及 `ref_audio_zh.wav`、`ref_audio_en.wav` 两段录音。
 
 ```bash
-python scripts/convert_minicpm_o.py openbmb-MiniCPM-o-5_5/ MiniCPM-o-5_5-4bit/
-python scripts/convert_minicpm_voice.py RELEASE_VOICE_DIR MiniCPM-o-5_5-4bit/
-yunshu serve -m MiniCPM-o-5_5-4bit
+uv sync --extra vision --extra audio
+hf download openbmb/MiniCPM-o-5_5 --local-dir MiniCPM-o-release
+uv run python scripts/convert_minicpm_o.py MiniCPM-o-release/ MiniCPM-o-5_5-4bit/
+uv run --with onnx --with onnxruntime --with torch \
+  python scripts/convert_minicpm_voice.py RELEASE_VOICE_DIR MiniCPM-o-5_5-4bit/
+uv run yunshu serve -m MiniCPM-o-5_5-4bit
 ```
 
-`RELEASE_VOICE_DIR` 放官方的 `token2wav_causal_vocoder` 文件夹和两段参考录音。转换声音需要 `onnx` 和 `onnxruntime`，提供服务不需要。
+给第一个转换脚本加上 `--delete-source-shards`，每转完一块就删掉下载的那一块。
 
-## 图片
+## 在主控台里用
+
+打开 `http://127.0.0.1:8100/console/`，选这个模型。
+
+- 附上图片、视频或录音来提问。
+- 开启 **朗读回答**，边写边听。
+- 在空白消息框里点圆形按钮，开始[实时对话](/docs/guides/live-talk)。
+
+两个声音分别是中文和英文的参考声音，点 **试听** 可以听。
+
+## 用程序问图片
 
 ```bash
-curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
+curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
   "model": "MiniCPM-o-5_5-4bit",
   "messages": [{"role": "user", "content": [
     {"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}},
-    {"type": "text", "text": "这里写了什么？"}]}]}'
+    {"type": "text", "text": "这上面写了什么？"}]}]}'
 ```
 
-一条消息可以放多张图片，之前轮次的图片也能继续追问。
+一条消息可以放多张图，前几轮的图也仍是对话的一部分。
 
-## 视频
+## 问视频
 
-`video_url` 会转成一张张带时间标记的图片，因此可以问什么时候发生了什么。整段视频最多均匀取八帧，比帧间隔更短的事情可能看不到。视频里的声音不会被听到。
+传 `video_url` 部分。模型看到的是视频里的画面，每张带时间，所以可以问什么时候发生了什么。
 
-## 语音回答
+有声音的视频，声音也听得到。视频会切成一张画面接一段声音的片段，大约每秒一段、最多 64 段，声音最长十分钟。没有声音的视频最多取八张画面。
+
+## 让它开口回答
 
 ```bash
-curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
+curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
   "model": "MiniCPM-o-5_5-4bit",
   "modalities": ["text", "audio"],
-  "audio": {"voice": "en", "format": "wav"},
-  "messages": [{"role": "user", "content": "Say hello and count to five."}]}'
+  "audio": {"voice": "zh", "format": "wav"},
+  "messages": [{"role": "user", "content": "打个招呼，然后从一数到五。"}]}'
 ```
 
-`voice` 可选 `zh` 或 `en`；控制台把它们列为中文与英文参考声音，都可以试听。`stream: true` 时，声音以 24 kHz PCM16 在回答生成的同时发送。`/v1/omni/speech/stream` 和 Realtime API 使用相同的声音。
+`voice` 是 `zh` 或 `en`。设 `stream: true` 时，声音以 24 kHz 的 16-bit PCM 边写边发。[Realtime API](/docs/api/realtime) 用的是同样两个声音。
 
-## 工具与前缀缓存
+## 做不到的事
 
-`tools` 用法和其他模型一样。含图片、视频或音频的对话，下一轮会复用已经算过的部分。
+- 只有官方附带的两个声音，不能换成你的。
+- 长视频里很短的瞬间，可能刚好落在两张画面之间。
 
-## 限制
+工具的用法和其他模型一样。含图片或声音的对话，下一轮不用重读前面的部分。
 
-- 语音只会逐字写下来，不会翻译。
-- 只有官方的两种声音，不能使用自己的声音。
-- 一段视频最多取八帧，声音会忽略。
-- 不支持一个请求里跑多段独立对话：同时发多个请求，服务器会并行处理。
+## 下一步
+
+- [实时对话](/docs/guides/live-talk)
+- [多模态输入](/docs/guides/multimodal)
+- [模型](/docs/getting-started/models)

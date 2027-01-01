@@ -1,31 +1,76 @@
 ---
-title: Debugging and observability
-description: One switch turns on the debug routes, host telemetry, serve log, audit log, token ids and generation capture; the console then shows every panel and compares the engine's request state with what it displays.
+title: Find out why a request behaved that way
+description: Follow one request, read the logs, and turn on observe mode to see what the engine itself reports.
 ---
 
-`yunshu serve --observe` (or `YUNSHU_OBSERVE=1`) turns on every observability feature you did not set yourself. Use it for any engine you want to supervise: problems show up in the engine's own numbers instead of being guessed from a page.
+When a reply is slow, cut short or wrong, start with the request itself. Then read the logs. Turn on observe mode if you need to see inside the engine.
 
-## What it turns on
+## Follow one request
 
-| Setting | Under observe | What it costs |
-| --- | --- | --- |
-| `YUNSHU_DEBUG_ROUTES` | on: the `/debug/*` routes (engine, system, requests, kv-cache, spec-decode, memory) | Reads only; nothing on the decode path |
-| `YUNSHU_TELEMETRY` | `on` (the sampler's only mode; 1 Hz) | A small, consistent follow-up TTFT cost: +1.8% (about 11 ms) at 1K prose on 27B, decode identical within noise; see [Host telemetry](/docs/guides/telemetry) |
-| `YUNSHU_SERVE_LOG` | on, in `~/.yunshu/logs` | One numbers-only JSON line per finished request, size-capped and rotated |
-| `YUNSHU_AUDIT_LOG_FILE` | `~/.yunshu/logs/audit.log` | One line per audited operation |
-| `YUNSHU_REPLAY_TOKEN_IDS` | on: exact `token_id` in requested logprobs | A few bytes per logprob token |
-| `YUNSHU_DEBUG_STREAM_CAPTURE` | `~/.yunshu/logs/stream_capture.jsonl` | One JSON line per generation (token ids and text pieces); grows without bound, so clear it when you are done |
+Give the request a name with `X-Request-Id`. The same name appears in the response, the log and the error.
 
-A value you set yourself always wins, whatever its source (flag, environment, config file), and `yunshu config` shows the others with source `observe`. Keep observe off for speed benchmarks: telemetry is a measurable cost, and speed numbers taken with it on are not comparable with numbers taken with it off.
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" -H "X-Request-Id: check-1" \
+  -d '{"model": "mlx-community/Qwen3.5-9B-MLX-4bit", "messages": [{"role": "user", "content": "Hello"}]}'
+```
 
-## Who may read `/debug/*`
+- While it runs, `GET /v1/requests/check-1` says whether it is queued, reading the prompt or writing.
+- After it ends, `GET /v1/yunshu/requests/recent` lists finished requests with the time of each step.
+- The answer's `x_yunshu` field shows the time to the first token, the tokens reused from the cache and the speed.
 
-The same rule as before: the token (`YUNSHU_AUTH_TOKEN`) or `YUNSHU_AUTH_DISABLED`. Under observe, an engine **without** a token also answers `/debug/*` to clients on this Mac (loopback) only; a request from the network, or one that carries a proxy header such as `X-Forwarded-For`, is refused. With a token set, the token is always required. Never expose `/debug` on `0.0.0.0` without one.
+The console's **Requests** page shows the same, with a timeline for each request.
 
-## In the console
+## Read the logs
 
-When the attached engine reports observe mode (`observe: true` in `/v1/yunshu/status`):
+| How you started Yunshu | Where the log is |
+|---|---|
+| `yunshu serve` | The terminal |
+| Login service | `yunshu service logs -f`, or `~/Library/Logs/Yunshu/yunshu.log` |
+| Console | The **Logs** page under **Engine** |
 
-- Diagnostics shows every group (host, requests, KV and prefix cache, decode, memory) and says that observe mode is on; if `/debug` cannot be read it says so instead of showing nothing.
-- The Requests page opens its **Debug data** section. For each in-flight request it shows, one above the other, what the page displays and what the engine's `/debug/requests` reports: phase, prefill progress in tokens, generated tokens, and the admit and first-token times. A value that disagrees is marked red; a request `/debug` does not know is greyed. The switch hides the section; your choice is remembered in this browser.
-- The speculation panel and the host panel read their counters from the same routes.
+For more detail, start with `yunshu serve --log-level debug`, or set `YUNSHU_LOG_LEVEL` to `DEBUG`.
+
+## Turn on observe mode
+
+```bash
+yunshu serve --observe
+```
+
+Observe mode turns on the settings below. A value you set yourself is kept, and `yunshu config` marks the others as coming from `observe`.
+
+| Setting | What you get |
+|---|---|
+| `YUNSHU_DEBUG_ROUTES` | The `/debug/*` pages |
+| `YUNSHU_TELEMETRY` | Power and temperature [readings](/docs/guides/telemetry) |
+| `YUNSHU_SERVE_LOG` | One line of numbers per finished request, in `~/.yunshu/logs/serve_log.jsonl` |
+| `YUNSHU_AUDIT_LOG_FILE` | A list of administrative actions, in `~/.yunshu/logs/audit.log` |
+| `YUNSHU_REPLAY_TOKEN_IDS` | A `token_id` on each entry of requested `logprobs` |
+
+Observe mode records no prompts and no replies. Leave it off when you measure speed, because the readings can slightly delay the first token.
+
+## Read the debug pages
+
+The server answers the debug pages at the same address, for example `/debug/engine`.
+
+The most useful ones are `/debug/requests`, `/debug/system`, `/debug/kv-cache`, `/debug/spec-decode`, `/debug/memory-guard` and `/debug/all`.
+
+With a token or keys set, send the token or a key with the admin scope. Without a token, observe mode answers only this Mac. It refuses requests from the network and requests that came through a proxy.
+
+In observe mode the console says so on the **Diagnostics** page. The **Requests** page gains a **Debug data** section. It puts what the page shows next to what `/debug/requests` reports, and marks a difference in red.
+
+## Capture the text of replies
+
+Set `YUNSHU_DEBUG_STREAM_CAPTURE` to a file path when a delivered reply does not match what the model wrote. The engine appends one line per reply with the token ids and the text pieces.
+
+<Callout type="warn" title="This file holds full replies">
+Anyone who reads the file reads your conversations. Only your user account can open it. Turn the setting off and delete the file when you are done.
+</Callout>
+
+At 64 MiB the file is renamed with `.1` at the end, replacing the older one.
+
+## Next
+
+- [Troubleshooting](/docs/guides/troubleshooting)
+- [Watch the server](/docs/guides/telemetry)
+- [Extensions](/docs/api/extensions)

@@ -1,87 +1,121 @@
 ---
 title: 代码执行
-description: 启用 Anthropic code_execution 工具，让模型编写的命令在你的 Mac 上于 sandbox-runtime 内运行，并了解其容器、文件与限制。
+description: 让模型在你 Mac 的沙箱里运行代码，并传入、取回文件。
 ---
 
-Anthropic 的 `code_execution_20250522`、`_20250825`、`_20260120` 与 `_20260521` 工具会在这台机器上、Anthropic 的 [sandbox-runtime](https://github.com/anthropics/sandbox-runtime)（`srt`）内运行。此功能默认为关闭。沙箱如何构建，请见[代码执行沙箱](/docs/internals/code-execution-sandbox)。
+代码执行让模型在你的 Mac 上编写并运行代码，再根据输出回答。它可以做计算、处理你发给它的文件，也能把文件交还给你。这个功能默认关闭。
 
-## 启用
+代码在沙箱里运行，也就是一个隔离的空间，只能改动自己的工作文件夹。
 
-<Steps>
-<Step>
+## 开启功能
 
-安装沙箱运行环境。需要 Node 22.12 或更新版本，`srt` 是可选依赖。
+1. 安装 Node.js 22.12 或更新版本，再安装沙箱运行时。
 
 ```bash
 npm install -g @anthropic-ai/sandbox-runtime
 ```
 
-</Step>
-<Step>
-
-启用代码执行并启动服务：
+2. 先检查，再开启功能启动服务器。`yunshu doctor` 里有一行叫 **code execution**。
 
 ```bash
-yunshu serve -m <model> --set code_execution=1
+yunshu doctor
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --set code_execution=1
 ```
 
-</Step>
-<Step>
+在控制台，打开**对话**，打开 **+** 菜单，启用**代码解释器**。
 
-运行 `yunshu doctor`，查看“code execution”那一列，会显示 `srt` 版本与自我测试结果。
+## 从程序请求运行代码
 
-</Step>
-</Steps>
+在 Messages API 中声明这个工具，不需要 beta 头。
 
-| 设置 | 默认 | 意义 |
-|---|---|---|
-| `YUNSHU_CODE_EXECUTION` | `false` | 提供此工具。关闭时：声明它的请求会得到指出此设置的 `400`。开启但没有 `srt` 时：返回 `503`（`api_error`）并附安装命令。命令绝不会在 `srt` 之外运行。 |
-| `YUNSHU_CODE_EXECUTION_ROOT` | `~/.yunshu/sandbox` | 每个容器一个子目录，权限 0700。 |
-| `YUNSHU_CODE_EXECUTION_TIMEOUT` | `60.0` 秒 | 每次调用的挂钟时间（同时也是 CPU 时间上限）；超时为 `execution_time_exceeded`。 |
-| `YUNSHU_CODE_EXECUTION_MEMORY_MB` | `2048` | 该次调用整个进程组的常驻内存，每 100 ms 采样一次；超过就终止该调用。 |
-| `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` | 未设置 | 沙箱可连接的主机，以逗号分隔（`example.com`、`*.example.com`、`host:443`）。未设置：完全没有网络，包含 loopback。 |
-| `YUNSHU_CODE_EXECUTION_TTL_MIN` | `20.0` | 容器闲置多少分钟后，连同其文件一并删除。 |
+```bash
+curl http://localhost:8000/v1/messages \
+  -H 'Content-Type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "max_tokens": 2048,
+    "tools": [{"type": "code_execution_20250825", "name": "code_execution"}],
+    "messages": [{"role": "user", "content": "Use Python to add the primes below 1000."}]
+  }'
+```
 
-## 从 Messages API 使用
-
-在 [Messages](/docs/api/messages) 请求中声明此工具，不需要 beta 标头：
+响应会列出运行了什么、输出了什么，以及答案：
 
 ```json
-{"type": "code_execution_20250825", "name": "code_execution"}
+{
+  "content": [
+    {"type": "server_tool_use", "id": "srvtoolu_...", "name": "bash_code_execution", "input": {"command": "python3 -c '...'"}},
+    {"type": "bash_code_execution_tool_result", "tool_use_id": "srvtoolu_...",
+     "content": {"type": "bash_code_execution_result", "stdout": "76127\n", "stderr": "", "return_code": 0, "content": []}},
+    {"type": "text", "text": "The sum is 76127."}
+  ],
+  "container": {"id": "...", "expires_at": "..."}
+}
 ```
 
-模型会得到两个子工具：`bash_code_execution` 与 `text_editor_code_execution`（`view`、`create`、`str_replace`）。响应会按 Anthropic 文档带有 `server_tool_use` 块，以及 `bash_code_execution_tool_result` 或 `text_editor_code_execution_tool_result` 块。流式输出的方式相同：子工具输入以 `input_json_delta` 发送，每个结果块则整个放在一个 `content_block_start` 中。响应也带有 `container: {id, expires_at}`（流式输出时位于 `message_delta.delta`）。
+Responses API 用 `code_interpreter`。托管版的 `shell` 工具（`"environment": {"type": "container_auto"}`）也可以。
 
-- **容器。** 将 `container: "<id>"`（或 `{id}`）返回即可保留工作目录。未知或已过期的 id 会是 `400`。容器在闲置 TTL 后删除，总量上限为 2 GiB（最旧的先删）。
-- **文件。** `container_upload` 内容块会把 [Files API](/docs/api/files) 的文件复制到工作目录。每次 bash 调用都有全新的 `$OUTPUT_DIR`；其顶层文件会变成 Files API 条目，以 `bash_code_execution_output {file_id}` 返回（用 `GET /v1/files/{id}/content` 下载）。若输出文件被 Files 存储拒绝（磁盘低于可用空间保留量，或存储已满），不会被悄悄丢弃：结果的 stderr 会列出文件名、大小、原因与仍需的空间。
-- **输出限制。** stdout 与 stderr 各自在 64 KiB 截断（并标记）。stdout 与 stderr 合计超过 1 MiB 的调用会被终止（`output_file_too_large`）。后台进程会随该次调用结束。命令看到的环境变量只有 `PATH`、`HOME`（容器）、`TMPDIR`、`OUTPUT_DIR` 与区域设置变量，绝不包含服务器的环境。
+```bash
+curl http://localhost:8000/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "input": "Use Python to add the primes below 1000.",
+    "tools": [{"type": "code_interpreter", "container": {"type": "auto"}}]
+  }'
+```
 
-## Python、REPL 状态与程序化工具调用
+## 在请求之间保留文件和状态
 
-`20250522` 只有一个 Python 工具（`code_execution`，每次调用全新进程）。`20250825` 有 bash 与文本编辑器（客户端工具在 `allowed_callers` 列出代码执行调用者时再加 Python，同样每次全新）。`20260120` 与 `20260521` 三者皆有，且 Python 进程与容器同生命周期：变量与 import 在调用之间保留。超时、内存超限、输出超过 1 MiB、闲置 10 分钟、删除容器，或超过四个容器各持有一个进程时，进程会被杀掉并干净地重启。
+每个响应都会给出 container，也就是代码运行时的工作文件夹。把它的 id 带回去就能接着用：Messages 用 `"container": "<id>"`，Responses 把 `{"type": "auto"}` 换成这个 id。
 
-工具若设 `"allowed_callers": ["code_execution_20260120"]`，就成为解释器中的 `async` Python 函数。代码 await 它时，该回合以 `stop_reason: "tool_use"` 结束，每个调用一个带 `caller: {type, tool_id}` 的 `tool_use` 块。带着 `container` 把结果送回，响应就接着给出 `code_execution_tool_result`。cell 最多等待 270 秒；单个 cell 最多 256 次调用。
+container 闲置 20 分钟后会连同文件一起删除。
 
-## OpenAI Responses 与容器
+- 要给代码一个文件，先用 [Files API](/docs/api/files) 上传。然后在 Messages 中加一个 `container_upload` 块，或在 Responses 的 container 里列出 `file_ids`。
+- 要取回文件，让代码把它保存下来。Messages 用 `$OUTPUT_DIR` 目录，响应里会有可下载的文件 id。
+- Responses 的工作文件夹也叫 `/mnt/data`，文件会以引用的形式附在回答里。
 
-同一个设置下，[Responses](/docs/api/responses) 请求可声明 `{"type": "code_interpreter", "container": {"type": "auto"}}`（或 `cntr_` id）与托管的 `{"type": "shell", "environment": {"type": "container_auto"}}`。响应有 `code_interpreter_call`、`shell_call`、`shell_call_output` 项目、对应的流式事件，以及代码生成的文件的 `container_file_citation` 注解；后台模式也可用。容器有 OpenAI containers API（`/v1/containers`，含文件）；`expires_after`、`memory_limit`、`network_policy` 只能缩小上述设置。详见[服务器端工具](/docs/api/server-tools)。
+使用 `code_execution_20260120`、`_20260521` 和 `code_interpreter` 时，Python 会话的变量跨调用保留。较旧的工具版本只保留文件。
 
-## 沙箱允许什么
+## 让代码调用你自己的工具
 
-- **写入：** 仅限容器目录。
-- 读取只允许容器、请求附档、直译器前缀与唯读系统根目录（`/usr`、`/System`、`/Library`、`/dev`、`/etc`）。共用临时目录、`/opt`、使用者文件与其他容器不可读取。
-- **网络：** 除非列出，否则没有。loopback 永远无法连接，且允许的名称无法解析到私有网段。
-- **其他：** Unix socket、Apple Events 与 `open` 皆关闭。
+在你的工具上加 `"allowed_callers": ["code_execution_20260120"]`。模型写的代码就能把它当作 Python 函数 `await`，需要时可调用多次。你的程序会收到常规的 `tool_use` 块，把结果连同 `container` 发回即可。
 
-违规事件只以元数据记录（容器 id、返回码、字节数）；命令、输出与文件内容绝不写入日志。
+## 限制
 
-<Callout type="warn">
-允许的域名清单不会检查流量内容。允许像 `github.com` 这样覆盖面广的主机仍可能泄露数据，所以请让清单尽量短。
+| 限制 | 数值 | 设置 |
+|---|---|---|
+| 每次运行时间 | 60 秒 | `YUNSHU_CODE_EXECUTION_TIMEOUT` |
+| 每次运行内存 | 2048 MB | `YUNSHU_CODE_EXECUTION_MEMORY_MB` |
+| 闲置多久后删除 | 20 分钟 | `YUNSHU_CODE_EXECUTION_TTL_MIN` |
+| 可访问的主机 | 无 | `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` |
+| container 位置 | `~/.yunshu/sandbox` | `YUNSHU_CODE_EXECUTION_ROOT` |
+| 模型能看到的输出 | stdout、stderr 各 64 KiB | |
+| 超过即中止运行的输出量 | 1 MiB | |
+| 单个 container 的文件 | 1 GiB | |
+| 所有 container 的文件 | 2 GiB，先删最旧的 | |
+
+## 代码做不到的事
+
+- 不能写到 container 以外。
+- 不能读你的主目录、密钥、其他磁盘或其他 container。它能读自己的 container、你给的文件、Python 和系统文件夹。
+- 没有网络，连你自己的 Mac 也访问不到，除非你列出主机。本机和局域网地址始终被阻止。
+
+<Callout type="warn" title="列入清单的主机就是一扇敞开的门">
+Yunshu 不检查发往允许主机的内容。模型写的代码可能把你的文件发过去。清单要短、要具体。
 </Callout>
 
-## 与 Anthropic 容器的差异
+## 与托管版本的差异
 
-- 是 macOS，不是 Linux x86_64。Python 是 Yunshu 所使用的解释器（仅标准库，没有 pandas 或 numpy）。
-- 没有 Content Credentials。
-- 没有 Content Credentials、容器 skills 与 OpenAI 的 `programmatic_tool_calling`。
-- 沙箱在 macOS 的 `sandbox-exec` 下运行，Apple 已将它标为弃用；`srt` 是 0.0.x 版本（已测试：0.0.81）。
+- 代码在 macOS 上运行，不是 Linux。
+- Python 只有标准库，没有 numpy 或 pandas。
+- 不支持 container skills。
+- 功能未开启时请求返回 `400`，缺少沙箱运行时返回 `503`。代码绝不会在沙箱外运行。
+- 没有设置 token 或 API 密钥时，局域网里的其他电脑会被拒绝。
+
+## 下一步
+
+- [服务器端工具](/docs/api/server-tools)
+- [沙箱的实现](/docs/internals/code-execution-sandbox)
+- [Files API](/docs/api/files)

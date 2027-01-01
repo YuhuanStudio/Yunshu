@@ -1,109 +1,70 @@
 ---
 title: 代码执行沙箱
-description: Anthropic code_execution 服务器工具如何在 sandbox-runtime（srt）中运行模型编写的命令，并受文件、网络、时间、内存与输出限制。
+description: 模型写的代码怎样被限制在专属文件夹里，没有网络，并受时间、内存和输出量限制。
 ---
 
-Anthropic 的 `code_execution` 工具让模型在提供服务的机器上运行命令并编辑文件。只有在沙箱内才可以接受这样做。本页说明 Yunshu 如何构建这个沙箱、它限制什么，以及该工具如何在 API 中公开。如何开启并从客户端使用，请见[代码执行指南](/docs/guides/code-execution)。
+开启代码执行后，模型可以在你的 Mac 上运行命令。Yunshu 让它们在沙箱里运行，只能写自己的文件夹。开启和使用方法见[代码执行指南](/docs/guides/code-execution)。
 
-## 它做什么
-
-代码位于 `python/yunshu_gateway/sandbox/`，并由 `server_tools/runtime.py` 与 `server_tools/anthropic_loop.py` 接入为服务器工具。
-
-- **`srt.py`** 在 `PATH` 或 `~/.yunshu/srt` 下寻找 Anthropic 的 `sandbox-runtime` CLI（`srt`，选用，需要 Node 22.12 或更新版本），并为一个容器构建它的设置。这些都是纯函数，不需要 `srt` 也能测试。
-- **`supervisor.py`** 在墙钟时间、CPU、内存与输出限制下运行一条命令，这些是 `srt` 不提供的。
-- **`containers.py`** 为每个容器保留一个工作区目录，带有闲置过期与总大小上限。
-- **`executor.py`** 把一次工具调用变成沙箱进程。`bash_code_execution` 在 `srt` 下运行；`text_editor_code_execution`（`view`、`create`、`str_replace`）在进程内运行，路径被限制在容器内。
-
-模型在一个声明的工具之下最多看到三个子工具：`bash_code_execution`、`text_editor_code_execution` 与 `code_execution`（Python）。提供哪些取决于声明的版本——`code_execution_20250522` 只有 Python，且每次调用使用新的解释器；`code_execution_20250825` 是 bash 与文本编辑器，并在请求允许代码调用客户端工具时加上 Python；`code_execution_20260120` 及之后是三者齐备，且解释器的状态在容器内跨调用保留。在 `allowed_callers` 中列出 `code_execution_*` 的客户端工具只提供给代码调用，不直接提供给模型。服务器运行工具循环，并像官方 API 一样返回 `server_tool_use` 与结果区块。
-
-## 为什么这样设计
-
-有两层保护主机。`srt` 使用 macOS 的 `sandbox-exec` 做文件与网络隔离。Yunshu 补上 `srt` 缺少的部分，因为 macOS 不强制 `RLIMIT_AS`，而 `RLIMIT_NPROC` 会统计该用户的所有进程，所以两者都不使用：由 supervisor 采样整棵进程树的常驻大小，超出时终止它，并在之后清扫整个会话，不留下任何守护进程。包开头的规则是绝对的：任何命令都不会在 `srt` 之外运行。如果 `srt` 缺失或无法运行，请求会失败（`SandboxUnavailableError`），而不是不加沙箱地运行。
+## 包住一条命令的三层
 
 ```mermaid
-sequenceDiagram
-    participant M as Model
-    participant L as Server tool loop
-    participant E as CodeExecutor
-    participant S as Supervisor
-    participant R as srt sandbox
-    M->>L: bash_code_execution call
-    L->>E: run in container
-    E->>S: command with limits
-    S->>R: srt --settings container.json
-    R-->>S: stdout, stderr, exit code
-    S-->>E: result or killed for limit
-    E-->>L: result block and files
-    L-->>M: tool result
+flowchart LR
+  M["模型要求执行"] --> E["执行器"]
+  E --> S["监督器：时间、内存、输出"]
+  S --> R["srt：文件与网络"]
+  R --> C["容器文件夹"]
 ```
 
-## 策略：沙箱允许什么
+- **srt** 是 Anthropic 的 `sandbox-runtime`，需单独安装，要求 Node 22.12 或更高。它用 macOS 的沙箱机制限制文件和网络。
+- **监督器**执行 srt 没有的限制：它盯着整棵进程树，超限就整组结束。
+- **容器**是在多次调用之间保留的文件夹，位于 `~/.yunshu/sandbox` 下。
 
-`build_settings` 为一个容器目录产生策略：
+没有脱离沙箱运行的退路。srt 不可用时，请求收到 `503`。功能关闭时，要求使用它的请求收到 `400`。
+
+## 代码能访问什么
 
 | 范围 | 规则 |
 |---|---|
-| 写入 | 仅限容器目录（`work/`、`home/`、`tmp/` 与每次调用独立的 `out/`） |
-| Reads | 读取只允许容器、请求附档、直译器前缀与唯读系统根目录（`/usr`、`/System`、`/Library`、`/dev`、`/etc`）。共用临时目录、`/opt`、使用者文件与其他容器不可读取。 |
-| 网络 | 除非列出主机，否则没有网络。回环地址永远无法访问（`allowLocalBinding` 为 false），允许的名称也不能解析到私有网段（`10/8`、`172.16/12`、`192.168/16`、`100.64/10`、`fc00::/7`）。 |
-| 其他 | Unix socket、Apple Events 与 `open` 均关闭 |
-| 环境 | 命令只看得到 `PATH`、`HOME`（指向容器）、`TMPDIR`、`OUTPUT_DIR` 与语言区域变量，绝不会看到服务器的环境 |
+| 写入 | 只有容器文件夹 |
+| 读取 | 容器、Python，以及 `/usr`、`/System` 等只读系统目录 |
+| 你的文件 | 读不到，包括 `~/.yunshu` 和其他容器 |
+| 网络 | 没有，除非你列出主机 |
+| 环境变量 | 只有 `PATH`、`HOME` 等少数几个，没有服务器的环境 |
 
-允许域名列表不会检查流量：允许范围宽泛的主机仍可能泄漏数据，所以请让列表保持简短。
+主机清单用 `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` 设置。本机和私有网段地址仍然封锁。
+
+<Callout type="warn" title="放行的主机能收到数据">
+沙箱不检查流量内容。代码读得到的任何东西，都能发到你放行的主机。
+</Callout>
 
 ## 限制
 
-| 限制 | 值 | 来源 |
-|---|---|---|
-| 每次调用的墙钟时间（同时也是 CPU 时间限制） | `YUNSHU_CODE_EXECUTION_TIMEOUT`，60 s；超出后为 `execution_time_exceeded` | 设置 |
-| 内存 | `YUNSHU_CODE_EXECUTION_MEMORY_MB`，2048；整棵进程树的常驻大小，每 100 ms 采样一次，超出即终止 | 设置 |
-| stdout 与 stderr | 各 64 KiB，截断并标记 | `supervisor.py` |
-| 输出总量（stdout 加 stderr） | 一次调用超过 1 MiB 就会被终止（`output_file_too_large`） | `supervisor.py` |
-| 命令写入的单个文件大小 | 256 MiB（`RLIMIT_FSIZE`） | `supervisor.py` |
-| 并发调用 | 2（`MAX_CONCURRENT`） | `executor.py` |
-| 所有容器合计 | 2 GiB（`MAX_TOTAL_BYTES`），最旧的先被移除 | `containers.py` |
-| 容器闲置过期 | `YUNSHU_CODE_EXECUTION_TTL_MIN`，20 分钟 | 设置 |
-| 每次调用附加的文件 | 20（`MAX_FILES_PER_CALL`） | `executor.py` |
-| 文本编辑器 view | 200,000 个字符 | `executor.py` |
+| 限制 | 值 |
+|---|---|
+| 每次调用时间 | 60 秒（`YUNSHU_CODE_EXECUTION_TIMEOUT`） |
+| 每次调用内存 | 2048 MB（`YUNSHU_CODE_EXECUTION_MEMORY_MB`） |
+| stdout、stderr | 各最多返回 64 KiB |
+| 总输出量 | 超过 1 MiB 即结束 |
+| 单个写出文件 | 256 MiB |
+| 单个容器 | 1 GiB |
+| 全部容器 | 2 GiB，先删最旧的 |
+| 闲置容器 | 20 分钟后删除 |
+| 同时运行的命令 | 2 |
 
-后台进程会随调用一起结束：命令在自己的 session 中运行，超时、内存超出或输出溢出时整棵进程树都会被终止。
+超过任一限制时，整个进程组都会被结束。
 
-## 作为服务器工具公开
+## 模型看到的工具
 
-默认关闭。`YUNSHU_CODE_EXECUTION` 关闭时，声明该工具的请求会收到点名该设置的 `400`。开启但没有 `srt` 时，响应为 `503`（`api_error`），并附上安装命令。容器通过 `container: "<id>"` 指定；未知或已过期的 id 会得到 `400`。`container_upload` 区块会把 Files API 的文件复制到工作目录，每次 bash 调用都有全新的 `$OUTPUT_DIR`，其顶层文件会成为 Files API 条目。
+子工具取决于请求声明的工具版本。较新版本提供 bash、文本编辑器和 Python。文本编辑器（`view`、`create`、`str_replace`）在服务器进程内运行，范围限定在容器里。
 
-违规只记录元数据（容器 id、返回码、字节数）。命令、输出与文件内容绝不记入日志。
+从 `code_execution_20260120` 起，Python 变量在调用之间保留。如果你的工具在 `allowed_callers` 里列了代码调用方，代码可以调用它。
 
-## 保证
+Responses API 上 OpenAI 的 `code_interpreter` 和 `shell` 用同一个沙箱。
 
-- 没有任何命令在 `srt` 之外运行。
-- 一次调用无法读取用户的主目录、`~/.yunshu` 或其他容器，也无法在容器之外写入。
-- 一次调用无法超出其墙钟时间、内存或输出限制；整棵进程树会被终止并清扫。
-- 沙箱不继承服务器的环境变量。
+代码放进 `$OUTPUT_DIR` 的文件会成为可下载的 Files API 文件。
 
-## 配置项
+## 与云端服务的区别
 
-| 设置 | 默认 | 作用 |
-|---|---|---|
-| `YUNSHU_CODE_EXECUTION` | 关闭 | 提供该工具 |
-| `YUNSHU_CODE_EXECUTION_ROOT` | `~/.yunshu/sandbox` | 容器目录，每个容器一个子目录，权限 0700 |
-| `YUNSHU_CODE_EXECUTION_TIMEOUT` | 60 | 每次调用的秒数 |
-| `YUNSHU_CODE_EXECUTION_MEMORY_MB` | 2048 | 每次调用的内存 |
-| `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` | 无 | 沙箱可访问的主机，以逗号分隔 |
-| `YUNSHU_CODE_EXECUTION_TTL_MIN` | 20 | 容器被删除前的闲置分钟数 |
+代码在 macOS 上运行，不是 Linux。Python 就是运行 Yunshu 的那个解释器，不含额外安装的包。日志只记录容器 ID、退出码和大小，不记录命令或输出。
 
-## 与 Anthropic 容器的差异
-
-- 它运行在 macOS 上，而不是 Linux x86_64。Python 是 Yunshu 所运行的解释器，只有标准库。
-- OpenAI 的 `code_interpreter` 与托管 `shell` 在 Responses 路径上使用同一个沙箱运行，并以 OpenAI 的形状返回（`code_interpreter_call` 搭配 `code_interpreter_call.outputs`、`shell_call`）。
-- 沙箱依赖 Apple 标记为已弃用的 macOS `sandbox-exec`，而 `srt` 是 0.0.x 版本（指南记录 0.0.81 为已测试版本）。
-
-## 如何验证
-
-```bash
-yunshu doctor        # the "code execution" row shows the srt version and a self-test
-uv run pytest tests/unit/test_sandbox_core.py tests/unit/test_server_tools_code_execution.py \
-    tests/unit/test_server_tools_responses_code.py tests/unit/test_server_tools_code_programmatic.py -q
-```
-
-安装了真实 `srt` 时，`tests/unit/test_sandbox_srt_integration.py` 会对它进行测试。
+代码在 `python/yunshu_gateway/sandbox/`。

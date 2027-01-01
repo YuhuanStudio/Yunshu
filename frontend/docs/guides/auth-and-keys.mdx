@@ -1,147 +1,112 @@
 ---
-title: Authentication, API keys and CORS
-description: How to protect a Yunshu server with a token or per-key quotas, write settings from the API, edit CORS origins, and what the built-in protections do.
+title: Authentication and API keys
+description: Protect your server with a token or API keys, give each key limits, and let other devices in safely.
 ---
 
-Yunshu is a single-node, single-operator server. Access control has three layers, all local: a static token, optional API keys with quotas, and CORS origins.
+This page is about who may use your server and what they may do. A new server listens only on your Mac and needs no key. Set one up before anything else can reach it.
 
-## Static token
+## Protect the server with one token
 
-Set `YUNSHU_AUTH_TOKEN` (or start with `--auth-token`). Then every request except health, version and docs needs `Authorization: Bearer <token>` or `x-api-key`. The text WebSocket endpoints also accept `?token=`.
+```bash
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --auth-token auto
+```
 
-| State | Inference routes | Operational routes (model load/unload, settings, keys, logs, diagnostics) |
+The server prints the token once. From then on every request needs `Authorization: Bearer <token>` or `x-api-key`. Only health, version and the API description stay open. Set your own with `--auth-token <text>` or `YUNSHU_AUTH_TOKEN`. Use at least 16 characters.
+
+The token is the owner's key: it can do everything. To give other people or devices less, use API keys.
+
+## Create API keys
+
+```bash
+yunshu keys create laptop                   # may use the models
+yunshu keys create me --scope admin --copy  # may also manage the server
+yunshu keys list
+yunshu keys revoke laptop
+```
+
+The key is shown once and only its fingerprint is stored, in `~/.yunshu/keys.json`. An `infer` key sends requests. An `admin` key can also change keys, settings, models and MCP servers. Add `--background` for batch jobs, which then wait while anyone is chatting. In the console, use the **Keys** page.
+
+<Callout type="warn">Once the first key exists, every program needs one, also on this Mac. Export it as `YUNSHU_API_KEY` for the `yunshu` commands. The console keeps working.</Callout>
+
+```bash
+export YUNSHU_API_KEY=<the key>
+curl http://127.0.0.1:8000/v1/models -H "Authorization: Bearer $YUNSHU_API_KEY"
+```
+
+## Limit and watch a key
+
+The command line sets no limits. Set them through the API with an admin key, or on the **Keys** page.
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/v1/yunshu/keys \
+  -H "Authorization: Bearer $YUNSHU_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "laptop", "scopes": ["infer"], "quotas": {"requests_per_day": 1000, "max_concurrent": 2}}'
+```
+
+| Limit | Meaning |
+|---|---|
+| `requests_per_day` | Requests in the last 24 hours |
+| `tokens_per_day` | Tokens in the last 24 hours |
+| `max_concurrent` | Requests running at once |
+| `expires` | Set beside `quotas`. When the key stops working, in seconds since 1970 |
+
+Over a limit the answer is `429` with `Retry-After`. A request reserves its `max_tokens` from the daily tokens while it runs, then counts what it really used.
+
+```bash
+curl -s 'http://127.0.0.1:8000/v1/yunshu/usage?since=7d' -H "Authorization: Bearer $YUNSHU_API_KEY"
+```
+
+`PATCH`, `DELETE` and `POST .../rotate` on `/v1/yunshu/keys/{id}` change, remove and reissue a key. A key sees only its own stored files, conversations and responses. The token and admin keys see everything.
+
+## Who may do what
+
+| Server setup | Use models | Manage the server |
 |---|---|---|
-| Token set | need the token | need the token |
-| No token and no stored API keys | open | this Mac only |
-| `YUNSHU_AUTH_DISABLED=1` | open | open |
+| No token, no key | anyone who reaches it | this Mac only |
+| A token | with the token | with the token |
+| Keys | with a key | with an admin key, or the console on this Mac |
+| `YUNSHU_AUTH_DISABLED=1` | anyone | anyone, for development only |
 
-<Callout type="warn">
-The token is an admin credential. `YUNSHU_AUTH_DISABLED=1` opens everything and is for local development only. `YUNSHU_HOST` defaults to `127.0.0.1`; set a token before binding `0.0.0.0`.
-</Callout>
+Once an admin key exists, changing keys, settings, allowed web origins, downloads, model registration and MCP servers needs it on this Mac too. The console asks for it once per browser tab. `yunshu keys` and `yunshu config` edit files on the Mac and need no key.
 
-### Binding beyond this Mac
-
-`yunshu serve --host 0.0.0.0` (or any non-loopback address) with no token and no API keys is refused at startup
-(exit 2): anyone on the network could use the model. Set `--auth-token` (or `--auth-token auto`), create an API key,
-or add `--allow-unauthenticated` to run open on purpose. The public `/health/ready` probe answers status, the checks
-and a coarse `reason_code` (`model_not_found`, `out_of_memory`, `weights_damaged`, `load_timeout`, `load_failed`); the
-full load error (model path, exception text) is only given to a loopback caller or one that presents the token or a key.
-
-## API keys with quotas
-
-From the first key on, every program needs one, also the commands and apps on the same Mac: `export YUNSHU_API_KEY=<key>` for the `yunshu` commands. The console goes on working.
-
-Besides the static token, the operator can create several keys. Each key has scopes (`infer`, `admin`), an optional expiry and quotas (`requests_per_day`, `tokens_per_day`, `max_concurrent`). Manage them on the console Keys page, with `yunshu keys list|create|revoke` in a terminal on this Mac (the way back when a key is lost), or through the API with admin scope.
-
-<Steps>
-<Step>
-
-Create a key. The response carries `secret` once; only a hash is stored in `~/.yunshu/keys.json` (mode 0600).
+## Let other devices connect
 
 ```bash
-curl -s -X POST localhost:8000/v1/yunshu/keys \
-  -H "Authorization: Bearer $YUNSHU_AUTH_TOKEN" \
-  -H 'content-type: application/json' \
-  -d '{"name":"laptop","scopes":["infer"],"quotas":{"requests_per_day":1000,"max_concurrent":2}}'
+yunshu keys create phone
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --host 0.0.0.0
 ```
 
-</Step>
-<Step>
+With no token or key, the server refuses to start on a network address. `--allow-unauthenticated` runs it open on purpose.
 
-Give the secret to the client as its API key.
+- An `infer` key from another device sends requests and reads its own. It cannot read memory, history, downloads or the local model list.
+- The console's coding agent answers only this Mac, unless `YUNSHU_AGENT_FROM_LAN=1`.
+- In open mode, devices on the network cannot use paid web search, code execution or MCP servers, unless `YUNSHU_OPEN_LAN_TOOLS=1`.
 
-</Step>
-<Step>
+The traffic is not encrypted. For HTTPS see [HTTPS](/docs/guides/https).
 
-Watch per-key daily usage (requests, prompt, completion and cached tokens, errors):
+## Put a proxy or tunnel in front
 
-```bash
-curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TOKEN"
-```
+Run `yunshu config set behind_proxy 1` first. Then no caller is treated as the owner because of its address, so managing the server needs an admin token or key even from this Mac. A tool that forwards connections without adding headers would otherwise look like you.
 
-</Step>
-</Steps>
+A server on a Mac-only address also accepts only Mac-only `Host` names, so web pages cannot reach it by a trick with DNS. A proxy that forwards another name needs it in `YUNSHU_ALLOWED_HOSTS`.
 
-A key with `"class": "background"` (default `interactive`) is for batch jobs and worker agents: its requests run only while no interactive request is served. See [Request classes](/docs/developers/request-classes).
+## Web pages that call the API
 
-`PATCH` and `DELETE` on a key edit and remove it, and `POST /v1/yunshu/keys/{id}/rotate` re-issues it. Over a quota the answer is `429` in the route's own error dialect with `Retry-After`. The routes are listed in [Yunshu extensions](/docs/api/extensions) and [Operations](/docs/api/operations).
+A web page from another address needs to be listed. The default list is `http://localhost:3000` and `http://localhost:8000`. Edit it live under **CORS origins** in the console settings, or with `GET` and `PATCH /v1/yunshu/cors`. Write an origin as `scheme://host[:port]`, at most 50 of them. A single `*` must be confirmed and stops browsers from sending credentials.
 
-Keys are not tenants. An infer key sees only what it created (files, conversations, stored completions and responses, videos, evals; another key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. There is no RBAC. Loading, unloading and pinning a model (the load and unload routes, warmup, `keep_alive`) is for admins: from anyone else `keep_alive` is ignored and the request is served, and an Ollama unload request (`keep_alive: 0` with an empty prompt) is refused. On the Realtime WebSocket each response is a request against the key's quotas, and so is each turn of a transcription session.
+## Lost or damaged keys
 
-**Once an admin key exists**, writes that decide who may call the engine and what it runs ask for it on this Mac too: keys, settings, CORS origins, model registration and downloads. The console asks once per tab. `yunshu keys` and `yunshu config` write the files directly and need nothing, so a lost key is not a lockout. Without an admin key, the person at this Mac does these writes freely.
-
-### What a key can see and spend
-
-- `tokens_per_day` is held while a request runs: chat, completions, Responses and Messages reserve their `max_tokens`
-  (cut to the room left; `429` with `Retry-After` when none is left) and settle with the real count when the request ends,
-  so concurrent requests cannot overshoot. Embeddings, speech and transcription text, and Tavily results count too
-  (about four characters per token where there is no tokenizer). A background response is counted when it ends.
-- Per-request metadata follows ownership like files and conversations: `/v1/yunshu/requests/recent` and the status route's
-  request rows show a key its own requests (an admin key sees all; the status counts are the whole server's), a Tavily
-  research task and `/tavily/logs` rows belong to the calling key, and the MCP client's server and tool names
-  (`/v1/mcp/client/tools`, the detail of `/mcp/client/status`) are admin-only.
-- `/debug/*` accepts the static token or an admin-scope key. Console reads (history, requests, logs and the engine proxy)
-  need the token, an admin-scope key, or the local operator (a loopback caller); an infer-only key gets `403`.
-- The Files store refuses an upload that would take the disk under the cache free-space reserve
-  (`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`) with `507 insufficient_storage` (with the space still needed).
-
-### If the key file is damaged
-
-Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
-
-### What other machines on your network can do
-
-With the engine and console bound beyond this Mac:
-
-- **With a token or keys.** An admin credential manages the server from anywhere. An `infer` key lists models, sends requests, reads its own requests and a status without the machine's details; memory, host state, history, downloads and the local model inventory answer `403`. The console's coding agent answers only this Mac, even to an admin key, unless `YUNSHU_AGENT_FROM_LAN=1`.
-- **With neither (open mode).** A caller from the network can use the models, but what it stores is its own, not yours, and it cannot use paid web search, code execution or MCP tools unless `YUNSHU_OPEN_LAN_TOOLS=1`.
-
-The console records history through its own routes with no key on this Mac, so there is no console admin key to lose. What it lends to a browser on the Mac and to the agent is an `infer` key. If the server has only the static token, it lends that one, to every account of this Mac; changing keys, settings, MCP servers and downloads still asks for it.
-
-## Write settings
-
-`GET /v1/yunshu/config` lists every setting with its value, default, source and when a change applies (`live`, `reload` or `restart`). `PATCH /v1/yunshu/config` validates and persists changes atomically (all or nothing, file mode 0600). An environment or CLI value still wins and is reported as `overridden`. `dry_run` previews a change.
-
-Settings that need a restart are flagged so the console prompts you. `POST /v1/yunshu/service/restart` restarts the server only when it runs under launchd. The console Settings page does the same with a search box and per-setting controls. All settings are described in [Configuration](/docs/guides/configuration).
-
-## CORS
-
-`GET` and `PATCH /v1/yunshu/cors`, and the console Settings page, edit the allowed origins live. The default `YUNSHU_CORS_ORIGINS` is `http://localhost:3000,http://localhost:8000`.
-
-- Origins are `scheme://host[:port]`, at most 50.
-- A wildcard (`*`) needs an explicit confirmation, is never combined with other origins, and disables credentials. Browsers that send cookies or authorization headers must use explicit origins.
-- The same list is checked against the `Origin` header of the Realtime and text WebSockets.
-- Bind address and LAN exposure are read-only through this API.
-
-## Host and Origin checks
-
-A server bound to a loopback address checks the `Host` header, so a web page cannot reach it through DNS rebinding. Accepted: `localhost` (also `localhost.` and `*.localhost`), any `127.0.0.0/8` form (`127.0.0.1`, `127.1`), `[::1]`, and the unspecified address (`0.0.0.0`, `[::]`), with any port. Anything else gets `403` naming the header value and the setting. A server bound to `0.0.0.0` checks nothing unless `YUNSHU_ALLOWED_HOSTS` is set. The console (`yunshu console`) applies the same rule by its own bind address, not the engine's, and it treats a caller on this Mac as the local operator only when the `Host` it used is a loopback name, an IP address, this Mac's name or a listed host.
-
-- A reverse proxy, `tailscale serve`, a cloudflared tunnel or `ssh -L` that forwards a public name as `Host` to a loopback server needs that name in `YUNSHU_ALLOWED_HOSTS` (comma-separated; `*` turns the check off).
-- `host.docker.internal` is not accepted on a loopback bind: a container reaches the host's loopback only if the server listens beyond it (`YUNSHU_HOST=0.0.0.0`), and then the check is off anyway.
-- A state-changing request with an `Origin` header and no credentials must come from loopback, the request's own origin, or `YUNSHU_CORS_ORIGINS`. For custom schemes list `scheme://*` (for example `vscode-webview://*`) or the exact origin (`app://.`). `Origin: null` is always refused. Requests that carry `Authorization` or `x-api-key` are exempt.
-
-## Failed sign-ins
-
-A non-loopback client address that presents a wrong credential 20 times within 60 seconds gets `429` with `Retry-After` for further wrong credentials. A correct token or key is always accepted and clears that client's count, and a request without any credential is answered `401` and not counted. When `YUNSHU_TRUSTED_PROXIES` lists the connecting proxy, the last `X-Forwarded-For` entry is the client address; otherwise the peer address is used.
+Create a new one with `yunshu keys create` in a terminal on the Mac. This is always possible. If `keys.json` is damaged or gone after keys existed, the server stays locked and answers `401` until you restore the file or make a new key. To turn keys off, delete `keys.json` and `keys.configured`.
 
 ## Other protections
 
-- Code execution reads through an allowlist: the container, the request's files, the interpreter and read-only system
-  roots (`/usr`, `/System`, `/Library`, `/dev`, `/etc`); the shared temp directories, `/opt` and the user areas are
-  not readable. A container's `network_allow` entries must be host names (`example.com`, `*.example.com`, `host:443`).
-- `yunshu service install` writes the LaunchAgent plists 0600 and refuses `--set` of a secret setting (token, API
-  keys): save it with `yunshu config set` (the 0600 user config file) instead.
-- Authorization, API-key and cookie headers are dropped when a model download redirects to another origin.
-- Realtime ephemeral secrets (`ek_...`) and credentials in log lines are redacted. Transcription secrets cannot create model responses.
-- `web_fetch` blocks private, loopback and link-local addresses, also after redirects, unless `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1`. Repository IDs with path traversal are rejected before disk access.
-- `YUNSHU_RATE_LIMIT_RPM` (default `0`, off) limits requests per client per minute; set it when the server is exposed to other machines.
-- No usage analytics are sent. See [Host telemetry](/docs/guides/telemetry) for what is sampled locally.
+- An address that sends 20 wrong keys in 60 seconds gets `429` for further wrong ones. A correct key still works.
+- `YUNSHU_RATE_LIMIT_RPM` limits requests per client per minute. It is off by default.
+- Web fetch refuses private network addresses, unless `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1`.
 
-## Proxies, tunnels and local access
+## Next
 
-Set `YUNSHU_BEHIND_PROXY=1` before putting the engine or console behind a proxy or tunnel. Then no caller becomes the local operator by address: sensitive writes and the coding agent need an admin credential everywhere, and web search, code execution and MCP tools need a key. The coding agent also needs `YUNSHU_AGENT_FROM_LAN=1`.
-
-Without that setting, direct callers on this Mac are the local operator, including other user accounts. Requests with proxy headers do not get that privilege. A tunnel may add no headers, so header detection alone is insufficient. See [HTTPS](/docs/guides/https) for `YUNSHU_ALLOWED_HOSTS` and forwarding headers.
-
-When a console tab asks for an admin key, run `yunshu keys create console --scope admin --copy` on the engine's Mac. The console shows the command for that installation and checks the key against that engine. `yunshu keys create` can also recover a damaged key file.
+- [HTTPS](/docs/guides/https)
+- [Configuration](/docs/guides/configuration)
+- [Connecting clients](/docs/guides/clients)

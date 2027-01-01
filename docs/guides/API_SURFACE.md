@@ -1,17 +1,22 @@
 # API surface
 
+Every public route of the server: what it follows, what it leaves out, and how it was checked. Use it to find out whether a request you send will be honoured. A shorter introduction is the [API overview](../../frontend/docs/api/overview.mdx).
 
-Every public route, what it is checked against, how it is verified, and what was removed. The OpenAI and Anthropic
-references are the specification; a route stays only if it matches one (or a de-facto local-server
-API). **The Verified column of each row is the evidence, and a row claims no more than it says.**
+- Start with the [route matrix](#route-matrix), one row per route.
+- [Known divergences](#known-divergences) lists what is accepted and ignored; [Known gaps](#known-gaps) lists behaviour still missing.
+- The later sections give the detail of each API family.
+
+The OpenAI and Anthropic references are the specification. A route stays only if it matches one of them, or the de-facto API of another local server.
+
+**The Verified column of each row is the evidence, and a row claims no more than it says.** A dated entry describes the server of that date.
 
 | Tag | Meaning |
 |---|---|
-| `real <date>` | A real `yunshu serve` process answered, on the M3 lane (`scripts/dev/yunshu-verify m3sweep`). `routes` is `scripts/research/route_checks.py` (official `openai` / `anthropic` SDKs and their typed models wherever they cover the route; raw HTTP, `websockets` and a fake SearXNG / MCP backend elsewhere), `wire` is `scripts/research/m3sweep_jobs.py wire` (the SDK wire matrix). Models: Qwen3.5-0.8B-MLX-bf16 (batch runner), Qwen2.5-3B-Instruct-4bit (mlx-lm path), `wire` also Qwen3.5-9B-MLX-4bit, and the two behind a token-protected `--models-dir` server. The M3 gives correctness evidence only, no timing. |
+| `real <date>` | A real `yunshu serve` process answered, on the M3 lane (`scripts/dev/yunshu-verify m3sweep`). `routes` is `scripts/research/route_checks.py` (official `openai` / `anthropic` SDKs and their typed models wherever they cover the route; raw HTTP, `websockets` and a fake SearXNG / MCP backend elsewhere), `wire` is `scripts/research/m3sweep_jobs.py wire` (the SDK wire matrix). Models: Qwen3.5-0.8B-MLX-bf16 (batch runner), Qwen2.5-3B-Instruct-4bit (the text-only model; the path it then used was mlx-lm), `wire` also Qwen3.5-9B-MLX-4bit, and the two behind a token-protected `--models-dir` server. The M3 gives correctness evidence only, no timing. |
 | `unit` | A test in `tests/unit` with a scripted engine, a fake or `TestClient`: **mock only**, no model ran. |
 | `audit` | A real-model smoke run during the earlier audit (Qwen3-Embedding-0.6B, Qwen3-ASR-1.7B, whisper-large-v3-mlx, Qwen3-TTS, Z-Image-Turbo, GLM-OCR, Qwen3-Omni). No automated job repeats it: it carries no date and is not evidence for today's code. |
 
-The served path of every modality is verified on its own checkpoint (Qwen3-TTS, Qwen3-ASR, GLM-OCR, Z-Image-Turbo, Qwen3-Embedding; allowlisted on the M3). A check that only sees an absent-capability or error answer (a chat model asked for speech) is an error-path check and never counts as coverage: `route_checks.py` declares `served=True/False` per check and the gate needs one served check per route. Exempt (reviewed list): `POST /v1/omni/speech/stream` (Qwen3-Omni, omnismall line), `POST /v1/audio/translations` (Whisper-only), and Ollama registry uploads (`/api/push`, documented 501). Realtime is served here by a text turn on a chat model; voice in / out belongs to the omnismall line.
+The served path of every modality is verified on its own checkpoint (Qwen3-TTS, Qwen3-ASR, GLM-OCR, Z-Image-Turbo, Qwen3-Embedding; allowlisted on the M3). A check that only sees an absent-capability or error answer (a chat model asked for speech) is an error-path check and never counts as coverage: `route_checks.py` declares `served=True/False` per check and the gate needs one served check per route. The reviewed exceptions are in the `EXEMPT` table of `route_checks.py`, for example Ollama registry uploads (`/api/push`, a documented 501). In these checks Realtime is served by a text turn on a chat model, not by voice.
 
 **Route coverage gate.** `tests/unit/test_route_coverage.py` lists every route the gateway registers (websockets included) and fails when one
 has no SERVED check in `scripts/research/route_checks.py` (or a reasoned entry in its `EXEMPT` table: reviewed by the maintainer; the gate counts only checks that declare `served=True`). `scripts/dev/yunshu-verify m3sweep` (jobs
@@ -571,7 +576,7 @@ Streaming is NDJSON. Auth follows the app-wide token.
 
 ## Gemini API (`/v1beta`)
 
-One request parser (`wire/parsers/gemini.py`) maps a Gemini body onto the chat-completions body and the chat route runs it in-process (auth, quotas, model routing, prefix cache, tools and constrained decoding are the chat route's); one encoder (`wire/encoders/gemini.py`) writes the answer back as `GenerateContentResponse` objects from the canonical events of `wire/chat_chunks.py`. The non-stream body is the fold of the stream. The key is read from `x-goog-api-key`, `Authorization: Bearer` or `?key=` (Gemini paths only); denials and errors use Google's `{"error": {"code", "message", "status"}}` envelope. Model names may carry the `models/` prefix.
+One request parser (`wire/parsers/gemini.py`) maps a Gemini body onto the chat-completions body and the chat route runs it in-process (auth, quotas, model routing, prefix cache, tools and constrained decoding are the chat route's); one encoder (`wire/encoders/gemini.py`) writes the answer back as `GenerateContentResponse` objects from the canonical events of `wire/events.py`. The non-stream body is the fold of the stream. The key is read from `x-goog-api-key`, `Authorization: Bearer` or `?key=` (Gemini paths only); denials and errors use Google's `{"error": {"code", "message", "status"}}` envelope. Model names may carry the `models/` prefix.
 
 | Route | Status | Notes | Verified |
 |---|---|---|---|

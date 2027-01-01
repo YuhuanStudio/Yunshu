@@ -1,35 +1,79 @@
 ---
-title: Install
-description: Install Yunshu from PyPI with uv or pip, or with Homebrew, and check the installation with yunshu doctor.
+title: Install Yunshu
+description: Install Yunshu on your Mac with uv, Homebrew or pip, and check that it works.
 ---
 
-## Requirements
+Installing Yunshu puts one command, `yunshu`, on your Mac. It takes a few lines typed into the Terminal app.
 
-| Requirement | Detail |
-|---|---|
-| Hardware | A Mac with Apple Silicon (arm64). MLX does not run on Intel Macs or on Python running under Rosetta. |
-| macOS | 15 (Sequoia) or newer. `yunshu doctor` fails the check on older versions. |
-| Python | 3.13 or newer. `uv tool install` can fetch a managed 3.13 for you. |
-| Memory | Enough unified memory for the model weights plus the KV cache. `yunshu doctor -m <model>` warns when a model does not fit. |
+## Check your Mac
 
-## Install with uv (recommended)
+- A Mac with Apple Silicon (M1 or later). Intel Macs do not work.
+- macOS 15 (Sequoia) or newer.
+- On an M5-class Mac, macOS 26.2 or newer for full speed.
+- Room on the disk for models. A first model is about 6 GB.
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first, then install the package from [PyPI](https://pypi.org/project/yunshu):
+## Install with uv
+
+[uv](https://docs.astral.sh/uv/) is a small installer for Python programs. It also fetches the Python version Yunshu needs.
+
+<Steps>
+<Step>
+
+### Get uv
+
+Open Terminal, paste this line and press Return. If you already use Homebrew, `brew install uv` does the same.
 
 ```bash
-uv tool install "yunshu[vision]" --python 3.13
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Then open a new Terminal window.
+
+</Step>
+<Step>
+
+### Get Yunshu
+
+```bash
+uv tool install --python 3.13 "yunshu[vision]"
 yunshu --version
 ```
 
-The `vision` extra adds Pillow for image input. `mlx-vlm` is part of the base install: it loads every language and vision-language model, text-only ones included.
+`vision` lets models read the pictures you send. If Terminal says `command not found: yunshu`, run `uv tool update-shell` and open a new window.
 
-To upgrade later:
+</Step>
+<Step>
+
+### Check the installation
 
 ```bash
-uv tool upgrade yunshu
+yunshu doctor
 ```
 
-## Install with pip
+`yunshu doctor` checks your Mac and the installation. Each problem it finds comes with a suggested fix.
+
+</Step>
+</Steps>
+
+Now continue with the [Quickstart](/docs/getting-started/quickstart).
+
+## Install with Homebrew instead
+
+```bash
+brew install yuhuanstudio/tap/yunshu
+```
+
+This includes chat and reading pictures. Add another part with Homebrew's own Python:
+
+```bash
+"$(brew --prefix yunshu)/libexec/bin/pip" install "yunshu[audio]"
+```
+
+`brew upgrade` builds a new environment, so run that line again after an upgrade.
+
+## Install with pip instead
+
+Use this if you manage Python yourself. It needs Python 3.13 or newer.
 
 ```bash
 python3.13 -m venv ~/yunshu-env
@@ -37,57 +81,57 @@ source ~/yunshu-env/bin/activate
 pip install "yunshu[vision]"
 ```
 
-## Install with Homebrew
-
-Yunshu is published in the shared tap `YuhuanStudio/homebrew-tap`:
-
-```bash
-brew install yuhuanstudio/tap/yunshu
-```
-
-The formula builds a Python 3.14 virtual environment and installs the package with the `vision` extra. It requires Apple Silicon and macOS 15 or newer. The formula does not define a Homebrew service; to run Yunshu in the background use [`yunshu service`](/docs/getting-started/service), which is the same for every install method.
-
 ## Optional extras
 
-Install extras by name, for example `uv tool install "yunshu[vision,audio]" --python 3.13`.
-
-| Extra | Adds | Needed for |
-|---|---|---|
-| `vision` | Pillow | Image and video input to vision-language models |
-| `audio` | `mlx-audio` | Speech-to-text, text-to-speech, and the Realtime voice WebSocket |
-| `omni` | `mlx-vlm`, torch, torchvision, Pillow | Native speech-to-speech with Qwen3-Omni |
-| `embeddings` | `mlx-embeddings` | `POST /v1/embeddings` |
-| `generation` | torch, torchvision, Pillow | Extra libraries some processors load; the image models need `imagegen` |
-| `imagegen` | mflux's libraries; then run `yunshu install imagegen` | Image generation and editing: Z-Image, FLUX.2 klein, SeedVR2, Qwen-Image (Qwen-Image weights are under the Qwen Research License) |
-| `compression` | zstandard, lz4 | Optional codecs for the prefix cache SSD tiers |
-| `webrtc` | aiortc | Realtime over WebRTC (`POST /v1/realtime/calls`) |
-| `web-render` | playwright | Browser rendering for web fetch (needs an installed browser) |
-| `all` | `vision`, `audio-ja` (with `audio`), `omni`, `embeddings`, `generation`, `compression` | Those six; `imagegen`, `webrtc` and `web-render` are installed by name |
-
-## Check the installation
+The names in square brackets are optional parts. Name every part you want in one command, because uv replaces the earlier choice.
 
 ```bash
-yunshu doctor
+uv tool install --reinstall --python 3.13 "yunshu[vision,audio,embeddings]"
 ```
 
-`yunshu doctor` checks the platform (Apple Silicon, macOS version, Rosetta), Python, MLX and Metal, memory, installed package versions and extras, your settings, the models directory and unfinished downloads, free disk space, cache integrity, the port you will serve on, and whether the login service is installed. Each problem comes with a suggested fix. The command exits with status 1 when something blocks serving.
+| Part | What it adds |
+|---|---|
+| `vision` | Pictures and video you send to a model |
+| `audio` | Speech to text, text to speech and live voice |
+| `audio-ja` | Japanese speech with the Kokoro voice model |
+| `omni` | Speech in and out with Qwen3-Omni |
+| `embeddings` | Text embeddings, used for search (`/v1/embeddings`) |
+| `imagegen` | Making and editing pictures (one more step below) |
+| `webrtc` | Realtime voice over WebRTC |
+| `web-render` | Reading web pages that need a browser |
+| `compression` | Extra compression for the on-disk cache |
+| `generation` | Extra libraries that some models load |
+| `all` | `vision`, `audio`, `audio-ja`, `omni`, `embeddings`, `generation` and `compression` |
 
-Add `-m <model>` to also check a model (path or Hugging Face repo id) for existence, completeness and fit in memory, and for Qwen3.5-family models which speculative path will be used. Use `--no-metal` to skip importing MLX; that check cannot prove that Metal or a checkpoint works.
+### Turn on picture making
+
+Making pictures needs the `imagegen` part and then one more command.
 
 ```bash
-yunshu doctor -m mlx-community/Qwen3.5-0.8B-MLX-bf16
-yunshu --json doctor --no-metal
+uv tool install --reinstall --python 3.13 "yunshu[vision,imagegen]"
+yunshu install imagegen
 ```
+
+An upgrade can remove what the second command added. `yunshu doctor` tells you, and you run it again.
+
+## Upgrade
+
+```bash
+uv tool upgrade yunshu
+```
+
+With Homebrew use `brew upgrade yunshu`. With pip use `pip install -U "yunshu[vision]"`. Coming from 0.1.x, read [Upgrade](/docs/getting-started/upgrade) first.
 
 ## Uninstall
 
 ```bash
-yunshu service uninstall      # only if you installed the login service
-uv tool uninstall yunshu      # or: brew uninstall yunshu, pip uninstall yunshu
+yunshu service uninstall
+uv tool uninstall yunshu
 ```
 
-Downloaded models live under `~/.yunshu/models` and are not removed. See [Service](/docs/getting-started/service) for a complete clean-up list.
+The first line is only needed if you set up [the background service](/docs/getting-started/service). Downloaded models stay in `~/.yunshu/models` until you delete that folder.
 
 ## Next
 
-Continue with the [Quickstart](/docs/getting-started/quickstart). If installation fails, see [Troubleshooting](/docs/guides/troubleshooting).
+- [Quickstart](/docs/getting-started/quickstart)
+- [Troubleshooting](/docs/guides/troubleshooting)

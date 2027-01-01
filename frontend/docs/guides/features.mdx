@@ -1,100 +1,92 @@
 ---
-title: Feature index
-description: Every Yunshu feature in one table per area, with its status and the documentation page that covers it.
+title: Everything Yunshu can do
+description: Every feature in plain words, with a link to the page that explains it.
 ---
 
-This index lists every shipped feature by area. Each row names the feature, what it does, its status and where the docs cover it. The list is generated from the repository feature index (`docs/feature_index.json`), which a test keeps in step with the documentation.
+This page lists what Yunshu does, grouped by what you want to do. Follow a link for the details. "Experimental" means the feature may change.
 
-| Status | Meaning |
-|---|---|
-| Stable | Works as described and is covered by tests or gates |
-| Partial | Works for the scope named in the summary; the rest is not implemented or not verified |
-| Experimental | Behind an experimental setting; may change or be removed |
+## Use it in the browser
 
-## Inference
+Open the [console](/docs/getting-started/console), the web page that comes with Yunshu.
 
-| Feature | What it does | Status | Docs |
-|---|---|---|---|
-| Speculative decoding | DFlash2, MTP and prompt-copy drafting; the target model verifies every token, and greedy output matched speculation off on the release verification cells | Stable | [Speculative decoding](/docs/internals/speculative-decoding) |
-| Text-model speculation | n-gram / suffix and Gemma 4 assistant drafting for text-only models (an external draft model is a separate non-identical option) | Stable | [Speculative decoding](/docs/internals/speculative-decoding), [Options](/docs/guides/options) |
-| Prefix cache (APC) | exact hybrid checkpoints in RAM, SSD and optional storage tiers; image and audio keys | Stable | [Prefix cache internals](/docs/internals/prefix-cache), [Prompt caching](/docs/guides/prompt-caching) |
-| Structured output | JSON schema, regex, choice and grammar enforced during decoding, including tool arguments; tools and a schema in one request | Stable | [Structured output](/docs/guides/structured-output), [Constrained decoding internals](/docs/internals/constrained-decoding) |
-| Lossy memory options | int8 KV, compressed WARM tier and load-time quantization; off by default | Stable | [Options](/docs/guides/options), [Memory accounting](/docs/internals/memory), [Configuration](/docs/guides/configuration) |
-| Large MoE loading (partial) | bits and group size derived from tensor shapes for community DeepSeek-V4-Flash packs; fit check before loading | Partial | [Model support](/docs/guides/model-support) |
-| Model support | what is tuned, generic and validated, per family | Stable | [Model support](/docs/guides/model-support) |
-| Next-turn rehearsal | Canonical stride APC rehearsal after eligible text replies; boundary/exact are explicit numeric-changing opt-ins | Stable | [Prefill and rehearsal](/docs/internals/prefill-and-rehearsal) |
-| Generic-layer speculation | n-gram, draft-model and checkpoint-head drafting for models outside the Qwen families; the checkpoint heads of GLM-5.3 and DeepSeek-V4 are opt-in | Partial | [Round driver](/docs/developers/round-driver) |
-| MoE expert streaming | keep part of each MoE layer's experts in memory and read the rest from the checkpoint on demand; trades speed for memory | Experimental | [Model support](/docs/guides/model-support) |
-| Long context with YaRN | `YUNSHU_YARN_FACTOR` extends a Qwen3.5-family checkpoint's context window at load; a quality option, off by default | Stable | [Options](/docs/guides/options) |
-| Memory admission | a request waits while the Mac has no headroom for its cache and prefill; a request that cannot fit is refused with the reason instead of swapping | Stable | [Memory accounting](/docs/internals/memory) |
-| Round driver | the one serving path: every request is a row in a shared decode batch; multi-row speculative decoding for Qwen3.5-family and Flash-Next models | Stable | [Round driver](/docs/developers/round-driver) |
-| Orphan adoption | a generation whose client timed out is kept for 120 s; the identical retry attaches to it instead of recomputing | Stable | [Request lifecycle](/docs/internals/request-lifecycle) |
-| Neural Engine FFN split | opt-in W8A8 share of each dense FFN layer on the Apple Neural Engine during 27B prefill; lossy | Experimental | [Model support](/docs/guides/model-support) |
+- [Chat](/docs/guides/chat) with a model, with files, pictures, tools and reading replies aloud.
+- [Talk out loud](/docs/guides/live-talk), with camera or screen pictures.
+- [Make pictures](/docs/guides/pictures), edit and enlarge them.
+- [Make videos and speech](/docs/guides/studio), write down recordings, read text in pictures and keep your works.
+- [Clone a voice](/docs/guides/studio) from a recording.
+- [Work on a folder with a coding agent](/docs/guides/console-agent), approving each change.
+- [Keep projects, groups and notes](/docs/guides/workspace). A group lets several models answer together.
+- Ask questions about these docs and get an answer from your own model, with the **Ask AI** button in Docs.
 
-## APIs
+## Give the model more to work with
 
-| Feature | What it does | Status | Docs |
-|---|---|---|---|
-| OpenAI API | Chat, Completions, Responses (HTTP and WebSocket), Embeddings, Models, Files, Batches, Conversations | Stable | [Chat Completions](/docs/api/chat-completions), [Responses](/docs/api/responses), [Embeddings](/docs/api/embeddings), [Models](/docs/api/models), [Files](/docs/api/files), [Batches](/docs/api/batches) |
-| Fill-in-the-middle | `suffix` on `/v1/completions` for models whose tokenizer declares FIM tokens | Stable | [Chat Completions](/docs/api/chat-completions) |
-| Anthropic API | Messages, count_tokens, batches, thinking, tools, cache_control, documents and citations | Stable | [Messages](/docs/api/messages), [Batches](/docs/api/batches) |
-| Ollama API | /api/chat, /api/generate and native model management (pull, copy, delete, show) | Stable | [Ollama](/docs/api/ollama) |
-| Responses extras | client-executed computer tool, conversations, compaction, previous_response_id | Stable | [Responses](/docs/api/responses) |
-| Stored chat completions | store: true, then list, retrieve, update, delete and list messages | Stable | [Stored completions](/docs/api/stored-completions) |
-| Evals | OpenAI Evals API with string-check, similarity and local model graders | Stable | [Evals](/docs/api/evals) |
-| Typed decisions | yes/no, choice and score answers with probabilities in one forward pass, no text generation | Stable | [Decisions](/docs/api/decisions) |
-| Batches, Files and tokenizer | OpenAI and Anthropic batches, Files API, tokenize / detokenize / apply-template / props | Stable | [Batches](/docs/api/batches), [Files](/docs/api/files), [Tokenization](/docs/api/tokenization) |
-| Transports | SSE, WebSocket streams, Unix socket, HTTP/2, optional WebRTC | Stable | [Transports](/docs/guides/transports) |
-| Yunshu extensions | request ids, live phases, prefill progress, cancel, deadlines, x_yunshu stats, warmup, memory units | Stable | [Extensions](/docs/api/extensions) |
-| Prompt-caching APIs | cache_control and cached-token accounting across the three dialects | Stable | [Prompt caching](/docs/guides/prompt-caching) |
-| Gemini API | generateContent, streamGenerateContent, countTokens and models; works with the google-genai SDK | Stable | [Gemini API](/docs/api/gemini) |
+- [Web search and page fetch](/docs/guides/web-search), with citations.
+- [A Tavily-compatible search service](/docs/guides/tavily) for programs that use Tavily.
+- [Code execution](/docs/guides/code-execution) in a sandbox on your Mac. Off until you turn it on.
+- [Remote tool servers](/docs/guides/remote-mcp) (MCP), including ones that need a sign-in.
+- [Server tools](/docs/api/server-tools) that run inside the reply.
 
-## Agents & tools
+## Connect your programs
 
-| Feature | What it does | Status | Docs |
-|---|---|---|---|
-| Coding agents | Claude Code, Codex and opencode through their own APIs; `yunshu launch` | Stable | [Agents](/docs/guides/agents), [Agent compatibility](/docs/developers/agent-compat) |
-| Agent page | a coding agent you installed (Claude Code, Codex, opencode, pi, Qwen Code, Gemini CLI) in a project folder, asking before changes | Stable | [Agent in the console](/docs/guides/console-agent) |
-| Web search and fetch | server-side web_search / web_fetch with citations; DuckDuckGo, Wikipedia, SearXNG, Tavily, Serper, Perplexity | Stable | [Web search](/docs/guides/web-search), [Server tools](/docs/api/server-tools) |
-| Code execution | Anthropic code_execution (bash + text editor) run locally inside the sandbox-runtime; opt-in, no network by default | Partial | [Code execution](/docs/guides/code-execution), [Code execution sandbox](/docs/internals/code-execution-sandbox) |
-| Tavily-compatible API | search, extract, crawl, map, research and MCP, with provider health backoff | Stable | [Tavily](/docs/guides/tavily) |
-| MCP | native MCP endpoint, and remote MCP servers named in a request | Stable | [MCP](/docs/api/mcp) |
-| Client setup | curl, OpenAI and Anthropic SDKs, Open WebUI | Stable | [Clients](/docs/guides/clients) |
-| Request classes | Background requests (a key's class, a header, batches, evals) run only while nothing interactive is served, and give their memory up to it | Stable | [Request classes](/docs/developers/request-classes) |
+Yunshu speaks the languages of several services, so most tools work by changing the address.
 
-## Multimodal
+- [OpenAI chat](/docs/api/chat-completions), [Responses](/docs/api/responses) and [stored completions](/docs/api/stored-completions).
+- [Anthropic messages](/docs/api/messages), [Gemini](/docs/api/gemini), [Ollama](/docs/api/ollama) and LM Studio routes.
+- [Client setup](/docs/guides/clients) for SDKs, curl and Open WebUI.
+- [Coding agents](/docs/guides/agents): `yunshu launch` starts Claude Code, Codex, opencode or Pi against your server.
+- [Streaming connections](/docs/guides/transports): WebSocket, Unix socket and WebRTC.
+- [Realtime voice](/docs/api/realtime).
+- [Yunshu as a tool server](/docs/api/mcp) (MCP).
+- [Extra fields](/docs/api/extensions) such as timings, progress and cancel.
 
-| Feature | What it does | Status | Docs |
-|---|---|---|---|
-| Image, audio and video input | mlx-vlm models take media in Chat, Responses and Messages; media enters the cache key | Stable | [Multimodal](/docs/guides/multimodal) |
-| Speech-to-speech (partial) | Qwen3-Omni native speech; repeated-image and audio APC have scoped parity receipts; combined image+audio reuse is unverified | Partial | [Multimodal](/docs/guides/multimodal), [Realtime](/docs/api/realtime) |
-| Realtime voice | WebSocket and optional WebRTC, server VAD, barge-in, ephemeral client secrets, local voices | Stable | [Realtime](/docs/api/realtime) |
-| Speech to text, text to speech | transcriptions, translations, speech and voices | Stable | [Audio](/docs/api/audio) |
-| OCR and image generation | GLM-OCR text extraction; image generations, edits and variations | Stable | [OCR](/docs/api/ocr), [Images](/docs/api/images), [Multimodal](/docs/guides/multimodal) |
-| Qwen-Image-2.1 | text-to-image, edits with up to 10 reference images and transparent PNG (`imagegen` extra; research licence) | Stable | [Video, images and Agent](/docs/guides/media-and-agent) |
-| Video generation | MiniMax-H3 text-to-video with stereo audio on the Videos API (licence with territory limits) | Partial | [Video, images and Agent](/docs/guides/media-and-agent) |
-| Embeddings, rerank, score, classify | text and multimodal embeddings, cross-encoder rerank, trained classification heads | Stable | [Embeddings](/docs/api/embeddings), [Rerank](/docs/api/rerank) |
+## Do more than chat
 
-## Operations & console
+- [Read pictures, audio and video](/docs/guides/multimodal).
+- [Speech to text and text to speech](/docs/api/audio).
+- [Read text in pictures](/docs/api/ocr) and [draw pictures](/docs/api/images).
+- [Make video and use the newest picture models](/docs/guides/media-and-agent).
+- [Embeddings](/docs/api/embeddings), [ranking and classification](/docs/api/rerank), [typed decisions](/docs/api/decisions).
+- [Tokenize and count](/docs/api/tokenization).
+- [Files](/docs/api/files), [batches](/docs/api/batches) and [evals](/docs/api/evals).
+- [JSON, grammar and tool calls](/docs/guides/structured-output) that are held to your rules.
+- [Default sampling](/docs/guides/sampling) taken from the model.
 
-| Feature | What it does | Status | Docs |
-|---|---|---|---|
-| Web console | chat, studio, agent, projects, groups, notes, and the engine pages | Stable | [Console](/docs/getting-started/console) |
-| Console process and recorded history | the console runs apart from the engine (yunshu console, port 8100, no MLX): usable while the engine is down, 1 s / 10 s / 1 min history for 30 days and a metadata-only request log, outages kept as gaps | Stable | [Console process](/docs/internals/console-process) |
-| Console follows engines automatically | yunshu console --engine auto probes local ports (GET /health), follows the newest live Yunshu engine, keeps it while healthy, lets you pin one from the status island, and shows waiting for an engine instead of an error; history records each engine start as its own session | Stable | [Console](/docs/getting-started/console), [Console process](/docs/internals/console-process) |
-| API keys and quotas | several keys with scopes, expiry, per-key usage and daily quotas | Stable | [Auth and keys](/docs/guides/auth-and-keys) |
-| Settings and CORS editor | write engine settings (restart-required ones prompt) and edit CORS from the console or API | Stable | [Auth and keys](/docs/guides/auth-and-keys), [Console](/docs/getting-started/console) |
-| Host telemetry | power, GPU clock, temperatures, thermal and memory pressure, per-request energy estimate, Prometheus | Stable | [Telemetry](/docs/guides/telemetry) |
-| Command line | setup, doctor, models list/pull/rm/show, top, service, completions and inference commands | Stable | [CLI](/docs/guides/cli) |
-| Starter models | `yunshu model starters` lists checked models and whether they fit this Mac | Stable | [Video, images and Agent](/docs/guides/media-and-agent) |
-| Login service | launchd agent, restart and logs | Stable | [Login service](/docs/getting-started/service) |
-| Configuration | one settings registry: environment, TOML file or `--set` | Stable | [Configuration](/docs/guides/configuration) |
-| Security | auth token, CORS credentials rule, redirect header stripping, secret redaction, SSRF guard | Stable | [Auth and keys](/docs/guides/auth-and-keys) |
-| First run and troubleshooting | install, choose a model, readiness checks, fixes | Stable | [Install](/docs/getting-started/install), [Quickstart](/docs/getting-started/quickstart), [Troubleshooting](/docs/guides/troubleshooting) |
-| Benchmarks and accuracy | where each number comes from, how to reproduce it, accuracy gates | Stable | [Benchmarks](/docs/guides/benchmarks) |
-| Model lifecycle controls | Authenticated load/download cancellation, local and Hugging Face snapshot registration, and unload impact | Stable | [Console](/docs/getting-started/console) |
-| Prepare for faster cold starts | `yunshu prepare <model>` repacks Flash-Next's n-gram table once; the server then uses it automatically, and the model page has a button for it | Stable | [CLI](/docs/guides/cli) |
-| Speculation mode tuning | `yunshu tune spec <model>` times no speculation, the MTP head and a DFlash2 drafter, and can save the fastest as `YUNSHU_DRAFT` | Stable | [CLI](/docs/guides/cli) |
-| Quality gate | `yunshu-verify quality` compares per-token KLD, regret and top-1 against an fp32 reference; a change ships only on PASS | Stable | [Verification](/docs/developers/verification) |
-| Console verification page | read-only view of verification runs, non-green cells and coverage (`#/qa`) | Stable | [Console](/docs/getting-started/console) |
-| Ask the docs locally | search the docs in three languages and get a streamed answer from your loaded model, with source links; no cloud model | Stable | [Console](/docs/getting-started/console) |
+## Run models well
+
+- [Supported models](/docs/guides/model-support) and [downloading them](/docs/getting-started/models).
+- A list of starter models that fit your Mac: `yunshu model starters`.
+- Several models in one server, loaded when asked and unloaded when idle.
+- [Reuse of text already read](/docs/guides/prompt-caching), also on disk.
+- [Faster replies](/docs/internals/speculative-decoding) by guessing and checking words.
+- `yunshu tune spec` to pick the fastest way for your model.
+- `yunshu prepare` to speed the first start of Qwen3.8-Flash-Next.
+- Several requests at once, and [background work](/docs/developers/request-classes) that waits for interactive use.
+- [Waiting for memory instead of swapping](/docs/internals/memory).
+- If a connection drops, the answer is kept for a while, and the same request picks it up.
+- Large mixture-of-experts models kept partly on the SSD. Experimental.
+- Longer context for Qwen3.5-family models, and other [choices that can change the answer](/docs/guides/options).
+- Per-request LoRA adapters for text-only models.
+
+## Keep it running
+
+- [Install](/docs/getting-started/install) and [upgrade](/docs/getting-started/upgrade).
+- [Start at login](/docs/getting-started/service).
+- [API keys, quotas and web access rules](/docs/guides/auth-and-keys).
+- [HTTPS for your home network](/docs/guides/https).
+- [Settings](/docs/guides/configuration) from the command line or the console.
+- [Watch the server](/docs/guides/telemetry), power readings and Prometheus.
+- [Debugging](/docs/guides/debugging) and [troubleshooting](/docs/guides/troubleshooting).
+- A console that stays up when the engine is down and keeps history.
+- A verification page in the console, showing the latest quality checks.
+- Pausing the server through the API to free memory. The console can resume it.
+- [The command line](/docs/guides/cli): chat, model management, benchmarks, cache cleanup and diagnostics.
+
+## Check how good it is
+
+- [Benchmarks](/docs/guides/benchmarks).
+- [How changes are checked](/docs/developers/verification).
+
+## Next
+
+- [Quickstart](/docs/getting-started/quickstart)
+- [Model support](/docs/guides/model-support)

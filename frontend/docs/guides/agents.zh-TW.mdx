@@ -1,98 +1,56 @@
 ---
-title: 程式代理與 SDK
-description: 以啟動器或手動設定，讓 Claude Code、Codex、opencode、Pi 與官方 OpenAI、Anthropic SDK 連到本機的 Yunshu 伺服器。
+title: 程式開發代理
+description: 用一個指令或手動設定，讓 Claude Code、Codex、opencode 或 Pi 使用你 Mac 上的模型。
 ---
 
-Yunshu 在 `/v1` 下提供 OpenAI API，並在 `/v1/messages` 提供 Anthropic Messages API，因此任何能設定 base URL 的程式代理或 SDK 都可以直接使用。對 Claude Code、Codex、opencode 與 Pi，`yunshu launch` 還多做一步：它會從伺服器讀取模型卡，把代理原本只能猜的數值（context window、輸出上限、推理等級、是否支援視覺）直接交給代理。
+程式開發代理是借助模型讀寫你程式碼的工具。這一頁讓 Claude Code、Codex、opencode 或 Pi 使用你 Mac 上的模型。
 
-| | 值 |
-|---|---|
-| OpenAI base URL | `http://localhost:8000/v1` |
-| Anthropic base URL | `http://localhost:8000`（SDK 會自行加上 `/v1/messages`） |
-| API 金鑰 | 未設定 token 與 API 金鑰時可用任意字串；否則請用你的 token 或金鑰 |
-| 模型名稱 | 單模型模式下名稱僅供參考，`local` 即可。多模型模式請使用 `GET /v1/models` 回傳的 id |
+## 啟動代理
 
-設定 token 後，伺服器接受 `Authorization: Bearer <token>`（OpenAI 用戶端）或 `x-api-key: <token>`（Anthropic 用戶端）。
-
-## 以 launch 啟動代理
-
-先啟動伺服器（`yunshu serve -m <model>`，見[快速開始](/docs/getting-started/quickstart)），然後：
+先用 `yunshu serve -m <模型>` 啟動伺服器，再到專案資料夾執行下面其中一行。
 
 ```bash
-yunshu launch list                      # 列出已安裝的工具
-yunshu launch claude                    # Claude Code
-yunshu launch codex                     # Codex CLI
-yunshu launch opencode                  # opencode
-yunshu launch pi                        # Pi
-yunshu launch codex --dry-run           # 只印出設定，不寫入任何檔案
+yunshu launch list                # which agents are installed
+yunshu launch claude              # Claude Code
+yunshu launch codex               # Codex
+yunshu launch opencode            # opencode
+yunshu launch pi                  # Pi
+yunshu launch codex --dry-run     # show the settings, change nothing
 ```
 
-| 選項 | 說明 |
+`yunshu launch` 會向伺服器查詢模型，把實際的上下文長度、輸出上限、推理等級和看圖能力交給代理。沒有這些資訊，代理會猜錯。
+
+| 選項 | 意義 |
 |---|---|
-| `--model`, `-m` | 要使用的模型 id。預設：`GET /v1/models` 中第一個看起來像已知聊天模型家族的模型，否則取列表第一個 |
-| `--url`, `-u` | 伺服器網址。預設 `http://localhost:8000`，或環境變數 `YUNSHU_GATEWAY_URL` |
-| `--api-key`, `-k` | 交給工具的 API key |
-| `--effort` | 僅 Claude Code：設定 `CLAUDE_CODE_EFFORT_LEVEL` |
-| `--statusline` / `--no-statusline` | 僅 Claude Code：加入（預設）或略過 Yunshu 狀態列 |
-| `--dry-run` | 印出將寫入或匯出的內容後結束 |
+| `--model`、`-m` | 要用的模型。預設：已載入的聊天模型 |
+| `--url`、`-u` | 伺服器位址。預設 `http://localhost:8000` 或 `YUNSHU_GATEWAY_URL` |
+| `--api-key`、`-k` | 給代理的金鑰。預設 `YUNSHU_API_KEY` |
+| `--effort` | 推理強度，只用於 Claude Code |
+| `--no-statusline` | Claude Code 不加狀態列 |
+| `--dry-run` | 只印出設定 |
 
-啟動器會先檢查 `GET /health`，沒有伺服器回應時會給出提示並結束。工具未安裝時也會失敗（`--dry-run` 不檢查這點）。
+伺服器在這台 Mac 上且設了權杖時，啟動器會自動使用 `YUNSHU_AUTH_TOKEN`。伺服器在另一台電腦時請加 `--api-key`。
 
-### 各工具會設定什麼
+### 會改動什麼
 
-<Tabs items={["Claude Code", "Codex", "opencode", "Pi"]}>
-<Tab value="Claude Code">
+- **Claude Code**：只在這次執行設定環境變數。狀態列顯示提示處理進度、速度和快取命中；你已經有狀態列時不會加。
+- **Codex**：這次執行用命令列參數設定，不寫入 `~/.codex`。模型清單檔寫到 `~/.yunshu/launch/codex-models.json`。
+- **opencode**：這次執行使用 `OPENCODE_CONFIG_CONTENT`，不寫入 `opencode.json`。
+- **Pi**：在 `~/.pi/agent/models.json` 新增或更新 `yunshu` 提供者，舊檔會留備份，你的預設模型不變。
 
-只使用環境變數，不會寫入 `~/.claude` 下的任何檔案。
+## 手動設定代理
 
-| 變數 | 值 |
-|---|---|
-| `ANTHROPIC_BASE_URL` | 伺服器網址，不含 `/v1` |
-| `ANTHROPIC_AUTH_TOKEN` | API key；未指定時為 `yunshu`（使用 bearer token，而不是 `ANTHROPIC_API_KEY`） |
-| `ANTHROPIC_MODEL`、`ANTHROPIC_SMALL_FAST_MODEL`、`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL` | 所服務的模型 id，讓所有別名與子代理都對應到它 |
-| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | 模型真實的 context window（Claude Code 對不認識的模型 id 會假設 200K） |
-| `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | 模型的輸出上限，最多 32000 |
-| `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` | `1`：`/model` 會列出 `GET /v1/models` 的模型 |
-| `DISABLE_TELEMETRY`、`DISABLE_ERROR_REPORTING`、`DISABLE_AUTOUPDATER` | `1` |
-| `CLAUDE_CODE_EFFORT_LEVEL` | 僅在使用 `--effort` 時設定 |
-
-啟動前，啟動器會從環境中移除 `ANTHROPIC_API_KEY`、`CLAUDE_CODE_USE_BEDROCK` 與 `CLAUDE_CODE_USE_VERTEX`，避免殘留的設定把請求送到別處。
-
-它也會以 `--settings` 傳入一個執行 `yunshu statusline` 的狀態列（預填進度、解碼速度、最近一次快取命中、context 使用量）。如果你自己的 Claude Code `settings.json` 已經定義了 `statusLine`，或使用 `--no-statusline`，就不會加入。
-
-</Tab>
-<Tab value="Codex">
-
-`~/.codex` 下不會寫入任何檔案，你的預設模型不變。啟動時以命令列 `-c` 覆寫傳入：`model_provider = "yunshu"`、`model_providers.yunshu.*`（`base_url = "<server>/v1"`、`env_key = "YUNSHU_API_KEY"`、`wire_api = "responses"`）、`model_context_window`、`model_auto_compact_token_limit`（視窗的 85%）、`web_search`，推理模型另有 `model_reasoning_summary = "auto"`。模型目錄（真實的 context window、推理等級、輸入模態、精簡的 `base_instructions`）寫在 `~/.yunshu/launch/codex-models.json`：Codex 不會向自訂供應商取得模型中繼資料。
-
-模型卡回報可使用伺服器端網路搜尋時，`web_search` 為 `"live"`，否則為 `"disabled"`。啟動器匯出 `YUNSHU_API_KEY`（API key，或 `yunshu`），再執行 `codex -m <model>`。
-
-</Tab>
-<Tab value="opencode">
-
-不寫 `opencode.json`。啟動時把 `provider.yunshu` 項目與 `"model": "yunshu/<id>"` 放進 `OPENCODE_CONFIG_CONTENT`，OpenCode 只在這次執行中把它疊加在設定檔之上。供應商使用 `@ai-sdk/openai-compatible`，`baseURL` 為 `<server>/v1`，模型項目帶有 `tool_call`、`reasoning`、`limit.context`、`limit.output` 與 `modalities`，context 百分比與壓縮時機由它們決定。
-
-</Tab>
-<Tab value="Pi">
-
-Pi 沒有單次啟動的供應商選項，因此會新增或更新 `~/.pi/agent/models.json` 的 `providers.yunshu`，帶上模型的 context window、輸出上限、推理與圖像支援。檔案其餘內容（含註解）保留（舊版本存為 `models.json.yunshu-bak`；無法解析的檔案保持原樣並停止啟動）。不寫 `settings.json`：模型用 `pi --model yunshu/<model>` 指定。
-
-</Tab>
-</Tabs>
-
-## 手動設定
-
-不想讓啟動器改動你的設定時，可以自行設定。
+想自己改設定時用這些。上下文長度請換成你模型的實際值。
 
 <Tabs items={["Claude Code", "Codex", "opencode"]}>
 <Tab value="Claude Code">
 
 ```bash
-export ANTHROPIC_BASE_URL=http://localhost:8000
-export ANTHROPIC_AUTH_TOKEN=sk-local
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8000
+export ANTHROPIC_AUTH_TOKEN=local
 export ANTHROPIC_MODEL=local
 export ANTHROPIC_SMALL_FAST_MODEL=local
-export CLAUDE_CODE_MAX_CONTEXT_TOKENS=131072   # 你的模型真實視窗
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS=131072   # your model's real window
 claude
 ```
 
@@ -107,17 +65,15 @@ model_context_window = 131072
 
 [model_providers.yunshu]
 name = "Yunshu"
-base_url = "http://localhost:8000/v1"
+base_url = "http://127.0.0.1:8000/v1"
 env_key = "YUNSHU_API_KEY"
 wire_api = "responses"
 ```
 
 ```bash
-export YUNSHU_API_KEY=sk-local
+export YUNSHU_API_KEY=local
 codex
 ```
-
-沒有 `model_catalog_json` 時 Codex 不認識這個模型：會出現「Model metadata not found」，也沒有推理強度可選。
 
 </Tab>
 <Tab value="opencode">
@@ -128,15 +84,9 @@ codex
     "yunshu": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Yunshu",
-      "options": { "baseURL": "http://localhost:8000/v1", "apiKey": "sk-local" },
+      "options": { "baseURL": "http://127.0.0.1:8000/v1", "apiKey": "local" },
       "models": {
-        "local": {
-          "name": "local",
-          "tool_call": true,
-          "reasoning": false,
-          "limit": { "context": 131072, "output": 32768 },
-          "modalities": { "input": ["text"], "output": ["text"] }
-        }
+        "local": { "name": "local", "tool_call": true, "limit": { "context": 131072, "output": 32768 } }
       }
     }
   },
@@ -147,205 +97,57 @@ codex
 </Tab>
 </Tabs>
 
-其他相容 OpenAI 的工具只要有 base URL 與 key 就能使用：Cline 與 Roo Code（供應商選「OpenAI Compatible」，base URL 為 `http://localhost:8000/v1`）、Continue（`provider: openai`、`apiBase: http://localhost:8000/v1`）以及 Open WebUI（Settings、Connections、OpenAI API）。這些只是設定指引，並不像上述三個代理一樣每個版本都做測試。
+沒有模型清單時，Codex 會顯示 "Model metadata not found"，也不能選推理等級。用 `yunshu launch codex` 就不會。
 
-## 各代理使用哪些端點
+## 網頁搜尋與其他工具
 
-下表是代理對自訂供應商發出的呼叫，以及 Yunshu 如何回應。
+代理自己的工具照常運作，因為 Yunshu 回的是一般的工具呼叫。網頁搜尋比較特別：Claude Code 和 Codex 是請伺服器搜尋，見[網頁搜尋](/docs/guides/web-search)。
 
-| 代理 | 請求 | Yunshu |
-|---|---|---|
-| Claude Code | 每一輪 `POST /v1/messages`，`stream: true`，帶有 `anthropic-beta` 標頭、system 區塊上的 `cache_control`、`thinking` 與 `output_config.effort` | 支援。beta 標頭一律不會被拒絕 |
-| Claude Code | `POST /v1/messages/count_tokens`（`/context`） | 支援：計算 system、messages 與 tools |
-| Claude Code | `GET /v1/models`（開啟 discovery 後用來填 `/model`） | 支援，回傳 `max_input_tokens`、`max_tokens` 與 `capabilities` |
-| Claude Code | 帶有 `web_search_20250305` 工具的 `POST /v1/messages` | 由伺服器端執行，見[網路搜尋與擷取](/docs/guides/web-search) |
-| Claude Code | 小模型呼叫（標題、摘要）與子代理 | 一般的 `POST /v1/messages` 呼叫 |
-| Codex | `POST /v1/responses`，`stream: true`、`store: false`，帶有 function、namespace 與 `web_search` 工具、`reasoning`、`include` | 支援 |
-| Codex | `WS /v1/responses`（只在供應商設定 `supports_websockets` 時使用；啟動器不會設定） | 支援 |
-| Codex | 壓縮（compaction） | 不帶工具的一般 `POST /v1/responses` 呼叫 |
-| opencode | `POST /v1/chat/completions`，帶 `stream_options.include_usage`、較大的 `max_tokens`、function 工具；產生標題時使用 `reasoning_effort: "low"` | 支援 |
+Claude Code 對不認得的模型也會顯示費用估算，實際上不會收費。
 
-在代理中設定的 MCP 伺服器屬於用戶端：代理自己連線，並把它們的工具當作一般 function tool 傳給模型，因此 Yunshu 只需要能正常運作的工具呼叫。Claude Code 的 WebFetch 同樣在用戶端執行。伺服器端的 MCP connector（Messages 的 `mcp_servers`、Responses 的 `{type: mcp}` 工具）是另一項功能，見[伺服器工具](/docs/api/server-tools)。
+## 幫代理加上線上工具服務
 
-### 需要登入的遠端 MCP 伺服器
-
-代理可以自行管理遠端 MCP 連線，包括瀏覽器登入與權杖更新。請求明確以名稱選取設定好的伺服器時，Yunshu 也能處理登入並執行工具：Chat `mcp_servers: ["design"]`、Messages `mcp_servers: [{"type":"url","name":"design"}]`、Responses `tools: [{"type":"mcp","server_label":"design"}]`。這需要管理員權限，並受操作者的工具核准上限限制，見 [MCP](/docs/api/mcp)。下方由代理連線的步驟適用任何 OAuth 伺服器。這裡以 Kling AI 作為文件範例：海外帳號用 `https://kling.ai/mcp/plugin`，中國大陸帳號用 `https://klingai.com/mcp/plugin`。
-
-你的提示詞和上傳的媒體會送到 Kling AI，生成會扣該帳號的點數。請先用唯讀的 `who_am_i` 工具確認連線。海外與中國大陸的帳號、點數和任務互不相通，請使用你平常登入的那個網站的端點。
+有些服務透過 MCP（Model Context Protocol）提供工具，例如讀文件或做圖片。代理可以自己連這種服務，包括在瀏覽器登入。把 `design` 和網址換成你的服務。
 
 <Tabs items={["Claude Code", "Codex", "opencode"]}>
 <Tab value="Claude Code">
 
 ```bash
-# 中國大陸帳號：https://klingai.com/mcp/plugin
-claude mcp add --transport http kling-ai https://kling.ai/mcp/plugin
-yunshu launch claude
+claude mcp add --transport http design https://mcp.example.com/mcp
+claude mcp login design
 ```
-
-在 Claude Code 裡輸入 `/mcp`，選擇 `kling-ai` 並登入；在終端機執行 `claude mcp login kling-ai` 效果相同。`claude mcp add` 預設只對目前的專案目錄有效，請從同一個目錄啟動，或加上 `--scope user`。
 
 </Tab>
 <Tab value="Codex">
 
-把伺服器加進 `~/.codex/config.toml`：
-
 ```toml
-[mcp_servers.kling_ai]
-# 中國大陸帳號：https://klingai.com/mcp/plugin
-url = "https://kling.ai/mcp/plugin"
+# ~/.codex/config.toml
+[mcp_servers.design]
+url = "https://mcp.example.com/mcp"
 ```
 
 ```bash
-codex mcp login kling_ai
-yunshu launch codex
+codex mcp login design
 ```
 
 </Tab>
 <Tab value="opencode">
 
-把這段合併進 `~/.config/opencode/opencode.json`：
-
 ```json
-{
-  "mcp": {
-    "kling-ai": {
-      "type": "remote",
-      "url": "https://kling.ai/mcp/plugin"
-    }
-  }
-}
+{"mcp": {"design": {"type": "remote", "url": "https://mcp.example.com/mcp"}}}
 ```
-
-以上是 opencode v1 的格式；v2 把伺服器放在 `mcp.servers.<name>` 底下：
-
-```json
-{
-  "mcp": {
-    "servers": {
-      "kling-ai": {
-        "type": "remote",
-        "url": "https://kling.ai/mcp/plugin"
-      }
-    }
-  }
-}
-```
-
-接著登入並啟動：
 
 ```bash
-opencode mcp auth kling-ai
-yunshu launch opencode
+opencode mcp auth design
 ```
 
 </Tab>
 </Tabs>
 
-## 哪些可用、哪些不可用
+你和模型送給這個服務的內容會離開你的 Mac，也可能讓你在那邊的帳號產生費用。想在主控台或自己的程式裡使用，請看[遠端 MCP 伺服器](/docs/guides/remote-mcp)，裡面有完整範例。
 
-| 功能 | Claude Code | Codex | opencode | 狀態 |
-|---|---|---|---|---|
-| 串流、工具呼叫 | 是 | 是 | 是 | <Support status="supported">支援</Support> |
-| 對話中途的 system 或 developer 備註 | 是 | 是（`developer` items） | 未使用 | <Support status="supported">支援</Support> |
-| 推理強度控制 | `output_config.effort` 對應到聊天模板的 `reasoning_effort` | 透過目錄中的等級送出 `reasoning.effort` | `reasoning_effort` | <Support status="supported">支援</Support> |
-| 網路搜尋 | 伺服器端 `web_search` | 伺服器端 `web_search` | 未使用（用戶端工具） | 有可用搜尋來源時<Support status="supported">支援</Support> |
-| 網頁擷取 | CLI 在用戶端執行 | 未使用 | 未使用 | SDK 使用者可用伺服器端 `web_fetch` 工具 |
-| MCP | 用戶端 | 用戶端 | 用戶端 | 以一般工具呼叫的形式<Support status="supported">支援</Support> |
-| 圖片輸入 | 是（`Read` 一張 PNG） | `exec` 模式未使用 | 未使用 | <Support status="partial">需要視覺模型</Support> |
-| 模型選單與 context window | 來自 `/v1/models` 與啟動環境 | 來自模型目錄 | 來自 `limit` | 使用 `yunshu launch` 時<Support status="supported">支援</Support> |
-| 在 UI 顯示引擎即時狀態 | `yunshu statusline` | 無 | 無 | <Support status="extension">僅 Claude Code</Support> |
-| 費用顯示 | 對不認識的模型會顯示自行估算的數字；實際上不會計費 | 不適用 | 不適用 | <Support status="unsupported">無法由伺服器端修正</Support> |
-| 速率限制標頭 | 不送出；超過金鑰配額時回 429 並附 `Retry-After` | 不送出 | 不送出 | <Support status="unsupported">未提供</Support> |
+## 下一步
 
-其他需要知道的事：
-
-- 串流開始後發生的失敗，會以串流內的錯誤回報（Messages 為 SSE `error` 事件，Responses 為 `response.failed`，chat 為錯誤 chunk），而不是一個空的成功回應。
-- 明確的 `cache_control` 標記只是提示。如果聊天模板丟掉了標記（Qwen 模板會移除先前回合的推理內容），請求會在沒有明確檢查點的情況下照常處理，而不會失敗。見[提示詞快取](/docs/guides/prompt-caching)。
-- `temperature`、`max_tokens`、`stream` 等欄位的 JSON `null` 視為「未設定」並被接受，因為有數個 SDK 會送出 `null`。
-- Responses 串流會以 `data: [DONE]` 結尾，這一點與真正的 API 不同。官方 SDK 與 Codex 遇到它都會正常停止。
-- 請求模型已知的缺口：已棄用的 chat `functions` / `function_call` 欄位、chat 中的 custom tools、Responses 的 `prompt` 範本，以及沒有 `input` 的 Responses 請求。
-- Claude Code 的 `/model` 仍會列出它內建的模型列，那是用戶端自己的目錄。它實際使用的 context window 是真實值（可用 `/context` 確認）。
-- 代理每一輪都會送出大量重複的長提示。Yunshu 的前綴快取會重用共同的部分，所以第一輪之後只需預填新增的 token。
-- 帶圖片的長對話也能像純文字一樣壓縮：任務所依據的最新圖片保留在提示中，圖片與 PDF 依模型實際成本計入觸發門檻。
-
-## SDK 設定
-
-以下四段範例都使用佔位 key。若同時服務多個模型，請把 `local` 換成模型 id。
-
-<Tabs items={["OpenAI Python", "OpenAI JavaScript", "Anthropic Python", "Anthropic JavaScript"]}>
-<Tab value="OpenAI Python">
-
-```python
-from openai import OpenAI
-
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
-
-resp = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Explain MLX in one sentence."}],
-    extra_body={"reasoning_effort": "medium"},  # 交給支援它的模板
-)
-print(resp.choices[0].message.content)
-```
-
-</Tab>
-<Tab value="OpenAI JavaScript">
-
-```ts
-import OpenAI from "openai";
-
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "sk-local" });
-
-const resp = await client.chat.completions.create({
-  model: "local",
-  messages: [{ role: "user", content: "Hello" }],
-});
-console.log(resp.choices[0].message.content);
-```
-
-</Tab>
-<Tab value="Anthropic Python">
-
-```python
-import anthropic
-
-client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="sk-local")
-
-msg = client.messages.create(
-    model="local",
-    max_tokens=512,
-    messages=[{"role": "user", "content": "Hello"}],
-)
-print(msg.content[-1].text)
-```
-
-</Tab>
-<Tab value="Anthropic JavaScript">
-
-```ts
-import Anthropic from "@anthropic-ai/sdk";
-
-const client = new Anthropic({ baseURL: "http://localhost:8000", apiKey: "sk-local" });
-
-const msg = await client.messages.create({
-  model: "local",
-  max_tokens: 512,
-  messages: [{ role: "user", content: "Hello" }],
-});
-console.log(msg.content);
-```
-
-</Tab>
-</Tabs>
-
-OpenAI SDK 的 base URL 以 `/v1` 結尾；Anthropic SDK 的則不含 `/v1`。串流（`stream=True`）、工具、`response_format`、`stop`、`logprobs` 與 `seed` 都可透過官方 SDK 使用。推理模型的思考內容會與答案分開串流（chat 為 `delta.reasoning_content`）。
-
-若要從其他機器或容器連線，請以 `--host 0.0.0.0 --auth-token <secret>` 啟動伺服器，並把該密碼當作 key。預設綁定位址是 `127.0.0.1`。
-
-## 相關頁面
-
-- [Chat Completions](/docs/api/chat-completions)、[Responses](/docs/api/responses) 與 [Messages](/docs/api/messages)
-- [網路搜尋與擷取](/docs/guides/web-search)
-- [提示詞快取](/docs/guides/prompt-caching)
-- [CLI 參考](/docs/guides/cli)
+- [連接用戶端](/docs/guides/clients)
+- [網頁搜尋](/docs/guides/web-search)
 - [疑難排解](/docs/guides/troubleshooting)

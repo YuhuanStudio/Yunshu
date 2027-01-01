@@ -31,7 +31,10 @@ def main() -> int:
     experts = {int(k): int(v) for k, v in meta["num_experts"].items()}
     prompts = meta["prompts"]
     tot = dict(miss=0, uses=0)
-    pred = {p: dict(named=0, hit=0, covered=0) for p in ("repeat", "repeat2", "freq", "coact")}
+    pred = {
+        p: dict(named=0, hit=0, covered=0)
+        for p in ("repeat", "repeat2", "freq", "coact")
+    }
     for name in prompts:
         arr = {L: z[f"d/{name}/{L}"] for L in layers if f"d/{name}/{L}" in z.files}
         steps = min(v.shape[0] for v in arr.values())
@@ -49,7 +52,12 @@ def main() -> int:
                 tot["miss"] += len(misses)
                 cands = {
                     "repeat": [int(e) for e in arr[L][t - 1]] if t >= 1 else [],
-                    "repeat2": ([int(e) for e in arr[L][t - 1]] + [int(e) for e in arr[L][t - 2]]) if t >= 2 else [],
+                    "repeat2": (
+                        [int(e) for e in arr[L][t - 1]]
+                        + [int(e) for e in arr[L][t - 2]]
+                    )
+                    if t >= 2
+                    else [],
                     "freq": list(np.argsort(-freq[L])[: a.budget * 2]),
                     "coact": [],
                 }
@@ -57,7 +65,9 @@ def main() -> int:
                     score = sum((co[L][e] for e in prev_routed), np.zeros(experts[L]))
                     cands["coact"] = list(np.argsort(-score)[: a.budget * 2])
                 for p, c in cands.items():
-                    named = [e for e in dict.fromkeys(c) if e not in resident][: a.budget]
+                    named = [e for e in dict.fromkeys(c) if e not in resident][
+                        : a.budget
+                    ]
                     pred[p]["named"] += len(named)
                     pred[p]["hit"] += len(set(named) & set(now))
                     pred[p]["covered"] += len(set(named) & set(misses))
@@ -74,12 +84,16 @@ def main() -> int:
                             lru[L].popitem(last=False)
                         lru[L][e] = True
                 prev_routed = now
-    print(f"trace {a.trace}: LRU {a.fraction:.0%}: {tot['miss']} misses / {tot['uses']} expert uses (miss rate {tot['miss'] / tot['uses']:.3f}), budget {a.budget} named experts per layer")
+    print(
+        f"trace {a.trace}: LRU {a.fraction:.0%}: {tot['miss']} misses / {tot['uses']} expert uses (miss rate {tot['miss'] / tot['uses']:.3f}), budget {a.budget} named experts per layer"
+    )
     for p, v in pred.items():
         recall = v["covered"] / tot["miss"] if tot["miss"] else 0
         precision = v["hit"] / v["named"] if v["named"] else 0
         waste = (v["named"] - v["hit"]) / max(1, tot["miss"])
-        print(f"  {p:8s}: recall of misses {recall:.3f}, precision {precision:.3f}, extra reads per real miss {waste:.2f}")
+        print(
+            f"  {p:8s}: recall of misses {recall:.3f}, precision {precision:.3f}, extra reads per real miss {waste:.2f}"
+        )
     return 0
 
 

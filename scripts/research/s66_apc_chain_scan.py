@@ -90,7 +90,9 @@ def main() -> int:
     rows = scan(a.apc, a.namespace)
     print(f"{len(rows)} same-namespace checkpoints under {a.apc}")
     for length, mtime, path, _ in rows:
-        print(f"  {length:>7} {time.strftime('%m-%d %H:%M:%S', time.localtime(mtime))} {os.path.basename(path)[:40]}")
+        print(
+            f"  {length:>7} {time.strftime('%m-%d %H:%M:%S', time.localtime(mtime))} {os.path.basename(path)[:40]}"
+        )
 
     # chains: group entries by "covers" (exact-prefix) relations, longest first
     by_len = sorted(rows, key=lambda r: -r[0])
@@ -109,10 +111,14 @@ def main() -> int:
                 covered.add(j)
         chains.append(chain)
 
-    print("\n== chains (each entry a token-exact prefix of the next = append-stable) ==")
+    print(
+        "\n== chains (each entry a token-exact prefix of the next = append-stable) =="
+    )
     for chain in chains:
         if len(chain) < 2:
-            print(f"  singleton: {chain[0][0]} tokens @ {time.strftime('%H:%M:%S', time.localtime(chain[0][1]))} {os.path.basename(chain[0][2])[:30]}")
+            print(
+                f"  singleton: {chain[0][0]} tokens @ {time.strftime('%H:%M:%S', time.localtime(chain[0][1]))} {os.path.basename(chain[0][2])[:30]}"
+            )
             continue
         print(f"  chain of {len(chain)}:")
         for (la, ma, pa, ida), (lb, mb, pb, idb) in zip(chain, chain[1:]):
@@ -125,6 +131,7 @@ def main() -> int:
 
     if a.decode:
         import sys
+
         sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
         import prompt_len
 
@@ -132,8 +139,10 @@ def main() -> int:
         print("\n== decoded tails (last 400 tokens of each chain entry) ==")
         for chain in chains:
             for length, mtime, path, ids in chain:
-                text = tok.decode(ids[max(0, length - 400): length])
-                print(f"--- {length} tokens @ {time.strftime('%H:%M:%S', time.localtime(mtime))} ---")
+                text = tok.decode(ids[max(0, length - 400) : length])
+                print(
+                    f"--- {length} tokens @ {time.strftime('%H:%M:%S', time.localtime(mtime))} ---"
+                )
                 print(text[-600:])
                 print()
     return 0

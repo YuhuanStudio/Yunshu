@@ -1,132 +1,112 @@
 ---
-title: 验证、API 密钥与 CORS
-description: 如何用 token 或逐密钥配额保护 Yunshu 服务器、从 API 写入设置、编辑 CORS 来源，以及内置防护的作用。
+title: 验证与 API 密钥
+description: 用令牌或 API 密钥保护服务器、给每个密钥设配额，并安全地让其他设备连进来。
 ---
 
-Yunshu 是单节点、单一操作者的服务器。访问控制分为三层，全部在本机：静态 token、附配额的可选 API 密钥，以及 CORS 来源。
+这一页讲谁能用你的服务器、能做什么。新装的服务器只接受这台 Mac 的连接，不需要密钥。要让别的设备连进来，先设好密钥。
 
-## 静态 token
+## 用一个令牌保护服务器
 
-设置 `YUNSHU_AUTH_TOKEN`（或以 `--auth-token` 启动）。之后除了 health、version 与文档之外，每个请求都需要 `Authorization: Bearer <token>` 或 `x-api-key`。文本 WebSocket 端点也接受 `?token=`。
+```bash
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --auth-token auto
+```
 
-| 状态 | 推理路由 | 运维路由（加载／卸载模型、设置、密钥、日志、诊断） |
+服务器只打印一次令牌。之后每个请求都要带 `Authorization: Bearer <令牌>` 或 `x-api-key`，只有健康检查、版本和 API 说明除外。想自己指定可以用 `--auth-token <字符串>` 或 `YUNSHU_AUTH_TOKEN`，建议至少 16 个字符。
+
+令牌等同于所有者，什么都能做。要给别人或别的设备较少的权限，请用 API 密钥。
+
+## 创建 API 密钥
+
+```bash
+yunshu keys create laptop                   # may use the models
+yunshu keys create me --scope admin --copy  # may also manage the server
+yunshu keys list
+yunshu keys revoke laptop
+```
+
+密钥只显示一次，文件 `~/.yunshu/keys.json` 只保存它的指纹。`infer` 密钥只能发请求；`admin` 密钥还能改密钥、设置、模型和 MCP 服务器。批处理任务可以加 `--background`，有人聊天时它们会先让路。控制台里用**密钥**页面。
+
+<Callout type="warn">创建第一个密钥后，所有程序都要带密钥，这台 Mac 上的也一样。给 `yunshu` 命令用时设置 `YUNSHU_API_KEY`。控制台照常工作。</Callout>
+
+```bash
+export YUNSHU_API_KEY=<the key>
+curl http://127.0.0.1:8000/v1/models -H "Authorization: Bearer $YUNSHU_API_KEY"
+```
+
+## 限制并查看密钥用量
+
+命令行不能设配额，请用管理员密钥通过 API，或在**密钥**页面设置。
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/v1/yunshu/keys \
+  -H "Authorization: Bearer $YUNSHU_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "laptop", "scopes": ["infer"], "quotas": {"requests_per_day": 1000, "max_concurrent": 2}}'
+```
+
+| 配额 | 含义 |
+|---|---|
+| `requests_per_day` | 过去 24 小时的请求数 |
+| `tokens_per_day` | 过去 24 小时的 token 数 |
+| `max_concurrent` | 同时运行的请求数 |
+| `expires` | 与 `quotas` 同级。密钥失效时间（1970 年起的秒数） |
+
+超出配额会返回 `429` 和 `Retry-After`。请求运行时先从每日 token 里预留它的 `max_tokens`，结束后按实际用量计算。
+
+```bash
+curl -s 'http://127.0.0.1:8000/v1/yunshu/usage?since=7d' -H "Authorization: Bearer $YUNSHU_API_KEY"
+```
+
+对 `/v1/yunshu/keys/{id}` 用 `PATCH`、`DELETE`、`POST .../rotate` 可以修改、删除、重发密钥。每个密钥只能看到自己存的文件、对话和回复，令牌和管理员密钥能看到全部。
+
+## 谁能做什么
+
+| 服务器设置 | 使用模型 | 管理服务器 |
 |---|---|---|
-| 已设置 token | 需要 token | 需要 token |
-| 没有 token 且没有保存的 API 密钥 | 开放 | 仅限这台 Mac |
-| `YUNSHU_AUTH_DISABLED=1` | 开放 | 开放 |
+| 没有令牌和密钥 | 能连上的人 | 仅限这台 Mac |
+| 有令牌 | 要带令牌 | 要带令牌 |
+| 有密钥 | 要带密钥 | 管理员密钥，或这台 Mac 的控制台 |
+| `YUNSHU_AUTH_DISABLED=1` | 任何人 | 任何人，仅供开发 |
 
-<Callout type="warn">
-token 是管理员凭证。`YUNSHU_AUTH_DISABLED=1` 会开放一切，只适用于本机开发。`YUNSHU_HOST` 默认为 `127.0.0.1`；绑定 `0.0.0.0` 之前请先设置 token。
-</Callout>
+有了管理员密钥后，在这台 Mac 上改密钥、设置、允许的网页来源、下载、模型登记和 MCP 服务器也要带它。控制台在每个标签页问一次。`yunshu keys` 和 `yunshu config` 直接改这台 Mac 上的文件，不需要密钥。
 
-### 绑定到这台 Mac 以外的地址
-
-`yunshu serve --host 0.0.0.0`（或任何非 loopback 地址）在没有 token 与 API 密钥的情况下，启动时会被拒绝（退出码 2）：网络上的任何人都能使用这个模型。请设置 `--auth-token`（或 `--auth-token auto`）、创建 API 密钥，或加上 `--allow-unauthenticated` 以刻意开放运行。公开的 `/health/ready` 探测会返回状态、各项检查，以及粗略的 `reason_code`（`model_not_found`、`out_of_memory`、`weights_damaged`、`load_timeout`、`load_failed`）；完整的加载错误（模型路径、异常文本）只提供给 loopback 客户端，或出示 token 或密钥的客户端。
-
-## 附配额的 API 密钥
-
-从创建第一个密钥开始，每个程序都需要密钥，同一台 Mac 上的命令和应用也一样：`yunshu` 命令请先执行 `export YUNSHU_API_KEY=<密钥>`。控制台不受影响。
-
-除了静态 token，操作者可以创建多把密钥。每把密钥有范围（`infer`、`admin`）、可选的到期时间，以及配额（`requests_per_day`、`tokens_per_day`、`max_concurrent`）。可在控制台的 Keys 页面管理、在这台 Mac 的终端里用 `yunshu keys list|create|revoke`（密钥丢失时的补救办法），或使用具 admin 范围的 API。
-
-<Steps>
-<Step>
-
-创建密钥。`secret` 只会在响应中出现一次；`~/.yunshu/keys.json`（权限 0600）中只保存哈希。
+## 让其他设备连进来
 
 ```bash
-curl -s -X POST localhost:8000/v1/yunshu/keys \
-  -H "Authorization: Bearer $YUNSHU_AUTH_TOKEN" \
-  -H 'content-type: application/json' \
-  -d '{"name":"laptop","scopes":["infer"],"quotas":{"requests_per_day":1000,"max_concurrent":2}}'
+yunshu keys create phone
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --host 0.0.0.0
 ```
 
-</Step>
-<Step>
+没有令牌或密钥时，服务器拒绝在网络地址上启动。确实要开放请加 `--allow-unauthenticated`。
 
-把 secret 交给客户端，作为它的 API 密钥。
+- 其他设备用 `infer` 密钥可以发请求、读自己的内容，但看不到内存、历史记录、下载和本机模型列表。
+- 控制台的编程代理只响应这台 Mac，除非设置 `YUNSHU_AGENT_FROM_LAN=1`。
+- 开放模式下，网络上的设备不能使用付费搜索、代码执行和 MCP 服务器，除非设置 `YUNSHU_OPEN_LAN_TOOLS=1`。
 
-</Step>
-<Step>
+流量没有加密。要用 HTTPS 请看 [HTTPS](/docs/guides/https)。
 
-查看每把密钥的每日用量（请求、提示词、完成与缓存 token、错误）：
+## 前面放反向代理或隧道
 
-```bash
-curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TOKEN"
-```
+先运行 `yunshu config set behind_proxy 1`。之后不会因为地址就把调用者当作所有者，在这台 Mac 上管理服务器也要管理员令牌或密钥。否则不加请求头就转发连接的工具，看起来会像你本人。
 
-</Step>
-</Steps>
+只监听本机的服务器也只接受本机的 `Host` 名称，网页无法用 DNS 手法连到它。代理转发其他名称时，把该名称加进 `YUNSHU_ALLOWED_HOSTS`。
 
-设为 `"class": "background"` 的密钥（默认 `interactive`）适合批量任务和后台代理：它的请求只在没有交互请求时运行。见[请求等级](/docs/developers/request-classes)。
+## 让网页调用 API
 
-对密钥使用 `PATCH` 与 `DELETE` 可编辑与移除，`POST /v1/yunshu/keys/{id}/rotate` 会重新签发。超过配额时，会以该路由自己的错误格式返回 `429` 并附 `Retry-After`。这些路由列于 [Yunshu 扩展](/docs/api/extensions)与[运维](/docs/api/operations)。
+其他地址的网页要先加入名单。默认是 `http://localhost:3000` 和 `http://localhost:8000`。可以在控制台设置的 **CORS 来源**里即时修改，或用 `GET`、`PATCH /v1/yunshu/cors`。来源写成 `scheme://host[:port]`，最多 50 个。单独的 `*` 需要再次确认，并且浏览器不会带凭据。
 
-密钥不是租户。infer 密钥只看得到自己创建的对象（文件、对话、已保存的 completions 与响应、视频、evals；其他密钥的对象返回 404）；静态 token、关闭验证模式与 admin 密钥看得到全部。没有 RBAC。加载、卸载与固定模型（加载与卸载路由、warmup、`keep_alive`）仅限管理员：其他调用者的 `keep_alive` 会被忽略、请求照常处理，而 Ollama 的卸载请求（空提示加 `keep_alive: 0`）会被拒绝。在 Realtime WebSocket 上，每个响应都算一次密钥配额的请求，转录会话的每一轮也是。
+## 密钥丢失或文件损坏
 
-**一旦存在 admin 密钥**，决定谁能调用引擎、引擎运行什么的写入在本机上也要求该密钥：密钥、设置、CORS 来源、模型注册与下载。控制台每个标签页询问一次。`yunshu keys` 与 `yunshu config` 直接写文件，不需要密钥，所以丢失密钥不会把自己锁在外面。没有 admin 密钥时，本机用户可以直接做这些写入。
+在这台 Mac 的终端用 `yunshu keys create` 建一个新的，这总是可行的。建过密钥后如果 `keys.json` 损坏或丢失，服务器会保持锁定并返回 `401`，直到你恢复文件或创建新密钥。要彻底停用密钥，删除 `keys.json` 和 `keys.configured`。
 
-### 密钥可见与可用的范围
+## 其他保护
 
-- `tokens_per_day` 在请求运行期间即被预留：聊天、completions、Responses 与 Messages 会先预留其 `max_tokens`（缩减为剩余额度；没有剩余额度时返回 `429` 并附 `Retry-After`），请求结束时再按实际数量结算，因此并发请求不会超额。Embeddings、语音与转录的文本，以及 Tavily 结果也会计算（没有 tokenizer 时约每四个字符计为一个 token）。后台响应在结束时才计算。
-- 每个请求的元数据与文件、对话一样按归属区分：`/v1/yunshu/requests/recent` 与状态路由的请求行，只向密钥显示其自己的请求（admin 密钥可看全部；状态计数则是整个服务器的）；Tavily 研究任务与 `/tavily/logs` 行属于调用的密钥；MCP 客户端的服务器与工具名称（`/v1/mcp/client/tools`、`/mcp/client/status` 的详情）仅限 admin。
-- `/debug/*` 接受静态 token 或 admin 范围的密钥。控制台读取（历史、请求、日志与引擎代理）需要 token、admin 范围的密钥，或本机操作者（loopback 调用方）；仅有 infer 的密钥会得到 `403`。
-- Files 存储会拒绝会使磁盘低于缓存可用空间保留量（`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`）的上传，返回 `507 insufficient_storage`（附带仍需的空间）。
+- 同一地址 60 秒内发来 20 次错误密钥后，继续错误尝试会得到 `429`；正确的密钥仍然可用。
+- `YUNSHU_RATE_LIMIT_RPM` 限制每个客户端每分钟的请求数，默认关闭。
+- 网页抓取拒绝私有网络地址，除非设置 `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1`。
 
-### 密钥文件损坏时
+## 下一步
 
-建立过密钥后，`~/.yunshu/keys.configured` 会记下这件事。之后若 `keys.json` 无法读取或不见了，验证保持开启，修复前一律拒绝密钥（`401`）。在运行 Yunshu 的 Mac 上仍可打开控制台的“密钥”页：还原文件，或在那里新建密钥（损坏的文件会保留为 `keys.json.unreadable-<时间>`）。若要不使用密钥，请同时删除 `keys.json` 和 `keys.configured`。在控制台删除最后一个密钥仍会照旧关闭验证。
-
-### 局域网上的其他机器能做什么
-
-引擎与控制台绑定到本机以外时：
-
-- **有令牌或密钥。** 管理员凭证可从任何地方管理服务器。`infer` 密钥可以列出模型、发送请求、读取自己的请求，以及一份不含机器细节的状态；内存、主机状态、历史、下载与本地模型清单返回 `403`。控制台的 coding agent 只响应这台 Mac，即使持有管理员密钥也一样，除非设置 `YUNSHU_AGENT_FROM_LAN=1`。
-- **两者都没有（开放模式）。** 网络上的调用者可以使用模型，但它保存的内容属于它自己而不是你，且不能使用付费网页搜索、代码执行或 MCP 工具，除非设置 `YUNSHU_OPEN_LAN_TOOLS=1`。
-
-控制台在这台 Mac 上通过自己的路由记录历史，不需要密钥，因此没有可丢失的控制台管理员密钥。它借给本机浏览器与 agent 的是 `infer` 密钥。如果服务器只有静态 token，借出的就是它，这台 Mac 的每个账号都用得到；更改密钥、设置、MCP 服务器和下载时仍会要求输入。
-
-## 写入设置
-
-`GET /v1/yunshu/config` 会列出每个设置的值、默认值、来源，以及变更何时生效（`live`、`reload` 或 `restart`）。`PATCH /v1/yunshu/config` 会验证并以原子方式保存变更（全部成功或全部不变，文件权限 0600）。环境变量或 CLI 的值仍然优先，并标示为 `overridden`。`dry_run` 可预览变更。
-
-需要重新启动的设置会被标记，让控制台提示你。只有在服务器由 launchd 运行时，`POST /v1/yunshu/service/restart` 才会重新启动服务器。控制台的设置页面提供相同功能，并有搜索框与逐项控制。所有设置请见[设置](/docs/guides/configuration)。
-
-## CORS
-
-`GET` 与 `PATCH /v1/yunshu/cors`，以及控制台设置页面，都可即时编辑允许的来源。`YUNSHU_CORS_ORIGINS` 默认为 `http://localhost:3000,http://localhost:8000`。
-
-- 来源格式为 `scheme://host[:port]`，最多 50 个。
-- 通配符（`*`）需要明确确认，不能与其他来源并用，且会停用 credentials。会发送 cookie 或 authorization 标头的浏览器必须使用明确的来源。
-- 同一份清单也用来检查 Realtime 与文本 WebSocket 的 `Origin` 标头。
-- 绑定地址与局域网暴露在此 API 中为唯读。
-
-## Host 与 Origin 检查
-
-绑定在 loopback 地址的服务器会检查 `Host` 头，网页因此无法经 DNS rebinding 连到它。接受 `localhost`（含 `localhost.` 与 `*.localhost`）、任何 `127.0.0.0/8` 写法（`127.0.0.1`、`127.1`）、`[::1]` 与未指定地址（`0.0.0.0`、`[::]`），任意端口。其他一律返回 `403`，消息会指出该头的值与对应设置。绑定 `0.0.0.0` 的服务器在未设置 `YUNSHU_ALLOWED_HOSTS` 时不做检查。控制台（`yunshu console`）按它自己的绑定地址应用同一规则，而非引擎的；本机调用者只有在使用 loopback 名称、IP 地址、这台 Mac 的名称或清单内主机作为 `Host` 时，才视为本机操作者。
-
-- 反向代理、`tailscale serve`、cloudflared 隧道或 `ssh -L` 若把对外名称作为 `Host` 转给 loopback 服务器，必须把该名称加入 `YUNSHU_ALLOWED_HOSTS`（逗号分隔；`*` 关闭检查）。
-- loopback 绑定不接受 `host.docker.internal`：容器要连到主机 loopback，服务器必须监听 loopback 以外（`YUNSHU_HOST=0.0.0.0`），此时检查本来就关闭。
-- 带有 `Origin` 且不带凭证的状态变更请求，必须来自 loopback、请求自身的 origin 或 `YUNSHU_CORS_ORIGINS`。自定义协议请列 `scheme://*`（例如 `vscode-webview://*`）或完整 origin（`app://.`）。`Origin: null` 一律拒绝。带 `Authorization` 或 `x-api-key` 的请求不受影响。
-
-## 登录失败
-
-非 loopback 的客户端地址在 60 秒内提交 20 次错误凭证后，后续错误凭证会得到 `429` 与 `Retry-After`。正确的 token 或密钥一律通过并清除该客户端的计数；完全没有凭证的请求返回 `401`，不计数。`YUNSHU_TRUSTED_PROXIES` 列出连接的代理时，以 `X-Forwarded-For` 的最后一项为客户端地址，否则使用连接对端地址。
-
-## 其他防护
-
-- 程序执行的读取走白名单：容器、请求的文件、解释器，以及只读系统根目录（`/usr`、`/System`、`/Library`、`/dev`、`/etc`）；共享临时目录、`/opt` 与用户区域不可读取。容器的 `network_allow` 条目必须是主机名（`example.com`、`*.example.com`、`host:443`）。
-- `yunshu service install` 会把 LaunchAgent plist 写为 0600，并拒绝用 `--set` 写入机密设置（token、API 密钥）：请改用 `yunshu config set`（权限 0600 的用户配置文件）保存。
-- 模型下载重定向到其他来源时，会丢弃 Authorization、API 密钥与 cookie 标头。
-- Realtime 临时 secret（`ek_...`）与日志行中的凭证会被屏蔽。转录用的 secret 无法创建模型响应。
-- `web_fetch` 会拦截私有、loopback 与 link-local 地址（包含重定向之后），除非设置 `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1`。含路径穿越的仓库 ID 会在访问磁盘前被拒绝。
-- `YUNSHU_RATE_LIMIT_RPM`（默认 `0`，关闭）限制每个客户端每分钟的请求数；当服务器暴露给其他机器时请设置。
-- 不会发送任何使用分析数据。本机会采样什么，请见[主机遥测](/docs/guides/telemetry)。
-
-## 代理、通道与本机访问
-
-把引擎或主控台放在代理或通道后面之前，先设置 `YUNSHU_BEHIND_PROXY=1`。此时不会按调用方地址给予本机操作者权限：敏感写入和 coding agent 在任何位置都需要管理员凭证；网页搜索、代码执行和 MCP 工具都需要密钥。Coding agent 还需要 `YUNSHU_AGENT_FROM_LAN=1`。
-
-未设置时，直接从这台 Mac 连接的程序都是本机操作者，包含其他使用者账号。带代理标头的请求没有这项权限。通道可能完全不加标头，不能只靠标头辨识。`YUNSHU_ALLOWED_HOSTS` 和转送标头的设置请见 [HTTPS](/docs/guides/https)。
-
-主控台分页要求管理员密钥时，在引擎所在的 Mac 执行 `yunshu keys create console --scope admin --copy`。主控台会显示该安装环境的指令，并向该引擎检查密钥。`yunshu keys create` 也能用来修复损坏的密钥档。
+- [HTTPS](/docs/guides/https)
+- [配置](/docs/guides/configuration)
+- [连接客户端](/docs/guides/clients)

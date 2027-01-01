@@ -1,90 +1,79 @@
 ---
-title: 云枢如何运作
-description: 引擎内部地图：服务模型、请求路径、前缀缓存、推测解码、预填与内存，每个部分都链接到专属页面。
+title: Yunshu 的工作原理
+description: 一张地图：请求怎样变成回复，每个机制各有一页说明。
 ---
 
-这些页面说明云枢的内部运作，面向阅读或修改代码的人，以及想精确了解某个设置作用的人。内容只陈述代码实际的行为。包结构请见[架构](/docs/developers/architecture)；可调整的行为请见[配置](/docs/guides/configuration)。
+这组页面说明从你发出请求到收到回复之间发生了什么。想改代码，或者想弄清某个设置到底做了什么，就从这里读起。你需要会 Python，不需要懂 MLX。
 
-## 它做什么
+## 先认识五个词
 
-云枢是单个进程：在 Apple Silicon 上，FastAPI 网关位于基于 MLX 的引擎之前。请求经过中间件与路由器，由 `ModelManager` 分发到对应模型的引擎，最后变成 token，再由网关转成该 API 方言的响应或流。三个想法决定了其余的设计：
+- **MLX** 是 Apple 的数组库，负责在 Mac 的 GPU 上运行模型。
+- **token** 是模型读写的单位，通常是一个词或词的一部分。
+- **预填**（prefill）是模型读你的提示词。**解码**（decode）是模型一步步写出回复。
+- **KV 缓存**是模型对已读内容的记忆。重复利用它，同一段文字就不用读两遍。
 
-- **一条服务路径。** 每个模型（`Engine`），包括纯文本 checkpoint，都经由 `mlx-vlm` 加载，并由 batch runner 服务（`batch_runner.py`，由 `runner_build.build_batch_runner` 构建，并承载 round driver `round_driver/`）。每个请求是一个 row，走打包的 Qwen3.5 层、Qwen4 层、dense 层或通用层。
-- **单一 MLX 线程。** 所有 GPU 工作都在拥有 Metal stream 的单 worker 执行器上运行，事件循环不会接触 MLX 数组。
-- **一条质量规则。** 缓存、推测或内核的改动，只有在 `yunshu-verify quality` 对 fp32 参考显示没有损失时才会发布。部分路径同时逐位一致（提示检查点命中与未命中、推测开与关），对应页面会写明。
-
-## 为什么这样设计
-
-云枢是单节点引擎，因此针对单台机器优化首 token 时间、解码速度与前缀复用，而不是多租户吞吐量。优化默认保持无损；有损的（例如 int8 KV）是明确的用户选项。自定义 Metal kernel 只有在相同 checkpoint 的对照显示端到端确实有收益、且输出相同或在容差内时才会采用。
+## 一个请求经过的路
 
 ```mermaid
 flowchart TD
-  C["Client"] --> M["Middleware"]
-  M --> R["Router"]
-  R --> D["ModelManager dispatch"]
-  D --> V["batch runner"]
-  V --> T["One MLX thread"]
-  T --> S["Detokenize, stop, SSE"]
-  S --> C
+  C["客户端"] --> G["网关（FastAPI）"]
+  G --> M["ModelManager：查找或加载模型"]
+  M --> E["Engine：提示词、约束、停止字符串"]
+  E --> R["Round driver：预填与解码"]
+  R --> T["唯一的 MLX 线程"]
+  T --> E
+  E --> G
+  G --> C
 ```
 
-上图标出每个内部页面位于请求路径的哪个位置。
+引擎是一个进程，网关是它对外的 HTTP 入口。所有模型的 GPU 工作都在同一个线程上执行，所以不会有两个模型同时用 GPU。
 
-## 保证（一致性规则）
+每个文本和视觉模型的服务方式都一样：每个请求在 round driver 里是一个 **row**，一步可以同时解码很多个 row。
 
-| 规则 | 页面 |
-|---|---|
-| 命中已保存的提示检查点时，结果与冷预填相同。默认下一回合还会复用回复的解码缓存，数值可能与冷重算不同 | [前缀缓存](/docs/internals/prefix-cache) |
-| 开启推测解码的 greedy 输出与关闭时相同 | [推测解码](/docs/internals/speculative-decoding) |
-| 在 Qwen3.5 家族上，提示分段大小不会改变输出 | [预填与预演](/docs/internals/prefill-and-rehearsal) |
+网页主控台是另一个进程。它不加载 MLX，引擎重启时它照常工作。
 
-## 设置
+## 代码在哪里
 
-| 设置 | 默认 | 作用 |
-|---|---|---|
-| `YUNSHU_DRAFT` | 未设置 | 覆盖 Qwen3.5 系列的推测 drafter |
-| `YUNSHU_APC_MEMORY_GB` | 按剩余内存推算 | 前缀缓存的 RAM 预算；`0` 表示禁用 |
+- `python/yunshu_gateway/` 是 HTTP、WebSocket 和 MCP 的入口。
+- `python/yunshu_engine/` 负责运行模型。
+- `python/yunshu_console/` 是主控台进程。
 
-所有设置都登记在 `python/yunshu_engine/settings.py`；`yunshu config` 会列出实际生效的值与来源。
+所有 `YUNSHU_*` 设置都声明在 `python/yunshu_engine/settings.py` 里。`yunshu config` 会列出当前生效的值，以及每个值的来源。
 
-## 限制
+## 所有机制共同的原则
 
-云枢没有多节点模式，也不以多租户吞吐量为目标。推测解码在 round driver 上运行，因此并发 row 也会一起做草稿。
+Yunshu 只在一台 Mac 上运行，没有多机模式。
 
-## 如何验证
+会改变模型回答内容的设置（例如 8 位的 KV）默认关闭，需要你自己打开。加速技术默认开启。它们不保证每个 token 完全相同：两次运行的舍入结果可能不同。
 
-运行 `yunshu config` 查看生效的设置，并阅读[验证](/docs/developers/verification)了解检查各项一致性规则的 `yunshu-verify ab` 工具。
-
-## 页面
+## 各页说明
 
 <Cards>
-  <Card title="请求生命周期" href="/docs/internals/request-lifecycle">
-    网关、中间件、路由器、引擎分发、runner、MLX 线程与返回流。
+  <Card title="请求的生命周期" href="/docs/internals/request-lifecycle">
+    一个请求从连接进来到最后一个字节。
   </Card>
   <Card title="前缀缓存" href="/docs/internals/prefix-cache">
-    精确 checkpoint、64 对齐切点、媒体 key、RAM 与 SSD 层。
+    长对话怎样做到不用重读。
   </Card>
   <Card title="推测解码" href="/docs/internals/speculative-decoding">
-    DFlash2 与 MTP 草稿、batch-invariant 验证 kernel 与 round driver 的打包 row。
+    一次猜好几个 token，再一起检查。
   </Card>
-  <Card title="预填与预演" href="/docs/internals/prefill-and-rehearsal">
-    Split-invariant 预填与下一轮预演。
+  <Card title="预填与回复复用" href="/docs/internals/prefill-and-rehearsal">
+    提示词怎样读进去，写完的回复又怎样处理。
   </Card>
   <Card title="内存" href="/docs/internals/memory">
-    内存用在哪里，以及空闲内存如何归还。
+    内存被谁占用，不够时会怎样。
   </Card>
-  <Card title="受限解码" href="/docs/internals/constrained-decoding">
-    解码时强制 JSON schema、regex 与文法。
+  <Card title="约束解码" href="/docs/internals/constrained-decoding">
+    让输出符合 schema 或模式。
   </Card>
   <Card title="工具调用解析" href="/docs/internals/tool-call-parsing">
-    模型输出如何变成工具调用。
+    把模型写的文字变成结构化的工具调用。
   </Card>
-  <Card title="控制台进程" href="/docs/internals/console-process">
-    网页控制台背后独立的轻量进程。
+  <Card title="主控台进程" href="/docs/internals/console-process">
+    网页主控台背后的独立进程。
   </Card>
   <Card title="代码执行沙箱" href="/docs/internals/code-execution-sandbox">
-    服务器端代码执行如何隔离。
+    安全地运行模型写的代码。
   </Card>
 </Cards>
-
-较早的详细测量与实作笔记保留在[参考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/INFERENCE_2026-12-31.md)。目前行为请以本页的设置和指令为准。

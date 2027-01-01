@@ -105,12 +105,17 @@ def maintenance_paused(base: str, headers: dict) -> bool:
     """True while production announces a release-window pause ({"paused": ...}). An unreachable
     endpoint is NOT a pause: the request itself then fails closed and the retry loop handles it."""
     try:
-        return get_json(f"{base}{MAINT_PATH}", headers, timeout=5.0).get("paused") is not None
+        return (
+            get_json(f"{base}{MAINT_PATH}", headers, timeout=5.0).get("paused")
+            is not None
+        )
     except Exception:  # noqa: BLE001
         return False
 
 
-def wait_for_window(base: str, headers: dict, cap_s: float, poll_s: float = 15.0) -> float:
+def wait_for_window(
+    base: str, headers: dict, cap_s: float, poll_s: float = 15.0
+) -> float:
     """Block while a release window has production paused; return the seconds waited."""
     waited = 0.0
     while maintenance_paused(base, headers) and waited < cap_s:
@@ -168,26 +173,42 @@ def main() -> None:
     ap.add_argument("--labelled", required=True)
     ap.add_argument("--variant", default="?")
     ap.add_argument("--out", required=True, help="jsonl: one row per message")
-    ap.add_argument("--note", choices=("off", "on"), default="off",
-                    help="on: prepend the server's web-search note (SPEC-51's C variant text) "
-                         "client-side, the same string YUNSHU_WEB_SEARCH_NOTE injects")
-    ap.add_argument("--surface", choices=("chat", "responses"), default="chat",
-                    help="chat: /v1/chat/completions with web_search_options (the lead's "
-                         "surface; x_yunshu entries carry query+status only). responses: "
-                         "/v1/responses with the web_search tool + include sources — the same "
-                         "server loop, and the only client-side source of per-call open_page "
-                         "urls and failed status (SPEC-51 addendum).")
-    ap.add_argument("--thinking", choices=("default", "off"), default="default",
-                    help="off: chat bodies carry chat_template_kwargs {enable_thinking: false} — "
-                         "the production deploy check's setting (lead 12-18). With thinking off "
-                         "the no-steer model can announce a search and stop without calling the "
-                         "tool (the 12-15 failure class); §5's numbers were the model default.")
-    ap.add_argument("--auth-token-file",
-                    default=str(Path.home() / ".yunshu/console_engine_token"))
+    ap.add_argument(
+        "--note",
+        choices=("off", "on"),
+        default="off",
+        help="on: prepend the server's web-search note (SPEC-51's C variant text) "
+        "client-side, the same string YUNSHU_WEB_SEARCH_NOTE injects",
+    )
+    ap.add_argument(
+        "--surface",
+        choices=("chat", "responses"),
+        default="chat",
+        help="chat: /v1/chat/completions with web_search_options (the lead's "
+        "surface; x_yunshu entries carry query+status only). responses: "
+        "/v1/responses with the web_search tool + include sources — the same "
+        "server loop, and the only client-side source of per-call open_page "
+        "urls and failed status (SPEC-51 addendum).",
+    )
+    ap.add_argument(
+        "--thinking",
+        choices=("default", "off"),
+        default="default",
+        help="off: chat bodies carry chat_template_kwargs {enable_thinking: false} — "
+        "the production deploy check's setting (lead 12-18). With thinking off "
+        "the no-steer model can announce a search and stop without calling the "
+        "tool (the 12-15 failure class); §5's numbers were the model default.",
+    )
+    ap.add_argument(
+        "--auth-token-file", default=str(Path.home() / ".yunshu/console_engine_token")
+    )
     ap.add_argument("--limit", type=int, default=0, help="first N rows (smoke runs)")
-    ap.add_argument("--resume", action="store_true",
-                    help="continue an interrupted run: skip ids already recorded with a result "
-                         "(errored rows are retried; the file is appended, last record per id wins)")
+    ap.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue an interrupted run: skip ids already recorded with a result "
+        "(errored rows are retried; the file is appended, last record per id wins)",
+    )
     args = ap.parse_args()
 
     headers = {}
@@ -241,7 +262,7 @@ def main() -> None:
                 for c in rec.get("calls") or []:
                     if c.get("type") == "open_page":
                         op_calls += 1
-                        host = (urlsplit(c.get("url") or "").hostname or "?")
+                        host = urlsplit(c.get("url") or "").hostname or "?"
                         slot = op_sites.setdefault(host, [0, 0])
                         slot[0] += 1
                         if c.get("status") == "failed":
@@ -288,9 +309,14 @@ def main() -> None:
             attempts = 0
             while time.time() < row_deadline and attempts < 25:
                 attempts += 1
-                held = wait_for_window(args.base, headers, max(30.0, row_deadline - time.time()))
+                held = wait_for_window(
+                    args.base, headers, max(30.0, row_deadline - time.time())
+                )
                 if held:
-                    print(f"[{i}/{len(rows)}] {row['id']} held {held:.0f}s for the window", flush=True)
+                    print(
+                        f"[{i}/{len(rows)}] {row['id']} held {held:.0f}s for the window",
+                        flush=True,
+                    )
                 try:
                     resp = post_json(url, body, headers)
                     break
@@ -298,9 +324,16 @@ def main() -> None:
                     err = f"{type(e).__name__}: HTTP {e.code}"
                     if e.code not in (502, 503, 504):
                         break  # a real server error: record the row (fail-closed; --resume retries it)
-                    ra = ((e.headers.get("Retry-After") or "").strip() if e.headers else "")
+                    ra = (
+                        (e.headers.get("Retry-After") or "").strip()
+                        if e.headers
+                        else ""
+                    )
                     nap = min(float(ra), 60.0) if ra.isdigit() else 20.0
-                    print(f"[{i}/{len(rows)}] {row['id']} HTTP {e.code} (window) — retry in {nap:.0f}s", flush=True)
+                    print(
+                        f"[{i}/{len(rows)}] {row['id']} HTTP {e.code} (window) — retry in {nap:.0f}s",
+                        flush=True,
+                    )
                     time.sleep(nap)
                 except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                     err = f"{type(e).__name__}: {e}"
@@ -339,7 +372,8 @@ def main() -> None:
                         for s in searches
                     ][:4],
                     "failed_calls": sum(
-                        1 for s in searches
+                        1
+                        for s in searches
                         if isinstance(s, dict) and s.get("status") == "failed"
                     ),
                     "refusal": refusal,
@@ -367,7 +401,7 @@ def main() -> None:
             for c in rec.get("calls") or []:
                 if c.get("type") == "open_page":
                     op_calls += 1
-                    host = (urlsplit(c.get("url") or "").hostname or "?")
+                    host = urlsplit(c.get("url") or "").hostname or "?"
                     slot = op_sites.setdefault(host, [0, 0])
                     slot[0] += 1
                     if c.get("status") == "failed":

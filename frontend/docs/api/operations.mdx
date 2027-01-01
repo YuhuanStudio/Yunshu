@@ -1,230 +1,151 @@
 ---
 title: Operations
-description: Health probes, Prometheus metrics, live request inspection and cancellation, server properties, interactive docs, rate limiting and logging.
+description: Check that the server is healthy, watch and cancel requests, and manage it over HTTP.
 ---
 
-These routes are for running Yunshu as a service: probes for a service manager or load balancer, a Prometheus endpoint, a live view of in-flight requests, and the OpenAPI documents. For the richer status object see `GET /v1/yunshu/status` on [Extensions](/docs/api/extensions).
+These routes are for whoever keeps the server running. Use them to check that it is up, see what it is working on and stop a request.
+
+```bash
+curl http://localhost:8000/health/ready
+curl http://localhost:8000/v1/requests
+```
+
+A healthy server answers the first with `"ready": true`.
+
+## Who may call what
+
+Once a token or API key exists, almost everything needs it. These stay open: `/health`, `/health/live`, `/health/ready`, `/version`, `/docs`, `/redoc`, `/openapi.json`, `/` and the console's files. Send the key as `Authorization: Bearer <key>` or `x-api-key`.
+
+There are two levels. A normal key can use models and see its own requests. Managing needs the admin scope. With no token or key at all, management works only from this Mac. [Authentication](/docs/guides/auth-and-keys) explains how to create keys.
+
+## Check health
 
 <Endpoint method="GET" path="/health" />
 <Endpoint method="GET" path="/health/live" />
 <Endpoint method="GET" path="/health/ready" />
-<Endpoint method="GET" path="/metrics" />
+
+| Route | Use it for | Answers |
+|---|---|---|
+| `/health` | A quick look. | `status`, `engine.loaded`, `server_state`, `uptime_seconds` |
+| `/health/live` | Is the process alive. | `alive`, `state` |
+| `/health/ready` | Can it take requests. `503` when not. | `ready`, `checks` |
+
+`/health/ready` is not ready while the server shuts down or is paused for maintenance, when no model is loaded or can be loaded, or when the memory the GPU holds reaches 95% of the Mac's memory. A server with registered models counts as ready before any is loaded. If loading failed, `reason` says why. These routes do not reveal model names or memory figures.
+
+## Watch and cancel requests
+
 <Endpoint method="GET" path="/v1/requests" />
 <Endpoint method="GET" path="/v1/requests/{request_id}" />
+<Endpoint method="PATCH" path="/v1/requests/{request_id}" />
 <Endpoint method="DELETE" path="/v1/requests/{request_id}" />
+<Endpoint method="POST" path="/v1/cancel" />
+
+Every request has an id. It is the `X-Request-Id` you sent, or one the server made and returned in `X-Request-ID`. The list shows what is waiting or running, with its stage, token counts and speed.
+
+```json
+{"object": "list", "count": 1, "data": [{"request_id": "job-8", "phase": "prefill", "percent": 98.8, "prompt_tokens": 93268, "cached_tokens": 0, "path": "/v1/chat/completions", "stream": true}]}
+```
+
+`phase` is `starting`, `queued`, `prefill` (reading the prompt), `decode` (writing) or `running`. A queued request also shows `queue_position`. Reading one request returns `404` once it has finished.
+
+```bash
+curl -X DELETE http://localhost:8000/v1/requests/job-8
+curl -X PATCH http://localhost:8000/v1/requests/job-8 -H "Content-Type: application/json" -d '{"class": "background"}'
+curl http://localhost:8000/v1/cancel -H "Content-Type: application/json" -d '{"cancel_all": true}'
+```
+
+`DELETE` stops one request. The answer's `status` is `cancelled`, or `cancelling` if it had not reached the model yet. `PATCH` with `background` makes a request give way to others, and `interactive` takes that back. You can always act on your own requests. Stopping all with `cancel_all` needs admin.
+
+## Pause for maintenance
+
+<Endpoint method="GET" path="/v1/yunshu/maintenance" />
+<Endpoint method="POST" path="/v1/yunshu/maintenance" />
+
+`{"paused": true}` lets running requests finish, unloads every model and refuses new ones with `503`. `{"paused": false}` loads them again. With `wait_s`, new requests are held for up to that long instead. It needs admin.
+
+## Metrics
+
+<Endpoint method="GET" path="/metrics" />
+
+`/metrics` returns Prometheus text. It needs the key when one exists. Every name starts with `yunshu_`.
+
+| Names | What they count |
+|---|---|
+| `yunshu_request_total`, `yunshu_request_duration_seconds`, `yunshu_errors_total` | HTTP requests, their duration and errors. |
+| `yunshu_tokens_generated_total`, `yunshu_ttft_seconds` | Tokens written and time to the first one. |
+| `yunshu_gateway_active_requests` | Requests in flight. |
+| `yunshu_apc_*`, `yunshu_kv_prefix_cache_*` | Reuse of what was already read. |
+| `yunshu_spec_decode_*` | Guessing ahead: drafted and accepted tokens. |
+
+## Ask the server about itself
+
+<Endpoint method="GET" path="/version" />
 <Endpoint method="GET" path="/props" />
 <Endpoint method="GET" path="/v1/props" />
-<Endpoint method="GET" path="/version" />
 <Endpoint method="GET" path="/docs" />
 <Endpoint method="GET" path="/openapi.json" />
 
-## Which routes need the token
+`/version` gives the version and which features are on. `/props` gives the llama.cpp-style facts some tools ask for, and answers `503` when there is no single loaded model. `/docs` is an interactive page of every route, `/redoc` another view, and `/openapi.json` the machine-readable list.
 
-Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. When it is enforced, these paths stay public so probes and docs keep working: `/health`, `/health/live`, `/health/ready`, `/version`, `/docs`, `/redoc`, `/openapi.json`, `/` and the console assets. Everything else, including `/metrics`, `/props` and the request routes, needs `Authorization: Bearer <token>` or `x-api-key`.
+## Manage the server
 
-## Health probes
+The console uses these routes, and you can too.
 
-| Route | Purpose | Response |
-| --- | --- | --- |
-| `GET /health` | Minimal liveness summary. Always `200` while the process answers. | `{"status": "ok", "engine": {"loaded": bool}, "server_state": "running", "uptime_seconds": 12.3}` |
-| `GET /health/live` | Liveness probe. | `{"alive": true, "state": "running"}` |
-| `GET /health/ready` | Readiness probe. `200` when ready, `503` when not. | `{"ready": bool, "checks": {...}}` |
+### Read state
 
-`server_state` and `state` are `running`, `shutdown_requested` or `shutting_down`. These endpoints are public and deliberately return no model names, queue depth or memory figures.
+| Route | Returns | Needs |
+|---|---|---|
+| `GET /v1/yunshu/status` | Models, requests, memory and speed. | key |
+| `GET /v1/yunshu/requests/recent` | Recently finished requests. | key |
+| `GET /v1/yunshu/events` | A live feed of changes (server-sent events). | key |
+| `GET /v1/yunshu/memory`, `GET /v1/yunshu/host` | Who uses memory, and the Mac's load. | admin |
+| `GET /v1/yunshu/history`, `GET /v1/yunshu/requests/history` | Charts and past request figures. | admin |
+| `GET /v1/yunshu/spec-decode` | How often guessing ahead is right. | admin |
+| `GET /v1/yunshu/logs`, `GET /v1/yunshu/logs/stream` | Recent server log, with secrets removed. | admin |
+| `GET /v1/yunshu/bundle`, `GET /v1/yunshu/bundle/manifest` | A local diagnostics file and what it contains. | admin |
+| `GET /v1/yunshu/config`, `GET /v1/yunshu/cors`, `GET /v1/yunshu/service` | Settings, allowed web pages and service state. | admin |
 
-`GET /health/ready` is `503` when any of these holds:
+`GET /v1/yunshu/config` is open to normal requests from this Mac while no token or key exists.
 
-- the server is draining for shutdown (`checks.not_shutting_down` is `false`),
-- no model is loaded and none can be loaded on demand (`checks.model_loaded` is `false`),
-- Metal memory use is at or above 95 percent of system memory (`checks.gpu_memory_ok` is `false`).
+### Change things
 
-In multi-model mode, models that are registered but not yet loaded count as ready, because a request loads them on demand; `checks.models_registered` reports how many. When no model is loaded because loading failed, the body carries a `reason` with the load error.
-
-```json
-{ "ready": true, "checks": { "not_shutting_down": true, "model_loaded": true, "gpu_memory_ok": true } }
-```
-
-Use `GET /health/live` as the liveness check and `GET /health/ready` as the readiness check.
-
-## Prometheus metrics
-
-`GET /metrics` returns the Prometheus text exposition format. It is always mounted and follows the bearer token when one is set, so configure bearer authentication in your Prometheus scrape job. Metrics are exposed under the `yunshu_` prefix:
-
-| Family | Contents |
-| --- | --- |
-| `yunshu_request_total`, `yunshu_request_duration_seconds` | HTTP requests by method, status and endpoint bucket; request latency histogram. |
-| `yunshu_gateway_active_requests` | Inference requests currently in flight. |
-| `yunshu_tokens_generated_total`, `yunshu_ttft_seconds` | Generated tokens and time to first token. |
-| `yunshu_itl_p50_ms`, `yunshu_itl_p99_ms`, `yunshu_compute_utilization_pct` | Latency percentiles and utilization gauges. |
-| `yunshu_kv_prefix_cache_*` | Prefix cache entries, hits, misses and hash collisions. |
-| `yunshu_apc_*` | The automatic prefix cache of the batch runner: RAM and SSD tiers, lookups by tier, matched tokens, evictions, WARM tier bytes and compression ratio. |
-| `yunshu_spec_decode_*` | Speculative decoding: draft and accepted tokens, acceptance rate. Labeled with `model_id`. |
-| `yunshu_gpu_busy_seconds_total`, `yunshu_round_driver_busy_seconds_total` | Cumulative GPU-busy seconds; the idle fraction over a window is one minus the rate of the first. |
-
-Which families carry data depends on the engine and features in use; unused families stay at zero. Memory figures in metrics are in bytes.
-
-## Inspect and cancel requests
-
-Every request has an id (your `X-Request-Id` or a generated one, see [Extensions](/docs/api/extensions)). These routes work on that id.
-
-`GET /v1/requests` lists in-flight requests:
-
-```json
-{
-  "object": "list",
-  "count": 1,
-  "data": [
-    {
-      "request_id": "job-8",
-      "elapsed_s": 8.12,
-      "phase": "prefill",
-      "prompt_tokens": 93268,
-      "cached_tokens": 0,
-      "processed_tokens": 92160,
-      "percent": 98.8,
-      "tokens_per_second": 8125.3,
-      "eta_s": 0.1,
-      "path": "/v1/chat/completions",
-      "stream": true,
-      "model": "local",
-      "engine_request_id": "chatcmpl-...",
-      "cancelled": false
-    }
-  ]
-}
-```
-
-`phase` is `starting`, `queued`, `prefill` or `decode`. A queued request shows `queue_position` and `queue_est_wait_ms`; a decoding request shows `completion_tokens`. Generations that did not come through a tracked HTTP path (for example batch jobs) appear with phase `running`.
-
-`GET /v1/requests/{request_id}` returns one request as `{"object": "yunshu.request", ...}` with the same fields, or `404` when it is unknown or already finished. Poll it to follow a long non-streaming prefill.
-
-`DELETE /v1/requests/{request_id}` cancels by the client request id or the completion id. It returns `{"object": "yunshu.request", "id": ..., "status": "cancelled"}`, or `"cancelling"` when the request has been admitted but not yet handed to the engine (it is cancelled as soon as it registers). Unknown ids return `404`. `POST /v1/cancel` does the same by body; see [Extensions](/docs/api/extensions).
-
-`PATCH /v1/requests/{request_id}` with `{"class": "background"}` or `{"class": "interactive"}` lets a waiting or running request give way, and take it back; see [Request classes](/docs/developers/request-classes).
-
-`POST /v1/yunshu/maintenance` with `{"paused": true}` drains running requests and unloads the models; with `wait_s`, requests that arrive are held until serving resumes instead of being refused.
-
-## Server properties
-
-`GET /props` and `GET /v1/props` (the same handler) return llama.cpp-style properties of the served model, for tools that probe for them:
-
-```json
-{
-  "default_generation_settings": { "n_ctx": 32768 },
-  "model_path": "mlx-community/Qwen3.5-0.8B-MLX-bf16",
-  "chat_template": "{% ... %}",
-  "total_slots": 1
-}
-```
-
-It reports a single served model; with no model loaded, or in multi-model mode where there is no single served engine, it returns `503`. For per-model details use `GET /v1/models`; see [Models](/docs/api/models).
-
-`GET /version` returns `{"version", "service": "yunshu", "description"}`.
-
-## Interactive docs
-
-`GET /docs` serves Swagger UI, `GET /redoc` serves ReDoc and `GET /openapi.json` serves the OpenAPI document of every registered route. All three are public even when a token is set.
-
-## Management endpoints
-
-Yunshu-only routes under `/v1/yunshu/*` (see also [Auth and keys](/docs/guides/auth-and-keys) and [Telemetry](/docs/guides/telemetry)). Per-route detail and test status: `docs/guides/API_SURFACE.md`. Routes marked admin need an admin token.
-
-| Route | What it returns or does |
+| Route | Does |
 |---|---|
-| `GET /v1/yunshu/memory` | memory ledger: owners (weights, prefix cache RAM and warm tier, MLX cache, live KV), working set, host pressure |
-| `GET /v1/yunshu/cache, /cache/tiers` | prefix-cache entries and per-tier usage, hits and SSD read rates (hash labels only, never tokens) |
-| `POST /v1/yunshu/cache/clear, /cache/tiers/clear` | drop resident APC entries or one tier (admin; refuses with 409 unless engines are idle for the global clear) |
-| `POST /v1/yunshu/downloads`, `GET /v1/yunshu/downloads`, `DELETE /v1/yunshu/downloads/{id}`, `POST /v1/yunshu/downloads/{id}/pause`, `/resume`, `/first` | queue, list and cancel Hugging Face downloads into the models dir, pause and resume one, or move it to the front; refuses with 507 when the disk cannot hold the repo |
-| `GET /v1/yunshu/models/local` | every model on disk, registered or not |
-| `GET /v1/yunshu/models/{id}/hub` | what the Hugging Face Hub knows of a local model: its repository, who quantized it and how, and the original model |
-| `POST /v1/yunshu/models/register`, `DELETE /v1/yunshu/models/register/{model_id}` | register or unregister a local checkpoint without loading it (multi-model mode) |
-| `POST /v1/yunshu/models/{id}/reload`, `GET /v1/yunshu/models/{id}/fit`, `GET /v1/yunshu/models/impact`, `POST /v1/yunshu/models/cancel` | reload to apply settings, dry-run memory fit, eviction impact, cancel a load or pull |
-| `GET /v1/yunshu/logs, /logs/stream` | redacted in-memory server log ring (admin), plain or as server-sent events |
-| `GET /v1/yunshu/spec-decode` | MTP / DFlash drafted and accepted tokens per draft depth |
-| `GET /v1/yunshu/requests/recent, /requests/history` | finished-request ring and rotated serve-log metadata (numbers only, no prompt text) |
-| `GET /v1/yunshu/bundle, /bundle/manifest` | local diagnostics file and the list of what it contains; never uploaded |
+| `PATCH /v1/yunshu/config`, `PATCH /v1/yunshu/cors` | Save settings and allowed web pages. |
+| `POST /v1/yunshu/service/restart` | Restart a server running as a service. |
+| `GET /v1/yunshu/keys`, `POST /v1/yunshu/keys`, `PATCH /v1/yunshu/keys/{key_id}`, `DELETE /v1/yunshu/keys/{key_id}`, `POST /v1/yunshu/keys/{key_id}/rotate`, `GET /v1/yunshu/usage` | Manage API keys and see their use. |
+| `POST /v1/yunshu/downloads` and the routes under it | Download models: list, search, check the fit, pause, resume, cancel. |
+| `GET /v1/yunshu/starters`, `GET /v1/yunshu/models/local` | Starter models and every model on disk. |
+| `GET /v1/yunshu/models/{model_id}/fit`, `GET /v1/yunshu/models/{model_id}/hub`, `GET /v1/yunshu/models/impact` | Will it fit, where it comes from, what would be unloaded. |
+| `POST /v1/yunshu/models/register`, `DELETE /v1/yunshu/models/register/{model_id}` | Add or remove a local model from the list. |
+| `POST /v1/yunshu/models/{model_id}/reload`, `POST /v1/yunshu/models/cancel` | Reload to apply settings, or cancel a load. |
+| `POST /v1/yunshu/warmup` | Read text in advance so a later request starts sooner. |
+| `GET /v1/yunshu/cache`, `GET /v1/yunshu/cache/tiers` | What the prompt cache holds. |
+| `POST /v1/yunshu/cache/clear`, `POST /v1/yunshu/cache/tiers/clear` | Empty the cache. |
+| `POST /v1/yunshu/models/{model_id}/prepare`, `POST /v1/yunshu/models/{model_id}/tune/spec` | Prepare a Flash-Next model, or test speed-up options. |
+| `POST /v1/yunshu/leases` | Keep a model loaded, without interruption, for a while. |
+| `GET /v1/yunshu/search/providers`, `POST /v1/yunshu/search/test` | Check and test web search services. |
 
-## Tavily-compatible routes
+All of these need admin, except that a model's `hub` route needs only a key. Changes to keys, settings, CORS, downloads, model registration and MCP servers ask for an admin key once one exists, even from this Mac. Full routes and fields are in `/docs` on your server.
 
-Under `/tavily` Yunshu serves a local implementation of the Tavily REST API, backed by its own search and fetch layers: `POST /tavily/search`, `POST /tavily/extract`, `POST /tavily/crawl`, `POST /tavily/map`, `POST /tavily/research`, `GET /tavily/research/{request_id}`, `POST /tavily/feedback`, `POST /tavily/logs`, `GET /tavily/usage`, `GET /tavily/providers` and an MCP endpoint `POST /tavily/mcp`. There is no `/v1` in these paths, and errors use `{"detail": {"error": "..."}}`. When a token is set, Tavily clients may pass it as the bearer token or as `api_key` in the request body. Credits are not billed: `GET /tavily/usage` always reports zero. See the [Web search guide](/docs/guides/web-search) for providers and setup.
+The Tavily-compatible search routes under `/tavily` are described in [Tavily](/docs/guides/tavily).
 
-## Rate limiting and admission
+## Limits and logging
 
-- **Per-IP rate limit.** Off by default. Setting `YUNSHU_RATE_LIMIT_RPM` to a positive number turns on a token bucket per client IP (requests per minute, burst equal to the limit). Exceeding it returns `429` with `Retry-After` in the error format of the route. Health, docs and `/metrics` are exempt, and so are CORS preflights. `X-Forwarded-For` is only honored from proxies listed in `YUNSHU_TRUSTED_PROXIES`.
-- **Admission control.** Always on for generation routes. `YUNSHU_QUEUE_LIMIT` (default 64) caps requests in flight and answers `429` beyond it; high memory pressure with other requests running answers `503`. Both carry `Retry-After`. See [Extensions](/docs/api/extensions).
-- **Deadlines.** The `X-Yunshu-Deadline-Ms` request header bounds how long a request may wait and run.
+A request can be refused to protect the server:
 
-## Logging
+| Status | Cause | Setting |
+|---|---|---|
+| `429` | Too many requests in flight (default 64). | `YUNSHU_QUEUE_LIMIT` |
+| `429` | Too many requests per minute from one address. Off by default. | `YUNSHU_RATE_LIMIT_RPM` |
+| `503` | GPU memory is nearly full while others run. | `YUNSHU_MEMORY_PRESSURE_REJECT` |
 
-Each request is logged with its request id, method, path, status and latency, and the id is returned in the `X-Request-ID` response header. Successful requests are logged at debug level, `4xx` at warning and `5xx` at error, so the default `INFO` level shows only problems; set `YUNSHU_LOG_LEVEL=DEBUG` to see every request. Requests slower than `YUNSHU_SLOW_REQUEST_THRESHOLD` seconds (default 30) log a `SLOW_REQUEST` warning, and memory use above 85 percent of unified memory logs a `MEMORY_PRESSURE` warning. Health, docs and `/metrics` requests are not logged. When Yunshu runs as a launchd service, the service log is rotated and compressed with secrets redacted; see [Service](/docs/getting-started/service).
+Both answers say when to try again in `Retry-After`. Send `X-Yunshu-Deadline-Ms` to limit how long a request may wait and run.
 
-Extra introspection routes under `/debug` exist but are mounted only when `YUNSHU_DEBUG_ROUTES=1`, and need the token or `YUNSHU_AUTH_DISABLED`. They are diagnostic aids, not a stable API.
+The log shows only problems at the default level. Set `YUNSHU_LOG_LEVEL=DEBUG` to see every request. Requests slower than `YUNSHU_SLOW_REQUEST_THRESHOLD` seconds (default 30) are logged as `SLOW_REQUEST`. The `/debug` routes exist only with `YUNSHU_DEBUG_ROUTES=1` and may change at any time.
 
-## Examples
+## Next steps
 
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
-
-```bash
-curl -i http://localhost:8000/health/ready
-curl -s http://localhost:8000/metrics | head
-curl -s http://localhost:8000/v1/requests
-curl -X DELETE http://localhost:8000/v1/requests/job-8
-```
-
-</Tab>
-<Tab value="Python">
-
-```python
-import httpx
-
-base = "http://localhost:8000"
-ready = httpx.get(f"{base}/health/ready")
-print(ready.status_code, ready.json())
-
-for r in httpx.get(f"{base}/v1/requests").json()["data"]:
-    print(r["request_id"], r["phase"], r.get("percent"))
-```
-
-</Tab>
-<Tab value="JavaScript">
-
-```ts
-const base = "http://localhost:8000";
-const ready = await fetch(`${base}/health/ready`);
-console.log(ready.status, await ready.json());
-
-const { data } = await (await fetch(`${base}/v1/requests`)).json();
-for (const r of data) console.log(r.request_id, r.phase, r.percent);
-```
-
-</Tab>
-</Tabs>
-
-## Errors
-
-| Status | When |
-| --- | --- |
-| `401` | A token is set and the route is not public, and the request has no valid token. |
-| `404` | Unknown request id. |
-| `429` | Rate limit (when enabled) or queue limit. |
-| `503` | Readiness failing, memory pressure refusal, or `GET /props` with no single model loaded. |
-
-## Support
-
-| Feature | Status |
-| --- | --- |
-| Liveness, readiness, minimal health | <Support status="supported">supported</Support> |
-| Prometheus `/metrics` | <Support status="supported">supported</Support> |
-| Request listing, polling and cancellation | <Support status="extension">Yunshu extension</Support> |
-| `/props` | <Support status="partial">minimal llama.cpp-style subset, single model</Support> |
-| Per-IP rate limit | <Support status="partial">off unless `YUNSHU_RATE_LIMIT_RPM` is set</Support> |
-| Slot management routes (`/slots`) | <Support status="unsupported">not provided</Support> |
-| Tavily credit billing | <Support status="unsupported">local implementation, no billing</Support> |
-
-## Related
-
-- [Extensions](/docs/api/extensions) for `GET /v1/yunshu/status`, warm-up and request ids.
-- [Service](/docs/getting-started/service) for running under launchd.
-- [Troubleshooting](/docs/guides/troubleshooting) for what to check when a probe fails.
-- [Web search guide](/docs/guides/web-search) for the Tavily-compatible routes.
+- [Extensions](/docs/api/extensions)
+- [Service](/docs/getting-started/service)
+- [Troubleshooting](/docs/guides/troubleshooting)

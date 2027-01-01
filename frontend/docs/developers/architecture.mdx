@@ -1,90 +1,78 @@
 ---
 title: Architecture
-description: How a request moves through the gateway and the engine, the one serving path, the prefix cache, speculative decoding, batch-invariant kernels and constrained decoding.
+description: The packages of the repository, how they depend on each other, and where to look when you change something.
 ---
 
-Yunshu is a single-node inference engine for Apple Silicon. One process runs a FastAPI gateway and the MLX-based engine, and it exposes OpenAI-, Anthropic- and Ollama-style APIs. This page describes how the pieces fit together, for people who read or change the code. It states only what the code does; for tunable behavior see [Configuration](/docs/guides/configuration).
+Start here to change the code. This page says which part does what. The mechanisms themselves are described under [How Yunshu works](/docs/internals/overview).
 
-## Package layout
+## Processes
 
-The repository is a flat monorepo. Python packages live under `python/`.
-
-| Package | Responsibility |
-|---|---|
-| `yunshu_gateway` | FastAPI app. The routers (`routers/`) implement the OpenAI, Anthropic, Ollama, MCP, Realtime and Tavily-compatible surfaces; `schemas/` holds shared request normalization; `server_tools/` runs server-side web search, fetch and the MCP connector; `middleware/` has auth, metrics, request logging, rate limiting, disconnect handling and the `x_yunshu` extensions |
-| `yunshu_engine` | Everything that runs a model: modality dispatch (LLM, VLM, OCR, ASR, TTS, image, embeddings), the serving path, sampling and constraints, speculative decoding, the prefix caches, Metal kernels (`kernels/`) and the settings registry (`settings.py`) |
-| `yunshu_cli` | The `yunshu` command: `serve`, `chat`, `launch`, `service`, `config`, `doctor`, `cache` and more |
-
-## From request to tokens
-
-```text
-client ── HTTP ──> middleware ──> router ──> engine dispatch
-                                              │
-                    ┌─────────────────────────┴───────────────────────┐
-                    │ batch runner: round driver rows                 │
-                    │ (every model, loaded through mlx-vlm)           │
-                    └─────────────────────────┬───────────────────────┘
-                                              ▼
-                              one MLX thread, one Metal stream
+```mermaid
+flowchart LR
+  C["Clients"] --> G["Engine process: gateway and MLX engine"]
+  B["Browser"] --> K["Console process"]
+  K --> G
 ```
 
-1. **Middleware** authenticates tokens and named API keys, checks scopes and quotas, assigns `X-Request-Id` and records metrics. The local-operator rules are in [Authentication](/docs/guides/auth-and-keys). A disconnect can retain an orphan for a matching retry; explicit cancellation stops immediately.
-2. **A router** validates the body against its dialect's schema, normalizes it (null fields mean unset, `guided_*` and `structured_outputs` fold into one constraint form, tool choice is validated) and turns it into one internal generation request.
-3. **Engine dispatch** looks up the model (`ModelManager` loads models lazily, evicts by LRU under memory pressure and can pin models) and hands the request to the engine for its type.
-4. The engine returns tokens; the gateway turns them into the dialect's response or stream, including usage, tool-call blocks, reasoning split and the additive `x_yunshu` fields.
+The engine process serves the API and runs the models. The console process serves the web console and never loads MLX.
 
-## One serving path
+## Packages
 
-All GPU work runs on **one MLX thread**: a global single-worker executor owns a thread-local Metal stream, and every engine submits its work there. This is what makes multi-model serving safe, and it is why the code never touches MLX arrays from the event loop.
+All packages are under `python/`.
 
-### batch runner
+| Package | What it does |
+|---|---|
+| `yunshu_gateway` | HTTP, WebSocket and MCP |
+| `yunshu_engine` | Models, caches, decoding, memory, settings |
+| `yunshu_console` | The console process |
+| `yunshu_cli` | The `yunshu` command |
+| `yunshu_client` | A client for the text WebSocket |
+| `yunshu_common` | Helpers shared by gateway and console |
+| `yunshu_verify` | The verification tool, not in the wheel |
 
-Every model (`Engine`, vision-language or text-only) runs on the batch runner (`batch_runner.py`), built by `runner_build.build_batch_runner`, which hosts the round driver. The driver serves every row through one of four model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), the structurally selected dense text layer, and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
+The web console's own source is in `frontend/`, and these pages are in `frontend/docs/`.
 
-- **Continuous batching** with per-request sampling parameters and seeds (`RowSampler`). Prefill is admitted one request at a time and interleaved with decode of the other rows.
-- **Prefix cache (APC)** for cache plans whose components snapshot, clone and restore. This includes supported windowed and pooled caches; it is not a model-name exclusion. Media hashes are part of the key. See [Prefix cache](/docs/internals/prefix-cache).
-- **Image, audio and video input** through the media preparation step of the runner.
-- **Speculation** on declared packed MTP/DFlash paths and eligible opt-in generic or dense rows. See [Speculative decoding](/docs/internals/speculative-decoding).
-- LoRA adapters and custom logits processors are rejected for VLMs.
+## Inside the gateway
 
-The runner only yields token ids. Detokenizing, stop strings, thinking state and delivery to the HTTP layer stay in `Engine`, so every text path reports results the same way.
+- `routers/` holds the API surfaces.
+- `wire/parsers/` turns each dialect's request into one internal form, and `wire/encoders/` turns the engine's output back.
+- `middleware/` holds authentication, limits, metrics and disconnect handling.
+- `server_tools/` runs web search, fetch and the MCP connector on the server.
+- `sandbox/` runs [code execution](/docs/internals/code-execution-sandbox).
+- `realtime/` holds the voice and realtime sessions.
 
-### Per-request state
+## Inside the engine
 
-- **Sampler**: temperature, top-p, top-k, min-p, penalties, logit bias and seed are applied per request. Sampled requests that use speculative decoding draw position-keyed noise so the result does not depend on which tokens were drafted.
-- **Stop and reasoning state**: stop strings, end-of-sequence tokens and reasoning boundaries are handled per request: a stop holdback buffer withholds any streamed tail that could be the start of a stop string, so a stop sequence spanning token boundaries never leaks its prefix, and a reasoning parser splits reasoning from the answer.
-- **Detokenizer**: each request gets its own streaming detokenizer. Detokenizers are never pooled, because resetting one can leak byte buffers.
+| Part | Where |
+|---|---|
+| Loading and unloading models | `model_manager.py` |
+| One text or vision model | `engine.py`, `engine_*.py` |
+| Admission and delivery | `batch_runner.py`, `runner_build.py` |
+| Decoding rows | `round_driver/` |
+| Per-family code | `arch/` |
+| Shared optimized building blocks | `blocks/` |
+| Metal kernels | `kernels/` |
+| Prefix cache | `apc_manager.py`, `apc_storage.py`, `apc/` |
+| Memory | `memory_ledger.py`, `memory_admission.py` |
 
-## Prefix cache
+Speech, transcription, image, embedding and other modalities have their own engines beside these. They share the model manager, the memory ledger and the MLX thread.
 
-The shared runner reuses the KV cache of an earlier prompt that shares a prefix with the new one. The batch runner's APC stores exact checkpoints (attention KV plus recurrent state at a token position), keeps a head checkpoint per distinct system-prompt-plus-tools, supersedes older checkpoints of the same conversation, and writes evicted checkpoints to an SSD tier that survives restarts. Exact-window restore is checkpoint-specific; Gemma 4 has scoped parity receipts, without certifying every sliding-window model. The lossless and lossy options, and what appears in usage, are described in [Prompt caching](/docs/guides/prompt-caching).
+## Rules the code keeps
 
-## Speculative decoding
+- **One MLX thread.** All GPU work goes to a single worker (`mlx_executor.py`). Routers use `engine_work.py` to get there. The event loop never touches an MLX array.
+- **One serving path** for text and vision models: rows of the round driver.
+- **Families declare, the driver asks.** An `arch/` package says in its manifest what it supports. The driver reads that instead of model names.
+- **Settings are registered.** Every `YUNSHU_*` setting is declared in `settings.py` and read with `settings.get(...)`.
 
-For the Qwen3.5 family on the batch runner (model types `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, and the Qwen4 types `qwen4_moe` and `qwen4_exp`), decoding can draft several tokens and verify them in one forward pass:
+Values come from `yunshu serve` flags and `--set`, then the environment, then the config file (`~/.yunshu/config.toml`), then the default.
 
-- **MTP**: draft with the checkpoint's own multi-token-prediction head. This is the default (`YUNSHU_MTP`), with a default block of 6 tokens (2 for Qwen4) (`YUNSHU_MTP_BLOCK_SIZE`).
-- **DFlash**: draft with an external block-diffusion drafter. `YUNSHU_DRAFT` points at a drafter directory, forces `mtp`, or turns drafting `off`; when unset, a matching drafter found in the models directory or the Hugging Face cache is used.
+## Where to start
 
-Speculative decoding runs on the round driver's packed rows, so concurrent requests draft too. Generic and dense layers can use eligible opt-in drafters; their cache and processor contracts decide whether a row drafts.
+| You want to change | Read |
+|---|---|
+| An API field | The dialect's router and parser |
+| A sampling rule or constraint | `engine.py`, `sampler_math.py`, `grammar_constraint.py` |
+| A new model family | `arch/registry.py` and an existing `arch/` package |
+| Scheduling | [Round driver](/docs/developers/round-driver), [Request classes](/docs/developers/request-classes) |
 
-### Batch-invariant kernels and the lossless guarantee
-
-The guarantee Yunshu makes is: **with speculative decoding on, greedy output is token-identical to the same engine with it off.** To get it, every target-model matmul for decode (one row) and verify (a few rows) goes through one kernel whose per-row result does not depend on how many rows share the call, and the attention and GatedDeltaNet verify paths are bit-exact against single-row decode. Only modules the engine marks as targets are rerouted; draft models keep stock kernels. Prefill uses the selected prefill kernels; qualified paths install split-invariant prefill.
-
-What the guarantee does not say: the output is not required to be bit-identical to stock MLX single-row decoding. Different reductions move logits by rounding-level amounts, and that drift is expected. The kernels are Metal kernels compiled at runtime (`mx.fast.metal_kernel`) and live in `python/yunshu_engine/kernels/`; some are vendored or derived from other projects, tracked in [Upstream tracking](/docs/developers/upstream-tracking). A custom kernel is adopted only when a same-checkpoint end-to-end comparison shows a real win with identical (or tolerance-checked) output; see [Verification](/docs/developers/verification).
-
-## Constrained decoding
-
-`response_format`, `grammar`, `guided_*` and forced `tool_choice` become a constraint object. At each step the sampler masks tokens the constraint cannot accept. JSON schema and `json_object` use an `llguidance` matcher by default or an in-house state machine (`YUNSHU_JSON_SCHEMA_ENGINE`); regex and choice are compiled in-house; context-free grammars use `llguidance`. Masking uses llguidance token masks applied to the logits, with opt-in jump-forward decoding (`YUNSHU_JUMP_FORWARD`). Invalid constraints are rejected with a `400` before generation. See [Structured output](/docs/guides/structured-output).
-
-## Settings
-
-Every `YUNSHU_*` setting is registered in `python/yunshu_engine/settings.py` with a type, default, description and group, and is read through `settings.get(...)`; code never reads `os.environ` for them (a unit test enforces this). Values come from, in order of precedence, the command line (`--set`), the environment, `~/.yunshu/config.toml` and the registered default, and `yunshu config` shows the effective value and its source. See [Contributing](/docs/developers/contributing) for the rules on adding one.
-
-## Related
-
-- [Prompt caching](/docs/guides/prompt-caching)
-- [Structured output](/docs/guides/structured-output)
-- [Contributing](/docs/developers/contributing)
-- [Verification](/docs/developers/verification)
+Before you send a change, see [Contributing](/docs/developers/contributing) and [Verification](/docs/developers/verification).

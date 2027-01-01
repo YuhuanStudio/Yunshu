@@ -1,100 +1,53 @@
 ---
 title: 傳輸方式
-description: Yunshu 提供的 HTTP、SSE、WebSocket、Realtime、WebRTC 與 Unix socket 傳輸方式、多工文字 WebSocket 協定，以及未提供的項目。
+description: 程式連到 Yunshu 的方式：HTTP、WebSocket、即時語音和 Unix socket。
 ---
 
-Yunshu 以多種傳輸方式提供同一個應用程式。每一種都派送到相同的處理器，所以驗證、中介軟體、請求 id、前綴快取與取消的行為完全一致。
+傳輸方式就是程式和伺服器溝通的管道。一般的 HTTP 幾乎對所有人都夠用。這一頁給需要 WebSocket、通話式語音或本機 socket 的程式。
 
-| 傳輸方式 | 端點 | 狀態 |
+## 選哪一種
+
+| 傳輸方式 | 位址 | 適合 |
 |---|---|---|
-| HTTP 與 SSE | `POST /v1/chat/completions`、`/v1/responses`、`/v1/messages` | 穩定 |
-| 文字 WebSocket（多工） | `WS /v1/stream` | 穩定，Yunshu 協定（見下） |
-| Responses WebSocket 模式 | `WS /v1/responses` | 穩定，OpenAI 的協定 |
-| Realtime WebSocket | `WS /v1/realtime`（GA schema；加上 `OpenAI-Beta: realtime=v1` 為 beta）與 `/realtime`（beta） | 穩定 |
-| Realtime WebRTC | `POST /v1/realtime/calls` | 選用 `yunshu[webrtc]` |
-| Unix domain socket | `yunshu serve --uds PATH` | 穩定 |
-| HTTP/2（h2c） | 未提供 | 無 |
+| HTTP，SSE 串流 | `/v1/chat/completions`、`/v1/responses`、`/v1/messages` | 一般程式 |
+| 多工 WebSocket | `WS /v1/stream` | 一條連線跑多個請求，可以取消 |
+| Responses WebSocket | `WS /v1/responses` | 用 WebSocket 模式的 OpenAI 用戶端 |
+| Realtime | `WS /v1/realtime`、`/realtime` | 即時語音 |
+| WebRTC | `POST /v1/realtime/calls` | 瀏覽器的即時語音 |
+| Unix socket | `yunshu serve --uds PATH` | 同一台 Mac 的程式，不開網路連接埠 |
 
-## 規格怎麼說
+不支援 HTTP/2。除此之外，金鑰、取消等行為在每種傳輸方式都一樣。
 
-**Responses WebSocket 模式。** 依 OpenAI 的 WebSocket 模式指南，用戶端以 WebSocket 連到 `/v1/responses`（SDK：`client.responses.connect()`），送出 `{"type":"response.create", "model", "input", "store", "previous_response_id", "generate", "stream_id"}`，並收到與 SSE 串流相同、原樣的 `response.*` 事件，外加 `error`。相同 `stream_id` 的請求依序執行、絕不重疊；不同 id 則並行。接續對話使用 `previous_response_id`，只帶新的輸入項目。Yunshu 在 `WS /v1/responses` 實作了這個模式。
+## 用一條 WebSocket 跑多個請求
 
-**Anthropic Messages。** SSE（`stream: true`）是唯一的官方串流傳輸方式；沒有 WebSocket 模式可以對齊。Messages 可透過 Yunshu 自己的 `/v1/stream`（`api: "messages"`）使用。
-
-**OpenAI Realtime。** WebSocket 位於 `/v1/realtime?model=M`，使用 `Authorization: Bearer`（瀏覽器使用子協定 `realtime` 與 `openai-insecure-api-key.<key>`），為 JSON 文字框。GA session 有 `type: "realtime"`、`output_modalities`、`audio.input` 與 `audio.output`、`instructions`、`tools` 與 `tool_choice`。音訊格式為 `audio/pcm`（24 kHz、單聲道、16 位元）、`audio/pcmu` 與 `audio/pcma`；回合偵測為 `server_vad`、`semantic_vad` 或 null。WebRTC 則是把 SDP offer 送到 `/v1/realtime/calls`，並在 `oai-events` 資料通道上交換相同的事件。
-
-## 文字 WebSocket：WS /v1/stream
-
-這是 Yunshu 協定，用於沒有官方 WebSocket 模式的情況（chat completions、completions、messages）以及多工的額外功能。一條連線可同時承載許多並行請求。伺服器事件與 SSE 串流以 `data:` 酬載攜帶的物件相同，並以用戶端的請求 id 包裝。
-
-<Steps>
-<Step>
-
-以與 HTTP 相同的方式驗證連線（`Authorization: Bearer`、`x-api-key` 或 `?token=`）。Origin 與憑證會在升級之前檢查，所以被拒絕的用戶端會得到 HTTP 403 的握手失敗。
-
-</Step>
-<Step>
-
-讀取伺服器的第一則訊息 `session.created`。其中列出 `apis` 與 `limits`（`max_inflight`、`max_stream_ids`、`send_queue`、`ping_interval_s`）。
-
-</Step>
-<Step>
-
-送出請求框。`body` 就是一般的 HTTP 本文；`stream` 會被強制開啟，對 chat 與 completions，`stream_options.include_usage` 預設為 true。
+`WS /v1/stream` 是 Yunshu 自己的協定，支援 chat completions、completions、Responses 和 Messages。金鑰和 HTTP 一樣，放在 `Authorization`、`x-api-key` 或 `?token=`。連上後伺服器先送 `session.created`，接著你送請求：
 
 ```json
 {"type": "request", "id": "a", "api": "chat.completions", "body": {"model": "local", "messages": [{"role": "user", "content": "Hi"}]}}
 ```
 
-</Step>
-<Step>
+`body` 就是一般的 HTTP 內容，一律串流。回覆以 `event` 訊息陸續送達，最後用同一個 `id` 的 `done` 訊息結束。
 
-讀取 `event` 框，直到該 id 的終止 `done` 框為止。
-
-</Step>
-</Steps>
-
-用戶端到伺服器（JSON 文字框）：
-
-| 訊息 | 意義 |
+| 你送出 | 效果 |
 |---|---|
-| `{"type":"request","id":"a","api":"chat.completions\|completions\|responses\|messages","body":{...},"stream_id":"s"}` | 開始請求（`stream_id` 為選用） |
-| `{"type":"cancel","id":"a"}` | 中止；生成停止（與 SSE 用戶端斷線相同的路徑）；以 `done(cancelled)` 結束 |
-| `{"type":"stop","id":"a"}` | 依需要停止；以 `done(stopped)` 結束 |
-| `{"type":"update","id":"a","max_tokens":N}` | 將串流 delta 總數（約每個 token 一個）限制為 N；以 `done(max_tokens)` 結束 |
-| `{"type":"ping","t":..}` 與 `{"type":"pong"}` | 雙向存活檢查 |
+| `request`，帶 `id`、`api`、`body`，可加 `stream_id` | 開始請求；相同 `stream_id` 依序執行 |
+| `cancel` 帶 `id` | 停止生成，`done(cancelled)` |
+| `stop` 帶 `id` | 同上，`done(stopped)` |
+| `update` 帶 `id`、`max_tokens` | 限制串流出來的片段數，`done(max_tokens)` |
+| `ping`、`pong` | 維持連線 |
 
-伺服器到用戶端：
-
-| 訊息 | 意義 |
+| 你收到 | 意義 |
 |---|---|
-| `{"type":"session.created","protocol":"yunshu.stream","apis":[...],"limits":{...}}` | 第一則訊息 |
-| `{"type":"event","id":"a","event":"<SSE event name or null>","data":{...}}` | 一個 SSE 事件。chat 的 `data` 是 `chat.completion.chunk`；responses 與 messages 則是具名事件 |
-| `{"type":"done","id":"a","reason":"completed\|cancelled\|stopped\|max_tokens\|error","stats":{"ttft_ms","duration_ms","events","deltas"}}` | 每個請求的終止訊息；同時帶有 `request_id` |
-| `{"type":"error","id"?,"status":404,"error":{...}}` | 請求層級（帶 `id`）或連線層級的錯誤；上游 HTTP 錯誤保留其狀態與本文 |
-| `{"type":"ping","t":...}` | 每 `YUNSHU_WS_PING_INTERVAL` 秒一次的心跳 |
-| `{"type":"updated","id","max_tokens"}` | `update` 的確認 |
-| `{"type":"progress","id",...}` | 排隊與預填進度：SSE `: yunshu-progress` 註解的欄位（`phase`、`percent`、`processed_tokens`、`tokens_per_second`、`eta_s`、`queue_position` 等） |
-| `{"type":"stats","id",...}` | 每個回應的統計：`x_yunshu` 物件的欄位（`ttft_ms`、`decode_tps`、快取命中等）。請見 [Yunshu 擴充](/docs/api/extensions) |
+| `session.created` | 列出 `apis` 和 `limits` |
+| `event` | 串流回覆的一個片段 |
+| `done` | 請求結束，帶 `reason` 和時間 |
+| `error` | 請求或連線錯誤，帶 HTTP 狀態碼 |
+| `progress`、`stats` | 排隊、提示處理進度和速度 |
+| `updated`、`ping`、`pong` | 確認與心跳 |
 
-### 規則
+一條連線最多同時跑 16 個請求（`YUNSHU_WS_MAX_INFLIGHT`）。讀取太慢、積了 256 則訊息時生成會暫停（`YUNSHU_WS_SEND_QUEUE`）。伺服器每 15 秒 ping 一次（`YUNSHU_WS_PING_INTERVAL`）。關閉連線會取消上面的所有請求。你取的 `id` 如果是 1 到 128 個英數字或 `.`、`_`、`:`、`-`，也就是 `DELETE /v1/requests/{id}` 用的請求 id。
 
-- `id` 是用戶端的請求 id。當它適合作為標頭（1 到 128 個 `A-Za-z0-9._:-` 字元）時，它同時也是 HTTP 的 `X-Request-Id`，因此 `GET` 與 `DELETE /v1/requests/{id}`、日誌與錯誤提示都使用同一個 id。否則由處理器產生一個，並以 `request_id` 在 `done` 中回報。
-- 每條連線最多同時執行 `YUNSHU_WS_MAX_INFLIGHT`（預設 16）個請求；超過會得到 `429 too_many_requests`。重複使用進行中的 id 是 `409`。共用 `stream_id` 的請求依序執行；每條連線最多 32 個 stream id。
-- 背壓：每條連線的輸出佇列有上限（`YUNSHU_WS_SEND_QUEUE`，預設 256 個事件），所以慢速的讀取端會阻塞應用程式的 `send()`，生成會暫停而不是緩衝。心跳絕不會排在停滯的讀取端後面。
-- 關閉 socket 會取消所有進行中的請求。
-
-| 設定 | 預設 | 作用 |
-|---|---|---|
-| `YUNSHU_WS_MAX_INFLIGHT` | `16` | 每條連線的並行請求數 |
-| `YUNSHU_WS_PING_INTERVAL` | `15.0` | 心跳間隔（秒）；`0` 為停用 |
-| `YUNSHU_WS_SEND_QUEUE` | `256` | 生成暫停前緩衝的輸出事件數 |
-
-### Responses WebSocket 模式
-
-`WS /v1/responses` 使用 OpenAI 的協定：送出 `{"type":"response.create", ...body..., "stream_id"?}`，並接收原樣的 `response.*` 事件。`stream_id` 通道的運作如上。Yunshu 另外加入 `{"type":"response.cancel","stream_id"|"id"}`。此方言不會送出 progress 與 stats 事件，因為 OpenAI 的協定沒有位置放它們。官方 `openai` SDK（`client.responses.connect()`）是參考用戶端。
-
-### Python 用戶端
+Python 可以用 `yunshu_client` 套件裡的用戶端，`await conn.cancel("a")` 取消請求。
 
 ```python
 import asyncio
@@ -112,55 +65,47 @@ async def main():
 asyncio.run(main())
 ```
 
-`await conn.cancel("a")` 可在任何 task 裡取消該 id 的請求。
+## OpenAI 的 Responses WebSocket 模式
 
-`examples/ws_stream.py` 在同一條 socket 上串流兩個聊天並取消其中一個。
+`WS /v1/responses` 使用 OpenAI 的協定，所以 `client.responses.connect()` 可以直接用。送出帶一般請求欄位的 `{"type": "response.create", ...}`，接收 `response.*` 事件。Yunshu 也接受 `{"type": "response.cancel"}`。這裡不會送進度和統計訊息。
 
-## Realtime
+## 即時語音
 
-`/v1/realtime` 以握手時選定的兩種方言實作 OpenAI Realtime 協定：GA（預設，也是 `client.realtime.connect()` 使用的）與 beta（`OpenAI-Beta: realtime=v1`，以及舊式的 `/realtime` 路徑）。session 引擎是共用的；`yunshu_gateway/realtime/wire_ga.py` 在 socket 邊界轉換事件名稱與 session 形狀。驗證與 Origin 會在升級之前檢查（HTTP 403）。請見 [Realtime API 參考](/docs/api/realtime)。
+`WS /v1/realtime` 使用 OpenAI Realtime 協定，預設是現行格式。舊的 beta 格式用標頭 `OpenAI-Beta: realtime=v1` 或 `/realtime` 路徑。事件和差異見 [Realtime API](/docs/api/realtime)。
 
-與 api.openai.com 的差異：
+WebRTC 要先安裝附加套件：`uv pip install 'yunshu[webrtc]'`，再把 SDP offer POST 到 `/v1/realtime/calls`。沒安裝時這個路由回 `503`。同時最多 16 通。沒有 STUN、TURN 伺服器，雙方必須能直接連到彼此。
 
-- `semantic_vad` 在設定 Fish ATD 時使用它，否則使用 `server_vad`；忽略 `eagerness`。
-- `turn_detection.idle_timeout_ms`：完成一次回應後（再加上其音訊的播放時間），在這段時間內使用者沒有說話，伺服器會送出 `input_audio_buffer.timeout_triggered`，把空緩衝區當作一次無聲的使用者回合提交並回應。
-- `audio.input.noise_reduction`（`near_field` 或 `far_field`）會在 VAD 與 ASR 之前套用因果式 CPU 高通濾波與噪音底限擴展器。這是輕量濾波，不是神經網路降噪。
-- `rate_limits.updated` 跟在 `response.created` 之後。本機伺服器沒有配額：`requests` 回報 `YUNSHU_RATE_LIMIT_RPM`（為 0 時是 2^31-1，代表無限制），`tokens` 回報模型的 context window。
-- `output_audio_buffer.started`、`.stopped` 與 `.cleared`（僅 GA 方言）標示一次回應音訊的範圍；用戶端事件 `output_audio_buffer.clear` 會取消正在說話的回應。
-- `response.create.input` 會取代該次回應的對話上下文；搭配 `conversation: "none"` 可讓它不進入歷史。
-- 不支援的 session 欄位會被靜默透傳，不會產生 `invalid_request_error`。
+### 更好的輪次判斷
 
-### WebRTC
+預設 Yunshu 用音量判斷你講完了沒。把 Fish ATD 模型設給 `YUNSHU_REALTIME_TURN_MODEL` 後，`turn_detection: {"type": "semantic_vad"}` 的工作階段會依說話內容判斷。每個這樣的工作階段最多約用 0.65 GB，`YUNSHU_REALTIME_TURN_SESSIONS` 可限制數量。
 
-<Steps>
-<Step>
+Fish 模型不隨附。請用原始碼目錄轉換你自己的檢查點，並遵守其授權，見[第三方聲明](https://github.com/YuhuanStudio/Yunshu/blob/main/THIRD_PARTY_NOTICES.md)。
 
-安裝 extra：`uv pip install 'yunshu[webrtc]'`。沒有它時，`POST /v1/realtime/calls` 會回傳 503，可改用 `WS /v1/realtime`。
+```bash
+python scripts/convert_fish_atd.py <atd-checkpoint> --output <models>/atd-8 --bits 8
+python scripts/convert_fish_omni.py <thinker-checkpoint> --output <models>/thinker-4 --bits 4
+python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4
+```
 
-</Step>
-<Step>
+```bash
+yunshu serve --models-dir <models> --set YUNSHU_REALTIME_TURN_MODEL=<models>/atd-8
+```
 
-將 SDP offer 送到 `/v1/realtime/calls`（`application/sdp`，或 multipart 的 `sdp` 加上 JSON `session`），與 `client.realtime.calls.create` 相同。伺服器回傳 201、一份 SDP answer 與 `Location` 通話 ID。
+`YUNSHU_REALTIME_AUDIO_INPUT=direct` 讓能聽聲音的模型直接收到錄音，而不是逐字稿。
 
-</Step>
-<Step>
+## 本機的 Unix socket
 
-在 `oai-events` 資料通道上交換事件，它與 GA Realtime session 共用。音訊走 RTP 軌。
+用 `--uds`（或 `YUNSHU_UDS`）時，伺服器監聽一個檔案而不是連接埠，`--host` 和 `--port` 會被忽略。只有啟動伺服器的帳號能打開這個檔案。
 
-</Step>
-</Steps>
-
-輸入音訊會在 CPU 上重取樣為 24 kHz 單聲道 PCM16，輸出 PCM 使用有上限的兩秒緩衝。session 會在對端失敗、用戶端通道關閉、伺服器關閉或對端停止回應約 30 秒後結束；沒有開啟通道的 offer 在 60 秒後過期；同時最多保持 16 通通話。暫時性 client secret 也可用於驗證此端點。沒有公用的 STUN 或 TURN 伺服器，所以 loopback 與區域網路的對端需要可直接連到的 ICE 候選。不提供 SIP 通話管理與監控用的旁路 WebSocket。
-
-## Unix domain socket
-
-`yunshu serve --uds /path/y.sock`（設定 `YUNSHU_UDS`）會在 socket 上提供相同的應用程式，而不是 TCP。`--host` 與 `--port` 會被忽略，殘留的 socket 檔會被移除。以檔案擁有者專屬的權限作為存取控制，因此這是最安全的本機傳輸方式：沒有連接埠，也沒有網路暴露。
+```bash
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --uds /tmp/yunshu/y.sock
+```
 
 <Tabs items={["curl", "Python"]}>
 <Tab value="curl">
 
 ```bash
-curl --unix-socket /path/y.sock http://localhost/v1/models
+curl --unix-socket /tmp/yunshu/y.sock http://localhost/v1/models
 ```
 
 </Tab>
@@ -171,49 +116,18 @@ import httpx, openai
 
 client = openai.OpenAI(
     base_url="http://yunshu/v1",
-    api_key="x",
-    http_client=httpx.Client(transport=httpx.HTTPTransport(uds="/path/y.sock")),
+    api_key="local",
+    http_client=httpx.Client(transport=httpx.HTTPTransport(uds="/tmp/yunshu/y.sock")),
 )
 ```
 
 </Tab>
 </Tabs>
 
-`YunshuStream(url, uds=path)` 對 WebSocket 也是同樣做法。OpenAI SDK 自己的 Realtime 與 Responses WebSocket 用戶端會開啟 TCP 連線，所以它們請使用 TCP 連接埠。
+`YunshuStream(url, uds=path)` 讓 WebSocket 也能走 socket。OpenAI 函式庫的 Realtime 和 Responses WebSocket 用戶端需要連接埠。
 
-## HTTP/2
+## 下一步
 
-未提供。uvicorn 只支援 HTTP/1.1，而 h2c 需要第二套伺服器堆疊（hypercorn 或 granian），各有自己的 lifespan、WebSocket 與斷線語意。以斷線驅動的取消與多工 WebSocket，已涵蓋 HTTP/2 本來能帶來的好處：單一連線上的多個並行串流，且請求之間沒有 head-of-line 阻塞。
-
-## 如何驗證
-
-- `scripts/dev/realtime_conformance.py` 以官方 SDK 檢查 Realtime（使用假引擎的單元測試）；`scripts/dev/transport_smoke.py` 是真實模型的煙霧測試。
-- WebRTC 信令、音訊分框、佇列上限與清理由 `tests/unit/test_respfeat.py` 涵蓋。
-
-## 語音輸入與串流朗讀
-
-`YUNSHU_REALTIME_TURN_MODEL` 指向已轉換的 Fish ATD 檢查點時，`semantic_vad` 使用它判斷輪次與附和；未設定時使用能量 VAD，忽略 `eagerness`。`YUNSHU_REALTIME_TURN_SESSIONS` 限制 ATD 工作階段數；超出的改用能量 VAD，並收到 `x_yunshu_notice`。
-
-`YUNSHU_REALTIME_AUDIO_INPUT=direct`（或工作階段的 `input_audio_mode: "direct"`）把錄音而非轉錄文字交給可接受音訊的聊天模型。`auto` 目前選擇轉錄文字。純文字模型仍走 ASR 串接。音訊歷史有上限；較舊輪次退回使用轉錄文字。
-
-Qwen3-TTS、Orpheus、CSM 與 Drama-3 依 `YUNSHU_TTS_STREAM_INTERVAL` 串流區塊。CSM 與 Drama-3 一次處理一個語音請求。Kokoro 按句回傳；Chatterbox、Echo-TTS、Irodori、Higgs Audio v3 與 MOSS-TTS-Nano 回傳完整片段。模型不支援的速度調整也需要完整片段。
-
-Fish 檢查點由使用者提供，完全選用。轉換後權重保留原授權與聲明；使用前請查閱 `THIRD_PARTY_NOTICES.md` 與檢查點授權。轉換指令見下文；請求欄位與聲音登錄請見[音訊](/docs/api/audio)。MiniCPM-o 全雙工使用另外的[即時對話協定](/docs/guides/live-talk)。
-
-## 轉換選用的 Fish 檢查點
-
-在原始碼專案中使用自己提供的檢查點執行。Yunshu 不附帶或預設選擇 Fish 權重。轉換後保留來源授權與 Notice；請閱讀檢查點附帶的授權與[第三方聲明](https://github.com/YuhuanStudio/Yunshu/blob/main/THIRD_PARTY_NOTICES.md)。
-
-```bash
-python scripts/convert_fish_atd.py <realtime1-mini-atd> --output <models>/atd-8 --bits 8
-python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4
-python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4
-```
-
-語音轉換需要 PyTorch。ATD 的 8-bit 權重約 4.7 GiB；Thinker 的 4-bit 約 21 GiB、8-bit 約 37 GiB；Drama-3 約 21 GiB。這些是權重大小，不是總工作記憶體。Thinker 仍屬實驗性：短對話可能重新預填而非重用前綴。它的 mel 校準來自 ATD 的 `mel_calibration.json`。
-
-```bash
-yunshu serve --models-dir <models> --set YUNSHU_REALTIME_TURN_MODEL=<models>/atd-8
-```
-
-不希望 ATD 出現在模型清單時，把它放在服務模型目錄以外。工作階段選擇 `turn_detection: {"type":"semantic_vad"}`。Drama-3 沒有具名聲音：使用 `alloy`、省略聲音，或透過[聲音 API](/docs/api/audio)登錄錄音。朗讀提示寫在文字裡；模型不套用 `instruct` 與 `speed`。
+- [Realtime API](/docs/api/realtime)
+- [即時對話](/docs/guides/live-talk)
+- [語音](/docs/api/audio)

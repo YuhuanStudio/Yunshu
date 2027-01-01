@@ -39,7 +39,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 POLL_S = 15.0
-BACKGROUND = ["nice", "-n", "10", "taskpolicy", "-b"]  # E-cores + throttled I/O + nice 10: invisible to gpuq's foreign-CPU sampler
+BACKGROUND = [
+    "nice",
+    "-n",
+    "10",
+    "taskpolicy",
+    "-b",
+]  # E-cores + throttled I/O + nice 10: invisible to gpuq's foreign-CPU sampler
 
 
 def root() -> Path:
@@ -66,7 +72,9 @@ def holders(base: Path | None = None) -> list[dict]:
         if _alive(rec.get("pid")):
             out.append(rec)
         else:
-            if rec.get("pgid"):  # the wrapper died (SIGKILL) possibly while it held its command stopped for a timing job: never leave it frozen
+            if rec.get(
+                "pgid"
+            ):  # the wrapper died (SIGKILL) possibly while it held its command stopped for a timing job: never leave it frozen
                 with contextlib.suppress(OSError):
                     os.killpg(int(rec["pgid"]), signal.SIGCONT)
             f.unlink(missing_ok=True)
@@ -81,8 +89,19 @@ def measuring(base: Path | None = None) -> list[dict]:
             d = json.loads(f.read_text())
         except (OSError, ValueError):
             continue
-        if d.get("state") == "running" and d.get("quiet") and d.get("device", "m5") in ("m5", "any") and _alive(d.get("pid")):
-            out.append({"id": d.get("id"), "label": d.get("label"), "started": d.get("started")})
+        if (
+            d.get("state") == "running"
+            and d.get("quiet")
+            and d.get("device", "m5") in ("m5", "any")
+            and _alive(d.get("pid"))
+        ):
+            out.append(
+                {
+                    "id": d.get("id"),
+                    "label": d.get("label"),
+                    "started": d.get("started"),
+                }
+            )
     return out
 
 
@@ -93,7 +112,15 @@ def history_append(base: Path, row: dict) -> None:
             f.write(json.dumps(row) + "\n")
 
 
-def run_managed(cmd: list[str], env: dict | None = None, *, base: Path | None = None, poll_s: float = 1.0, rec: Path | None = None, label: str = "") -> int:
+def run_managed(
+    cmd: list[str],
+    env: dict | None = None,
+    *,
+    base: Path | None = None,
+    poll_s: float = 1.0,
+    rec: Path | None = None,
+    label: str = "",
+) -> int:
     """Run ``cmd`` (the background command) in its own process group and STOP that group while a timing job measures (gpuq ``--quiet`` job running), continuing it after.
     Background QoS is not quiet for a host-bound decode (D9: a cpu-heavy build swung Qwen3-Omni reps 61-90 tok/s while gpuq said quiet), so the command no longer runs beside
     a measurement at all. Only this wrapper's own child group is signalled; it always continues the group on any exit (and a dead wrapper's group is continued by ``holders``)."""
@@ -128,7 +155,11 @@ def run_managed(cmd: list[str], env: dict | None = None, *, base: Path | None = 
                 with contextlib.suppress(OSError):
                     os.killpg(proc.pid, signal.SIGSTOP)
                 stopped_at, pauses = time.time(), pauses + 1
-                print(f"cpu-heavy: stopped while the timing job {busy[0]['label']} measures (continues when it ends)", file=sys.stderr, flush=True)
+                print(
+                    f"cpu-heavy: stopped while the timing job {busy[0]['label']} measures (continues when it ends)",
+                    file=sys.stderr,
+                    flush=True,
+                )
             elif not busy and stopped_at is not None:
                 go()
                 print("cpu-heavy: continued", file=sys.stderr, flush=True)
@@ -140,7 +171,18 @@ def run_managed(cmd: list[str], env: dict | None = None, *, base: Path | None = 
         raise
     finally:
         go()
-    history_append(base, {"label": label, "cmd": cmd[:4], "start": started, "end": time.time(), "paused_s": round(paused_s, 1), "pauses": pauses, "rc": rc})
+    history_append(
+        base,
+        {
+            "label": label,
+            "cmd": cmd[:4],
+            "start": started,
+            "end": time.time(),
+            "paused_s": round(paused_s, 1),
+            "pauses": pauses,
+            "rc": rc,
+        },
+    )
     return int(rc)
 
 
@@ -148,7 +190,11 @@ def register(base: Path, label: str, cmd: list[str]) -> Path:
     d = base / "cpu-heavy"
     d.mkdir(parents=True, exist_ok=True)
     f = d / f"{os.getpid()}.json"
-    f.write_text(json.dumps({"pid": os.getpid(), "label": label, "cmd": cmd[:6], "started": time.time()}))
+    f.write_text(
+        json.dumps(
+            {"pid": os.getpid(), "label": label, "cmd": cmd[:6], "started": time.time()}
+        )
+    )
     return f
 
 
@@ -169,7 +215,9 @@ def is_playwright(cmd: list[str]) -> bool:
     )
 
 
-def run_timing_job(cmd: list[str], *, label: str, priority: int, timeout_min: float, gq=None) -> int:
+def run_timing_job(
+    cmd: list[str], *, label: str, priority: int, timeout_min: float, gq=None
+) -> int:
     """The timing pass as a gpuq job: quiet, 6 GB (four shards peak at 4.4), the caller's priority. Returns the job's exit status (1 when it never produced one); a queue that cannot be
     reached raises ``OSError``/``RuntimeError`` for the caller's strict-wait fallback."""
     if gq is None:
@@ -177,9 +225,20 @@ def run_timing_job(cmd: list[str], *, label: str, priority: int, timeout_min: fl
 
         gq = Gpuq()
     jid = gq.submit(
-        label, ["env", "PLAYWRIGHT_PASS=timing", *cmd], timeout_min=timeout_min, mem_gb=6, stall_min=15, priority=priority, quiet=True, cwd=Path.cwd(),
+        label,
+        ["env", "PLAYWRIGHT_PASS=timing", *cmd],
+        timeout_min=timeout_min,
+        mem_gb=6,
+        stall_min=15,
+        priority=priority,
+        quiet=True,
+        cwd=Path.cwd(),
     )
-    print(f"cpu-heavy: timing pass queued as {jid} (priority {priority}, quiet, timeout {timeout_min:g} min)", file=sys.stderr, flush=True)
+    print(
+        f"cpu-heavy: timing pass queued as {jid} (priority {priority}, quiet, timeout {timeout_min:g} min)",
+        file=sys.stderr,
+        flush=True,
+    )
     job = gq.wait(jid)
     with contextlib.suppress(Exception):
         print(gq.log_text(job.id)[-2000:], file=sys.stderr)
@@ -187,11 +246,31 @@ def run_timing_job(cmd: list[str], *, label: str, priority: int, timeout_min: fl
 
 
 def main(argv: list[str] | None = None, *, sleep=time.sleep, run=None, gq=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--wait-for-measuring", action="store_true", help="also wait while a timing job runs (strict)")
-    ap.add_argument("--priority", type=int, default=5, help="gpuq priority of the timing pass (default 5)")
-    ap.add_argument("--timing-timeout-min", type=float, default=30.0, help="timeout of the timing-pass job (default 30)")
-    ap.add_argument("--no-split", action="store_true", help="run a Playwright command as one background pass (no timing pass)")
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument(
+        "--wait-for-measuring",
+        action="store_true",
+        help="also wait while a timing job runs (strict)",
+    )
+    ap.add_argument(
+        "--priority",
+        type=int,
+        default=5,
+        help="gpuq priority of the timing pass (default 5)",
+    )
+    ap.add_argument(
+        "--timing-timeout-min",
+        type=float,
+        default=30.0,
+        help="timeout of the timing-pass job (default 30)",
+    )
+    ap.add_argument(
+        "--no-split",
+        action="store_true",
+        help="run a Playwright command as one background pass (no timing pass)",
+    )
     ap.add_argument("--max-wait-min", type=float, default=240.0)
     ap.add_argument("--label", default="")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -205,35 +284,80 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep, run=None, gq=None) 
     split = is_playwright(cmd) and not a.no_split
     chosen = requested_pass(cmd) if is_playwright(cmd) else None
     if chosen not in (None, "rest", "timing"):
-        print(f"cpu-heavy: PLAYWRIGHT_PASS={chosen} is neither rest nor timing; leave it unset and cpu-heavy runs both passes", file=sys.stderr)
+        print(
+            f"cpu-heavy: PLAYWRIGHT_PASS={chosen} is neither rest nor timing; leave it unset and cpu-heavy runs both passes",
+            file=sys.stderr,
+        )
         return 2
     rec = register(base, a.label or Path(cmd[0]).name, cmd)
-    if run is None:  # the real run: the command is stopped while a timing job measures (an injected ``run`` is the tests')
+    if (
+        run is None
+    ):  # the real run: the command is stopped while a timing job measures (an injected ``run`` is the tests')
+
         def run(c, env=None):
-            return run_managed(c, env, base=base, rec=rec, label=a.label or Path(cmd[0]).name)
+            return run_managed(
+                c, env, base=base, rec=rec, label=a.label or Path(cmd[0]).name
+            )
+
     try:
-        if chosen == "rest":  # the caller asked for the rest pass only: background QoS, no timing job
-            return int(run([*background, *cmd], env={**os.environ, "PLAYWRIGHT_PASS": "rest"}))
-        if chosen == "timing":  # the caller asked for the timing pass only: it goes to the gpuq timing job, never to the background pass (a blank page renders 5-10 fps there)
+        if (
+            chosen == "rest"
+        ):  # the caller asked for the rest pass only: background QoS, no timing job
+            return int(
+                run([*background, *cmd], env={**os.environ, "PLAYWRIGHT_PASS": "rest"})
+            )
+        if (
+            chosen == "timing"
+        ):  # the caller asked for the timing pass only: it goes to the gpuq timing job, never to the background pass (a blank page renders 5-10 fps there)
             try:
-                return run_timing_job(list(cmd), label=f"cpu-heavy-timing-{a.label or Path(cmd[0]).name}"[:60], priority=a.priority, timeout_min=a.timing_timeout_min, gq=gq)
+                return run_timing_job(
+                    list(cmd),
+                    label=f"cpu-heavy-timing-{a.label or Path(cmd[0]).name}"[:60],
+                    priority=a.priority,
+                    timeout_min=a.timing_timeout_min,
+                    gq=gq,
+                )
             except (OSError, RuntimeError, ImportError) as exc:
-                print(f"cpu-heavy: gpuq unavailable ({exc}); waiting for a gap in the timing jobs", file=sys.stderr)
+                print(
+                    f"cpu-heavy: gpuq unavailable ({exc}); waiting for a gap in the timing jobs",
+                    file=sys.stderr,
+                )
                 if rc := wait_for_measuring(base, a.max_wait_min, sleep):
                     return rc
-                return int(run(list(cmd), env={**os.environ, "PLAYWRIGHT_PASS": "timing"}))
+                return int(
+                    run(list(cmd), env={**os.environ, "PLAYWRIGHT_PASS": "timing"})
+                )
         if not split:
-            if a.wait_for_measuring and (rc := wait_for_measuring(base, a.max_wait_min, sleep)):
+            if a.wait_for_measuring and (
+                rc := wait_for_measuring(base, a.max_wait_min, sleep)
+            ):
                 return rc
             return int(run([*background, *cmd]))
-        rc_rest = int(run([*background, *cmd], env={**os.environ, "PLAYWRIGHT_PASS": "rest"}))
+        rc_rest = int(
+            run([*background, *cmd], env={**os.environ, "PLAYWRIGHT_PASS": "rest"})
+        )
         try:  # a gpuq job takes its turn between timing jobs; it never overlaps a measuring one
-            rc_timing = run_timing_job(list(cmd), label=f"cpu-heavy-timing-{a.label or Path(cmd[0]).name}"[:60], priority=a.priority, timeout_min=a.timing_timeout_min, gq=gq)
-        except (OSError, RuntimeError, ImportError) as exc:  # no queue to ask: wait for a gap instead
-            print(f"cpu-heavy: gpuq unavailable ({exc}); waiting for a gap in the timing jobs", file=sys.stderr)
+            rc_timing = run_timing_job(
+                list(cmd),
+                label=f"cpu-heavy-timing-{a.label or Path(cmd[0]).name}"[:60],
+                priority=a.priority,
+                timeout_min=a.timing_timeout_min,
+                gq=gq,
+            )
+        except (
+            OSError,
+            RuntimeError,
+            ImportError,
+        ) as exc:  # no queue to ask: wait for a gap instead
+            print(
+                f"cpu-heavy: gpuq unavailable ({exc}); waiting for a gap in the timing jobs",
+                file=sys.stderr,
+            )
             if rc := wait_for_measuring(base, a.max_wait_min, sleep):
                 return rc
-            rc_timing = int(run(list(cmd), env={**os.environ, "PLAYWRIGHT_PASS": "timing"}))
+            rc_timing = int(
+                run(list(cmd), env={**os.environ, "PLAYWRIGHT_PASS": "timing"})
+            )
         return rc_rest or rc_timing
     finally:
         rec.unlink(missing_ok=True)
@@ -247,10 +371,17 @@ def wait_for_measuring(base: Path, max_wait_min: float, sleep) -> int:
         if not busy:
             return 0
         if time.time() - t0 > max_wait_min * 60:
-            print(f"cpu-heavy: a timing job is still measuring after {max_wait_min:g} min ({busy[0]['label']}); not started", file=sys.stderr)
+            print(
+                f"cpu-heavy: a timing job is still measuring after {max_wait_min:g} min ({busy[0]['label']}); not started",
+                file=sys.stderr,
+            )
             return 75
         if time.time() - shown >= 60:
-            print(f"cpu-heavy: waiting for the timing job {busy[0]['label']} ({(time.time() - t0) / 60:.0f} min so far)", file=sys.stderr, flush=True)
+            print(
+                f"cpu-heavy: waiting for the timing job {busy[0]['label']} ({(time.time() - t0) / 60:.0f} min so far)",
+                file=sys.stderr,
+                flush=True,
+            )
             shown = time.time()
         sleep(POLL_S)
 

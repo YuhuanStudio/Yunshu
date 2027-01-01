@@ -1,170 +1,129 @@
 ---
 title: 網路搜尋與擷取
-description: 伺服器端的 web_search 與 web_fetch 工具、背後的搜尋來源、控制它們的設定，以及哪些資料會離開你的機器。
+description: 讓模型搜尋網路、讀網頁，選擇搜尋來源，並了解哪些資料會離開你的 Mac。
 ---
 
-程式代理與 SDK 用戶端可以在模型生成的過程中，請 Yunshu 搜尋網路或擷取網頁。伺服器負責執行工具、把結果餵回模型，並以請求所使用的 API 方言格式，連同工具區塊與引用一併回傳答案。
+網路搜尋讓模型先查資料再回答，並告訴你用了哪些網頁。搜尋由你的 Mac 執行，所以任何你啟動的模型都能用，一開始也不需要申請帳號。
 
-| 方言 | 工具類型 | 說明 |
-|---|---|---|
-| Anthropic Messages（`POST /v1/messages`） | `web_search_*`（例如 `web_search_20250305`）、`web_fetch_*`（例如 `web_fetch_20250910`） | 結果以 `server_tool_use` 與 `web_search_tool_result` / `web_fetch_tool_result` 區塊回傳；文字區塊帶有 `web_search_result_location` 引用 |
-| OpenAI Chat Completions（`POST /v1/chat/completions`） | `web_search_options`（`{}` 即可） | 回覆的 `message.annotations` 帶有 `url_citation`，索引指向 `message.content`；串流另外送出 `x_yunshu.web_search` 進度區塊。推理測試的「網路搜尋」開關會依所選 API 格式送出對應的形式 |
-| OpenAI Responses（`POST /v1/responses`） | `web_search`、`web_search_preview` | 結果以 `web_search_call` items 回傳；`open_page` 與 `find_in_page` 動作可用於搜尋已取得的頁面。`web_fetch` 不是 Responses 的工具 |
+## 在主控台搜尋
 
-請求與回應的格式見[伺服器工具](/docs/api/server-tools)；哪些代理會用到這些工具見[程式代理與 SDK](/docs/guides/agents)。
+1. 開啟**對話**。
+2. 打開訊息框旁的 **+** 選單，開啟**網路搜尋**。
+3. 直接提問。回答會附上引用的網頁。
 
-<Callout type="warn">
-網路搜尋不是離線推論。使用預設設定時，**查詢文字與你的 IP 位址會離開這台機器**，送往免金鑰來源（Wikipedia 以及天氣與新聞源）以及你設定的任何搜尋來源。查詢由模型產生，可能包含對話中的內容；被擷取的 URL 對來源網站是可見的。對話歷史與用戶端憑證不會被轉送，供應商的 key 只會送給該供應商自己的搜尋 API。若要完全留在本機，請設定 `YUNSHU_WEB_SEARCH_PROVIDER=none`。
+要不要搜尋由模型判斷。如果想讓每個新對話都預先打開開關，到**設定** → **一般** → **網路搜尋**。
+
+## 在程式裡搜尋
+
+在 Chat Completions 的請求加上 `web_search_options`，給空物件就夠了。
+
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "messages": [{"role": "user", "content": "What is new in the latest Python release?"}],
+    "web_search_options": {}
+  }'
+```
+
+回答用 `[1]` 這類記號標出來源，`message.annotations` 說明每個記號是哪一頁：
+
+```json
+{
+  "choices": [{
+    "message": {
+      "content": "Python ... added ... [1].",
+      "annotations": [
+        {"type": "url_citation", "url_citation": {"url": "https://docs.python.org/...", "title": "...", "start_index": 24, "end_index": 27}}
+      ]
+    }
+  }]
+}
+```
+
+其他 API 用各自的寫法：
+
+| API | 在請求裡加上 |
+|---|---|
+| Chat Completions | `"web_search_options": {}` |
+| Responses | `"tools": [{"type": "web_search"}]` |
+| Messages | `"tools": [{"type": "web_search_20250305", "name": "web_search"}]` |
+| Gemini | `"tools": [{"googleSearch": {}}]` |
+| Ollama | `POST /api/web_search` 帶 `{"query": "..."}`，不經模型直接回傳結果 |
+
+所有欄位與回應區塊見[伺服器端工具](/docs/api/server-tools)。
+
+<Callout type="warn" title="搜尋會把資料送出你的 Mac">
+搜尋字詞和你的 IP 位址會送到搜尋服務。字詞是模型寫的，可能包含對話裡的內容。被打開的網頁也看得到這次請求。對話紀錄和你的 API 金鑰不會送出。
 </Callout>
-
-沒有 token 也沒有金鑰時，區網上的其他機器可以使用模型，但不能使用付費搜尋供應商、程式碼執行和 MCP 工具；`YUNSHU_OPEN_LAN_TOOLS=1` 才允許。
 
 ## 選擇搜尋來源
 
-`YUNSHU_WEB_SEARCH_PROVIDER` 選擇後端，預設為 `auto`。
+預設只用不需要金鑰的來源：Wikipedia，遇到天氣或新聞問題再加上 wttr.in 和 Google News。查事實夠用，但不是完整的網頁搜尋。
 
-| 值 | 行為 |
-|---|---|
-| `auto` | 先並行查詢免費來源；結果少於三筆才查詢計費提供者。結果去重並融合排名，來源失敗時會退避。 |
-| `none` | 停用伺服器端搜尋。宣告了搜尋工具的請求會得到 `unavailable` 工具錯誤 |
-| `searxng`、`brave`、`tavily`、`exa`、`serper`、`perplexity`、`mojeek`、`marginalia`、`ddg_html`、`wikipedia`、`mwmbl` | 只使用指定的來源 |
+想要更好的結果，就加一個搜尋服務的金鑰。在主控台到**設定** → **網路** → **搜尋來源**，可以貼上金鑰、關掉某個來源，或按**測試來源**。
 
-DuckDuckGo HTML 屬於盡力而為，而且會對自動化查詢回傳驗證挑戰，因此要靠 `YUNSHU_WEB_DDG=1` 才會開啟。`YUNSHU_WEB_KEYLESS=0` 會關閉所有免金鑰來源，只剩下你設定的來源。
+也可以在啟動伺服器時設定。第一個指令關閉搜尋，第二個加上 Brave 的金鑰。
 
 ```bash
-# 預設：免金鑰來源加上已設定的來源
-yunshu serve -m <model> --set web_search_provider=auto
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --set web_search_provider=none
 
-# 全部留在本機
-yunshu serve -m <model> --set web_search_provider=none
-
-# 加入一個需要金鑰的來源
 export YUNSHU_BRAVE_API_KEY=...
-yunshu serve -m <model>
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-### 搜尋來源設定
-
-以下設定都已登錄在設定註冊表中，完整列表見[設定](/docs/guides/configuration)。
-
-| 設定 | 預設 | 說明 |
-|---|---|---|
-| `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | 來源選擇，見上表 |
-| `YUNSHU_WEB_SEARCH_RESULTS` | `5` | 每次 `web_search` 呼叫回傳的結果數 |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `4.0` | metasearch 中每個來源的期限（秒），避免慢的來源拖住整個查詢。設為 1 時冷連線會逾時，未設定需金鑰來源的請求就會搜尋失敗 |
-| `YUNSHU_WEB_KEYLESS` | 開 | 允許免金鑰來源：Wikipedia、天氣與新聞源，以及啟用下表開關後的 DuckDuckGo |
-| `YUNSHU_SEARXNG_URL` | 未設定 | 你自己的 SearXNG 實例網址（需啟用 JSON 輸出）。選用：內建 metasearch 不需要 SearXNG |
-| `YUNSHU_BRAVE_API_KEY`、`YUNSHU_TAVILY_API_KEY`、`YUNSHU_EXA_API_KEY`、`YUNSHU_SERPER_API_KEY`、`YUNSHU_PERPLEXITY_API_KEY`、`YUNSHU_MOJEEK_API_KEY`、`YUNSHU_MARGINALIA_API_KEY` | 未設定 | 託管搜尋 API 的憑證。設定後該來源會加入 `auto` |
-| `YUNSHU_WEB_DDG` | 關 | 選擇加入 DuckDuckGo HTML。它屬於盡力而為，會對自動化查詢回傳驗證挑戰，因此預設關閉 |
-| `YUNSHU_WEB_MWMBL` | 關 | 選擇加入 Mwmbl small-web 索引。其資料採 CC-BY-NC-SA 4.0（非商業、需標示來源、相同方式分享）。明確選擇 `mwmbl` 也視為加入 |
-| `YUNSHU_WEB_SEARCH_HEALTH_FILE` | `~/.yunshu/cache/websearch-health.json` | 來源健康度的小型快照，不儲存查詢文字，也不儲存結果頁面 |
-| `YUNSHU_WEB_RESEARCH` | 關 | 以來源網頁的摘錄豐富化搜尋摘要（會額外擷取頁面：這些 URL 同樣會離開本機） |
-| `YUNSHU_WEB_RESEARCH_BUDGET` | `4.0` | 豐富化的整體期限（秒，最多 4） |
-| `YUNSHU_WEB_RESEARCH_PAGES` | `6` | 每次豐富化的來源頁面數（最多 6） |
-| `YUNSHU_WEB_RESEARCH_MODEL` | 未設定 | 已載入的本機 embedding 模型 id，用來重新排序摘錄。它不會自行載入模型；未設定時只用 BM25 排序 |
-| `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` | `8` | 單一請求最多可進行的「生成、執行工具、繼續」輪數 |
-
-`yunshu config` 會顯示目前生效的值與最近一次來源健康度快照。
-
-## 擷取網頁
-
-`web_fetch` 會下載一個 URL，並把萃取出的文字交給模型。它不需要搜尋來源，預設開啟。
-
-| 設定 | 預設 | 說明 |
-|---|---|---|
-| `YUNSHU_WEB_FETCH` | 開 | 提供 `web_fetch` 工具。關閉後請求會得到 `unavailable` 錯誤 |
-| `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | 關 | 允許連到私有、loopback 與 link-local 位址。除非確實需要，請保持關閉 |
-| `YUNSHU_WEB_FETCH_MAX_BYTES` | `2000000` | 下載的回應本文上限 |
-| `YUNSHU_WEB_FETCH_TIMEOUT` | `20.0` | 等待頁面的秒數 |
-| `YUNSHU_WEB_FETCH_MAX_TEXT_CHARS` | `40000` | 交給模型的萃取文字會截到這個長度（請求中的 `max_content_tokens` 可以再調低） |
-
-### 網路安全規則
-
-擷取要跟隨哪些 URL 是由模型決定的，而透過提示注入，也可能由它讀過的任何網頁決定。因此 Yunshu 對所有對外擷取（`web_fetch`、MCP connector 與 VLM 媒體下載）套用同一套網路政策：
-
-- 只接受 `http` 與 `https` URL。含有內嵌帳密、控制字元或空白、缺少主機名稱或連接埠超出範圍的 URL 會被拒絕。
-- 先解析主機名稱，再檢查**解析後的位址**。loopback、私有、link-local（包含雲端 metadata 位址）、carrier-grade NAT、multicast、保留與未指定位址一律拒絕，這些位址的 IPv4-mapped IPv6 形式也一樣。連線之後會固定到通過檢查的位址，因此檢查與連線之間 DNS 答案改變也無法繞過。
-- 重新導向逐跳跟隨（最多 5 次），每一跳都經過同樣的檢查。
-- 憑證綁定在接收它的來源（origin）。重新導向改變 origin 時，Authorization、API key 與 cookie 標頭會被丟棄。
-- 下載受 `YUNSHU_WEB_FETCH_MAX_BYTES` 與 `YUNSHU_WEB_FETCH_TIMEOUT` 限制。只接受文字類內容型別（text、JSON、XML、XHTML、JavaScript），其他型別會回傳 `unsupported_content_type`。
-
-MCP connector 有自己的開關：`YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` 預設關閉，因此請求裡指名的伺服器必須是公開位址；你自己 MCP 設定檔裡的伺服器不受影響。見[伺服器工具](/docs/api/server-tools)。
-
-被擷取的頁面一律視為不可信資料。研究豐富化會移除隱藏元素與不可見的控制字元，並把疑似指令的文字計入指標，但這些過濾並不保證能抵擋提示注入。
-
-## 工具錯誤
-
-搜尋或擷取失敗不會讓請求失敗。模型會收到帶有錯誤碼的工具結果，並可以繼續。搜尋錯誤碼沿用 Anthropic 的 `web_search_tool_result_error`：`invalid_tool_input`、`query_too_long`、`too_many_requests`、`max_uses_exceeded` 與 `unavailable`。擷取錯誤碼沿用 `web_fetch_tool_result_error`：`invalid_tool_input`、`url_too_long`、`url_not_allowed`、`url_not_accessible`、`too_many_requests`、`unsupported_content_type`、`max_uses_exceeded` 與 `unavailable`。搜尋被停用時，錯誤訊息會提示該開啟哪個設定。
-
-## 本機 Tavily 相容 API
-
-Yunshu 也在 `/tavily` 下掛載一組本機的 Tavily 風格檢索 API，供以 Tavily SDK 撰寫的用戶端使用。它與上述模型工具是不同的介面，但使用相同的搜尋來源。
-
-| 路由 | 用途 |
+| 來源 | 需要什麼 |
 |---|---|
-| `POST /tavily/search` | 搜尋，可選擇由所服務的聊天模型產生答案 |
-| `POST /tavily/extract` | 萃取頁面內容 |
-| `POST /tavily/crawl`、`POST /tavily/map` | 爬取網站或列出連結（廣度優先，遵守 robots 規則與主機禮貌間隔） |
-| `POST /tavily/research`、`GET /tavily/research/{request_id}` | 啟動研究任務並輪詢結果 |
-| `POST /tavily/feedback`、`POST /tavily/logs` | 提交回饋與紀錄 |
-| `GET /tavily/usage`、`GET /tavily/providers` | 本機用量估計與即時來源健康度 |
-| `POST /tavily/mcp` | 原生的無狀態 MCP 端點 |
+| Wikipedia、wttr.in、Google News | 不需要 |
+| DuckDuckGo | `YUNSHU_WEB_DDG=1`。它常常擋掉自動化搜尋。 |
+| Mwmbl | `YUNSHU_WEB_MWMBL=1`。資料僅限非商業使用（CC-BY-NC-SA 4.0）。 |
+| Brave | `YUNSHU_BRAVE_API_KEY` |
+| Tavily | `YUNSHU_TAVILY_API_KEY` |
+| Exa | `YUNSHU_EXA_API_KEY` |
+| Serper | `YUNSHU_SERPER_API_KEY` |
+| Perplexity | `YUNSHU_PERPLEXITY_API_KEY` |
+| Mojeek | `YUNSHU_MOJEEK_API_KEY` |
+| Marginalia | `YUNSHU_MARGINALIA_API_KEY`。非商業金鑰的資料是 CC-BY-NC-SA。 |
+| 自架的 SearXNG | `YUNSHU_SEARXNG_URL`，需開啟 JSON 輸出 |
 
-請把 SDK 指向這個前綴；這組 API 沒有 `/v1`：
+預設值 `YUNSHU_WEB_SEARCH_PROVIDER=auto` 會用上所有已設定好的來源。Brave、Tavily、Exa、Serper、Perplexity、Mojeek 只在其他來源找到的結果不到三筆時才會被呼叫。這六個每個一天最多 30 次，可用 `YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT` 調整。
 
-<Tabs items={["Python", "JavaScript"]}>
-<Tab value="Python">
+只想用某一個來源就指定名稱，例如 `YUNSHU_WEB_SEARCH_PROVIDER=brave`。設成 `none` 則關閉搜尋。
 
-```python
-from tavily import TavilyClient
+如果沒有設定 token 或 API 金鑰，區域網路上的其他電腦只能用免費的來源搜尋。設 `YUNSHU_OPEN_LAN_TOOLS=1` 才會讓它們用你的金鑰。
 
-client = TavilyClient(api_key="tvly-local", api_base_url="http://localhost:8000/tavily")
-print(client.search("MLX inference"))
-```
+## 讓模型讀網頁
 
-</Tab>
-<Tab value="JavaScript">
+`web_fetch` 工具下載一個網址，把文字交給模型，預設開啟。在主控台，從同一個 **+** 選單開啟**網頁擷取**。程式端則用 [Messages API](/docs/api/server-tools) 或 `POST /api/web_fetch`。
 
-```ts
-import { tavily } from "@tavily/core";
+- 模型呼叫工具時，網址必須是你在對話裡寫過的，或搜尋、先前擷取回傳過的。
+- 可以讀網頁、純文字、JSON、XML 和 PDF，不能讀圖片，也不會執行 JavaScript。
+- 指向你這台 Mac 或區域網路的網址一律拒絕，重新導向之後也一樣。
 
-const client = tavily({ apiKey: "tvly-local", apiBaseURL: "http://localhost:8000/tavily" });
-const result = await client.search("MLX inference");
-```
+## 搜尋或擷取失敗時
 
-</Tab>
-</Tabs>
+請求仍然會成功。模型會收到失敗原因，然後在沒有那筆結果的情況下回答。
 
-需要知道的事：
+如果每次搜尋都是 `unavailable`，先確認 `YUNSHU_WEB_SEARCH_PROVIDER` 不是 `none`。接著在搜尋來源頁按**測試來源**，或執行 `yunshu config` 看各來源的狀態。
 
-- 這是本機實作。Tavily 的點數計費與專有的排序、研究行為都沒有重現；回應中的 credits 只是參考用的估計值。
-- 一般搜尋使用詞彙式排序與去重，不呼叫模型。答案或研究報告才會使用所服務的聊天模型，而且只在你要求時才使用。
-- `YUNSHU_TAVILY_API_KEY` 是把託管的 Tavily 服務設為其中一個搜尋來源，與你的用戶端送到這個本機 API 的 key 無關。
-- 設定了 `YUNSHU_AUTH_TOKEN` 時，請把它當作 key 送出；沒有設定 token 時，套用一般的本機開放政策。
-- 上游的 `tavily-mcp` 套件把 base URL 寫死，無法改指向 Yunshu；請改用原生的 `POST /tavily/mcp` 端點。
-- 對 JavaScript 密集的頁面，extract、crawl 與 map 的 Chromium 渲染為選用且預設關閉（`YUNSHU_WEB_RENDER`），需要 `web-render` extra 與已安裝的瀏覽器。
+## 限制與設定
 
-## 支援狀況
+| 設定 | 預設 | 作用 |
+|---|---|---|
+| `YUNSHU_WEB_SEARCH_RESULTS` | `5` | 每次搜尋的結果數 |
+| `YUNSHU_WEB_SEARCH_CACHE_TTL` | `300` | 相同搜尋在幾秒內直接用記憶體裡的結果 |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `4.0` | 等單一來源的秒數 |
+| `YUNSHU_WEB_RESEARCH` | 關 | 另外打開結果網頁取較長的摘錄 |
+| `YUNSHU_WEB_FETCH` | 開 | 允許 `web_fetch` |
+| `YUNSHU_WEB_FETCH_MAX_BYTES` | `2000000` | 下載大小上限 |
+| `YUNSHU_WEB_FETCH_TIMEOUT` | `20.0` | 等網頁的秒數 |
+| `YUNSHU_WEB_FETCH_MAX_TEXT_CHARS` | `40000` | 交給模型的文字量 |
+| `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | 關 | 允許本機與區網位址 |
+| `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` | `8` | 一個請求最多幾輪工具呼叫 |
 
-| 功能 | 狀態 |
-|---|---|
-| Messages `web_search_*` 伺服器工具與引用 | <Support status="supported">支援</Support> |
-| Messages `web_fetch_*` 伺服器工具 | <Support status="supported">支援</Support> |
-| Responses `web_search` / `web_search_preview`、`open_page`、`find_in_page` | <Support status="supported">支援</Support> |
-| Responses `web_fetch` 工具 | <Support status="unsupported">不是 Responses 的工具</Support> |
-| 網域過濾（`allowed_domains`、`blocked_domains`） | <Support status="partial">由伺服器套用在結果上；Responses 支援 `allowed_domains`</Support> |
-| 離線搜尋 | <Support status="unsupported">搜尋一定需要網路；要停用請用 `none`</Support> |
-| Tavily API 的圖片搜尋 | <Support status="partial">只能透過已設定的 SearXNG 或 Brave 來源</Support> |
+## 接下來
 
-## 免費來源與付費備援
-
-`auto` 會先並行查詢免費來源。只有免費來源少於三筆結果時，才查詢按量計費的提供者（Tavily、Brave、Exa、Serper、Perplexity 與 Mojeek）。`YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT` 預設限制每個計費提供者每天 30 次；`0` 取消上限。次數會跨重新啟動保存。
-
-設定 → 網頁搜尋顯示今日次數、提供者條款、健康狀態與最近錯誤。`YUNSHU_WEB_SEARCH_DISABLED` 可停用指定提供者；金鑰欄位只寫不讀。`GET /v1/yunshu/search/providers` 讀取清單，`POST /v1/yunshu/search/test` 測試單一提供者。
-
-## 相關頁面
-
-- [伺服器工具](/docs/api/server-tools)
-- [程式代理與 SDK](/docs/guides/agents)
+- [伺服器端工具](/docs/api/server-tools)
+- [本機 Tavily API](/docs/guides/tavily)
 - [設定](/docs/guides/configuration)
-- [Messages](/docs/api/messages) 與 [Responses](/docs/api/responses)

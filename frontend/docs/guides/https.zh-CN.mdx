@@ -1,41 +1,45 @@
 ---
 title: 家庭网络的 HTTPS
-description: "让家里的手机和笔记本以 HTTPS 使用 Yunshu：控制台自己就有，也可以用 Tailscale serve 或 Caddy 取得所有设备都信任的证书。"
+description: 让手机或笔记本用 HTTPS 打开控制台，麦克风、摄像头和通知才能用。
 ---
 
-## 控制台自己的 HTTPS
+手机或同一网络的笔记本要在控制台用麦克风、摄像头和通知，必须通过 HTTPS。这一页教你设置。
 
-对局域网开放的控制台（`--host 0.0.0.0`）会同时以 HTTPS 提供服务，用的是下一个端口：8100 旁边的 8101。其他设备的浏览器只把麦克风、摄像头和通知交给 HTTPS 的网页，所以从手机或笔记本实时对话需要它。在**设置 → 网络**点“用 HTTPS 打开”就会换过去，这个浏览器里的对话、笔记和设置会一起带过去。生成的作品和群组里传的文件会留在原来的网址。
+## 用控制台自带的 HTTPS
 
-证书是这台 Mac 自己做的。第一次会看到警告：选择继续，或从同一页安装证书（iOS、iPadOS 还要在“设置 → 通用 → 关于本机 → 证书信任设置”开启完全信任）。证书只对 `.local` 名称和私有地址有效，密钥留在 `~/.yunshu/https`。`YUNSHU_CONSOLE_HTTPS_PORT` 可指定其他端口，`0` 为关闭。
-
-下面两种做法适合需要所有设备都直接信任的证书，或要从外面连回这台 Mac 的情况。
-
-## 用代理提供所有设备都信任的证书
-
-引擎本身只使用明文 HTTP。要在前面放一个自带证书的代理，请让引擎和控制台继续监听 `127.0.0.1`，在同一台 Mac 上放一个 HTTPS 前端。下面两种做法都代理到控制台（端口 8100）：它提供网页控制台，并把 API 转给引擎，所以一个地址两者都有。只要 API 时，改为代理到端口 8000。
-
-## 两种做法都要先做
-
-- 创建 API 密钥（`yunshu keys create NAME`，要远程管理服务器时加 `--scope admin`）。没有密钥时，远程设备可以使用模型，但用不到你保存的文件、对话和付费工具（[其他机器能做什么](/docs/guides/auth-and-keys)）。
-- 声明前面有代理：`yunshu config set behind_proxy 1`。之后任何调用方的地址都不会让它成为这台 Mac 的所有者，因此密钥、设置、模型文件与编程代理都要求管理员 token 或 admin 密钥，在这台 Mac 自己的浏览器里也一样（编程代理另需 `agent_from_lan`）。
-- 把其他设备使用的名称加入 `YUNSHU_ALLOWED_HOSTS`：监听回环地址的服务器会拒绝其他 `Host` 名称。之后重启引擎与控制台。
-
-## Tailscale serve
-
-只有你的 tailnet 中的设备能连接，证书是公开受信任的，设备上无需安装任何东西。
+控制台接受网络连接时，也会在下一个端口提供 HTTPS：8100 旁边的 8101。用 `--host 0.0.0.0` 加上令牌或密钥启动引擎，或单独启动控制台：
 
 ```bash
-# on the Mac: the engine and the console stay on 127.0.0.1
-yunshu keys create phone                               # the secret is shown once
-yunshu config set allowed_hosts mymac.example.ts.net   # the name other devices will use
+yunshu console --host 0.0.0.0
+```
+
+然后在另一台设备上打开控制台，到**设置 → 网络**点**用 HTTPS 打开**。对话、笔记和设置会一起带过去；工作室作品和群组里发的文件留在旧地址。
+
+证书是你的 Mac 自己生成的，第一次打开会看到警告。选择继续，或点**安装证书**下载后安装。iPhone、iPad 还要到「设置、通用、关于本机、证书信任设置」开启完全信任。
+
+证书只覆盖 `.local` 名称和私有地址，私钥留在 `~/.yunshu/https`。`YUNSHU_CONSOLE_HTTPS_PORT` 可以换端口，设 `0` 关闭。
+
+## 用所有设备都信任的证书
+
+想要设备不弹警告，或从外面连回家，可以在 Mac 上用反向代理接在控制台前面。控制台会转发 API，一个地址两者都能用。引擎和控制台保持在 `127.0.0.1`。
+
+<Callout type="warn">启动代理前先设置 `behind_proxy` 并创建密钥。否则转发进来的连接可能被当成你本人。</Callout>
+
+### Tailscale serve
+
+只有你 Tailscale 网络里的设备能连，证书是公开签发的，设备上无需安装。
+
+```bash
+yunshu keys create phone                               # shown once
+yunshu config set behind_proxy 1
+yunshu config set allowed_hosts mymac.example.ts.net   # the name other devices use
 yunshu service install --force                         # or restart `yunshu serve`
 tailscale serve --bg 8100                              # https://mymac.example.ts.net
 ```
 
-## Caddy 与本地证书
+### 局域网用 Caddy
 
-用于没有 Tailscale 的局域网。把下面内容存为 `Caddyfile`：
+不用 Tailscale 时，把下面保存为 `Caddyfile`：
 
 ```text
 mymac.local {
@@ -45,27 +49,31 @@ mymac.local {
 ```
 
 ```bash
+yunshu keys create phone
+yunshu config set behind_proxy 1
 yunshu config set allowed_hosts mymac.local
-caddy trust                                            # this Mac trusts Caddy's local CA
+caddy trust                                            # this Mac trusts Caddy's CA
 caddy run --config Caddyfile
 ```
 
-其他设备必须信任同一个 CA：把 `~/Library/Application Support/Caddy/pki/authorities/local/root.crt` 复制过去并安装（iOS 还要在“证书信任设置”中开启完全信任）。命令行客户端从 `SSL_CERT_FILE` 读取它：
+其他设备要安装 CA 证书，文件在 `~/Library/Application Support/Caddy/pki/authorities/local/root.crt`。命令行程序可以读取它的副本：
 
 ```bash
-export SSL_CERT_FILE=~/caddy-root.crt                  # copy of the CA certificate, on the other computer
+export SSL_CERT_FILE=~/caddy-root.crt                  # a copy of the CA certificate
 export YUNSHU_API_KEY=<the key>
 yunshu status --url https://mymac.local
 ```
 
-<Callout type="warn">这两种做法 Yunshu 项目都还没有实际运行过，内容依据代理软件文档中的行为。设置好后，请在另一台设备上确认控制台会要求输入密钥。</Callout>
+代理设好后，用另一台设备打开控制台，确认它要求输入密钥。
 
-## 信任哪些转发标头
+## 代理需要转发什么
 
-引擎和控制台都接受来自 `127.0.0.1` 上代理的 `X-Forwarded-For` 与 `X-Forwarded-Proto`，并把其中的地址当作调用方。因此代理后面的浏览器是远程调用方：它需要你的密钥，控制台不会把本机自己的凭证借给它。带有任何只有代理才会添加的标头（`Via`、`X-Forwarded-Proto`、CDN 的标头）的请求，一律不算是坐在这台 Mac 前的人。请求的 `Host` 与 `Origin` 必须指向同一个服务器，这两种代理都会保留。
+- `Host` 和 `Origin` 要一致，上面两种代理都会保留。
+- 语音需要放行 WebSocket，两种代理都支持。
+- 只信任 `127.0.0.1` 上代理发来的 `X-Forwarded-For` 和 `X-Forwarded-Proto`。代理后面的浏览器算另一台设备，需要密钥。
 
-<Callout type="warn">不加任何标头的转发器（`ssh -R`、`socat`、纯 TCP 代理或隧道）会让每个调用方看起来像这台 Mac。没有设置 `behind_proxy` 时，不要把 8000 或 8100 端口放在这类转发器后面，也不要放在任何代理后面。</Callout>
+## 下一步
 
-## 控制台需要什么
-
-同一条 `allowed_hosts`、在浏览器里输入的密钥，以及供 Realtime 语音使用的 WebSocket 透传（两种代理都支持）。流式回复不需要设置：ping 事件会让安静的流保持连接。
+- [验证与 API 密钥](/docs/guides/auth-and-keys)
+- [实时对话](/docs/guides/live-talk)
+- [配置](/docs/guides/configuration)

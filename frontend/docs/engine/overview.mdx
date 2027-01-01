@@ -1,24 +1,54 @@
 ---
-title: Only the engine
-description: Run Yunshu's inference engine without the workbench, for programs that speak OpenAI, Anthropic, Gemini or Ollama.
+title: Use Yunshu as a server
+description: Run Yunshu without the web app, so your own programs can use the models on your Mac.
 ---
 
+You can use Yunshu only as a model server. Your programs send requests to your Mac, in the same format they would send to a cloud service.
+
 ```bash
-uv tool install --python 3.13 "yunshu[vision]"
 yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve --no-console
+```
+
+Check it from a second Terminal window. The answer lists the models you can name.
+
+```bash
 curl http://127.0.0.1:8000/v1/models
 ```
 
-The engine listens on `127.0.0.1:8000`. Point your program at it; see [Clients](/docs/guides/clients) and [Agents](/docs/guides/agents). `yunshu serve -m <model>` serves one model and loads it at once, and `yunshu service install` runs it at login.
+If `yunshu` is not installed yet, see [Install](/docs/getting-started/install).
 
-## What it does
+## Point your program at it
 
-- Long conversations and agent loops resume from a cache in memory and on disk.
-- Several requests run at once; batches and *Can wait* jobs give way to what you wait for.
-- On supported Qwen models it guesses several words ahead and checks them in one step.
+A new install needs no API key. If a program insists on one, enter any text.
+
+| Your program speaks | Address to give it |
+|---|---|
+| OpenAI | `http://127.0.0.1:8000/v1` |
+| Anthropic | `http://127.0.0.1:8000` |
+| Gemini | `http://127.0.0.1:8000` |
+| Ollama | `http://127.0.0.1:8000` |
+| LM Studio | `http://127.0.0.1:8000` |
+
+The [client guides](/docs/guides/clients) show the settings of common apps. Coding tools can be set up for you with `yunshu launch`. See [Agents](/docs/guides/agents).
+
+## What you get
+
+- Chat, tools, JSON output, pictures, speech and embeddings, depending on the model and the installed parts.
+- Long conversations go on from what was already read, so follow-up answers start sooner.
+- Several requests run at the same time.
 - A model or a prompt that does not fit in memory is refused with the reason.
+
+Every route and field is in the [API overview](/docs/api/overview).
+
+## Run it all the time
+
+`yunshu service install --no-console` starts the server when you log in. See [Run in the background](/docs/getting-started/service).
+
+To serve other computers on your network, create a key and then use `--host 0.0.0.0`. See [Keys and access](/docs/guides/auth-and-keys).
 
 ## Next
 
-[Models](/docs/getting-started/models), [Model support](/docs/guides/model-support), [Configuration](/docs/guides/configuration), [Troubleshooting](/docs/guides/troubleshooting), [Benchmarks](/docs/guides/benchmarks).
+- [Models](/docs/getting-started/models)
+- [Configuration](/docs/guides/configuration)
+- [Troubleshooting](/docs/guides/troubleshooting)

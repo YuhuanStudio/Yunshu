@@ -1,26 +1,76 @@
 ---
 title: Projects, groups and notes
-description: Keep a folder with its instructions, talk with several models at once, and keep linked notes.
+description: Keep a folder with its instructions, talk with several models at once, write linked notes, and manage the files you attach.
 ---
 
-## Projects
+These three keep your work in order. A project gathers conversations about one folder, a group puts several models in one conversation, and notes hold what you want to keep.
 
-A project holds a folder path, a description and instructions. The instructions are sent first in every conversation started inside it. Type the folder path: a browser cannot pick a folder. Deleting a project removes its description and instructions, not the files in the folder.
+Each has its own entry in the sidebar. Switch off the ones you do not use in **Settings → Features**. Nothing is deleted.
 
-## Groups
+## Keep a project
 
-A group is several models in one conversation. Each member has a name, a role and its own model. Choose who answers:
+A project has a name, a description, a folder path and instructions.
 
-- the lead answers first and hands out work,
-- whoever fits best answers,
-- everyone answers, which costs more,
+1. Open **Projects** and press **New project**.
+2. Give it a name. Type the folder path if it has one, because a browser cannot pick a folder.
+3. Write the instructions, for example "answer briefly and write code in TypeScript".
+4. Start a conversation from the project page.
 
-and `@` picks a member. A group can be given a work folder; members talk about the work but do not change files yet.
+The instructions are sent first in every conversation of that project. You can also move an existing chat into a project from its menu in the sidebar, or choose a project under the message box.
 
-## Notes
+Projects can be pinned, searched and sorted. Removing one deletes its description and instructions, not the files in the folder.
 
-Markdown notes in folders. `[[title]]` links one note to another, a graph shows the links, and earlier versions are kept. `⌘O` opens a note by name. Import and export `.md` files.
+## Talk with a group
 
-## Where they are kept
+A group is several models in one conversation, each with its own name and role.
 
-In this browser only. Clearing the browser's data removes them, so export what matters.
+1. Open **Groups** and press **New group**.
+2. Name it, and start with a team of three (lead, coder, reviewer) or from scratch.
+3. Add members. Each has a model, a position, expertise and a way of working. A member can also draw pictures.
+
+Choose who answers:
+
+- **Automatic**: whoever fits the question best, and the lead when unsure.
+- **The lead**: the lead answers and hands out work.
+- **Everyone**: the lead first, then the others. It costs more.
+
+Type `@` to pick a member. Members can call on each other the same way, up to six answers for one message of yours.
+
+You can attach pictures and documents, turn on connectors, and use commands to sum up the progress, lay out a plan or export the messages. A group can name a work folder. Members talk about the work but do not change files in it.
+
+## Write notes
+
+Notes are Markdown, the simple `**bold**` and `# heading` kind of text, in folders.
+
+- Type `[[title]]` to link to another note. A link to a note that does not exist creates it when pressed.
+- The side panel shows the headings and which notes link here. The **graph** shows how notes connect.
+- Add tags and other properties, such as a date or a checkbox.
+- **Version history** keeps earlier texts, and you can restore one.
+- `⌘O` opens a note by name.
+- Import and export `.md` files, or copy a note as Markdown.
+
+In a chat, name a note with `@` to send it along, or press **Ask about this note**. A reply can be saved as a note. A [live talk](/docs/guides/live-talk) can write and search notes.
+
+## Attach files
+
+You can attach files in chats, in groups and for the agent. The limits differ.
+
+| Where | Files per message | Pictures | Documents |
+|---|---|---|---|
+| Chat | 8 | 8 MB | 20 MB |
+| Group | shown when you add them | 8 MB | 20 MB |
+| Agent | 4 | 8 MB | 8 MB |
+
+Documents are PDF or text. Pictures go only to a model that sees them. Chat also takes [sound and video](/docs/guides/chat).
+
+A project's folder and the agent's folder stay on your disk as they are. The things you make in the Studio are under [All works](/docs/guides/studio).
+
+<Callout type="warn">
+Projects, groups and notes are kept only in this browser. Clearing the browser's data removes them. Export the notes and chats you want to keep.
+</Callout>
+
+## Next
+
+- [Chat](/docs/guides/chat)
+- [Agent in the console](/docs/guides/console-agent)
+- [Studio](/docs/guides/studio)

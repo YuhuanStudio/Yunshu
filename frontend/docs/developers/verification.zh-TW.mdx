@@ -1,132 +1,69 @@
 ---
-title: 驗證
-description: Yunshu 如何用 `yunshu-verify ab` 驗證工具確認一項最佳化是無損且沒有變慢，以及如何與原生 MLX 比較準確度。
+title: 檢查你的改動
+description: "證明改動能用，而且沒有降低回答品質。"
 ---
 
-Yunshu 只接受有證據的最佳化：輸出必須相同（或在明確說明的容差內）、新路徑必須確實有執行，而且量測到的效果必須是真的。本頁說明產生這些證據的工具與其採用的規則，對象是修改解碼、預填、快取或排程路徑的貢獻者。
+用這一頁證明你的改動能用，而且沒有讓回答變差。
 
-## 必須成立的條件
-
-| 要求 | 意義 |
-|---|---|
-| **無品質損失** | 可能改變輸出的改動，只有在品質閘門通過時才能上線：以 fp32 參考比較逐 token 的 KLD、regret 與 top-1，與基準配對，涵蓋每一條服務路徑。逐位元相同不再是閘門（自 2026-12-05 起）；只重排運算順序的改動不得失敗 |
-| **確實啟用** | 新路徑必須被證明有在執行（計數器、日誌或回應欄位），不能只是假設。兩次其實都走舊路徑的比較什麼也證明不了 |
-| **快取精確** | 由前綴快取服務的請求必須等於同一請求冷啟動的結果，並且要回報 `cached_tokens > 0` |
-| **無退步** | 解碼速度、首 token 延遲與記憶體不得在量測雜訊之外變差 |
-| **失敗即關閉（fail closed）** | 沒有證據就不算通過。不完整的執行、遺失的結果或提早結束的工作都是失敗，絕不當作略過 |
-
-有損的選項（KV int8、權重量化，以及任何改變輸出品質的做法）是預設為無損的使用者設定，不會因為基準測試而被採用。見[貢獻指南](/docs/developers/contributing)。
-
-## 品質閘門
-
-`scripts/dev/yunshu-verify quality <model-dir> --base <ref> --cand <ref>` 判定一項改動是否降低品質。它為基準與候選版本擷取每個計分位置的下一個 token 分佈，並以同一份 fp32 參考（稠密 fp32 attention 與精確的 fp32 遞迴）比較。單位是 token；bootstrap 以 256 個連續位置為區塊，依文字領域分層重抽樣；每個格子是配對的平均差，再除以 bootstrap 標準誤。臨界值對每個模型與語料校準一次，來源是基準的「只改運算順序」變體（不同的歸約切分、分塊或同一數學的另一個 kernel），它們依定義品質相同，所以單純的重排不會失敗。
-
-計分的路徑有：冷 prefill、decode、四個 row 一起 decode、分段 prefill、長上下文的 prefill 與 decode、推測驗證視窗（以 oracle 草稿餵入真實後續，因此不需要草稿模型），以及前綴快取還原後的 prefill 與 decode。要 PASS，每條路徑都必須通過。無法測試的路徑（工作遺失、token 太少、路徑沒有啟用、缺少校準）是 INCONCLUSIVE，不能上線。結束碼：0 PASS、1 FAIL、2 INCONCLUSIVE、3 使用 `--no-wait` 且工作仍在進行；`--calibrate` 與 `--controls` 執行校準，以及量測偵測力的正負對照。一個候選版本需要三個擷取工作，每個不到 20 分鐘；參考與基準依檢查點與語料快取。數字寫進 commit 訊息。完整方法與在 Qwen4-35B-A3B 上的校準見倉庫指南 `docs/guides/VERIFICATION.md`。
-
-每個驗證格子也會標明能抓到其錯誤的最便宜層級：T0 不需模型的 CPU 證明、T1 在 CPU 或輔助 Mac 上的小型架構檢查點、T2 經工作佇列在 GPU 上的真實模型。只有 T2 的結果才是對真實檢查點的陳述。
-
-## 驗證工具
-
-`scripts/dev/yunshu-verify ab` 會以同一個模型比較候選變更與基準，執行標準的 A/B 驗證並給出一個結論。它為每個比較對象建立固定版本的樹、依序執行各階段、記住已完成的部分，並寫出 `verdict.json` 與 `verdict.md`。請用它取代一次性的量測腳本。完整參考（每個旗標、狀態檔與規則）在倉庫的 `docs/guides/VERIFICATION.md`。
+## 不需要模型的檢查
 
 ```bash
-scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite decode --label my-change
-scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite prefill \
-  --cand-env YUNSHU_DRAFT=mtp --label my-change-mtp --detach
-scripts/dev/yunshu-verify ab-status <run>      # 執行的狀態
-scripts/dev/yunshu-verify ab-wait <run>        # 阻塞直到結論出爐
-scripts/dev/yunshu-verify ab --help            # suite 與旗標
-scripts/dev/yunshu-verify gate                 # 發版關卡，附每階段的持久化
-scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>   # 僅 CPU：變更的模組沒有單元測試者
-scripts/dev/yunshu-verify probe <name> --model <dir>   # 把一個僅供候選使用的探針腳本當成 GPU 工作執行
-scripts/dev/yunshu-verify coverage             # 每個清單項目是否對應到測試或排除項
+uv run scripts/dev/yunshu-verify preflight --base main --cand HEAD
+just test-unit
 ```
 
-`ab` 的結束碼：`0` 為 PASS，`1` 為 FAIL，`2` 為基礎設施錯誤（工具、git、工作佇列，或工具拒絕的參數），`3` 為 INCONCLUSIVE。`ab-wait` 回傳相同的碼。`ab` 會阻塞直到完成；`--detach` 會立即返回。
+`preflight` 會列出改過、但沒有單元測試涵蓋的 Python 模組。如果改動不可能影響模型的計算結果，這個指令加上測試就夠了。
 
-### 比較對象（arm）
+## 檢查回答品質
 
-要得到可審查的結論，請提交兩邊並傳入完整的 commit SHA，讓基準與候選成為彼此不同、有名稱的狀態。`--base` 與 `--cand` 也接受 checkout 目錄；未提交的變更會被雜湊進 arm 的鍵值，所以續跑時不會混入同一棵樹的兩種狀態。除非傳入 `--base-not-ancestor-ok`，基準必須是候選的祖先。`--env K=V` 套用到兩邊，`--cand-env` 只套用到候選，`--base-env` 只套用到基準。`--model` 接受目錄中的模型 id 或 checkpoint 目錄。含有 `.verify-own-venv` 標記的 checkout，其伺服器會在自己的虛擬環境執行，這就是量測依賴升級的方式。
+改到 kernel、快取、排程，或任何會影響模型輸出的地方時要跑。先 commit 你的改動，base 必須是它的祖先。
 
-### 階段
+```bash
+export GPUQ_DIR="$HOME/.cache/yunshu/gpuq"
+export YV_BUILD_ROOT="$HOME/yunshu-ci/build"
+export YV_KLD_CACHE="$HOME/yunshu-ci/kld-cache"
 
-一個 suite 依下列順序執行階段：`smoke`、`probe`、`identity`、`apc`、`quality`、`kld`、`kld_ref`、`kld_ref_decode`、`speed`、`speed_long`、`conc`、`memory`、`memory_long`、`longqa`、`round_profile`。失敗的階段會連同數字一併回報。
+uv run scripts/dev/yunshu-verify quality /path/to/mlx-model --base main --calibrate
+uv run scripts/dev/yunshu-verify quality /path/to/mlx-model --base main --cand HEAD
+```
 
-| 階段 | 做什麼 | 通過條件 |
-|---|---|---|
-| `smoke` | 兩邊都能服務並回答。`--engaged log:REGEX`（候選伺服器日誌中的一行）或 `spec:MODE`（正在使用的推測模式）證明候選路徑確實執行 | 都能回答，且每個 `--engaged` 檢查都命中 |
-| `probe` | 每邊幾個短的冷啟貪婪解碼。比較兩邊引擎自己的輪次計數（每輪 token 數與接受直方圖、每輪節點數、輪數） | 計數完全相同；每輪毫秒數在 `--probe-ms-tol`（預設 3%）之內。沒有計數的一邊，若 suite 同時執行 `speed` 則為 INCONCLUSIVE，否則為 FAIL |
-| `identity` | 八個提示的貪婪摘要（短的算術與散文、程式碼、兩段中文，以及 1K、2K、8K 的參考筆記，後兩者含一個追問輪次），涵蓋文字、推理、工具呼叫、結束原因與 token 數。候選關閉草擬後的結果必須等於開啟時的結果 | 每個摘要與提示 token 數都相等 |
-| `apc` | 從前綴快取服務的熱請求必須等於冷請求，並回報 `cached_tokens > 0` | 命中等於未命中 |
-| `quality` | 成對的 MMLU-Pro，基準與候選交錯執行。僅限發版 suite | 兩邊都為所有題目打分，且答對題數差距在一題之內 |
-| `kld` | 固定視窗上的教師強制 top-k logprobs | KL 散度與 top-1 一致率在該 cell 的界限內 |
-| `kld_ref` / `kld_ref_decode` | 以同一套擷取對照參考比較（基準樹加上密集 fp32 注意力），語料為固定的 8K 與 32K 真實文件。`kld_ref` 檢查預填路徑，`kld_ref_decode` 檢查解碼路徑（每次一個 token，經過已服務的解碼 kernel） | `KLD(ref\|\|cand) <= KLD(ref\|\|base) x 1.1 + eps`，且與參考的 top-1 一致率不低於基準（超出量測雜訊的部分）；視窗不完整則失敗。沒有擷取 hook 的模型家族不適用 |
-| `speed` | 三種提示長度下的冷與熱 TTFT、解碼 tok/s，以及追問輪次的 TTFT 與解碼速率，基準與候選交錯輪次。回報中位數、成對差值與雜訊估計 | 沒有任一指標變差超過 2% 與量測雜訊兩者較大者；回歸會以額外輪次確認；雜訊高於 5% 為 INCONCLUSIVE |
-| `speed_long` | 32K 與 128K 的同樣量測 | 同 `speed` 的規則 |
-| `conc` | 兩個同時送出的 32K 請求 | TTFT 與解碼都在基準的 10% 之內 |
-| `memory` / `memory_long` | 上下文階梯（8K 至 32K；32K 至 128K）上的峰值與閒置佔用 | 候選在每個指標上最多比基準多 3% 加 0.25 GiB |
-| `longqa` | 32K 與 128K 的針（needle）檢索，每題一個冷請求 | 答對題數與基準相差在一題之內 |
-| `round_profile` | 僅候選，屬診斷：round driver 的 GPU 空檔與階段剖析 | 證據完整；它不是速度結論 |
+第一個 `quality` 指令每個模型只需要做一次，它量的是「只把運算順序換一換」會讓數字晃動多少。第二個指令拿你的 commit 和 `main` 比較。
 
-KLD 容差使用量測得到的 `eps` 與 top-1 雜訊（檔案不存在時預設為 0.002 與 0.003）。
+這項檢查把模型給每個下一個 token 的機率，和用更高精度算出的參考值比較。所有產生 token 的方式都會比：讀提示、寫回覆、多個請求一起、speculative decoding（先猜後驗），以及從前綴快取還原之後。
 
-### Suite
+| 結束碼 | 意思 |
+|---|---|
+| `0` | PASS |
+| `1` | FAIL |
+| `2` | INCONCLUSIVE：缺資料，或某條路徑沒有跑到 |
+| `3` | 工作還在跑（搭配 `--no-wait`） |
 
-`quick`、`decode`、`prefill`、`scheduler`、`full`、`long`、`long-gate`、`long-speed`、`tiny`、`memory`、`zh`、`console-identity`、`probe`、`quality`、`quality-think`、`kld`、`kld-ref`、`kld-decode` 與 `round_profile` 是 suite；`--suite identity,speed`（以逗號分隔的階段清單）會依標準順序執行那些階段。`yunshu-verify ab --help` 會列出它們與其階段。
+只有 PASS 的改動能出貨。把數字寫進 commit 訊息。
 
-### 續跑與結論
+<Callout type="warn" title="很吃記憶體和時間">
+參考值要用 32 位元浮點數載入模型權重，需要的記憶體是一般推論的好幾倍。擷取工作一個接一個跑，可能要好幾個小時。建議先用小模型試。
+</Callout>
 
-每個階段都會邊執行邊寫下證據。只有當工作乾淨結束且紀錄完整時，單元的證據才算數；提早結束的工作不留下證據，該階段失敗。再執行同一個指令會重新連接到仍在執行的工作，並沿用已完成的輪次。若在既有標籤下改變基準、候選、環境、suite 或模型，會被拒絕，所以請換一個新標籤。
+## 比較速度和輸出
 
-`verdict.json` 包含標籤、兩個 commit、環境、suite、模型、整體結果、失敗的階段與各階段的狀態、原因和數字。`verdict.md` 是給人看的摘要。
+`ab` 會建置兩個 commit，輪流用它們啟動模型，最後給一個涵蓋輸出、速度、記憶體的結論。
 
-## 與原生 MLX 比較準確度
+```bash
+uv run scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> \
+  --model /path/to/mlx-model --suite decode --label my-change
+uv run scripts/dev/yunshu-verify ab --help
+```
 
-與同一檢查點上的原生 MLX 或 `mlx-vlm` 是否等價，分三個層級檢查，由最便宜、最敏感的開始。300 題的基準測試約有 13 題的 95% 雜訊，單靠它看不出細微的數值漂移。
+結束碼 `0` 是 PASS，`1` 是 FAIL，`2` 是工具或機器出錯，`3` 是 INCONCLUSIVE。同一個指令重跑會沿用已經完成的部分。
 
-| 層級 | 比較對象 | 敏感於 |
-|---|---|---|
-| 1 | 固定文字上的下一個 token 分布（teacher forcing）：KL divergence 與 top-1 一致率 | 非常小的數值漂移 |
-| 2 | 50 個固定提示詞、最多 256 token 的貪婪續寫 | 第一個不同的 token |
-| 3 | 成對的下游評測（GSM8K、IFEval、MMLU-Pro、needle 檢索、工具呼叫），逐題配對，使用 McNemar 檢定與信賴區間 | 任務層級的差異 |
+回報速度數字時，請寫明 Mac 型號、macOS 版本、模型和重複次數。也要證明新路徑真的有跑到，例如附上計數器或 log。
 
-參考基準永遠是同一檢查點上、未載入任何 Yunshu kernel 的原生 `mlx-vlm`，而且執行時會斷言這一點。候選版本是與「原生 MLX 對自己」的差異相比：重複執行是位元精確的，所以任何非零差異都是真實的路徑差異；但只要更改批次大小或預填區塊大小，平均 KL divergence 就已經會移動約 1e-3 到 3e-3，top-1 一致率降到約 98.8%。這就是數值上合理實作的尺度。
+## 在控制台看結果
 
-第 1 層的通過條件：
+控制台有「品質驗證」頁面，讀取已儲存的結果。把 `YUNSHU_VERIFY_RESULTS` 設成結果資料夾。這個頁面需要有 `admin` 權限的金鑰。
 
-- 平均 KL divergence 不超過原生對原生基準線的兩倍，中位數與第 99 百分位數也一樣；
-- top-1 一致率至少 98.4%；
-- perplexity 變化不超過 0.5%；
-- 工具的硬性條件（歷史紀錄；上線規則是上述品質閘門）：使用推測解碼時，多 token 的驗證區塊必須與單 token 解碼位元相同，因此草擬開啟等於草擬關閉。
+## 下一步
 
-第 2 層：草擬開啟與關閉時，50 個提示詞必須完全相同，且與參考基準的吻合數不得低於同一檢查點已記錄的基線。
-
-第 3 層以帶區間的成對差異回報，等價的路徑在約 200 到 300 題的成對集合上必須在一題以內一致。不會為每次改動都重跑完整基準測試。
-
-## 驗證代理與 API 行為
-
-用戶端依賴的行為是以官方工具驗證，而不是假設：
-
-- 單元測試（`tests/unit`）涵蓋請求與回應的形狀，其中一個測試會把已安裝的 `openai` 與 `anthropic` SDK 型別的每個請求參數與請求模型比對，所以新的 SDK 欄位若既不支援也沒有列為忽略，CI 就會失敗。
-- 路由覆蓋測試：當應用程式註冊了某個路由，卻沒有任何檢查或經審查的豁免提到它時就會失敗。
-- 發版關卡會用官方 SDK 透過 HTTP 驅動已安裝的建置版本；見[發版關卡](/docs/developers/release-gate)。
-
-## 控制台的驗證頁面
-
-控制台的驗證頁面（`#/qa`，位於診斷之下）唯讀地讀取結果儲存，從不寫入。它需要設定 `YUNSHU_VERIFY_RESULTS` 為儲存目錄，並具有 `admin` 權限；否則頁面會說明如何設定。
-
-- **執行紀錄與所選執行**：最近的執行、判定與格子計數。選取一次執行會列出它的失敗格子與原因。
-- **A/B 比較**（層級為 `ab` 的執行）：基準與候選的提交、套件、標籤、GPU 時間與模型載入次數；每個階段中每個指標（附上脈絡長度）的成對變化與雜訊，以及依輪次列出的各臂格子。
-- **收據**：所選執行的每個格子，含判定與原因；每個格子下方是摺疊起來的原始探測摘要。
-- **趨勢**：所選指標在最近幾次執行的折線圖；上方可選序列（若指標在多個脈絡長度下量測，還可選脈絡長度）。每個點是一次執行的值，附提交與時間。
-- **覆蓋率**：每個來源種類最近的結果，以及最近幾次執行中各狀態的項目數，綠色比例以折線呈現。
-
-同樣的資料也可從引擎的 `/v1/yunshu/qa/...` 路由取得；儲存庫指南 `docs/guides/VERIFICATION.md` 列出了這些路由。
-
-完整指令與品質程序請見[驗證參考](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/VERIFICATION.md)。
-
-## 相關頁面
-
-- [發版關卡](/docs/developers/release-gate)
-- [貢獻指南](/docs/developers/contributing)
-- [架構](/docs/developers/architecture)
+- [與原版 MLX 的準確度比較](/docs/developers/accuracy)
+- [參與開發](/docs/developers/contributing)
+- [完整指令與規則](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/VERIFICATION.md)

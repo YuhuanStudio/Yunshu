@@ -1,80 +1,20 @@
 ---
-title: Ollama
-description: 与 Ollama 兼容的 /api 路由，让 Ollama 客户端与 SDK 能直接连到 Yunshu，并精确列出哪些是真实支持、哪些不是。
+title: Ollama API
+description: 让为 Ollama 编写的程序和库改连 Yunshu。
 ---
 
-Yunshu 在 `/api` 下提供 Ollama 原生 API，因此为 Ollama 写的工具（官方 `ollama` Python 与 JavaScript 库、Open WebUI、Continue 等）不必修改就能指向这个服务器。这些路由是一层很薄的转换：`/api/chat` 与 `/api/generate` 请求会转成 chat completions 请求并在进程内交给 chat 路由执行，`/api/embed` 与 `/api/embeddings` 则转成对应的 OpenAI 请求再送回同一个服务器，所以模型路由、验证、前缀缓存、工具调用与受限解码的行为，与 OpenAI 路由完全一样。
+Yunshu 在 `/api` 下支持 Ollama API，所以为 Ollama 做的应用可以直接用你的模型。在应用里把服务器地址从 `http://localhost:11434` 改成 `http://localhost:8000` 即可。
 
-<Endpoint method="POST" path="/api/chat" />
-<Endpoint method="POST" path="/api/generate" />
-<Endpoint method="POST" path="/api/embed" />
-<Endpoint method="POST" path="/api/embeddings" />
-<Endpoint method="GET" path="/api/tags" />
-<Endpoint method="POST" path="/api/show" />
-<Endpoint method="GET" path="/api/ps" />
-<Endpoint method="GET" path="/api/version" />
-<Endpoint method="POST" path="/api/pull" />
-<Endpoint method="POST" path="/api/create" />
-<Endpoint method="POST" path="/api/copy" />
-<Endpoint method="DELETE" path="/api/delete" />
-<Endpoint method="POST" path="/api/push" />
+服务器设置了 API 密钥或令牌时，应用必须以 `Authorization: Bearer <key>` 带上。
 
-<Callout type="info">
-默认端口是 8000，不是 Ollama 的 11434，所以请明确配置主机（例如 `http://localhost:8000`）。配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证；`Authorization` 标头会转送到内部请求。错误使用 Ollama 的格式 `{"error": "message"}`，HTTP 状态码为底层失败的状态码。模型名称以 Yunshu 的名称为准：`:latest` 后缀会被接受并忽略，响应会原样带回你发送的名称。
-</Callout>
-
-## 哪些是真实的
-
-| 路由 | 状态 | 行为 |
-| --- | --- | --- |
-| `POST /api/chat` | <Support status="supported">真实支持</Support> | 以 `messages`、`tools`、`format`、`options`、`think`、图片进行聊天。默认以 NDJSON 流式。 |
-| `POST /api/generate` | <Support status="supported">真实支持</Support> | 单一提示，可带 `system` 与 `images`。空提示会返回 `{"done": true, "done_reason": "load"}`，不会生成内容。 |
-| `POST /api/embed` | <Support status="supported">真实支持</Support> | `input` 为字符串或列表；可带 `dimensions`。 |
-| `POST /api/embeddings` | <Support status="supported">真实支持</Support> | 旧版的单一提示写法。 |
-| `GET /api/tags` | <Support status="supported">真实支持</Support> | 列出 Yunshu 提供的模型。 |
-| `POST /api/show` | <Support status="supported">真实支持</Support> | 以 Ollama 格式返回模型消息卡。 |
-| `GET /api/ps` | <Support status="supported">真实支持</Support> | 目前已加载的模型。 |
-| `GET /api/version` | <Support status="supported">真实支持</Support> | Yunshu 的版本。 |
-| `POST /api/pull` | <Support status="partial">仅限 Hugging Face 仓库，需多模型模式</Support> | 下载原生 MLX 仓库。 |
-| `POST /api/create` | <Support status="partial">只能为现有模型命名</Support> | `from` 加上名称；不支持 Modelfile 功能。 |
-| `POST /api/copy` | <Support status="partial">别名，不拷贝权重</Support> | 创建指向同一份权重的符号链接名称。 |
-| `DELETE /api/delete` | <Support status="partial">需多模型模式，仅限模型目录内</Support> | 移除别名，或移除模型目录内的检查点。 |
-| `POST /api/push` | <Support status="unsupported">暂不支持</Support> | 一律返回 `501`。 |
-
-Ollama 的 blob 上传与存在检查路由完全不提供。Ollama 的 OpenAI 兼容 `/v1` 路由就是 Yunshu 自己的 OpenAI 路由，见 [Chat Completions](/docs/api/chat-completions)。
-
-## 聊天与生成
-
-两个路由都接受下列字段。
-
-| 字段 | 路由 | 状态 | 行为 |
-| --- | --- | --- | --- |
-| `model` | 两者 | 支持 | 必填。单模型模式会以任何名称提供已加载的模型。 |
-| `messages` | chat | 支持 | 必填，`{role, content, images, tool_calls, tool_name}` 数组。 |
-| `prompt`、`system`、`images` | generate | 支持 | `system` 会变成系统消息；`images` 为 base64 字符串。 |
-| `stream` | 两者 | 支持 | 默认 `true`（NDJSON，`application/x-ndjson`）。`false` 则返回单一 JSON 对象。 |
-| `format` | 两者 | 支持 | `"json"` 或 JSON schema 对象；以受限解码落实。 |
-| `tools` | 两者 | 支持 | Ollama／OpenAI 格式的函数工具。调用会出现在 `message.tool_calls`，`arguments` 为对象。 |
-| `think` | 两者 | 支持 | `true`／`false` 切换思考；`"low"`、`"medium"`、`"high"` 配置推理强度。推理内容放在 `message.thinking`（chat）或 `thinking`（generate）。 |
-| `options.temperature`、`top_p`、`top_k`、`min_p`、`seed`、`presence_penalty`、`frequency_penalty` | 两者 | 支持 | 传给引擎。 |
-| `options.repeat_penalty` | 两者 | 支持 | 对应到 `repetition_penalty`。 |
-| `options.typical_p`、`mirostat`、`mirostat_tau`、`mirostat_eta` | 两者 | 支持 | 传给引擎，见[扩展功能](/docs/api/extensions)。 |
-| `options.num_predict` | 两者 | 支持 | 正数即为 token 上限。`-1`（不限）、`-2`（填满上下文）或省略时，与其他路由一样生成到模型输出上限或上下文窗口为止。 |
-| `options.stop` | 两者 | 支持 | 字符串或列表。 |
-| `options.num_ctx`、`num_batch`、`num_gpu`、`penalize_newline`、`use_mmap` 与其他运行器选项 | 两者 | 接受但忽略 | 上下文大小是已加载模型本身的属性。 |
-| `keep_alive` | 两者 | 设置模型保持加载的时间 | 仅限管理员调用者（多模型模式）；其他人的值会被忽略，见 API 密钥。 |
-| `template`、`raw`、`context`、`suffix`、`truncate` | generate／chat | 接受但忽略 | 提示模板一律使用模型自己的聊天模板。 |
-
-消息中的 `images` 是 base64 字符串（数据会包成 PNG data URL），需要视觉语言模型。
-
-## 示例
+## 发送对话
 
 <Tabs items={["curl", "Python"]}>
 <Tab value="curl">
 
 ```bash
 curl http://localhost:8000/api/chat -d '{
-  "model": "local",
+  "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
   "messages": [{"role": "user", "content": "Why is the sky blue?"}],
   "stream": false
 }'
@@ -87,95 +27,84 @@ curl http://localhost:8000/api/chat -d '{
 from ollama import Client
 
 client = Client(host="http://localhost:8000")
-
 reply = client.chat(
-    model="local",
+    model="mlx-community/Qwen3.5-9B-MLX-4bit",
     messages=[{"role": "user", "content": "Why is the sky blue?"}],
 )
 print(reply["message"]["content"])
-
-for part in client.generate(model="local", prompt="Write a haiku.", stream=True):
-    print(part["response"], end="")
-
-print(client.embed(model="local-embedding", input=["hello", "world"])["embeddings"][0][:4])
 ```
 
 </Tab>
 </Tabs>
 
-### 结构化输出
-
-```bash
-curl http://localhost:8000/api/chat -d '{
-  "model": "local",
-  "stream": false,
-  "messages": [{"role": "user", "content": "Ada Lovelace was born in 1815."}],
-  "format": {"type": "object", "properties": {"name": {"type": "string"}, "born": {"type": "integer"}}, "required": ["name", "born"]}
-}'
-```
-
-## 响应
-
-非流式的 `/api/chat`：
+没有加 `"stream": false` 时，回复会一行一个 JSON 对象陆续发来。最后一行是 `done: true`，附带各项时间与数量。
 
 ```json
-{
-  "model": "local",
-  "created_at": "2026-01-01T12:00:00.000000Z",
-  "message": { "role": "assistant", "content": "Sunlight scatters off air molecules." },
-  "done": true,
-  "done_reason": "stop",
-  "total_duration": 812000000,
-  "load_duration": 0,
-  "prompt_eval_count": 24,
-  "prompt_eval_duration": 120000000,
-  "eval_count": 8,
-  "eval_duration": 690000000
-}
+{"model": "mlx-community/Qwen3.5-9B-MLX-4bit", "created_at": "...", "message": {"role": "assistant", "content": "Sunlight scatters off air."}, "done": true, "done_reason": "stop", "total_duration": 812000000, "load_duration": 0, "prompt_eval_count": 24, "prompt_eval_duration": 120000000, "eval_count": 8, "eval_duration": 690000000}
 ```
 
-`/api/generate` 返回 `response` 而不是 `message`。`done_reason` 为 `stop` 或 `length`（工具调用以 `stop` 结束）。时间单位为纳秒；引擎报告自己的计时时就用它，否则由网关量测。除非引擎报告加载时间，否则 `load_duration` 为 0。
+时间单位是纳秒。模型名称就是 Yunshu 的名称，结尾的 `:latest` 也接受。
 
-## 流式
+## 可调用的功能
 
-`stream` 为 true（默认）时，响应是 NDJSON，每行一个 JSON 对象：重复的 `done: false` 区块带有 `message.content`（或 `response`），模型有推理时还有 `message.thinking`，最后是一个 `done: true` 的对象，含 `done_reason`、计时字段与任何 `message.tool_calls`。工具调用在最后一个对象一次送达，不会逐段发送。流式开始后的失败，是单独一行 `{"error": "..."}`，之后不会有 `done: true` 那一行。
+| 路由 | 作用 |
+|---|---|
+| `POST /api/chat` | 对话，支持工具、图片和 JSON 输出。 |
+| `POST /api/generate` | 补全单个提示词。 |
+| `POST /api/embed`, `POST /api/embeddings` | 把文本转成向量，需要向量模型。 |
+| `GET /api/tags` | 列出你的模型。 |
+| `GET /api/ps` | 列出已加载的模型和各自何时卸载。 |
+| `POST /api/show` | 单个模型的信息。 |
+| `GET /api/version` | Yunshu 的版本。 |
+| `POST /api/pull` | 下载模型。 |
+| `POST /api/create`, `POST /api/copy` | 给模型取另一个名称。 |
+| `DELETE /api/delete` | 删除模型或名称。 |
+| `POST /api/web_search`, `POST /api/web_fetch` | 用 Yunshu 的工具搜索网络或读取网页。 |
 
-## 模型与嵌入
+`POST /api/push` 返回 `501`，也没有 blob 上传。Ollama 的 `/v1` 路由就是 Yunshu 的 [OpenAI 路由](/docs/api/chat-completions)。
 
-- `GET /api/tags` 返回 `{"models": [{name, model, modified_at, size, digest, details}]}`。`size` 在已知时取自模型消息卡的权重大小。`digest` 是模型 id 的哈希，不是文件内容的哈希。
-- `POST /api/show` 接受 `model`（或 `name`），以 Ollama 格式返回模型消息卡（`details`、`model_info`、`capabilities`、`modelfile`、`parameters`、`template`、`modified_at`）。未知的模型是 `404`。
-- `GET /api/ps` 返回已加载的模型；`expires_at` 是空闲卸载会释放它的时间，常驻的模型则是约 100 年后的日期。
-- `POST /api/embed` 返回 `{"model", "embeddings": [[...]], "total_duration", "load_duration", "prompt_eval_count"}`；`POST /api/embeddings` 返回 `{"embedding": [...]}`。两者都需要嵌入模型，且与[嵌入](/docs/api/embeddings)使用同一个引擎。
+## chat 与 generate 的字段
 
-## 模型管理
+| 字段 | 作用 |
+|---|---|
+| `model` | 必填。 |
+| `messages` | 只用于 chat。每条有 `role`、`content`，可加 `images`、`tool_calls`。 |
+| `prompt`, `system`, `images` | 只用于 generate。图片是 base64 字符串，模型要能看图。 |
+| `raw`, `suffix` | 只用于 generate。`raw` 不套对话模板，`suffix` 做中间填空。不能带图片。 |
+| `stream` | 默认 `true`。 |
+| `format` | `"json"` 或一个 JSON schema，回复一定符合。 |
+| `tools` | 函数工具，调用出现在 `message.tool_calls`。 |
+| `think` | `true`、`false` 或 `"low"`、`"medium"`、`"high"`。思考内容放在 `thinking`。 |
+| `logprobs`, `top_logprobs` | 返回 token 概率。 |
+| `keep_alive` | 模型保持加载多久。只有管理身份、且服务多个模型时有效。 |
 
-这些路由只在多模型模式（`yunshu serve --models-dir`）下运作，并需要与加载、卸载模型相同的权限；单模型模式下会响应 `400`。
+`options` 里有效的是 `temperature`、`top_p`、`top_k`、`min_p`、`typical_p`、`seed`、`repeat_penalty`、`presence_penalty`、`frequency_penalty`、`mirostat`、`mirostat_tau`、`mirostat_eta`、`num_predict`、`stop`。`num_ctx` 等其他选项会忽略，服务器日志各记一次。
 
-- `POST /api/pull` 搭配 `{"model": "org/name"}`，会下载内含原生 safetensors 权重的 Hugging Face 仓库并注册。已注册的名称会立即返回成功。Ollama 注册表的名称（`library/llama3:8b`）与 GGUF 仓库会被拒绝（`400`）。回复是单独一行 `{"status": "success"}`（`"stream": false` 时为 JSON）；没有进度事件。
-- `POST /api/create` 只接受 `{"model": "new-name", "from": "existing-model"}`，创建持久的别名。`files`、`adapters`、`quantize`、`parameters`、`template`、`system`、`messages` 字段会被拒绝（`400`）。
-- `POST /api/copy` 搭配 `source` 与 `destination`，创建指向同一份权重的符号链接别名。目的地已存在是 `409`。
-- `DELETE /api/delete` 搭配 `model`，会卸载并移除别名，或删除模型目录内的检查点目录。模型目录外的检查点会被拒绝（`400`），仍有别名指向的检查点是 `409`，使用中的模型是 `409`。
-- `POST /api/push` 一律返回 `501`，消息说明不支持注册表上传。
+`num_predict` 为正数时限制回答长度，否则跑到模型自己的上限。`template` 和 `context` 会返回 `400`，因为 Yunshu 一律使用模型自己的对话模板。
+
+## 加载或卸载模型
+
+`messages` 为空的 chat，或没有 `prompt` 的 generate，只加载模型、不生成内容。加 `"keep_alive": 0` 改为卸载。加载与卸载需要管理权限。
+
+```bash
+curl http://localhost:8000/api/generate -d '{"model": "mlx-community/Qwen3.5-9B-MLX-4bit", "keep_alive": 0}'
+```
+
+## 管理模型
+
+只有在服务器服务整个模型文件夹时可用，需要与加载模型相同的权限。只服务单一模型时返回 `400`。
+
+- `pull` 接受 `{"model": "org/name"}`，即含 safetensors 权重的 Hugging Face 仓库，会流式返回下载进度。GGUF 和 Ollama 模型库名称会被拒绝。
+- `create` 接受 `{"model": "new-name", "from": "existing"}`，只是增加一个名称。Modelfile 字段会被拒绝。
+- `copy` 接受 `source` 和 `destination`，增加名称但不复制权重。
+- `delete` 接受 `model`，删除名称或模型文件夹里的模型，文件夹以外的模型不会动。
 
 ## 错误
 
-`{"error": "message"}`，附上失败的状态码：正文错误或缺少 `model`、`messages` 为 `400`，验证与权限为 `401`／`403`，未知模型为 `404`，模型管理冲突为 `409`，`/api/push` 为 `501`，生成错误则沿用上游状态（例如提示超出上下文窗口为 `400`）。
+错误格式是 `{"error": "message"}`，附 HTTP 状态码：`400` 请求错误、`401` 或 `403` 缺少密钥或权限不足、`404` 找不到模型、`409` 名称冲突或模型使用中。流式过程中失败时只会多一行 `{"error": ...}`，没有 `done` 行。
 
-## 支持状况
-
-| 功能 | 状态 |
-| --- | --- |
-| 聊天、生成、NDJSON 流式 | <Support status="supported">支持</Support> |
-| 工具、结构化 `format`、`think`、图片 | <Support status="supported">支持</Support> |
-| 嵌入（`/api/embed`、`/api/embeddings`） | <Support status="supported">支持</Support> |
-| Tags、show、ps、version | <Support status="supported">支持</Support> |
-| Pull、create、copy、delete | <Support status="partial">仅限原生 MLX 仓库与别名</Support> |
-| `num_ctx`、Modelfile `template` 等运行器选项 | <Support status="partial">接受但忽略</Support> |
-| 注册表上传（`/api/push`）、GGUF 导入、blobs | <Support status="unsupported">暂不支持</Support> |
-
-## 相关页面
+## 接下来
 
 - [Chat Completions](/docs/api/chat-completions)
-- [嵌入](/docs/api/embeddings)
-- [模型](/docs/api/models)
-- [模型支持](/docs/guides/model-support)
+- [模型 API](/docs/api/models)
+- [连接客户端](/docs/guides/clients)

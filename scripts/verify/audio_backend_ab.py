@@ -22,13 +22,19 @@ import numpy as np
 
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 MODELS = os.environ.get("SVC_MODELS", str(host.MODELS_PRIMARY))
 FIX = str(host.SVC_FIXTURES)
 REPS = 3
 TEXT = "The quick brown fox jumps over the lazy dog near the river bank."
-ASR = {"asr": "Qwen3-ASR-1.7B-bf16", "whisper_s": "whisper-small-mlx", "whisper_l": "whisper-large-v3-mlx"}
+ASR = {
+    "asr": "Qwen3-ASR-1.7B-bf16",
+    "whisper_s": "whisper-small-mlx",
+    "whisper_l": "whisper-large-v3-mlx",
+}
 
 
 def med(fn, reps=REPS):
@@ -77,10 +83,16 @@ async def tts_case(name: str) -> dict:
 
     from yunshu_engine.model_manager import ModelType, instantiate_engine
 
-    path = {"tts": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16", "kokoro": "Kokoro-82M-bf16"}[name]
+    path = {"tts": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16", "kokoro": "Kokoro-82M-bf16"}[
+        name
+    ]
     eng = await instantiate_engine(ModelType.TTS, f"{MODELS}/{path}", None)
     m = eng._model
-    kw = {"instruct": "A calm female voice", "temperature": 0.0} if name == "tts" else {"voice": "af_heart"}
+    kw = (
+        {"instruct": "A calm female voice", "temperature": 0.0}
+        if name == "tts"
+        else {"voice": "af_heart"}
+    )
 
     def direct():
         mx.random.seed(0)
@@ -106,7 +118,9 @@ async def tts_case(name: str) -> dict:
         "samples_direct": int(len(ref)),
         "samples_engine": int(len(pcm)),
         "pcm_equal": bool(len(pcm) == len(ref) and np.array_equal(pcm, ref)),
-        "max_abs_diff_of_overlap": int(np.abs(pcm[:n].astype(np.int32) - ref[:n]).max()) if n else None,
+        "max_abs_diff_of_overlap": int(np.abs(pcm[:n].astype(np.int32) - ref[:n]).max())
+        if n
+        else None,
         "audio_s": round(len(pcm) / int(getattr(m, "sample_rate", 24000)), 2),
     }
     r["rtf_engine"] = round(t_eng / max(r["audio_s"], 1e-6), 3)

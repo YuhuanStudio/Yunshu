@@ -42,7 +42,9 @@ def ask(port: int, text: str, temperature: float, effort: str | None = None) -> 
     payload = {
         "model": "m",
         "messages": [{"role": "user", "content": text}],
-        "max_tokens": 160 if effort is None else 2048,  # a reply with reasoning needs room for the answer after it
+        "max_tokens": 160
+        if effort is None
+        else 2048,  # a reply with reasoning needs room for the answer after it
         "temperature": temperature,
         "seed": 1234,
     }

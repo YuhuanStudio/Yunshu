@@ -1,120 +1,112 @@
 ---
 title: 本机 Tavily API
-description: 使用官方 Tavily Python、JavaScript 与 LangChain 客户端，连接 Yunshu 本机兼容的 search、extract、crawl、map 与 research 端点。
+description: 让 Tavily 客户端改用你自己的 Mac 做搜索、提取、爬取、站点地图和研究。
 ---
 
-Yunshu 在 `http://localhost:8000/tavily` 挂载与 Tavily 兼容的 API。Python、JavaScript 与 LangChain 客户端会把端点路径附加到所设置的 base URL，所以此 API 没有 `/v1`。服务器端的 `web_search` 与 `web_fetch` 工具以及提供商的选择，请见[网络搜索](/docs/guides/web-search)。
+如果你的程序已经在用 Tavily，把它指向 Yunshu 就行了。搜索、提取、爬取、站点地图和研究都在你的 Mac 上运行，不需要 Tavily 账号。
 
 ## 连接客户端
 
-<Tabs items={["Python", "JavaScript"]}>
-<Tab value="Python">
+把基础地址改成 `http://localhost:8000/tavily`，里面没有 `/v1`。官方的 Python 和 JavaScript 包都可以这样用。
 
 ```python
-from tavily import TavilyClient, AsyncTavilyClient
+from tavily import TavilyClient
 
 client = TavilyClient(api_key="tvly-local", api_base_url="http://localhost:8000/tavily")
-async_client = AsyncTavilyClient(api_key="tvly-local", api_base_url="http://localhost:8000/tavily")
-print(client.search("MLX inference", include_usage=True))
+result = client.search("Apple Silicon unified memory", max_results=3)
+for hit in result["results"]:
+    print(hit["title"], hit["url"])
 ```
-
-注入的异步 HTTP 客户端本身也必须使用这个完整的 base URL，因为 SDK 会保留它原本的 URL。LangChain 的 `TavilySearchAPIWrapper` 接受 `api_base_url`。
-
-</Tab>
-<Tab value="JavaScript">
 
 ```javascript
-const { tavily } = require('@tavily/core');
-const client = tavily({apiKey: 'tvly-local', apiBaseURL: 'http://localhost:8000/tavily'});
+const { tavily } = require("@tavily/core");
+
+const client = tavily({ apiKey: "tvly-local", apiBaseURL: "http://localhost:8000/tavily" });
+client.search("Apple Silicon unified memory").then((r) => console.log(r.results));
 ```
 
-</Tab>
-</Tabs>
+LangChain 的 `TavilySearchAPIWrapper` 也接受同样的 `api_base_url`。
 
-设置 `YUNSHU_AUTH_TOKEN=tvly-local` 即可要求使用该密钥；`tvly-` 前缀会原样接受，不会被去除。旧式的请求体中的 `api_key` 也可使用。未设置验证时，适用本机默认的开放策略（[验证](/docs/guides/auth-and-keys)）。
+服务器没有设置 token 时，密钥随便填都行。如果设置了 `YUNSHU_AUTH_TOKEN` 或创建过密钥，就把其中一个当作密钥发送。见[认证](/docs/guides/auth-and-keys)。
+
+实际搜索所用的来源与[网络搜索](/docs/guides/web-search)相同，搜索词会离开你的 Mac。
 
 ## 端点
 
-| 方法 | 路径 |
+| 方法和路径 | 作用 |
 |---|---|
-| POST | `/search`、`/extract`、`/crawl`、`/map`、`/research`、`/feedback`、`/logs` |
-| GET | `/research/{request_id}`、`/usage`、`/providers` |
-| POST | `/mcp`（原生无状态 MCP 端点） |
+| `POST /tavily/search` | 搜索网络 |
+| `POST /tavily/extract` | 获取最多 20 个网址的文本 |
+| `POST /tavily/crawl` | 从起始页沿链接爬取并返回正文 |
+| `POST /tavily/map` | 列出网站的网址 |
+| `POST /tavily/research` | 启动一个研究任务 |
+| `GET /tavily/research/{request_id}` | 查询任务进度 |
+| `POST /tavily/feedback`、`POST /tavily/logs` | 接收反馈、查询日志 |
+| `GET /tavily/usage` | 目前用掉的点数 |
+| `GET /tavily/providers` | 各搜索来源的状态 |
+| `POST /tavily/mcp` | 通过 MCP 提供同一套工具 |
 
-错误使用 `detail.error`，依情况为 400、401、403、404、413、429 与 500，字段验证则为 422。Tavily 仅限云端的额度与方案状态 432 与 433 不会被伪造。响应带有请求 ID、耗时秒数与仅供参考的本机额度，数组字段顺序稳定。search、extract、crawl、map 与 research 轮询只有在 `include_usage=true` 时才返回 `usage`；内部记账无论如何都会继续。
+## 要一个答案
 
-## 检索与延迟
+加上 `include_answer`，你启动的模型会根据结果写出答案。不加则完全不用模型。
 
-先并行查询免费来源；结果少于三笔才查询计费提供者。结果去重并融合排名，来源失败时会退避。
+```bash
+curl http://localhost:8000/tavily/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query": "Apple Silicon unified memory", "include_answer": true, "max_results": 3}'
+```
 
-<Callout type="warn">
-查询文本会离开这台机器，送往这些提供商。DDG HTML 需要用 `YUNSHU_WEB_DDG=1` 选择加入：它属于尽力而为，会拦截自动化访问，因此默认关闭。SearXNG 是可选的，需要明确指定实例，既非必需，也不推荐。
-</Callout>
+## 在速度和深度之间取舍
 
-`yunshu config` 会显示最近一次不含查询内容的提供商健康快照；`GET /tavily/providers` 显示即时健康状态。连续失败三次会触发有上限的指数退避，半开探测会让恢复的来源重新加入。验证码与速率限制会立即退避。
+`search_depth` 决定一次搜索最多花多久、打开几个网页。
 
-| 提供商 | 启用方式 | 备注 |
+| `search_depth` | 时间预算 | 打开的网页 |
 |---|---|---|
-| Mwmbl | `YUNSHU_WEB_MWMBL=1`，或 `provider=mwmbl` | 数据集为 CC-BY-NC-SA 4.0：请保留署名并遵守非商业与相同方式共享条款（[条款](https://api.mwmbl.org/static/terms-and-conditions/)）；不会悄悄启用；没有复制任何 Mwmbl 代码 |
-| Mojeek | `YUNSHU_MOJEEK_API_KEY` | 加入自动 metasearch；转发 safe-search、国家与语言加权及日期范围；最多请求十条候选（[API](https://www.mojeek.com/support/api/search/)） |
-| Marginalia | `YUNSHU_MARGINALIA_API_KEY` | 转发 safe-search 与结果数量；没有隐含的 `public` 密钥（明确设置才会使用共享的开发配额）；非商业密钥提供 CC-BY-NC-SA 4.0 数据（[API 与条款](https://about.marginalia-search.com/article/api/)） |
-
-可用 `YUNSHU_WEB_SEARCH_PROVIDER` 明确选择提供商（`mojeek`、`marginalia`、`mwmbl` 等；默认 `auto`）。Common Crawl 的 URL 索引与 Wikipedia 转储需要语料导入与本机全文索引；它们不是关键字 SERP 端点，也绝不会自动下载或启用。
-
-普通搜索使用 BM25、提供商先验、精确片段与去重，不调用任何 LLM。每段摘录最长 500 个字符，摘录之间以 ` [...] ` 连接。搜索深度决定抓取广度与总检索预算：
-
-| `search_depth` | 预算 | 页数 |
-|---|---|---|
-| `ultra-fast` | 0.7 秒 | 仅提供商文本 |
+| `ultra-fast` | 0.7 秒 | 0，除非你要网页内容 |
 | `fast` | 1 秒 | 3 |
-| `basic` | 1.3 秒 | 6 |
+| `basic`（默认） | 1.3 秒 | 6 |
 | `advanced` | 3 秒 | 20 |
 
-这些是取消预算，不是保证的端到端 p50：DNS、礼貌间隔、提供商可用性与所要求的生成都会影响实际延迟。`Server-Timing` 标头会报告 SERP、抓取、IR 与生成的耗时。错过该深度抓取时间窗口的页面不会被取消；它们会在自己的超时内完成并预热页面缓存。
+时间预算是截止线，不是保证。写答案还要额外时间。响应的 `Server-Timing` 头会列出时间花在哪里。
 
-时间、主题、国家、语言与 safe-search 会下推给支持的提供商；日期与严格语言也会在本机再检查。Finance 是尽力而为的新闻垂直领域，不是金融索引。除非要求严格过滤，否则未知日期会保留。精确的引号词组需要成功抓取到页面。规范化分数是本机相关性，并没有校准到 Tavily 专有的概率。
+## 与 Tavily 的不同
 
-Extract 处理静态 HTML、文本、JSON 与有大小上限的 PDF 内容，保留可用的 markdown、代码与表格，并隔离失败。Crawl 与 map 使用 BFS，搭配有超时的正则表达式选择器、深度、广度与全局上限、robots 规则与主机礼貌间隔。Map 可以列出外部链接，但绝不递归跟随。`instructions` 使用低成本的词语相关性。
+- 排序和研究是 Yunshu 自己实现的，结果会不一样。
+- 点数只是估算，不收费，也没有套餐限制。
+- search 的 `cache_fallback`、crawl 和 map 的 `categories` 会返回 `400`。
+- 只有带 `include_usage=true` 时响应才有 `usage`。
+- 错误格式是 `{"detail": {"error": "..."}}`。字段类型错误是 `422`。
+- 研究任务、反馈和日志只保存在内存里，重启后丢失。
+- `YUNSHU_TAVILY_API_KEY` 是另一回事，它让 Yunshu 把真正的 Tavily 当作搜索来源之一。
 
-### JavaScript 渲染
+## 运行研究
 
-高级的 extract、crawl 与 map 可以用 `YUNSHU_WEB_RENDER=1`（默认关闭）渲染简短的 JavaScript 外壳页面。
+`POST /tavily/research` 接收一个 `input`，返回 `request_id`。可以轮询它，或发送 `stream: true` 接收实时事件流。
 
-<Steps>
-<Step>
+- `model` 是 `mini`、`pro` 或 `auto`。两者都用你启动的模型，`pro` 搜得更多。
+- `output_schema` 让报告[符合 JSON schema](/docs/guides/structured-output)。
+- `citation_format` 是 `numbered`、`apa`、`mla` 或 `chicago`。
+- `files` 最多五个 base64 的 `txt`、`md` 或 `json` 文件，合计 80,000 词。
 
-安装可选 extra：`uv sync --extra web-render`。
+同时最多四个研究任务，第五个会收到 `429`。
 
-</Step>
-<Step>
+## 通过 MCP 使用
 
-安装本机浏览器：`uv run playwright install chromium`。请求绝不会自行安装浏览器。
+`tavily-mcp` 包无法改为指向别的服务器。请让你的 MCP 客户端直接连 `http://localhost:8000/tavily/mcp`。
 
-</Step>
-<Step>
+## 读取需要 JavaScript 的网页
 
-设置 `YUNSHU_WEB_RENDER=1`。
+当网页抓回来几乎是空的时，extract、crawl、map 可以改用无界面浏览器打开。浏览器只需安装一次：
 
-</Step>
-</Steps>
+```bash
+uv tool install --python 3.13 "yunshu[vision,web-render]"
+"$(uv tool dir)/yunshu/bin/playwright" install chromium
+```
 
-渲染一次只使用一个无头 Chromium，并且只通过普通的已检查、已锁定（pinned）抓取器重放同源的 GET 文档、脚本与 fetch。Service worker、WebSocket、下载、跨来源资源与被重定向的资源内容都会被拦截。robots 规则仍适用于 crawl 与 map，且请求超时覆盖静态抓取加上渲染。浏览器缺失或超时时会保留静态结果。不支持依赖 CDN 的应用程序，也不支持绕过受保护网站。
+然后设置 `YUNSHU_WEB_RENDER=1` 并重启服务器。它只在 `extract_depth: "advanced"` 时生效，过不了登录或机器人验证。
 
-## 答案、research 与 MCP
+## 下一步
 
-- `include_answer` 只在被要求时才调用所服务的聊天模型。
-- Research 用所服务的 LLM 规划查询，搜索并提取证据，再附引用综合成文。输出 schema 使用聊天的受限 JSON 解码（[结构化输出](/docs/guides/structured-output)），并在事后验证。`mini` 与 `pro` 的差别在查询数量上限；`pro` 在单一 GPU 上串行运行，并不是 Tavily 专有的多代理实现。Research 维持可选。
-- 异步任务支持轮询与 SSE，包含 keepalive、工具帧、内容、来源与完成事件。注册表（100 个任务）、反馈（1000）与日志（10000）在进程内有上限，重新启动即丢失。
-- 本机额度只是估计工作量，不会计费，也不会强制运行云端方案。
-- 文件支持 base64 的 `txt`、`md` 与 `json`，合计上限 80000 字。参考书目支持编号、APA、MLA 与 Chicago 格式。
-- 图片元数据来自抓取到的页面。`include_images` 另外会查询已设置的 SearXNG 图片类别或 Brave 的图片端点，应用来源域名过滤并去除重复 URL；图片垂直领域失败不会让搜索失败，DDG 与 Wikipedia 没有图片后备。所要求的图片描述使用常驻的本机 VLM（最多三张图，缓存 15 分钟）；不会另外加载第二个模型。
-
-<Callout type="warn">
-上游 `tavily-mcp` 0.2.22 写死 `api.tavily.com`，没有 base URL 设置，所以 REST 兼容性无法让它转向。请使用 Yunshu 的原生 MCP 端点 `/tavily/mcp`，它以下划线与连字号两种名称提供 Tavily 工具。
-</Callout>
-
-## 如何验证
-
-- `scripts/research/tavily_sdk_parity.py` 与 `scripts/research/tavily_sdk_parity.mjs` 以注入传输的方式，让真正的 SDK 包对真正的路由器与服务运行，不需要监听的服务器，也不连网。请把 SDK 包装在独立环境，不要装进服务用的 venv。
-- `scripts/research/tavily_stage_latency.py` 测量各阶段延迟（`Server-Timing`：serp、fetch、ir、generate）；`--live` 使用真正的内置提供商与页面，且只用 CPU。
-- `scripts/research/websearch_quality_gate.py` 以明确的审查标注评估冻结的成对重放（`--snapshot`、`--pairs`、`--reviews`、`--out`），证据不完整时以 1 退出。它要求同一设备上有至少 200 个不重复的配对，覆盖至少 40 条新闻、40 条文档、40 条代码与 10 条对抗性参考，至少 10% 的配对审查须有人工检查，且等价性最多只能有一个净正确性差异。它不会核准改变品质的 research 默认值，也不能证明延迟。
+- [网络搜索与抓取](/docs/guides/web-search)
+- [认证](/docs/guides/auth-and-keys)
+- [MCP](/docs/api/mcp)

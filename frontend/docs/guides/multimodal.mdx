@@ -1,86 +1,113 @@
 ---
 title: Multimodal and retrieval endpoints
-description: Which routes serve images, audio, video, speech, Realtime voice, OCR, image generation, embeddings and rerank, which extras they need, and where the limits are.
+description: Send pictures, video and sound to a model, and find the routes for speech, images, OCR and embeddings.
 ---
 
-Optional extras install the dependencies: `pip install 'yunshu[audio]'`, `[vision]`, `[imagegen]`, `[embeddings]` and `[omni]`; `[audio-ja]` adds Japanese speech with Kokoro, about 250 MB of dictionary. Each route needs a model that supports it; `GET /v1/models` says which. Request shapes live in the API reference pages linked below.
+Besides chatting in text, your server can look at pictures, listen, speak, read documents, make images and video, and turn text into vectors for search. Each of these needs a model that can do it, and some need an extra part installed.
 
-<Callout type="info">
-Speech, ASR, TTS, image generation and OCR are supported capabilities, not the tuned path. Features differ per checkpoint and are verified per model: see [Model support](/docs/guides/model-support).
-</Callout>
+## Send a picture
 
-## Routes
+Add an image part to a chat message.
 
-| Capability | Route | Extra | Notes |
-|---|---|---|---|
-| Images, audio and video as chat input | `/v1/chat/completions`, `/v1/responses`, `/v1/messages` | none (mlx-vlm models) | media enters the prefix-cache key |
-| Qwen3-Omni speech to speech | `POST /v1/omni/speech/stream` | `omni` | text and audio out; optional `image_path`, `audio_path` and `video_path` input; `examples/talk.py` |
-| Realtime voice | `WS /v1/realtime` (and `/realtime`) | `audio` | server VAD, barge-in, native omni speech or an ASR, LLM, TTS cascade. See [Realtime](/docs/api/realtime) |
-| Speech to text | `/v1/audio/transcriptions`, `/v1/audio/translations` | `audio` | Whisper, Qwen3-ASR, Cohere Transcribe 2 / Nano; translation needs a Whisper model. See [Audio](/docs/api/audio) |
-| Text to speech | `/v1/audio/speech`, `GET /v1/audio/voices` | `audio` | local voice enrollment from audio samples for reference-audio models |
-| OCR | `POST /v1/ocr` | `vision` | GLM-OCR; `yunshu ocr`; also in the console; [OCR API](/docs/api/ocr) |
-| Image generation, editing, variations | `/v1/images/generations`, `/edits`, `/variations` | `imagegen` | `yunshu image`, `image-edit`, `image-variations`. See [Images](/docs/api/images) |
-| Embeddings | `POST /v1/embeddings` | `embeddings` | text and, for supported models, image, audio and video. See [Embeddings](/docs/api/embeddings) |
-| Rerank, score, classify, pooling | `/v1/rerank`, `/v1/score`, `/v1/classify`, `/v1/pooling` | `embeddings` | cross-encoder rerank and trained classification heads, vLLM semantics. See [Rerank](/docs/api/rerank) |
-| Typed decisions | `/v1/decisions`, `/v1/systemone` | none | See [Decisions](/docs/api/decisions) |
+```python
+import base64
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="local")
+photo = base64.b64encode(open("photo.jpg", "rb").read()).decode()
+
+r = client.chat.completions.create(
+    model="Qwen3.5-9B-MLX-4bit",
+    messages=[{"role": "user", "content": [
+        {"type": "text", "text": "What is in this picture?"},
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + photo}},
+    ]}],
+)
+print(r.choices[0].message.content)
+```
+
+## What you can attach to a message
+
+| Part type | What it carries |
+|---|---|
+| `image_url` | a picture |
+| `video_url` | a video |
+| `input_audio`, `audio_url` | a sound clip |
+| `file` | a document such as a PDF |
+
+Give a picture as a `data:` URL or an `https` address. A file path on the server works only inside the media folder, set by `YUNSHU_MEDIA_DIR`.
+
+What a model accepts depends on the model. `GET /v1/models` lists `architecture.input_modalities` for each one, and a kind it cannot take is refused with a `400`. Some models read only one picture per request, and Yunshu gives them the newest one.
+
+## Install the parts you need
+
+| Part | Needed for |
+|---|---|
+| `vision` | pictures and video in chat, OCR |
+| `audio` | speech to text, text to speech, Realtime voice |
+| `embeddings` | embeddings, rerank and classification |
+| `imagegen` | making images, plus `yunshu install imagegen` once |
+| `omni` | speech-to-speech with Qwen3-Omni |
+| `audio-ja` | Japanese speech with Kokoro |
+
+Name all the parts you want in one command. A second install replaces the first choice.
+
+```bash
+uv tool install --python 3.13 "yunshu[vision,audio,embeddings]"
+```
+
+## Where each thing is
+
+| To do this | Send a request to | Read more |
+|---|---|---|
+| speech to text | `/v1/audio/transcriptions`, `/v1/audio/translations` | [Audio](/docs/api/audio) |
+| text to speech | `/v1/audio/speech` | [Audio](/docs/api/audio) |
+| live voice conversation | `WS /v1/realtime` | [Realtime](/docs/api/realtime) |
+| Qwen3-Omni speech reply | `/v1/omni/speech/stream` | [Extensions](/docs/api/extensions) |
+| read text from a picture | `/v1/ocr` | [OCR](/docs/api/ocr) |
+| make or edit images | `/v1/images/generations`, `/v1/images/edits` | [Images and video](/docs/api/images) |
+| make video | `/v1/videos` | [Video](/docs/guides/media-and-agent) |
+| embeddings | `/v1/embeddings` | [Embeddings](/docs/api/embeddings) |
+| rerank, score, classify | `/v1/rerank`, `/v1/score`, `/v1/classify` | [Rerank](/docs/api/rerank) |
+| typed decisions | `/v1/decisions` | [Decisions](/docs/api/decisions) |
 
 ## Try it from the command line
 
-<Steps>
-<Step>
-
-Serve a model that supports the capability, for example a TTS model for `speak`.
-
-</Step>
-<Step>
-
-Run the matching command:
+With a suitable model being served:
 
 ```bash
-yunshu speak "Hello from Yunshu" -o hello.wav     # needs a TTS model served
-yunshu transcribe hello.wav                       # needs an ASR model
+yunshu speak "Hello from Yunshu" -o hello.wav
+yunshu transcribe hello.wav
 yunshu ocr page.png
 yunshu embed "a sentence"
-yunshu rerank "query" "doc one" "doc two" --top-n 1
+yunshu rerank "query" "first document" "second document" --top-n 1
 ```
 
-</Step>
-</Steps>
+## Control how video is read
 
-For Realtime over WebSocket or WebRTC see [Transports](/docs/guides/transports). Ephemeral client secrets come from `POST /v1/realtime/client_secrets`.
+Yunshu picks frames from a video. More frames give more detail and a longer wait.
 
-## Limits
-
-- Prefix reuse depends on the cache layout. Gemma 4 has scoped exact-window restore receipts; do not infer support for every rotating-cache model.
-- Qwen3-Omni repeated-image prefix reuse has scoped hit and miss parity receipts; combined image and audio cache reuse is unverified. See [Model support](/docs/guides/model-support).
-
-## Video and media limits
-
-A `video_url` part is sampled off the MLX thread. Qwen3-VL processors receive native video tensors and timestamps; other processors receive frame images. Mixed image and video input uses frame images.
-
-| Setting | Default | Effect |
+| Setting | Default | Meaning |
 |---|---|---|
-| `YUNSHU_VIDEO_FPS` | `0` | Use the processor's frame rate; Qwen3-VL uses 2 fps. |
-| `YUNSHU_VIDEO_MAX_FRAMES` | `0` | Use the processor's limit; Qwen3-VL permits 768. |
-| `YUNSHU_VIDEO_DECODE_MB` | `512` | Bound decoded RGB frames in MiB; reduce the sampled count to fit. |
-| `YUNSHU_MEDIA_MAX_VIDEO_BYTES` | `104857600` | Maximum referenced video bytes. |
-| `YUNSHU_MEDIA_MAX_IMAGE_BYTES` | `26214400` | Maximum referenced image bytes. |
+| `YUNSHU_VIDEO_FPS` | `0` (model's own) | frames per second |
+| `YUNSHU_VIDEO_MAX_FRAMES` | `0` (model's own) | most frames from one video |
+| `YUNSHU_VIDEO_DECODE_MB` | `512` | memory for decoded frames. Fewer frames are taken to fit. |
+| `YUNSHU_MEDIA_MAX_VIDEO_BYTES` | `104857600` | largest video fetched from an address |
+| `YUNSHU_MEDIA_MAX_IMAGE_BYTES` | `26214400` | largest picture fetched from an address |
 
-Qwen3.5-family models accept images and video but refuse audio input. Gemma 4 and Qwen3-Omni accept audio where their processors support it. `glm_ocr`, `phi3_v`, `florence2` and `moondream` use only the first image. Per-request LoRA is refused on VLM rows.
+## Get one vector per token
 
-## Retrieval token tasks
-
-BGE-M3 checkpoints with `sparse_linear` or `colbert_linear` heads support `/pooling` and `/v1/pooling`. `token_classify` returns per-token sparse scores; `token_embed` returns normalized ColBERT vectors. Safetensors heads take precedence over `.pt` (which needs PyTorch and is read on CPU with `weights_only=True`). Missing heads return `400`.
+BGE-M3 models that include the ColBERT or sparse parts also answer on `/v1/pooling`.
 
 ```json
-{"model":"bge-m3","input":["A cat on a windowsill."],"task":"token_embed","encoding_format":"float"}
+{"model": "bge-m3", "input": ["A cat on a windowsill."], "task": "token_embed"}
 ```
 
-At most 32 nonempty texts of 8192 characters are accepted; `token_embed` has a combined 32768-character cap. Token-id input, base64 token output and the plugin task are unavailable. Dense sentence vectors remain on `/v1/embeddings`.
+`token_embed` returns a vector for each token and `token_classify` returns a weight for each. One request takes up to 32 texts of 8192 characters. For `token_embed` they share 32,768 characters. A model without these parts gives a `400`.
 
-## Memory
+## What works with what
 
-Weights are only part of the required memory: activations and caches grow with input length and resolution. Qwen-Image 2.1 has about 31 GB of bf16 weights on disk. MiniMax-H3 releases its approximately 30 GB text encoder before the 20.5 GB denoising phase; video and audio decoders (about 5 GB and 0.6 GB) run separately. Only one video generation runs at once. Check fit with `yunshu doctor -m <model>` or the console Models page.
+In this table, `engaged` means it works, `partial` works in some cases, `missing` does not, and `na` does not apply.
 
 {/* BEGIN model-table:modality */}
 | feature | image | video | audio in | omni speech | OCR |
@@ -91,3 +118,9 @@ Weights are only part of the required memory: activations and caches grow with i
 | MoE expert streaming (`expert_stream`) | partial | partial | na | engaged | na |
 | per-request LoRA (`lora_adapters`) | missing | missing | na | na | na |
 {/* END model-table:modality */}
+
+## Next
+
+- [Model support](/docs/guides/model-support)
+- [Video](/docs/guides/media-and-agent)
+- [Realtime](/docs/api/realtime)

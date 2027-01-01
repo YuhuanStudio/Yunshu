@@ -1,86 +1,95 @@
 ---
 title: 前綴快取
-description: 自動前綴快取（APC）如何儲存精確 checkpoint、以 token 與媒體作為 key、溢寫到 SSD，以及為什麼命中回傳的 token 與冷預填相同。
+description: Yunshu 怎麼把模型讀過的內容保留在記憶體和磁碟上，讓越來越長的對話不必每次從頭讀起。
 ---
 
-本頁說明 batch runner 上前綴快取的內部機制。面向用戶端的部分（usage 欄位、`cache_control`、標頭）請見[提示快取](/docs/guides/prompt-caching)，這裡不重複。
+每一回合，整段對話都會完整重送一次。前綴快取保留模型讀過的部分，所以只需要讀新增的內容。它預設開啟，你的用戶端不用改。請求欄位與用量數字請看[提示詞快取](/docs/guides/prompt-caching)。
 
-## 它做什麼
+## 存了什麼
 
-新提示的開頭與先前某個提示相同時，引擎會還原該前綴儲存的狀態，只對其餘部分做預填。這個狀態是**精確 checkpoint**：注意力 KV，加上混合模型（例如混合注意力與 GatedDeltaNet 層的 Qwen3.5 系列）的遞迴狀態，兩者都在同一個 token 位置。checkpoint 只有以完全相同 token 開頭的提示才能重用。
+快取裡放的是**檢查點**。檢查點是模型讀完提示詞前 *n* 個 token 後的狀態副本：KV 快取，混合架構的模型還包括一份累積的摘要狀態。之後的提示詞只有在開頭正好是這 *n* 個 token 時才能使用它。
 
-- **Key。** 文字以 token id 作為 key。影像輸入以像素值的雜湊作為 key（`BatchRunner._image_hash`，由來源影像摘要而來），音訊以其特徵作為 key，所以同一張圖會重用快取，不同的圖則不會。
-- **切點。** 在合格的 split-invariant 路徑上，提示分段與 checkpoint 都切在絕對 64 token 的邊界，使冷執行與快取執行處理相同的分段。見[預填與預演](/docs/internals/prefill-and-rehearsal)。
-- **策略**（`python/yunshu_engine/apc_manager.py`，`YunshuAPCManager`）：以位元組預算限制 RAM；請求的 checkpoint 會取代先前屬於其前綴的 checkpoint，所以長對話只保留一份；系統回合結尾（系統提示加工具清單）依每個不同的 head 各自保留為獨立的 head checkpoint，同一專案的新對話可重用它。
-- **層級。** HOT 是全精度 RAM。WARM 是選用的緊湊 RAM 形式（`apc_warm.py`）。SSD 是持久層（`apc_storage.py`）；還可再加入其他目錄作為較低的儲存層。
+引擎自己決定在哪裡存檢查點，常見的位置有：
+
+- 提示詞結尾；
+- 系統提示詞與工具清單的結尾，同一個專案開新對話時可以從這裡接；
+- 最新一回合的開頭；
+- 最近兩個提示詞開始出現差異的地方。
+
+同一段對話的新檢查點會取代作為它開頭的舊檢查點。用戶端也可以用 `cache_control` 自己指定位置。
+
+## 怎樣算同一段
+
+比對的是 token ID，不是文字。只要前面某個 token 變了（例如系統提示詞裡的時間戳記），它之後的內容都算新的。
+
+快取另外會區分：
+
+- 不同的模型與不同的 processor 檔案；
+- 不同的 LoRA adapter；
+- 不同的 `cache_salt`。
+
+圖片以內容為準。兩個提示詞的共同前綴最多到第一張不一樣的圖片為止。
+
+## 檢查點放在哪裡
 
 ```mermaid
 flowchart LR
-  P["New prompt"] --> L["Lookup longest checkpoint prefix"]
-  L -->|"HOT"| H["Clone from RAM"]
-  L -->|"WARM"| W["Decode into HOT"]
-  L -->|"SSD"| S["Read from disk"]
-  L -->|"none"| X["Full prefill"]
-  H --> R["Prefill the rest"]
+  P["新的提示詞"] --> L["找出最長的已存前綴"]
+  L --> H["RAM"]
+  L --> W["壓縮的 RAM（選用）"]
+  L --> S["SSD"]
+  H --> R["只讀剩下的部分"]
   W --> R
   S --> R
-  X --> R
-  R --> N["Store new checkpoints"]
-  N --> E["RAM evicts to WARM or SSD"]
+  R --> N["存入新的檢查點"]
 ```
 
-查詢會在所有層級中挑成本最低的候選，再只預填沒有任何 checkpoint 涵蓋的部分。
+- **RAM**：放可以直接使用的檢查點。
+- **壓縮的 RAM**：預設關閉。`YUNSHU_APC_WARM=lossless` 會把被淘汰的檢查點無損壓縮後留在記憶體。
+- **SSD**：預設開啟，位置是 `~/.yunshu/cache/apc`。檢查點一存入就寫到磁碟，重新啟動後還在。
 
-## 設計
+只有當載入比重新讀 token 划算時，才會用到下層。`YUNSHU_APC_DISK_TIERS` 可以再加其他資料夾，例如外接磁碟。檢查不過的檔案會被刪掉，那段 token 重新讀。
 
-精確提示檢查點還原的是儲存的陣列。預設 `YUNSHU_NEXT_TURN_PREFILL=decode` 另外重用回覆的解碼快取，下一輪數值可能與冷重算不同。請見[預填與回覆重用](/docs/internals/prefill-and-rehearsal)。
+模型檔案一改，磁碟上就使用另一組項目，所以換過的 checkpoint 不會沿用舊狀態。
 
-自動 RAM 預算為扣除權重及系統／啟用值保留空間後的一半，最多為整機四分之一；有可用 SSD 時上限 1 GiB，沒有時可增至 32 GiB。不到 1 GiB 就停用。明確的 `YUNSHU_APC_MEMORY_GB` 是所有已載入模型共用的總預算。
+## 佔多少記憶體
 
-SSD 預設開啟。檢查點依模型檔案與運算設定區分命名空間，損壞的項目會丟棄。查找依還原成本加上剩餘預填成本選擇。
+預設的 RAM 額度，是扣掉模型權重和系統保留量之後剩下的一半。有可用的 SSD 層時最多 1 GiB，沒有時可到 32 GiB。不足 1 GiB 就不開快取。`YUNSHU_APC_MEMORY_GB` 可以自己設定額度，所有已載入的模型共用。
 
-## 保證
+SSD 層使用所在磁碟的四分之一，最多 64 GiB。
 
-- **切分不變預填的精確提示檢查點。** 命中會精確還原儲存的 checkpoint，而在 split-invariant 路徑上冷預填使用的分段相同，所以 token 一致。`tests/unit/test_apc_identity_probe.py` 與 `tests/unit/test_apc_canonical_prefill.py` 涵蓋此項，快取工作的輸出一致性檢查也比較了 HOT、WARM-lossless、SSD 與冷請求的 greedy 文字。
-- **WARM lossless 與 SSD 位元精確。** SSD 層永遠儲存精確狀態，即使 WARM 是有損的。損毀或檢查碼驗證失敗的條目會被丟棄，查詢會落到下一層或重算。
-- **有損需明確啟用。** `YUNSHU_APC_WARM=int8` 或 `int4` 會量化 WARM 層的 K/V，且永遠不會成為預設。
-- **磁碟安全。** 一個預算涵蓋整個快取根目錄；過期的命名空間優先清除；保留剩餘空間下限；寫入錯誤只丟棄該 checkpoint，不影響進行中的請求。
+記憶體吃緊時，最近 30 分鐘（`YUNSHU_APC_CONVERSATION_IDLE_S`）內有活動的對話，其最新檢查點最後才淘汰。如果連把檢查點還原回記憶體的空間都沒有，就放棄還原，重新讀提示詞。
 
-## 設定
+## 回覆也會快取
 
-| 設定 | 預設 | 作用 |
-|---|---|---|
-| `YUNSHU_APC_MEMORY_GB` | 推算（見上） | RAM 預算（GiB）；`0` 停用快取 |
-| `YUNSHU_APC_DISK` | 開啟 | SSD 層；`0` 表示僅用 RAM |
-| `YUNSHU_APC_DISK_GB` | 磁碟區的四分之一，最多 64 GiB | 整個快取目錄的容量上限 |
-| `YUNSHU_APC_WARM` | `off` | `lossless`、`int8` 或 `int4` 緊湊 RAM 層 |
-| `YUNSHU_APC_WARM_SHARE` | `0.4` | WARM 層佔 APC RAM 預算的比例 |
-| `YUNSHU_APC_DISK_TIERS` | 未設定 | 較低的儲存層，`PATH[@GiB],...` |
+預設情況下，回覆寫完時會把產生它的 KV 快取存起來，下一回合只需要讀你的新訊息。這份狀態來自解碼，數值上可能和重新讀一遍回覆不同。詳見[預填與回覆重用](/docs/internals/prefill-and-rehearsal)。
+
+## 確認有沒有用到快取
+
+每個回覆都會說明有多少內容來自快取：
+
+```bash
+curl -s -D - http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"YOUR_MODEL","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+看本文裡的 `usage` 與 `x_yunshu.cache`，以及 `X-Yunshu-Cached-Tokens`、`X-Yunshu-Cache-Tier` 標頭。層級是 `ram`、`warm`、`ssd` 或 `none`。
+
+主控台的「快取」頁面和 `GET /v1/yunshu/cache` 會列出項目。`yunshu cache status` 顯示磁碟上有什麼，`yunshu cache gc --apply` 清掉殘留檔案。
+
+## 單一請求不寫入快取
+
+產生標題之類的一次性請求，請送 `X-Yunshu-Cache-Store: off`。它仍然可以使用已存的檢查點，但不會新增。
 
 ## 限制
 
-快取支援依快照與還原能力判斷，不依家族名稱。視窗、池化與複合快取在每個元件都可精確還原時可用；Gemma 4 與 DeepSeek-V4 有這樣的計畫。無法複製的快取類別不使用 APC，載入時會回報原因。
+- 模型的快取每個部分都能精確複製與還原，才會啟用前綴快取。不行的話，載入記錄會說明原因。
+- 在 Apple 的虛擬化 Metal 上（macOS 虛擬機器）不啟用快取。
+- 壓縮層的 `int8`、`int4`，以及 `bf16` 以外的 `YUNSHU_KV_PRECISION`，都可能改變輸出，預設關閉。
+- 用量化 KV 解碼出來的回覆快取不會存下來。
 
-命中需要完全相同的 token 與媒體前綴。提示前段改變會使後段前綴失效。Apple Paravirtual Metal 在 generic layer 執行，不使用 APC。
-
-## 如何驗證
-
-```bash
-uv run pytest tests/unit/test_apc_manager.py tests/unit/test_apc_warm.py tests/unit/test_apc_storage.py -q
-yunshu cache status
-```
-
-`yunshu cache status` 顯示磁碟上有什麼，`GET /v1/yunshu/cache`（以 `limit`（預設 500，上限 5000）與 `offset` 分頁）與主控台 Cache 頁面顯示條目、層級與命中。每個回應都在 `x_yunshu.cache.tier` 說明由哪一層服務。快取精確（cache-exact）規則是[驗證](/docs/developers/verification)所述檢查之一。
-
-## 精度與請求控制
-
-`YUNSHU_KV_PRECISION=bf16` 是預設。`int8` 在支援的 packed、dense 與 generic layer 節省解碼 KV 記憶體；generic layer 會反量化供上游注意力使用。Flash-Next 拒絕量化 KV。純文字的 `auto`、`q2`、`q3` 與 `q4` 是品質選項；`qwen2` 因實測品質損失拒絕 2–4-bit KV。不儲存量化回覆快取。
-
-`X-Yunshu-Cache-Store: off` 跳過儲存但仍查找。`cache_salt` 在 Chat Completions、Completions、Responses 與 Messages 中隔離快取；使用 `previous_response_id` 時必須再次傳入。
-
-非串流回應提供 `X-Yunshu-Cache-Tier`、`X-Yunshu-Cache-Reload-Ms` 和 `x_yunshu.cache`：層級為 `ram`、`warm`、`ssd` 或 `none`，附快取 token 數及載入時間。額外儲存層也回報裝置。`yunshu cache status` 檢查磁碟，`yunshu cache gc` 列出清理候選，`--apply` 才刪除。
-
-所有已載入模型共用 RAM 預算。背景檢查點先讓位，其次是閒置超過 `YUNSHU_APC_CONVERSATION_IDLE_S` 的對話。儲存的檢查點必須為下一輪 KV 與預填工作區留空間；`YUNSHU_APC_RESERVE_GB` 可覆寫保留量。
+## 各類模型的支援
 
 {/* BEGIN model-table:kv */}
 | feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
@@ -92,6 +101,7 @@ yunshu cache status
 | ragged KV decode attention (`ragged_kv`) | engaged | na | na |
 | per-request cache-store opt-out (`cache_store_opt_out`) | engaged | engaged | engaged |
 {/* END model-table:kv */}
+## 設定
 
 {/* BEGIN model-table:settings-kv */}
 | setting | default | choices | stability |
@@ -101,3 +111,5 @@ yunshu cache status
 | `YUNSHU_APC_WARM` | `off` | `off`, `lossless`, `int8`, `int4` | stable |
 | `YUNSHU_APC_MEMORY_GB` | unset |  | stable |
 {/* END model-table:settings-kv */}
+
+程式在 `python/yunshu_engine/apc_manager.py`、`apc_storage.py`、`apc_warm.py` 與 `apc/`。

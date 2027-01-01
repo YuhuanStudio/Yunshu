@@ -1,9 +1,42 @@
 ---
-title: Gemini
-description: /v1beta 下与 Google Gemini API 兼容的路由，让 Gemini SDK 与 Gemini CLI 能直接连到 Yunshu，并精确列出哪些是真实支持、哪些不是。
+title: Gemini API
+description: 用 Google 的 Gemini SDK 和 Gemini CLI 使用你 Mac 上的模型。
 ---
 
-Yunshu 在 `/v1beta` 下提供 Gemini API，因此为它编写的工具（`google-genai` SDK 与 Gemini CLI）可以指向这个服务器。请求会先转成 chat completions 的形状，并在进程内交给 chat 路由执行，所以模型路由、认证、配额、前缀缓存、工具调用与受限解码的行为与 OpenAI 路由完全一样；响应再写成 `GenerateContentResponse` 对象。非流式响应就是流式的折叠结果。
+Yunshu 在 `/v1beta` 下支持 Gemini API，为 Gemini 编写的程序可以改用你自己的模型。不会向 Google 发送任何内容。
+
+## 发送请求
+
+<Tabs items={["Python", "curl"]}>
+<Tab value="Python">
+
+```python
+from google import genai
+
+client = genai.Client(api_key="not-needed", http_options={"base_url": "http://localhost:8000"})
+reply = client.models.generate_content(model="mlx-community/Qwen3.5-9B-MLX-4bit", contents="Say hi")
+print(reply.text)
+```
+
+</Tab>
+<Tab value="curl">
+
+```bash
+curl "http://localhost:8000/v1beta/models/mlx-community/Qwen3.5-9B-MLX-4bit:generateContent" \
+  -H "Content-Type: application/json" \
+  -d '{"contents": [{"parts": [{"text": "Say hi"}]}]}'
+```
+
+</Tab>
+</Tabs>
+
+服务器没有密钥时，`api_key` 随便填。有的话，用 `x-goog-api-key` 或 `Authorization: Bearer` 带上。这些路由也接受 `?key=`，日志里会把密钥遮掉。
+
+### 配合 Gemini CLI
+
+把 `GOOGLE_GEMINI_BASE_URL` 设为 `http://localhost:8000`、设置 `GEMINI_API_KEY`，并把 CLI 的 `security.auth.selectedType` 选为 `gemini-api-key`。
+
+## 可调用的功能
 
 <Endpoint method="POST" path="/v1beta/models/{model}:generateContent" />
 <Endpoint method="POST" path="/v1beta/models/{model}:streamGenerateContent" />
@@ -13,36 +46,35 @@ Yunshu 在 `/v1beta` 下提供 Gemini API，因此为它编写的工具（`googl
 <Endpoint method="GET" path="/v1beta/models" />
 <Endpoint method="GET" path="/v1beta/models/{model}" />
 
-<Callout type="info">
-密钥可放在 `x-goog-api-key`、`Authorization: Bearer ...`，或（仅限 Gemini 路径）`?key=...`。查询字符串中的密钥在所有服务器日志中都会被遮蔽。拒绝与错误使用 Google 的格式 `{"error": {"code", "message", "status"}}`。模型名称可带 `models/` 前缀。流式加上 `?alt=sse` 时为 server-sent events，否则为 JSON 数组。
-</Callout>
+`streamGenerateContent` 加 `?alt=sse` 时发送 SSE 事件，不加则返回 JSON 数组。`countTokens` 计算提示词的 token。向量路由需要向量模型，只接受文本。模型列表支持 `pageSize` 和 `pageToken`。
 
-## 真实支持的部分
+## 请求可以放什么
 
-| 路由 | 状态 | 行为 |
-| --- | --- | --- |
-| `POST .../{model}:generateContent` | <Support status="supported">真实</Support> | `contents` 支持 `text`、`thought`、`inlineData`（图片、音频、视频）、`fileData`（http(s) 与 data URI）、`functionCall`、`functionResponse`；`systemInstruction`；`tools.functionDeclarations`；`toolConfig.functionCallingConfig`（`AUTO`、`NONE`、`ANY`，指定单个允许名称则强制调用该函数）；`generationConfig`（`temperature`、`topP`、`topK`、`maxOutputTokens`、`stopSequences`、`seed`、`presencePenalty`、`frequencyPenalty`、`responseMimeType` 搭配 `responseSchema` 或 `responseJsonSchema`、`responseLogprobs`、`thinkingConfig.thinkingBudget`、`thinkingLevel`、`includeThoughts`）。`usageMetadata` 将思考 token 与候选分开计算。 |
-| `POST .../{model}:streamGenerateContent` | <Support status="supported">真实</Support> | 相同请求，以 `GenerateContentResponse` 分块流式返回。 |
-| `POST .../{model}:countTokens` | <Support status="supported">真实</Support> | 按聊天模板计算 `contents`（及 `generateContentRequest`）的 token 数。 |
-| `POST .../{model}:embedContent`、`:batchEmbedContents` | <Support status="supported">真实支持</Support> | 返回嵌入向量；需要嵌入模型。 |
-| `GET /v1beta/models`、`GET /v1beta/models/{model}` | <Support status="supported">真实</Support> | `name`、`baseModelId`、`inputTokenLimit`、`supportedGenerationMethods`。 |
-| `candidateCount` 不为 1 | <Support status="unsupported">400</Support> | 每个请求只有一个候选。 |
-| `safetySettings` | <Support status="partial">接受但忽略</Support> | 不运行安全分类器，因此不会返回 `safetyRatings`。 |
-| `cachedContent` | <Support status="unsupported">400</Support> | 自动前缀缓存已经做了这件事。 |
-| `googleSearch`、`urlContext`、`codeExecution` | <Support status="supported">真实</Support> | 由本服务的自有工具执行，并以 Gemini 的形状返回：`groundingMetadata`、`urlContextMetadata`、`executableCode` / `codeExecutionResult` 部件。流式响应在工具循环结束后按部件逐块返回。`codeExecution` 需要 `YUNSHU_CODE_EXECUTION`。 |
-| `googleMaps`、`fileSearch`、`computerUse`、`retrieval`、`mcpServers` 等其他托管工具 | <Support status="unsupported">400</Support> | 错误中会指出名称。 |
+| 请求内容 | 支持项 |
+|---|---|
+| `contents` | 文本、思考、`inlineData`（图片、音频、视频、PDF、文本文件）、`fileData`（http 与 data URI）、`functionCall`、`functionResponse`。 |
+| `systemInstruction` | 文本。 |
+| `tools` | `functionDeclarations`、`googleSearch`、`urlContext`、`codeExecution`。 |
+| `toolConfig` | 模式 `AUTO`、`NONE`、`ANY`、`VALIDATED`，以及 `allowedFunctionNames`。 |
+| `generationConfig` | `temperature`、`topP`、`topK`、`maxOutputTokens`、`stopSequences`、`seed`、`presencePenalty`、`frequencyPenalty`、`responseMimeType`、`responseSchema`、`responseJsonSchema`、`responseLogprobs`、`logprobs`、`thinkingConfig`。 |
 
-## 客户端
+`responseMimeType` 可用 `text/plain`、`application/json`、`text/x.enum`。`thinkingConfig` 中 `thinkingBudget: 0` 关闭思考，正数限制长度，`thinkingLevel` 调整强度。加 `includeThoughts` 才会看到思考内容。
 
-Gemini CLI 用 `GOOGLE_GEMINI_BASE_URL` 指向服务器、设置 `GEMINI_API_KEY`，并将 `security.auth.selectedType` 设为 `gemini-api-key` 即可使用。实机测试（Qwen2.5-3B-Instruct-4bit）涵盖原始 HTTP、`google-genai` 3.6.1（生成、流式、用量、函数调用、JSON schema 输出、token 计数）与 Gemini CLI 0.71.0 headless，15 项全部通过。
+`googleSearch` 和 `urlContext` 使用 Yunshu 的[网页搜索](/docs/guides/web-search)，`codeExecution` 使用[代码执行](/docs/guides/code-execution)（要先开启）。回复会带 `groundingMetadata`、`urlContextMetadata` 或代码部分。这类流式回复要等工具跑完才开始。
 
-```python
-from google import genai
+## 不支持的功能
 
-client = genai.Client(
-    api_key="ysk-...",
-    http_options={"base_url": "http://localhost:8000"},
-)
-reply = client.models.generate_content(model="my-model", contents="Say hi")
-print(reply.text)
-```
+下列项目会返回 `400` 并说明原因：
+
+- `candidateCount` 不是 1。
+- `cachedContent`。Yunshu 会自动复用读过的内容。
+- 文本以外的 `responseModalities`，以及 `speechConfig`。请用[音频](/docs/api/audio)和[图片](/docs/api/images) API。
+- 其他托管工具，例如 `googleMaps`、`fileSearch`、`computerUse`、`retrieval`、`mcpServers`。
+
+`safetySettings` 接受但不起作用，因为没有安全过滤器，也不返回 `safetyRatings`。错误用 Google 的格式 `{"error": {"code", "message", "status"}}`。
+
+## 接下来
+
+- [连接客户端](/docs/guides/clients)
+- [网络搜索与抓取](/docs/guides/web-search)
+- [Chat Completions](/docs/api/chat-completions)

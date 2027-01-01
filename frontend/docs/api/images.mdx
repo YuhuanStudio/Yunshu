@@ -1,144 +1,39 @@
 ---
-title: Images and OCR
-description: OpenAI-style image generation, edits and variations from a local diffusion model, plus a Yunshu OCR endpoint for extracting text from images.
+title: Images and video
+description: Make and edit pictures, and make short videos, with OpenAI's image and video routes.
 ---
 
-This page covers two groups of routes. The image routes follow the OpenAI `/v1/images/*` dialect and run a local Z-Image style diffusion pipeline. `POST /v1/ocr` is a Yunshu route (not part of the OpenAI API) that turns an uploaded image into text with an OCR model or any loaded vision-language model.
+These routes make pictures and videos on your Mac. Pictures follow OpenAI's Images API, and videos follow OpenAI's Videos API.
+
+You need an image model, or MiniMax-H3 for video. The [pictures guide](/docs/guides/pictures) says which models to get and what to install. If you serve several models, `model` picks one.
 
 <Endpoint method="POST" path="/v1/images/generations" />
-<Endpoint method="POST" path="/v1/images/generations/stream" />
 <Endpoint method="POST" path="/v1/images/edits" />
 <Endpoint method="POST" path="/v1/images/variations" />
-<Endpoint method="POST" path="/v1/ocr" />
+<Endpoint method="POST" path="/v1/images/generations/stream" />
+<Endpoint method="POST" path="/v1/videos" />
+<Endpoint method="GET" path="/v1/videos" />
+<Endpoint method="GET" path="/v1/videos/{video_id}" />
+<Endpoint method="GET" path="/v1/videos/{video_id}/content" />
+<Endpoint method="DELETE" path="/v1/videos/{video_id}" />
+<Endpoint method="POST" path="/v1/videos/{video_id}/remix" />
 
-<Callout type="info">
-Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. Image generation needs an image model to be loaded (see [Models](/docs/getting-started/models)); the optional `imagegen` extra provides the extra dependencies.
-</Callout>
-
-## Image generation
-
-`POST /v1/images/generations` takes a JSON body.
-
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `prompt` | string | yes | Text prompt. Must not be blank. | supported |
-| `model` | string | no | Image model id. Default `Z-Image-Turbo-mflux-4bit`. If it does not match a loaded image model but exactly one image model is loaded, that one is used. | supported |
-| `n` | integer | no | 1 to 10, default 1. Images are generated one after another. | supported |
-| `size` | string | no | `WIDTHxHEIGHT`, default `1024x1024`. Both sides must be between 64 and 2048 and multiples of 64. | supported |
-| `response_format` | string | no | `b64_json` (default) or `url`. | supported |
-| `num_inference_steps` | integer | no | 1 to 100. Unset: the model's own default (Z-Image Turbo 4, Qwen-Image 40). | extension |
-| `seed` | integer | no | Image `i` uses `seed + i`. Without a seed each image gets a fresh random seed. | extension |
-| `control_image` | string | no | Base64 image (a `data:` URL prefix is allowed) used as a control signal. | extension |
-| `control_scale` | number | no | 0 to 2; unset, the model's own (Z-Image 0.9, Qwen-Image 0.8). Only used with `control_image`. | extension |
-| `preview_interval` | integer | no | Streaming route only: emit a decoded preview every N steps (0 = off). | extension |
-| `embed_metadata` | boolean | no | Write the settings that made the picture (prompt, negative prompt, seed, steps, guidance, size, model, LoRAs) into the picture: a `parameters` text chunk plus the exact recipe as JSON, EXIF for `jpeg` / `webp`. Off unless asked — that text travels with a file somebody shares. `YUNSHU_IMAGE_METADATA` sets the default. | extension |
-| `output_format` | string | no | `png` (default), `jpeg` or `webp`; `output_compression` (0 to 100) goes with the last two. | supported |
-| `quality` | string | no | `low` to `max`: scales the model's step count when you give none. | supported |
-| `stream`, `partial_images` | boolean, integer | no | Picture events as OpenAI streams them; halfway pictures where the model can decode them. | supported |
-| `background` | string | no | `transparent` for models with an alpha channel (Qwen-Image 2.1). | supported |
-| `style`, `input_fidelity` and other fields no model has | | no | A `400` that names the field. | refused |
-
-The response is PNG data unless `output_format` asks for `jpeg` or `webp`:
-
-```json
-{
-  "created": 1767225600,
-  "data": [
-    { "b64_json": "iVBORw0KGgo..." }
-  ]
-}
-```
-
-With `response_format: "url"`, each item has `url` set to a `data:image/png;base64,...` URI (plus `b64_json`). Yunshu does not host generated files, so `url` is never an http link.
-
-### Streaming generation
-
-`POST /v1/images/generations/stream` takes the same body and returns `text/event-stream`. Each event is a `data:` line with a JSON object and no `event:` name:
-
-| Event shape | Meaning |
-| --- | --- |
-| `{"step", "total_steps", "progress", "is_final": false}` | Denoising progress. |
-| `{"step", "total_steps", "progress", "image", "is_final": false, "is_preview": true}` | Progress with a base64 PNG preview (only when `preview_interval` is above 0). |
-| `{"step", "progress": 1.0, "image", "is_final": true}` | Final image as base64 PNG. Followed by `data: [DONE]`. |
-| `{"type": "cancelled"}` | Request cancelled (for example by `POST /v1/cancel`), followed by `[DONE]`. |
-| `{"error": {"message", "type"}}` | Failure after the stream started, followed by `[DONE]`. |
-
-The streaming route produces a single image; `n` and `control_image` are not used by it.
-
-## Edits and variations
-
-`POST /v1/images/edits` and `POST /v1/images/variations` accept either `multipart/form-data` (what the OpenAI SDKs send: an `image` file plus text fields) or JSON with a base64 `image`. Only the first `image` file is read on a mask edit; further files are reference images for models that take them. Images larger than 25 MB return `413`.
-
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `image` | file or base64 string | yes | Source image. | supported |
-| `prompt` | string | edits: yes | Edit instruction. Variations have no `prompt` field (any value is ignored). | supported |
-| `model` | string | no | As for generations. | supported |
-| `n` | integer | no | 1 to 10, default 1. | supported |
-| `size` | string | no | As for generations. | supported |
-| `response_format` | string | no | `b64_json` (default) or `url` (a data URI, without `b64_json`). | supported |
-| `num_inference_steps`, `seed` | | no | As for generations. | extension |
-| `denoise_strength` | number | no | 0 to 1, also read as `strength`. How far the result moves from the source: edits default 0.6 (Qwen-Image edits by instruction and keeps the source unless asked), variations 0.45. | extension |
-| `mask` | file or base64 string | no | Edits only. A PNG the size of `image` whose transparent areas are painted anew from the prompt; the rest is kept. Models that cannot inpaint answer `400`. | supported |
-
-A field these routes do not read is a `400` that names it.
-
-Edits without a `mask` are image-to-image: the source image is the starting point and `denoise_strength` sets how far the result may move away from it. With a `mask`, only its transparent areas change (`denoise_strength` defaults to 1). `negative_prompt` and `guidance_scale` answer `400` on a model that runs without guidance.
-
-## OCR
-
-`POST /v1/ocr` takes `multipart/form-data`.
-
-| Parameter | Type | Required | Description |
-| --- | --- | --- | --- |
-| `file` | file | yes | Image, at most 10 MB. PNG, JPEG, WebP, TIFF and BMP are read; the file is verified with Pillow and a non-image returns `400`. |
-| `model` | string | no | OCR or VLM model id. Empty means the first loaded OCR engine. |
-| `task` | string | no | `text` (default), `formula` or `table`. |
-| `language` | string | no | A hint that steers the output language. No language detection is performed. |
-
-Engine selection: a loaded OCR-type model (for example a GLM-OCR checkpoint) is used first. If there is none, the request falls back to a loaded vision-language model with a text-recognition prompt. With neither, the server returns `503`.
-
-```json
-{
-  "text": "Invoice 2026-001\nTotal: 120.00",
-  "model": "mlx-community/GLM-OCR-bf16",
-  "confidence": null,
-  "language": null,
-  "task": "text",
-  "prompt_tokens": 312,
-  "completion_tokens": 18,
-  "usage": {
-    "prompt_tokens": 312,
-    "completion_tokens": 18,
-    "total_tokens": 330,
-    "image_tokens": 290
-  }
-}
-```
-
-`confidence` is always `null`: neither path produces a confidence score. `language` echoes your hint on the VLM fallback and is `null` on the OCR-engine path.
-
-## Examples
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+## Try it
 
 ```bash
 curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
-  -d '{"model": "Z-Image-Turbo-mflux-4bit", "prompt": "a red bicycle in the rain", "size": "1024x1024", "seed": 7}' \
-  | python3 -c "import sys,json,base64; open('out.png','wb').write(base64.b64decode(json.load(sys.stdin)['data'][0]['b64_json']))"
-
-curl http://localhost:8000/v1/images/edits \
-  -F image=@out.png \
-  -F prompt="make it night" \
-  -F denoise_strength=0.6
-
-curl http://localhost:8000/v1/ocr -F file=@receipt.png -F task=text
+  -d '{"model": "Z-Image-Turbo-mflux-4bit", "prompt": "a red bicycle in the rain", "seed": 7}' \
+  | python3 -c "import sys,json,base64; open('bike.png','wb').write(base64.b64decode(json.load(sys.stdin)['data'][0]['b64_json']))"
 ```
 
-</Tab>
-<Tab value="Python">
+The server answers with the picture as base64:
+
+```json
+{ "created": 1767225600, "data": [ { "b64_json": "iVBORw0KGgo..." } ] }
+```
+
+The same with the OpenAI library:
 
 ```python
 import base64
@@ -146,74 +41,162 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
-img = client.images.generate(
-    model="Z-Image-Turbo-mflux-4bit",
-    prompt="a red bicycle in the rain",
-    size="1024x1024",
-    response_format="b64_json",
-)
-with open("out.png", "wb") as f:
-    f.write(base64.b64decode(img.data[0].b64_json))
-
-with open("out.png", "rb") as f:
-    edited = client.images.edit(
-        model="Z-Image-Turbo-mflux-4bit",
-        image=f,
-        prompt="make it night",
-        response_format="b64_json",
-    )
+reply = client.images.generate(model="Z-Image-Turbo-mflux-4bit", prompt="a red bicycle in the rain")
+open("bike.png", "wb").write(base64.b64decode(reply.data[0].b64_json))
 ```
 
-</Tab>
-<Tab value="JavaScript">
+## Make a picture
 
-```ts
-import OpenAI from "openai";
-import fs from "node:fs";
+`POST /v1/images/generations` takes JSON. A field that is not in this table is refused with `400`.
 
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "not-needed" });
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `prompt` | string | required | What to draw. |
+| `model` | string | `Z-Image-Turbo-mflux-4bit` | The image model. |
+| `n` | integer | `1` | `1` to `10` pictures, one after another. |
+| `size` | string | `1024x1024` | `WIDTHxHEIGHT`, each side 64 to 2048 in steps of 64. `auto` means `1024x1024`. |
+| `response_format` | string | `b64_json` | `url` puts a `data:` address in `url` too. |
+| `output_format` | string | `png` | `png`, `jpeg` or `webp`. |
+| `output_compression` | integer | `100` | `0` to `100`, for `jpeg` and `webp`. |
+| `quality` | string | `auto` | `low`, `medium`, `high`, `standard`, `hd`, `xhigh`, `max`. Scales the step count. |
+| `num_inference_steps` | integer | model's own | `1` to `100`. Overrides `quality`. |
+| `seed` | integer | random | Picture `i` uses `seed + i`. |
+| `background` | string | `auto` | `auto`, `opaque` or `transparent`. Transparent needs a model that can make it. |
+| `negative_prompt` | string | none | What to avoid. Needs a model that uses guidance. |
+| `guidance_scale` | number | model's own | How closely to follow the prompt. Needs a model that uses guidance. |
+| `enhance_prompt` | boolean | `false` | Let the model rewrite the prompt first, if it can. |
+| `control_image` | string | none | Base64 outline, depth or pose picture that shapes the result. |
+| `control_scale` | number | model's own | `0` to `2`, strength of `control_image`. |
+| `embed_metadata` | boolean | server setting | Write the prompt, seed, size and model into the file. |
+| `stream` | boolean | `false` | Send events instead of one answer. |
+| `partial_images` | integer | `0` | `0` to `3` rough previews, with `stream`. |
+| `preview_interval` | integer | `0` | Used only by the second streaming route below. |
 
-const img = await client.images.generate({
-  model: "Z-Image-Turbo-mflux-4bit",
-  prompt: "a red bicycle in the rain",
-  size: "1024x1024",
-  response_format: "b64_json",
-});
-fs.writeFileSync("out.png", Buffer.from(img.data[0].b64_json!, "base64"));
+- `moderation` accepts `auto` or `low` and changes nothing.
+- `user` and `safety_identifier` are accepted and ignored.
+- `style`, `input_fidelity`, `complexity`, `frame_count`, `frame_duration_ms`, `markup` and `svg` are refused.
+- A field the model cannot use, such as `negative_prompt` on Z-Image Turbo, answers `400`.
+- You can apply a LoRA by writing `<lora:name:0.7>` in the prompt.
+
+`GET /v1/models` lists what each image model takes, under `yunshu.request_parameters`.
+
+With `embed_metadata`, the prompt travels inside the file you share. It is off unless you ask or set `YUNSHU_IMAGE_METADATA`.
+
+## Edit a picture
+
+`POST /v1/images/edits` takes `multipart/form-data` as the OpenAI libraries send it, or JSON with a base64 `image`. Each uploaded picture is at most 25 MB.
+
+```bash
+curl http://localhost:8000/v1/images/edits \
+  -F image=@bike.png \
+  -F prompt="the same scene at night" \
+  -F model=Z-Image-Turbo-mflux-4bit
 ```
 
-</Tab>
-</Tabs>
+It takes the fields of the table above, except `control_image`, `control_scale` and `preview_interval`, plus:
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `image` | file or base64 | required | The picture to edit. |
+| `images` | list | none | Extra reference pictures as base64. In a form, send more `image` files. |
+| `mask` | file or base64 | none | Same size as `image`. Its transparent areas are repainted. |
+| `denoise_strength` | number | `0.6` | `0` to `1`, how far from the source. `strength` is the same field. |
+| `softness` | number | model's own | `0` to `1`, for upscaling models only. |
+| `size` | string | `1024x1024` | `auto` keeps the source size, fitted to the limits. |
+
+The model decides what an edit can do:
+
+- Z-Image redraws the source, guided by the prompt. It does not follow an instruction.
+- Qwen-Image 2.1 follows instructions and takes up to 10 pictures. It keeps the source unless you set `denoise_strength`.
+- An upscaling model needs no `prompt`.
+- With a `mask`, `denoise_strength` is `1` unless you set it. A mask takes no extra pictures.
+
+## Make variations
+
+`POST /v1/images/variations` redraws a picture without a prompt.
+
+```bash
+curl http://localhost:8000/v1/images/variations \
+  -F image=@bike.png \
+  -F model=Z-Image-Turbo-mflux-4bit
+```
+
+It takes `image`, `model`, `n`, `size`, `response_format`, `num_inference_steps` (default `4`), `seed`, `denoise_strength` (default `0.45`), `negative_prompt`, `guidance_scale`, `embed_metadata` and `user`. Any other field is refused, and `size` cannot be `auto`. The answer is always PNG.
+
+## What you get back
+
+`created` is a Unix time. Each item of `data` has `b64_json`. With `response_format: "url"`, generation items have both `url` and `b64_json`, and edit and variation items have only `url`. The `url` is a `data:` address, not a web link.
+
+## Streaming
+
+With `stream: true` on generations or edits, you get OpenAI's events. One stream makes one picture, so `n` must be `1`, and `control_image` is not allowed.
+
+- `image_generation.partial_image` or `image_edit.partial_image`, with `partial_image_index`. Only generations send these, and only when the model can show a halfway picture.
+- `image_generation.completed` or `image_edit.completed`.
+- `error`, if something fails after the start.
+
+Each event carries `b64_json`, `size`, `quality`, `background`, `output_format` and `created_at`.
+
+`POST /v1/images/generations/stream` is a second route that reports every step. It sends `data:` lines with `step`, `total_steps` and `progress`, then the finished PNG with `is_final: true`, then `[DONE]`. Set `preview_interval` to get a preview every N steps. This route makes one PNG and ignores `n`, `response_format`, `output_format`, `output_compression`, `quality` and `control_image`.
+
+## Make a video
+
+A video takes minutes, so the server answers at once and works in the background. Poll the video until its `status` is `completed`, then download it.
+
+```bash
+curl http://localhost:8000/v1/videos \
+  -H "Content-Type: application/json" \
+  -d '{"model": "MiniMax-H3", "prompt": "waves on a beach at sunset", "seconds": 5}'
+
+curl http://localhost:8000/v1/videos/video_0123456789abcdef01234567
+curl http://localhost:8000/v1/videos/video_0123456789abcdef01234567/content -o waves.mp4
+```
+
+```json
+{ "id": "video_0123456789abcdef01234567", "object": "video", "model": "MiniMax-H3", "status": "queued",
+  "progress": 0, "created_at": 1767225600, "completed_at": null, "expires_at": null, "error": null,
+  "seconds": "5", "size": "768x448", "remixed_from_video_id": null }
+```
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `prompt` | string | required | What happens in the clip. |
+| `model` | string | `MiniMax-H3` | The video model. |
+| `seconds` | number or string | `5` | `5` to `15`. |
+| `size` | string | `768x448` | Sides in steps of 32, at most 1,032,192 pixels in all. |
+| `seed` | integer | random | Repeats the same result. |
+| `num_inference_steps` | integer | `50` | `1` to `100`. |
+| `turbo` | boolean | `false` | Faster, with less detail. Needs the Turbo adapter in the model folder and takes 4 to 8 steps (default 6). |
+| `input_reference` | any | none | Making video from a picture is not available: `501`. |
+
+Other fields are ignored. The request can be JSON or a form.
+
+- `status` is `queued`, `in_progress`, `completed` or `failed`. `progress` goes from 0 to 100.
+- A failed video has `error.code`: `cancelled`, `invalid_request`, `out_of_memory` or `generation_failed`.
+- One video is made at a time.
+- `GET /v1/videos` lists them, newest first.
+- `GET /v1/videos/{video_id}/content` returns the MP4 with sound. Only `variant=video` exists. It answers `409` until the video is done.
+- `DELETE /v1/videos/{video_id}` stops and removes it. `POST /v1/cancel` with the video id also stops it.
+- `POST /v1/videos/{video_id}/remix` is not available and answers `501`.
+
+<Callout type="warn" title="Download your videos">
+The list of videos is lost when the server restarts. Only the 20 most recent finished videos are kept.
+</Callout>
 
 ## Errors
 
-Errors use the OpenAI envelope `{"error": {"message", "type", "param", "code"}}`.
-
 | Status | When |
 | --- | --- |
-| `400` | Blank `prompt` or `image`, `size` not parseable or not a multiple of 64 in 64 to 2048, invalid `response_format`, invalid base64, non-image OCR upload. |
-| `404` | No image generation model matches `model`, or the model is of a different modality. |
-| `413` | Image upload over 25 MB (OCR: over 10 MB). |
-| `501` | Generations only: the loaded image model uses a layout the pipeline cannot run (flat Lance/Wan style checkpoints). Edits and variations report this case as `500`. |
-| `503` | OCR: no OCR or vision-language model is loaded. |
-| `507` | Out of GPU memory. |
-| `500` | Generation, edit, variation or OCR failed. |
+| `400` | A missing or unknown field, a bad `size`, bad base64, or a field the model cannot use. |
+| `404` | No such model, or it does not make this kind of media. Also an unknown video. |
+| `409` | Video content asked for before it is ready. |
+| `413` | A picture over 25 MB, or a request over 32 MiB (`YUNSHU_MAX_REQUEST_SIZE`). |
+| `501` | The model cannot do what was asked, video from a picture, or remix. |
+| `503` | The model failed to load, or a package is missing. |
+| `507` | Not enough memory. |
 
-## Support
+## Next
 
-| Feature | Status |
-| --- | --- |
-| Text-to-image, `b64_json` and data-URI `url` | <Support status="supported">supported</Support> |
-| Streaming progress and previews | <Support status="extension">Yunshu extension</Support> |
-| Image edits and variations (image-to-image), mask inpainting | <Support status="supported">supported</Support> |
-| Hosted `url` links | <Support status="unsupported">data URIs only</Support> |
-| Control image guidance | <Support status="extension">Yunshu extension</Support> |
-| `gpt-image-1` options (`quality`, `background`, `output_format`) | <Support status="supported">supported</Support> |
-| Lance/Wan style image checkpoints | <Support status="unsupported">501</Support> |
-| OCR with OCR models or VLM fallback | <Support status="supported">supported</Support> |
-
-## Related
-
-- [Models](/docs/getting-started/models) for loading image and OCR models.
-- [Chat completions](/docs/api/chat-completions) for sending images to a vision-language model instead.
-- [Extensions](/docs/api/extensions) for cancelling running requests.
+- [Pictures guide](/docs/guides/pictures)
+- [OCR](/docs/api/ocr) to read text from a picture.
+- [Models](/docs/api/models)

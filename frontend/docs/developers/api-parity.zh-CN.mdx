@@ -1,46 +1,37 @@
 ---
-title: API 一致性矩阵
-description: 我们提供的 OpenAI 与 Anthropic API，每个请求或响应功能一行、每个路由与流式模式一列；可执行的 probe 让每个 engaged 格子都有证据，每个缺口都有计数。
+title: API 一致性
+description: "一张由测试把关的表，列出每个 API 路由支持什么。"
 ---
 
-API 层是四个 router，用不同的方言服务同一个引擎：chat completions、Responses、Messages 与旧版 completions。一项功能（tools、`seed`、`logprobs`、结构化输出、background、服务端工具……）必须在规范里有该功能的每个路由上都能工作，无论是否流式。**API 一致性矩阵**（`python/yunshu_gateway/api_matrix.json`）列出这些功能，以及每个路由如何处理它们，并由 `tests/unit/test_api_parity.py` 与 `tests/unit/test_api_parity_wire.py` 强制执行。它是引擎路径矩阵（`python/yunshu_engine/path_matrix.json`，见[架构](/docs/developers/architecture)）在 API 层的对应物。
+工具调用或 `logprobs` 这类功能，在每个应当支持它的路由上都要可用，无论是否流式。`python/yunshu_gateway/api_matrix.json` 记录这一点，测试保证内容属实。不需要模型和 GPU。
 
-## 结构
+```bash
+uv run pytest tests/unit/test_api_parity.py tests/unit/test_api_parity_wire.py -q
+```
 
-- **行**（61）：采样字段、`max_tokens`、`stop`、`n`、`logprobs`、tools / `tool_choice` / 并行调用 / 工具结果、结构化输出与语法、推理与思考控制、usage 与缓存 token、background、store / retrieve / delete、`previous_response_id` 与 conversation、取消与客户端断连、context 管理与溢出、服务端工具（web search、web fetch、MCP、代码执行、shell）、prompt 缓存字段与 `cache_control`、图片 / 音频 / 视频 / 文件输入、metadata、`service_tier`、`include`、引擎开关、`x_yunshu` 与请求 id、错误格式、token 计数与批处理。
-- **列**（9）：`chat`、`responses`、`messages`、`completions`，各分流式与非流式，另加 `responses/background`。
-- **格子**：`engaged`（代码证据，加上确实跑过该格子的 probe 或具名测试）、`na`（规范明确不适用，附理由）、`partial` 或 `missing`（缺口，附 `kind`：`unimplemented`、`divergent` 或 `untested`，以及影响与负责人）。
+## 看懂矩阵
 
-## Probe
+每一行是一个请求或响应功能。每一列是一个路由加模式：chat completions、Responses、Messages、旧版 completions，各分流式与非流式，再加后台执行的 Responses。
 
-格子只有在有测试实际执行它时才算 `engaged`。`test_api_parity_wire.py` 用脚本化引擎接在真实 router 之后，运行 434 个 probe：请求经过实际路由（原始 HTTP 或官方 OpenAI 与 Anthropic SDK），流式、非流式与 background 都跑，并检查到达引擎的内容（转发 probe：每个采样与约束字段），或返回的内容（行为 probe：usage、缓存 token、推理拆分、工具调用、结构化输出、存储对象、previous-response 串接、取消、客户端断连、context 溢出、错误格式）。`partial` 格子的 probe 若开始通过，测试就会失败，直到把格子改成 `engaged`，所以缺口不可能被悄悄补上。
+| 单元格 | 含义 |
+|---|---|
+| `engaged` | 可用，并且有测试运行到正是这个情况 |
+| `na` | API 在此处没有定义，并写明理由 |
+| `partial` | 有缺口，写明类型、影响和负责领域 |
+| `missing` | 尚未实现 |
 
-## 当前状态
-
-| 列 | engaged | na | partial / missing |
-|---|---|---|---|
-| `chat/nonstream` | 39 | 15 | 11 |
-| `chat/stream` | 39 | 15 | 11 |
-| `responses/nonstream` | 52 | 10 | 3 |
-| `responses/stream` | 48 | 12 | 5 |
-| `responses/background` | 40 | 12 | 13 |
-| `messages/nonstream` | 43 | 17 | 5 |
-| `messages/stream` | 38 | 19 | 8 |
-| `completions/nonstream` | 30 | 33 | 2 |
-| `completions/stream` | 31 | 33 | 1 |
-
-360 格 engaged、166 格不适用、59 个缺口。矩阵中的 `gap_budget` 就是最后这个数字，只能往下降。
-
-## 防护
-
-- 四个请求模型任何一个新增字段、新增服务端工具种类（`ServerToolDef.kind`）或新增 `server_tools` 模块，在有对应的行之前测试都会失败。
-- 证据（代码片段、测试函数）移动或消失，测试会失败。
-- `duplicates` 列出 14 项在多个 router 重复实现的功能（工具调用流式、usage 组装、采样解析、服务端工具循环、错误映射、断连处理、stop 与 finish 映射、推理拆分、`response_format` 解析、`tool_choice` 强制、消息转换、`n > 1`、文本与 VLM 分支、存储对象），每项附文件路径与一行合并建议。
+测试把真实请求送经路由，引擎换成按脚本应答的替身。缺口一旦可用，测试会失败，直到你把单元格改成 `engaged`。
 
 ## 新增或修改功能
 
-1. 在 router 加上请求字段，再在 `api_matrix.json` 加一行（或把字段加到已有行）。
-2. 填满九个格子。优先在 `test_api_parity_wire.py` 写 probe；否则以文件与函数名引用 route 级别的测试。
-3. 若补上了缺口，在同一个 commit 把格子改成 engaged 并降低 `gap_budget`。
+1. 在请求模型中加字段。
+2. 新增一行或扩充现有行，每一列都要填。
+3. 在 `tests/unit/test_api_parity_wire.py` 加探针，或指定一个覆盖该格的路由测试。
+4. 补上缺口时，在同一个提交里调低 `gap_budget`。
 
-运行 `uv run pytest tests/unit/test_api_parity.py tests/unit/test_api_parity_wire.py -q`。另见[请求生命周期](/docs/internals/request-lifecycle)与[代理程序兼容性](/docs/developers/agent-compat)。
+请求模型或服务器端工具多了内容却没有对应的行，测试就会失败。`gap_budget` 是未补缺口的数量，因此新增缺口必须是有意的改动。
+
+## 下一步
+
+- [参与开发](/docs/developers/contributing)
+- [代理兼容性](/docs/developers/agent-compat)

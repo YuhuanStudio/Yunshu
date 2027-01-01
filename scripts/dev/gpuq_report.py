@@ -193,7 +193,9 @@ def main(argv: list) -> int:
         return 2
     now = time.time()
     since = parse_since(a.since, now)
-    jobs = load_jobs(Path(a.dir) / "jobs", since - 3600)  # archived records older than the window are never parsed
+    jobs = load_jobs(
+        Path(a.dir) / "jobs", since - 3600
+    )  # archived records older than the window are never parsed
     if not jobs and not job_files(Path(a.dir) / "jobs"):
         print("no job records: refusing to report", file=sys.stderr)
         return 1

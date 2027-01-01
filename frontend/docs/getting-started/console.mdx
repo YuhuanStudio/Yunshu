@@ -1,136 +1,108 @@
 ---
 title: Console
-description: The web app that comes with Yunshu. Chat, create pictures and sound, run a coding agent, keep notes, and watch and manage the engine.
+description: A tour of the web app where you chat, create, run agents and look after your models.
 ---
 
-Start the server, then open the console in a browser:
+The console is Yunshu's web app. You open it in a browser on your Mac.
 
 ```bash
-yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
-open http://127.0.0.1:8100/console/
+yunshu serve
 ```
 
-You see the chat, with the loaded model ready to answer. The console speaks English, 繁體中文 and 简体中文, follows your browser's language, and keeps your choice.
+Then open [http://127.0.0.1:8100/console/](http://127.0.0.1:8100/console/). You land in a new chat. The console speaks English, 繁體中文 and 简体中文, and starts in your browser's language.
 
-`yunshu serve` starts the console on port 8100, next to the engine on port 8000. It is a process of its own: it stays up and keeps recording while the engine restarts. `--console-port` moves it, `--no-console` skips it, `yunshu console --engine http://host:8000` runs it alone, and `yunshu service install` runs both at login.
+## Find your way around
 
-## What is in the sidebar
-
-| Entry | What it is for |
+| In the sidebar | What it is for |
 |---|---|
 | New chat | Start a conversation. `⌥N` does the same. |
-| Chat | Your conversations. |
-| Create | Pictures, video, speech, transcripts, text from pictures, and all your works. |
-| Projects | A folder path, a description and instructions, kept together with their conversations. |
-| Agent | A coding agent working in one of your folders. |
-| Groups | Several models talking with you and with each other. |
-| Notes | Your own notes, with links between them. |
-| Engine | What the engine is doing, and its models, downloads, requests, logs and cache. |
-| Settings | Models for each job, live conversation, looks, connectors, skills, keys and the engine's settings. |
+| Chat | Your conversations |
+| Create | Pictures, video, speech and transcripts |
+| Projects | Conversations that share instructions and a folder |
+| Agent | A coding agent working in your folder |
+| Groups | Several models talking together |
+| Notes | Notes that link to each other |
+| Engine | Models, downloads and what the Mac is doing |
+| Settings | Your choices, keys and connections |
 
-Entries you do not use can be switched off in **Settings → Features**. Nothing is deleted.
-
-Conversations, presets, projects, groups, notes and works are kept **in this browser**, not on the server. They go when the browser's data is cleared. Export what you want to keep: a chat as a file, notes as `.md`. **Settings → Engine connection** backs up conversations, presets and model defaults, without keys and tokens.
+Press `?` to see the keyboard shortcuts, and `⌘K` to search pages, models and actions. You can hide the places you do not use in **Settings → Features**. Nothing is deleted.
 
 ## Chat
 
-Pick a model below the message box and write, or press **Load** first. The answer streams in; thinking is shown apart from the reply.
+Choose a model under the message box, type and send. A model that is not loaded yet loads with your first message.
 
-- **Attach** pictures, documents, recordings and video, if the chosen model takes them.
-- **Web search** searches before answering and cites the pages it used.
-- **`@`** names what to use for this message: a tool (image generation, edit picture, web search, read a page, run code, read aloud, transcribe), a connector, a coding agent, a skill, a note or a file in the chat. A tool that cannot work now says why.
-- On a message you can edit and resend, regenerate and switch between versions, or branch into a new chat. An answer can be translated, read aloud or kept as a note.
-- The toolbar of a chat has saved prompts and presets, **Image to text**, a **tool-call and structured-output tester**, and a comparison of two models side by side.
+- **Attach** pictures, documents, recordings or video, if the model can read them.
+- **Web search** looks things up first and shows its sources.
+- Type **`@`** to pick what this message should use, such as a tool, a note, a file or a coding agent.
+- Point at a message to edit it, ask again, read it aloud, translate it or keep it as a note.
+- **Live conversation**, the button in the message box, lets you talk out loud. Choose its models in **Settings → Live conversation**.
 
-`?` lists the keyboard shortcuts; `⌘K` (`Ctrl K` elsewhere) opens the command palette, which finds pages, actions, models and these docs.
-
-Spoken answers. With MiniCPM-o 5.5 or Qwen3-Omni, the answer can come as speech that plays while it is written, in a voice you choose.
-
-Live conversation. The button in the message box starts a talk, hands-free or while a key is held, with captions, camera and screen. In Settings, Live conversation, you choose the main model; only what it lacks is asked for: a recognition model if it cannot hear, a speech model if it cannot speak. A recognition model can also be added to show your words as captions. Under Background tasks you choose a helper, which takes hard questions while you go on talking, and a project folder. Before a call, a small window asks only for what is missing.
+More in the [chat guide](/docs/guides/chat) and the [live talk guide](/docs/guides/live-talk).
 
 ## Create
 
-Five sections and one collection. Each uses a model you choose; if none of the kind is installed, the page says so and leads to Models.
+**Create** has one tab for each kind of work: **Image**, **Video**, **Speech**, **Transcribe**, **Read** (text out of a picture), **Search** (rank texts by meaning) and **All works**. Each tab needs a model of its kind. If you have none, it tells you and leads to the models page. See the [studio guide](/docs/guides/studio).
 
-| Section | What you do |
+## Projects, groups, notes and agents
+
+- A **project** keeps a folder path, instructions and their conversations together.
+- A **group** puts several models in one conversation, each with a role.
+- **Notes** link to each other with `[[title]]` and keep earlier versions.
+- An **agent** edits files in a folder you allow, and asks before it writes or runs something. You install the agent yourself. See [Agents](/docs/guides/console-agent).
+
+## Look after models
+
+Open **Engine** at the bottom of the sidebar.
+
+| Page | What you do there |
 |---|---|
-| Image | Write a prompt, or add pictures to change them. |
-| Video | Write a prompt. It keeps running when you leave the page. |
-| Speech | Write text, pick a voice. A voice can be made from a short recording with the speaker's consent. |
-| Transcribe | Upload or record audio and get the text with time marks. |
-| Read | Drop a picture and get its text. |
-| All works | Everything you made, to search and reuse. |
+| Overview | See what is running now, and memory use |
+| Models | Load and unload models, and check what fits |
+| Downloads | Get new models; pause, resume or cancel |
+| Requests | See each request, how long it took, and cancel it |
+| Diagnostics | Check the Mac and make a support bundle |
+| Logs | Read the server log |
+| Verification | See the results of quality checks |
+| Cache | See and clear what Yunshu remembers of long prompts |
 
-A long job can be marked **Can wait**: other requests go first and it goes on when there is room. The microphone and the camera need HTTPS or `localhost`.
+## Change settings
 
-## Projects, groups and notes
+In **Settings** you choose:
 
-A **project** holds a folder path, a description and instructions. The instructions are sent first in the project's conversations. A browser cannot pick a folder, so you type its path.
+- **Default models**, the model for each kind of job.
+- **Connectors**, signing in to services such as Notion or GitHub.
+- **MCP**, adding tool servers by their address.
+- **Skills**, written instructions a model picks up when it needs them.
+- **Network**, the console's address and web search.
+- **Keys** and **API access**, for other programs and devices.
 
-A **group** is several models in one conversation, each with a role. The lead answers and hands out work, or everyone answers, and `@` picks who does.
+## Keep your work
 
-**Notes** link to each other with `[[title]]`, keep earlier versions, and can show how they connect. They are kept only in this browser.
+<Callout type="warn" title="Your work lives in the browser">
+Conversations, projects, groups, notes and works are stored in this browser, not in Yunshu. Clearing the browser's data deletes them. Use one browser, and save a copy of what matters.
+</Callout>
 
-## Agent
+**Settings → Engine connection → Chat backup** downloads your conversations, presets and model defaults as one file. It leaves out keys and tokens. Export a single chat or note from its own menu.
 
-A coding agent works in a folder you allow and asks before it writes a file or runs a command. It is not part of Yunshu: you install it yourself, and the page shows the command. See [Agents](/docs/guides/agents).
+## Open it on your phone
 
-By default only a browser on the Mac can drive the agent.
-
-## Engine
-
-The pages under **Engine** show the running engine.
-
-| Page | What it shows |
-|---|---|
-| Overview | What the engine is doing now: queue, prefill, decode, speed, memory, caches, loaded models. |
-| Models | Load, unload, warm up, check whether a model fits, and set how long it stays. |
-| Downloads | Download models, pause, resume, cancel and reorder. |
-| Requests | Live and finished requests with their stages, token and cache numbers, CSV export and cancel. |
-| Diagnostics | Health checks, host readings, a support bundle and a test of the Realtime connection. |
-| Logs | The server log with filters and a live tail. |
-| Verification | Results of verification runs and evaluations. |
-| Cache | The prefix cache in RAM and on SSD, and clearing it. |
-
-Loading or unloading a model while requests run asks first: after they finish, or stop them now.
-
-## Keys and access
-
-Reading status on the Mac needs no key on a default server. Changing keys, settings, CORS and model registration asks for the admin key once one exists, and so does copying, deleting and pulling models. With only a server token, the console asks you for it once per browser tab. A key is kept in the page's memory unless you choose to keep it on this device.
-
-Lost the key: `yunshu keys create me --scope admin` in a terminal on the Mac. More in [Authentication and keys](/docs/guides/auth-and-keys).
-
-**Settings → Engine connection** points the console at another server, which must then allow the console's origin ([`YUNSHU_CORS_ORIGINS`](/docs/guides/configuration)).
-
-## Connectors, MCP and skills
-
-**Settings → MCP** lists the tool servers the engine connects to: add one by address, sign in, and choose which tools may run without asking. In a chat, switch a server on for the conversation. A tool that asks first stops the reply until you allow or deny it.
-
-**Settings → Skills** holds written instructions for a kind of task, which the model picks up when it needs them.
-
-**Settings → Network** shows the address the console is reachable on, edits the CORS origins, and sets up web search sources and their keys.
-
-## History, and when the engine is down
-
-The console records what the engine did in `~/.yunshu/console-history.sqlite`: every second for the last hour, then coarser for 30 days, and one line per finished request. It records numbers only, never prompts or answers.
-
-When the engine does not answer, the console says since when and keeps retrying. Engine pages keep the last data, dimmed. The time the engine was down stays a gap in the charts.
-
-`yunshu console --engine auto` follows the newest live Yunshu engine on this Mac through restarts and port changes; the status pill at the bottom lets you pin one.
-
-## If the console is not there
-
-`404` with "Yunshu Console is not built" means the package has no console build. The API is not affected. A source checkout builds it with Node.js 22.18 or newer and pnpm:
+The console answers only your Mac until you say otherwise. To use it from your phone or another computer, create a key, then start Yunshu for your network.
 
 ```bash
-cd frontend
-pnpm install --frozen-lockfile
-pnpm build
+yunshu keys create me
+yunshu serve --host 0.0.0.0
 ```
 
-## Related
+The microphone and camera need HTTPS on other devices. [HTTPS](/docs/guides/https) shows the address to open.
 
-- [Quickstart](/docs/getting-started/quickstart)
-- [Agents](/docs/guides/agents)
-- [Console process](/docs/internals/console-process)
-- [Upgrading from 0.1.x](/docs/getting-started/upgrade)
+## If the page looks wrong
+
+- **The engine is stopped or restarting.** The console says since when and keeps trying. Start `yunshu serve` again.
+- **It asks for an admin key.** On this Mac run `yunshu keys create me --scope admin` and paste the key. See [Keys](/docs/guides/auth-and-keys).
+- **Several engines run.** `yunshu console --engine auto` follows the newest one.
+
+## Next
+
+- [Models](/docs/getting-started/models)
+- [Run Yunshu in the background](/docs/getting-started/service)
+- [Keys and access](/docs/guides/auth-and-keys)

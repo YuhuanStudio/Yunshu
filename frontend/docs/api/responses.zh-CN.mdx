@@ -1,20 +1,293 @@
 ---
 title: Responses
-description: OpenAI Responses API，支持保存响应、背景模式、对话、压缩、客户端工具与 WebSocket 模式。
+description: 用 OpenAI Responses 格式生成回复，对话历史可以交给服务器保存。
 ---
 
-Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周边路由：获取、删除、取消、列出输入条目、计算输入 token、压缩对话，还有 Conversations API。同一个路径也提供 WebSocket 模式。官方 `openai` SDK 不需修改即可使用（`client.responses.create`、`.retrieve`、`.delete`、`.cancel`、`.input_items.list`、`.compact`、`.input_tokens.count`、`.connect`、`client.conversations.*`）。
-
-每个请求都会转换成与 [Chat Completions](/docs/api/chat-completions) 相同的引擎路径，因此采样、受限解码、前缀缓存、视觉输入与工具调用的行为一致。网络搜索与 `mcp` 工具由服务器执行，详见[服务器端工具](/docs/api/server-tools)。
+这个路由按 OpenAI Responses 格式返回模型的下一条回复。服务器能记住之前的回合，所以你只发新的部分。
 
 <Endpoint method="POST" path="/v1/responses" />
+
+## 发送请求
+
+```bash
+curl http://localhost:8000/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "input": "Name three prime numbers.",
+    "enable_thinking": false
+  }'
+```
+
+响应（节选）：
+
+```json
+{
+  "id": "resp-5c9a1e3b7d204f8a9b6c2d10",
+  "object": "response",
+  "status": "completed",
+  "model": "Qwen3.5-9B-MLX-4bit",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg-8d1f0a2c4b6e4d9a8c7b5a31",
+      "role": "assistant",
+      "status": "completed",
+      "content": [{"type": "output_text", "text": "2, 3 and 5.", "annotations": []}]
+    }
+  ],
+  "usage": {
+    "input_tokens": 17,
+    "output_tokens": 9,
+    "total_tokens": 26,
+    "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+    "output_tokens_details": {"reasoning_tokens": 0}
+  }
+}
+```
+
+要继续对话，带上上一条回复的 id：
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
+
+first = client.responses.create(model="Qwen3.5-9B-MLX-4bit", input="My name is Ada.")
+second = client.responses.create(
+    model="Qwen3.5-9B-MLX-4bit",
+    input="What is my name?",
+    previous_response_id=first.id,
+)
+print(second.output_text)
+```
+
+## 请求字段
+
+可选字段传 `null` 等于没传。服务器不认识的字段会忽略。
+
+### 模型与对话
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `model` | string | 必填 | 要用的模型。见 [model 字段](/docs/api/overview#选择模型)。 |
+| `input` | string 或 array | 必填 | 你的消息，或一组 item。 |
+| `instructions` | string | 无 | 只用于本次请求的系统文本，不带到下一轮。 |
+| `previous_response_id` | string | 无 | 接在那条已存储的回复之后。 |
+| `conversation` | string 或 `{id}` | 无 | 使用[服务器上的对话](#在服务器上保存对话)。不能与 `previous_response_id` 同用。 |
+| `context_management` | array | 无 | `[{"type": "compaction", "compact_threshold": N}]` 超过 `N` 个 token 时缩短历史。 |
+| `truncation` | `auto` 或 `disabled` | `disabled` | `auto` 在放不下时丢掉最旧的 item。 |
+
+### 长度与停止
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `max_output_tokens` | 整数 1 到 1048576 | 262144 | 回复最长长度，含推理。 |
+| `max_tokens`、`max_completion_tokens` | 整数 | 未设 | 等同 `max_output_tokens`。值不一致返回 `400`。 |
+| `stop` | string 或 array | 无 | 最多 16 个非空停止字符串。 |
+| `stop_token_ids` | 整数数组 | 无 | 最多 16 个停止 token id。 |
+| `min_tokens` | 整数 | 0 | 不到这么多 token 不会结束。 |
+| `ignore_eos` | boolean | `false` | 遇到结束 token 仍继续。 |
+| `timeout` | 1 到 600 秒 | 未设 | 到时用已生成的内容结束，状态为 `incomplete`。 |
+
+默认上限可用 `YUNSHU_DEFAULT_MAX_TOKENS` 调低。上限超过 context window（模型一次能看的长度）剩余空间时会自动缩小，`x_yunshu.budget` 会说明。
+
+### 采样
+
+没传的字段依次采用模型厂商的建议值、模型的 `generation_config.json`、下表的值。
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `temperature` | 0 到 2 | 1.0 | 0 表示总是选概率最高的 token。 |
+| `top_p` | 0 到 1 | 1.0 | Nucleus 采样。 |
+| `top_k` | 整数 | 0 | 0 为关闭。 |
+| `min_p` | 0 到 1 | 0 | 丢掉概率很低的 token。 |
+| `repetition_penalty` | 0 到 2 | 1.0 | 惩罚最近出现过的 token。 |
+| `frequency_penalty`、`presence_penalty` | -2 到 2 | 0 | 对已生成 token 的惩罚。 |
+| `logit_bias` | object | 无 | token id 到偏置值，各 -100 到 100。 |
+| `seed` | 整数 | 无 | 让采样可复现。 |
+| `n` | 整数 1 到 128 | 1 | 一个 `output` 中放多条回复，不能配 `stream`。 |
+
+还接受 `top_n_sigma`、`xtc_probability`、`xtc_threshold`、`suppress_tokens`，以及[额外采样器](/docs/api/extensions#额外采样器)的 `typical_p`、`mirostat*`、`dry_*`。
+
+### 推理
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `reasoning.effort` 或 `reasoning_effort` | string | 未设 | `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。 |
+| `enable_thinking` | boolean | 随模型 | 开关思考。 |
+| `thinking_budget` | 整数 1 到 262144 | 无 | 思考最多用多少 token。 |
+
+`none` 和 `minimal` 关闭思考。推理以 `reasoning` 类型的 output item 返回，文本在 `summary` 里。下一轮可以把这个 item 发回来。
+
+### 工具
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `tools` | array | 无 | 模型可用的工具。 |
+| `tool_choice` | string 或 object | `auto` | `auto`、`none`、`required`、指定工具，或 `allowed_tools`。 |
+| `parallel_tool_calls` | boolean | `true` | `false` 只保留一个调用。 |
+| `max_tool_calls` | 整数 | 无 | 一条回复最多几次调用。 |
+
+```json
+{
+  "model": "Qwen3.5-9B-MLX-4bit",
+  "input": "What is the weather in Taipei?",
+  "tools": [{
+    "type": "function",
+    "name": "get_weather",
+    "description": "Current weather for a city",
+    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+  }]
+}
+```
+
+调用以 `function_call` item 返回。执行函数后，带上 `previous_response_id` 发回结果：
+
+```json
+{"type": "function_call_output", "call_id": "call_1a2b3c4d", "output": "{\"temp_c\": 24}"}
+```
+
+`function`、`custom`、`local_shell`、本地 `shell`、`tool_search`、`computer` 以及用 `namespace` 分组的工具由你的程序执行。`web_search`、`mcp`、`file_search`、`image_generation`、`code_interpreter` 和托管的 `shell` 由服务器执行，见[服务器端工具](/docs/api/server-tools)。
+
+### 结构化输出
+
+| 字段 | 作用 |
+| --- | --- |
+| `text.format` | `text`、`json_object`，或带 `name`、`schema`、`strict` 的 `json_schema`。 |
+| `response_format` | 同一件事的 Chat Completions 写法。 |
+| `grammar`、`structured_outputs` | 同 [chat completions](/docs/api/chat-completions#结构化输出)。 |
+
+### Log probabilities
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `logprobs` | boolean | `false` | 附在输出文本上。 |
+| `include` | array | 无 | `message.output_text.logprobs` 效果相同。 |
+| `top_logprobs` | 整数 0 到 20 | 未设 | 每个 token 的候选数。 |
+
+### 其他字段
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `stream` | boolean | `false` | 边写边发事件。 |
+| `store` | boolean | `true` | 保存回复供以后使用。 |
+| `background` | boolean | `false` | 立即应答，之后再生成。 |
+| `metadata` | object，最多 16 组 | 无 | 随回复返回。 |
+| `include` | array | 无 | 另可用 `reasoning.encrypted_content`、`web_search_call.action.sources`、`file_search_call.results`、`code_interpreter_call.outputs`。 |
+| `generate` | boolean | `true` | `false` 只把提示词读进缓存并返回 id。 |
+| `prompt_cache_options`、`prompt_cache_retention` | object、string | 无 | 见[提示词缓存](/docs/guides/prompt-caching)。 |
+| `cache_salt` | 最长 256 字符 | 无 | salt 不同则不共用缓存。 |
+| `spec_decode` | boolean | `false` | 请求推测解码。 |
+| `lora_adapter` | string | 无 | 已注册的 adapter，限纯文本模型。 |
+
+请求头 `X-Yunshu-Cache-Store: off` 把 `store` 的默认值改为 `false`。明确传 `store: true` 仍会保存。
+
+### 接收但无效果，或会拒绝
+
+- `user` 和 `safety_identifier` 只会原样返回给你。
+- `service_tier` 始终报告为 `default`。
+- `client_metadata`、`prompt_cache_key`、`stream_options`、`chinese_english_penalty` 无效果。usage 总在最后一个事件里。
+- 该路由忽略 `keep_alive`。
+- `logits_processors` 非空返回 `400`。
+
+## 可以发送的内容
+
+item 可以是消息（`role` 为 `user`、`system`、`developer` 或 `assistant`）、`function_call`、`function_call_output`、`reasoning`，或之前 `output` 里的 item。
+
+| 片段 `type` | 内容 |
+| --- | --- |
+| `input_text`、`output_text`、`text` | 文本 |
+| `input_image`、`image_url`、`computer_screenshot` | 图片网址或 `data:` URL |
+| `input_audio`、`audio_url` | 音频 |
+| `input_video`、`video_url`、`video`、`video_file` | 视频 |
+| `input_file` | `file_data` 或 `file_id`，加 `filename` |
+
+```json
+{"role": "user", "content": [
+  {"type": "input_text", "text": "What is in this picture?"},
+  {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo..."}
+]}
+```
+
+`input_file` 中的文本文件和 PDF 按文本读取。不认识的片段类型返回 `400`。
+
+## 响应内容
+
+| 字段 | 含义 |
+| --- | --- |
+| `id`、`object` | `resp-...`、`response`。 |
+| `status` | `completed`、`incomplete`、`failed`、`cancelled`、`queued`、`in_progress`。 |
+| `incomplete_details.reason` | 未完成的原因，如 `max_output_tokens`。 |
+| `output` | item 列表：`reasoning`、`message`、`function_call` 和工具 item。 |
+| `usage` | `input_tokens`、`output_tokens`、`total_tokens`，以及缓存和推理数。 |
+| `usage.x_yunshu` | 时间等细节，见[响应统计](/docs/api/extensions#响应统计)。 |
+
+请求的设置会原样附在响应上，例如 `temperature`、`tools`、`tool_choice`、`text`。
+
+## 流式输出
+
+设 `stream: true` 会收到带名称的 server-sent events。纯文本回复依次发送：
+
+```text
+event: response.created
+event: response.in_progress
+event: response.output_item.added
+event: response.content_part.added
+event: response.output_text.delta
+event: response.output_text.done
+event: response.content_part.done
+event: response.output_item.done
+event: response.completed
+data: [DONE]
+```
+
+每个事件都带 `sequence_number`。推理用 `response.reasoning_summary_text.delta`。函数调用用 `response.function_call_arguments.delta` 和 `.done`。流以 `response.completed`、`response.incomplete` 或 `response.failed` 结束。
+
+## 错误
+
+| 状态码 | 何时发生 |
+| --- | --- |
+| 400 | 字段无效、模型读不了的输入、提示词放不下。 |
+| 401 | 缺少密钥或密钥错误。 |
+| 404 | 没有这个模型、回复、对话或 item。 |
+| 410 | 流无法再从该位置重放。 |
+| 429 | 请求或后台流太多。 |
+| 500、503、504、507 | 见[读懂错误](/docs/api/overview#读懂错误)。 |
+
+## 操作已存储的回复
+
 <Endpoint method="GET" path="/v1/responses/{response_id}" />
 <Endpoint method="DELETE" path="/v1/responses/{response_id}" />
-<Endpoint method="POST" path="/v1/responses/{response_id}/cancel" />
 <Endpoint method="GET" path="/v1/responses/{response_id}/input_items" />
-<Endpoint method="POST" path="/v1/responses/input_tokens" />
-<Endpoint method="POST" path="/v1/responses/compact" />
-<Endpoint method="WS" path="/v1/responses" />
+<Endpoint method="POST" path="/v1/responses/{response_id}/cancel" />
+
+存储的回复放在内存里，重启就丢失。服务器最多保留 1024 条，总量不超过 `YUNSHU_RESPONSES_STORE_MAX_BYTES`（256 MiB）。`previous_response_id` 指向的回复不在了返回 `404`，代码 `previous_response_not_found`。这时把历史放进 `input` 发送。
+
+- `GET` 取回回复，`DELETE` 删除。
+- `input_items` 列出当初发了什么，可带 `limit`（1 到 100，默认 20）、`order`（默认 `desc`）、`after`、`before`。
+- `cancel` 停止执行中的回复。
+
+使用 API 密钥时，每个密钥只能看到自己的回复。
+
+## 在后台运行
+
+<Callout type="warn">
+后台回复只存在于内存中。服务器在你取回前重启，结果就没了。
+</Callout>
+
+```bash
+curl http://localhost:8000/v1/responses -H "Content-Type: application/json" \
+  -d '{"model": "Qwen3.5-9B-MLX-4bit", "input": "Write a long story.", "background": true}'
+curl http://localhost:8000/v1/responses/resp-5c9a1e3b7d204f8a9b6c2d10
+```
+
+第一个应答是 `queued`，反复查询直到状态确定。
+
+同时设 `stream: true` 可以收到事件，断线后用 `GET /v1/responses/{id}?stream=true&starting_after=N` 接回。这类流同时最多 `YUNSHU_BG_STREAMS_MAX_LIVE`（64）个。
+
+## 在服务器上保存对话
+
 <Endpoint method="POST" path="/v1/conversations" />
 <Endpoint method="GET" path="/v1/conversations/{conversation_id}" />
 <Endpoint method="POST" path="/v1/conversations/{conversation_id}" />
@@ -24,403 +297,37 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周边路由
 <Endpoint method="GET" path="/v1/conversations/{conversation_id}/items/{item_id}" />
 <Endpoint method="DELETE" path="/v1/conversations/{conversation_id}/items/{item_id}" />
 
-<Callout type="info">
-配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。单模型模式下 `model` 字段仅供参考：已加载的模型会响应任何名称，响应中会原样带回你发送的名称。多模型模式下，未知的模型会得到 `404`。
-</Callout>
+对话是保存在磁盘上的一组 item，重启后仍在。创建时可附 `items` 和 `metadata`。之后把 id 放进 `conversation`，每一轮都会自动加入。
 
-## 请求
+一次最多添加 20 个 item。一个对话最多 `YUNSHU_CONVERSATION_MAX_ITEMS`（10000）个。列表可带 `limit`（1 到 100）、`order`（默认 `desc`）、`after`。
 
-`POST /v1/responses` 接收 JSON 正文。
+## 缩短很长的历史
 
-### 输入与状态
+<Endpoint method="POST" path="/v1/responses/compact" />
 
-| 参数 | 类型 | 必填 | 说明 | 状态 |
-| --- | --- | --- | --- | --- |
-| `model` | string | 是 | 模型 id。空字符串会被拒绝。 | 支持 |
-| `input` | string 或条目数组 | 是 | 纯字符串，或下列条目：`message`（角色 `user`、`assistant`、`system`、`developer`；`developer` 视同 `system`）、`function_call`、`function_call_output`、`reasoning`、`custom_tool_call`、`custom_tool_call_output`、`local_shell_call`、`local_shell_call_output`、`tool_search_call`、`tool_search_output`、`computer_call`、`computer_call_output`、`web_search_call`、`mcp_call`、`mcp_list_tools`、`mcp_approval_request`、`mcp_approval_response`、`compaction`、`item_reference`。内容部分：`input_text`、`input_image`、`input_file`、`input_audio`。空字符串与空数组会被拒绝（`generate: false` 除外）。 | 支持 |
-| `instructions` | string | 否 | 这次请求的系统提示。不会通过 `previous_response_id` 延续。 | 支持 |
-| `previous_response_id` | string | 否 | 从已保存的响应继续。先前的回合会重放进提示中，最多往回追 16 层。未知、已被淘汰、未保存或不属于你的 id（链接中的任一层都算）会返回 `404` `previous_response_not_found`，不会悄悄缩短历史。内存内的存储保留最近 1024 个响应，并受 `YUNSHU_RESPONSES_STORE_MAX_BYTES`（默认 256 MiB）限制。 | 支持 |
-| `conversation` | string 或 object | 否 | 对话 id（或 `{"id": ...}`）。对话条目会加在 `input` 前面，响应结束时这一回合会附加到对话中。不可与 `previous_response_id` 同时使用（`400`）。 | 支持 |
-| `context_management` | array | 否 | `[{"type": "compaction", "compact_threshold": N}]`：输入超过 N 个 token 时先压缩。 | 支持 |
-| `store` | boolean | 否 | 默认 `true`，与官方 API 相同。已保存的响应可以获取、删除、取消、链接与列出。带 `X-Yunshu-Cache-Store: off` 且请求体没有 `store` 时，响应不会保存，并返回 `store: false`；请求体写明 `store: true` 或 `background: true` 时仍会保存。 | 支持 |
-| `background` | boolean | 否 | 在背景生成。未设 `stream` 时立即返回 `queued` 响应；`stream: true` 时事件实时流式发送并被保留，连接中断后可用 `GET /v1/responses/{id}?stream=true&starting_after=N` 接续。可与 `web_search`、`mcp` 工具并用。 | 支持 |
-| `truncation` | `auto` 或 `disabled` | 否 | `auto`：提示超过上下文窗口时丢弃最旧的非系统消息，并在 `x_yunshu.context_policy` 报告移除了什么。`disabled`（默认）则返回 `400`。 | 支持 |
-| `generate` | boolean | 否 | `false` 只把提示前缀预先填入缓存，返回响应 id 但不生成输出（Codex 使用的 WebSocket 预热）。 | 支持 |
-| `metadata` | object | 否 | 最多 16 组；会在响应中原样带回。 | 支持 |
-| `include` | array of string | 否 | `reasoning.encrypted_content` 会在推理条目加上不透明的 `encrypted_content`；`web_search_call.action.sources` 会列出搜索来源。其他值会被接受但没有作用。 | 部分支持 |
-| `max_tool_calls` | integer | 否 | 限制单一响应的服务器端工具调用次数（网络搜索与 `mcp`）。 | 支持 |
-| `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options`、`safety_identifier`、`service_tier`、`client_metadata`、`user` | 各种 | 否 | 接受，并在 Response 对象有对应字段时带回。不会改变行为；前缀缓存是自动的。 | 接受但忽略 |
-
-当摘要能写成对话自己的下一轮时，引擎会从前缀缓存读取对话，不必整段重读。
-
-### 生成
-
-| 参数 | 类型 | 必填 | 说明 | 状态 |
-| --- | --- | --- | --- | --- |
-| `max_output_tokens` | integer | 否 | 1 到 1048576。省略时（Codex 不发送）为模型的输出上限（含推理 token，262144），并受上下文窗口限缩；运维者上限 `YUNSHU_DEFAULT_MAX_TOKENS` 可调低。`x_yunshu.budget.max_tokens_source` 说明采用哪一个。也接受别名 `max_completion_tokens`。 | 支持 |
-| `temperature` | number | 否 | 0 到 2。省略时依次采用模型作者的建议值、`generation_config.json`、1.0。 | 支持 |
-| `top_p` | number | 否 | 0 到 1。省略时依次采用模型作者的建议值、`generation_config.json`、1.0。 | 支持 |
-| `top_k`、`min_p`、`top_n_sigma`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`xtc_probability`、`xtc_threshold` | number | 否 | 额外的采样控制，范围与 Chat Completions 相同。 | 扩展 |
-| `seed` | integer | 否 | 决定性采样的种子。 | 支持 |
-| `stop`、`stop_token_ids` | array | 否 | 最多 16 个非空停止字符串（可传单一字符串）。 | 扩展 |
-| `min_tokens`、`ignore_eos`、`suppress_tokens`、`logit_bias`、`logprobs`、`top_logprobs`、`n` | 各种 | 否 | 传给引擎。`logit_bias` 的值必须是有限数且介于 -100 到 100。`stream: true` 时不接受大于 1 的 `n`。 | 扩展 |
-| `reasoning` | object | 否 | `{"effort": "none\|minimal\|low\|medium\|high\|xhigh\|max"}` 对应到模板的推理强度；`none` 与 `minimal` 会关闭思考。不会读取 `summary`。 | 部分支持 |
-| `reasoning_effort`、`enable_thinking`、`thinking_budget` | 各种 | 否 | `reasoning` 的扁平等效字段。 | 扩展 |
-| `text` | object | 否 | `text.format` 为 `json_schema` 或 `json_object` 时会变成受限解码；默认为 `text`。 | 支持 |
-| `response_format`、`grammar` | object | 否 | Chat 风格的结构化输出与语法限制（`json`、`regex`、`choice`、`cfg`）。 | 扩展 |
-| `stream` | boolean | 否 | Server-Sent Events。 | 支持 |
-| `stream_options` | object | 否 | 接受。用量一律出现在最后的事件中。 | 接受但忽略 |
-| `timeout`、`lora_adapter`、`spec_decode` | 各种 | 否 | 与其他路由共用的引擎控制。视觉语言模型会拒绝 `lora_adapter`。自定义 `logits_processors` 无法通过 HTTP 传送（`400`）。 | 扩展 |
-
-### 工具
-
-| 参数 | 类型 | 必填 | 说明 | 状态 |
-| --- | --- | --- | --- | --- |
-| `tools` | array | 否 | 见下方的工具类型。 | 部分支持 |
-| `tool_choice` | string 或 object | 否 | `auto`、`none`、`required`、指定函数（`{"type": "function", "name": "..."}`），或 `allowed_tools` 对象（会合并工具列表）。强制选择会在流开始前检查。 | 支持 |
-| `parallel_tool_calls` | boolean | 否 | 默认 `true`。 | 支持 |
-
-支持的工具类型：
-
-| `type` | 由谁执行 | 状态 |
-| --- | --- | --- |
-| `function` | 你的客户端。模型的调用以 `function_call` 条目返回。 | 支持 |
-| `namespace` | 你的客户端。子工具会摊平给模型，返回的调用保留 namespace。跨 namespace 的重复名称是 `400`。 | 支持 |
-| `custom` | 你的客户端。以 `custom_tool_call` 返回，`input` 为纯文本。支持 text 格式，以及 `syntax` 为 `regex` 或 `lark` 的 `grammar` 格式（受限解码）。 | 支持 |
-| `local_shell` | 你的客户端。以 `local_shell_call` 返回。 | 支持 |
-| `tool_search` | 你的客户端，且只接受 `execution: "client"`。`defer_loading` 的工具会一直隐藏，直到 `tool_search_output` 加载它们。托管式的 tool search 是 `400`。 | 部分支持 |
-| `computer` | 你的客户端。见下方说明。 | 部分支持 |
-| `web_search`、`web_search_preview` | 服务器。见[服务器端工具](/docs/api/server-tools)。 | 支持 |
-| `mcp` | 服务器连接到你指定的 MCP 服务器。见[服务器端工具](/docs/api/server-tools)。 | 部分支持 |
-| `code_interpreter`、托管 `shell` | 由服务器在本机沙盒中执行，需手动开启。见[服务器端工具](/docs/api/server-tools)。 | 部分支持 |
-| `file_search` | 服务器。按文件 id 搜索你上传的文件（文本与 PDF）；没有 vector store。 | 支持 |
-| `image_generation` | 服务器，需要图片模型。 | 支持 |
-| 其他托管工具 | 无法使用。 | 暂不支持 |
-
-客户端工具（`custom`、`local_shell`、`tool_search`、`computer`）可以与 `web_search`、`mcp` 在同一个请求中并用：服务器在循环内执行自己的工具，客户端工具调用则交还给你，并像一般客户端工具调用一样结束该响应。
-
-#### computer 工具
-
-`tools: [{"type": "computer"}]` 支持作为由客户端执行的工具。网关会把它转成一个函数，参数是有顺序的 `actions` 数组，并返回含 `actions` 的 `computer_call` 条目（每个动作为 `click`、`double_click`、`drag`、`move`、`scroll`、`keypress`、`type`、`wait`、`screenshot` 之一）。`pending_safety_checks` 一律为空。
-
-Yunshu 不会执行任何电脑动作。由你的客户端执行动作、截屏，再以 `computer_call_output` 条目送回，其 `output` 为 `{"type": "computer_screenshot", "image_url": "..."}` 或 `{"file_id": "..."}`；模型需要具备视觉输入才能读懂截屏。没有 `computer_screenshot` 的 `computer_call_output` 是 `400`。这是本机模型，并未像托管的电脑操作模型那样专门训练过，动作品质取决于你加载的模型。
-
-## 示例
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+compaction（压缩历史）用模型写的摘要替换旧回合。你自己的消息保持原样。
 
 ```bash
-curl http://localhost:8000/v1/responses \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer sk-local" \
-  -d '{
-    "model": "local",
-    "instructions": "Answer in one sentence.",
-    "input": "Why is the sky blue?",
-    "max_output_tokens": 200
-  }'
+curl http://localhost:8000/v1/responses/compact -H "Content-Type: application/json" \
+  -d '{"model": "Qwen3.5-9B-MLX-4bit", "previous_response_id": "resp-5c9a1e3b7d204f8a9b6c2d10"}'
 ```
 
-</Tab>
-<Tab value="Python">
+发送 `model`，再加 `input` 或 `previous_response_id`。响应的 `object` 是 `response.compaction`，把它的 `output` 作为下一次的 `input`。摘要长度上限是 `YUNSHU_COMPACT_MAX_TOKENS`（2048）。
 
-```python
-from openai import OpenAI
+## 计算输入 token
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
+<Endpoint method="POST" path="/v1/responses/input_tokens" />
 
-first = client.responses.create(
-    model="local",
-    input="My name is Mei. Remember it.",
-)
-second = client.responses.create(
-    model="local",
-    previous_response_id=first.id,
-    input="What is my name?",
-)
-print(second.output_text)
-```
+发送普通请求的 body。响应是 `{"object": "response.input_tokens", "input_tokens": 17}`。服务器端工具的定义不计入。
 
-</Tab>
-<Tab value="JavaScript">
+## 使用 WebSocket
 
-```ts
-import OpenAI from "openai";
+<Endpoint method="WS" path="/v1/responses" />
 
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "sk-local" });
+用同一个密钥连接 `ws://localhost:8000/v1/responses`。发送 `{"type": "response.create", ...}` 加平常的字段，就会以 JSON 消息收到同样的事件。`response.cancel` 停止回复。
 
-const stream = await client.responses.create({
-  model: "local",
-  input: "Write a haiku about autumn.",
-  stream: true,
-});
-for await (const event of stream) {
-  if (event.type === "response.output_text.delta") process.stdout.write(event.delta);
-}
-```
+## 下一步
 
-</Tab>
-</Tabs>
-
-### 结构化输出
-
-```python
-resp = client.responses.create(
-    model="local",
-    input="Extract: Ada Lovelace, born 1815.",
-    text={
-        "format": {
-            "type": "json_schema",
-            "name": "person",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": {"name": {"type": "string"}, "born": {"type": "integer"}},
-                "required": ["name", "born"],
-                "additionalProperties": False,
-            },
-        }
-    },
-)
-print(resp.output_text)
-```
-
-### 函数工具循环
-
-```python
-tools = [{
-    "type": "function",
-    "name": "get_weather",
-    "description": "Current weather for a city",
-    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
-}]
-r1 = client.responses.create(model="local", input="Weather in Taipei?", tools=tools)
-call = next(i for i in r1.output if i.type == "function_call")
-r2 = client.responses.create(
-    model="local",
-    previous_response_id=r1.id,
-    tools=tools,
-    input=[{"type": "function_call_output", "call_id": call.call_id, "output": '{"temp_c": 24}'}],
-)
-print(r2.output_text)
-```
-
-### 背景模式
-
-```python
-job = client.responses.create(model="local", input="Write a long story.", background=True)
-print(job.status)  # queued
-done = client.responses.retrieve(job.id)       # 轮询，直到状态不再是 queued / in_progress
-client.responses.cancel(job.id)                # 或取消
-
-# 背景 + 流式：读取事件，并可从任一 sequence number 重新连接
-stream = client.responses.create(model="local", input="Write a long story.", background=True, stream=True)
-for ev in client.responses.retrieve(job_id, stream=True, starting_after=12):
-    ...
-```
-
-响应仍在 `queued` 时送来的取消，会在开始生成之前就被处理。背景生成失败时，保存的状态会变成 `failed`，`error.code` 为 `internal_error`。
-
-## 响应
-
-```json
-{
-  "id": "resp-3f2a9c1d5b7e4a60c8d19e22",
-  "object": "response",
-  "created_at": 1760000000,
-  "completed_at": 1760000002,
-  "status": "completed",
-  "model": "local",
-  "output": [
-    {
-      "type": "message",
-      "id": "msg-0d4c7e9a1b2f3c4d5e6f7a8b",
-      "role": "assistant",
-      "status": "completed",
-      "content": [
-        { "type": "output_text", "text": "Sunlight scatters off air molecules, and blue scatters most.", "annotations": [] }
-      ]
-    }
-  ],
-  "usage": {
-    "input_tokens": 28,
-    "output_tokens": 14,
-    "total_tokens": 42,
-    "input_tokens_details": { "cached_tokens": 0, "cache_write_tokens": 0 },
-    "output_tokens_details": { "reasoning_tokens": 0 }
-  },
-  "instructions": "Answer in one sentence.",
-  "tool_choice": "auto",
-  "parallel_tool_calls": true,
-  "store": true,
-  "background": false,
-  "truncation": "disabled",
-  "previous_response_id": null,
-  "metadata": null
-}
-```
-
-对象中也会带回请求配置（`temperature`、`top_p`、`max_output_tokens`、`tools`、`text`、`reasoning`、`service_tier` 等）。模型有推理时，`output` 最前面会有一个 `reasoning` 条目，其 `summary` 的类型为 `summary_text`。工具调用以 `function_call` 条目呈现，含 `call_id`、`name` 与 `arguments`。因 token 上限被截断的响应，`status` 为 `incomplete`，并有 `incomplete_details.reason`。Yunshu 另外加上 `x_yunshu` 对象（计时、缓存与推测解码统计；有回合被丢弃时还有 `context_policy`），详见[扩展功能](/docs/api/extensions)。
-
-### 获取、删除、取消
-
-- `GET /v1/responses/{response_id}` 返回已保存的响应，找不到则返回 `404`，code 为 `response_not_found`。
-- `DELETE /v1/responses/{response_id}` 返回 `{"id": "...", "object": "response.deleted", "deleted": true}`。
-- `POST /v1/responses/{response_id}/cancel` 停止进行中的生成。对于已保存且为 `queued` 或 `in_progress` 的响应，会保存并返回 `status: "cancelled"`；对已完成的响应则原样返回；未知的 id 返回 `404`。
-
-已保存的响应存放在服务器进程的内存中（保留最近 1024 笔），重启后会消失。响应只对创建它的调用者可见。
-
-### 列出输入条目
-
-`GET /v1/responses/{response_id}/input_items` 以 Responses 条目返回该请求自己的输入（含 `input_text` 或 `input_image` 部分的 `message`、`function_call`、`function_call_output`）。`instructions` 与系统、开发者消息不会列出，通过 `previous_response_id` 取得的历史属于先前的响应。
-
-| 查询参数 | 说明 |
-| --- | --- |
-| `limit` | 1 到 100，默认 20。 |
-| `order` | `desc`（默认）或 `asc`。 |
-| `after`、`before` | 以条目 id 作为游标。未知的游标是 `404`，code 为 `item_not_found`。 |
-
-结果为 `{"object": "list", "data": [...], "first_id", "last_id", "has_more"}`。
-
-### 计算输入 token
-
-`POST /v1/responses/input_tokens` 接受与 `POST /v1/responses` 相同的正文（`model` 仍为必填），返回：
-
-```json
-{ "object": "response.input_tokens", "input_tokens": 28 }
-```
-
-提示的创建方式与生成时相同（指示、条目、对话、压缩条目、`previous_response_id` 链接、工具），并通过聊天模板渲染，因此数字会等于同一请求的 `usage.input_tokens`。不计入服务器端工具定义（`web_search`、`mcp`），也不会执行自动压缩。
-
-### 压缩
-
-`POST /v1/responses/compact` 压缩一段对话。它接受 `model`，以及 `input`（字符串或条目）和（或）`previous_response_id`，另有可选的 `instructions` 与 `tools`。所有用户与开发者消息都原文保留；其余部分由一个不透明的 `compaction` 条目取代，里面包着模型写的摘要（最多 `YUNSHU_COMPACT_MAX_TOKENS` 个 token，默认 2048）。历史太长、放不进上下文窗口时，会分多次摘要。 客户端也可以在普通请求里要求同样的事：当 `input` 里带有 `compaction_trigger` 条目时，`POST /v1/responses` 只回一个 `compaction` 条目，不生成回复。Codex 的远程压缩发的就是这个。
-
-```json
-{
-  "id": "resp_9a8b7c6d5e4f3a2b1c0d9e8f",
-  "object": "response.compaction",
-  "created_at": 1760000000,
-  "output": [
-    { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "..." }] },
-    { "type": "compaction", "id": "cmp_0123456789abcdef01234567", "encrypted_content": "..." }
-  ],
-  "usage": { "input_tokens": 1200, "output_tokens": 180, "total_tokens": 1380 }
-}
-```
-
-下一个请求把 `output` 当作 `input` 返回去即可。`encrypted_content` 是摘要的 base64 封装，并非加密；它只是让客户端把该条目当成不透明数据处理。
-
-## 对话
-
-Conversations API 把条目存放在服务器端，让你用 `conversation` 重复使用，而不必每次重送历史。每个对话是 `YUNSHU_CONVERSATIONS_DIR`（默认 `~/.yunshu/conversations`）下的一个 JSON 档，因此对话在重启后仍会保留。
-
-| 路由 | 说明 |
-| --- | --- |
-| `POST /v1/conversations` | 正文 `{"items": [...], "metadata": {...}}`，两者皆可省略。每次调用最多 20 个条目、16 个 metadata 键。返回 `{"id": "conv_...", "object": "conversation", "created_at", "metadata"}`。 |
-| `GET /v1/conversations/{conversation_id}` | 获取。 |
-| `POST /v1/conversations/{conversation_id}` | 取代 `metadata`（正文必填）。 |
-| `DELETE /v1/conversations/{conversation_id}` | 返回 `{"id", "object": "conversation.deleted", "deleted": true}`。 |
-| `POST /v1/conversations/{conversation_id}/items` | 正文 `{"items": [...]}`（必填），每次最多 20 个。返回列表。 |
-| `GET /v1/conversations/{conversation_id}/items` | `limit` 1-100（默认 20）、`order` 为 `desc`（默认）或 `asc`、`after` 游标。 |
-| `GET /v1/conversations/{conversation_id}/items/{item_id}` | 获取单一条目。 |
-| `DELETE /v1/conversations/{conversation_id}/items/{item_id}` | 移除单一条目。 |
-
-```python
-conv = client.conversations.create()
-client.responses.create(model="local", conversation=conv.id, input="I like green tea.")
-r = client.responses.create(model="local", conversation=conv.id, input="What do I like?")
-print(r.output_text)
-```
-
-错误使用 OpenAI 格式，code 包含 `conversation_not_found`、`item_not_found`、`invalid_json`、`missing_required_parameter` 与 `insufficient_storage`（`507`，磁盘已满）。
-
-## 流式
-
-`stream: true` 时，响应为 Server-Sent Events：每条消息的 `event:` 行等于其 JSON `data:` 的 `type`，并带有递增的 `sequence_number`。流以 `data: [DONE]` 结束。长提示在预填充阶段时可能出现注释行（`: keep-alive`）。
-
-一般生成依次发送：
-
-1. `response.created`、`response.in_progress`
-2. 有推理时：`response.output_item.added`（`reasoning` 条目）、`response.reasoning_summary_part.added`、`response.reasoning_summary_text.delta`、`response.reasoning_summary_text.done`、`response.reasoning_summary_part.done`、`response.output_item.done`
-3. 消息：`response.output_item.added`、`response.content_part.added`、重复的 `response.output_text.delta`、`response.output_text.done`、`response.content_part.done`、`response.output_item.done`
-4. 每个函数调用：`response.output_item.added`（已带有 `call_id`、`name`、`arguments`）、`response.function_call_arguments.done`、`response.output_item.done`。函数调用是整个一次发送，不会以参数 delta 分段。
-5. 结尾事件：`response.completed`、`response.incomplete`（token 上限、超时或取消）或 `response.failed`
-
-视请求而定的其他事件：
-
-| 事件 | 时机 |
-| --- | --- |
-| `response.custom_tool_call_input.delta`、`response.custom_tool_call_input.done` | `custom` 工具调用。 |
-| `response.output_text.annotation.added` | 网络搜索的 URL 引用。 |
-| `response.web_search_call.in_progress`、`.searching`、`.completed` | 服务器端网络搜索。 |
-| `response.mcp_list_tools.in_progress`、`.completed` | `mcp` 工具列出了某个服务器的工具。 |
-| `response.mcp_call.in_progress`、`response.mcp_call_arguments.delta`、`response.mcp_call_arguments.done`、`response.mcp_call.completed`、`response.mcp_call.failed` | 服务器端的 `mcp` 调用。 |
-
-流开始后发生的错误，会是同一条流上的结尾 `response.failed` 事件（不会再发送第二个 HTTP 响应）；`stream: true` 时遇到未知模型，也是以 code 为 `model_not_found` 的 `response.failed` 报告。
-
-## WebSocket 模式
-
-`WS /v1/responses` 使用 OpenAI 的 Responses WebSocket 模式（SDK 中的 `client.responses.connect()`）。来源（Origin）与 token 检查在升级之前进行；配置了 `YUNSHU_AUTH_TOKEN` 时，请以 `Authorization: Bearer ...`、`x-api-key` 或 `token` 查询参数发送 token。
-
-客户端消息（JSON 文本帧）：
-
-| 消息 | 说明 |
-| --- | --- |
-| `{"type": "response.create", ...body}` | 正文字段与 `POST /v1/responses` 相同；`stream` 会被强制打开。可选的 `stream_id` 会把请求放进同一条通道（通道内先进先出，不同通道并行；最多 32 条），可选的 `client_request_id` 为请求命名。 |
-| `{"type": "response.cancel", "id": "..."}` | 依 `client_request_id` 或 `stream_id` 取消。没有 id 时会取消此连接上所有进行中的请求。未知的 id 会返回 `404` 错误消息。 |
-| `{"type": "ping"}` | 以 `{"type": "pong"}` 响应。 |
-
-服务器发送与 SSE 流式相同的 `response.*` 事件，每个帧一个 JSON 对象。不属于某个响应的失败，以 `{"type": "error", "status": 400, "error": {"message", "type"}}` 送达：JSON 无效、未知的消息类型、重复的进行中请求 id（`409`），或同时请求过多（`429`，每个连接默认 16 个，配置为 `YUNSHU_WS_MAX_INFLIGHT`）。对外事件依连接缓冲（`YUNSHU_WS_SEND_QUEUE`）；读取过慢的客户端会让生成暂停，而不是让缓冲区无限增长。关闭连接会取消其进行中的请求。
-
-```python
-with client.responses.connect() as conn:
-    conn.response.create(model="local", input="Say hi.")
-    for event in conn:
-        if event.type == "response.output_text.delta":
-            print(event.delta, end="")
-        if event.type in ("response.completed", "response.failed"):
-            break
-```
-
-## 错误
-
-错误使用 OpenAI 格式 `{"error": {"message", "type", "param", "code"}}`。
-
-| 状态 | 原因 |
-| --- | --- |
-| `400` | 正文或字段无效（`input` 为空、`stop` 超过 16 个、`logit_bias` 超出范围、`metadata` 超过 16 组）、`truncation` 为 disabled 时提示超出上下文窗口（`context_length_exceeded`）、模型不支持所要求的功能、`conversation` 与 `previous_response_id` 并用、不支持的工具组合、格式错误的 `computer_call_output`。 |
-| `401` / `403` | 缺少或错误的 token；密钥没有该模型的权限。 |
-| `404` | 未知的模型（多模型模式）、未知的响应（`response_not_found`）、未知的 `previous_response_id`（`previous_response_not_found`）或文件参照。 |
-| `413` | 提示太大，内存无法预填充。 |
-| `424` | 无法连接到 `mcp` 工具服务器（`external_connector_error`）。 |
-| `502` | 模型为客户端工具生成了格式错误的参数，例如无效的 `computer` 动作。 |
-| `503` | 没有加载任何模型。 |
-
-## 支持状况
-
-| 功能 | 状态 |
-| --- | --- |
-| `POST /v1/responses`，流式与非流式 | <Support status="supported">支持</Support> |
-| 获取、删除、取消、输入条目、输入 token、压缩 | <Support status="supported">支持</Support> |
-| `previous_response_id` 链接、`store` | <Support status="supported">支持（存于内存，重启后消失）</Support> |
-| 背景模式 | <Support status="supported">支持，可配合 `stream` 与服务器端工具</Support> |
-| Conversations API | <Support status="supported">支持（持久化）</Support> |
-| `text.format` json_schema 与 json_object | <Support status="supported">支持</Support> |
-| function、namespace、custom、local_shell、客户端 tool_search | <Support status="supported">支持</Support> |
-| `computer` 工具 | <Support status="partial">由客户端执行；服务器从不执行动作</Support> |
-| `web_search`、`mcp` | <Support status="supported">支持，由服务器执行</Support> |
-| `code_interpreter`、托管 `shell` | <Support status="partial">由服务器在 srt 内执行，需手动开启（`YUNSHU_CODE_EXECUTION`）</Support> |
-| `reasoning.summary` 生成、托管式 `tool_search` | <Support status="unsupported">暂不支持</Support> |
-| 搜索上传文件的 `file_search`、`image_generation` | <Support status="supported">支持，在服务器端执行</Support> |
-| 恢复背景流式（`starting_after`） | <Support status="supported">支持（事件保存在内存，重启后消失）</Support> |
-| WebSocket 模式 | <Support status="supported">支持</Support> |
-
-## 相关页面
-
-- [Chat Completions](/docs/api/chat-completions)
 - [服务器端工具](/docs/api/server-tools)
-- [结构化输出](/docs/guides/structured-output)
-- [提示缓存](/docs/guides/prompt-caching)
+- [Chat completions](/docs/api/chat-completions)
 - [扩展功能](/docs/api/extensions)

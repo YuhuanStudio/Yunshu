@@ -1,35 +1,79 @@
 ---
-title: 安装
-description: 通过 uv、pip 或 Homebrew 从 PyPI 安装 Yunshu，并用 yunshu doctor 检查安装状态。
+title: 安装 Yunshu
+description: 用 uv、Homebrew 或 pip 在你的 Mac 上安装 Yunshu，并确认可以使用。
 ---
 
-## 系统要求
+装好 Yunshu 后，你的 Mac 上会多一个 `yunshu` 命令。在“终端”应用里输入几行就能完成。
 
-| 要求 | 说明 |
-|---|---|
-| 硬件 | 搭载 Apple Silicon（arm64）的 Mac。MLX 无法在 Intel Mac 或通过 Rosetta 运行的 Python 上工作。 |
-| macOS | 15（Sequoia）或更新版本。版本较旧时 `yunshu doctor` 会判定为失败。 |
-| Python | 3.13 或更新版本。`uv tool install` 可以为你获取由 uv 管理的 3.13。 |
-| 内存 | 统一内存需容纳模型权重与 KV 缓存。模型放不下时，`yunshu doctor -m <model>` 会给出警告。 |
+## 先确认你的 Mac
 
-## 使用 uv 安装（推荐）
+- Apple Silicon 的 Mac（M1 及以后）。Intel Mac 不能用。
+- macOS 15（Sequoia）或更高版本。
+- M5 系列需要 macOS 26.2 或更高版本，才能跑满速度。
+- 磁盘要留出放模型的空间。第一个模型大约 6 GB。
 
-先安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，再从 [PyPI](https://pypi.org/project/yunshu) 安装软件包：
+## 用 uv 安装
+
+[uv](https://docs.astral.sh/uv/) 是安装 Python 程序的小工具，也会自动下载 Yunshu 需要的 Python 版本。
+
+<Steps>
+<Step>
+
+### 安装 uv
+
+打开“终端”，粘贴这一行后按回车。已经在用 Homebrew 的话，`brew install uv` 也可以。
 
 ```bash
-uv tool install "yunshu[vision]" --python 3.13
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+然后打开一个新的终端窗口。
+
+</Step>
+<Step>
+
+### 安装 Yunshu
+
+```bash
+uv tool install --python 3.13 "yunshu[vision]"
 yunshu --version
 ```
 
-`vision` 额外依赖加入图片输入用的 Pillow。`mlx-vlm` 属于基础安装：所有语言模型和视觉语言模型（含纯文本模型）都由它加载。
+`vision` 让模型能看懂你发的图片。如果终端提示 `command not found: yunshu`，运行 `uv tool update-shell`，再开一个新窗口。
 
-之后要升级：
+</Step>
+<Step>
+
+### 检查安装结果
 
 ```bash
-uv tool upgrade yunshu
+yunshu doctor
 ```
 
-## 使用 pip 安装
+`yunshu doctor` 会检查你的 Mac 和安装情况。发现的每个问题都附有建议的解决办法。
+
+</Step>
+</Steps>
+
+接下来看[快速开始](/docs/getting-started/quickstart)。
+
+## 改用 Homebrew 安装
+
+```bash
+brew install yuhuanstudio/tap/yunshu
+```
+
+这样装好就能对话和看图。要加其他部分，用这份 Homebrew 安装自带的 pip：
+
+```bash
+"$(brew --prefix yunshu)/libexec/bin/pip" install "yunshu[audio]"
+```
+
+`brew upgrade` 会建立全新的环境，所以升级后要再运行一次上面这行。
+
+## 改用 pip 安装
+
+适合自己管理 Python 的人。需要 Python 3.13 或更高版本。
 
 ```bash
 python3.13 -m venv ~/yunshu-env
@@ -37,57 +81,57 @@ source ~/yunshu-env/bin/activate
 pip install "yunshu[vision]"
 ```
 
-## 使用 Homebrew 安装
+## 增加功能
 
-Yunshu 发布在共享的 tap `YuhuanStudio/homebrew-tap` 中：
-
-```bash
-brew install yuhuanstudio/tap/yunshu
-```
-
-该 formula 会创建 Python 3.14 虚拟环境，并安装带有 `vision` 额外依赖的 Yunshu。它需要 Apple Silicon 与 macOS 15 或更新版本。formula 没有定义 Homebrew service；若要在后台运行，请使用 [`yunshu service`](/docs/getting-started/service)，所有安装方式都是同一套做法。
-
-## 可选的额外依赖
-
-额外依赖按名称安装，例如 `uv tool install "yunshu[vision,audio]" --python 3.13`。
-
-| 额外依赖 | 新增内容 | 用途 |
-|---|---|---|
-| `vision` | Pillow | 视觉语言模型的图片与视频输入 |
-| `audio` | `mlx-audio` | 语音转文字、文字转语音，以及 Realtime 语音 WebSocket |
-| `omni` | `mlx-vlm`、torch、torchvision、Pillow | 使用 Qwen3-Omni 的原生语音到语音 |
-| `embeddings` | `mlx-embeddings` | `POST /v1/embeddings` |
-| `generation` | torch、torchvision、Pillow | 部分 processor 需要的库；图像模型需要 `imagegen` |
-| `imagegen` | mflux 需要的库；之后运行 `yunshu install imagegen` | 图像生成与编辑：Z-Image、FLUX.2 klein、SeedVR2、Qwen-Image（Qwen-Image 权重采用 Qwen Research License） |
-| `compression` | zstandard、lz4 | 前缀缓存 SSD 层的可选压缩编码 |
-| `webrtc` | aiortc | 通过 WebRTC 使用 Realtime（`POST /v1/realtime/calls`） |
-| `web-render` | playwright | 网页抓取的浏览器渲染（需另外安装浏览器） |
-| `all` | `vision`、`audio-ja`（含 `audio`）、`omni`、`embeddings`、`generation`、`compression` | 以上六项；`imagegen`、`webrtc`、`web-render` 需另外指名安装 |
-
-## 检查安装
+方括号里的名称是可选组件。想要的部分要写在同一行里，因为 uv 会用新的清单替换旧的。
 
 ```bash
-yunshu doctor
+uv tool install --reinstall --python 3.13 "yunshu[vision,audio,embeddings]"
 ```
 
-`yunshu doctor` 会检查平台（Apple Silicon、macOS 版本、是否通过 Rosetta）、Python、MLX 与 Metal、内存、已安装的软件包版本与额外依赖、你的配置、模型目录与未完成的下载、可用磁盘空间、缓存完整性、你打算使用的端口，以及是否已安装登录服务。每个问题都会附上建议的修复方式。有问题导致无法启动时，命令会以状态码 1 退出。
+| 组件 | 增加什么 |
+|---|---|
+| `vision` | 把图片和视频发给模型 |
+| `audio` | 语音转文字、文字转语音、实时语音 |
+| `audio-ja` | 用 Kokoro 语音模型说日语 |
+| `omni` | 用 Qwen3-Omni 语音输入、语音回答 |
+| `embeddings` | 文本嵌入，用于搜索（`/v1/embeddings`） |
+| `imagegen` | 生成和编辑图片（下面还有一步） |
+| `webrtc` | 通过 WebRTC 的实时语音 |
+| `web-render` | 读取需要浏览器才能显示的网页 |
+| `compression` | 磁盘缓存的额外压缩方式 |
+| `generation` | 部分模型加载时需要的库 |
+| `all` | `vision`、`audio`、`audio-ja`、`omni`、`embeddings`、`generation`、`compression` |
 
-加上 `-m <model>` 可一并检查模型（路径或 Hugging Face repo id）是否存在、是否完整、内存是否放得下；对 Qwen3.5 系列模型，还会显示将使用哪种推测式解码路径。`--no-metal` 会跳过导入 MLX；这项检查无法证明 Metal 或检查点确实可用。
+### 开启图片生成
+
+生成图片除了 `imagegen`，还要再运行一个命令。
 
 ```bash
-yunshu doctor -m mlx-community/Qwen3.5-0.8B-MLX-bf16
-yunshu --json doctor --no-metal
+uv tool install --reinstall --python 3.13 "yunshu[vision,imagegen]"
+yunshu install imagegen
 ```
+
+升级可能会删掉第二行装上的东西。`yunshu doctor` 会提示你，再运行一次就行。
+
+## 升级
+
+```bash
+uv tool upgrade yunshu
+```
+
+用 Homebrew 安装的运行 `brew upgrade yunshu`，用 pip 的运行 `pip install -U "yunshu[vision]"`。如果你原来是 0.1.x，请先看[升级说明](/docs/getting-started/upgrade)。
 
 ## 卸载
 
 ```bash
-yunshu service uninstall      # 仅在你安装过登录服务时需要
-uv tool uninstall yunshu      # 或：brew uninstall yunshu、pip uninstall yunshu
+yunshu service uninstall
+uv tool uninstall yunshu
 ```
 
-下载的模型位于 `~/.yunshu/models`，不会被移除。完整的清理清单参见[服务](/docs/getting-started/service)。
+第一行只有设置过[后台服务](/docs/getting-started/service)才需要。下载的模型会留在 `~/.yunshu/models`，需要自己删除这个文件夹。
 
 ## 下一步
 
-继续阅读[快速开始](/docs/getting-started/quickstart)。若安装失败，参见[故障排查](/docs/guides/troubleshooting)。
+- [快速开始](/docs/getting-started/quickstart)
+- [故障排查](/docs/guides/troubleshooting)

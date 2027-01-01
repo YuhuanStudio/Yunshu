@@ -1,31 +1,76 @@
 ---
-title: 调试与可观测性
-description: 一个开关同时开启调试路由、主机遥测、服务日志、审计日志、token id 与生成捕获；控制台随即显示所有面板，并把引擎的请求状态与页面显示并排对比。
+title: 查明请求为什么会这样
+description: 跟踪一个请求、查看日志，需要时打开观察模式，看引擎自己的报告。
 ---
 
-`yunshu serve --observe`（或 `YUNSHU_OBSERVE=1`）会把你没有明确设置的观测功能全部开启。凡是要监督的引擎都建议使用：问题直接在引擎自己的数字上看见，而不是从页面猜。
+回复很慢、被截断或内容不对时，先看这个请求本身，再看日志。要看引擎内部，就打开观察模式。
 
-## 会开启什么
+## 跟踪一个请求
 
-| 设置 | observe 下的值 | 代价 |
-| --- | --- | --- |
-| `YUNSHU_DEBUG_ROUTES` | 开：`/debug/*` 路由（engine、system、requests、kv-cache、spec-decode、memory） | 只读；不在解码路径上 |
-| `YUNSHU_TELEMETRY` | `on`（采样器唯一的模式，1 Hz） | 小而稳定的后续 TTFT 代价：27B、1K 文章约 +1.8%（约 11 ms），解码速度在噪声内相同；见[主机遥测](/docs/guides/telemetry) |
-| `YUNSHU_SERVE_LOG` | 开，写在 `~/.yunshu/logs` | 每个完成的请求一行纯数字 JSON，有大小上限并轮转 |
-| `YUNSHU_AUDIT_LOG_FILE` | `~/.yunshu/logs/audit.log` | 每个审计操作一行 |
-| `YUNSHU_REPLAY_TOKEN_IDS` | 开：请求的 logprobs 附上精确的 `token_id` | 每个 logprob token 几个字节 |
-| `YUNSHU_DEBUG_STREAM_CAPTURE` | `~/.yunshu/logs/stream_capture.jsonl` | 每次生成一行 JSON（token id 与文本片段）；没有上限，用完请清除 |
+用 `X-Request-Id` 给请求起个名字。同一个名字会出现在响应、日志和错误信息里。
 
-你自己设置的值永远优先，不论来源（标志、环境变量、配置文件）；`yunshu config` 会把其余项目的来源显示为 `observe`。速度基准测试请关闭 observe：遥测有可测量的代价，开启时测到的速度与关闭时不可比较。
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" -H "X-Request-Id: check-1" \
+  -d '{"model": "mlx-community/Qwen3.5-9B-MLX-4bit", "messages": [{"role": "user", "content": "Hello"}]}'
+```
 
-## 谁能读 `/debug/*`
+- 运行中：`GET /v1/requests/check-1` 说明它是在排队、读提示词还是在写回复。
+- 结束后：`GET /v1/yunshu/requests/recent` 列出已完成的请求和每一步的时间。
+- 响应里的 `x_yunshu` 字段给出首 token 时间、从缓存复用的 token 数和速度。
 
-规则不变：需要令牌（`YUNSHU_AUTH_TOKEN`）或 `YUNSHU_AUTH_DISABLED`。在 observe 下，**没有**令牌的引擎也会响应来自本机（loopback）的 `/debug/*`，但仅限本机；来自网络的请求，或带有 `X-Forwarded-For` 等代理头的请求会被拒绝。设置了令牌时一律需要令牌。不要在没有令牌的情况下把 `/debug` 暴露在 `0.0.0.0`。
+主控台的“请求”页显示同样的信息，每个请求都有时间线。
 
-## 在控制台
+## 查看日志
 
-当连接的引擎报告 observe 模式（`/v1/yunshu/status` 的 `observe: true`）：
+| 启动方式 | 日志位置 |
+|---|---|
+| `yunshu serve` | 终端 |
+| 登录服务 | `yunshu service logs -f`，或 `~/Library/Logs/Yunshu/yunshu.log` |
+| 主控台 | “引擎”下的“日志”页 |
 
-- 诊断页显示所有分组（主机、请求、KV 与前缀缓存、解码、内存），并说明 observe 已开启；若 `/debug` 读不到，会直接说明而不是留白。
-- 请求页自动展开**调试数据**区块。每个进行中的请求都上下并列：本页显示的值，以及引擎 `/debug/requests` 报告的值——阶段、预填进度（token）、已生成 token、进入引擎与首个 token 的时间。不一致的值标红；`/debug` 不认识的请求以灰色显示。开关可收起该区块，选择会记在这个浏览器。
-- 推测解码面板与主机面板也从同一组路由读取计数器。
+想看得更细，用 `yunshu serve --log-level debug` 启动，或把 `YUNSHU_LOG_LEVEL` 设为 `DEBUG`。
+
+## 打开观察模式
+
+```bash
+yunshu serve --observe
+```
+
+观察模式会打开下面这些设置。你自己设置过的值保持不变，`yunshu config` 把其余项标为来自 `observe`。
+
+| 设置 | 你会得到 |
+|---|---|
+| `YUNSHU_DEBUG_ROUTES` | `/debug/*` 页面 |
+| `YUNSHU_TELEMETRY` | 功耗和温度[读数](/docs/guides/telemetry) |
+| `YUNSHU_SERVE_LOG` | 每个完成的请求一行数字，位于 `~/.yunshu/logs/serve_log.jsonl` |
+| `YUNSHU_AUDIT_LOG_FILE` | 管理操作列表，位于 `~/.yunshu/logs/audit.log` |
+| `YUNSHU_REPLAY_TOKEN_IDS` | 请求 `logprobs` 时，每一项多一个 `token_id` |
+
+观察模式不记录提示词，也不记录回复。测速度时请关掉，因为读数可能让第一个 token 稍微变慢。
+
+## 查看调试页面
+
+调试页面在同一个服务器地址，例如 `/debug/engine`。
+
+最常用的是 `/debug/requests`、`/debug/system`、`/debug/kv-cache`、`/debug/spec-decode`、`/debug/memory-guard` 和 `/debug/all`。
+
+设置了令牌或密钥时，请带上令牌或有管理权限的密钥。没有设置令牌时，观察模式只应答本机。来自网络的请求和经过代理的请求都会被拒绝。
+
+观察模式下，主控台的“诊断”页会注明。“请求”页多出一个“调试数据”区域。它把页面显示的值和 `/debug/requests` 报告的值并排，不一致处标红。
+
+## 记录回复的文字
+
+如果收到的回复和模型写出的内容对不上，把 `YUNSHU_DEBUG_STREAM_CAPTURE` 设为一个文件路径。引擎为每个回复追加一行，包含 token id 和文字片段。
+
+<Callout type="warn" title="这个文件保存完整回复">
+能读到文件的人就能读到你的对话。文件只有你的用户账户能打开。用完请关闭设置并删除文件。
+</Callout>
+
+文件达到 64 MiB 时会改名，末尾加 `.1`，并覆盖旧的那份。
+
+## 下一步
+
+- [故障排除](/docs/guides/troubleshooting)
+- [查看服务器状态](/docs/guides/telemetry)
+- [Extensions](/docs/api/extensions)

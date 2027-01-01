@@ -1,144 +1,39 @@
 ---
-title: 圖像與 OCR
-description: OpenAI 風格的本機圖像生成、編輯與變體端點，以及用來從圖片擷取文字的 Yunshu OCR 端點。
+title: 圖片與影片
+description: 用 OpenAI 相容的圖片與影片路由，生成、編輯圖片，製作短影片。
 ---
 
-本頁涵蓋兩組路由。圖像路由遵循 OpenAI 的 `/v1/images/*` 規格，執行本機的 Z-Image 類擴散管線。`POST /v1/ocr` 是 Yunshu 自己的路由（不屬於 OpenAI API），會用 OCR 模型或任何已載入的視覺語言模型把上傳的圖片轉成文字。
+這組路由讓你在 Mac 上產生圖片和影片。圖片路由沿用 OpenAI 的 Images API，影片路由沿用 OpenAI 的 Videos API。
+
+你需要一個圖片模型，做影片則需要 MiniMax-H3。要下載哪些模型、安裝什麼，請看[圖片指南](/docs/guides/pictures)。服務多個模型時，用 `model` 指定。
 
 <Endpoint method="POST" path="/v1/images/generations" />
-<Endpoint method="POST" path="/v1/images/generations/stream" />
 <Endpoint method="POST" path="/v1/images/edits" />
 <Endpoint method="POST" path="/v1/images/variations" />
-<Endpoint method="POST" path="/v1/ocr" />
+<Endpoint method="POST" path="/v1/images/generations/stream" />
+<Endpoint method="POST" path="/v1/videos" />
+<Endpoint method="GET" path="/v1/videos" />
+<Endpoint method="GET" path="/v1/videos/{video_id}" />
+<Endpoint method="GET" path="/v1/videos/{video_id}/content" />
+<Endpoint method="DELETE" path="/v1/videos/{video_id}" />
+<Endpoint method="POST" path="/v1/videos/{video_id}/remix" />
 
-<Callout type="info">
-設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證。圖像生成需要先載入圖像模型（見[模型](/docs/getting-started/models)）；選用的 `imagegen` extra 會提供額外的相依套件。
-</Callout>
-
-## 圖像生成
-
-`POST /v1/images/generations` 接收 JSON 本文。
-
-| 參數 | 型別 | 必填 | 說明 | 狀態 |
-| --- | --- | --- | --- | --- |
-| `prompt` | string | 是 | 提示詞，不可為空白。 | 支援 |
-| `model` | string | 否 | 圖像模型 id，預設 `Z-Image-Turbo-mflux-4bit`。若與已載入的圖像模型都不相符、但剛好只載入了一個圖像模型，就使用那一個。 | 支援 |
-| `n` | integer | 否 | 1 到 10，預設 1。圖片依序逐張生成。 | 支援 |
-| `size` | string | 否 | `WIDTHxHEIGHT`，預設 `1024x1024`。兩邊都必須介於 64 到 2048，且為 64 的倍數。 | 支援 |
-| `response_format` | string | 否 | `b64_json`（預設）或 `url`。 | 支援 |
-| `num_inference_steps` | integer | 否 | 1 到 100。未給時用模型自己的預設（Z-Image Turbo 4、Qwen-Image 40）。 | 擴充 |
-| `seed` | integer | 否 | 第 `i` 張使用 `seed + i`。未提供 seed 時，每張圖各自使用新的隨機 seed。 | 擴充 |
-| `control_image` | string | 否 | 作為控制訊號的 base64 圖片（可帶 `data:` URL 前綴）。 | 擴充 |
-| `control_scale` | number | 否 | 0 到 2；不設時用模型自己的值（Z-Image 0.9，Qwen-Image 0.8）。僅在有 `control_image` 時使用。 | 擴充 |
-| `preview_interval` | integer | 否 | 僅串流路由：每 N 步輸出一張解碼後的預覽（0 表示關閉）。 | 擴充 |
-| `embed_metadata` | boolean | 否 | 把生成這張圖的設定（prompt、負向 prompt、seed、steps、guidance、尺寸、模型、LoRA）寫進圖檔本身：`parameters` 文字區塊加上精確設定的 JSON，`jpeg` / `webp` 則寫在 EXIF。預設關閉——這段文字會跟著檔案被分享出去。`YUNSHU_IMAGE_METADATA` 可改預設值。 | 擴充 |
-| `output_format` | string | 否 | `png`（預設）、`jpeg` 或 `webp`；後兩者可加 `output_compression`（0 到 100）。 | 支援 |
-| `quality` | string | 否 | `low` 到 `max`：未指定步數時按比例調整模型的步數。 | 支援 |
-| `stream`、`partial_images` | boolean、integer | 否 | 依 OpenAI 的方式串流圖片事件；模型能解碼時給中途圖。 | 支援 |
-| `background` | string | 否 | 有 alpha 通道的模型（Qwen-Image 2.1）可用 `transparent`。 | 支援 |
-| `style`、`input_fidelity` 等沒有模型支援的欄位 | | 否 | 回 `400` 並指出欄位名稱。 | 拒絕 |
-
-除非 `output_format` 要 `jpeg` 或 `webp`，回應是 PNG：
-
-```json
-{
-  "created": 1767225600,
-  "data": [
-    { "b64_json": "iVBORw0KGgo..." }
-  ]
-}
-```
-
-使用 `response_format: "url"` 時，每個項目的 `url` 是 `data:image/png;base64,...` URI（同時帶有 `b64_json`）。Yunshu 不代管生成的檔案，所以 `url` 不會是 http 連結。
-
-### 串流生成
-
-`POST /v1/images/generations/stream` 使用相同的本文，回傳 `text/event-stream`。每個事件是一行帶 JSON 物件的 `data:`，沒有 `event:` 名稱：
-
-| 事件形式 | 意義 |
-| --- | --- |
-| `{"step", "total_steps", "progress", "is_final": false}` | 去噪進度。 |
-| `{"step", "total_steps", "progress", "image", "is_final": false, "is_preview": true}` | 附帶 base64 PNG 預覽的進度（僅當 `preview_interval` 大於 0）。 |
-| `{"step", "progress": 1.0, "image", "is_final": true}` | base64 PNG 的最終圖片，之後接 `data: [DONE]`。 |
-| `{"type": "cancelled"}` | 請求被取消（例如透過 `POST /v1/cancel`），之後接 `[DONE]`。 |
-| `{"error": {"message", "type"}}` | 串流開始後發生失敗，之後接 `[DONE]`。 |
-
-串流路由只生成一張圖片，不使用 `n` 與 `control_image`。
-
-## 編輯與變體
-
-`POST /v1/images/edits` 與 `POST /v1/images/variations` 可以接收 `multipart/form-data`（OpenAI SDK 的送法：`image` 檔案加文字欄位），也可以接收含 base64 `image` 的 JSON。只會讀取第一個 `image` 檔案；`mask` 見下表；其他檔案是參考圖（能接受的模型才用）。圖片超過 25 MB 會回傳 `413`。
-
-| 參數 | 型別 | 必填 | 說明 | 狀態 |
-| --- | --- | --- | --- | --- |
-| `image` | file 或 base64 string | 是 | 來源圖片。 | 支援 |
-| `prompt` | string | 編輯：是 | 編輯指示。變體沒有 `prompt` 欄位（傳了也會被忽略）。 | 支援 |
-| `model` | string | 否 | 同圖像生成。 | 支援 |
-| `n` | integer | 否 | 1 到 10，預設 1。 | 支援 |
-| `size` | string | 否 | 同圖像生成。 | 支援 |
-| `response_format` | string | 否 | `b64_json`（預設）或 `url`（data URI，不含 `b64_json`）。 | 支援 |
-| `num_inference_steps`、`seed` | | 否 | 同圖像生成。 | 擴充 |
-| `denoise_strength` | number | 否 | 0 到 1，也接受 `strength`。結果可偏離來源圖多遠：編輯預設 0.6（Qwen-Image 依指令編輯，未指定時保留來源圖），變體預設 0.45。 | 擴充 |
-| `mask` | file 或 base64 字串 | 否 | 僅限 edits。與 `image` 同尺寸的 PNG，透明區域依 prompt 重畫，其餘保留。不支援 inpaint 的模型回 `400`。 | 支援 |
-
-這些路由不讀的欄位會回 `400` 並指出欄位名稱。
-
-沒有 `mask` 的 edits 是圖生圖：以原圖為起點，`denoise_strength` 決定結果可以偏離多少。有 `mask` 時只改透明區域（`denoise_strength` 預設 1）。不使用 guidance 的模型收到 `negative_prompt` 或 `guidance_scale` 回 `400`。
-
-## OCR
-
-`POST /v1/ocr` 使用 `multipart/form-data`。
-
-| 參數 | 型別 | 必填 | 說明 |
-| --- | --- | --- | --- |
-| `file` | file | 是 | 圖片，最大 10 MB。可讀取 PNG、JPEG、WebP、TIFF、BMP；檔案會以 Pillow 驗證，不是圖片時回傳 `400`。 |
-| `model` | string | 否 | OCR 或 VLM 模型 id。留空表示使用第一個已載入的 OCR 引擎。 |
-| `task` | string | 否 | `text`（預設）、`formula` 或 `table`。 |
-| `language` | string | 否 | 引導輸出語言的提示。不會做語言偵測。 |
-
-引擎選擇：優先使用已載入的 OCR 類模型（例如 GLM-OCR checkpoint）。沒有的話，會退而使用已載入的視覺語言模型，搭配文字辨識提示詞。兩者都沒有時，伺服器回傳 `503`。
-
-```json
-{
-  "text": "Invoice 2026-001\nTotal: 120.00",
-  "model": "mlx-community/GLM-OCR-bf16",
-  "confidence": null,
-  "language": null,
-  "task": "text",
-  "prompt_tokens": 312,
-  "completion_tokens": 18,
-  "usage": {
-    "prompt_tokens": 312,
-    "completion_tokens": 18,
-    "total_tokens": 330,
-    "image_tokens": 290
-  }
-}
-```
-
-`confidence` 一律為 `null`：兩條路徑都不產生信心分數。走 VLM 後備時 `language` 會原樣回傳你給的提示，走 OCR 引擎時為 `null`。
-
-## 範例
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+## 先試一次
 
 ```bash
 curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
-  -d '{"model": "Z-Image-Turbo-mflux-4bit", "prompt": "a red bicycle in the rain", "size": "1024x1024", "seed": 7}' \
-  | python3 -c "import sys,json,base64; open('out.png','wb').write(base64.b64decode(json.load(sys.stdin)['data'][0]['b64_json']))"
-
-curl http://localhost:8000/v1/images/edits \
-  -F image=@out.png \
-  -F prompt="make it night" \
-  -F denoise_strength=0.6
-
-curl http://localhost:8000/v1/ocr -F file=@receipt.png -F task=text
+  -d '{"model": "Z-Image-Turbo-mflux-4bit", "prompt": "a red bicycle in the rain", "seed": 7}' \
+  | python3 -c "import sys,json,base64; open('bike.png','wb').write(base64.b64decode(json.load(sys.stdin)['data'][0]['b64_json']))"
 ```
 
-</Tab>
-<Tab value="Python">
+伺服器回傳 base64 編碼的圖片：
+
+```json
+{ "created": 1767225600, "data": [ { "b64_json": "iVBORw0KGgo..." } ] }
+```
+
+用 OpenAI 函式庫做同樣的事：
 
 ```python
 import base64
@@ -146,74 +41,162 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
-img = client.images.generate(
-    model="Z-Image-Turbo-mflux-4bit",
-    prompt="a red bicycle in the rain",
-    size="1024x1024",
-    response_format="b64_json",
-)
-with open("out.png", "wb") as f:
-    f.write(base64.b64decode(img.data[0].b64_json))
-
-with open("out.png", "rb") as f:
-    edited = client.images.edit(
-        model="Z-Image-Turbo-mflux-4bit",
-        image=f,
-        prompt="make it night",
-        response_format="b64_json",
-    )
+reply = client.images.generate(model="Z-Image-Turbo-mflux-4bit", prompt="a red bicycle in the rain")
+open("bike.png", "wb").write(base64.b64decode(reply.data[0].b64_json))
 ```
 
-</Tab>
-<Tab value="JavaScript">
+## 產生圖片
 
-```ts
-import OpenAI from "openai";
-import fs from "node:fs";
+`POST /v1/images/generations` 收 JSON。表格以外的欄位會回 `400`。
 
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "not-needed" });
+| 欄位 | 型別 | 預設 | 作用 |
+| --- | --- | --- | --- |
+| `prompt` | string | 必填 | 要畫什麼。 |
+| `model` | string | `Z-Image-Turbo-mflux-4bit` | 圖片模型。 |
+| `n` | integer | `1` | `1` 到 `10` 張，依序產生。 |
+| `size` | string | `1024x1024` | `寬x高`，每邊 64 到 2048、以 64 為單位。`auto` 等於 `1024x1024`。 |
+| `response_format` | string | `b64_json` | 用 `url` 時另外給 `data:` 位址。 |
+| `output_format` | string | `png` | `png`、`jpeg` 或 `webp`。 |
+| `output_compression` | integer | `100` | `0` 到 `100`，給 `jpeg` 和 `webp`。 |
+| `quality` | string | `auto` | `low`、`medium`、`high`、`standard`、`hd`、`xhigh`、`max`，用來增減步數。 |
+| `num_inference_steps` | integer | 模型自訂 | `1` 到 `100`，優先於 `quality`。 |
+| `seed` | integer | 隨機 | 第 `i` 張使用 `seed + i`。 |
+| `background` | string | `auto` | `auto`、`opaque` 或 `transparent`。透明背景要模型支援。 |
+| `negative_prompt` | string | 無 | 不想出現的東西。模型要使用引導（guidance）才行。 |
+| `guidance_scale` | number | 模型自訂 | 依照提示詞的程度。模型要使用引導才行。 |
+| `enhance_prompt` | boolean | `false` | 先讓模型改寫提示詞（模型支援時）。 |
+| `control_image` | string | 無 | base64 的輪廓、深度或姿勢圖，用來控制構圖。 |
+| `control_scale` | number | 模型自訂 | `0` 到 `2`，`control_image` 的強度。 |
+| `embed_metadata` | boolean | 伺服器設定 | 把提示詞、種子、尺寸、模型寫進檔案。 |
+| `stream` | boolean | `false` | 改用事件串流回應。 |
+| `partial_images` | integer | `0` | `0` 到 `3` 張粗略預覽，搭配 `stream`。 |
+| `preview_interval` | integer | `0` | 只有下面第二個串流路由會用到。 |
 
-const img = await client.images.generate({
-  model: "Z-Image-Turbo-mflux-4bit",
-  prompt: "a red bicycle in the rain",
-  size: "1024x1024",
-  response_format: "b64_json",
-});
-fs.writeFileSync("out.png", Buffer.from(img.data[0].b64_json!, "base64"));
+- `moderation` 可以填 `auto` 或 `low`，沒有任何作用。
+- `user` 和 `safety_identifier` 會收下並忽略。
+- `style`、`input_fidelity`、`complexity`、`frame_count`、`frame_duration_ms`、`markup`、`svg` 會被拒絕。
+- 模型用不到的欄位會回 `400`，例如對 Z-Image Turbo 送 `negative_prompt`。
+- 在提示詞裡寫 `<lora:name:0.7>` 可以套用 LoRA。
+
+每個圖片模型支援哪些欄位，可以看 `GET /v1/models` 的 `yunshu.request_parameters`。
+
+開啟 `embed_metadata` 後，提示詞會跟著你分享出去的檔案走。預設關閉，除非你在請求裡要求或設定了 `YUNSHU_IMAGE_METADATA`。
+
+## 編輯圖片
+
+`POST /v1/images/edits` 收 OpenAI 函式庫送的 `multipart/form-data`，也收帶 base64 `image` 的 JSON。每張上傳的圖片最大 25 MB。
+
+```bash
+curl http://localhost:8000/v1/images/edits \
+  -F image=@bike.png \
+  -F prompt="the same scene at night" \
+  -F model=Z-Image-Turbo-mflux-4bit
 ```
 
-</Tab>
-</Tabs>
+可以用上表的欄位（`control_image`、`control_scale`、`preview_interval` 除外），另外還有：
+
+| 欄位 | 型別 | 預設 | 作用 |
+| --- | --- | --- | --- |
+| `image` | 檔案或 base64 | 必填 | 要編輯的圖。 |
+| `images` | list | 無 | 其他參考圖（base64）。表單裡就多送幾個 `image` 檔案。 |
+| `mask` | 檔案或 base64 | 無 | 尺寸要和 `image` 相同，透明的區域會重畫。 |
+| `denoise_strength` | number | `0.6` | `0` 到 `1`，離原圖多遠。`strength` 是同一個欄位。 |
+| `softness` | number | 模型自訂 | `0` 到 `1`，只給放大模型用。 |
+| `size` | string | `1024x1024` | `auto` 沿用原圖尺寸，並調整到限制範圍內。 |
+
+能做什麼取決於模型：
+
+- Z-Image 以原圖為底、依提示詞重畫，不會照指令修改。
+- Qwen-Image 2.1 看得懂指令，最多收 10 張圖。沒設 `denoise_strength` 時保留原圖。
+- 放大模型不需要 `prompt`。
+- 用 `mask` 時，`denoise_strength` 沒設就是 `1`。遮罩編輯不能再加參考圖。
+
+## 產生變體
+
+`POST /v1/images/variations` 不用提示詞，直接把圖重畫一次。
+
+```bash
+curl http://localhost:8000/v1/images/variations \
+  -F image=@bike.png \
+  -F model=Z-Image-Turbo-mflux-4bit
+```
+
+可用欄位是 `image`、`model`、`n`、`size`、`response_format`、`num_inference_steps`（預設 `4`）、`seed`、`denoise_strength`（預設 `0.45`）、`negative_prompt`、`guidance_scale`、`embed_metadata`、`user`。其他欄位會被拒絕，`size` 不能用 `auto`。回傳一律是 PNG。
+
+## 回應內容
+
+`created` 是 Unix 時間，`data` 裡每一項有 `b64_json`。`response_format: "url"` 時，生成路由同時給 `url` 和 `b64_json`，編輯和變體只給 `url`。`url` 是 `data:` 位址，不是網頁連結。
+
+## 串流
+
+生成或編輯加上 `stream: true`，會收到 OpenAI 格式的事件。一個串流只做一張圖，所以 `n` 必須是 `1`，也不能用 `control_image`。
+
+- `image_generation.partial_image` 或 `image_edit.partial_image`，帶 `partial_image_index`。只有生成路由會送，而且模型要能解出中途畫面。
+- `image_generation.completed` 或 `image_edit.completed`。
+- `error`：開始之後才出錯時。
+
+每個事件帶 `b64_json`、`size`、`quality`、`background`、`output_format`、`created_at`。
+
+`POST /v1/images/generations/stream` 是另一個路由，每一步都回報。它送 `data:` 行，內容是 `step`、`total_steps`、`progress`，接著送帶 `is_final: true` 的 PNG 成品，最後是 `[DONE]`。設定 `preview_interval` 可以每 N 步拿一張預覽。這個路由只產生一張 PNG，會忽略 `n`、`response_format`、`output_format`、`output_compression`、`quality`、`control_image`。
+
+## 製作影片
+
+做影片要好幾分鐘，伺服器會先回應，再在背景製作。你反覆查詢到 `status` 變成 `completed`，再下載。
+
+```bash
+curl http://localhost:8000/v1/videos \
+  -H "Content-Type: application/json" \
+  -d '{"model": "MiniMax-H3", "prompt": "waves on a beach at sunset", "seconds": 5}'
+
+curl http://localhost:8000/v1/videos/video_0123456789abcdef01234567
+curl http://localhost:8000/v1/videos/video_0123456789abcdef01234567/content -o waves.mp4
+```
+
+```json
+{ "id": "video_0123456789abcdef01234567", "object": "video", "model": "MiniMax-H3", "status": "queued",
+  "progress": 0, "created_at": 1767225600, "completed_at": null, "expires_at": null, "error": null,
+  "seconds": "5", "size": "768x448", "remixed_from_video_id": null }
+```
+
+| 欄位 | 型別 | 預設 | 作用 |
+| --- | --- | --- | --- |
+| `prompt` | string | 必填 | 影片內容。 |
+| `model` | string | `MiniMax-H3` | 影片模型。 |
+| `seconds` | number 或 string | `5` | `5` 到 `15`。 |
+| `size` | string | `768x448` | 每邊以 32 為單位，總像素上限 1,032,192。 |
+| `seed` | integer | 隨機 | 讓結果可以重現。 |
+| `num_inference_steps` | integer | `50` | `1` 到 `100`。 |
+| `turbo` | boolean | `false` | 比較快、細節較少。模型資料夾要有 Turbo 附加權重，步數 4 到 8（預設 6）。 |
+| `input_reference` | any | 無 | 還不能用圖片生影片，回 `501`。 |
+
+其他欄位會忽略。請求可以是 JSON 或表單。
+
+- `status` 是 `queued`、`in_progress`、`completed` 或 `failed`，`progress` 從 0 到 100。
+- 失敗時看 `error.code`：`cancelled`、`invalid_request`、`out_of_memory`、`generation_failed`。
+- 一次只做一支影片。
+- `GET /v1/videos` 列出影片，新的在前。
+- `GET /v1/videos/{video_id}/content` 下載有聲 MP4，只有 `variant=video`。還沒做完時回 `409`。
+- `DELETE /v1/videos/{video_id}` 停止並刪除。`POST /v1/cancel` 帶影片 id 也能停止。
+- `POST /v1/videos/{video_id}/remix` 不支援，回 `501`。
+
+<Callout type="warn" title="記得下載影片">
+伺服器重新啟動後，影片清單就沒了。做完的影片只保留最近 20 支。
+</Callout>
 
 ## 錯誤
 
-錯誤使用 OpenAI 的格式 `{"error": {"message", "type", "param", "code"}}`。
-
-| 狀態碼 | 情況 |
+| 狀態碼 | 原因 |
 | --- | --- |
-| `400` | `prompt` 或 `image` 為空白、`size` 無法解析或不是介於 64 到 2048 的 64 倍數、`response_format` 不合法、base64 無效、OCR 上傳的不是圖片。 |
-| `404` | 沒有符合 `model` 的圖像生成模型，或該模型屬於其他模態。 |
-| `413` | 圖片上傳超過 25 MB（OCR：超過 10 MB）。 |
-| `501` | 僅圖像生成：已載入的圖像模型使用管線無法執行的佈局（扁平的 Lance/Wan 類 checkpoint）。編輯與變體遇到同樣情況會回傳 `500`。 |
-| `503` | OCR：沒有載入 OCR 或視覺語言模型。 |
-| `507` | GPU 記憶體不足。 |
-| `500` | 生成、編輯、變體或 OCR 失敗。 |
+| `400` | 缺欄位或有不認得的欄位、`size` 不對、base64 錯誤，或模型用不到的欄位。 |
+| `404` | 找不到模型、模型不做這種內容，或找不到影片。 |
+| `409` | 影片還沒做完就要下載。 |
+| `413` | 圖片超過 25 MB，或整個請求超過 32 MiB（`YUNSHU_MAX_REQUEST_SIZE`）。 |
+| `501` | 模型做不到、用圖片生影片，或 remix。 |
+| `503` | 模型載入失敗，或缺少套件。 |
+| `507` | 記憶體不足。 |
 
-## 支援狀況
+## 下一步
 
-| 功能 | 狀態 |
-| --- | --- |
-| 文生圖，`b64_json` 與 data URI 形式的 `url` | <Support status="supported">支援</Support> |
-| 串流進度與預覽 | <Support status="extension">Yunshu 擴充</Support> |
-| 圖像編輯與變體（圖生圖） | <Support status="supported">支援（含遮罩重繪）</Support> |
-| 代管的 `url` 連結 | <Support status="unsupported">僅提供 data URI</Support> |
-| 控制圖引導 | <Support status="extension">Yunshu 擴充</Support> |
-| `gpt-image-1` 選項（`quality`、`background`、`output_format`） | <Support status="supported">支援</Support> |
-| Lance/Wan 類圖像 checkpoint | <Support status="unsupported">501</Support> |
-| 使用 OCR 模型或 VLM 後備的 OCR | <Support status="supported">支援</Support> |
-
-## 相關頁面
-
-- [模型](/docs/getting-started/models)：載入圖像與 OCR 模型。
-- [Chat Completions](/docs/api/chat-completions)：改把圖片送給視覺語言模型。
-- [擴充](/docs/api/extensions)：取消執行中的請求。
+- [圖片指南](/docs/guides/pictures)
+- [OCR](/docs/api/ocr)：從圖片讀出文字。
+- [模型](/docs/api/models)

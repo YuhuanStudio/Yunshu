@@ -1,11 +1,11 @@
 ---
 title: 音频
-description: OpenAI 风格的语音转文本、翻译与文本转语音端点，以及本地自定义语音，由 mlx-audio 模型提供。
+description: 用 OpenAI 兼容的音频路由，在你的 Mac 上把语音转成文字、把文字读成语音。
 ---
 
-音频路由遵循 OpenAI 的 `/v1/audio/*` 规格。转录与翻译接收 multipart 上传，返回 JSON 或字幕文本；语音合成接收 JSON，返回编码后的音频，或是以 Server-Sent Events 流式发送的原始 PCM 数据块。Yunshu 另外提供本地自定义语音（同意录音加语音注册）。
+这组路由让你在 Mac 上把语音转成文字，或把文字读成语音。格式与 OpenAI 的音频 API 相同，OpenAI 客户端可以直接使用。
 
-音频模型来自选用的 `audio` extra（`pip install "yunshu[audio]"`，底层为 `mlx-audio`）。你指定的模型必须是已加载、且类型正确的音频模型（转录用 ASR，语音合成用 TTS），否则服务器返回 `404`，消息会指出模态不符。
+你需要安装音频包（`pip install "yunshu[audio]"`），并准备一个语音转文字模型（例如 Whisper 或 Qwen3-ASR）和一个语音合成模型（例如 Kokoro 或 Qwen3-TTS）。只服务一个模型时，所有请求都交给它。服务多个模型时，`model` 决定用哪一个，需要时才加载。密钥规则与[其他路由](/docs/api/overview)相同。
 
 <Endpoint method="POST" path="/v1/audio/transcriptions" />
 <Endpoint method="POST" path="/v1/audio/translations" />
@@ -13,289 +13,220 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 <Endpoint method="POST" path="/v1/audio/speech/stream" />
 <Endpoint method="GET" path="/v1/audio/voices" />
 <Endpoint method="POST" path="/v1/audio/voices/preview" />
-<Endpoint method="POST" path="/v1/audio/voices" />
 <Endpoint method="POST" path="/v1/audio/voice_consents" />
+<Endpoint method="POST" path="/v1/audio/voices" />
+<Endpoint method="DELETE" path="/v1/audio/voices/{voice_id}" />
+<Endpoint method="DELETE" path="/v1/audio/voice_consents/{consent_id}" />
 
-<Callout type="info">
-配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。此时请发送 `Authorization: Bearer <token 或密钥>`（或 `x-api-key`）。没有 token 也没有密钥时，这类推理路由对绑定的地址是开放的。
-</Callout>
+## 先试一次
 
-## 模型选择
-
-- 单模型模式（`yunshu serve` 只加载一个模型）会使用所服务的模型，`model` 字段仅供参考。
-- 多模型模式下，音频请求和对话请求一样，会加载它指定的模型。
-- 加载多个音频引擎时，会使用 id 与 `model` 相符（不分大小写）的引擎。
-
-被辨识为 ASR 的模型系列有 `whisper`、`qwen3_asr`、`parakeet`、`qwen2_audio`，以及 `model_type` 含 `asr` 者（Cohere Transcribe 2 与 Transcribe 2 Nano 为 `cohere_asr_v2`）；TTS 系列有 `qwen3_tts`、`kokoro`、`chatterbox`（以及名称含 `tts` 者）。个别 checkpoint 能否运作取决于安装的 `mlx-audio`，请参考[模型](/docs/getting-started/models)。
-
-## 转录
-
-`POST /v1/audio/transcriptions` 使用 `multipart/form-data`。
-
-| 参数 | 类型 | 必填 | 说明 | 状态 |
-| --- | --- | --- | --- | --- |
-| `file` | file | 是 | 音频或视频上传，最大 25 MB。音频：`.wav .mp3 .ogg .flac .m4a .webm .aac`。视频：`.mp4 .mkv .avi .mov .wmv .ts .mts`（以 PyAV 在进程内截取音轨）。 | 支持 |
-| `model` | string | 是 | ASR 模型 id。空字符串会返回 `400`。 | 支持 |
-| `language` | string | 否 | 传给模型的语言提示。Cohere Transcribe 2 / Nano 接受 14 种代码（`ar de el en es fr it ja ko nl pl pt vi zh`，`zh-CN` 之类会简化为 `zh`），其他代码返回 `400`；未指定时自动识别并在 `language` 返回。 | 支持 |
-| `response_format` | string | 否 | `json`（默认）、`text`、`srt`、`vtt`、`verbose_json`。其他值返回 `400`。 | 支持 |
-| `prompt` | string | 否 | 传给模型的提示文本。 | 支持 |
-| `temperature` | number | 否 | 0 到 1。省略时由模型使用自己的默认值。 | 支持 |
-| `seed` | integer | 否 | 设置 Whisper 温度回退采样的随机种子（默认 0），相同音频与设置永远得到相同转写。 | 扩展 |
-| `stream` | boolean | 否 | `true` 时以 `text/event-stream` 响应，按官方流式转录的形式送出 `transcript.text.delta` 与 `transcript.text.done` 事件。仅可与 `response_format` 的 `json` 或 `text` 合用。 | 支持 |
-| `timestamp_granularities` | list of string | 否 | 传入 `word` 可要求逐字时间戳。同时接受 `timestamp_granularities` 与 SDK 使用的 `timestamp_granularities[]`。 | 支持 |
-
-`stream=true` 的事件是在模型完成后才送出，而不是边做边送：这些 ASR 模型一次转录整个上传文件，因此单个 `transcript.text.delta` 就带完整份转录文本。没有逐步的部分转录可送。
-
-最大样本低于 -60 dBFS 的音频（数字静音，或远低于任何语音的噪声）会直接返回空 `text`，不运行模型；模型尚未加载时也不会加载。轻声语音照常转写：判断依据是整段音频的峰值，28 段测试音频中最轻的真实语音峰值为 -42 dBFS。
-
-### 响应格式
-
-| `response_format` | Content-Type | 内容 |
-| --- | --- | --- |
-| `json` | `application/json` | `{"text", "language"}`；模型有产生时另含 `segments` 与 `duration` |
-| `verbose_json` | `application/json` | `text`、`language`、`task: "transcribe"`、`duration`、`segments`（字段会补齐成 OpenAI 的 segment 结构，模型没给的字段用中性默认值），可用时另含 `words` |
-| `text` | `text/plain` | 纯文本逐字稿 |
-| `srt` | `text/plain` | 由 segments 产生的 SubRip 字幕 |
-| `vtt` | `text/vtt` | 由 segments 产生的 WebVTT 字幕 |
-
-`srt` 与 `vtt` 需要 segment 时间戳。模型若没有返回 segments，字幕内容会是空的。
-
-## 翻译
-
-`POST /v1/audio/translations` 把语音解码成英文文本。接受 `file`、`model`、`response_format`（同样五种值）、`prompt` 与 `temperature`，没有 `language` 字段。
-
-翻译是 Whisper 的能力。若已加载的模型路径与请求的 id 都不含 `whisper`，服务器返回 `501`：
-
-```json
-{
-  "error": {
-    "message": "The loaded ASR model does not support translation (Whisper-only). Load a Whisper model for /v1/audio/translations, or use /v1/audio/transcriptions followed by an LLM translation step.",
-    "type": "server_error",
-    "param": null,
-    "code": null
-  }
-}
-```
-
-`json` 返回 `{"text": ...}`。`verbose_json` 另含 `task: "translate"`、`language: "english"`、`duration` 与 `segments`。`text`、`srt`、`vtt` 返回纯文本内容（这里三者都是 `text/plain`）。
-
-## 语音合成
-
-`POST /v1/audio/speech` 接受 JSON 正文（或字段名称相同的 `multipart/form-data`），返回音频字节，并带有 `Content-Disposition: attachment; filename=speech.<ext>` 标头。
-
-上游 API 将 `input` 上限定为 4096 字符。本机不像上游那样逐请求计量，因此本地上限较宽——32768 字符，超过后长文会按 `segment_size` 分段依序合成——所以在这里合法的请求，送到上游可能被拒。
-
-**上游这些形式有结束日期。** 这条路由背后的语音模型排定于 **2027-01-06** 停用，`/v1/audio/translations` 则为 **2027-02-26**（上游 deprecations 页面）。这些路由在本机以本地 API 的形式提供，使用任何已加载的模型，因此越过这些日期用户仍能使用。
-
-| 参数 | 类型 | 必填 | 说明 | 状态 |
-| --- | --- | --- | --- | --- |
-| `model` | string | 是 | TTS 模型 id。 | 支持 |
-| `input` | string | 是 | 要朗读的文本。不可为空，最多 32768 个字符。 | 支持 |
-| `voice` | string 或 object | 否 | 语音名称（默认 `alloy`），或以 `POST /v1/audio/voices` 注册的自定义语音 `{"id": "voice_..."}`。内置名称以 `GET /v1/audio/voices` 为准；没有自己声音的模型不列任何内置名称。 | 支持 |
-| `response_format` | string | 否 | `mp3`、`opus`、`aac`、`flac`、`wav`、`pcm`。默认为 `mp3`，与 OpenAI API 相同。可用 `format` 作为别名。 | 支持 |
-| `speed` | number | 否 | 0.25 到 4.0，默认 1.0。 | 支持 |
-| `temperature` | number | 否 | 0 到 2。 | 支持 |
-| `instruct` | string | 否 | 给 VoiceDesign 类模型的自由描述。省略时会依语音名称产生简短描述。 | 扩展 |
-| `top_k` | integer | 否 | 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
-| `top_p` | number | 否 | 0–1. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
-| `repetition_penalty` | number | 否 | 0–2. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
-| `max_tokens` | integer | 否 | 1–32768. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
-| `ref_audio` | string | 否 | 声音复制用的参考录音：`YUNSHU_MEDIA_DIR` 里的文件，可写绝对路径，或相对于该文件夹的路径。其他位置需要 `YUNSHU_ALLOW_LOCAL_FILES=1`；URI scheme 与 `..` 会被拒绝。不能与自定义 `voice` 同时使用。 | 扩展 |
-| `ref_text` | string | 否 | 参考录音的逐字稿。 | 扩展 |
-| `language` | string | 否 | 多语系模型使用的语言代码。 | 扩展 |
-| `seed` | integer | 否 | 随机种子。 | 扩展 |
-| `segment_size` | integer | 否 | 50 到 2000，默认 300。只用于流式路由。 | 扩展 |
-| `instructions` | string | 否 | 怎么念；等同于 `instruct`。两者内容不同又同时发送是 `400`。 | 支持 |
-| `stream_format` | string | 否 | `audio`（默认）或 `sse`。 | 支持 |
-
-### 输出格式
-
-引擎产生的是 WAV，其他格式由 PyAV 在进程内编码（`audio` extra，不需要系统 `ffmpeg`）：
-
-| `response_format` | Content-Type | 备注 |
-| --- | --- | --- |
-| `wav` | `audio/wav` | 不转码。 |
-| `pcm` | `audio/L16; rate=<采样率>; channels=<n>` | 去掉 WAV 标头的原始 16-bit little-endian 采样，由 Python 处理。 |
-| `mp3` | `audio/mpeg` | LAME 编码器。 |
-| `opus` | `audio/ogg` | Ogg 封装的 Opus；采样率为 8、12、16、24 或 48 kHz（取最接近引擎的采样率）。 |
-| `aac` | `audio/aac` | ADTS 流式。 |
-| `flac` | `audio/flac` | 无损。 |
-
-若无法产生所要求的格式（缺少 `audio` 附加依赖的 PyAV，或编码器失败），请求以 `503` 失败并说明原因；不会用别的格式顶替。视频转录以 PyAV 读取音轨；没有音轨的视频或无法解码的文件会返回 `415`。
-
-## 语音流式
-
-`POST /v1/audio/speech/stream` 使用相同的 JSON 正文，响应为 `text/event-stream`。响应标头包含 `X-Audio-Format: pcm-s16le` 与 `X-Sample-Rate: <采样率>`。流式时没有压缩格式：数据块一律是原始 16-bit PCM，`response_format` 只会被验证，不会有其他作用。
-
-过长的输入会依 `segment_size` 个字符切成多段，依序合成。事件顺序如下：
-
-| 事件 `type` | 字段 | 时机 |
-| --- | --- | --- |
-| `header` | `wav_header`（base64）、`sample_rate` | 第一个事件。WAV 标头声明长度未知。 |
-| `audio` | `audio`（base64 PCM16）、`text`、`segment` | 每个音频数据块一条。 |
-| `done` | 无 | 最后一段之后。 |
-| `cancelled` | 无 | 请求被取消，例如通过 `POST /v1/cancel`。 |
-| `error` | `error.message`、`error.type` | 合成中途失败。 |
-
-`done` 或 `error` 之后，流式以 `data: [DONE]` 结束。`cancelled` 事件会直接结束流式，不会再送 `[DONE]`。
-
-## 列出声音
-
-`GET /v1/audio/voices` 返回 `{"object": "list", "data": [...]}`：先是已加载语音模型的声音，然后是你保存的声音。`?model=名称` 只列该模型的声音，模型未加载也可以；自己开口回答的聊天模型（MiniCPM-o、Qwen3-Omni）也一样。`id`、`object` 是 OpenAI 的字段，其余为附加字段，不知道的就省略。
-
-| 字段 | 含义 |
-| --- | --- |
-| `model`、`name` | 模型与显示名称。 |
-| `kind` | `builtin`、`reference`（依模型自带的参考录音发声）、`preset`（给 VoiceDesign 模型的声音描述）或 `custom`。 |
-| `aliases` | 引擎同样接受的其他名称（OpenAI 的，例如 `alloy`）。 |
-| `languages`、`speaks` | BCP-47 代码：声音本身的语言，以及多语声音会说的所有语言。 |
-| `gender`、`grade`、`dialect`、`description` | 原厂文档写的内容（`source` 是出处）。`description` 是 `{"code", "text"}`。 |
-| `pitch` | `{"band": "low" \| "medium" \| "high", "hz", "measured": true}`：从声音量出来的。 |
-| `preview` | 能否生成试听。 |
-
-说话人是抽样或靠录音复制的模型（Fish S2 Pro、VoxCPM、Qwen3-TTS Base）没有内置声音。
-
-## 试听声音
-
-`POST /v1/audio/voices/preview` 发送 `{"model", "voice", "language"}`，返回 WAV：模型用该声音与语言说一句固定的话。试听会留在内存里，下一次立即响应（`X-Yunshu-Preview: cached`）。
-
-模型未加载时，若它很小（含工作空间 2 GiB 以内）且不需要卸载任何东西，就直接加载。否则返回 `409`，`error.code` 是 `"preview_needs_load"`，`error.x_yunshu` 有 `needed_bytes` 与 `would_unload`；发送 `"load": true` 才会加载。Realtime 对话开着时，还没生成过的试听返回 `409 live_talk_running`。自己保存的声音只有拥有它的密钥能试听，并且经由模型说出来。
-
-## 自定义语音
-
-自定义语音只存在本地。录音存放在有上限的 Files 存储区，因此 Files 的配额与到期规则同样适用，请见[文件](/docs/api/files)。注册流程会保存一份同意录音，但不会验证说话者身份。
-
-1. `POST /v1/audio/voice_consents` 创建同意记录。
-2. `POST /v1/audio/voices` 创建引用该同意记录的语音。
-3. 在语音合成请求中使用 `"voice": {"id": "voice_..."}`。
-4. `DELETE /v1/audio/voices/{id}` 删除已保存的语音及其录音。`DELETE /v1/audio/voice_consents/{id}` 撤回一项授权：用它创建的语音不能再使用。
-
-`POST /v1/audio/voice_consents` 使用 `multipart/form-data`：
-
-| 参数 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `name` | string | 是 | 1 到 256 个字符。 |
-| `language` | string | 是 | 最多 64 个字符。 |
-| `recording` | file | 是 | 音频，最大 10 MiB，解码后最长 60 秒。MIME 类型须为 `audio/mpeg`、`audio/wav`、`audio/x-wav`、`audio/ogg`、`audio/aac`、`audio/flac`、`audio/webm`、`audio/mp4` 之一。 |
-
-返回 `{"object": "audio.voice_consent", "id": "cons_...", "name", "language", "created_at"}`。
-
-`POST /v1/audio/voices` 使用 `multipart/form-data`：
-
-| 参数 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `name` | string | 是 | 1 到 256 个字符。 |
-| `consent` | string | 是 | 上一步取得的 `cons_...` id。 |
-| `audio_sample` | file | 是 | 限制与上面的 `recording` 相同。 |
-| `type` | string | 否 | 只支持 `audio_sample`，其他值返回 `400`（不支持以提示词设计的语音）。 |
-| `ref_text` | string | 否 | 样本的逐字稿，最多 32768 个字符。 |
-
-返回 `{"object": "audio.voice", "id": "voice_...", "name", "type": "audio_sample", "created_at"}`。注册时会用 `soundfile`（包含在 audio extra 中）解码样本；无法解码的样本返回 `400`，缺少依赖包则返回 `503`。
-
-使用自定义语音需要支持参考音频的 TTS 模型，否则语音合成请求会返回 `400`。Qwen3-TTS 必须是 Base 模型，且需要逐字稿（注册时的 `ref_text` 或语音合成请求中的 `ref_text`）；CustomVoice 与 VoiceDesign 变体会被拒绝。
-
-
-## 示例
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+先生成一段声音，再把它转回文字。
 
 ```bash
-# Transcribe
-curl http://localhost:8000/v1/audio/transcriptions \
-  -F file=@meeting.wav \
-  -F model=local \
-  -F response_format=verbose_json \
-  -F "timestamp_granularities[]=word"
-
-# Speak (WAV)
 curl http://localhost:8000/v1/audio/speech \
   -H "Content-Type: application/json" \
-  -d '{"model": "local", "input": "Hello from Yunshu.", "voice": "alloy", "response_format": "wav"}' \
+  -d '{"model": "mlx-community/Kokoro-82M-bf16", "input": "Hello from my Mac.", "voice": "alloy", "response_format": "wav"}' \
   -o hello.wav
+
+curl http://localhost:8000/v1/audio/transcriptions \
+  -F file=@hello.wav \
+  -F model=mlx-community/whisper-small-mlx
 ```
 
-</Tab>
-<Tab value="Python">
+第二条命令返回：
+
+```json
+{ "text": " Hello from my Mac.", "language": "en", "segments": [ ... ], "duration": 1.6 }
+```
+
+## 把语音转成文字
+
+`POST /v1/audio/transcriptions` 接收 `multipart/form-data`。
+
+```bash
+curl http://localhost:8000/v1/audio/transcriptions \
+  -F file=@meeting.m4a \
+  -F model=mlx-community/whisper-small-mlx \
+  -F response_format=srt
+```
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `file` | 文件 | 必填 | 录音文件，上限 25 MB。 |
+| `model` | string | 必填 | 语音转文字模型。 |
+| `language` | string | 自动检测 | 告诉模型说的是什么语言，例如 `en`。 |
+| `prompt` | string | 无 | 可能出现的人名和术语。模型不接受提示时返回 `400`。 |
+| `response_format` | string | `json` | `json`、`text`、`srt`、`vtt` 或 `verbose_json`。 |
+| `temperature` | number | 模型自定 | `0` 到 `1`。 |
+| `seed` | integer | 固定值 | 模型需要改用采样时的随机种子。 |
+| `timestamp_granularities[]` | list | 无 | 传 `word`，`verbose_json` 就会附带逐词时间。 |
+| `stream` | boolean | `false` | 只能配合 `json` 或 `text`。 |
+
+服务器能读 WAV、MP3、Ogg、FLAC、M4A、WebM 和 AAC。也可以上传 MP4、MKV、MOV、AVI、WMV、TS 视频，服务器会取出音轨。无声的录音会得到空的 `text`。
+
+OpenAI 的这些字段会返回 `400`：`include`、`known_speaker_names`、`known_speaker_references`、`keywords`、`languages`，以及 `auto` 以外的 `chunking_strategy`。
+
+### 响应内容
+
+- `text`：转写出的文字。
+- `language`：语言。无法确定时是 `und`。
+- `segments` 和 `duration`：分段时间和总秒数，有数据才出现。
+- `verbose_json` 另有 `task`，要求逐词时间时还有 `words`。每个分段都带 OpenAI 的全部字段，模型没有给出的值（例如 `avg_logprob`）是 `0`。
+- `text` 返回纯文本，`srt` 和 `vtt` 返回字幕。
+
+### 流式
+
+`stream=true` 返回 `transcript.text.delta` 和 `transcript.text.done` 两种事件。服务器会先处理完整个文件，所以一个 `delta` 就包含全部文字。
+
+## 把语音翻译成英文
+
+`POST /v1/audio/translations` 上传方式相同，返回英文。只有 Whisper 模型能做，其他模型返回 `501`。
+
+```bash
+curl http://localhost:8000/v1/audio/translations \
+  -F file=@french.mp3 \
+  -F model=mlx-community/whisper-small-mlx
+```
+
+字段有 `file`、`model`、`response_format`、`prompt`、`temperature`，含义同上。没有 `language` 和 `stream`。JSON 响应是 `{"text": "..."}`，`verbose_json` 另有 `task`、`language`、`duration`、`segments`。
+
+## 把文字读成语音
+
+`POST /v1/audio/speech` 接收 JSON，也可以用表单传同样的字段。表单里 `format` 等同于 `response_format`。
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
-with open("meeting.wav", "rb") as f:
-    result = client.audio.transcriptions.create(
-        model="local", file=f, response_format="verbose_json"
-    )
-print(result.text)
-
-speech = client.audio.speech.create(
-    model="local", voice="alloy", input="Hello from Yunshu.", response_format="wav"
-)
-speech.write_to_file("hello.wav")
+with client.audio.speech.with_streaming_response.create(
+    model="mlx-community/Kokoro-82M-bf16", input="Hello.", voice="alloy"
+) as reply:
+    reply.stream_to_file("hello.mp3")
 ```
 
-</Tab>
-<Tab value="JavaScript">
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `model` | string | 必填 | 语音合成模型。 |
+| `input` | string | 必填 | 要读的文字，最多 32768 个字符。 |
+| `voice` | string 或 object | `alloy` | 声音名称，或用 `{"id": "voice_..."}` 指定保存的声音。 |
+| `response_format` | string | `mp3` | `mp3`、`opus`、`aac`、`flac`、`wav` 或 `pcm`。 |
+| `speed` | number | `1.0` | `0.25` 到 `4.0`。 |
+| `instructions` | string | 无 | 说话方式。`instruct` 是同一个字段。 |
+| `language` | string | 自动检测 | 文字的语言，供会说多种语言的模型使用。 |
+| `seed` | integer | 随机 | 让结果可复现。 |
+| `temperature` | number | 模型自定 | `0` 到 `2`。 |
+| `top_p` | number | 模型自定 | `0` 到 `1`。 |
+| `top_k` | integer | 模型自定 | `0` 以上。 |
+| `repetition_penalty` | number | 模型自定 | `0` 到 `2`。 |
+| `max_tokens` | integer | 按文字长度 | `1` 到 `32768`，限制模型生成的音频长度。 |
+| `ref_audio` | string | 无 | 要模仿的录音文件路径。 |
+| `ref_text` | string | 无 | `ref_audio` 里说的话。 |
+| `stream_format` | string | `audio` | `audio` 返回整个文件，`sse` 分段返回。 |
+| `segment_size` | integer | `300` | 流式时每段 `50` 到 `2000` 个字符。 |
 
-```ts
-import OpenAI from "openai";
-import fs from "node:fs";
+有几个字段取决于模型：
 
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "not-needed" });
+- 模型没有的采样字段返回 `400`。
+- 模型本身不能调速时，服务器改用重采样，音高会随之改变。
+- `alloy` 这类 OpenAI 声音名称会对应到模型里最接近的声音。无法识别的名称返回 `400`。
 
-const result = await client.audio.transcriptions.create({
-  model: "local",
-  file: fs.createReadStream("meeting.wav"),
-});
-console.log(result.text);
+`ref_audio` 是服务器上的文件。默认只能放在媒体文件夹（`YUNSHU_MEDIA_DIR`）里，相对路径也从这里算起。网址和 `..` 会被拒绝。
 
-const speech = await client.audio.speech.create({
-  model: "local",
-  voice: "alloy",
-  input: "Hello from Yunshu.",
-  response_format: "wav",
-});
-fs.writeFileSync("hello.wav", Buffer.from(await speech.arrayBuffer()));
+### 响应内容
+
+响应体就是音频文件。`pcm` 是 16 位原始采样，采样率和声道数写在 `Content-Type`。如果文字还没读完就碰到 token 上限，响应带有标头 `X-Yunshu-Audio-Truncated: max_tokens`。
+
+### 流式
+
+`stream_format: "sse"` 发送 `speech.audio.delta`，`audio` 字段是按 `response_format` 编码的 base64 片段，最后是 `speech.audio.done`。开始之后才失败时发送 `error` 事件。
+
+`POST /v1/audio/speech/stream` 是另一个流式路由，事件格式不同。它接收相同的 JSON 字段，始终发送 16 位 PCM，所以 `response_format` 和 `stream_format` 不起作用。
+
+```bash
+curl -N http://localhost:8000/v1/audio/speech/stream \
+  -H "Content-Type: application/json" \
+  -d '{"model": "mlx-community/Kokoro-82M-bf16", "input": "A longer text to read aloud."}'
 ```
 
-</Tab>
-</Tabs>
+```text
+data: {"type": "header", "wav_header": "UklGRi...", "sample_rate": 24000}
+data: {"type": "audio", "audio": "AAABAA...", "text": "...", "segment": 0}
+data: {"type": "done"}
+data: [DONE]
+```
+
+每个 `audio` 值是 base64 的 PCM，格式写在 `X-Audio-Format` 和 `X-Sample-Rate` 标头。`truncated` 事件表示某一段被 token 上限截断。另外也可能以 `cancelled` 或 `error` 结束。
+
+## 挑选声音
+
+`GET /v1/audio/voices` 列出声音。加上 `?model=` 可以只看某个模型的声音，模型尚未加载也可以。`POST /v1/audio/voices/preview` 返回某个声音的简短 WAV 试听。
+
+```bash
+curl "http://localhost:8000/v1/audio/voices?model=mlx-community/Kokoro-82M-bf16"
+
+curl http://localhost:8000/v1/audio/voices/preview \
+  -H "Content-Type: application/json" \
+  -d '{"model": "mlx-community/Kokoro-82M-bf16", "voice": "af_heart"}' -o sample.wav
+```
+
+```json
+{ "object": "list", "data": [
+  { "object": "voice", "id": "af_heart", "model": "mlx-community/Kokoro-82M-bf16", "custom": false, "preview": true, "gender": "female", ... }
+] }
+```
+
+声音的 `name`、`languages`、`gender`、`grade`、`description`、`pitch`，只有模型作者给出或能测量到时才出现。你保存的声音带有 `custom: true`。
+
+试听字段是 `model`（必填）、`voice`（必填）、`language`（默认 `en`）和 `load`（默认 `false`）。多传其他字段会被拒绝。试听不会自行加载大模型或卸载别的模型，这时返回 `409`，错误码 `preview_needs_load`，你带上 `"load": true` 再请求一次。实时对话进行中也返回 `409`。
+
+## 自定义声音
+
+你可以用一段录音保存声音，之后在语音请求里使用。先上传同意录音，再上传声音样本。服务器只保存这两段录音，不会核实说话人是谁。
+
+```bash
+curl http://localhost:8000/v1/audio/voice_consents \
+  -F name="Ann" -F language=en \
+  -F "recording=@consent.wav;type=audio/wav"
+
+curl http://localhost:8000/v1/audio/voices \
+  -F name="Ann" -F consent=cons_0a1b2c3d4e5f60718293a4b5 \
+  -F ref_text="The words spoken in the sample." \
+  -F "audio_sample=@sample.wav;type=audio/wav"
+
+curl http://localhost:8000/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"model": "Qwen3-TTS-12Hz-1.7B-Base-bf16", "input": "Hello.", "voice": {"id": "voice_1f2e3d4c5b6a79880796a5b4"}, "response_format": "wav"}' \
+  -o ann.wav
+```
+
+| 路由 | 字段 |
+| --- | --- |
+| `POST /v1/audio/voice_consents` | `name`（1 到 256 字符）、`language`、`recording` |
+| `POST /v1/audio/voices` | `name`、`consent`、`audio_sample`、可选 `ref_text` |
+| `DELETE /v1/audio/voices/{voice_id}` | 无 |
+| `DELETE /v1/audio/voice_consents/{consent_id}` | 无 |
+
+- 每段录音最大 10 MB、最长 60 秒，上传时要带音频的内容类型。
+- 如果传了 `type`，只能是 `audio_sample`。不支持用文字描述设计声音。
+- 模型要能复制声音。有些模型需要 `ref_text`，可以在这里给，也可以在语音请求里给。
+- 保存的声音不能和 `ref_audio` 同时使用。
+- 删除同意录音后，用它建立的声音都无法再用。
+- 录音保存在[文件存储区](/docs/api/files)，适用同样的上限和过期规则。
 
 ## 错误
 
-错误使用 OpenAI 的格式 `{"error": {"message", "type", "param", "code"}}`。
-
-| 状态码 | 情况 |
+| 状态码 | 原因 |
 | --- | --- |
-| `400` | `response_format` 不合法、`model` 或 `input` 为空、数值超出范围、`voice` 对象不合法、上传内容不是可解码的音频、自定义语音或同意记录有误。 |
-| `404` | 找不到符合 `model` 且模态正确的已加载模型。 |
-| `413` | 上传超过 25 MB（转录、翻译），或录音超过 10 MiB（语音注册）。 |
-| `415` | 上传了视频，但没有音轨或音轨无法解码。 |
-| `501` | 在非 Whisper 的 ASR 模型上要求翻译。 |
-| `503` | 多模型模式下模型未加载，或语音注册缺少 `soundfile`。 |
-| `507` | GPU 内存不足。 |
-| `500` | 转录、翻译或合成失败。 |
+| `400` | 字段缺失或无效、上传的不是音频、WAV 不完整，或模型没有这个选项。 |
+| `404` | 找不到模型，或它不是对应的语音模型。 |
+| `413` | 上传超过 25 MB，或声音录音超过 10 MB。 |
+| `415` | 视频没有音轨，或音轨读不出来。 |
+| `501` | 用 Whisper 以外的模型翻译。 |
+| `503` | 缺少包、模型加载失败，或无法编码为 `mp3` 等格式。 |
+| `507` | 内存不足。 |
 
-响应开始后才发生的流式失败，会以 `error` 事件发送，而不是 HTTP 状态码。
+## 下一步
 
-## 支持状况
-
-| 功能 | 状态 |
-| --- | --- |
-| 转录，`json` / `text` / `srt` / `vtt` / `verbose_json` | <Support status="supported">支持</Support> |
-| 逐字时间戳 | <Support status="partial">ASR 模型有产生时才有</Support> |
-| 翻译成英文 | <Support status="partial">仅 Whisper 模型；其他返回 501</Support> |
-| 语音合成 `wav` 与 `pcm` | <Support status="supported">支持</Support> |
-| 语音合成 `mp3`、`opus`、`aac`、`flac` | <Support status="supported">进程内编码（PyAV）；无法编码时返回 `503` 并说明原因</Support> |
-| 流式时的压缩音频 | <Support status="unsupported">仅原始 PCM16</Support> |
-| 自定义语音 | <Support status="partial">需要支持参考音频的 TTS 模型</Support> |
-| 提示词设计语音（`type` 非 `audio_sample`） | <Support status="unsupported">返回 400</Support> |
-| `diarized_json`、`gpt-4o-transcribe` 流式事件 | <Support status="unsupported">暂不支持</Support> |
-
-## 相关页面
-
-- [Realtime](/docs/api/realtime)：通过 WebSocket 进行语音对话。
-- [扩展](/docs/api/extensions)：`POST /v1/omni/speech/stream`，原生语音对语音。
-- [文件](/docs/api/files)：存放已注册语音的存储区。
-- [模型](/docs/getting-started/models)：选择与加载音频模型。
+- [Realtime](/docs/api/realtime)：用语音和模型对话。
+- [模型](/docs/api/models)：查看当前服务的模型。

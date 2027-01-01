@@ -1,36 +1,48 @@
 ---
 title: Troubleshooting
-description: Fixes for common problems with installing, starting and calling Yunshu, and how to collect a diagnostics bundle.
+description: Find the message you see and what to do about it.
 ---
 
-Start with `yunshu doctor`. Add `-m <model>` to check a model as well. It checks the platform, MLX and Metal, memory, settings, the models directory, the port and the login service, and prints a fix for each problem. It exits with status 1 when something blocks serving.
+Find what you see below. Each entry gives the cause and the fix.
+
+Start with the doctor. It checks your Mac, your settings and the port, and prints a fix for each problem. Add `-m` to check a model too.
 
 ```bash runnable
-yunshu doctor -m <model>
-yunshu --json doctor -m <model>
+yunshu doctor
+yunshu doctor -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-## Install
+## Installing
 
 <Accordions>
-<Accordion title="cannot import mlx, or Python runs under Rosetta">
+<Accordion title="doctor: Python runs under Rosetta">
 
-MLX ships arm64 wheels only, so an x86_64 Python (for example an old Homebrew under `/usr/local`) cannot load it. `yunshu doctor` reports "Python runs under Rosetta". Install a native interpreter with `uv python install 3.13`, then reinstall Yunshu with it.
-
-</Accordion>
-<Accordion title="requires-python >=3.13">
-
-Yunshu needs Python 3.13 or later. `uv tool install "yunshu[vision]" --python 3.13` fetches a uv-managed 3.13 if needed.
+Your Python is built for Intel Macs, and MLX cannot run on it. Run `uv python install 3.13`, then install Yunshu again with that Python.
 
 </Accordion>
-<Accordion title="A Qwen3.5 / 3.6 / 3.8 or vision model fails to load, and doctor shows mlx-vlm not installed">
+<Accordion title="doctor: cannot import mlx">
 
-Install the `vision` extra: `uv tool install "yunshu[vision]" --python 3.13`. See [Install](/docs/getting-started/install).
+The installation is broken or used the wrong Python. Install Yunshu again with a native Apple Silicon Python.
 
 </Accordion>
-<Accordion title="macOS version is too old">
+<Accordion title="doctor: Metal not available">
 
-`yunshu doctor` fails the platform check below macOS 15. Update macOS; MLX needs 15 or newer. An M5-class Mac also needs macOS 26.2 or newer for its NAX matrix-unit kernels: on an older macOS Yunshu runs without them and logs `NAX disabled: macOS 26.2+ required (found X)` at startup. Update macOS for full speed.
+Yunshu cannot reach the GPU. Run it on the Mac itself, not in a virtual machine or a sandbox without GPU access.
+
+</Accordion>
+<Accordion title="doctor: the macOS check fails">
+
+Yunshu needs macOS 15 or newer. Update macOS.
+
+</Accordion>
+<Accordion title="Log: NAX disabled">
+
+On an M5-class Mac, Yunshu is not using the chip's matrix units, so it runs slower. The message says why. Update macOS to 26.2 or newer, or update MLX.
+
+</Accordion>
+<Accordion title="doctor: a package or extra is not installed">
+
+A feature needs an optional part. Install the extra that the message names. See [Install](/docs/getting-started/install).
 
 </Accordion>
 </Accordions>
@@ -38,152 +50,238 @@ Install the `vision` extra: `uv tool install "yunshu[vision]" --python 3.13`. Se
 ## Starting the server
 
 <Accordions>
-<Accordion title="Error: no such directory, or the model is not found">
+<Accordion title="Refusing to serve on ... without authentication">
 
-`yunshu serve` checks the model before loading it.
-
-- `yunshu model list` shows what is on disk (the models directory and the Hugging Face cache).
-- `yunshu pull <org/name>` downloads a model.
-- A directory that holds several models belongs in `--models-dir`, not `--model`.
+You asked to serve other computers with no protection. Add `--auth-token auto`, or create an API key in the console. Serving this Mac only needs neither: remove `--host`.
 
 </Accordion>
-<Accordion title="interrupted download, or weight shards missing">
+<Accordion title="Cannot listen on host:port">
 
-Run the same `yunshu pull` again. It resumes and fetches only the missing files.
-
-</Accordion>
-<Accordion title="weights larger than memory, or a warning about the GPU working set">
-
-The model cannot fit in unified memory. Use a smaller or more quantized build, for example a 4-bit MLX conversion. When weights fit but use most of the GPU working set, the model loads but long prompts may run out of memory. macOS gives the GPU a working set somewhat below total RAM; `yunshu doctor -m <model>` prints both numbers.
+Another program uses the port. Start with another one, for example `--port 8001`, and use it in your apps. If the other program is Yunshu, `yunshu status` shows it.
 
 </Accordion>
-<Accordion title="Cannot listen on host:port, or the port is used by another program">
+<Accordion title="No such directory, or model not found">
 
-Pick another port with `--port` (for example `--port 8001`) and use it in your clients. `yunshu serve` checks the address before loading the model and exits with an error. If the program on the port is Yunshu itself, such as the login service, `yunshu status` reports it and `yunshu doctor` says "Yunshu is already running".
+The name or path does not match a model. `yunshu model list` shows what is on disk. `yunshu pull org/name` downloads one.
 
 </Accordion>
-<Accordion title="The server starts, but GET /health/ready returns 503">
+<Accordion title="No model in ... yet">
 
-When a model fails to load (wrong path, damaged weights, not enough memory) the server stays up instead of exiting, so a supervisor such as launchd does not restart-loop. The readiness probe returns 503, with a `reason` when a load error is known, and chat requests that need a model get a 503 until you fix the cause and restart. The full traceback is in the server log (the terminal, or `yunshu service logs`); look for `FATAL: model ... load failed`.
+There is nothing to serve. Run `yunshu setup`, or `yunshu pull org/name`, or download from the console's **Models** page.
+
+</Accordion>
+<Accordion title="Interrupted download, or weight shards missing">
+
+The download did not finish. Run the same `yunshu pull` again. It fetches only the missing files.
+
+</Accordion>
+<Accordion title="No config.json here, but its subfolders are models">
+
+You gave a folder of models as a single model. Use `--models-dir` instead of `--model`.
+
+</Accordion>
+<Accordion title="The model does not fit in memory">
+
+Use a smaller or more compressed build, for example a 4-bit version. `yunshu doctor -m` prints what the model needs. `yunshu model starters` lists models that fit this Mac.
+
+</Accordion>
+<Accordion title="The model type is not supported">
+
+Some models cannot be served: diffusion language models, and models that only `mlx-lm` can load. The message names the reason. Choose another model from [Model support](/docs/guides/model-support).
+
+</Accordion>
+<Accordion title="GET /health/ready returns 503">
+
+The server is running, but it cannot answer yet. The body has a `reason` and a `reason_code` such as `model_not_found`, `out_of_memory`, `weights_damaged` or `load_timeout`. Fix that cause and restart. The full log has a line that starts with `FATAL:`.
 
 ```bash
-curl -i http://127.0.0.1:8000/health/ready
+curl -i http://localhost:8000/health/ready
 ```
 
-The probe also returns 503 while the server is shutting down or when GPU memory use is above 95%.
+The same address also returns 503 while the server shuts down, while serving is paused, and when GPU memory is more than 95% full.
 
 </Accordion>
-<Accordion title="Which speculative path is in use?">
+<Accordion title="A setting stops the start">
 
-`yunshu doctor -m <model>` prints a `speculative` row, and the startup log has a `Speculative decoding:` line. A matching DFlash2 drafter found in the models directory or the Hugging Face cache is picked up automatically. `YUNSHU_DRAFT=mtp` forces the checkpoint's MTP head, `YUNSHU_DRAFT=off` turns drafting off, and a directory path selects a specific drafter. If an automatic drafter cannot be loaded, the server logs a warning and falls back to MTP.
-
-</Accordion>
-<Accordion title="A bad setting stops startup">
-
-`yunshu config` shows every effective value and where it came from. A setting with an invalid value stops the command with an error. A misspelled `YUNSHU_*` name only produces a warning with the closest match; `--set` with an unknown name is an error.
-
-</Accordion>
-<Accordion title="Stopping the server">
-
-Ctrl-C or `kill` (SIGINT or SIGTERM) stops accepting new requests and lets running ones finish for `YUNSHU_DRAIN_TIMEOUT` seconds (default 30). After that the remaining connections are cut, their generation stops, and the server exits. A client that disconnects mid-request cancels its generation.
+A value is invalid, and the message names it. `yunshu config` shows every value and where it came from. A misspelled `YUNSHU_` name only prints a warning with the closest match.
 
 </Accordion>
 </Accordions>
 
-## Calling the API
+## Your app gets an error
 
 <Accordions>
-<Accordion title="401 Missing or invalid Authorization header">
+<Accordion title="Cannot connect to http://localhost:8000">
 
-The server has `YUNSHU_AUTH_TOKEN` set (for example through `--auth-token`). Send `Authorization: Bearer <token>`, or `x-api-key: <token>` from Anthropic clients. Without a token or a key, inference is open, and loading models and other operational routes answer only this Mac. Health, version and documentation routes never need a token.
-
-</Accordion>
-<Accordion title="Cannot connect to http://localhost:8000: nothing is listening there">
-
-No server answers at that address. The command exits 1 (with `--json`: `{"error": "...", "kind": "unreachable", "url": "..."}`). Start a server with `yunshu serve` (or `yunshu service start`), or point the command at the right one with `--url` or `YUNSHU_GATEWAY_URL`. A `--url` that is not an http(s) address is a usage error (exit 2) instead.
+No server answers there. Start one with `yunshu serve` or `yunshu service start`. If your server uses another address, pass `--url` or set `YUNSHU_GATEWAY_URL`.
 
 </Accordion>
-<Accordion title="A client in Docker cannot connect">
+<Accordion title="401 Missing or invalid Authorization header, or Invalid API key">
 
-By default the server listens on `127.0.0.1` only. Start it with `--host 0.0.0.0 --auth-token <secret>` and connect to `http://host.docker.internal:8000`.
-
-</Accordion>
-<Accordion title="model not found in multi-model mode">
-
-Use an id from `GET /v1/models` (`yunshu model list --url http://127.0.0.1:8000`). In single-model mode any model name works.
+The server has a token or API keys. Send `Authorization: Bearer <key>`, or `x-api-key` from Anthropic apps. For the command line, export `YUNSHU_API_KEY`.
 
 </Accordion>
-<Accordion title="A reasoning model's answer is empty">
+<Accordion title="401 No authentication configured, and this request does not come from this machine">
 
-Its tokens went to thinking. Raise `max_tokens`, lower `reasoning_effort`, or pass `chat_template_kwargs` with `enable_thinking` set to `false`.
-
-</Accordion>
-<Accordion title="A request returns 400">
-
-The response body says why. Typical causes:
-
-- `context_length_exceeded`: the prompt is longer than the model's context window. Shorten the prompt or use a model with a longer context.
-- `max_tokens` above the request validation cap (1,048,576), or above a lower limit from the model's context and output budget. The message states the numbers.
-- A JSON-schema keyword or regex construct that the engine cannot enforce (for example `uniqueItems`, `not`, `if`/`then`/`else`, `contains`). These are rejected rather than silently ignored.
-- A feature the model lacks, such as tools, images, audio or logprobs. `GET /v1/models` lists what each model supports.
+Loading models and other administrative actions are only for this Mac while there is no token. Set `YUNSHU_AUTH_TOKEN` to do them from elsewhere.
 
 </Accordion>
-<Accordion title="429 Rate limit exceeded">
+<Accordion title="403 Invalid Host header">
 
-Rate limiting is off by default. It is on only if `YUNSHU_RATE_LIMIT_RPM` is set above 0.
-
-</Accordion>
-<Accordion title="429 queue_full, or 503 under memory pressure">
-
-The server keeps at most `YUNSHU_QUEUE_LIMIT` generation requests in flight (default 64; 0 turns it off) and answers the next with 429 and a `Retry-After` header. While other requests run, a new request that would push the Metal working set past `YUNSHU_MEMORY_PRESSURE_REJECT` (default 0.95) gets 503 and `Retry-After`; an idle server never refuses. Retry after the header, or lower `max_tokens` or the prompt.
+The server listens for this Mac only, and the request used another name, often through a proxy or an SSH tunnel. Add that name to `YUNSHU_ALLOWED_HOSTS`.
 
 </Accordion>
-<Accordion title="context_length_exceeded for a prompt shorter than the model's window">
+<Accordion title="403 Cross-origin request refused">
 
-Memory admission measures the cache cost per token and the prefill workspace at load and refuses a prompt that would not fit beside the weights instead of swapping. The error carries `yunshu.reason: "memory_limit"` and `fits_tokens`, the longest prompt that fits with the same `max_tokens`. Shorten the prompt, lower `max_tokens`, or use a smaller or more quantized build.
-
-</Accordion>
-<Accordion title="The CLI cannot reach a local server while a system proxy is set">
-
-The CLI sends requests to a loopback address (`localhost`, `127.0.0.0/8`, `::1`) without `HTTP_PROXY` / `ALL_PROXY`, so a local proxy app does not intercept them; other hosts use the proxy settings.
+A web page from another address tried to change something. Add that address to `YUNSHU_CORS_ORIGINS`, or send an API key.
 
 </Accordion>
-<Accordion title="Cold first tokens are slow on Qwen3.8-Flash-Next">
+<Accordion title="403 This API key lacks the 'admin' scope">
 
-Run `yunshu prepare <model>` once: it repacks the n-gram table (about 32 GB of disk, a few minutes; `--remove` undoes it) and the server uses the repack automatically.
+The key may only use models. Create one with `yunshu keys create console --scope admin`, or use the token.
+
+</Accordion>
+<Accordion title="404 Model not found">
+
+Use a name from `GET /v1/models`. A server started with one model accepts any name.
+
+</Accordion>
+<Accordion title="A request from Docker cannot connect">
+
+The server answers this Mac only. Start it with `--host 0.0.0.0 --auth-token auto` and use `http://host.docker.internal:8000` in the container.
+
+</Accordion>
+<Accordion title="400 context_length_exceeded">
+
+The prompt plus the reply do not fit. It can happen below the model's own limit, when the Mac lacks memory. The message gives the longest prompt that fits. Shorten the prompt, lower `max_tokens`, or use a smaller model.
+
+</Accordion>
+<Accordion title="400 Model does not support ...">
+
+The model cannot do what the request asks, such as read pictures or call tools. `GET /v1/models` lists what each model can do.
+
+</Accordion>
+<Accordion title="400 about a JSON schema or regex feature">
+
+Yunshu cannot enforce that part of the schema, so it refuses rather than ignore it. Remove the keyword the message names. See [Structured output](/docs/guides/structured-output).
+
+</Accordion>
+<Accordion title="413 request too large">
+
+The body is over 32 MiB. Send fewer or smaller pictures, or raise `YUNSHU_MAX_REQUEST_SIZE`.
+
+</Accordion>
+<Accordion title="429 Too many requests in flight">
+
+More than 64 generations are waiting or running. Retry after the time in the `Retry-After` header. `YUNSHU_QUEUE_LIMIT` changes the limit, and `0` removes it.
+
+</Accordion>
+<Accordion title="429 for a rate limit or too many failed attempts">
+
+You set `YUNSHU_RATE_LIMIT_RPM` or a key quota, or the wrong key was sent many times. Wait for `Retry-After`, and check the key.
+
+</Accordion>
+<Accordion title="503 under memory pressure">
+
+Memory is almost full while other requests run. Retry after `Retry-After`, or send a shorter prompt.
+
+</Accordion>
+<Accordion title="503 serving is paused for maintenance">
+
+Someone paused the server to free memory. Resume it in the console, or `POST /v1/yunshu/maintenance` with `{"paused": false}`.
+
+</Accordion>
+<Accordion title="503 failed to load, or 507 not enough memory">
+
+The model that the request named could not be loaded. The server log says why. For 507, choose a smaller model or unload others.
+
+</Accordion>
+<Accordion title="504 deadline_exceeded">
+
+The request passed the time set in `X-Yunshu-Deadline-Ms`. Raise it or ask for less.
+
+</Accordion>
+<Accordion title="The reply is empty">
+
+A thinking model used all its tokens to think. Raise `max_tokens`, lower `reasoning_effort`, or send `"chat_template_kwargs": {"enable_thinking": false}`.
 
 </Accordion>
 </Accordions>
 
-## Disk and cache
+## The console
 
-The prefix cache SSD tier (default `~/.yunshu/cache/apc`) has one budget per cache root and keeps a free-space reserve. When a write fails, spilling to disk pauses with one warning. `yunshu doctor` warns when the disk is short.
+<Accordions>
+<Accordion title="Cannot reach the engine">
+
+The console is running and the server is not, or it is at another address. Start it with `yunshu serve` or `yunshu service start`. Then check **Settings → Engine connection**.
+
+</Accordion>
+<Accordion title="The engine's pages need an admin key, or A valid access token is required">
+
+The server is protected. Enter the token or an admin key once.
+
+</Accordion>
+<Accordion title="The console page does not open">
+
+Only the engine is running. Start the console with `yunshu console`, or open it after `yunshu serve`, which starts it on port 8100.
+
+</Accordion>
+</Accordions>
+
+## It is slow
+
+<Accordions>
+<Accordion title="The first token is slow the first time on Qwen3.8-Flash-Next">
+
+Run `yunshu prepare` on the model once. It needs extra disk space. The console offers it on the model's page as **Prepare (faster cold start)**.
+
+</Accordion>
+<Accordion title="The first reply after a long pause is slow">
+
+macOS moved part of an idle model to the SSD to make room. `yunshu status` and the console say when this happened.
+
+</Accordion>
+<Accordion title="yunshu status shows a Drafter line">
+
+The drafter, which guesses words to speed replies up, is accepted much less than usual. Replies are correct but slower. Run `yunshu tune spec` on the model to pick again.
+
+</Accordion>
+<Accordion title="Follow-ups are not faster">
+
+The reuse of earlier text needs an unchanged beginning. See [Prompt caching](/docs/guides/prompt-caching).
+
+</Accordion>
+<Accordion title="The command line cannot reach a local server with a system proxy">
+
+The command line does not use your proxy for `localhost` or `127.0.0.1`. Use one of those addresses for a server on this Mac.
+
+</Accordion>
+</Accordions>
+
+## Disk space
+
+The prompt cache keeps some data on disk, in `~/.yunshu/cache/apc`, up to a size limit. `yunshu doctor` warns when the disk is short.
 
 ```bash runnable
-yunshu cache status        # entries per namespace, size and cap
-yunshu cache gc            # report what could be removed
-yunshu cache gc --apply    # remove truncated, corrupt and old-format entries, trim to the cap
+yunshu cache status
+yunshu cache gc
+yunshu cache gc --apply
 ```
 
-`YUNSHU_APC_DISK=0` keeps the prefix cache in RAM only. See [Prompt caching](/docs/guides/prompt-caching).
+The first shows the size. The second lists what could be removed. The third removes it. Set `YUNSHU_APC_DISK=0` to keep the cache in memory only.
 
-## Reporting a bug
-
-`yunshu diagnose bundle` writes a local diagnostics file with the version, platform, package versions, settings with secrets redacted, the doctor output, SSD cache state and recent error lines from the service log with their trace ids. It never contains prompts or completions and is never uploaded.
+## Report a problem
 
 ```bash runnable
 yunshu diagnose bundle --out yunshu-diagnostics.json
 ```
 
-When you open an issue at [github.com/YuhuanStudio/Yunshu](https://github.com/YuhuanStudio/Yunshu/issues), include:
+The file holds the version, your settings without secrets, the doctor results and recent error lines. It holds no prompts or replies, and nothing is sent anywhere. In the console, use **Download bundle** on the **Diagnostics** page.
 
-- the output of `yunshu --json doctor -m <model>`
-- the model folder name
-- the command or request that failed
-- the last 50 or so lines of the server log
+Open an issue at [github.com/YuhuanStudio/Yunshu](https://github.com/YuhuanStudio/Yunshu/issues). Include the file, the model name and the request that failed.
 
-## Related
+## Next
 
+- [Debugging](/docs/guides/debugging)
 - [CLI reference](/docs/guides/cli)
-- [Service](/docs/getting-started/service)
-- [Configuration](/docs/guides/configuration)
+- [Login service](/docs/getting-started/service)

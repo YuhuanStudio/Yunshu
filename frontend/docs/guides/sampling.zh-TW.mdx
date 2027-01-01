@@ -1,41 +1,112 @@
 ---
 title: 取樣預設值
-description: 請求沒帶 temperature、top_p、top_k 與懲罰項時採用的值，以及思考模式如何決定它們。
+description: 請求沒帶取樣參數時會用哪些值，以及如何自己設定。
 ---
 
-程式代理（Claude Code、Codex、opencode）不會送取樣參數，所以預設值直接決定它們的行為。雲舒不對所有模型用同一個數字，每個欄位依下列順序取第一個有值的來源：
+取樣參數（例如 `temperature`）決定模型用字的變化程度。你可以全部不填，Yunshu 會用模型製作者建議的值，每個模型不同。
 
-1. 請求帶的值（永遠優先，即使等於舊預設值）；
-2. 模型針對**這次請求**所處模式（思考或非思考）公布的建議值；
-3. 模型的 `generation_config.json`；
-4. 官方 API 預設（temperature 1.0、top_p 1.0，top_k / min_p / 懲罰項關閉）。
+## 什麼都不送時用什麼值
 
-## 請求屬於哪個模式
+每個欄位依序取第一個存在的值：
 
-模式的判斷與請求渲染一致：Anthropic `thinking`（`enabled` / `disabled`）、`enable_thinking` 或 `chat_template_kwargs.enable_thinking`、JSON schema 或文法限制（不思考），其餘採用聊天範本自己的預設（例如 Qwen3.5、Qwen3.8 預設思考）。`reasoning_effort` 不會切換模式。
+1. 請求裡的值。
+2. 模型卡的建議值，依這次請求的執行方式挑選。
+3. 模型的 `generation_config.json` 檔案。
+4. API 一般預設：`temperature` 1.0、`top_p` 1.0，其他都關閉。
 
-## 已公布的建議值
+模型卡常針對有沒有思考（模型回答前先推理）給不同建議。請求有下列情況就不思考：自己要求不思考，或用了 JSON schema 或文法。Messages 請求沒帶 `thinking` 欄位也不思考。其他情況依模型本身的預設。
 
-| 模型                  | 模式   | temperature | top_p | top_k | presence_penalty |
-| --------------------- | ------ | ----------- | ----- | ----- | ---------------- |
-| Qwen3.8-27B           | 思考   | 1.0         | 0.95  | 20    | 0.0              |
-| Qwen3.8-27B           | 非思考 | 0.7         | 0.80  | 20    | 1.5              |
-| Qwen3.6-27B           | 思考   | 1.0         | 0.95  | 20    | 0.0              |
-| Qwen3.6-27B           | 非思考 | 0.7         | 0.80  | 20    | 1.5              |
-| Qwen3.5-27B / 9B / 4B | 思考   | 1.0         | 0.95  | 20    | 1.5              |
-| Qwen3.5-27B / 9B / 4B | 非思考 | 0.7         | 0.80  | 20    | 1.5              |
-| Qwen3.5-2B / 0.8B     | 思考   | 1.0         | 0.95  | 20    | 1.5              |
-| Qwen3.5-2B / 0.8B     | 非思考 | 1.0         | 1.00  | 20    | 2.0              |
-| Gemma 4 31B           | 兩者   | 1.0         | 0.95  | 64    | 關閉             |
+要求不思考，送 `"enable_thinking": false` 或 `"reasoning_effort": "none"`。Messages 送 `"thinking": {"type": "disabled"}`。
 
-數值抄自 Hugging Face 模型卡（一般任務的組合，不採用卡上的程式碼組合）。其他模型依序落到 `generation_config.json`、API 預設。
+## Yunshu 內建的建議值
 
-## 結束一直重複的回覆
+| 模型 | 模式 | `temperature` | `top_p` | `top_k` | `presence_penalty` |
+|---|---|---|---|---|---|
+| Qwen3.8-27B、Qwen3.6-27B | 思考 | 1.0 | 0.95 | 20 | 0.0 |
+| Qwen3.8-27B、Qwen3.6-27B | 不思考 | 0.7 | 0.8 | 20 | 1.5 |
+| Qwen3.5 27B、9B、4B | 思考 | 1.0 | 0.95 | 20 | 1.5 |
+| Qwen3.5 27B、9B、4B | 不思考 | 0.7 | 0.8 | 20 | 1.5 |
+| Qwen3.5 2B、0.8B | 思考 | 1.0 | 0.95 | 20 | 1.5 |
+| Qwen3.5 2B、0.8B | 不思考 | 1.0 | 1.0 | 20 | 2.0 |
+| Gemma 4 31B | 皆同 | 1.0 | 0.95 | 64 | |
 
-預設關閉，因為它會改變輸出。設定 `YUNSHU_REPEAT_STOP_TOKENS=N` 後，同一段內容在 `N` 個 token 內重複至少三次的回覆會結束，`finish_reason` 為 `"length"`，`x_yunshu.stopped_by` 為 `"repeat"`。建議值 512；太小會切掉有很多相同行的程式碼與表格。
+模型是用資料夾名稱辨識的。其他模型用自己的 `generation_config.json`。
 
-## 查看與修改
+## 看請求實際用了什麼
 
-- 每個回應都有 `x_yunshu.sampling`：數值、模式、判定模式的原因，以及每個欄位的來源（`request`、`model_card`、`generation_config`、`api_default`）。
-- `yunshu doctor -m <model>` 依模式列出預設值；主控台的模型頁顯示它們；伺服器啟動時也會記錄。
-- `YUNSHU_SAMPLING_DEFAULTS=api` 忽略模型、只用 API 預設。`temperature: 0` 永遠是貪婪解碼。
+每個回應都會列出用了哪些值，以及各自的來源：`request`、`model_card`、`generation_config` 或 `api_default`。
+
+```json
+{
+  "x_yunshu": {
+    "sampling": {
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "mode": "non_thinking",
+      "mode_from": "request",
+      "source": {"temperature": "model_card", "top_p": "model_card", "top_k": "model_card"}
+    }
+  }
+}
+```
+
+Chat Completions 的 `x_yunshu` 在最外層，Messages 和 Responses 在 `usage` 裡。
+
+不送請求也能看：執行 `yunshu doctor -m <model>`，或在**模型庫**打開模型頁面，找**取樣預設值**。
+
+## 自己設定
+
+你給的值永遠優先。`temperature: 0` 固定挑最可能的字，這時模型卡的懲罰值不會套用。
+
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "messages": [{"role": "user", "content": "Name three rivers."}],
+    "temperature": 0
+  }'
+```
+
+| 欄位 | 範圍 | 作用 |
+|---|---|---|
+| `temperature` | 0 到 2 | 越高變化越大 |
+| `top_p` | 0 到 1 | 只保留累積機率到此比例的字 |
+| `top_k` | 0 以上 | 只保留這麼多個字，`0` 為關閉 |
+| `min_p` | 0 到 1 | 丟掉遠不如最佳選項的字 |
+| `repetition_penalty` | 0 到 2 | 大於 1 時抑制重複 |
+| `presence_penalty` | -2 到 2 | 抑制出現過的字 |
+| `frequency_penalty` | -2 到 2 | 出現越多次抑制越重 |
+| `seed` | 任意整數 | 重現同樣的隨機選擇 |
+| `stop` | 最多 16 個字串 | 出現就結束。Messages 叫 `stop_sequences`。 |
+| `logit_bias` | 每個 token id -100 到 100 | 調高或調低特定 token |
+
+下面這些比較少用到：
+
+| 欄位 | 範圍 | 作用 |
+|---|---|---|
+| `typical_p` | 大於 0，最多 1 | locally typical 取樣 |
+| `mirostat` | 0 或 2 | 往 `mirostat_tau` 調整 |
+| `mirostat_tau`、`mirostat_eta` | 最多 100、最多 10 | 預設 5.0、0.1 |
+| `dry_multiplier` | 0 到 100 | 抑制重複的片語 |
+| `dry_base`、`dry_allowed_length` | 1 到 16、1 到 4096 | 預設 1.75、2 |
+| `xtc_probability`、`xtc_threshold` | 0 到 1、0 到 0.5 | 偶爾跳過最可能的字 |
+| `top_n_sigma` | 0 到 10 | 只有 Chat Completions 支援 |
+| `min_tokens`、`ignore_eos` | | 強制回覆更長 |
+| `suppress_tokens` | token id 清單 | 永遠不產生這些 |
+| `chinese_english_penalty` | 0 到 100 | 避免中文回覆夾雜英文 |
+
+超出範圍的值會回錯誤。
+
+## 兩個伺服器設定
+
+`YUNSHU_SAMPLING_DEFAULTS=api` 忽略模型的建議，只用 API 預設值。
+
+`YUNSHU_REPEAT_STOP_TOKENS=512` 讓一直重複同一段的回覆自動結束。它會改變輸出，所以預設關閉。這種回覆的 `finish_reason` 是 `"length"`，`x_yunshu.stopped_by` 是 `"repeat"`。
+
+## 接下來
+
+- [結構化輸出與工具呼叫](/docs/guides/structured-output)
+- [Chat Completions](/docs/api/chat-completions)
+- [模型支援](/docs/guides/model-support)

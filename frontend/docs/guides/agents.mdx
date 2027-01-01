@@ -1,95 +1,53 @@
 ---
-title: Coding agents and SDKs
-description: Point Claude Code, Codex, opencode, Pi and the official OpenAI and Anthropic SDKs at a local Yunshu server, with the launcher or by hand.
+title: Coding agents
+description: Let Claude Code, Codex, opencode or Pi use a model on your Mac, with one command or by hand.
 ---
 
-Yunshu serves the OpenAI API under `/v1` and the Anthropic Messages API at `/v1/messages`, so any coding agent or SDK that lets you set a base URL can use it. For Claude Code, Codex, opencode and Pi, `yunshu launch` goes one step further: it reads the model card from the server and hands the agent the numbers it would otherwise guess wrong (context window, output limit, reasoning levels, vision support).
-
-| | Value |
-|---|---|
-| OpenAI base URL | `http://localhost:8000/v1` |
-| Anthropic base URL | `http://localhost:8000` (the SDK appends `/v1/messages`) |
-| API key | any placeholder only when neither a token nor API keys are configured; otherwise your token or key |
-| Model name | in single-model mode the name is advisory, `local` works. In multi-model mode use an id from `GET /v1/models` |
-
-When a token is set, the server accepts it as `Authorization: Bearer <token>` (OpenAI clients) or `x-api-key: <token>` (Anthropic clients).
+Coding agents are programs that read and change your code with the help of a model. Here you let Claude Code, Codex, opencode or Pi use a model on your Mac.
 
 ## Launch an agent
 
-Start a server first (`yunshu serve -m <model>`, see [Quickstart](/docs/getting-started/quickstart)), then:
+Start a server first with `yunshu serve -m <model>`. Then, in your project folder, run one of these.
 
 ```bash
-yunshu launch list                      # which tools are installed
-yunshu launch claude                    # Claude Code
-yunshu launch codex                     # Codex CLI
-yunshu launch opencode                  # opencode
-yunshu launch pi                        # Pi
-yunshu launch codex --dry-run           # print the configuration, write nothing
+yunshu launch list                # which agents are installed
+yunshu launch claude              # Claude Code
+yunshu launch codex               # Codex
+yunshu launch opencode            # opencode
+yunshu launch pi                  # Pi
+yunshu launch codex --dry-run     # show the settings, change nothing
 ```
+
+`yunshu launch` asks the server about the model and passes the agent its real context window, output limit, reasoning levels and image support. Agents would otherwise guess these wrong.
 
 | Option | Meaning |
 |---|---|
-| `--model`, `-m` | model id to use. Default: the first model from `GET /v1/models` that looks like a known chat family, else the first model listed |
-| `--url`, `-u` | server URL. Default `http://localhost:8000`, or the `YUNSHU_GATEWAY_URL` environment variable |
-| `--api-key`, `-k` | API key to hand to the tool |
-| `--effort` | Claude Code only: sets `CLAUDE_CODE_EFFORT_LEVEL` |
-| `--statusline` / `--no-statusline` | Claude Code only: add (default) or skip the Yunshu status line |
-| `--dry-run` | print what would be written or exported and exit |
+| `--model`, `-m` | Model to use. Default: a loaded chat model |
+| `--url`, `-u` | Server address. Default `http://localhost:8000` or `YUNSHU_GATEWAY_URL` |
+| `--api-key`, `-k` | Key for the agent. Default `YUNSHU_API_KEY` |
+| `--effort` | Reasoning effort, Claude Code only |
+| `--no-statusline` | Do not add the status line in Claude Code |
+| `--dry-run` | Print the settings and stop |
 
-The launcher checks `GET /health` first and exits with a hint if no server answers. It fails if the tool is not installed (`--dry-run` skips that check).
+If the server has a token and runs on this Mac, the launcher uses `YUNSHU_AUTH_TOKEN` by itself. For a server on another computer pass `--api-key`.
 
-### What each launcher sets
+### What gets changed
 
-<Tabs items={["Claude Code", "Codex", "opencode", "Pi"]}>
-<Tab value="Claude Code">
+- **Claude Code**: environment variables for this run only. A status line shows prompt progress, speed and cache hits, unless you already have one.
+- **Codex**: command line settings for this run. Nothing under `~/.codex` is written. A model list file goes to `~/.yunshu/launch/codex-models.json`.
+- **opencode**: `OPENCODE_CONFIG_CONTENT` for this run. `opencode.json` is not written.
+- **Pi**: the `yunshu` provider in `~/.pi/agent/models.json` is added or updated. The old file is kept as a backup, and your default model stays.
 
-Environment variables only. Nothing is written under `~/.claude`.
+## Set an agent up by hand
 
-| Variable | Value |
-|---|---|
-| `ANTHROPIC_BASE_URL` | the server URL, without `/v1` |
-| `ANTHROPIC_AUTH_TOKEN` | the API key, or `yunshu` when none is given (a bearer token, not `ANTHROPIC_API_KEY`) |
-| `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL` | the served model id, so every alias and sub-agent resolves to it |
-| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | the model's real context window (Claude Code assumes 200K for an unknown model id) |
-| `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | the model's output limit, capped at 32000 |
-| `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` | `1`: `/model` lists the models from `GET /v1/models` |
-| `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER` | `1` |
-| `CLAUDE_CODE_EFFORT_LEVEL` | only with `--effort` |
-
-Before launching, the launcher removes `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX` from the environment so a stray setting cannot send requests elsewhere.
-
-It also passes `--settings` with a status line that runs `yunshu statusline` (prefill progress, decode speed, last cache hit, context use). The status line is skipped when your own Claude Code `settings.json` already defines a `statusLine`, or with `--no-statusline`.
-
-</Tab>
-<Tab value="Codex">
-
-Nothing under `~/.codex` is written and your default model stays. The launch passes `-c` overrides on the command line: `model_provider = "yunshu"`, `model_providers.yunshu.*` (`base_url = "<server>/v1"`, `env_key = "YUNSHU_API_KEY"`, `wire_api = "responses"`), `model_context_window`, `model_auto_compact_token_limit` (85% of the window), `web_search` and, for reasoning models, `model_reasoning_summary = "auto"`. The model catalog (real context window, reasoning levels, input modalities, a compact `base_instructions`) is written to `~/.yunshu/launch/codex-models.json`: Codex never fetches model metadata from a custom provider.
-
-`web_search` is `"live"` when the model card reports server-side web search as available, otherwise `"disabled"`. The launcher exports `YUNSHU_API_KEY` (the API key, or `yunshu`) and starts `codex -m <model>`.
-
-</Tab>
-<Tab value="opencode">
-
-`opencode.json` is not written. The launch puts a `provider.yunshu` entry and `"model": "yunshu/<id>"` in `OPENCODE_CONFIG_CONTENT`, which OpenCode merges over its config files for that run. The provider uses `@ai-sdk/openai-compatible` with `baseURL` `<server>/v1`, and the model entry carries `tool_call`, `reasoning`, `limit.context`, `limit.output` and `modalities`, which drive its context percentage and compaction.
-
-</Tab>
-<Tab value="Pi">
-
-Pi has no per-launch provider option, so `providers.yunshu` in `~/.pi/agent/models.json` is added or updated, with the model's context window, output limit, reasoning and vision support. Everything else in the file, comments included, is kept (the previous version is saved as `models.json.yunshu-bak`; a file that does not parse is left alone and the launch stops). `settings.json` is not written: the model is chosen with `pi --model yunshu/<model>`.
-
-</Tab>
-</Tabs>
-
-## Manual configuration
-
-Use these when you do not want the launcher to touch your config.
+Use these if you would rather edit your own configuration. Replace the window size with the one of your model.
 
 <Tabs items={["Claude Code", "Codex", "opencode"]}>
 <Tab value="Claude Code">
 
 ```bash
-export ANTHROPIC_BASE_URL=http://localhost:8000
-export ANTHROPIC_AUTH_TOKEN=sk-local
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8000
+export ANTHROPIC_AUTH_TOKEN=local
 export ANTHROPIC_MODEL=local
 export ANTHROPIC_SMALL_FAST_MODEL=local
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS=131072   # your model's real window
@@ -107,17 +65,15 @@ model_context_window = 131072
 
 [model_providers.yunshu]
 name = "Yunshu"
-base_url = "http://localhost:8000/v1"
+base_url = "http://127.0.0.1:8000/v1"
 env_key = "YUNSHU_API_KEY"
 wire_api = "responses"
 ```
 
 ```bash
-export YUNSHU_API_KEY=sk-local
+export YUNSHU_API_KEY=local
 codex
 ```
-
-Without a `model_catalog_json` Codex does not know the model: expect "Model metadata not found" and no reasoning-effort choices.
 
 </Tab>
 <Tab value="opencode">
@@ -128,15 +84,9 @@ Without a `model_catalog_json` Codex does not know the model: expect "Model meta
     "yunshu": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Yunshu",
-      "options": { "baseURL": "http://localhost:8000/v1", "apiKey": "sk-local" },
+      "options": { "baseURL": "http://127.0.0.1:8000/v1", "apiKey": "local" },
       "models": {
-        "local": {
-          "name": "local",
-          "tool_call": true,
-          "reasoning": false,
-          "limit": { "context": 131072, "output": 32768 },
-          "modalities": { "input": ["text"], "output": ["text"] }
-        }
+        "local": { "name": "local", "tool_call": true, "limit": { "context": 131072, "output": 32768 } }
       }
     }
   },
@@ -147,205 +97,57 @@ Without a `model_catalog_json` Codex does not know the model: expect "Model meta
 </Tab>
 </Tabs>
 
-Other OpenAI-compatible tools work with a base URL and a key: Cline and Roo Code (provider "OpenAI Compatible", base URL `http://localhost:8000/v1`), Continue (`provider: openai`, `apiBase: http://localhost:8000/v1`) and Open WebUI (Settings, Connections, OpenAI API). These are configuration guidance; they are not tested release by release the way the three agents above are.
+Without a model list, Codex prints "Model metadata not found" and offers no reasoning levels. `yunshu launch codex` avoids that.
 
-## Which endpoints each agent uses
+## Web search and other tools
 
-These are the calls the agents make against a custom provider, and how Yunshu answers them.
+Your agent's own tools work as usual, because Yunshu answers ordinary tool calls. Web search is different: Claude Code and Codex ask the server to search. See [Web search](/docs/guides/web-search).
 
-| Agent | Request | Yunshu |
-|---|---|---|
-| Claude Code | `POST /v1/messages` with `stream: true`, every turn, with `anthropic-beta` headers, `cache_control` on system blocks, `thinking` and `output_config.effort` | served. Betas are never rejected |
-| Claude Code | `POST /v1/messages/count_tokens` (`/context`) | served: counts system, messages and tools |
-| Claude Code | `GET /v1/models` (with discovery on, fills `/model`) | served, with `max_input_tokens`, `max_tokens` and `capabilities` |
-| Claude Code | `POST /v1/messages` with a `web_search_20250305` tool | executed server side, see [Web search and fetch](/docs/guides/web-search) |
-| Claude Code | small-model calls (titles, summaries) and sub-agents | ordinary `POST /v1/messages` calls |
-| Codex | `POST /v1/responses` with `stream: true`, `store: false`, function, namespace and `web_search` tools, `reasoning`, `include` | served |
-| Codex | `WS /v1/responses` (only when the provider sets `supports_websockets`; the launcher does not) | served |
-| Codex | compaction | an ordinary `POST /v1/responses` call with no tools |
-| opencode | `POST /v1/chat/completions` with `stream_options.include_usage`, a large `max_tokens`, function tools; title generation with `reasoning_effort: "low"` | served |
+Claude Code shows a cost estimate for a model it does not know. Nothing is billed.
 
-MCP servers configured in an agent are client side: the agent connects to them and sends their tools to the model as ordinary function tools, so Yunshu only needs working tool calling. Claude Code's WebFetch is also client side. The server-side MCP connector (`mcp_servers` on Messages, `{type: mcp}` tools on Responses) is a separate feature, see [Server tools](/docs/api/server-tools).
+## Add an online tool service to your agent
 
-### Remote MCP servers that need sign-in
-
-An agent can manage the remote MCP connection itself, including browser sign-in and token renewal. Yunshu can also manage sign-in and execute tools when a request explicitly selects a configured server by name: Chat `mcp_servers: ["design"]`, Messages `mcp_servers: [{"type":"url","name":"design"}]`, Responses `tools: [{"type":"mcp","server_label":"design"}]`. This requires admin rights and the operator’s tool approval limits; see [MCP](/docs/api/mcp). The agent-side steps below apply to any OAuth server. Kling AI is a documentation example: `https://kling.ai/mcp/plugin` for Global accounts, `https://klingai.com/mcp/plugin` for China Mainland accounts.
-
-Your prompts and any media you upload go to Kling AI, and generation uses that account's credits. Check the connection first with the read-only `who_am_i` tool. Global and China Mainland accounts, credits and tasks are separate, so use the endpoint for the site you normally sign in to.
+Some services offer tools over MCP (Model Context Protocol), for example to read your documents or make pictures. Your agent can connect to such a service itself, including the sign-in in your browser. Replace `design` and the address with your service.
 
 <Tabs items={["Claude Code", "Codex", "opencode"]}>
 <Tab value="Claude Code">
 
 ```bash
-# China Mainland accounts: https://klingai.com/mcp/plugin
-claude mcp add --transport http kling-ai https://kling.ai/mcp/plugin
-yunshu launch claude
+claude mcp add --transport http design https://mcp.example.com/mcp
+claude mcp login design
 ```
-
-In Claude Code, run `/mcp`, select `kling-ai` and sign in. `claude mcp login kling-ai` does the same from the shell. `claude mcp add` applies to the current project directory by default, so launch from the same directory, or add `--scope user`.
 
 </Tab>
 <Tab value="Codex">
 
-Add the server to `~/.codex/config.toml`:
-
 ```toml
-[mcp_servers.kling_ai]
-# China Mainland accounts: https://klingai.com/mcp/plugin
-url = "https://kling.ai/mcp/plugin"
+# ~/.codex/config.toml
+[mcp_servers.design]
+url = "https://mcp.example.com/mcp"
 ```
 
 ```bash
-codex mcp login kling_ai
-yunshu launch codex
+codex mcp login design
 ```
 
 </Tab>
 <Tab value="opencode">
 
-Merge this into `~/.config/opencode/opencode.json`:
-
 ```json
-{
-  "mcp": {
-    "kling-ai": {
-      "type": "remote",
-      "url": "https://kling.ai/mcp/plugin"
-    }
-  }
-}
+{"mcp": {"design": {"type": "remote", "url": "https://mcp.example.com/mcp"}}}
 ```
-
-This is the opencode v1 format; v2 puts the server under `mcp.servers.<name>`:
-
-```json
-{
-  "mcp": {
-    "servers": {
-      "kling-ai": {
-        "type": "remote",
-        "url": "https://kling.ai/mcp/plugin"
-      }
-    }
-  }
-}
-```
-
-Then sign in and launch:
 
 ```bash
-opencode mcp auth kling-ai
-yunshu launch opencode
+opencode mcp auth design
 ```
 
 </Tab>
 </Tabs>
 
-## What works and what does not
+What you and the model send to the service leaves your Mac and may cost money on your account there. To use such a service from the console or your own program instead, see [Remote MCP servers](/docs/guides/remote-mcp), which has a complete example.
 
-| Feature | Claude Code | Codex | opencode | Status |
-|---|---|---|---|---|
-| Streaming, tool calls | yes | yes | yes | <Support status="supported">supported</Support> |
-| Mid-conversation system or developer notes | yes | yes (`developer` items) | not used | <Support status="supported">supported</Support> |
-| Effort control | `output_config.effort` is mapped to the chat template's `reasoning_effort` | `reasoning.effort` through the catalog levels | `reasoning_effort` | <Support status="supported">supported</Support> |
-| Web search | server side `web_search` | server side `web_search` | not used (client tool) | <Support status="supported">supported</Support> when a provider is available |
-| Web fetch | client side in the CLI | not used | not used | SDK users get the server-side `web_fetch` tool |
-| MCP | client side | client side | client side | <Support status="supported">supported</Support> as plain tool calling |
-| Image input | yes (a `Read` of a PNG) | not used in `exec` mode | not used | <Support status="partial">needs a vision model</Support> |
-| Model picker and context window | from `/v1/models` and the launch environment | from the catalog | from `limit` | <Support status="supported">supported</Support> with `yunshu launch` |
-| Live engine state in the UI | `yunshu statusline` | not available | not available | <Support status="extension">Claude Code only</Support> |
-| Cost display | shows made-up numbers for an unknown model; nothing is billed | not applicable | not applicable | <Support status="unsupported">cannot be corrected server side</Support> |
-| Rate-limit headers | not sent; a key over its quota gets 429 with `Retry-After` | not sent | not sent | <Support status="unsupported">not provided</Support> |
+## Next
 
-Other things to know:
-
-- A failure after a stream has started is reported as an in-stream error (an SSE `error` event on Messages, `response.failed` on Responses, an error chunk on chat) instead of an empty successful reply.
-- Explicit `cache_control` markers are hints. If the chat template drops a marker (Qwen templates remove the reasoning of earlier turns), the request is served without explicit checkpoints instead of failing. See [Prompt caching](/docs/guides/prompt-caching).
-- A JSON `null` for `temperature`, `max_tokens`, `stream` or similar fields means "unset" and is accepted, because several SDKs send it.
-- Responses streams end with `data: [DONE]`, which the real API does not send. The official SDKs and Codex stop on it without trouble.
-- Known gaps in the request models: the deprecated chat `functions` / `function_call` fields, custom tools in chat, Responses `prompt` templates, and a Responses request with no `input`.
-- Claude Code keeps listing its built-in model rows in `/model`; those come from the client's own catalog. The context window it works with is the real one (check `/context`).
-- Agents send long prompts that repeat from turn to turn. Yunshu's prefix cache reuses the shared part, so after the first turn only the new tokens are prefilled.
-- A long session with pictures can be compacted like a text one: the newest picture the task is about stays in the prompt, and pictures and PDFs count towards the trigger at what they cost the model.
-
-## SDK setup
-
-All four snippets use a placeholder key. Replace `local` with a model id if you serve several models.
-
-<Tabs items={["OpenAI Python", "OpenAI JavaScript", "Anthropic Python", "Anthropic JavaScript"]}>
-<Tab value="OpenAI Python">
-
-```python
-from openai import OpenAI
-
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
-
-resp = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Explain MLX in one sentence."}],
-    extra_body={"reasoning_effort": "medium"},  # passed to templates that support it
-)
-print(resp.choices[0].message.content)
-```
-
-</Tab>
-<Tab value="OpenAI JavaScript">
-
-```ts
-import OpenAI from "openai";
-
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "sk-local" });
-
-const resp = await client.chat.completions.create({
-  model: "local",
-  messages: [{ role: "user", content: "Hello" }],
-});
-console.log(resp.choices[0].message.content);
-```
-
-</Tab>
-<Tab value="Anthropic Python">
-
-```python
-import anthropic
-
-client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="sk-local")
-
-msg = client.messages.create(
-    model="local",
-    max_tokens=512,
-    messages=[{"role": "user", "content": "Hello"}],
-)
-print(msg.content[-1].text)
-```
-
-</Tab>
-<Tab value="Anthropic JavaScript">
-
-```ts
-import Anthropic from "@anthropic-ai/sdk";
-
-const client = new Anthropic({ baseURL: "http://localhost:8000", apiKey: "sk-local" });
-
-const msg = await client.messages.create({
-  model: "local",
-  max_tokens: 512,
-  messages: [{ role: "user", content: "Hello" }],
-});
-console.log(msg.content);
-```
-
-</Tab>
-</Tabs>
-
-For the OpenAI SDK the base URL ends in `/v1`; for the Anthropic SDK it does not. Streaming (`stream=True`), tools, `response_format`, `stop`, `logprobs` and `seed` work through the official SDKs. The thinking output of reasoning models is streamed separately from the answer (`delta.reasoning_content` on chat).
-
-To reach the server from another machine or a container, start it with `--host 0.0.0.0 --auth-token <secret>` and use the secret as the key. The default bind is `127.0.0.1`.
-
-## Related
-
-- [Chat Completions](/docs/api/chat-completions), [Responses](/docs/api/responses) and [Messages](/docs/api/messages)
-- [Web search and fetch](/docs/guides/web-search)
-- [Prompt caching](/docs/guides/prompt-caching)
-- [CLI reference](/docs/guides/cli)
+- [Connecting clients](/docs/guides/clients)
+- [Web search](/docs/guides/web-search)
 - [Troubleshooting](/docs/guides/troubleshooting)

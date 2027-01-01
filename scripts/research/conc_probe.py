@@ -141,7 +141,11 @@ def run_one(
                         or delta.get("reasoning_content")
                         or delta.get("reasoning")
                     ):
-                        text = delta.get("content") or delta.get("reasoning_content") or delta.get("reasoning")
+                        text = (
+                            delta.get("content")
+                            or delta.get("reasoning_content")
+                            or delta.get("reasoning")
+                        )
                         has_text |= bool(text.strip())
                         times.append(time.perf_counter())
                         digest.update(
@@ -159,7 +163,9 @@ def run_one(
             f"{name}: incomplete stream (finish={finish}, usage={usage})"
         )
     if not has_text or not times or not (usage.get("completion_tokens") or 0):
-        raise RuntimeError(f"{name}: empty response (completion_tokens={usage.get('completion_tokens')})")
+        raise RuntimeError(
+            f"{name}: empty response (completion_tokens={usage.get('completion_tokens')})"
+        )
     served = prompt_len.check_served_length(label, usage) if label is not None else None
     with lock:
         rows.append(
@@ -188,8 +194,10 @@ def scenario(url, model, out, label, plans, tokens, ctx_tokens, tok=None):
     threads = []
     failures: list[tuple[str, Exception]] = []
     # Construct every prompt before starting any request: a bad corpus cannot leave peer threads running.
-    requests = [(name, delay, body(model, salt, ntok or tokens, None, greedy, ctx_tokens, tok))
-                for name, delay, ntok, greedy, salt in plans]
+    requests = [
+        (name, delay, body(model, salt, ntok or tokens, None, greedy, ctx_tokens, tok))
+        for name, delay, ntok, greedy, salt in plans
+    ]
     if not requests:
         raise ValueError("scenario needs at least one request")
     for name, delay, b in requests:
@@ -208,9 +216,13 @@ def scenario(url, model, out, label, plans, tokens, ctx_tokens, tok=None):
     for th in threads:
         th.join()
     if failures:
-        raise RuntimeError(f"{label}: request failed: {failures[0][0]}: {failures[0][1]}") from failures[0][1]
+        raise RuntimeError(
+            f"{label}: request failed: {failures[0][0]}: {failures[0][1]}"
+        ) from failures[0][1]
     if len(rows) != len(requests):
-        raise RuntimeError(f"{label}: request failed: {len(rows)}/{len(requests)} records")
+        raise RuntimeError(
+            f"{label}: request failed: {len(rows)}/{len(requests)} records"
+        )
     for r in rows:
         tt = r["token_times"]
         # 1 s buckets of tokens/s while the request ran

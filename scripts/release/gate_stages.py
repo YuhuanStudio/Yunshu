@@ -10,7 +10,12 @@ import sys
 import tomllib
 from pathlib import Path
 
-TABLE = Path(__file__).resolve().parents[2] / "python" / "yunshu_verify" / "gate_stages.toml"
+TABLE = (
+    Path(__file__).resolve().parents[2]
+    / "python"
+    / "yunshu_verify"
+    / "gate_stages.toml"
+)
 
 
 def expand(spec: str, table: dict) -> list[str]:
@@ -22,7 +27,9 @@ def expand(spec: str, table: dict) -> list[str]:
         names = table["alias"].get(name, [name])
         for n in names:
             if n not in valid:
-                raise ValueError(f"unknown gate stage '{n}'; valid: {sorted(valid | set(table['alias']))}")
+                raise ValueError(
+                    f"unknown gate stage '{n}'; valid: {sorted(valid | set(table['alias']))}"
+                )
             if n not in out:
                 out.append(n)
     return out

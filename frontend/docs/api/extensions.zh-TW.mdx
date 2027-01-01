@@ -1,205 +1,167 @@
 ---
-title: 擴充
-description: Yunshu 在 OpenAI、Anthropic 與 Ollama API 之上額外提供的功能：狀態、預熱、取消、逐筆回應統計、多工 WebSocket、原生語音與 System One。
+title: 擴充功能
+description: Yunshu 在標準 API 之上加的標頭、欄位和路由。
 ---
 
-Yunshu 的擴充一律是附加且有命名空間的，所以官方 SDK 不需修改就能繼續使用。它們出現在三個地方：
+這些擴充讓你知道請求在做什麼，也給你更多控制。官方 SDK 會略過不認得的東西，你的程式照常運作。
 
-- JSON：回應頂層的 `x_yunshu` 物件（Messages 與 Responses 則放在 `usage` 內），以及錯誤中的 `error.x_yunshu`。OpenAI SDK 會把未知欄位保留在 `model_extra`；Anthropic 與 Ollama SDK 則會忽略。
-- SSE：以註解行呈現，例如 `: yunshu-progress {...}`。所有 SSE 解析器都會略過註解。
-- 標頭：`X-Request-Id` 與 `X-Yunshu-*`。
+## 回應統計
 
-`/v1beta` 下的 Gemini API（見 [Gemini API](/docs/api/gemini)）有自己的錯誤格式，其路由不會加入 `x_yunshu` 本文欄位；本頁描述的是 OpenAI、Anthropic 與 Ollama 路由。
-
-驗證規則和其他路由相同：設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證。
-
-<Endpoint method="GET" path="/v1/yunshu/status" />
-<Endpoint method="POST" path="/v1/yunshu/warmup" />
-<Endpoint method="POST" path="/v1/cancel" />
-<Endpoint method="GET" path="/v1/active-generations" />
-<Endpoint method="WS" path="/v1/stream" />
-<Endpoint method="POST" path="/v1/omni/speech/stream" />
-<Endpoint method="POST" path="/v1/systemone" />
-
-檢視請求用的路由 `GET /v1/requests`、`GET /v1/requests/{request_id}` 與 `DELETE /v1/requests/{request_id}`，說明在[維運](/docs/api/operations)。
-
-## 請求 id
-
-每個請求都有 id：若你的 `X-Request-Id` 標頭是 1 到 128 個 `A-Za-z0-9._:-` 字元就使用它，否則產生 `req_...` 形式的值。它會回傳在每個回應上（包含錯誤）、寫入伺服器日誌，並放入 `x_yunshu.request_id` 與 `error.x_yunshu.request_id`。同一個 id 也是查詢狀態與取消的把手：
-
-```bash
-curl http://localhost:8000/v1/chat/completions -H "X-Request-Id: job-7" -H "Content-Type: application/json" \
-  -d '{"model": "local", "stream": true, "messages": [{"role": "user", "content": "Write a long story."}]}'
-
-curl http://localhost:8000/v1/requests/job-7                       # where is it?
-curl -X DELETE http://localhost:8000/v1/requests/job-7             # cancel it
-```
-
-如果取消指令在請求抵達引擎之前就到了（例如還在分詞或解碼圖片），伺服器會記住它，並在開始生成的瞬間套用。
-
-## 逐筆回應統計：`x_yunshu`
-
-`x_yunshu` 出現在非串流 Chat 與 Completions 回應的 JSON 本文、串流的最後一個 usage 區塊中，而在用戶端沒有要求 usage 時，則放在 `[DONE]` 之前的 `: yunshu-stats {...}` 註解裡。Messages 與 Responses 則把同一個物件放在 `usage` 之內。Ollama 路由會把它對應到 Ollama 自己的奈秒欄位。
+`x_yunshu` 告訴你這次請求的情況：
 
 ```json
 "x_yunshu": {
   "request_id": "job-7",
-  "queue_wait_ms": 0.4, "ttft_ms": 309.5,
-  "prompt_tokens": 58, "cached_tokens": 0, "prefill_ms": 287.5, "prefill_tps": 201.7,
-  "completion_tokens": 24, "decode_ms": 541.3, "decode_tps": 42.5, "total_ms": 857.3,
-  "speculative": { "mode": "mtp", "drafted": 20, "accepted": 15, "acceptance_rate": 0.75 },
-  "timings": { "cache_n": 0, "prompt_n": 58, "prompt_ms": 287.5, "prompt_per_second": 201.7,
-               "predicted_n": 24, "predicted_ms": 541.3, "predicted_per_second": 42.5 }
+  "queue_wait_ms": 0.4,
+  "ttft_ms": 309.5,
+  "prompt_tokens": 58,
+  "cached_tokens": 0,
+  "prefill_ms": 287.5,
+  "prefill_tps": 201.7,
+  "completion_tokens": 24,
+  "decode_ms": 541.3,
+  "decode_tps": 42.5,
+  "total_ms": 857.3
 }
 ```
+
+- Chat 與文字補全放在最外層，串流則放在最後的 usage chunk。
+- Responses 與 Messages 放在 `usage` 裡。
+- 聊天串流沒有 usage chunk 時，改用 `: yunshu-stats` 註解送出。
+- OpenAI Python SDK 會把它放在 `model_extra`。
 
 | 欄位 | 意義 |
 | --- | --- |
-| `queue_wait_ms` | 從抵達引擎到開始 prefill 之間的時間。 |
-| `ttft_ms` | 從請求抵達到第一個生成 token 的時間。 |
-| `prefill_tps` | 未快取的提示 token 數除以 prefill 時間。 |
-| `decode_tps` | (completion token 數 - 1) 除以第一個與最後一個 token 之間的時間。 |
-| `cached_tokens` | 由前綴快取提供的提示 token 數。 |
-| `speculative` | 有草稿器（`mtp` 或 `dflash`）服務該請求時才有；沒有草稿時為 `null`。 |
-| `timings` | 同樣的量測值，使用 llama.cpp 風格的鍵名。 |
-| `cancelled` | 回答被取消或逾時截斷時為 `true`。 |
-| `context_policy` | 提示為了放進視窗而被縮短時才有：策略、前後的 token 與訊息數，以及被移除的內容。 |
-| `budget` | `max_tokens` 因提示佔去上下文視窗而被調降、或請求未帶上限時才有：`max_tokens_requested`、`max_tokens_granted`、`max_tokens_source`（`request`、`model_limit`、`operator_cap`、`api_spec_default`），被調降時另有 `clamped_by`。 |
-| `server_tools` | Messages 與 Responses 上的伺服器端工具迴圈報告：`rounds`、`round_usage[]`、`tools[]`。 |
+| `request_id`、`model`、`class` | 哪個請求、哪個模型、優先等級。 |
+| `ttft_ms` | 到第一個 token 的時間。 |
+| `queue_wait_ms` | 等待開始的時間。 |
+| `prompt_tokens`、`cached_tokens` | 提示詞大小，以及重複利用了多少。 |
+| `prefill_ms`、`prefill_tps` | 讀取提示詞新部分的時間與速度。 |
+| `decode_ms`、`decode_tps`、`completion_tokens` | 產生回覆的時間、速度與長度。 |
+| `speculative` | 有使用推測解碼時的模式與接受率。 |
+| `budget` | 被調低或自動填入的長度上限。 |
+| `sampling` | 實際使用的取樣值和來源。 |
+| `context_policy` | 從提示詞移除了什麼。 |
+| `ignored_fields` | 沒有作用的請求欄位。 |
+| `cancelled` | 回覆被取消或期限切斷。 |
 
-路徑無法量測的欄位為 `null`。非串流回應另外帶有精簡標頭 `X-Yunshu-Queue-Wait-Ms`、`X-Yunshu-TTFT-Ms`、`X-Yunshu-Prefill-Tps`、`X-Yunshu-Decode-Tps`、`X-Yunshu-Cached-Tokens`、`X-Yunshu-Cache-Tier`、`X-Yunshu-Cache-Reload-Ms`、`X-Yunshu-Total-Ms`、`X-Yunshu-Spec`、`X-Yunshu-Spec-Acceptance`、`X-Yunshu-Cancelled`、`X-Yunshu-Context-Policy`，給只記錄標頭、不解析本文的用戶端。
+量不到的值是 `null`。非串流回應另外有 `X-Yunshu-TTFT-Ms`、`X-Yunshu-Decode-Tps`、`X-Yunshu-Cached-Tokens`、`X-Yunshu-Total-Ms` 等標頭。
 
-放不下的提示不會被默默截斷：最新的使用者回合與系統訊息一律不會被移除，如果光是它們就超過視窗，請求會以 `400` 與 code `context_length_exceeded` 失敗。
+## 請求標頭
 
-## 佇列、進度與過載
+| 標頭 | 作用 |
+| --- | --- |
+| `X-Request-Id` | 自訂請求 id：1 到 128 個英數字或 `. _ : -`。不給就由伺服器產生。 |
+| `X-Yunshu-Deadline-Ms` | 超過這麼多毫秒就放棄（1 到 86400000，含排隊）。回 `504`，串流則送錯誤事件。 |
+| `X-Yunshu-Class` | `background` 會等互動請求忙完，見[請求等級](/docs/developers/request-classes)。 |
+| `X-Yunshu-Cache-Store` | `off` 仍使用快取，但不把這次提示詞寫進去。 |
 
-生成回應帶有 `X-Yunshu-Queue-Position`（比你早到、仍在處理中的請求數；0 表示立即服務）與 `X-Yunshu-Queue-Est-Wait-Ms`（依你前面尚待 prefill 的量估算的下限）。
+每個回應都會帶回 `X-Request-Id`，用它可以取消：
 
-串流的 Chat 或 Completions 請求在排隊或 prefill 期間，伺服器每隔 `YUNSHU_PROGRESS_INTERVAL_S` 秒（預設 2，`0` 關閉）寫出一行 SSE 註解，直到第一個 token：
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H "X-Request-Id: job-7" -H "Content-Type: application/json" \
+  -d '{"model": "Qwen3.5-9B-MLX-4bit", "stream": true, "messages": [{"role": "user", "content": "Write a long story."}]}'
+
+curl -X DELETE http://localhost:8000/v1/requests/job-7
+```
+
+## 排隊與超載
+
+回應會帶 `X-Yunshu-Queue-Position` 和 `X-Yunshu-Queue-Est-Wait-Ms`。串流在排隊或讀長提示詞時，到第一個 token 前會送註解：
 
 ```text
-: yunshu-progress {"request_id":"job-8","elapsed_s":8.12,"phase":"prefill","prompt_tokens":93268,"cached_tokens":0,"processed_tokens":92160,"percent":98.8,"tokens_per_second":8125.3,"eta_s":0.1}
-: yunshu-progress {"request_id":"job-9","elapsed_s":3.0,"phase":"queued","queue_position":1,"queue_est_wait_ms":41200.0}
+: yunshu-progress {"request_id":"job-8","elapsed_s":8.12,"phase":"prefill","percent":98.8,"eta_s":0.1}
 ```
 
-`percent` 只計算實際運算的 token；前綴快取命中的部分以 `cached_tokens` 回報。非串流請求無法在處理途中回報進度，請用你送出的 id 輪詢 `GET /v1/requests/{request_id}`。
+間隔由 `YUNSHU_PROGRESS_INTERVAL_S` 設定，預設 2 秒，0 為關閉。
 
-過載時會直接拒絕，而不是無上限地排隊。當處理中的同等級請求已達 `YUNSHU_QUEUE_LIMIT`（預設 64，`0` 表示不限）時，新抵達的 Chat、Completions、Messages、Responses 請求會得到 `429`，帶有 `Retry-After`，以及 `error.x_yunshu` 內容 `{"reason": "queue_full", "queue_depth", "queue_limit", "retry_after_s"}`。當 MLX 記憶體超過 `YUNSHU_MEMORY_PRESSURE_REJECT`（預設為 Metal 工作集的 0.95）且仍有其他請求在執行時，新的生成請求會得到 `503`，reason 為 `memory_pressure`。圖像、語音與嵌入請求（非生成）若在執行中的工作後面等待 120 秒，會得到 `503`，reason 為 `memory_busy`、`Retry-After: 5`，以及 `error.x_yunshu` 內容 `{"reason": "memory_busy", "retry_after_s"}`。閒置的伺服器不會因為記憶體而拒絕請求。
+- 同一等級超過 `YUNSHU_QUEUE_LIMIT`（64）個請求時回 `429` 並附 `Retry-After`。
+- 其他請求執行中又記憶體不足時回 `503` 並附 `Retry-After`。
 
-`X-Yunshu-Class: background` 把請求標為背景，只在沒有互動請求時執行，見[請求等級](/docs/developers/request-classes)。它只能降低等級，未知的值會得到 `400`。
+## 讓模型保持載入
 
-`X-Yunshu-Deadline-Ms: N`（1 到 86,400,000）是你願意等待的牆鐘時間，從抵達起算，含排隊時間。超過後生成會被取消，用戶端收到 `504` 與 code `deadline_exceeded`（Messages 為 `timeout_error`）；若串流已開始，則以一個終止錯誤事件結束。這和請求本文的 `timeout` 欄位不同，後者是讓生成以部分答案結束。
+服務多個模型時，chat 與文字補全可用 `keep_alive`。給秒數或 `"5m"` 這樣的時間長度。負值表示一直載著，0 表示閒置就卸載。
 
-## `keep_alive` 與狀態
+只有可以載入模型的呼叫者能設定，否則會列為忽略。
 
-`POST /v1/chat/completions` 與 `POST /v1/completions` 上的 `keep_alive` 遵循 Ollama 的語法：秒數、像 `"5m"` 的時間字串、負值表示「保持載入」、`0` 表示閒置後立即釋放模型。它在多模型模式下才有作用：閒置模型會在 keep-alive 到期後卸載，若請求沒有設定，則依 `YUNSHU_MODEL_TTL_SECONDS`。單模型伺服器永遠不會釋放模型，所以會接受這個欄位但不做任何事。
+## 額外取樣器
 
-`GET /v1/yunshu/status` 回傳一個物件，包含營運者在送出大請求前想知道的一切：
+這些是 Chat Completions、Responses 和 Messages 的額外頂層欄位，文字補全也收。
 
 ```json
-{
-  "object": "yunshu.status",
-  "version": "0.2.0",
-  "state": "running",
-  "uptime_s": 17.3,
-  "load_error": null,
-  "models": [{ "id": "Qwen3.8-27B-oQ4e-mtp", "kind": "vlm", "loaded": true, "loading": false, "pinned": true }],
-  "memory": { "active_gb": 16.2, "active_bytes": 17394617344, "cache_gb": 0.28, "peak_gb": 16.9, "total_gb": 128.0, "pressure": 0.127 },
-  "requests": { "active": 1, "queued": 0, "prefill": 0, "decode": 1, "items": [{ "request_id": "job-7", "phase": "decode", "completion_tokens": 112 }] },
-  "last": null,
-  "gpu": {},
-  "throughput": { "window_s": 60, "requests": 3, "prompt_tokens": 11765, "completion_tokens": 64,
-                  "live_decode_tps": 41.8, "cold_prefill_tps": 502.9, "window_decode_tps": 51.7 }
-}
+{"model": "Qwen3.5-9B-MLX-4bit", "messages": [{"role": "user", "content": "Tell me a story."}], "dry_multiplier": 0.8}
 ```
 
-`state` 為 `running`、`shutdown_requested` 或 `shutting_down`。名稱為 `*_gb` 的記憶體欄位使用二進位 GiB（1 GiB 為 1024^3 位元組），且各有精確的 `*_bytes` 對應欄位。多模型模式下，每個模型另有 `size_gb`、`size_bytes`、`idle_s`、`keep_alive_s`、`expires_in_s`。`gpu` 內是有追蹤 GPU 忙碌時間的各引擎累計秒數。
-
-模型閒置時若有載入或請求拿走了記憶體，狀態列表中該模型會帶 `memory_taken`（`at`、`by`、`bytes_at_most`）：macOS 可能已把一部分移到 SSD，下一次第一個 token 會較慢。模型再次使用一分鐘後清除。
-
-## 預熱
-
-`POST /v1/yunshu/warmup` 會在需要時載入模型，沿著正常路徑執行一次小型生成（編譯 kernel、預熱配置器），並把指定的提示留在前綴快取中，讓第一個真正的請求就是熱的。
-
-| 參數 | 型別 | 必填 | 說明 |
+| 欄位 | 型別 | 預設 | 作用 |
 | --- | --- | --- | --- |
-| `model` | string | 否 | 預設為所服務的模型。多模型模式下指定未知模型回傳 `404`。 |
-| `prompt` | string | 否 | 要留在快取中的系統提示或前綴，預設 `"Hello"`。 |
-| `messages` | array | 否 | 以聊天訊息取代 `prompt` 進行預熱。 |
-| `keep_alive` | string、number | 否 | 設定該模型的 keep-alive（多模型模式）。值不合法回傳 `400`。 |
-| `max_tokens` | integer | 否 | 預設 1。 |
+| `top_n_sigma` | 0 到 10 | 0（關） | 只留離最佳分數 n 個標準差內的 token。限 chat、completions、Responses。 |
+| `xtc_probability` | 0 到 1 | 0 | XTC 移除首選的機率。 |
+| `xtc_threshold` | 0 到 0.5 | 0 | 哪些首選可被 XTC 移除。 |
+| `typical_p` | 大於 0、最大 1 | 關 | Locally typical 取樣。 |
+| `mirostat` | 0 或 2 | 關 | Mirostat 第 2 版。 |
+| `mirostat_tau` | 最大 100 | 5.0 | 目標驚訝度。 |
+| `mirostat_eta` | 最大 10 | 0.1 | 學習率。 |
+| `dry_multiplier` | 0 到 100 | 0（關） | DRY 重複懲罰的強度。 |
+| `dry_base` | 1 到 16 | 1.75 | DRY 成長速度。 |
+| `dry_allowed_length` | 整數 1 到 4096 | 2 | 這麼短的重複不罰。 |
+| `dry_sequence_breakers` | array，最多 64 | 換行、`:`、`"`、`*` | 中斷重複判定的字串。 |
+| `suppress_tokens` | 整數陣列 | 無 | 永遠不產生的 token id。 |
+| `chinese_english_penalty` | 0 到 100 | `YUNSHU_CHINESE_ENGLISH_PENALTY`（0） | 減少中文回答裡夾雜的英文。限 chat 和 Messages。 |
 
-回應：
+## 用一條 WebSocket 送多個請求
+
+<Endpoint method="WS" path="/v1/stream" />
+
+握手用和 HTTP 相同的金鑰，也可放在 `?token=`。伺服器第一則訊息是 `session.created`。這樣開始一個請求：
 
 ```json
-{
-  "object": "yunshu.warmup",
-  "model": "Qwen3.8-27B-oQ4e-mtp",
-  "loaded_now": false,
-  "load_ms": 0.0,
-  "keep_alive_s": 1800,
-  "generated": true,
-  "x_yunshu": { "ttft_ms": 309.5 },
-  "warmup_ms": 412.7
-}
+{"type": "request", "id": "a", "api": "chat.completions",
+ "body": {"model": "Qwen3.5-9B-MLX-4bit", "messages": [{"role": "user", "content": "Hi"}]}}
 ```
 
-對無法生成文字的模型類型（ASR、TTS、embedding 等），`generated` 為 `false`。若預熱用的生成本身失敗，呼叫仍然成功，回應會帶 `warning` 字串，而不是 `x_yunshu`。
+`api` 可以是 `chat.completions`、`completions`、`responses` 或 `messages`。回覆一律串流。
 
-## 取消
-
-`POST /v1/cancel` 接收 `{"request_id": "job-7"}` 或 `{"cancel_all": true}`，回傳 `{"status": "cancelled", "request_id": ...}` 或 `{"status": "cancelled", "count": N}`。id 不存在回傳 `404`，本文兩個欄位都沒有則回傳 `400`。`GET /v1/active-generations` 回傳處理中生成的 `{"object": "list", "data": [...], "active": [...], "count": N}`。它們與 `DELETE /v1/requests/{request_id}` 接受相同的 id。
-
-## `WS /v1/stream`
-
-一條 WebSocket 可承載許多並行請求。伺服器事件就是 SSE 串流所帶的同一批物件，外面包上你的請求 id。握手使用與 HTTP 相同的驗證（`Authorization: Bearer`、`x-api-key` 或 `?token=`），並在升級連線前檢查；檢查失敗時握手會被拒絕。伺服器送出的第一則訊息是 `session.created`。
-
-用戶端訊息（JSON 文字訊框）：
-
-| 訊息 | 意義 |
+| 你送出 | 作用 |
 | --- | --- |
-| `{"type": "request", "id": "a", "api": "chat.completions", "body": {...}, "stream_id": "s"}` | 開始一個請求。`api` 為 `chat.completions`、`completions`、`responses` 或 `messages`；`body` 是一般的 HTTP 本文（`stream` 會被強制開啟；chat 的 `stream_options.include_usage` 預設開啟）。`stream_id` 為選填。 |
-| `{"type": "cancel", "id": "a"}` | 中止，以 `done` 結束，reason 為 `cancelled`。 |
-| `{"type": "stop", "id": "a"}` | 依需求停止，reason 為 `stopped`。 |
-| `{"type": "update", "id": "a", "max_tokens": N}` | 限制串流 delta 的總數；回應 `updated`，以 reason `max_tokens` 結束。 |
-| `{"type": "ping", "t": ...}` | 存活檢查，回應 `pong`。 |
+| `cancel` 加 `id` | 中止。 |
+| `stop` 加 `id` | 停止，保留已產生的內容。 |
+| `update` 加 `id`、`max_tokens` | 執行中調低上限。 |
+| `ping` | 回 `pong`。 |
 
-伺服器訊息：
+伺服器送 `event`、`progress`、`stats`、`done`、`error` 訊息，都帶你的 `id`。選填的 `stream_id` 相同的請求依序執行。一條連線同時最多 `YUNSHU_WS_MAX_INFLIGHT`（16）個請求，關閉連線會全部取消。
 
-| 訊息 | 意義 |
-| --- | --- |
-| `session.created` | `{"protocol": "yunshu.stream", "apis": [...], "limits": {"max_inflight", "max_stream_ids", "send_queue", "ping_interval_s"}}` |
-| `event` | `{"id", "event": "<SSE 事件名稱或 null>", "data": {...}}`，一個 SSE 事件。 |
-| `progress`、`stats` | 欄位與 `yunshu-progress`、`yunshu-stats` 註解相同。 |
-| `done` | 每個請求的終止訊息：`reason`（`completed`、`cancelled`、`stopped`、`max_tokens`、`error`）、`request_id`、`stats`（`ttft_ms`、`duration_ms`、`events`、`deltas`）。 |
-| `error` | `{"id"?, "status", "error": {"message", "type", ...}}`，帶有 `id` 時屬於該請求。 |
-| `ping` | 每隔 `YUNSHU_WS_PING_INTERVAL` 秒的心跳（預設 15，`0` 關閉）。 |
+## 查狀態與暖機
 
-限制：每條連線最多 `YUNSHU_WS_MAX_INFLIGHT`（預設 16）個並行請求（超過回傳 `429`，code 為 `too_many_requests`），重複使用仍在進行中的 `id` 為 `409`，不同的 `stream_id` 最多 32 個。相同 `stream_id` 的請求依序執行，不同 id 則並行。送出的事件最多緩衝 `YUNSHU_WS_SEND_QUEUE`（預設 256）個，超過後生成會暫停，直到讀取端跟上。關閉 socket 會取消所有進行中的請求。當你的 `id` 是 1 到 128 個 `A-Za-z0-9._:-` 字元時，它同時也是 HTTP 的 `X-Request-Id`。
+<Endpoint method="GET" path="/v1/yunshu/status" />
+<Endpoint method="POST" path="/v1/yunshu/warmup" />
 
-`WS /v1/responses` 在同一個傳輸層上提供 OpenAI 的 Responses WebSocket 模式，請見 [Responses](/docs/api/responses)。
+```bash
+curl http://localhost:8000/v1/yunshu/status
+```
 
-## 原生語音：`POST /v1/omni/speech/stream`
+回傳版本、狀態、已載入模型、[記憶體](#記憶體單位)、執行中請求和近期速度。沒有 admin 權限的金鑰看到的較少。
 
-對帶有 Talker 的模型（Qwen3-Omni），這個路由從同一個模型串流文字與語音，不需要 ASR 到 LLM 再到 TTS 的串接。若所服務的模型能發聲就直接重用；否則可用 `YUNSHU_OMNI_MODEL` 指向另一個 omni 模型。沒有可發聲的模型時，路由回傳 `503`。
+暖機會載入模型，並把你的提示詞讀進快取：
 
-| 參數 | 型別 | 必填 | 說明 |
-| --- | --- | --- | --- |
-| `text` | string | 是 | 1 到 8000 個字元。 |
-| `speaker` | string | 否 | 模型的說話者或別名。未知的說話者回傳 `400` 並列出有效名稱。 |
-| `thinker_max_new_tokens` | integer | 否 | 0 到 512。 |
-| `image_path` | string | 否 | 圖片輸入：伺服器上的檔案路徑、`data:` URI（base64）或 http(s) URL。 |
-| `audio_path` | string | 否 | 音訊輸入，形式同上。 |
-| `video_path` | string | 否 | 影片輸入（Qwen3-Omni），形式同上。 |
+```bash
+curl http://localhost:8000/v1/yunshu/warmup -H "Content-Type: application/json" \
+  -d '{"prompt": "You are a helpful assistant."}'
+```
 
-內嵌與下載的媒體上限為 64 MiB（`413`）。回應為 `text/event-stream`：
+可帶 `model`、`prompt` 或 `messages`、`keep_alive`、`max_tokens`（預設 1）。需要載入模型的權限。
 
-| 事件 | 內容 |
-| --- | --- |
-| `{"type": "text", "delta": "..."}` | 一段 Thinker 文字。 |
-| `{"type": "audio", "delta": "<base64 PCM16>", "sr": 24000}` | 一個語音區塊，單聲道 16-bit little-endian。 |
-| `{"type": "done", ...}` | 最終統計，之後接 `data: [DONE]`。 |
-| `{"type": "error", "message": ...}` | 串流開始後的失敗。 |
+要取消全部請求，admin 可對 `POST /v1/cancel` 送 `{"cancel_all": true}`。`GET /v1/active-generations` 列出執行中的請求。
+
+## 記憶體單位
+
+名稱為 `*_gb` 的記憶體欄位是二進位單位：**1 GiB = 1024^3 bytes**，所以 128 GiB 的 Mac 會回報 `128.0`。`*_bytes` 欄位是精確值。
+
+## 和 omni 模型對話
+
+<Endpoint method="POST" path="/v1/omni/speech/stream" />
+
+用於會說話的模型，例如 Qwen3-Omni。可用 `YUNSHU_OMNI_MODEL` 指定另一個。
 
 ```bash
 curl -N http://localhost:8000/v1/omni/speech/stream \
@@ -207,68 +169,41 @@ curl -N http://localhost:8000/v1/omni/speech/stream \
   -d '{"text": "Say hello in one short sentence."}'
 ```
 
-## System One：`POST /v1/systemone`
+可帶 `text`（必填，最長 8000 字元）、`speaker`、`history`、`thinker_max_new_tokens`（最大 512）、一般取樣欄位，以及 `image_path`、`audio_path`、`video_path`。事件有 `text`、`audio`（base64 的 24 kHz PCM16）、`done` 或 `error`，最後是 `[DONE]`。
 
-這是[決策](/docs/api/decisions)引擎的另一種傳輸格式：問題是以名稱為鍵的 map，答案也用相同的名稱回傳。它需要相同的決策 checkpoint。
+## 一次問多個問題
 
-| 參數 | 型別 | 必填 | 說明 |
-| --- | --- | --- | --- |
-| `model` | string | 是 | 決策模型 id。 |
-| `state` | any | 是 | 輸入，文字或任何 JSON 值。 |
-| `questions` | object | 是 | 名稱對應 `{"type", "instructions"?, "criteria"?}` 的 map，1 到 128 個問題。 |
-| `images` | array of string | 否 | base64 圖片或 `data:image/...;base64,...` URL，最多 128 張。 |
+<Endpoint method="POST" path="/v1/systemone" />
 
-問題類型：`noul`（布林；選填的 `criteria` map 可含 `true` 與 `false` 的描述）、`choice`（`criteria` 為選項對應描述的 map，至少 2 個）與 `score`（`criteria` 為等級描述的清單，至少 2 個）。
+這是 [decisions](/docs/api/decisions) 的 System One 格式，需要 decision 模型。
+
+```json
+{
+  "model": "abenzerps/Clef-MLX",
+  "state": "Customer: my account is locked and I have a deadline today.",
+  "questions": {
+    "urgent": {"type": "noul"},
+    "route": {"type": "choice", "criteria": {"support": "Account help", "sales": "Buying"}}
+  }
+}
+```
 
 ```json
 {
   "model": "abenzerps/Clef-MLX",
   "answers": {
-    "urgent": { "type": "noul", "noul": 0.81 },
-    "route": { "type": "choice", "choice": "support", "confidence": 0.93, "probabilities": { "support": 0.93, "sales": 0.07 } },
-    "tone": { "type": "score", "score": 0.22, "confidence": 0.78, "legend": { "0": "calm", "1": "angry" }, "probabilities": { "0": 0.78, "1": 0.22 } }
+    "urgent": {"type": "noul", "noul": 0.81},
+    "route": {"type": "choice", "choice": "support", "confidence": 0.93,
+              "probabilities": {"support": 0.93, "sales": 0.07}}
   },
-  "usage": { "input_tokens": 142, "output_tokens": 0 }
+  "usage": {"input_tokens": 142, "output_tokens": 0}
 }
 ```
 
-此路由的驗證錯誤回傳 `422`（decisions 路由則是 `400`）；非決策模型、找不到模型或引擎錯誤，則與 `POST /v1/decisions` 相同，回傳 `400` 或 `404`。決策頭無法回答的問題會回傳 `{"type": "refusal"}`。
+送 `model`、`state`、1 到 128 個 `questions`，可選 `images`。問題類型是 `noul`（是或否）、`choice` 或 `score`。輸入不對回 `422`。
 
-## 額外取樣器
+## 下一步
 
-`typical_p`、`mirostat` 與 `dry_*` 是 Chat、Completions、Responses 與 Messages 上的頂層請求欄位。命名採用 llama.cpp 伺服器的名稱，官方 SDK 會忽略它們。未設定或為 `null` 表示關閉；沒有送出任何這些欄位的請求，取得的 token 與先前相同。
-
-| 欄位 | 意義 |
-| --- | --- |
-| `typical_p`（0, 1] | 局部典型取樣（locally typical）：保留「驚奇度」最接近分布熵的 token，由最接近者開始，直到保留的質量在某個 token 之前已超過 `typical_p` 為止；最接近的 token 一定會保留。在 top-k 之後、top-p / min-p 之前套用（llama.cpp 的順序；熵取自 top-k 集合）。這是對該列的純過濾，因此保留以位置為鍵的取樣器（有種子的抽樣與路徑無關），且參與推測解碼的列仍會繼續草擬。 |
-| `mirostat` 0 \| 2、`mirostat_tau`（5.0）、`mirostat_eta`（0.1） | Mirostat v2（llama.cpp 的形式）：驚奇度 `-log2 p` 超過 `mu` 的 token 會被丟棄，其餘重新正規化後抽取一個，再以 `mu -= eta * (surprise - tau)` 更新，其中驚奇度取自重新正規化後的列。`mu` 從 `2 * tau` 開始，存在該請求自己的列上，因此並行的列不會共用。它取代 top-k / top-p / min-p（溫度仍會縮放該列）；溫度為 0 的請求為貪婪解碼，會忽略它。抽樣以主機端的種子進行，因此有種子的請求可重現，但它不是以位置為鍵的串流：該列不會推測解碼。不提供 v1（`mirostat: 1` 會得到 422）。 |
-| `dry_multiplier`（0 = 關閉）、`dry_base`（1.75）、`dry_allowed_length`（2）、`dry_sequence_breakers`（`["\n", ":", "\"", "*"]`） | DRY（「不要重複自己」）：對最後一個 token 的每個較早出現位置，重複後綴的長度即為跟在它後面的 token 的匹配長度；匹配長度達到 `dry_allowed_length` 的 token，其 logit 會扣除 `multiplier * base ** (length - allowed)`。會搜尋整個上下文（提示與回覆）。斷點字串貢獻其第一個 token；斷點會結束匹配，若斷點是最後一個 token，則抑制懲罰。`[]` 表示沒有斷點。此懲罰是 logits 處理器：該列每步只解碼一個 token，不做推測解碼（與自訂處理器相同），且對貪婪與有取樣的列都適用。 |
-
-Ollama 的 `options` 接受 `typical_p`、`mirostat`（0 或 2）、`mirostat_tau` 與 `mirostat_eta`；DRY 沒有對應的 Ollama 選項。
-
-## 會告訴你該怎麼做的錯誤
-
-OpenAI 格式的錯誤（包含中介層產生的）會把修正方式放兩次：附加在 `error.message` 後面，以及結構化地放在 `error.x_yunshu`（`hint`、`request_id`，過載時還有佇列欄位）。提示涵蓋的情況有：上下文太長、記憶體不足、驗證、未知模型、本文過大、速率限制、模型載入中或關閉中、驗證失敗與內部錯誤。Anthropic 格式的錯誤則完全維持 Anthropic 規格的樣子。
-
-## 支援狀況
-
-| 功能 | 狀態 |
-| --- | --- |
-| `x_yunshu` 統計、`X-Yunshu-*` 標頭、進度註解 | <Support status="extension">Yunshu 擴充</Support> |
-| 請求 id、依 id 取消、deadline 標頭 | <Support status="extension">Yunshu 擴充</Support> |
-| `keep_alive` | <Support status="partial">僅在多模型模式下有作用</Support> |
-| 狀態與預熱 | <Support status="extension">Yunshu 擴充</Support> |
-| `WS /v1/stream` | <Support status="extension">Yunshu 協定</Support> |
-| 非串流請求的進度 | <Support status="unsupported">請改為輪詢 `GET /v1/requests/{request_id}`</Support> |
-| 原生語音 | <Support status="partial">需要帶有 Talker 的模型</Support> |
-
-## 記憶體單位
-
-所有 `*_gb` 記憶體欄位都使用二進位 GiB：**1 GiB = 1024^3 bytes**。128 GiB 的機器回報 `128.0`，不是十進位 GB。提供 `*_bytes` 欄位時，它是精確位元組數。欄位名稱保留以維持 API 相容。
-
-## 相關頁面
-
-- [維運](/docs/api/operations)：健康檢查、指標與請求檢視。
-- [Realtime](/docs/api/realtime)：OpenAI Realtime WebSocket。
-- [Decisions](/docs/api/decisions)：`POST /v1/decisions`。
-- [Chat Completions](/docs/api/chat-completions)：帶有這些欄位的路由。
+- [維運](/docs/api/operations)
+- [API 總覽](/docs/api/overview)
+- [設定](/docs/guides/configuration)

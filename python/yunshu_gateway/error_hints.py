@@ -91,8 +91,8 @@ _RULES: list[tuple[int | None, re.Pattern[str], str]] = [
         re.compile(
             r"validation_error|field required|input should be|extra inputs", re.I
         ),
-        "the request body does not match the API schema; docs/guides/API_SURFACE.md lists "
-        "every accepted field",
+        "the request body does not match the API schema; the API reference in the console's "
+        "documentation lists every accepted field",
     ),
     (
         500,

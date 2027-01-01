@@ -1,86 +1,121 @@
 ---
 title: Code execution
-description: Turn on the Anthropic code_execution tool, which runs model-written commands on your Mac inside the sandbox-runtime, and learn its containers, files and limits.
+description: Let a model run code in a sandbox on your Mac, and send files in and get files back.
 ---
 
-The Anthropic `code_execution_20250522`, `_20250825`, `_20260120` and `_20260521` tools run on this machine, inside Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`). The feature is off by default. For how the sandbox is built, see [Code execution sandbox](/docs/internals/code-execution-sandbox).
+Code execution lets a model write and run code on your Mac, then answer from what the code printed. It can calculate, process files you send, and hand files back. It is off until you turn it on.
+
+The code runs in a sandbox, a fenced-off space where it can change only its own working folder.
 
 ## Turn it on
 
-<Steps>
-<Step>
-
-Install the sandbox runtime. It needs Node 22.12 or newer, and `srt` is an optional dependency.
+1. Install Node.js 22.12 or newer, then the sandbox runtime.
 
 ```bash
 npm install -g @anthropic-ai/sandbox-runtime
 ```
 
-</Step>
-<Step>
-
-Serve with code execution enabled:
+2. Check it, then start the server with the feature on. `yunshu doctor` has a line named **code execution**.
 
 ```bash
-yunshu serve -m <model> --set code_execution=1
+yunshu doctor
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --set code_execution=1
 ```
 
-</Step>
-<Step>
+In the console, open **Chat**, open the **+** menu and turn on **Code interpreter**.
 
-Run `yunshu doctor` and look for the "code execution" row, which shows the `srt` version and a self-test.
+## Ask for code from a program
 
-</Step>
-</Steps>
+On the Messages API, declare the tool. No beta header is needed.
 
-| Setting | Default | Meaning |
-|---|---|---|
-| `YUNSHU_CODE_EXECUTION` | `false` | Serve the tool. Off: a request that declares it gets a `400` naming this setting. On without `srt`: `503` (`api_error`) with the install command. A command never runs outside `srt`. |
-| `YUNSHU_CODE_EXECUTION_ROOT` | `~/.yunshu/sandbox` | One sub-directory per container, mode 0700. |
-| `YUNSHU_CODE_EXECUTION_TIMEOUT` | `60.0` s | Wall clock per call (also the CPU-time limit); then `execution_time_exceeded`. |
-| `YUNSHU_CODE_EXECUTION_MEMORY_MB` | `2048` | Resident memory of the call's whole process group, sampled every 100 ms; above it the call is killed. |
-| `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` | unset | Comma-separated hosts the sandbox may reach (`example.com`, `*.example.com`, `host:443`). Unset: no network, loopback included. |
-| `YUNSHU_CODE_EXECUTION_TTL_MIN` | `20.0` | Minutes a container may sit unused before it and its files are deleted. |
+```bash
+curl http://localhost:8000/v1/messages \
+  -H 'Content-Type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "max_tokens": 2048,
+    "tools": [{"type": "code_execution_20250825", "name": "code_execution"}],
+    "messages": [{"role": "user", "content": "Use Python to add the primes below 1000."}]
+  }'
+```
 
-## Use it from the Messages API
-
-Declare the tool in a [Messages](/docs/api/messages) request, with no beta header:
+The reply shows what was run, what came out, and the answer:
 
 ```json
-{"type": "code_execution_20250825", "name": "code_execution"}
+{
+  "content": [
+    {"type": "server_tool_use", "id": "srvtoolu_...", "name": "bash_code_execution", "input": {"command": "python3 -c '...'"}},
+    {"type": "bash_code_execution_tool_result", "tool_use_id": "srvtoolu_...",
+     "content": {"type": "bash_code_execution_result", "stdout": "76127\n", "stderr": "", "return_code": 0, "content": []}},
+    {"type": "text", "text": "The sum is 76127."}
+  ],
+  "container": {"id": "...", "expires_at": "..."}
+}
 ```
 
-The model gets two sub-tools, `bash_code_execution` and `text_editor_code_execution` (`view`, `create`, `str_replace`). The response carries `server_tool_use` blocks and `bash_code_execution_tool_result` or `text_editor_code_execution_tool_result` blocks as in Anthropic's documentation. Streaming works the same way: the sub-tool input arrives as `input_json_delta` and each result block arrives whole in one `content_block_start`. The response also carries `container: {id, expires_at}` (in `message_delta.delta` when streaming).
+On the Responses API use `code_interpreter`. The hosted `shell` tool, with `"environment": {"type": "container_auto"}`, works too.
 
-- **Containers.** Pass `container: "<id>"` (or `{id}`) back to keep the working directory. An unknown or expired id is a `400`. A container is deleted after the idle TTL, and the total is capped at 2 GiB (oldest first).
-- **Files.** `container_upload` content blocks copy a [Files API](/docs/api/files) file into the working directory. Every bash call gets a fresh `$OUTPUT_DIR`; its top-level files become Files API entries returned as `bash_code_execution_output {file_id}` (download with `GET /v1/files/{id}/content`). An output file the Files store refuses (disk under its free-space reserve, or the store is full) is never dropped silently: the result's stderr lists it with its size, the reason and the space still needed.
-- **Output limits.** stdout and stderr are each cut at 64 KiB (marked). A call whose stdout and stderr together exceed 1 MiB is killed (`output_file_too_large`). Background processes die with the call. The command sees only `PATH`, `HOME` (the container), `TMPDIR`, `OUTPUT_DIR` and locale variables, never the server's environment.
+```bash
+curl http://localhost:8000/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "input": "Use Python to add the primes below 1000.",
+    "tools": [{"type": "code_interpreter", "container": {"type": "auto"}}]
+  }'
+```
 
-## Python, REPL state and programmatic tool calling
+## Keep files and state between requests
 
-`20250522` offers one Python tool (`code_execution`, a fresh process per call). `20250825` offers bash and the text editor (plus Python, also fresh per call, when a client tool lists a code-execution caller in `allowed_callers`). `20260120` and `20260521` offer all three, and the Python process lives with the container: variables and imports persist between calls. It is killed and replaced cleanly on a timeout, a memory overrun, more than 1 MiB of output, 10 idle minutes, a container delete, or when more than four containers hold one.
+Each reply names a container, the working folder the code ran in. Send its id back to continue there: `"container": "<id>"` on Messages, or the id in place of `{"type": "auto"}` on Responses.
 
-A client tool with `"allowed_callers": ["code_execution_20260120"]` becomes an `async` Python function in the interpreter. When the code awaits it, the turn ends with `stop_reason: "tool_use"` and one `tool_use` block per call, each with `caller: {type, tool_id}`. Send the results back (with the `container`) and the response continues with the `code_execution_tool_result`. The cell waits 270 seconds for the answer; one cell may make 256 calls.
+A container is deleted, with its files, after 20 minutes without use.
 
-## OpenAI Responses and containers
+- To give the code a file, upload it with the [Files API](/docs/api/files). Then add a `container_upload` block on Messages, or list `file_ids` in the container on Responses.
+- To get a file back, have the code save it. On Messages it is the directory `$OUTPUT_DIR`. The reply carries a file id to download.
+- On Responses the working folder is also `/mnt/data`, and files come back as citations in the answer.
 
-With the same setting, a [Responses](/docs/api/responses) request can declare `{"type": "code_interpreter", "container": {"type": "auto"}}` (or a `cntr_` id) and the hosted `{"type": "shell", "environment": {"type": "container_auto"}}`. The response has `code_interpreter_call`, `shell_call` and `shell_call_output` items, the matching streaming events, and `container_file_citation` annotations for files the code made. They also work in background mode. The containers have the OpenAI containers API (`/v1/containers`, with files); `expires_after`, `memory_limit` and `network_policy` can only narrow the settings above. See [Server tools](/docs/api/server-tools).
+Variables in a Python session stay between calls with `code_execution_20260120` and `_20260521`, and with `code_interpreter`. With the older tool versions only the files stay.
 
-## What the sandbox allows
+## Let the code call your own tools
 
-- **Writes:** the container directory only.
-- Read access is allowlisted to the container, attached request files, interpreter prefixes and read-only system roots (`/usr`, `/System`, `/Library`, `/dev`, `/etc`). Shared temp directories, `/opt`, user files and other containers are unreadable.
-- **Network:** none unless listed. Loopback is never reachable, and allowed names cannot resolve into private ranges.
-- **Other:** Unix sockets, Apple Events and `open` are off.
+Add `"allowed_callers": ["code_execution_20260120"]` to one of your tools. The model's code can then `await` it as a Python function, many times if needed. Your program receives the usual `tool_use` block, and you send the result back with the `container`.
 
-Violations are logged as metadata (container id, return code, byte counts); commands, output and file contents are never logged.
+## Limits
 
-<Callout type="warn">
-An allowed domain list does not inspect traffic. Allowing a broad host such as `github.com` can still leak data, so keep the list short.
+| Limit | Value | Setting |
+|---|---|---|
+| Time per run | 60 s | `YUNSHU_CODE_EXECUTION_TIMEOUT` |
+| Memory per run | 2048 MB | `YUNSHU_CODE_EXECUTION_MEMORY_MB` |
+| Idle time before deletion | 20 min | `YUNSHU_CODE_EXECUTION_TTL_MIN` |
+| Network hosts | none | `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` |
+| Where containers live | `~/.yunshu/sandbox` | `YUNSHU_CODE_EXECUTION_ROOT` |
+| Output shown to the model | 64 KiB each of stdout and stderr | |
+| Output before the run is stopped | 1 MiB | |
+| Files in one container | 1 GiB | |
+| Files in all containers | 2 GiB, oldest removed first | |
+
+## What the code cannot do
+
+- It cannot write outside its container.
+- It cannot read your home folder, your keys, other disks or other containers. It can read its container, the files you gave it, Python and the system folders.
+- It has no network, not even to your own Mac, unless you list hosts. Local addresses stay blocked.
+
+<Callout type="warn" title="A listed host is an open door">
+Yunshu does not inspect what is sent to a host you allow. Code a model wrote could send your files there. Keep the list short and specific.
 </Callout>
 
-## Differences from Anthropic's container
+## How it differs from the hosted versions
 
-- macOS, not Linux x86_64. The Python is the interpreter Yunshu runs on (standard library only, no pandas or numpy).
-- No Content Credentials, container skills or OpenAI `programmatic_tool_calling`.
-- The sandbox runs under macOS `sandbox-exec`, which Apple marks deprecated, and `srt` is a 0.0.x release (tested: 0.0.81).
+- The code runs on macOS, not Linux.
+- Python has the standard library only. There is no numpy or pandas.
+- Container skills are not supported.
+- A request fails with `400` when the feature is off, and `503` when the sandbox runtime is missing. Code never runs outside the sandbox.
+- Without a token or API key, other computers on your network are refused.
+
+## Next
+
+- [Server tools](/docs/api/server-tools)
+- [How the sandbox is built](/docs/internals/code-execution-sandbox)
+- [Files API](/docs/api/files)

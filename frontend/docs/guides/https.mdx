@@ -1,41 +1,45 @@
 ---
 title: HTTPS for your home network
-description: "HTTPS for a phone or a laptop on the home network: the console brings its own, or a proxy (Tailscale serve, Caddy) with a certificate every device trusts."
+description: Open the console from a phone or laptop over HTTPS, so that the microphone, camera and notifications work.
 ---
 
-## HTTPS from the console itself
+A phone or a laptop on your network can use the microphone, the camera and notifications of the console only over HTTPS. This page gets you there.
 
-A console that listens on your network (`--host 0.0.0.0`) also answers in HTTPS, on the port after its own: 8101 beside 8100. Browsers of other devices give the microphone, the camera and notifications only to a page from HTTPS, so a live talk from a phone or a laptop needs it. In **Settings → Network**, *Open over HTTPS* changes over and takes the chats, notes and settings of this browser along. Works of the studio and files sent in groups stay at the old address.
+## Use the console's own HTTPS
 
-The certificate is made by this Mac. The first visit shows a warning: continue, or install the certificate from the same page (on iOS and iPadOS also turn on full trust in *Settings → General → About → Certificate Trust Settings*). It is valid only for `.local` names and private addresses, and its key stays in `~/.yunshu/https`. `YUNSHU_CONSOLE_HTTPS_PORT` names another port, `0` turns it off.
-
-The two ways below are for a certificate every device trusts by itself, or for reaching the Mac from outside.
-
-## A certificate every device trusts
-
-The engine itself speaks plain HTTP. For a front end that brings its own certificate, keep the engine and the console on `127.0.0.1` and put an HTTPS front end on the same Mac. Both forms below proxy to the console (port 8100), which serves the web console and passes the API on to the engine, so one address does both. For the API alone, proxy to port 8000 instead.
-
-## Before either form
-
-- Create an API key (`yunshu keys create NAME`, add `--scope admin` to manage the server from afar). Without one, a remote device can use the models but not your stored files, conversations or paid tools ([what other machines may do](/docs/guides/auth-and-keys)).
-- Say that there is a proxy in front: `yunshu config set behind_proxy 1`. No caller's address then makes it the owner of this Mac, so keys, settings, model files and the coding agent ask for the admin token or an admin key, also in the Mac's own browser (the agent also needs `agent_from_lan`).
-- List the name other devices use in `YUNSHU_ALLOWED_HOSTS`: a server on a loopback address refuses other `Host` names. Restart the engine and the console afterwards.
-
-## Tailscale serve
-
-Only devices in your tailnet can connect, and the certificate is a public one, so nothing has to be installed on them.
+A console that accepts network connections also answers in HTTPS on the next port, 8101 beside 8100. Start the engine with `--host 0.0.0.0` and a token or key, or run the console on its own:
 
 ```bash
-# on the Mac: the engine and the console stay on 127.0.0.1
-yunshu keys create phone                               # the secret is shown once
-yunshu config set allowed_hosts mymac.example.ts.net   # the name other devices will use
+yunshu console --host 0.0.0.0
+```
+
+Then open the console on the other device and press **Open over HTTPS** under **Settings → Network**. Your chats, notes and settings move with you. Studio works and files sent in groups stay at the old address.
+
+The certificate is made by your Mac, so the first visit shows a warning. Choose to continue, or download it with **Install the certificate** and install it. On iPhone and iPad also turn on full trust under Settings, General, About, Certificate Trust Settings.
+
+It covers only `.local` names and private addresses. Its key stays in `~/.yunshu/https`. `YUNSHU_CONSOLE_HTTPS_PORT` changes the port, and `0` turns it off.
+
+## Use a certificate every device trusts
+
+For a certificate that no device warns about, or to reach your Mac from outside, put a proxy on the Mac in front of the console. The console passes the API through, so one address serves both. Keep the engine and console on `127.0.0.1`.
+
+<Callout type="warn">Set `behind_proxy` and create a key before you start the proxy. Without them, a forwarded connection can be mistaken for yours.</Callout>
+
+### Tailscale serve
+
+Only your own Tailscale devices can connect, and the certificate is a public one, so nothing to install.
+
+```bash
+yunshu keys create phone                               # shown once
+yunshu config set behind_proxy 1
+yunshu config set allowed_hosts mymac.example.ts.net   # the name other devices use
 yunshu service install --force                         # or restart `yunshu serve`
 tailscale serve --bg 8100                              # https://mymac.example.ts.net
 ```
 
-## Caddy with a local certificate
+### Caddy on the local network
 
-For the local network without Tailscale. Save this as `Caddyfile`:
+Without Tailscale, save this as `Caddyfile`:
 
 ```text
 mymac.local {
@@ -45,27 +49,31 @@ mymac.local {
 ```
 
 ```bash
+yunshu keys create phone
+yunshu config set behind_proxy 1
 yunshu config set allowed_hosts mymac.local
-caddy trust                                            # this Mac trusts Caddy's local CA
+caddy trust                                            # this Mac trusts Caddy's CA
 caddy run --config Caddyfile
 ```
 
-Other devices must trust the same CA: copy `~/Library/Application Support/Caddy/pki/authorities/local/root.crt` to them and install it (on iOS also turn on full trust under Certificate Trust Settings). Command-line clients read it from `SSL_CERT_FILE`:
+Install the CA certificate on the other devices. It is at `~/Library/Application Support/Caddy/pki/authorities/local/root.crt`. Command line programs can read a copy of it:
 
 ```bash
-export SSL_CERT_FILE=~/caddy-root.crt                  # copy of the CA certificate, on the other computer
+export SSL_CERT_FILE=~/caddy-root.crt                  # a copy of the CA certificate
 export YUNSHU_API_KEY=<the key>
 yunshu status --url https://mymac.local
 ```
 
-<Callout type="warn">Neither form has been run by the Yunshu project yet; they follow the proxies' documented behaviour. After setting one up, check from the other device that the console asks for a key.</Callout>
+After setting up a proxy, open the console from the other device and check that it asks for a key.
 
-## Which forwarded headers are trusted
+## What the proxy has to pass on
 
-Both the engine and the console accept `X-Forwarded-For` and `X-Forwarded-Proto` from a proxy on `127.0.0.1`, and treat the address in it as the caller. So a browser behind the proxy is a remote caller: it needs your key, and the console does not lend it this Mac's own credential. A request carrying any header only a proxy adds (`Via`, `X-Forwarded-Proto`, a CDN's) is never the person at this Mac. The `Host` and `Origin` of the request must name the same server, which both proxies preserve.
+- Keep the `Host` and `Origin` names the same. Both proxies above do.
+- Let WebSockets through, for voice. Both do.
+- Only a proxy on `127.0.0.1` is trusted for `X-Forwarded-For` and `X-Forwarded-Proto`. A browser behind it counts as another device and needs your key.
 
-<Callout type="warn">A forwarder that adds no header (`ssh -R`, `socat`, a plain TCP proxy or tunnel) makes every caller look like this Mac. Do not put ports 8000 or 8100 behind one, or behind any proxy, without `behind_proxy`.</Callout>
+## Next
 
-## What the console needs
-
-The same `allowed_hosts` entry, a key to type in the browser, and WebSocket pass-through for Realtime voice (both proxies do it). Streaming replies need no setting: ping events keep a quiet stream open.
+- [Authentication and API keys](/docs/guides/auth-and-keys)
+- [Live talk](/docs/guides/live-talk)
+- [Configuration](/docs/guides/configuration)

@@ -1,235 +1,146 @@
 ---
 title: Chat completions
-description: The OpenAI Chat Completions endpoint, with tools, structured output, logprobs, reasoning, image/audio/video input and streaming, plus the legacy text completions endpoint.
+description: Send a conversation and get the model's next reply, in the OpenAI Chat Completions format.
 ---
 
-`POST /v1/chat/completions` follows the OpenAI Chat Completions format, so the official `openai` SDKs, LangChain, LiteLLM and most agent tools work by changing the base URL. Text-only and vision-language models are served by the same route; a request that contains an image, audio or video part is routed to a VLM. `POST /v1/completions` is the legacy prompt-in, text-out endpoint and is documented at the end of this page.
+This route takes a conversation and returns the model's next reply. It follows the OpenAI Chat Completions format, so OpenAI SDKs work after you change the base URL.
 
 <Endpoint method="POST" path="/v1/chat/completions" />
 <Endpoint method="POST" path="/v1/completions" />
 
-<Callout type="info">
-Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. See [API overview](/docs/api/overview). In single-model mode the `model` value is advisory; in multi-model mode it selects the model.
-</Callout>
-
-## Request
-
-Unknown top-level fields are ignored, so a client can keep sending OpenAI fields Yunshu has no use for (`service_tier`, `modalities`, `prediction`, `web_search_options`, `safety_identifier` and so on). A JSON `null` on any optional field means "not set" and the default applies. A negative `top_k` (the vLLM spelling of "disabled") becomes `0`.
-
-### Core fields
-
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `model` | string | yes | Model id. Advisory in single-model mode. | supported |
-| `messages` | array | yes | Conversation. Must contain at least one `user` message with content. See [Messages](#messages). | supported |
-| `stream` | boolean | no | Server-sent events. Default `false`. | supported |
-| `stream_options` | object | no | Only valid with `stream: true`. `include_usage` adds a final usage chunk. `continuous_usage_stats` (a vLLM extension) puts a running `usage` on every chunk. | supported |
-| `max_tokens` | integer | no | Completion limit, `1` to `1048576`. Omitted: the model's output limit (262144, the Qwen3.8 card's thinking-mode figure; the OpenAI reference says "up to the model's limit"), lowered only by the operator cap `YUNSHU_DEFAULT_MAX_TOKENS`. The context window still clamps it; `x_yunshu.budget` reports the effective value and its source (`max_tokens_source`: `request`, `model_limit`, `operator_cap`). | supported |
-| `max_completion_tokens` | integer | no | OpenAI's newer name. Wins over `max_tokens` when both are set. | supported |
-| `n` | integer | no | Number of choices, `1` to `128`. With `stream: true` every chunk carries its choice `index`; the choices are generated concurrently, so chunks of different choices are interleaved, and `seed` derives a per-choice seed (`seed + index`) exactly as without streaming. Usage in the final chunk is the prompt once plus all completions. | supported |
-| `stop` | string or array | no | Up to 16 stop sequences. Empty strings are dropped. | supported |
-| `user` | string | no | Logged with the request id. No other effect. | accepted and ignored |
-| `store` | boolean | no | Keep the finished completion for retrieval. See [Stored completions](/docs/api/stored-completions). | supported |
-| `metadata` | object | no | Up to 16 string pairs, stored with the completion when `store` is true. | supported |
-| `keep_alive` | string or number | no | Ollama-style residency hint (`"5m"`, `300`, `-1`, `0`). Applies in multi-model mode. | extension |
-| `timeout` | number | no | Seconds, `1` to `600`. Ends generation with a partial answer and `finish_reason: "length"`. | extension |
-
-### Sampling
-
-A sampling field you leave out takes the value the model's makers recommend, then the one in its `generation_config.json`, then the default in this table. `YUNSHU_SAMPLING_DEFAULTS=api` uses the table only.
-
-| Parameter | Type | Default | Description | Status |
-| --- | --- | --- | --- | --- |
-| `temperature` | number | `1.0` | `0` to `2`. See the note above for what an omitted value takes. | supported |
-| `top_p` | number | `1.0` | `0` to `1`. | supported |
-| `top_k` | integer | `0` | `0` disables. | supported |
-| `min_p` | number | `0.0` | `0` to `1`. | supported |
-| `repetition_penalty` | number | `1.0` | `0` to `2`. Not an OpenAI field: it follows mlx-lm and looks at the last 20 prompt and generated tokens. | supported |
-| `frequency_penalty` | number | `0.0` | `-2` to `2`. As OpenAI: counts every generated token (the prompt is not counted). | supported |
-| `presence_penalty` | number | `0.0` | `-2` to `2`. As OpenAI: applies once a token has been generated. | supported |
-| `logit_bias` | object | none | Map of token id to bias, each `-100` to `100`. Keys are token ids as strings. | supported |
-| `seed` | integer | none | Any integer. Reduced to 64 bits, so two spellings of one value ask for the same stream. Makes sampling reproducible. | supported |
-| `top_n_sigma` | number | `0.0` | `0` to `10`. Keeps tokens whose logit is within n sigma of the maximum; `0` is off. | extension |
-| `xtc_probability`, `xtc_threshold` | number | `0.0` | XTC sampler. Probability `0` to `1`, threshold `0` to `0.5`. | extension |
-| `min_tokens` | integer | `0` | Mask end-of-sequence until this many tokens exist. | extension |
-| `ignore_eos` | boolean | `false` | Keep generating past end-of-sequence up to `max_tokens`. | extension |
-| `suppress_tokens` | array of integer | none | Token ids that may never be produced. | extension |
-| `stop_token_ids` | array of integer | none | Up to 16 token ids that end generation. | extension |
-| `spec_decode` | boolean | `false` | Ask for speculative decoding on this request. Takes effect only where the model and path have a drafter; otherwise ignored. | partial |
-| `lora_adapter` | string | none | LoRA adapter id for this request. Text models only; a VLM answers `400`. | partial |
-| `logits_processors` | array | none | Python functions cannot be sent over HTTP: a non-empty value is a `400`. | unsupported |
-
-### Messages
-
-Each message has a `role` of `system`, `developer`, `user`, `assistant`, `tool` or `function`. Any other role is a `400`.
-
-| Field | Type | Description | Status |
-| --- | --- | --- | --- |
-| `content` | string, array or null | Text, or an array of content parts. Whitespace-only text and empty arrays are rejected on `system`, `developer` and `user` messages. | supported |
-| `tool_calls` | array | On `assistant` messages: calls the model made earlier, with `id`, `type` and `function.name` / `function.arguments`. | supported |
-| `tool_call_id` | string | Required on `tool` messages. | supported |
-| `name` | string | Function name on `tool` messages. | supported |
-| `reasoning_content` or `reasoning` | string | Earlier reasoning on `assistant` messages, passed back to the chat template. | extension |
-
-Content parts:
-
-| Part `type` | Shape | Notes |
-| --- | --- | --- |
-| `text` | `{"type": "text", "text": "..."}` | May carry a `prompt_cache_breakpoint` object; see [Prompt caching](/docs/guides/prompt-caching). |
-| `image_url` | `{"type": "image_url", "image_url": {"url": "..."}}` | `http`, `https` and `data:` URLs. `file://` URLs and URLs that point at loopback, private or link-local hosts are rejected with `400`. `detail` is accepted and advisory; the pixel budget comes from the model's processor. `image` and `image_data` parts are normalized to this shape. |
-| `input_audio` | `{"type": "input_audio", "input_audio": {"data": "<base64>", "format": "wav"}}` | Routes to a model that accepts audio input. |
-| `audio_url` | `{"type": "audio_url", "audio_url": {"url": "..."}}` | As above. |
-| `video_url`, `video_file` | OpenAI-style video part | Routes to a model that accepts video input. |
-
-A model that does not accept the modality of a part answers `400` naming the part, for example `messages.content[type=image_url]: this model accepts text input, not image`. A request with media for a model that is not a vision-language model answers `400` as well.
-
-### Tools
-
-| Parameter | Type | Description | Status |
-| --- | --- | --- | --- |
-| `tools` | array | Function tools: `{"type": "function", "function": {"name", "description", "parameters"}}`. | supported |
-| `tool_choice` | string or object | `auto`, `none`, `required`, or `{"type": "function", "function": {"name": "..."}}`. `required` and a named function need a non-empty `tools`, and the name must be in `tools`. The `allowed_tools` form is folded into `tools` plus a mode. | supported |
-| `parallel_tool_calls` | boolean | Default `true`. With `false`, at most one call is returned. | supported |
-
-When the model's chat template renders tools natively, Yunshu hands the tools to the template; otherwise it injects a tool prompt and parses the calls from the output. `yunshu.contract.tools.mode` on the model card says which (`template` or `prompt`). Calls come back in `message.tool_calls` with `finish_reason: "tool_calls"`. After generation the server enforces `tool_choice: "none"` (no calls are returned), a named function (calls to other functions are dropped) and `parallel_tool_calls: false` (only the first call is kept). A call the model did not make is never invented. String argument values are coerced to the types in your `parameters` schema. Tools can be combined with a JSON schema. A `regex`, `choice` or `cfg` grammar next to tools under `tool_choice: "auto"` is a `400`, and so is `structural_tag` with a forced choice.
-
-Without thinking, a model sometimes answers a question that needs a tool in plain text. Two ways are dependable: leave thinking on, or send `tool_choice: "required"` when you know that a call is needed (it then always calls). Measured on Qwen4-35B-A3B with one short question and one tool: 128 of 128 answers called with either, 121 of 128 with thinking off.
-
-### Structured output
-
-| Parameter | Description | Status |
-| --- | --- | --- |
-| `response_format` | `{"type": "text"}`, `{"type": "json_object"}` or `{"type": "json_schema", "json_schema": {"name", "schema", "strict"}}`. `json_schema` requires the `json_schema` object. With `strict: true`, `additionalProperties: false` is added to object schemas. Any other `type` is a `400`. | supported |
-| `grammar` | Native constraint: `{"type": "json", "schema": {...}}`, `{"type": "regex", "pattern": "..."}`, `{"type": "choice", "choices": [...]}` or `{"type": "cfg", "grammar": "..."}`. Wins over `response_format`. | extension |
-| `guided_json`, `guided_regex`, `guided_choice`, `guided_grammar` | vLLM spellings of the same constraints. `guided_regex` is limited to 2048 characters and `guided_grammar` to 32768. | extension |
-| `structured_outputs` | vLLM object with exactly one of `json`, `regex`, `choice`, `grammar`, `json_object` or `structural_tag`. | extension |
-
-Constrained decoding masks the logits, so output that matches the schema is produced from the first token. A schema or pattern the engine cannot compile is a `400`. See [Structured output](/docs/guides/structured-output).
-
-### Reasoning
-
-| Parameter | Description | Status |
-| --- | --- | --- |
-| `enable_thinking` | Turn the model's thinking mode on or off. Also read from `chat_template_kwargs.enable_thinking`. | supported |
-| `reasoning_effort` | Effort level. Also read from `chat_template_kwargs.reasoning_effort`. Values outside the template's own list are mapped (`high` becomes `xhigh` on templates that use it). `none` and `minimal` turn thinking off (as `enable_thinking: false`). Any other value is passed to the model's chat template as its own `reasoning_effort` variable (Qwen3.8: `low`, `medium`, `xhigh`); a value the template does not list is mapped onto its levels (`high` and `max` become `xhigh`). It is never turned into a thinking-token cap: use `thinking_budget` for a cap. A template without the variable ignores it, as does a model without a reasoning mode. | supported |
-| `thinking_budget` | Maximum thinking tokens, `1` to `262144` (the model's thinking limit). | extension |
-| `chat_template_kwargs` | Extra variables for the chat template. | supported |
-
-Reasoning text is returned in `message.reasoning_content`, separate from `content`. The reasoning tokens are part of `completion_tokens`, and `usage.completion_tokens_details.reasoning_tokens` says how many.
-
-### Logprobs
-
-| Parameter | Type | Description | Status |
-| --- | --- | --- | --- |
-| `logprobs` | boolean | Return per-token log probabilities in `choices[].logprobs.content`. | supported |
-| `top_logprobs` | integer | `0` to `20` alternatives per token. Requires `logprobs: true`. | supported |
-| `prompt_logprobs` | integer | Per-token logprobs for the prompt, returned in `choices[].prompt_logprobs`. Requires `stream: false`; streaming requests with this field are rejected by name. | extension |
-
-### Caching
-
-| Parameter | Description | Status |
-| --- | --- | --- |
-| `prompt_cache_key`, `prompt_cache_retention`, `prompt_cache_options` | OpenAI prompt-cache hints, on every model. `prompt_cache_options` (and `prompt_cache_retention`, its `ttl`) shape the cache breakpoints; `prompt_cache_key` is accepted and has no effect. See [Prompt caching](/docs/guides/prompt-caching). | partial |
-
-## Examples
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+## Send a request
 
 ```bash
 curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer sk-local" \
   -d '{
-    "model": "local",
-    "messages": [
-      {"role": "system", "content": "You are concise."},
-      {"role": "user", "content": "Name three prime numbers."}
-    ],
-    "max_tokens": 64
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "messages": [{"role": "user", "content": "Name three prime numbers."}],
+    "enable_thinking": false
   }'
 ```
 
-</Tab>
-<Tab value="Python">
+The answer, shortened:
+
+```json
+{
+  "id": "chatcmpl-9f2c4e1ab07d4c3e8a51b2c6",
+  "object": "chat.completion",
+  "created": 1798761600,
+  "model": "Qwen3.5-9B-MLX-4bit",
+  "service_tier": "default",
+  "choices": [
+    {
+      "index": 0,
+      "message": {"role": "assistant", "content": "2, 3 and 5."},
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 17,
+    "completion_tokens": 9,
+    "total_tokens": 26,
+    "completion_tokens_details": {"reasoning_tokens": 0},
+    "prompt_tokens_details": {"cached_tokens": 0}
+  },
+  "x_yunshu": {"ttft_ms": 210.4, "decode_tps": 48.2}
+}
+```
+
+The same call from Python, as a stream:
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
-resp = client.chat.completions.create(
-    model="local",
-    messages=[
-        {"role": "system", "content": "You are concise."},
-        {"role": "user", "content": "Name three prime numbers."},
-    ],
-    max_tokens=64,
-)
-print(resp.choices[0].message.content)
-print(resp.usage.prompt_tokens, resp.usage.completion_tokens)
-```
-
-</Tab>
-<Tab value="JavaScript">
-
-```ts
-import OpenAI from "openai";
-
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "sk-local" });
-
-const resp = await client.chat.completions.create({
-  model: "local",
-  messages: [
-    { role: "system", content: "You are concise." },
-    { role: "user", content: "Name three prime numbers." },
-  ],
-  max_tokens: 64,
-});
-console.log(resp.choices[0].message.content);
-```
-
-</Tab>
-</Tabs>
-
-### Streaming
-
-<Tabs items={["curl", "Python"]}>
-<Tab value="curl">
-
-```bash
-curl -N http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "local",
-    "stream": true,
-    "stream_options": {"include_usage": true},
-    "messages": [{"role": "user", "content": "Write a haiku about autumn."}]
-  }'
-```
-
-</Tab>
-<Tab value="Python">
-
-```python
 stream = client.chat.completions.create(
-    model="local",
+    model="Qwen3.5-9B-MLX-4bit",
     messages=[{"role": "user", "content": "Write a haiku about autumn."}],
     stream=True,
     stream_options={"include_usage": True},
 )
 for chunk in stream:
     if chunk.choices:
-        delta = chunk.choices[0].delta
-        print(delta.content or "", end="", flush=True)
+        print(chunk.choices[0].delta.content or "", end="", flush=True)
     elif chunk.usage:
         print("\n", chunk.usage.total_tokens, "tokens")
 ```
 
-</Tab>
-</Tabs>
+## Request fields
 
-### Tool calling
+A `null` on an optional field means "not set". Fields the server does not know are ignored.
+
+### Model and conversation
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `model` | string | required | The model to use. See [the model field](/docs/api/overview#choose-a-model). |
+| `messages` | array | required | The conversation, oldest first. |
+
+Each message has a `role`: `system`, `developer`, `user`, `assistant`, `tool` or `function`. There must be a `user` message with content. A request with only `system` or `developer` messages is accepted, and the last one is treated as the user's turn.
+
+| Message field | Used on | Effect |
+| --- | --- | --- |
+| `content` | all | Text, an array of [content parts](#content-you-can-send), or `null`. |
+| `tool_calls` | `assistant` | Calls the model made earlier: `id`, `type`, `function.name`, `function.arguments`. |
+| `tool_call_id` | `tool` | Required. The call this result answers. |
+| `name` | `tool`, `function` | The function's name. |
+| `reasoning_content` or `reasoning` | `assistant` | Earlier reasoning, given back to the model. |
+
+### Length and stopping
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `max_tokens` | integer 1 to 1048576 | 262144 | Longest reply, reasoning included. |
+| `max_completion_tokens` | integer 1 to 1048576 | unset | Same limit, newer name. It wins over `max_tokens`. |
+| `stop` | string or array | none | Up to 16 strings that end the reply. Empty strings are dropped. |
+| `stop_token_ids` | array of integers | none | Up to 16 token ids that end the reply. |
+| `min_tokens` | integer | 0 | The reply cannot end before this many tokens. |
+| `ignore_eos` | boolean | `false` | Keep going past the model's end token, up to the limit. |
+| `timeout` | number, 1 to 600 s | unset | Ends the reply with what exists and `finish_reason: "length"`. |
+
+The default limit can be lowered with `YUNSHU_DEFAULT_MAX_TOKENS`. A limit that does not fit in the context window is reduced to the room that is left, and `x_yunshu.budget` says so.
+
+### Sampling
+
+A field you leave out takes the model maker's recommendation, then the model's `generation_config.json`, then the value below. With `YUNSHU_SAMPLING_DEFAULTS=api` only the value below is used.
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `temperature` | number 0 to 2 | 1.0 | 0 always picks the most likely token. |
+| `top_p` | number 0 to 1 | 1.0 | Nucleus sampling. |
+| `top_k` | integer | 0 | 0 is off. A negative value means 0. |
+| `min_p` | number 0 to 1 | 0 | Drop tokens much less likely than the best one. |
+| `repetition_penalty` | number 0 to 2 | 1.0 | Penalty on recently seen tokens. |
+| `frequency_penalty` | number -2 to 2 | 0 | Grows with how often a token was generated. |
+| `presence_penalty` | number -2 to 2 | 0 | Applies once a token was generated. |
+| `logit_bias` | object | none | Token id to bias, each -100 to 100. |
+| `seed` | integer | none | Makes sampling repeatable. |
+| `n` | integer 1 to 128 | 1 | Number of replies. With a seed, reply `i` uses `seed + i`. |
+
+More samplers are accepted: `top_n_sigma`, `xtc_probability`, `xtc_threshold`, `typical_p`, `mirostat`, `mirostat_tau`, `mirostat_eta`, `dry_multiplier`, `dry_base`, `dry_allowed_length`, `dry_sequence_breakers`, `chinese_english_penalty` and `suppress_tokens`. Their types and effects are under [extra samplers](/docs/api/extensions#extra-samplers).
+
+### Reasoning
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `enable_thinking` | boolean | model's own | Turn thinking on or off. |
+| `reasoning_effort` | string | unset | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. |
+| `thinking_budget` | integer 1 to 262144 | none | Most tokens the model may spend thinking. |
+| `chat_template_kwargs` | object | none | Variables for the model's chat template. |
+
+`none` and `minimal` turn thinking off. The other levels go to the model's chat template and are mapped to the levels it has. A model without reasoning levels ignores them. `enable_thinking` and `reasoning_effort` are also read from `chat_template_kwargs`.
+
+The reasoning text comes back in `message.reasoning_content`, apart from `content`.
+
+### Tools
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `tools` | array | none | Functions the model may call: `name`, `description`, `parameters`. |
+| `tool_choice` | string or object | `auto` | `auto`, `none`, `required`, or one named function. |
+| `parallel_tool_calls` | boolean | `true` | `false` returns at most one call. |
 
 ```python
 tools = [{
@@ -244,195 +155,188 @@ tools = [{
         },
     },
 }]
-
 messages = [{"role": "user", "content": "What is the weather in Taipei?"}]
-first = client.chat.completions.create(model="local", messages=messages, tools=tools)
+first = client.chat.completions.create(
+    model="Qwen3.5-9B-MLX-4bit", messages=messages, tools=tools, tool_choice="required"
+)
 call = first.choices[0].message.tool_calls[0]
-print(call.function.name, call.function.arguments)
 
 messages.append(first.choices[0].message.model_dump(exclude_none=True))
 messages.append({"role": "tool", "tool_call_id": call.id, "content": '{"temp_c": 24}'})
-final = client.chat.completions.create(model="local", messages=messages, tools=tools)
+final = client.chat.completions.create(
+    model="Qwen3.5-9B-MLX-4bit", messages=messages, tools=tools
+)
 print(final.choices[0].message.content)
 ```
 
-### JSON schema output
+`required` and a named function need a non-empty `tools` list that contains that name. The `allowed_tools` form of `tool_choice` works too. So do custom tools with free text input, and the older `functions` and `function_call` fields.
 
-```python
-resp = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Extract: Ada Lovelace, born 1815."}],
-    response_format={
-        "type": "json_schema",
-        "json_schema": {
-            "name": "person",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": {"name": {"type": "string"}, "born": {"type": "integer"}},
-                "required": ["name", "born"],
-            },
-        },
-    },
-)
-print(resp.choices[0].message.content)
-```
+Your program runs the function. The server only returns the call, and it never invents one.
 
-### Image input
+To let the server run tools itself, send `web_search_options` or `mcp_servers`. Source links come back in `message.annotations`, and tool results in `x_yunshu`. `n` above 1 is refused then. See [server tools](/docs/api/server-tools).
 
-Use a vision-language model such as a Qwen3.5 VLM checkpoint.
+### Structured output
 
-```python
-resp = client.chat.completions.create(
-    model="local",
-    messages=[{
-        "role": "user",
-        "content": [
-            {"type": "text", "text": "What is in this picture?"},
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo..."}},
-        ],
-    }],
-)
-```
+| Field | Effect |
+| --- | --- |
+| `response_format` | `text`, `json_object`, or `json_schema` with a `json_schema` object. |
+| `grammar` | `{"type": "json" \| "regex" \| "choice" \| "cfg", ...}`. Wins over `response_format`. |
+| `structured_outputs` | vLLM form with one of `json`, `regex`, `choice`, `grammar`, `json_object`, `structural_tag`. |
+| `guided_json`, `guided_regex`, `guided_choice`, `guided_grammar` | Older vLLM spellings. |
 
-### Reasoning
+The reply is constrained while it is generated. With `strict: true` in `json_schema`, objects get `additionalProperties: false`.
 
-```python
-resp = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Is 391 prime?"}],
-    extra_body={"enable_thinking": True},
-)
-msg = resp.choices[0].message
-print(getattr(msg, "reasoning_content", None))
-print(msg.content)
-print(resp.usage.completion_tokens_details.reasoning_tokens)
-```
+Tools and a schema can be combined: under `auto` the reply is either a call or a matching reply. A forced call ignores the schema. A `regex`, `choice` or `cfg` grammar with `auto` tools is a `400`.
 
-## Response
+### Log probabilities
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `logprobs` | boolean | `false` | Return them in `choices[].logprobs.content`. |
+| `top_logprobs` | integer 0 to 20 | unset | Alternatives per token. Needs `logprobs`. |
+| `prompt_logprobs` | integer | unset | Log probabilities of the prompt, in `choices[].prompt_logprobs`. Only without `stream`. |
+
+### Other fields
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `stream` | boolean | `false` | Send the reply as it is written. |
+| `stream_options` | object | none | `include_usage`, `continuous_usage_stats`. Only with `stream`. |
+| `store` | boolean | `false` | Keep the reply. See [stored completions](/docs/api/stored-completions). |
+| `metadata` | object | none | Labels kept with a stored reply. |
+| `prompt_cache_options` | object | none | Where to set cache points. See [prompt caching](/docs/guides/prompt-caching). |
+| `prompt_cache_retention` | string | none | How long those points are kept. |
+| `cache_salt` | string up to 256 | none | Requests with different salts never share cache. |
+| `keep_alive` | string or number | server's | How long the model stays loaded. See [keep a model loaded](/docs/api/extensions#keep-a-model-loaded). |
+| `spec_decode` | boolean | `false` | Ask for speculative decoding (drafting several tokens at once). |
+| `lora_adapter` | string | none | Registered adapter, on text-only models. |
+| `user` | string | none | Written to the log. |
+| `modalities`, `audio` | array, object | text | Spoken reply, see below. |
+
+### Accepted without effect, or refused
+
+- `prediction`, `verbosity` and an unknown `service_tier` have no effect. The response names them in `x_yunshu.ignored_fields`.
+- The reply always reports `service_tier: "default"`.
+- `prompt_cache_key` has no effect.
+- `logits_processors` with entries is a `400`, because Python functions cannot be sent over HTTP.
+- `lora_adapter` on a model that cannot load adapters is a `400`. An unknown adapter is a `404`.
+
+## Content you can send
+
+| Part `type` | What it carries |
+| --- | --- |
+| `text` | `text` |
+| `image_url` | `image_url.url`: `http`, `https` or a `data:` URL |
+| `input_audio` | `input_audio.data` (base64) and `format` |
+| `audio_url` | `audio_url.url` |
+| `video_url`, `video_file`, `input_video` | A video |
+| `file` | `file.file_data` or `file.file_id`, plus `filename` |
 
 ```json
-{
-  "id": "chatcmpl-9f2c4e1ab07d4c3e8a51b2c6",
-  "object": "chat.completion",
-  "created": 1760000000,
-  "model": "local",
-  "choices": [
-    {
-      "index": 0,
-      "message": {
-        "role": "assistant",
-        "content": "2, 3 and 5.",
-        "reasoning_content": null
-      },
-      "finish_reason": "stop"
-    }
-  ],
-  "usage": {
-    "prompt_tokens": 24,
-    "completion_tokens": 9,
-    "total_tokens": 33,
-    "completion_tokens_details": { "reasoning_tokens": 0 },
-    "prompt_tokens_details": { "cached_tokens": 0 }
-  },
-  "x_yunshu": { "request_id": "req_0f3a9c2d4b7e41a6b8c1d2e3", "ttft_ms": 84.2, "decode_tps": 61.3 }
-}
+{"role": "user", "content": [
+  {"type": "text", "text": "What is in this picture?"},
+  {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo..."}}
+]}
 ```
 
-- `reasoning_content` is present only when the model produced reasoning. `tool_calls` replaces or accompanies `content` when the model called a tool; each call has `id` (`call_...`), `type: "function"` and `function.name` / `function.arguments` (a JSON string).
-- `finish_reason` is `stop`, `length` or `tool_calls`. Internal reasons are mapped: a cancel or error to `stop`, a timeout or memory limit to `length`.
-- `usage.completion_tokens` already includes reasoning tokens; `reasoning_tokens` and `cached_tokens` are details inside their totals, never extra. `cached_tokens` is the prompt prefix served from the prefix cache.
-- `choices[].logprobs.content[]` items are `{token, logprob, bytes, top_logprobs: [{token, logprob, bytes}]}`.
-- `x_yunshu` is the Yunshu extension described in [API overview](/docs/api/overview).
-- `max_tokens` and `max_completion_tokens` below 1 answer `400`, as OpenAI does (only `/v1/completions` takes 0, for echo-only scoring). To count a prompt, POST the same `messages` to `/tokenize`: `count` is the prompt length generation would run.
-- If a structured-output result still fails validation on a VLM, the answer is a `422` with `x_yunshu.validation`.
+A model that cannot read a kind of input answers `400`. Image URLs that point at this machine or a private network are refused. The `detail` field of an image is accepted and changes nothing.
 
-Use `mcp_servers: ["design"]` to run a configured MCP server in the shared tool loop; full results appear in `x_yunshu.mcp`. Admin rights and operator approval limits apply. See [MCP](/docs/api/mcp).
+A text file is read as text. A PDF is read as its text, and a vision model also gets pictures of the first 20 pages. A PDF with no text sent to a text-only model is a `400`. The limit is 32 MiB a file.
+
+### Get a spoken reply
+
+With a model that can speak, send `"modalities": ["text", "audio"]` and `"audio": {"voice": "...", "format": "wav"}`. The formats are `wav` and `pcm16`, and a stream takes `pcm16` only. This mode refuses `n` above 1, tools, structured output, `logprobs`, `stop`, server tools and cache options.
+
+## The answer
+
+| Field | Meaning |
+| --- | --- |
+| `choices[].message.content` | The reply text. |
+| `choices[].message.reasoning_content` | Present when the model reasoned. |
+| `choices[].message.tool_calls` | Calls with `id`, `function.name` and `function.arguments` (a JSON string). |
+| `choices[].finish_reason` | `stop`, `length`, `tool_calls`, or `function_call` for the old function fields. |
+| `usage` | Token counts. Reasoning is part of `completion_tokens`. |
+| `usage.prompt_tokens_details.cached_tokens` | Prompt tokens that did not have to be read again. |
+| `x_yunshu` | Timing and other details. See [response statistics](/docs/api/extensions#response-statistics). |
+
+A reply cut by a time or memory limit ends with `length`.
 
 ## Streaming
 
-With `stream: true` the response is `text/event-stream`. Every event is `data: <json>` followed by a blank line.
+With `stream: true` you get server-sent events, one `data:` line of JSON each.
 
-1. The first chunk carries `delta: {"role": "assistant", "content": null}`.
-2. Content chunks carry `delta.content`. Reasoning arrives first as `delta.reasoning_content`, then the answer.
-3. Tool calls stream as `delta.tool_calls`: one chunk with `index`, `id`, `type` and `function.name`, then chunks with `function.arguments` fragments for the same `index`.
-4. A chunk with the `finish_reason` and an empty delta ends the choice.
-5. With `stream_options.include_usage`, one more chunk follows with `choices: []` and the `usage` object, and the `x_yunshu` stats.
+```text
+data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":null,"role":"assistant"},"finish_reason":null}], ...}
+
+data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Crisp"},"finish_reason":null}], ...}
+
+data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":""},"finish_reason":"stop"}], ...}
+
+data: [DONE]
+```
+
+1. The first chunk sets `delta.role`.
+2. Reasoning arrives as `delta.reasoning_content`, then the answer as `delta.content`.
+3. A tool call sends `id` and `function.name` first, then pieces of `function.arguments` with the same `index`.
+4. A chunk with `finish_reason` ends the choice.
+5. With `include_usage`, one more chunk has empty `choices` and the `usage`.
 6. `data: [DONE]` ends the stream.
 
-Chunks have `object: "chat.completion.chunk"`. Between chunks the server may send SSE comment lines (`: keep-alive`, `: yunshu-progress {...}` while a long prompt prefills). Comments are ignored by SSE parsers. If generation fails after the stream started, the stream carries a single `data: {"error": {...}}` event and then `[DONE]`.
+Lines that start with `:` are comments that keep the connection alive or report progress. If generation fails midway, you get one `data: {"error": ...}` event and then `[DONE]`.
 
 ## Errors
 
+The error body is described under [errors](/docs/api/overview#read-errors).
+
 | Status | When |
 | --- | --- |
-| 400 | Schema or value validation (`code: validation_error`, `param` names the field), an unsupported capability for the model, a bad image URL, a prompt that exceeds the context window, a malformed `response_format` or `grammar`. |
-| 401 | Token configured and missing or wrong. |
-| 404 | Unknown model in multi-model mode. |
-| 429 | The queue is full, with `Retry-After`. |
-| 500 | Engine failure (`server_error`). |
-| 503 | No model loaded, a model still loading, or memory pressure with other requests running. |
-| 504 | The `X-Yunshu-Deadline-Ms` deadline passed. |
-| 507 | Out of GPU memory (`type: memory_error`). |
+| 400 | A bad or missing field, input the model cannot read, or a prompt that does not fit. |
+| 401 | A missing or wrong key. |
+| 404 | An unknown model. |
+| 413 | A request body over 32 MiB, or a prompt over your own prompt limit. |
+| 422 | A finished reply that does not match the requested schema. |
+| 429 | Too many requests. Wait for `Retry-After`. |
+| 500 | Generation failed. |
+| 503 | No model loaded, loading failed, or memory is short for now. |
+| 504 | Your deadline passed. |
+| 507 | It cannot fit in memory. |
 
-## Support
-
-| Feature | Status |
-| --- | --- |
-| Text, system, developer, tool messages | <Support status="supported">supported</Support> |
-| Image input | <Support status="supported">vision-language models</Support> |
-| Audio and video input parts | <Support status="partial">models that accept them</Support> |
-| Streaming, `stream_options.include_usage` | <Support status="supported">supported</Support> |
-| `n` greater than 1 | <Support status="supported">streaming and non-streaming, chunks carry `index`</Support> |
-| Function tools, `tool_choice`, `parallel_tool_calls` | <Support status="supported">supported</Support> |
-| `response_format` `json_object` and `json_schema` | <Support status="supported">constrained decoding</Support> |
-| `logprobs`, `top_logprobs` | <Support status="supported">up to 20 alternatives</Support> |
-| `reasoning_effort`, `enable_thinking`, `reasoning_content` | <Support status="supported">models with a reasoning mode</Support> |
-| `store`, `metadata` | <Support status="supported">see Stored completions</Support> |
-| `user`, `service_tier`, `modalities`, `prediction` | <Support status="unsupported">accepted and ignored</Support> |
-| Audio output (`audio` request field) | <Support status="unsupported">not supported; use the audio routes</Support> |
-| LoRA on a VLM; custom logits processors over HTTP | <Support status="unsupported">400</Support> |
+A prompt over the context window has `code: "context_length_exceeded"`.
 
 ## Legacy text completions
 
-`POST /v1/completions` takes a raw prompt and returns text, with no chat template. It supports the same sampling parameters as the chat route, `stream`, `stream_options`, `stop`, `seed`, `logit_bias`, `response_format` and the `grammar` / `guided_*` constraints, `logprobs`, `n`, `echo` and `best_of`. Reasoning and tool parameters do not exist here.
-
-| Parameter | Type | Description | Status |
-| --- | --- | --- | --- |
-| `model` | string | Model id. | supported |
-| `prompt` | string, array of strings, array of token ids, or array of token-id arrays | Required. An array of strings or token-id arrays produces choices for each prompt, in order. Not allowed with `stream: true` when it has more than one prompt. | supported |
-| `max_tokens` | integer | Default `16` (the OpenAI completions reference), up to `1048576`. `max_completion_tokens` is also accepted. | supported |
-| `echo` | boolean | Prepend the prompt to the returned text. With `logprobs` the prompt tokens get logprobs too (single string prompt). | supported |
-| `logprobs` | integer | `0` to `5`. The response uses the legacy `tokens`, `token_logprobs`, `top_logprobs`, `text_offset` arrays. | supported |
-| `best_of` | integer | Generates this many candidates per prompt and returns the `n` with the best average logprob. Must be at least `n`; not with streaming or several prompts. All candidates are billed in `usage`. | supported |
-| `n` | integer | `1` to `128`. With `stream: true` the chunks carry `choices[].index`, as on the chat route. | supported |
-| `suffix` | string | Fill-in-the-middle for one text prompt, when the model's tokenizer declares FIM tokens; a model without them answers 400. Not with token-array, batched or `echo` requests. | supported |
-| `stop`, `seed`, `temperature`, `top_p`, `top_k`, `min_p`, penalties, `logit_bias`, `stream_options` | | As on the chat route. | supported |
+`POST /v1/completions` continues a plain string. No chat template is applied, and there are no tools.
 
 ```bash
 curl http://localhost:8000/v1/completions \
   -H "Content-Type: application/json" \
-  -d '{"model": "local", "prompt": "The capital of France is", "max_tokens": 8, "temperature": 0}'
+  -d '{"model": "Qwen3.5-9B-MLX-4bit", "prompt": "The capital of France is", "max_tokens": 8}'
 ```
 
 ```json
 {
-  "id": "cmpl-3b7d1c0e5a9f4d2e8c61a0b7",
+  "id": "cmpl-3b1d0c6f9a2e4d7b8c5f1a90",
   "object": "text_completion",
-  "created": 1760000000,
-  "model": "local",
-  "choices": [{ "index": 0, "text": " Paris.", "finish_reason": "stop" }],
-  "usage": { "prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8 }
+  "choices": [{"index": 0, "text": " Paris.", "finish_reason": "stop"}],
+  "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
 }
 ```
 
-Streaming uses `object: "text_completion"` chunks with `choices[].text`, then the optional usage chunk and `[DONE]`. Errors have the same shapes as on the chat route. The model's capability contract is enforced here too (`response_format`, `grammar` and `logprobs` on a model that does not generate text are a `400`).
+It takes the stopping, sampling, reasoning, structured output, `stream`, `keep_alive`, `cache_salt`, `timeout`, `lora_adapter` and `spec_decode` fields above, except that `chinese_english_penalty` has no effect. These differ:
 
-## Related
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `prompt` | string, strings, token ids, or lists of ids | required | Each prompt gets its own choice. |
+| `max_tokens` | integer 0 to 1048576 | 16 | 0 only counts the prompt. |
+| `echo` | boolean | `false` | Put the prompt in front of the text. |
+| `suffix` | string | none | Fill in the middle, for models with that ability. Otherwise `400`. |
+| `logprobs` | integer 0 to 5 | 0 | Alternatives per token. |
+| `top_logprobs` | integer 0 to 5 | `logprobs` | Needs `logprobs` above 0. |
+| `prompt_logprobs` | integer | unset | Log probabilities of the prompt, without `stream`. |
+| `best_of` | integer up to 128 | unset | Generate this many and keep the best `n`. Not with `stream` or several prompts. |
+
+## Next
 
 - [Stored completions](/docs/api/stored-completions)
-- [Responses](/docs/api/responses)
-- [Structured output](/docs/guides/structured-output)
-- [Prompt caching](/docs/guides/prompt-caching)
-- [Models and the capability contract](/docs/api/models)
 - [Extensions](/docs/api/extensions)
+- [Responses](/docs/api/responses)

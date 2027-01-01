@@ -1,128 +1,102 @@
 ---
-title: 服務
-description: 以 yunshu service 管理的使用者層級 launchd 代理程式，讓 Yunshu 在登入時於背景執行。
+title: 在背景執行
+description: 用 yunshu service 讓 Yunshu 在你登入 Mac 時自動啟動，並管理它。
 ---
 
-`yunshu service` 在 macOS 上管理使用者層級的 launchd 代理程式（agent）。該 agent 會在你登入時啟動 Yunshu，當程序當機時重新啟動（正常停止則不會），並把輸出寫入會自動輪替的記錄檔。它以你的身分執行，不需要 root 權限，也不會動到下列檔案以外的任何位置。
+`yunshu service` 讓 Yunshu 不必開著終端機視窗也能執行。你登入時它會啟動，當掉會自己重新啟動。它用你的身分執行，不需要管理員密碼。
 
-| 項目 | 位置 |
-|---|---|
-| launchd agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` |
-| 主控台 agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.console.plist` |
-| 記錄檔 | `~/Library/Logs/Yunshu/yunshu.log` |
-| 主控台記錄檔 | `~/Library/Logs/Yunshu/console.log` |
-| 主控台憑證 | `~/.yunshu/console-engine-token`（僅在引擎有 API 金鑰時） |
-
-此指令僅限 macOS。不論以 uv、pip 或 Homebrew 安裝，用法都相同；Homebrew formula 沒有另外定義 service。
-
-## 安裝
-
-可以先檢查模型，再安裝：
+## 設定好
 
 ```bash
-yunshu doctor -m mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu service install
+```
+
+服務會提供你手上所有模型。主控台在 [http://127.0.0.1:8100/console/](http://127.0.0.1:8100/console/)。
+
+只想提供一個模型時，用 `-m` 指定。模型不存在、沒下載完或太大時，指令會拒絕。
+
+```bash
 yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-`install` 接受決定要服務什麼、在哪裡服務的選項：
-
-| 選項 | 說明 |
-|---|---|
-| `--model`、`-m` | 模型資料夾或 Hugging Face repo id。已存在的路徑會以絕對路徑儲存。 |
-| `--models-dir`、`-d` | 服務此目錄中的所有模型（多模型模式）。 |
-| `--host` | 綁定的主機。預設 `127.0.0.1`。 |
-| `--port`、`-p` | 綁定的連接埠。預設 `8000`。 |
-| `--config`、`-c` | 服務每次啟動時都會讀取的 TOML 設定檔，檔案必須存在。 |
-| `--set KEY=VALUE` | 在安裝時固定的設定，可重複使用。 |
-| `--dry-run` | 以 property list 格式印出 launchd agent，不做任何變更。 |
-| `--no-start` | 寫入 agent 但不立即啟動。 |
-| `--force` | 取代已安裝的 agent。 |
-
-不帶 `--model` 或 `--models-dir` 時，服務會提供模型目錄裡的所有模型，每個在第一次請求時載入。`install` 會拒絕未通過 `yunshu doctor -m` 同一套模型檢查的模型（例如路徑不存在或下載不完整）。若已安裝 agent，除非加上 `--force`，否則 `install` 會報錯停止。
-
-`install` 會寫入兩個 agent：引擎，以及獨立 job 的主控台程序（`com.yuhuanstudio.yunshu.console`，停止時一律重新啟動），所以引擎重新啟動或當機時，主控台仍持續服務與記錄。`--no-console` 只安裝引擎、`--console-port` 更換主控台連接埠（預設 8100），`yunshu service logs --console` 讀取它的記錄檔，`yunshu service restart` 會同時重新啟動兩者（`--engine-only` 只重啟引擎）。引擎 agent 使用執行 `install` 的那個安裝環境所用的 Python 來執行 `python -m yunshu_cli serve --no-console ...`。在同一個環境升級 Yunshu 之後，請執行 `yunshu service restart`。若換到不同的環境，請重新執行 `yunshu service install --force ...`。
-
-**Console 憑證。** 引擎有 API key 時，`install` 會為 console 工作建立一把名為 `console` 的 infer key，並把密鑰存到 `~/.yunshu/console-engine-token`（權限 0600；密鑰不會寫進 launchd plist），讓 console 能向有 key 的引擎列出模型、讀取狀態。仍可使用的憑證在重新安裝時會保留，已被撤銷的則會換新。console 讀取的順序在 `YUNSHU_CONSOLE_ENGINE_TOKEN` 與 `YUNSHU_AUTH_TOKEN` 之後，因此設定其中任一個即可覆蓋它。安裝之後才新增的 key 不影響這項設定：執行 `yunshu service install --force` 即可更新。`--dry-run` 與 `--no-console` 會略過這一步。
-
-停止或重新啟動 console 工作時，它會讓開啟中的串流再跑 `YUNSHU_CONSOLE_DRAIN_TIMEOUT` 秒（預設 5；`0` 表示立刻取消）後結束，所以重新啟動不會被長串流卡住。
-
-```bash
-yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit --dry-run   # 先檢視
-```
-
-### 服務使用的設定
-
-`yunshu service install` 會把 shell 裡的 `YUNSHU_*` 設定存進設定檔（`~/.yunshu/config.toml`，或以 `--config` 傳入的檔案），並列出名稱。機密和會降低保護的設定不會存：請自己寫進檔案，不是機密的也可以用 `--set`。環境變數 `HF_HOME`、`HF_HUB_CACHE`、`HF_ENDPOINT` 與 `HF_HUB_OFFLINE` 會直接複製到服務，讓服務找到同一個 Hugging Face 快取。未指定 `--config` 時，服務仍會讀取 `yunshu config set` 寫入的使用者層級檔案 `~/.yunshu/config.toml`。服務的 `PATH` 固定為 `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`。
-
-設定檔是扁平的 `KEY = value` TOML：
-
-```toml
-# ~/.yunshu/yunshu.toml
-YUNSHU_AUTH_TOKEN = "change-me"
-YUNSHU_LOG_KEEP = 14
-```
-
-```bash
-yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit -c ~/.yunshu/yunshu.toml
-```
-
-若綁定非本機的 `--host`，請同時設定驗證 token。所有設定請見[設定](/docs/guides/configuration)。
+想先看會設定什麼、不做任何變更，加上 `--dry-run`。
 
 ## 日常指令
 
+| 指令 | 作用 |
+|---|---|
+| `yunshu service status` | 是否已安裝、執行中、有回應 |
+| `yunshu service logs -f` | 持續顯示日誌，`-n 100` 看最後幾行 |
+| `yunshu service restart` | 重新啟動，例如升級後 |
+| `yunshu service stop` | 停止，到下次登入或 `start` 為止 |
+| `yunshu service start` | 再次啟動 |
+| `yunshu service uninstall` | 移除服務，模型和日誌保留 |
+
+## 挑選項
+
+`install` 會記住這些選擇。要修改時，加 `--force` 重新執行。
+
+| 選項 | 意思 |
+|---|---|
+| `--model`, `-m` | 只提供這個模型 |
+| `--models-dir`, `-d` | 提供這個資料夾裡的模型 |
+| `--host` | 監聽位址，預設 `127.0.0.1` |
+| `--port`, `-p` | 連接埠，預設 `8000` |
+| `--console-port` | 主控台連接埠，預設 `8100` |
+| `--no-console` | 不執行網頁主控台 |
+| `--config`, `-c` | 每次啟動時讀取的設定檔 |
+| `--set KEY=VALUE` | 單一設定，可重複使用，不能放機密 |
+| `--no-start` | 只設定，先不啟動 |
+| `--force` | 取代已安裝的服務 |
+| `--allow-unauthenticated` | 允許沒有金鑰就開放到網路 |
+| `--wait` | 等它回應的秒數，預設 60 |
+
+## 服務讀哪些設定
+
+服務看不到你終端機裡的環境變數。安裝時，它會把 shell 裡的 `YUNSHU_*` 設定寫進 `~/.yunshu/config.toml`，並告訴你寫了哪些。機密和會降低防護的設定不會寫入。
+
+其他要用的設定寫進這個檔案，再重新啟動。
+
 ```bash
-yunshu service status        # 已安裝 / 執行中（pid）/ 是否健康，以及路徑
-yunshu service logs -n 100   # 最後 100 行（預設 50）
-yunshu service logs -f       # 持續追蹤記錄
-yunshu service restart       # 例如編輯設定檔之後
-yunshu service stop          # 停止，直到下次登入或執行 `service start`
-yunshu service start
-yunshu service uninstall     # 停止並移除 agent；模型與記錄會保留
+yunshu config set YUNSHU_LOG_KEEP 14
+yunshu service restart
 ```
 
-| 指令 | 行為 |
-|---|---|
-| `status` | 回報 agent 是否已安裝與載入、pid 與上次結束代碼、安裝時使用的 URL，以及 `GET /health` 是否有回應。`--json` 回傳相同的資訊。 |
-| `logs` | 顯示最後 `--lines`/`-n` 行。`--follow`/`-f` 持續輸出，且不能與 `--json` 併用。尚無記錄檔時會失敗。 |
-| `start` | 啟動已安裝的 agent。尚未安裝時會失敗。 |
-| `stop` | 卸載 agent。直到下次登入或執行 `start` 之前都會保持停止。 |
-| `restart` | 重新啟動執行中的 agent。服務未執行時會失敗，此時請改用 `start`。 |
-| `uninstall` | 停止 agent 並刪除 plist。模型與記錄會保留。 |
+## 讓其他裝置連進來
 
-agent 被設定為當機後重新啟動、正常結束則不重啟，且 launchd 兩次重啟之間至少間隔 10 秒。若模型無法載入，伺服器仍會保持運作，`GET /health/ready` 會回傳 503 並附上原因，而不是讓程序反覆結束重啟。
+先建立金鑰，再把服務設到網路位址上。沒有金鑰或權杖時，`install` 會拒絕。
 
-## 記錄輪替
+```bash
+yunshu keys create me
+yunshu service install --host 0.0.0.0 --force
+```
 
-服務在執行期間會自行輪替記錄。輪替依大小與時間進行；被輪替的檔案是已去除 token 與 API 金鑰的 gzip 壓縮檔。下列設定控制輪替：
+見[金鑰與存取](/docs/guides/auth-and-keys)。
 
-| 設定 | 預設值 | 說明 |
-|---|---|---|
-| `YUNSHU_LOG_MAX_MB` | 50 | 達到此大小（MiB）時輪替。0 表示關閉依大小輪替。 |
-| `YUNSHU_LOG_ROTATE_HOURS` | 24 | 經過此小時數也會輪替。0 表示關閉依時間輪替。 |
-| `YUNSHU_LOG_KEEP` | 7 | 保留的已輪替檔案數量。 |
-| `YUNSHU_LOG_RETENTION_DAYS` | 14 | 刪除超過此天數的已輪替檔案。0 表示保留，直到被 `YUNSHU_LOG_KEEP` 清除。 |
+## 檔案在哪裡
 
-`yunshu service rotate-logs` 會立即輪替記錄，適合在服務已停止時使用。
+- 服務定義：`~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` 和 `com.yuhuanstudio.yunshu.console.plist`
+- 日誌：`~/Library/Logs/Yunshu/yunshu.log` 和 `console.log`
+- 設定、金鑰和模型：`~/.yunshu`
 
-## 完整解除安裝
+日誌會依大小和時間自動輪替。用 `YUNSHU_LOG_MAX_MB`、`YUNSHU_LOG_ROTATE_HOURS`、`YUNSHU_LOG_KEEP` 和 `YUNSHU_LOG_RETENTION_DAYS` 調整。
+
+## 全部移除
+
+<Callout type="warn" title="這會刪掉模型和金鑰">
+刪除 `~/.yunshu` 會一起刪掉下載的模型、設定和金鑰。動手前先看看裡面有什麼。
+</Callout>
 
 ```bash
 yunshu service uninstall
-uv tool uninstall yunshu               # 或：brew uninstall yunshu、pip uninstall yunshu
+uv tool uninstall yunshu
 rm -rf ~/Library/Logs/Yunshu
-rm -rf ~/.yunshu                       # 下載的模型與設定：刪除前請確認
+rm -rf ~/.yunshu
 ```
 
-前綴快取的 SSD 層位於 `~/.yunshu/cache/apc`，除非 `YUNSHU_APC_DISK_DIR` 指向其他位置；若你設定過，也請一併刪除該目錄。
+用 Homebrew 或 pip 安裝的，第二行改成 `brew uninstall yunshu` 或 `pip uninstall yunshu`。
 
-## 機密與獨立執行個體
+## 下一步
 
-`install --set` 拒絕機密設定，因為這些值會寫入 plist。請用 `yunshu config set YUNSHU_AUTH_TOKEN <value>` 或私有的 `--config` 檔案儲存 token。LaunchAgent 檔案權限為 0600。
-
-同時使用 `--instance dev-name --state-dir /absolute/path` 可建立獨立的開發服務，使用自己的標籤、狀態與日誌。
-
-## 相關頁面
-
-- [安裝](/docs/getting-started/install)
+- [設定](/docs/guides/configuration)
 - [疑難排解](/docs/guides/troubleshooting)
-- [CLI 參考](/docs/guides/cli)

@@ -1,141 +1,59 @@
 ---
-title: Memory management
-description: How Yunshu budgets, accounts for and gives back unified memory - cache budgets, the idle trim and keep-warm heartbeat, admission under pressure, and model eviction in multi-model mode.
+title: Memory
+description: What uses the Mac's memory while Yunshu runs, how it decides what may start, and what it gives back when idle.
 ---
 
-Memory is the first constraint of a local engine: weights, the KV cache, the prefix cache and MLX's own allocator pool all live in the same unified memory as your applications. This page describes how the code budgets that memory, shows who holds it, and returns what is no longer needed. It states only what the code does; for the settings see [Configuration](/docs/guides/configuration).
+On a Mac the model, its caches and your other programs share one memory. Yunshu tries to stay out of swap: it keeps a reserve for the system, holds requests that do not fit, and gives memory back when idle.
 
-## What it does
-
-Four mechanisms cooperate. None of them changes model output.
-
-- **Budgets** cap the caches that can grow: the prefix cache (APC) in RAM and on SSD, and MLX's pool of freed buffers kept across prefill steps.
-- **Accounting** answers "who holds the memory". `GET /v1/yunshu/memory` returns a ledger of owners (`yunshu_gateway/memory_ledger.py`) built only from counters the process already keeps. A figure with no source is `null`, and an owner attributed by subtraction is marked `estimated: true`.
-- **Idle return** (`yunshu_engine/idle_memory.py`) gives memory back after the runner drains: a cycle-garbage collection, then a trim of MLX's buffer pool and free malloc pages.
-- **Pressure control** refuses new work that would run the process out of memory, and in multi-model mode evicts models (`ModelManager`, driven by the one `MemoryLedger`).
-
-## Why
-
-A server that "did not OOM" is not good enough for a machine people also use for other work. The design rule is that every retained GiB has an owner you can name, and that an idle server returns what it does not need. The one exception is deliberate: a bounded pool of freed MLX buffers stays between requests because the next cache restore and prefill reuse those buffers, and it is released by the idle trim.
-
-## Idle return and keep-warm
-
-When the batch runner has no work left it calls `IdleMemory.drained()`; a new request calls `activity()` and cancels whatever is pending.
-
-- After `COLLECT_AFTER_S` = 2 s one `gc.collect()` runs. Arrays held only by reference cycles (the finished request's generator, closures, caches) would otherwise wait for Python's cyclic collector, which may not run for a long time on an idle server. The delay keeps back-to-back requests from paying for it.
-- After `IDLE_TRIM_S` = 30 s without a request the trim runs: restore buffers are cleared, MLX's allocator pool is released, and on macOS the large heap blocks that were freed go back to the system. The same is done after a model loads or unloads: macOS keeps the last 64 such blocks for the process and counts them as its memory. Live objects stay allocated.
-- A **keep-warm heartbeat**, `HEARTBEAT_S = 1`, runs a tiny matmul without touching model arrays. It keeps already-wired weights resident and never raises the wired-memory limit; generation establishes that limit. Memory pressure releases it.
-- After the trim **the weights stay wired while the Mac has room**, and the heartbeat goes on. The gateway asks every 2 s: no memory pressure, no swap growth within a minute, and all of the memory kept for macOS really free (twice that to begin). Otherwise the previous wired limit is restored at once, and the rule rests for 5 minutes. A load or a request that lacks room releases the weights before any model is unloaded. Measured with Qwen4-35B on an M5 Max with 128 GB: the first token after 45 s of rest took 71 to 74 ms instead of 434 to 553 ms; ten minutes at rest showed no compression or swapping and an average GPU power of 0.03 W. On a Mac without that room the weights are released at the trim.
-
-The timer thread only submits work. Every MLX call runs on the serialized MLX executor, and each stage re-checks that the runner is still idle.
-
-The following diagram shows the idle schedule after a request ends.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Busy
-    Busy --> Draining: "runner drains"
-    Draining --> Collected: "2 s: gc.collect"
-    Collected --> Trimmed: "30 s: release pool"
-    Draining --> Busy: "new request"
-    Collected --> Busy: "new request"
-    Trimmed --> Busy: "new request"
-    note right of Draining
-        1 Hz heartbeat keeps existing residency
-    end note
-```
-
-## Budgets
-
-| Owner | Budget | Default behavior |
-|---|---|---|
-| APC RAM | `YUNSHU_APC_MEMORY_GB` | Half the room after weights and reserve, at most a quarter of RAM and 1 GiB with usable SSD; up to 32 GiB without SSD; off below 1 GiB |
-| APC SSD tier | `YUNSHU_APC_DISK_GB` | A quarter of the volume, at most 64 GiB; one budget for the whole directory, least recently used files go first |
-| Further APC tiers | `YUNSHU_APC_DISK_TIERS` | Unset: SSD only |
-| MLX freed-buffer pool | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | Automatic ceiling 1 GiB; smaller when weights leave little room |
-| Drafter windows beside APC | `YUNSHU_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
-
-The RAM and SSD budgets are single budgets: the optional WARM tier takes `YUNSHU_APC_WARM_SHARE` (default 0.4) of the APC RAM budget, so total APC RAM does not grow. See [Prompt caching](/docs/guides/prompt-caching) for the tiers themselves.
-
-## Pressure control and model eviction
-
-**Admission.** `yunshu_gateway/admission.py` computes pressure as MLX active memory over the recommended Metal working set. While other requests are running and pressure is at or above `YUNSHU_MEMORY_PRESSURE_REJECT` (default 0.95), a new generation request gets `503` with `Retry-After`. An idle server never refuses; `0` turns the check off.
-
-**Multi-model mode.** `ModelManager` loads models lazily and keeps an entry per model with `is_pinned`, an optional `keep_alive_s` and a lease count.
-
-- Every load is planned first (`plan_fit`, the same function `fit_check` and the console preview call): the weights plus the KV reserve and the model slot (`max_models`) are checked against the eligible victims, and a load that cannot fit raises `MemoryError` before any model is evicted. Only then does `_ensure_memory_available` evict least-recently-used models until the new one fits under `max_memory_bytes`.
-- A victim must be loaded, not pinned, not leased by an in-flight request and provably idle (`_find_lru_victim`). A non-forced unload is refused for an engine that cannot be proven idle.
-- After an unload the manager polls until Metal has actually released the buffers (a settle barrier, `settle_timeout_s` 5 s) and uses the measured delta.
-- Idle unload uses `effective_keep_alive`: the model's own `keep_alive` (the Ollama-style `keep_alive` field on requests), else `YUNSHU_MODEL_TTL_SECONDS` (unset: never). Pinned models are never unloaded for idleness.
-- The ledger's eviction policy (`MemoryLedger.enforce`, run after a load and by a poll loop) compares MLX active memory with `YUNSHU_MAX_MEMORY_GB` (unset: 80% of unified memory; `disabled` turns it off) and evicts the least-recently-used model when over. When only one unpinned model is loaded it stays loaded and its requests keep running; the policy only logs a warning. A loaded model holds a `weights` lease in the ledger for its measured size.
-- `GET /v1/yunshu/models/{id}/fit` dry-runs the load-time check (`ModelManager.fit_check`).
-
-In single-model mode the model is reported as pinned and is never freed.
-
-## Memory admission
-
-The engine degrades or waits instead of swapping, and says why (`YUNSHU_MEMORY_ADMISSION`, on by default; scheduling only, outputs are unchanged).
-
-1. **Load time.** Before the weights are read, `plan_load` checks weights + OS reserve (`YUNSHU_MEMORY_RESERVE_GB`, default 5% of RAM, at least 4 GiB) + a minimum KV and working set against physical memory (or `YUNSHU_MAX_MEMORY_GB`). A load that cannot fit is refused with a clear `MemoryError` that names a `-ple-ssd` view of the checkpoint when one sits next to it. After the load the APC RAM budget shrinks to what the resident weights leave, and the log line `Memory plan:` says by how much.
-2. **Request admission.** A new request's KV (prompt + `max_tokens`) and prefill workspace are checked against the live headroom: macOS free + inactive + purgeable pages, MLX's reclaimable buffer cache, the kernel pressure level, swap growth, minus the part the running requests will still grow into. A request without headroom waits in the queue. The first request of an idle server is always admitted, unless it cannot fit even alone (its KV and prefill workspace exceed what the Metal recommended working set leaves after the weights): it is refused with HTTP 507, `error.code: memory_limit` and the numbers, instead of running every request out of Metal memory. The wait is visible as `queue_reason: "memory"` and `queue_detail` in the live progress payload, `x_yunshu.reasons.queue.waited_ms` in the response, and the `yunshu_memory_admission_*` metrics.
-3. **Shedding.** When available memory falls below the reserve (or the kernel reports warning pressure), APC RAM entries are dropped oldest first, to the SSD tier where it is configured, before anything swaps (`yunshu_memory_pressure_sheds_total`, `yunshu_memory_pressure_shed_bytes_total`).
-
-### What a request is estimated at
-
-For a text or vision prompt the gate adds up: the KV of the prompt and of `max_tokens` (bytes per token from the model's shape, or measured on its own caches at load when that is larger); the workspace of one prefill chunk of at most 2048 tokens, which grows with the context (measured at load where it can be, else a formula); and family extras such as prefix-cache checkpoint copies and an MTP head's KV. It then asks for 12% more. The chunk size is fixed: no setting changes it for language or vision models.
-
-`YUNSHU_KV_PRECISION` (`bf16` by default; `int8` and the others are lossy) changes how the decode batch holds KV. The estimate counts `bf16` whatever the value, because prefill and the prefix cache stay `bf16`. Flash-Next refuses any value but `bf16`, and a vision-language checkpoint takes `bf16` or `int8`.
-
-## Image, speech, embedding and other non-LLM requests
-
-Every public entry point of an image, TTS, ASR, embedding, rerank and classifier engine passes the same admission as an LLM request (`MemoryLedger.request`): it waits for headroom, holds a `workspace` lease for its transient peak and counts as GPU-busy, so a server that only serves images or speech also trims its buffer pool when idle. The estimate is a measured function of the request shape, never a guess. Admission only decides when a request runs: an image decode is tiled above 1 megapixel by its pixel count alone and never switches algorithm with memory (a 1024² image therefore reserves more than a 1536² one). A non-LLM request that has waited 120 s (`MemoryLedger.HOLD_MAX_S`) for memory still held by running work is refused with `503` `memory_busy` and `Retry-After: 5` (`error.x_yunshu` `{reason, retry_after_s}`; `overloaded_error` on Messages routes) instead of waiting without end. The LLM runner reports the KV its running requests have not yet materialized, so an image / speech / embedding request admitted next to them waits for that room (one direction only: the LLM runner's own admission does not count another host's reserved-but-unallocated workspace). `GET /v1/yunshu/memory` `admission` counts verdicts per request (`admit`, `hold`, `refuse`; a re-check of a held request is not counted again).
-
-| Request | Measured working set beyond the weights |
-|---|---|
-| Image, Z-Image-Turbo (width x height) | 512² 5.1 GiB, 768² 7.5 GiB, 1024² 13.3 GiB (untiled decode), above 1 MP 5.1 GiB (tiled) |
-| Speech, Kokoro (characters) | 45: 0.8 GiB, 180: 2.3 GiB, 720 and above: 2.8 GiB |
-| Speech, Qwen3-TTS 1.7B (characters) | 45: 1.9 GiB, 180: 4.9 GiB, 360: 6.0 GiB, 2880: 13.4 GiB |
-| Transcription, Qwen3-ASR 1.7B (audio seconds) | 5: 1.0 GiB, 120: 2.0 GiB, 300: 3.0 GiB; Whisper small about 0.9 GiB at any length |
-| Embedding, Qwen3-VL 2B (words of text) | 16: 0.2 GiB, 512: 0.8 GiB, 8192: 0.9 GiB |
-| Rerank, Qwen3-Reranker 0.6B (words of the longest pair) | 34: 0.1 GiB, 130: 0.3 GiB, 514: 0.7 GiB |
-
-A request is estimated at the next measured size up (never interpolated). OCR rides the LLM gate; image conditioning, inpainting, ControlNet, classification and model families without a measurement are counted as busy but reserve nothing.
-
-
-## Guarantees
-
-- Idle return, buffer-pool sizing and the keep-warm heartbeat do not change output. The heartbeat's matmul touches no model array, and the pool setting is described in the registry as "allocator only; output unchanged".
-- The ledger reads counters only. It runs no GPU work, does not walk the garbage collector and starts no subprocess. All `*_gb` fields are binary GiB with exact `*_bytes` beside them.
-- Lossy memory savers are user options with a lossless default, and a benchmark never turns one on: `YUNSHU_KV_PRECISION` (`int8`, `auto`, `q2`-`q4`), `YUNSHU_APC_WARM=int8|int4` and `YUNSHU_QUANT_MODE`.
-
-## Knobs
-
-| Setting | Default | Effect |
-|---|---|---|
-| `YUNSHU_MAX_MEMORY_GB` | unset (80% of unified memory in multi-model mode) | Process memory ceiling for the ledger's eviction policy; `disabled` turns it off |
-| `YUNSHU_MODEL_TTL_SECONDS` | unset | Multi-model: unload a model idle for this long |
-| `YUNSHU_MEMORY_PRESSURE_REJECT` | 0.95 | Refuse new requests above this share of the Metal working set while busy |
-| `YUNSHU_MEMORY_ADMISSION` | on | Queue requests without memory headroom, shed APC RAM under pressure, fit the APC budget at load |
-| `YUNSHU_MEMORY_RESERVE_GB` | 5% of RAM, min 4 | Memory kept free for macOS |
-| `YUNSHU_APC_MEMORY_GB` | computed | APC RAM budget; 0 disables the cache |
-| `YUNSHU_PREFILL_BUFFER_CACHE_GB` | computed | Freed-buffer pool kept across prefill steps |
-| `YUNSHU_FOOTPRINT_SAMPLE_MS` | 0 (off) | Sample `phys_footprint` and export the peak on `/metrics` |
-
-On tight hosts the INFERENCE guide's soak measurement used `YUNSHU_APC_MEMORY_GB=4` and `YUNSHU_PREFILL_BUFFER_CACHE_GB=1` (27B; it lowered the peak, the figures are not in the benchmark log). `YUNSHU_MAX_MEMORY_GB` is only needed on multi-model hosts.
-
-## Limits
-
-- The idle schedule belongs to the batch runner.
-- The ledger's weight figure falls back to the model manager's estimate when a measured value is unavailable, and says so with `estimated: true`.
-- `yunshu_engine/memory_census.py` can name the holder of each live array, but it walks the object graph and pauses the interpreter, so it is diagnostic only and never runs on the serving path.
-- Eviction needs an idle engine. A model with an active request or a lease is never unloaded.
-
-## How to verify
+## See who holds it
 
 ```bash
-curl -s localhost:8000/v1/yunshu/memory | python -m json.tool
-uv run pytest tests/unit/test_idle_memory.py \
-  tests/unit/test_memory_ledger_counters.py tests/unit/test_memory_admission.py -q
+curl -s http://localhost:8000/v1/yunshu/memory | python3 -m json.tool
 ```
 
-The first command lists every owner with its source and whether it is estimated. In the server log, `idle memory:` lines show the collect, the trim and the wired-limit hold and release. The retained-memory soak test is `tests/unit/test_soak_retained_memory.py`.
+The answer lists each owner, such as model weights or the prefix cache. A figure the server cannot measure is `null`. A figure worked out by subtraction has `estimated: true`.
+
+## When a model loads
+
+The engine checks that the weights, the system reserve and a short conversation fit. The reserve (`YUNSHU_MEMORY_RESERVE_GB`) is 5% of RAM, at least 4 GiB. A model that cannot fit is refused before its weights are read. After the load, the prefix cache budget shrinks to what is left.
+
+## When a request arrives
+
+The engine estimates what the request needs: the KV cache for the prompt and `max_tokens`, and the working memory of reading it. It adds 12% and compares that with what the Mac can give now.
+
+- A request that does not fit waits. The reply's progress says `queue_reason: "memory"`.
+- A request that could not fit even on its own is refused with `507` and the numbers.
+- While others run and the GPU's working set is more than 95% used (`YUNSHU_MEMORY_PRESSURE_REJECT`), new requests get `503` with `Retry-After`.
+
+Image, speech, embedding and rerank requests pass the same gate. One that has waited 120 seconds for memory held by running work is refused with `503` `memory_busy`.
+
+`YUNSHU_MEMORY_ADMISSION=0` turns the waiting off. It changes only when work runs, not what it produces.
+
+## When memory runs short
+
+The engine drops what can be rebuilt, before the system swaps: held replies and encoded images first, then prefix cache entries, which go to the SSD tier if there is one.
+
+With several models, a load that lacks room unloads the least recently used one. A model that is pinned, answering a request, or not known to be idle is never unloaded. If nothing can go, the load waits.
+
+Models also leave on their own when `keep_alive` or `YUNSHU_MODEL_TTL_SECONDS` runs out. `YUNSHU_MAX_MEMORY_GB` sets a ceiling for the process; unset, it is 80% of unified memory.
+
+## When the server is idle
+
+```mermaid
+flowchart LR
+  B["Busy"] --> C["2 s idle: free Python garbage"]
+  C --> T["30 s idle: release spare GPU buffers"]
+  T --> W["Weights stay ready while the Mac has room"]
+```
+
+Keeping the weights wired (locked in RAM) makes the first reply after a pause start sooner. A tiny heartbeat keeps them there. Memory pressure or swapping releases them, and so does a load or request that needs the room.
+
+## Settings that save memory
+
+- `YUNSHU_APC_MEMORY_GB` caps the prefix cache. `0` turns it off.
+- `YUNSHU_PREFILL_BUFFER_CACHE_GB` caps the pool of freed GPU buffers, at most 1 GiB by default.
+- `YUNSHU_KV_PRECISION=int8` halves the KV memory of decoding. It is lossy, and Qwen4 models refuse it.
+
+## Where the code is
+
+`memory_ledger.py` holds the accounts and the eviction rule, `memory_admission.py` the per-request check, `idle_memory.py` the idle work, and `yunshu_gateway/memory_ledger.py` the endpoint.

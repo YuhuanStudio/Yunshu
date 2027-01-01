@@ -1,36 +1,48 @@
 ---
-title: 故障排查
-description: 安装、启动和调用 Yunshu 时常见问题的解法，以及如何收集诊断文件。
+title: 故障排除
+description: 找到你看到的信息，以及应该怎么处理。
 ---
 
-请先运行 `yunshu doctor`。加上 `-m <model>` 可一并检查模型。它会检查平台、MLX 与 Metal、内存、配置、模型目录、端口和登录服务，并为每个问题打印修复方式。有问题导致无法启动时，会以状态码 1 退出。
+在下面找到你遇到的情况。每一项给出原因和解决办法。
+
+先运行 doctor。它检查你的 Mac、设置和端口，每个问题都附解决办法。加上 `-m` 可以同时检查模型。
 
 ```bash runnable
-yunshu doctor -m <model>
-yunshu --json doctor -m <model>
+yunshu doctor
+yunshu doctor -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
 ## 安装
 
 <Accordions>
-<Accordion title="cannot import mlx，或 Python 在 Rosetta 下运行">
+<Accordion title="doctor：Python 运行在 Rosetta 下">
 
-MLX 只提供 arm64 wheel，因此 x86_64 的 Python（例如 `/usr/local` 下旧版的 Homebrew）无法加载它。`yunshu doctor` 会报告“Python runs under Rosetta”。请用 `uv python install 3.13` 安装原生解释器，再用它重新安装 Yunshu。
-
-</Accordion>
-<Accordion title="requires-python >=3.13">
-
-Yunshu 需要 Python 3.13 或更新版本。`uv tool install "yunshu[vision]" --python 3.13` 会在需要时获取由 uv 管理的 3.13。
+你的 Python 是给 Intel Mac 编译的版本，MLX 无法运行。执行 `uv python install 3.13`，再用这个 Python 重新安装 Yunshu。
 
 </Accordion>
-<Accordion title="Qwen3.5 / 3.6 / 3.8 或视觉模型加载失败，且 doctor 显示 mlx-vlm 未安装">
+<Accordion title="doctor：cannot import mlx">
 
-安装 `vision` 额外依赖：`uv tool install "yunshu[vision]" --python 3.13`。参见[安装](/docs/getting-started/install)。
+安装损坏或用错了 Python。用原生 Apple Silicon 版 Python 重新安装 Yunshu。
 
 </Accordion>
-<Accordion title="macOS 版本太旧">
+<Accordion title="doctor：Metal not available">
 
-低于 macOS 15 时，`yunshu doctor` 的平台检查会失败。请更新 macOS；MLX 需要 15 或更新版本。M5 级别的 Mac 另需 macOS 26.2 或更新版本才能用 NAX 矩阵单元 kernel：版本较旧时 Yunshu 仍可运行，但不使用它们，并在启动时记录 `NAX disabled: macOS 26.2+ required (found X)`。更新 macOS 才能全速。
+Yunshu 访问不到 GPU。请直接在 Mac 上运行，不要放在虚拟机或没有 GPU 权限的沙箱里。
+
+</Accordion>
+<Accordion title="doctor：macOS 检查失败">
+
+Yunshu 需要 macOS 15 或更高版本。请更新 macOS。
+
+</Accordion>
+<Accordion title="日志：NAX disabled">
+
+在 M5 级别的 Mac 上，Yunshu 没有用到芯片的矩阵运算单元，所以较慢。信息里写了原因。把 macOS 更新到 26.2 或更高，或更新 MLX。
+
+</Accordion>
+<Accordion title="doctor：某个包或 extra 未安装">
+
+某项功能需要可选部分。安装信息里指出的 extra。见[安装](/docs/getting-started/install)。
 
 </Accordion>
 </Accordions>
@@ -38,152 +50,238 @@ Yunshu 需要 Python 3.13 或更新版本。`uv tool install "yunshu[vision]" --
 ## 启动服务器
 
 <Accordions>
-<Accordion title="Error: no such directory，或找不到模型">
+<Accordion title="Refusing to serve on ... without authentication">
 
-`yunshu serve` 会在加载前先检查模型。
+你要服务其他电脑，却没有任何保护。加 `--auth-token auto`，或在主控台创建 API 密钥。只服务本机不需要这些：去掉 `--host` 即可。
 
-- `yunshu model list` 显示磁盘上有什么（模型目录和 Hugging Face 缓存）。
-- `yunshu pull <org/name>` 下载模型。
-- 存放多个模型的目录应交给 `--models-dir`，而不是 `--model`。
+</Accordion>
+<Accordion title="Cannot listen on host:port">
+
+端口被其他程序占用。换一个，例如 `--port 8001`，应用里也同步修改。如果占用者是 Yunshu，`yunshu status` 能看到。
+
+</Accordion>
+<Accordion title="没有该目录，或找不到模型">
+
+名称或路径对不上任何模型。`yunshu model list` 查看磁盘上有哪些。`yunshu pull org/name` 下载一个。
+
+</Accordion>
+<Accordion title="No model in ... yet">
+
+没有可以服务的模型。运行 `yunshu setup`、`yunshu pull org/name`，或在主控台的“模型库”下载。
 
 </Accordion>
 <Accordion title="下载中断，或缺少权重分片">
 
-再运行一次相同的 `yunshu pull`。它会续传，并只获取缺少的文件。
+下载没有完成。再运行一次同样的 `yunshu pull`。它只下载缺少的文件。
 
 </Accordion>
-<Accordion title="权重大于内存，或出现 GPU 工作集的警告">
+<Accordion title="No config.json here, but its subfolders are models">
 
-模型放不进统一内存。请改用更小或量化程度更高的版本，例如 4-bit 的 MLX 转换版。若权重放得下，但占用了大部分的 GPU 工作集，模型可以加载，但长提示词可能会内存不足。macOS 给 GPU 的工作集略小于总 RAM；`yunshu doctor -m <model>` 会打印两个数字。
-
-</Accordion>
-<Accordion title="Cannot listen on host:port，或端口被其他程序占用">
-
-用 `--port` 选择其他端口（例如 `--port 8001`），并在你的客户端使用它。`yunshu serve` 会在加载模型之前先检查地址，并以错误退出。若占用该端口的是 Yunshu 本身（例如登录服务），`yunshu status` 会报告，`yunshu doctor` 也会显示“Yunshu is already running”。
+你把装着多个模型的文件夹当成了单个模型。改用 `--models-dir`，不要用 `--model`。
 
 </Accordion>
-<Accordion title="服务器已启动，但 GET /health/ready 返回 503">
+<Accordion title="模型放不进内存">
 
-模型加载失败时（路径错误、权重损坏、内存不足），服务器会继续运行而不是退出，这样像 launchd 这类守护程序就不会不断重启。就绪探测会返回 503，已知加载错误时会附上 `reason`；需要模型的对话请求则会得到 503，直到你修复原因并重新启动。完整的 traceback 在服务器日志中（终端，或 `yunshu service logs`）；请查找 `FATAL: model ... load failed`。
+使用更小或压缩更多的版本，例如 4-bit。`yunshu doctor -m` 打印模型需要多少。`yunshu model starters` 列出这台 Mac 能运行的模型。
+
+</Accordion>
+<Accordion title="不支持的模型类型">
+
+有些模型无法服务：扩散语言模型，以及只有 `mlx-lm` 能加载的模型。信息里会写原因。从[模型支持](/docs/guides/model-support)里选别的。
+
+</Accordion>
+<Accordion title="GET /health/ready 返回 503">
+
+服务器在运行，但还不能回答。响应里有 `reason` 和 `reason_code`，例如 `model_not_found`、`out_of_memory`、`weights_damaged` 或 `load_timeout`。修正原因后重启。完整日志里有一行以 `FATAL:` 开头。
 
 ```bash
-curl -i http://127.0.0.1:8000/health/ready
+curl -i http://localhost:8000/health/ready
 ```
 
-服务器关闭中，或 GPU 内存使用率超过 95% 时，探测也会返回 503。
+服务器正在关闭、服务已暂停，或 GPU 内存超过 95% 时，同一地址也返回 503。
 
 </Accordion>
-<Accordion title="当前使用哪条推测路径？">
+<Accordion title="某个设置导致无法启动">
 
-`yunshu doctor -m <model>` 会打印 `speculative` 行，启动日志中也有 `Speculative decoding:` 一行。在模型目录或 Hugging Face 缓存中找到匹配的 DFlash2 drafter 时，会自动采用。`YUNSHU_DRAFT=mtp` 强制使用检查点的 MTP 头，`YUNSHU_DRAFT=off` 关闭草稿生成，给目录路径则指定特定的 drafter。若自动选到的 drafter 无法加载，服务器会记录警告并退回 MTP。
-
-</Accordion>
-<Accordion title="错误的设置使启动中止">
-
-`yunshu config` 会显示每个有效值及其来源。设置值无效时，命令会以错误中止。拼错的 `YUNSHU_*` 名称只会产生带有最接近名称的警告；`--set` 使用未知名称则会报错。
-
-</Accordion>
-<Accordion title="停止服务器">
-
-Ctrl-C 或 `kill`（SIGINT 或 SIGTERM）会停止接受新请求，并让运行中的请求在 `YUNSHU_DRAIN_TIMEOUT` 秒内（默认 30）完成。之后会切断剩余连接、停止其生成，然后服务器退出。请求进行中断开的客户端会取消其生成。
+某个值无效，信息会指出是哪个。`yunshu config` 显示每个值及其来源。`YUNSHU_` 名称拼错只会警告并提示最接近的名称。
 
 </Accordion>
 </Accordions>
 
-## 调用 API
+## 应用收到错误
 
 <Accordions>
-<Accordion title="401 Missing or invalid Authorization header">
+<Accordion title="Cannot connect to http://localhost:8000">
 
-服务器设置了 `YUNSHU_AUTH_TOKEN`（例如通过 `--auth-token`）。请发送 `Authorization: Bearer <token>`，Anthropic 客户端则发送 `x-api-key: <token>`。没有设置 token 也没有密钥时，推理是开放的，模型加载、卸载等操作性端点只响应这台 Mac。健康检查、版本和文档路由永远不需要 token。
-
-</Accordion>
-<Accordion title="Cannot connect to http://localhost:8000: nothing is listening there">
-
-该地址没有服务器响应。命令以 1 退出（加 `--json` 时输出 `{"error": "...", "kind": "unreachable", "url": "..."}`）。用 `yunshu serve`（或 `yunshu service start`）启动服务器，或用 `--url` 或 `YUNSHU_GATEWAY_URL` 指向正确的地址。`--url` 不是 http(s) 地址时则是用法错误（退出码 2）。
+该地址没有服务器应答。用 `yunshu serve` 或 `yunshu service start` 启动。服务器在别的地址时，加 `--url` 或设置 `YUNSHU_GATEWAY_URL`。
 
 </Accordion>
-<Accordion title="Docker 中的客户端无法连接">
+<Accordion title="401 Missing or invalid Authorization header，或 Invalid API key">
 
-服务器默认只监听 `127.0.0.1`。请用 `--host 0.0.0.0 --auth-token <secret>` 启动，并连接到 `http://host.docker.internal:8000`。
-
-</Accordion>
-<Accordion title="多模型模式下出现 model not found">
-
-请使用 `GET /v1/models` 中的 id（`yunshu model list --url http://127.0.0.1:8000`）。单模型模式下，任何模型名称都可以。
+服务器设置了令牌或 API 密钥。发送 `Authorization: Bearer <key>`，Anthropic 应用用 `x-api-key`。命令行需要导出 `YUNSHU_API_KEY`。
 
 </Accordion>
-<Accordion title="推理模型的回答是空的">
+<Accordion title="401 No authentication configured, and this request does not come from this machine">
 
-它的 token 都用在思考上了。请提高 `max_tokens`、降低 `reasoning_effort`，或在 `chat_template_kwargs` 中把 `enable_thinking` 设为 `false`。
-
-</Accordion>
-<Accordion title="请求返回 400">
-
-响应内容会说明原因。常见原因：
-
-- `context_length_exceeded`：提示词比模型的上下文窗口长。请缩短提示词，或使用上下文更长的模型。
-- `max_tokens` 超过请求验证的上限（1,048,576），或超过由模型上下文和输出预算所决定的较低限制。消息中会注明数字。
-- 引擎无法强制执行的 JSON schema 关键字或正则表达式语法（例如 `uniqueItems`、`not`、`if`/`then`/`else`、`contains`）。这些会被拒绝，而不是默默忽略。
-- 模型缺少的功能，例如工具调用、图片、音频或 logprobs。`GET /v1/models` 列出每个模型支持的项目。
+没有令牌时，加载模型等管理操作只能在本机进行。要从别处操作，请设置 `YUNSHU_AUTH_TOKEN`。
 
 </Accordion>
-<Accordion title="429 Rate limit exceeded">
+<Accordion title="403 Invalid Host header">
 
-速率限制默认是关闭的。只有在 `YUNSHU_RATE_LIMIT_RPM` 设为大于 0 时才会启用。
-
-</Accordion>
-<Accordion title="429 queue_full，或内存压力下的 503">
-
-服务器同时最多处理 `YUNSHU_QUEUE_LIMIT` 个生成请求（默认 64；0 表示关闭），下一个请求立刻得到 429 与 `Retry-After` 标头。其他请求运行中时，若新请求会让 Metal 工作集超过 `YUNSHU_MEMORY_PRESSURE_REJECT`（默认 0.95），会得到 503 与 `Retry-After`；空闲的服务器不会拒绝。按标头等待后重试，或降低 `max_tokens` 或缩短提示。
+服务器只服务本机，但请求用了别的名称，常见于代理或 SSH 隧道。把这个名称加入 `YUNSHU_ALLOWED_HOSTS`。
 
 </Accordion>
-<Accordion title="比模型窗口短的提示却出现 context_length_exceeded">
+<Accordion title="403 Cross-origin request refused">
 
-内存准入在加载时测量每个 token 的缓存成本与 prefill 工作区，对放不进权重旁边的提示直接拒绝，而不是换页。错误带有 `yunshu.reason: "memory_limit"` 与 `fits_tokens`（相同 `max_tokens` 下放得进去的最长提示）。请缩短提示、降低 `max_tokens`，或改用较小或量化更多的版本。
-
-</Accordion>
-<Accordion title="设置了系统代理时，CLI 连不到本机服务器">
-
-CLI 对回环地址（`localhost`、`127.0.0.0/8`、`::1`）的请求不使用 `HTTP_PROXY` / `ALL_PROXY`，因此本机代理程序不会拦截；其他主机使用代理设置。
+另一个网址的网页试图修改内容。把该网址加入 `YUNSHU_CORS_ORIGINS`，或发送 API 密钥。
 
 </Accordion>
-<Accordion title="Qwen3.8-Flash-Next 冷启动的第一个 token 很慢">
+<Accordion title="403 This API key lacks the 'admin' scope">
 
-执行一次 `yunshu prepare <model>`：它会重新打包 n-gram 表（约 32 GB 磁盘、数分钟；`--remove` 可还原），之后服务器自动使用。
+这个密钥只能使用模型。用 `yunshu keys create console --scope admin` 创建一个，或改用令牌。
+
+</Accordion>
+<Accordion title="404 Model not found">
+
+使用 `GET /v1/models` 里的名称。只服务一个模型的服务器接受任意名称。
+
+</Accordion>
+<Accordion title="Docker 里的程序连不上">
+
+服务器只应答本机。用 `--host 0.0.0.0 --auth-token auto` 启动，容器里使用 `http://host.docker.internal:8000`。
+
+</Accordion>
+<Accordion title="400 context_length_exceeded">
+
+提示词加回复放不下。Mac 内存不足时，即使没到模型本身的上限也会发生。信息会给出最长可放长度。缩短提示词、降低 `max_tokens`，或换小一些的模型。
+
+</Accordion>
+<Accordion title="400 Model does not support ...">
+
+模型做不到请求要求的事，例如看图或调用工具。`GET /v1/models` 列出每个模型能做什么。
+
+</Accordion>
+<Accordion title="400，涉及某个 JSON schema 或 regex 功能">
+
+Yunshu 无法强制执行那部分内容，所以直接拒绝，不会悄悄忽略。去掉信息指出的关键字。见[结构化输出](/docs/guides/structured-output)。
+
+</Accordion>
+<Accordion title="413 请求过大">
+
+请求体超过 32 MiB。减少或缩小图片，或调高 `YUNSHU_MAX_REQUEST_SIZE`。
+
+</Accordion>
+<Accordion title="429 Too many requests in flight">
+
+超过 64 个生成请求在排队或运行。按 `Retry-After` 响应头的时间重试。`YUNSHU_QUEUE_LIMIT` 改变上限，`0` 表示不限。
+
+</Accordion>
+<Accordion title="429，速率限制或失败次数过多">
+
+你设置了 `YUNSHU_RATE_LIMIT_RPM` 或密钥配额，或错误密钥发送了很多次。等待 `Retry-After`，并检查密钥。
+
+</Accordion>
+<Accordion title="503 内存压力">
+
+其他请求运行中，内存快满了。按 `Retry-After` 重试，或缩短提示词。
+
+</Accordion>
+<Accordion title="503 服务已暂停（maintenance）">
+
+有人暂停服务器以释放内存。在主控台恢复，或向 `/v1/yunshu/maintenance` 发送 `POST`，请求体为 `{"paused": false}`。
+
+</Accordion>
+<Accordion title="503 failed to load，或 507 内存不足">
+
+请求指定的模型加载失败。服务器日志里有原因。遇到 507 请换小一些的模型，或卸载其他模型。
+
+</Accordion>
+<Accordion title="504 deadline_exceeded">
+
+请求超过了 `X-Yunshu-Deadline-Ms` 设定的时间。调高时间，或少要一些内容。
+
+</Accordion>
+<Accordion title="回复是空的">
+
+会思考的模型把 token 全用在思考上了。调高 `max_tokens`、降低 `reasoning_effort`，或发送 `"chat_template_kwargs": {"enable_thinking": false}`。
 
 </Accordion>
 </Accordions>
 
-## 磁盘与缓存
+## 主控台
 
-前缀缓存的 SSD 层（默认 `~/.yunshu/cache/apc`）每个缓存根目录有一份预算，并保留空闲空间。写入失败时，会以一条警告暂停写入磁盘。磁盘空间不足时，`yunshu doctor` 会发出警告。
+<Accordions>
+<Accordion title="无法连接引擎">
+
+主控台开着，但服务器没有运行，或在别的地址。用 `yunshu serve` 或 `yunshu service start` 启动，再到“设置 → 引擎连接”检查。
+
+</Accordion>
+<Accordion title="引擎页面需要管理员密钥，或需要有效的访问令牌">
+
+服务器受保护。输入一次令牌或管理员密钥。
+
+</Accordion>
+<Accordion title="主控台网页打不开">
+
+只有引擎在运行。用 `yunshu console` 启动主控台，或用 `yunshu serve`，它会在端口 8100 一并启动主控台。
+
+</Accordion>
+</Accordions>
+
+## 很慢
+
+<Accordions>
+<Accordion title="Qwen3.8-Flash-Next 首次回复的首 token 很慢">
+
+对模型运行一次 `yunshu prepare`。它会多占一些磁盘。主控台的模型页也有“准备（加快冷启动）”。
+
+</Accordion>
+<Accordion title="长时间空闲后第一次回复很慢">
+
+macOS 为腾出空间，把空闲模型的一部分移到了 SSD。`yunshu status` 和主控台会说明发生时间。
+
+</Accordion>
+<Accordion title="yunshu status 出现 Drafter 那一行">
+
+草稿器（猜字以加快回复的小助手）被接受的比例比平时低很多。回复仍然正确，只是变慢。对模型运行 `yunshu tune spec` 重新选择。
+
+</Accordion>
+<Accordion title="追问没有变快">
+
+复用读过的内容，前提是开头没有改变。见[提示词缓存](/docs/guides/prompt-caching)。
+
+</Accordion>
+<Accordion title="设置了系统代理时，命令行连不到本机服务器">
+
+命令行访问 `localhost` 或 `127.0.0.1` 时不走代理。本机服务器请使用这两个地址。
+
+</Accordion>
+</Accordions>
+
+## 磁盘空间
+
+提示词缓存会把一部分数据放在磁盘的 `~/.yunshu/cache/apc`，有大小上限。磁盘空间不足时 `yunshu doctor` 会警告。
 
 ```bash runnable
-yunshu cache status        # 每个命名空间的条目、大小和上限
-yunshu cache gc            # 报告可以删除的内容
-yunshu cache gc --apply    # 删除被截断、损坏和旧格式的条目，并修剪到上限
+yunshu cache status
+yunshu cache gc
+yunshu cache gc --apply
 ```
 
-`YUNSHU_APC_DISK=0` 会让前缀缓存只留在 RAM。参见[提示缓存](/docs/guides/prompt-caching)。
+第一条查看大小，第二条列出可删除项，第三条真正删除。设 `YUNSHU_APC_DISK=0` 可只在内存中保留缓存。
 
-## 报告错误
-
-`yunshu diagnose bundle` 会写出本地诊断文件，内含版本、平台、软件包版本、已屏蔽机密的设置、doctor 输出、SSD 缓存状态，以及服务日志中最近的错误行及其 trace id。其中不含提示词或补全内容，也不会上传。
+## 报告问题
 
 ```bash runnable
 yunshu diagnose bundle --out yunshu-diagnostics.json
 ```
 
-在 [github.com/YuhuanStudio/Yunshu](https://github.com/YuhuanStudio/Yunshu/issues) 提 issue 时，请附上：
+文件里有版本、去除机密的设置、doctor 结果和最近的错误行。没有提示词或回复，也不会上传到任何地方。在主控台可以用“诊断”页的“下载诊断包”。
 
-- `yunshu --json doctor -m <model>` 的输出
-- 模型文件夹名称
-- 失败的命令或请求
-- 服务器日志的最后约 50 行
+到 [github.com/YuhuanStudio/Yunshu](https://github.com/YuhuanStudio/Yunshu/issues) 提交 issue，附上这个文件、模型名称和失败的请求。
 
-## 相关页面
+## 下一步
 
-- [CLI 参考](/docs/guides/cli)
-- [服务](/docs/getting-started/service)
-- [配置](/docs/guides/configuration)
+- [调试](/docs/guides/debugging)
+- [CLI reference](/docs/guides/cli)
+- [登录服务](/docs/getting-started/service)

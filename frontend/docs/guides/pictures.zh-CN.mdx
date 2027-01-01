@@ -1,9 +1,14 @@
 ---
 title: 图片
-description: 用 FLUX.2 klein、SeedVR2、Z-Image 和 Qwen-Image 在 Mac 上画图、改图和放大。
+description: 在自己的 Mac 上用 FLUX.2 klein、SeedVR2、Z-Image 和 Qwen-Image 画图、改图和放大。
 ---
 
-图像模型通过 `/v1/images/generations`、`/v1/images/edits`、`/v1/images/variations` 提供，控制台的**生成**里也能用。
+Yunshu 按你的文字画图、修改你给的图片，也能把小图放大。全部在你的 Mac 上完成。
+
+两个地方可以用：
+
+- 主控台的 **生成 → 图像**，设置最完整。见[生成](/docs/guides/studio)。
+- [对话](/docs/guides/chat)：用 `@` 指定 **图片生成**，或开启工具让模型自己画。要修改某张图，点 **改这张图**。
 
 ## Install
 
@@ -14,57 +19,62 @@ yunshu pull mflux-community/flux2-klein-4b-mflux-q4
 yunshu serve
 ```
 
-```bash
-curl http://127.0.0.1:8000/v1/images/generations \
-  -H 'Content-Type: application/json' \
-  -d '{"model": "flux2-klein-4b-mflux-q4", "prompt": "池塘上的纸船", "size": "1024x1024"}'
-```
+第二行把画图用的库装进去，单靠可选组件装不到它。第三行下载 FLUX.2 klein，适合先试的模型。然后打开 `http://127.0.0.1:8100/console/`。
 
-## 模型
+## 选模型
 
-| 模型 | 权重 | 能做什么 | 许可 |
+| 模型 | 下载位置 | 能做什么 | 许可 |
 |---|---|---|---|
-| FLUX.2 klein 4B | `mflux-community/flux2-klein-4b-mflux-q4` (4.6 GB) | 生成，最多用四张参考图编辑 | Apache-2.0 |
-| SeedVR2 3B | `numz/SeedVR2_comfyUI` 的两个文件 (7.3 GB) | 把图片放大，不需要提示词 | Apache-2.0 |
-| Z-Image Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit` (5.5 GB) | 生成、图生图、蒙版、ControlNet、LoRA | Apache-2.0 |
-| Qwen-Image 2.1 | `Qwen/Qwen-Image-2.1` (31 GB) | 生成、编辑、透明背景、蒙版、ControlNet、LoRA | Qwen Research License |
+| FLUX.2 klein 4B | `mflux-community/flux2-klein-4b-mflux-q4`（4.6 GB） | 画图、最多参考四张图修改 | Apache-2.0 |
+| Z-Image Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit`（5.5 GB） | 画图、重画、蒙版、控制图、LoRA | Apache-2.0 |
+| Qwen-Image 2.1 | `Qwen/Qwen-Image-2.1`（31 GB） | 画图、改图、透明背景、蒙版、控制图、LoRA | Qwen Research License |
+| SeedVR2 3B | `numz/SeedVR2_comfyUI` 的两个文件（7.3 GB） | 把图片放大 | Apache-2.0 |
 
-边长最大 2048 px，须为 64 的倍数。内存不够的请求会说明原因并拒绝。Klein 和 SeedVR2 遇到不支持的选项会拒绝，而不是默默忽略。
+蒙版用来指定要重画的范围。控制图是草图、边缘图或深度图，画面会跟着它的构图。LoRA 是小型附加文件，用来加上某种风格或角色。
+
+Qwen-Image 的许可不允许商业使用，除非另外取得授权。
 
 ## 把图片放大
 
-SeedVR2 只需要仓库里的两个文件：
+SeedVR2 只需要两个文件。下载后，在 **生成 → 图像** 选 **放大**。
 
 ```bash
 hf download numz/SeedVR2_comfyUI seedvr2_ema_3b_fp16.safetensors ema_vae_fp16.safetensors \
   --local-dir ~/.yunshu/models/seedvr2-3b
 ```
 
-```json
-{"model": "seedvr2-3b", "image": "BASE64_IMAGE", "size": "1024x1024", "softness": 0.4}
+选 2、3 或 4 倍，**柔和度** 可设 0 到 1，越低细节越锐利。图片比例保持不变。
+
+## 用程序画图
+
+```bash
+curl http://127.0.0.1:8000/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "flux2-klein-4b-mflux-q4", "prompt": "池塘上的纸船", "size": "1024x1024"}'
 ```
 
-发到 `/v1/images/edits`，不要带 `prompt`。尺寸要保持原图比例。
+响应以 `b64_json` 带回图片。修改图片用 `/v1/images/edits`。要放大，就把 `{"model": "seedvr2-3b", "image": "BASE64_IMAGE", "size": "2048x2048", "softness": 0.4}` 发到那里，不要带 `prompt`。所有字段见[图片 API](/docs/api/images)。
 
-旧的 `Z-Image-Turbo-MLX-4bit` 文件夹不再读取。同一个 seed 生成的图片也与 0.1.x 不同。
+长宽各在 64 到 2048 像素之间，而且是 64 的倍数。Mac 内存不够的请求会说明原因并拒绝。
 
-## 选项与限制
+## 各模型接受什么
 
-Qwen-Image 2.1 最多接受十张参考图片；Turbo 检查点默认八步，一般版四十步。`enhance_prompt: true` 用已加载的文字／视觉编码器改写提示，默认关闭，不能与 `control_image` 合用，其他引擎会拒绝。缺少生成 head 的旧编码器需要从原始权重重新存储。
+模型用不到的选项会直接拒绝，主控台也只显示用得到的。
 
-Klein 接受提示、尺寸、seed、步数与最多四张参考图。它拒绝遮罩、负面提示、大于 1 的 guidance、ControlNet、LoRA、透明背景与自订调度器。SeedVR2 接受单一来源、尺寸、seed 与 0 到 1 的 `softness`；拒绝提示、多张参考图与不等于 1 的步数。
+- **FLUX.2 klein**：提示词、尺寸、seed、步数、最多四张参考图。不支持蒙版、负面提示词、控制图、LoRA 和透明背景。
+- **Qwen-Image 2.1**：最多十张参考图。Turbo 版默认 8 步（一般版 40 步），不接受引导强度和负面提示词。
+- **SeedVR2**：一张图、尺寸、seed 和 softness，没有提示词。
+- **Qwen-Image-Edit-2511** 和 **Ming-Image-Design**：能识别出来，但因为还不知道需要多少内存，会拒绝绘图。
 
-Qwen-Image-Edit-2511 与 Ming-Image-0.1-Design 有供兼容测试的原生宣告，但在真实权重工作区测量前会拒绝绘图。Edit-2511 接受一到三张参考图，默认二十步、guidance 2.5；Ming 接受文字与透明背景，默认十二步、guidance 1。
+Qwen-Image 2.1 可以用 `enhance_prompt: true` 让模型先改写提示词。默认不开，也不能和控制图一起用。
 
-原生图片请求保留下一个已测尺寸区间的工作区再加 10%；未测尺寸或家族会被拒绝。参考图编辑采已测的四张参考图上限。聊天可在步骤间执行，原生步骤或最终解码则占用 MLX 线程；曾测得 2048 px 的 Klein 编辑步骤约占用十六秒，这是观测值而非延迟保证。
+支持 LoRA 的模型，可以在提示词里写 `<lora:name:0.7>`，也可以用 `(词:1.3)` 加强某个词。
 
-## 流式、文件与模型文件夹
+## 分享和保存图片
 
-原生生成与编辑可用 `stream: true` 收到完成图片。这些模型没有中途预览解码器：正值 `partial_images` 可能只产生最后的图片。`embed_metadata` 需明确启用；元数据可包含实际提示与原始提示，分享文件前请留意。
+在主控台做的图片保存在 **所有作品**。**把设置写进图片** 会把提示词和 seed 存进图片文件，分享前想一下。
 
-重新命名且缺少根设置的 mflux 文件夹，需要可辨识的家族名称或 `model_index.json`，例如 `{"yunshu_image_family":"flux2-klein-4b"}`。其他已宣告 id 包含 `seedvr2-3b`、`qwen-image-edit-2511` 与 `ming-image-design`。未宣告变体会被拒绝。
-
-[固定版本模型目录](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/MFLUX_MODELS.md) 列出变体、下载大小、授权与协议。较早的工作区测量和实作细节保留于[图片参考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/IMAGE_2026-12-31.md)。
+改过名字的模型文件夹要能让 Yunshu 认出是哪个模型。文件夹名称要包含模型家族名，或放一个 `model_index.json`，内容像 `{"yunshu_image_family": "flux2-klein-4b"}`。其他名称见[模型目录](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/MFLUX_MODELS.md)。
 
 {/* BEGIN mflux-surface (written by scripts/dev/mflux_surface.py --doc) */}
 

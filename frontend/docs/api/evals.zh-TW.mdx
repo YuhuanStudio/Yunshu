@@ -1,185 +1,17 @@
 ---
-title: 評測
-description: 以本機儲存實作的 OpenAI Evals API：定義評分器、對 JSONL 或已儲存的 completion 執行評測，並讀取逐筆結果。
+title: Evals 評測
+description: 用自己的題目給模型的回答打分數，看哪些通過。
 ---
 
-`/v1/evals` 路由遵循 OpenAI Evals API。一個 eval 描述資料結構與一組評分器（`testing_criteria`）；run 則把每一筆資料交給這些評分器，必要時先讓模型取樣，並為每筆資料記錄一個 output item，以及通過 / 失敗的統計。所有內容都以 JSON 存放在 `~/.yunshu/evals`（可用 `YUNSHU_EVALS_DIR` 變更）。
+一個 eval 就是一組題目加上評分規則。Yunshu 讓模型回答每一題，套用規則，再告訴你哪些通過。路由沿用 OpenAI 的 Evals API，資料都留在你的 Mac 上。
 
-**上游這個形式有結束日期。** OpenAI 的 Evals API 排定於 **2026-11-30** 停用；其 deprecations 頁面點名一個外部工具作為替代。這些路由在本機以本地 API 的形式提供，因此為它們寫的 eval 仍可繼續使用。
+只想快速確認模型能不能正常回答，用 `yunshu eval`，見 [CLI 指令參考](/docs/guides/cli)。
 
-run 在伺服器行程內於背景執行。取樣與以模型評分的評分器，會在行程內呼叫本伺服器自己的 Chat Completions 路由，因此使用的模型、驗證與取樣行為都和一般請求相同。
+## 執行一次評測
 
-<Endpoint method="POST" path="/v1/evals" />
-<Endpoint method="GET" path="/v1/evals" />
-<Endpoint method="GET" path="/v1/evals/{eval_id}" />
-<Endpoint method="POST" path="/v1/evals/{eval_id}" />
-<Endpoint method="DELETE" path="/v1/evals/{eval_id}" />
-<Endpoint method="POST" path="/v1/evals/{eval_id}/runs" />
-<Endpoint method="GET" path="/v1/evals/{eval_id}/runs" />
-<Endpoint method="GET" path="/v1/evals/{eval_id}/runs/{run_id}" />
-<Endpoint method="POST" path="/v1/evals/{eval_id}/runs/{run_id}/cancel" />
-<Endpoint method="DELETE" path="/v1/evals/{eval_id}/runs/{run_id}" />
-<Endpoint method="GET" path="/v1/evals/{eval_id}/runs/{run_id}/output_items" />
-<Endpoint method="GET" path="/v1/evals/{eval_id}/runs/{run_id}/output_items/{output_item_id}" />
+分兩步：先描述題目和規則，再指定模型開始一次執行（run）。
 
-<Callout type="info">
-設定 `YUNSHU_AUTH_TOKEN` 或建立任何 API 金鑰後就會強制驗證。run 會把建立它的請求中的 `Authorization` 或 `x-api-key` 標頭只保留在記憶體裡（不會寫入磁碟），供內部呼叫使用。
-</Callout>
-
-## 建立 eval
-
-`POST /v1/evals` 接收 JSON 本文，同時必須通過 OpenAI SDK `EvalCreateParams` 型別的檢查。
-
-| 參數 | 型別 | 必填 | 說明 | 狀態 |
-| --- | --- | --- | --- | --- |
-| `name` | string | 否 | 顯示名稱。 | 支援 |
-| `metadata` | object | 否 | 最多 16 組字串鍵值。 | 支援 |
-| `data_source_config` | object | 是 | `{"type": "custom", "item_schema": {...}, "include_sample_schema": bool}`。`type` 也可以是 `stored_completions` 或 `logs`。 | 部分支援 |
-| `testing_criteria` | array | 是 | 非空的評分器清單，`name` 不可為空且不可重複。 | 支援 |
-
-`custom` 需要 `item_schema`，且必須是有效的 JSON Schema（Draft 2020-12）；建立 run 時，每一筆資料的 `item` 都會依它驗證。儲存後回傳的 `data_source_config` 形式為 `{"type", "schema"}`，其中 `schema` 會把你的 `item_schema` 包在 `item` 之下（`include_sample_schema` 為 true 時另加 `sample.output_text` 屬性）。
-
-### 評分器
-
-| 評分器 `type` | 欄位 | 作用 |
-| --- | --- | --- |
-| `string_check` | `name`、`input`、`reference`、`operation`（`eq`、`ne`、`like`、`ilike`） | 比較兩個樣板字串。`like` 表示 `reference` 是 `input` 的子字串；`ilike` 不分大小寫。分數為 1 或 0。 |
-| `text_similarity` | `name`、`input`、`reference`、`evaluation_metric`、`pass_threshold` | 在本機計算、不使用模型的字面相似度。指標：`cosine`、`fuzzy_match`、`bleu`、`gleu`、`meteor`、`rouge_1` 到 `rouge_5`、`rouge_l`。分數達到 `pass_threshold` 即通過。 |
-| `score_model` | `name`、`model`、`input`（訊息）、選填 `range`（預設 `[0, 1]`）、`pass_threshold`、`sampling_params` | 由模型回傳 `range` 內的數字；分數達到 `pass_threshold`（預設 1）即通過。 |
-| `label_model` | `name`、`model`、`input`（訊息）、`labels`、`passing_labels`、`sampling_params` | 由模型回傳 `labels` 之一；標籤在 `passing_labels` 內即通過。 |
-
-評分器欄位是樣板：`{{item.field}}` 與 `{{sample.output_text}}` 這類佔位符會以該筆資料的內容取代（巢狀路徑與清單索引以點號表示）。引用了不存在的欄位，該筆資料會以錯誤結束。字面相似度指標是 Yunshu 自己的實作：cosine 使用詞頻，METEOR 使用完全相同詞元的對齊且沒有同義詞語料，BLEU 是未經平滑的句子層級 BLEU，所以分數可能與其他實作略有差異。
-
-以模型評分的評分器會透過本機的 `response_format` JSON Schema 路徑要求結構化輸出（一個 `score` 數字或一個 `label` 字串），再驗證結果。
-
-其他評分器類型（例如 `python`、`endpoint`）會回傳 `400`。
-
-## 更新、列出、刪除 eval
-
-- `POST /v1/evals/{eval_id}` 可更新 `name` 與 `metadata`。
-- `GET /v1/evals` 接受 `limit`（1 到 100，預設 20）、`order`（`asc` 或 `desc`，預設 `desc`）、`after` 與 `order_by`（`created_at` 或 `updated_at`）。
-- `DELETE /v1/evals/{eval_id}` 會刪除 eval、取消並移除它所有的 run，並回傳 `{"object": "eval.deleted", "deleted": true, "eval_id": ...}`。
-
-列表回傳 `{"object": "list", "data", "has_more", "first_id", "last_id"}`。`after` 游標不存在時回傳 `400`。
-
-## 建立 run
-
-`POST /v1/evals/{eval_id}/runs` 的本文會依 SDK 的 `RunCreateParams` 驗證：
-
-| 參數 | 型別 | 必填 | 說明 | 狀態 |
-| --- | --- | --- | --- | --- |
-| `name`、`metadata` | | 否 | 顯示名稱與最多 16 組字串鍵值。 | 支援 |
-| `data_source.type` | string | 是 | `jsonl`（直接評分給定的資料）或 `completions`（先讓模型取樣）。其他類型回傳 `400`。 | 部分支援 |
-| `data_source.source` | object | 是 | 資料來源，見下表。 | 支援 |
-| `data_source.model` | string | 否 | 搭配 `type: "completions"`，指定要取樣的模型。省略時評分資料本身的 `sample`。 | 支援 |
-| `data_source.input_messages` | object | 有 `model` 時必填 | `{"type": "template", "template": [messages]}` 或 `{"type": "item_reference", "item_reference": "item.input"}`。 | 支援 |
-| `data_source.sampling_params` | object | 否 | 傳給 Chat Completions（`temperature`、`top_p`、`seed`、`max_completion_tokens` 等）。 | 支援 |
-
-資料來源（`data_source.source.type`）：
-
-| 來源 | 欄位 | 備註 |
-| --- | --- | --- |
-| `file_content` | `content`：`{"item": {...}, "sample": {...}}` 的陣列 | 內嵌資料。 |
-| `file_id` | [檔案](/docs/api/files)儲存區中檔案的 `id` | JSONL 檔，一行一筆，格式同上。 |
-| `stored_completions` | 選填 `model`、`metadata`、`created_after`、`created_before`、`limit` | 由本伺服器儲存的 Chat Completions 組成（見[已儲存的 Completions](/docs/api/stored-completions)）。`limit` 為 1 到 10000。 |
-
-資料最多 10,000 筆，每筆 `item` 都必須符合 eval 的 `item_schema`。資料來源有問題時，建立請求會在任何事情執行前以 `400` 失敗。
-
-建立請求會立刻回傳 `status: "queued"` 的 run，實際工作在背景進行。
-
-```json
-{
-  "id": "evalrun_0a1b2c3d4e5f60718293a4b5",
-  "object": "eval.run",
-  "created_at": 1767225600,
-  "eval_id": "eval_9f8e7d6c5b4a39281716f5e4",
-  "name": "",
-  "model": "local",
-  "status": "queued",
-  "error": null,
-  "report_url": "",
-  "metadata": null,
-  "per_model_usage": [],
-  "per_testing_criteria_results": [
-    { "testing_criteria": "exact", "passed": 0, "failed": 0 }
-  ],
-  "result_counts": { "total": 0, "passed": 0, "failed": 0, "errored": 0 },
-  "data_source": { "type": "completions", "model": "local" }
-}
-```
-
-run 的 `status` 有：`queued`、`in_progress`、`completed`、`canceled`、`failed`。資料逐筆依序處理。伺服器重新啟動時，排隊中或執行中的 run 會被標為失敗（`error.code` 為 `interrupted`），請建立新的 run 重試。`report_url` 一律為空字串。
-
-## Run 與 output item
-
-- `GET /v1/evals/{eval_id}/runs` 接受 `status`、`limit`、`order`（預設 `asc`）與 `after`。
-- `GET /v1/evals/{eval_id}/runs/{run_id}` 回傳 run，含目前的計數與各模型的 token 用量。
-- `POST /v1/evals/{eval_id}/runs/{run_id}/cancel` 取消排隊中或執行中的 run（狀態變為 `canceled`）；已結束的 run 原樣回傳。
-- `DELETE /v1/evals/{eval_id}/runs/{run_id}` 取消並刪除，回傳 `{"object": "eval.run.deleted", "deleted": true, "run_id": ...}`。
-- `GET .../output_items` 列出項目，`status` 可篩選 `pass` 或 `fail`。`GET .../output_items/{output_item_id}` 取得單一項目。
-
-output item 範例：
-
-```json
-{
-  "id": "evalitem_0a1b2c3d4e5f60718293a4b5",
-  "object": "eval.run.output_item",
-  "created_at": 1767225610,
-  "eval_id": "eval_9f8e7d6c5b4a39281716f5e4",
-  "run_id": "evalrun_0a1b2c3d4e5f60718293a4b5",
-  "datasource_item_id": 0,
-  "datasource_item": { "question": "2+2?", "answer": "4" },
-  "sample": {
-    "model": "local",
-    "input": [{ "role": "user", "content": "2+2?" }],
-    "output": [{ "role": "assistant", "content": "4" }],
-    "finish_reason": "stop",
-    "usage": { "prompt_tokens": 14, "completion_tokens": 2, "total_tokens": 16, "cached_tokens": 0 },
-    "error": null
-  },
-  "results": [
-    { "name": "exact", "type": "string_check", "score": 1.0, "passed": true }
-  ],
-  "status": "pass"
-}
-```
-
-所有評分器都通過時 `status` 為 `pass`，至少一個未通過為 `fail`，該筆資料本身出錯（例如樣板引用的欄位不存在，或模型呼叫失敗）則為 `error`，錯誤訊息在 `sample.error`。`error` 項目會計入 `result_counts.errored`，且不會出現在 `pass` / `fail` 的篩選結果中。
-
-## 範例
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
-
-```bash
-curl http://localhost:8000/v1/evals \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "arith",
-    "data_source_config": {
-      "type": "custom",
-      "item_schema": {"type": "object", "properties": {"question": {"type": "string"}, "answer": {"type": "string"}}, "required": ["question", "answer"]},
-      "include_sample_schema": true
-    },
-    "testing_criteria": [
-      {"type": "string_check", "name": "exact", "input": "{{sample.output_text}}", "operation": "eq", "reference": "{{item.answer}}"}
-    ]
-  }'
-
-curl http://localhost:8000/v1/evals/eval_9f8e7d6c5b4a39281716f5e4/runs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "run-1",
-    "data_source": {
-      "type": "completions",
-      "model": "local",
-      "input_messages": {"type": "template", "template": [{"role": "user", "content": "{{item.question}} Answer with just the number."}]},
-      "source": {"type": "file_content", "content": [{"item": {"question": "2+2?", "answer": "4"}}]}
-    }
-  }'
-```
-
-</Tab>
+<Tabs items={["Python", "curl"]}>
 <Tab value="Python">
 
 ```python
@@ -189,7 +21,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
 ev = client.evals.create(
-    name="arith",
+    name="arithmetic",
     data_source_config={
         "type": "custom",
         "item_schema": {
@@ -212,18 +44,16 @@ ev = client.evals.create(
 
 run = client.evals.runs.create(
     ev.id,
-    name="run-1",
     data_source={
         "type": "completions",
-        "model": "local",
+        "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
         "input_messages": {
             "type": "template",
-            "template": [{"role": "user", "content": "{{item.question}} Answer with just the number."}],
+            "template": [{"role": "user", "content": "{{item.question}} Reply with the number only."}],
         },
         "source": {"type": "file_content", "content": [{"item": {"question": "2+2?", "answer": "4"}}]},
     },
 )
-
 while run.status in ("queued", "in_progress"):
     time.sleep(1)
     run = client.evals.runs.retrieve(run.id, eval_id=ev.id)
@@ -231,78 +61,115 @@ print(run.result_counts)
 ```
 
 </Tab>
-<Tab value="JavaScript">
+<Tab value="curl">
 
-```ts
-import OpenAI from "openai";
+```bash
+curl http://localhost:8000/v1/evals \
+  -H "Content-Type: application/json" \
+  -d '{"name": "arithmetic",
+       "data_source_config": {"type": "custom", "include_sample_schema": true,
+         "item_schema": {"type": "object", "properties": {"question": {"type": "string"}, "answer": {"type": "string"}}, "required": ["question", "answer"]}},
+       "testing_criteria": [{"type": "string_check", "name": "exact", "input": "{{sample.output_text}}", "operation": "eq", "reference": "{{item.answer}}"}]}'
 
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "not-needed" });
-
-const ev = await client.evals.create({
-  name: "arith",
-  data_source_config: {
-    type: "custom",
-    item_schema: {
-      type: "object",
-      properties: { question: { type: "string" }, answer: { type: "string" } },
-      required: ["question", "answer"],
-    },
-    include_sample_schema: true,
-  },
-  testing_criteria: [
-    {
-      type: "string_check",
-      name: "exact",
-      input: "{{sample.output_text}}",
-      operation: "eq",
-      reference: "{{item.answer}}",
-    },
-  ],
-});
-
-let run = await client.evals.runs.create(ev.id, {
-  data_source: {
-    type: "completions",
-    model: "local",
-    input_messages: {
-      type: "template",
-      template: [{ role: "user", content: "{{item.question}} Answer with just the number." }],
-    },
-    source: { type: "file_content", content: [{ item: { question: "2+2?", answer: "4" } }] },
-  },
-});
+curl http://localhost:8000/v1/evals/EVAL_ID/runs \
+  -H "Content-Type: application/json" \
+  -d '{"data_source": {"type": "completions", "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+       "input_messages": {"type": "template", "template": [{"role": "user", "content": "{{item.question}} Reply with the number only."}]},
+       "source": {"type": "file_content", "content": [{"item": {"question": "2+2?", "answer": "4"}}]}}}'
 ```
 
 </Tab>
 </Tabs>
 
+建立 run 會立刻回傳，`status` 是 `queued`。它在背景執行，`result_counts` 記錄 `total`、`passed`、`failed`、`errored`。有互動請求時，它的請求會等一下。
+
+## 定義評測
+
+<Endpoint method="POST" path="/v1/evals" />
+
+| 欄位 | 說明 |
+|---|---|
+| `data_source_config` | 必填。`custom` 加上 `item_schema`（每一列的 JSON Schema）。也接受 `stored_completions` 和 `logs`。 |
+| `testing_criteria` | 必填。評分器清單，名稱不可重複。 |
+| `name`, `metadata` | 選填。`metadata` 最多 16 個字串。 |
+
+評分器要用 `{{sample.output_text}}` 讀模型回答時，把 `include_sample_schema` 設成 `true`。
+
+### 評分器
+
+| `type` | 欄位 | 通過條件 |
+|---|---|---|
+| `string_check` | `input`, `reference`, `operation` | 比較成立。`eq`、`ne`、`like`（包含）或 `ilike`（包含，不分大小寫）。 |
+| `text_similarity` | `input`, `reference`, `evaluation_metric`, `pass_threshold` | 相似度達到門檻。 |
+| `score_model` | `model`, `input`, `range`, `pass_threshold` | 評審模型給的分數達到門檻（預設 1）。 |
+| `label_model` | `model`, `input`, `labels`, `passing_labels` | 評審模型選到通過的標籤。 |
+| `yunshu.answer_match` | `input`, `extract` | 從回覆中抽出的答案正確。Yunshu 專有。 |
+
+`text_similarity` 的指標有 `cosine`、`fuzzy_match`、`bleu`、`gleu`、`meteor`、`rouge_1` 到 `rouge_5`、`rouge_l`。它們在本機計算、不用模型，分數和其他工具可能略有差異。模型評分器會被要求回傳 JSON，並驗證格式。
+
+### 比對回覆裡的答案
+
+模型會先解釋再作答時用 `yunshu.answer_match`，由 `extract` 決定找什麼。
+
+| `extract` | 另需欄位 | 檢查內容 |
+|---|---|---|
+| `choice_letter` | `reference` | 選擇題的字母。`letters` 指定可用字母，預設 `ABCD`。 |
+| `last_number` | `reference` | 回覆裡最後一個數字，和 `reference` 最後一個數字相比。 |
+| `contains_any` | `references` | 回覆包含任一字串（不分大小寫）。用字串寫 JSON 清單。 |
+| `python_tests` | `tests`, `entry_point` | 回覆裡的 Python 程式在沙盒中通過 `check(candidate)`。 |
+
+`python_tests` 會執行程式，需要先設定好[程式執行](/docs/guides/code-execution)。沒有 API 金鑰或權杖時，只有本機的請求能用。
+
+評分器欄位可以用 `{{item.field}}` 和 `{{sample.output_text}}`。引用不存在的名稱，那一列就會記為錯誤。
+
+## 指定資料列
+
+run 的 `data_source` 有 `type`：`completions`（先問模型）或 `jsonl`（直接評已有的列），以及 `source`。
+
+| `source.type` | 資料來源 |
+|---|---|
+| `file_content` | `content`，由 `{"item": {...}, "sample": {...}}` 組成的清單。 |
+| `file_id` | 內容相同格式的 JSONL [檔案](/docs/api/files)。 |
+| `stored_completions` | 已儲存的[對話回覆](/docs/api/stored-completions)。可用 `model`、`metadata`、`created_after`、`created_before`、`limit` 篩選。 |
+
+用 `completions` 時要給 `model` 和 `input_messages`：一個訊息 `template`，或像 `item.input` 這樣的 `item_reference`。`sampling_params` 會傳給 Chat Completions。沒給 `model` 就直接評各列自帶的 `sample`。一個 run 最多 10,000 列，資料來源有問題時建立呼叫會回 `400`。
+
+## 查看結果
+
+<Endpoint method="GET" path="/v1/evals/{eval_id}/runs/{run_id}" />
+<Endpoint method="GET" path="/v1/evals/{eval_id}/runs/{run_id}/output_items" />
+
+每個輸出項目有輸入、模型的回答、各評分器的 `score` 和 `passed`，以及 `status`：`pass`、`fail` 或 `error`。`status` 篩選只接受 `pass` 或 `fail`。出錯列的原因在 `sample.error`。
+
+run 的狀態依序是 `queued`、`in_progress`，最後是 `completed`、`canceled` 或 `failed`。重新啟動會把沒做完的 run 標成 `failed`（代碼 `interrupted`），請重新建立一個。
+
+## 管理評測
+
+| 路由 | 作用 |
+|---|---|
+| `GET /v1/evals` | 列出，新的在前。`limit`、`order`、`after`、`order_by`。 |
+| `GET /v1/evals/{eval_id}` | 讀取單一評測。 |
+| `POST /v1/evals/{eval_id}` | 修改 `name` 或 `metadata`。 |
+| `DELETE /v1/evals/{eval_id}` | 連同所有 run 一起刪除。 |
+| `GET /v1/evals/{eval_id}/runs` | 列出 run，也能依 `status` 篩選。 |
+| `POST .../runs/{run_id}/cancel` | 停止排隊中或執行中的 run。 |
+| `DELETE .../runs/{run_id}` | 停止並刪除 run。 |
+| `GET .../output_items/{output_item_id}` | 讀取單一輸出項目。 |
+
+清單每頁最多 100 筆。資料存在 `~/.yunshu/evals`，或 `YUNSHU_EVALS_DIR`。使用 API 金鑰時，每把金鑰只看得到自己的評測。
+
 ## 錯誤
 
-錯誤使用 OpenAI 的格式，code 例如 `invalid_value`、`invalid_type`、`not_found`、`unsupported_value`。
+| 狀態碼 | 何時發生 |
+|---|---|
+| `400` | 欄位錯誤、不支援的評分器或來源類型、資料列不符 `item_schema`、超過 10,000 列。 |
+| `403` | 其他電腦在沒有金鑰時使用 `python_tests`。 |
+| `404` | 找不到 eval、run 或輸出項目，或屬於別的金鑰。 |
 
-| 狀態碼 | 情況 |
-| --- | --- |
-| `400` | 本文不符合 SDK 型別、`data_source_config`、評分器或資料來源類型不支援、JSON Schema 無效、樣板有誤、超過 10,000 筆資料、某筆資料違反 `item_schema`、分頁或篩選值不合法。 |
-| `404` | eval、run、output item 或檔案不存在。 |
+執行途中的問題不會改變 HTTP 狀態碼，會以 `error` 項目或 `failed` 的 run 呈現。不支援 `python` 和 `endpoint` 評分器。
 
-run 執行期間發生的失敗不會改變 HTTP 狀態碼，而是以 `error` 狀態的 output item 呈現，或讓 run 變成 `status: "failed"` 並帶有 `error`。
+## 接下來
 
-## 支援狀況
-
-| 功能 | 狀態 |
-| --- | --- |
-| eval CRUD、run、output item、取消 | <Support status="supported">支援</Support> |
-| 評分器 `string_check`、`text_similarity`、`score_model`、`label_model` | <Support status="supported">支援</Support> |
-| 評分器 `python`、`endpoint`、`multi` | <Support status="unsupported">回傳 400</Support> |
-| run 資料來源 `jsonl` 與 `completions` | <Support status="supported">支援</Support> |
-| run 資料來源 `responses`、`logs` 等 | <Support status="unsupported">回傳 400</Support> |
-| `data_source_config.type: "logs"` | <Support status="partial">可建立 eval，但沒有任何 run 來源會讀取 logs</Support> |
-| 資料平行處理 | <Support status="unsupported">一次處理一筆</Support> |
-| 重新啟動後繼續 run | <Support status="unsupported">被中斷的 run 會標為失敗</Support> |
-| `report_url` | <Support status="unsupported">一律為空</Support> |
-
-## 相關頁面
-
-- [檔案](/docs/api/files)：以 `purpose=evals` 上傳 JSONL 資料。
-- [已儲存的 Completions](/docs/api/stored-completions)：`stored_completions` 來源所讀取的內容。
-- [Chat Completions](/docs/api/chat-completions)：run 使用的取樣路徑。
+- [檔案](/docs/api/files)
+- [儲存的完成結果](/docs/api/stored-completions)
+- [Chat Completions](/docs/api/chat-completions)

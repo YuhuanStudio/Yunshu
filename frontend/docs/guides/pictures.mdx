@@ -1,9 +1,14 @@
 ---
 title: Pictures
-description: Draw, edit and upscale pictures on your Mac with FLUX.2 klein, SeedVR2, Z-Image and Qwen-Image.
+description: Draw, change and enlarge pictures on your Mac with FLUX.2 klein, SeedVR2, Z-Image and Qwen-Image.
 ---
 
-Image models are served on `/v1/images/generations`, `/v1/images/edits` and `/v1/images/variations`, and in **Create** in the console.
+Yunshu draws pictures from your words, changes pictures you give it, and makes small ones larger. It all happens on your Mac.
+
+You can do it in two places:
+
+- **Create → Image** in the console, with all the settings. See [Studio](/docs/guides/studio).
+- The [chat](/docs/guides/chat): name **Image generation** with `@`, or turn the tool on and let the model draw. Use **Edit this picture** to change one.
 
 ## Install
 
@@ -14,57 +19,62 @@ yunshu pull mflux-community/flux2-klein-4b-mflux-q4
 yunshu serve
 ```
 
-```bash
-curl http://127.0.0.1:8000/v1/images/generations \
-  -H 'Content-Type: application/json' \
-  -d '{"model": "flux2-klein-4b-mflux-q4", "prompt": "a paper boat on a pond", "size": "1024x1024"}'
-```
+The second command adds the picture library, which the extra cannot bring by itself. The third downloads FLUX.2 klein, a good model to start with. Then open `http://127.0.0.1:8100/console/`.
 
-## Models
+## Choose a model
 
-| Model | Weights | What it does | Licence |
+| Model | Download | What it does | Licence |
 |---|---|---|---|
-| FLUX.2 klein 4B | `mflux-community/flux2-klein-4b-mflux-q4` (4.6 GB) | generation, edits from up to four pictures | Apache-2.0 |
-| SeedVR2 3B | `numz/SeedVR2_comfyUI`, two files (7.3 GB) | makes a picture larger, no prompt | Apache-2.0 |
-| Z-Image Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit` (5.5 GB) | generation, image to image, mask, ControlNet, LoRA | Apache-2.0 |
-| Qwen-Image 2.1 | `Qwen/Qwen-Image-2.1` (31 GB) | generation, edits, transparency, mask, ControlNet, LoRA | Qwen Research License |
+| FLUX.2 klein 4B | `mflux-community/flux2-klein-4b-mflux-q4` (4.6 GB) | draws, edits with up to four pictures | Apache-2.0 |
+| Z-Image Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit` (5.5 GB) | draws, redraws, mask, control image, LoRA | Apache-2.0 |
+| Qwen-Image 2.1 | `Qwen/Qwen-Image-2.1` (31 GB) | draws, edits, transparency, mask, control image, LoRA | Qwen Research License |
+| SeedVR2 3B | `numz/SeedVR2_comfyUI`, two files (7.3 GB) | makes a picture larger | Apache-2.0 |
 
-A side is at most 2048 px, in multiples of 64. A request the Mac has no memory for is refused with the reason. Klein and SeedVR2 refuse options they do not have instead of ignoring them.
+A mask says which part to redraw. A control image is a sketch, edge or depth map that the picture follows. A LoRA is a small add-on that gives a style or a character.
+
+The licence of Qwen-Image does not allow commercial use without a separate licence.
 
 ## Make a picture larger
 
-SeedVR2 needs only two files of its repository:
+SeedVR2 needs only two files. Download them, then choose **Upscale** in **Create → Image**.
 
 ```bash
 hf download numz/SeedVR2_comfyUI seedvr2_ema_3b_fp16.safetensors ema_vae_fp16.safetensors \
   --local-dir ~/.yunshu/models/seedvr2-3b
 ```
 
-```json
-{"model": "seedvr2-3b", "image": "BASE64_IMAGE", "size": "1024x1024", "softness": 0.4}
+Pick 2, 3 or 4 times, and set **Softness** from 0 to 1. Lower keeps detail sharper. The shape of the source is kept.
+
+## Draw from a program
+
+```bash
+curl http://127.0.0.1:8000/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "flux2-klein-4b-mflux-q4", "prompt": "a paper boat on a pond", "size": "1024x1024"}'
 ```
 
-Send it to `/v1/images/edits`, without `prompt`. The size keeps the source's proportions.
+The answer carries the picture as `b64_json`. Change a picture with `/v1/images/edits`. To enlarge, send it there with `{"model": "seedvr2-3b", "image": "BASE64_IMAGE", "size": "2048x2048", "softness": 0.4}` and no `prompt`. All fields are in the [Images API](/docs/api/images).
 
-Older Z-Image folders named `Z-Image-Turbo-MLX-4bit` are no longer read. The same seed also gives a different picture than in 0.1.x.
+Both sides are between 64 and 2048 pixels, in multiples of 64. A request the Mac has no memory for is refused with the reason.
 
-## Options and limits
+## What each model takes
 
-Qwen-Image 2.1 also accepts up to ten reference images; its Turbo checkpoint defaults to eight steps instead of forty. `enhance_prompt: true` uses the already loaded text/vision encoder to rewrite the prompt. It is off by default, cannot be combined with `control_image`, and is refused by other engines. An old saved encoder without its generation head must be saved again from the original weights.
+A model refuses an option it cannot use, and the console only shows the ones it can.
 
-Klein accepts prompts, size, seed, steps and up to four references. It refuses masks, negative prompts, guidance above 1, ControlNet, LoRA, transparency and custom schedulers. SeedVR2 accepts one source, size, seed and `softness` from 0 to 1; it refuses a prompt, multiple references and steps other than 1.
+- **FLUX.2 klein**: prompt, size, seed, steps and up to four reference pictures. No mask, negative prompt, control image, LoRA or transparency.
+- **Qwen-Image 2.1**: up to ten reference pictures. The Turbo version takes 8 steps by default instead of 40 and no guidance or negative prompt.
+- **SeedVR2**: one picture, size, seed and softness. No prompt.
+- **Qwen-Image-Edit-2511** and **Ming-Image-Design**: recognised, but drawing is refused because their memory need is not known yet.
 
-Qwen-Image-Edit-2511 and Ming-Image-0.1-Design have native declarations for compatibility checks, but drawing is refused until real-weight workspace is measured. Edit-2511 takes one to three references and defaults to 20 steps and guidance 2.5; Ming takes text and transparency, with 12 steps and guidance 1.
+`enhance_prompt: true` on Qwen-Image 2.1 lets the model rewrite your prompt first. It is off unless you ask, and it cannot be combined with a control image.
 
-Native image requests reserve the next measured size envelope plus 10% workspace. An unmeasured size or family is refused. Reference edits use the measured four-reference bound. Chat runs between steps, while a native step or final decode holds the MLX thread; at 2048 px a Klein edit step was observed to hold it for about 16 seconds. This is an observation, not a latency guarantee.
+Write a LoRA into the prompt as `<lora:name:0.7>`, and weigh a word with `(word:1.3)`, on models that take LoRA.
 
-## Streams, files and model folders
+## Share and keep pictures
 
-`stream: true` can deliver a final picture on native generations and edits. These models have no halfway decoder: a positive `partial_images` may yield only the finished image. `embed_metadata` is opt-in; metadata can include the actual prompt and original prompt, so consider that before sharing a file.
+Pictures made in the console are kept in **All works**. **Write settings into the file** stores the prompt and seed inside the picture. Think before you share such a file.
 
-A renamed mflux folder without a root config needs a recognizable family name or `model_index.json`, for example `{"yunshu_image_family":"flux2-klein-4b"}`. Other declared ids include `seedvr2-3b`, `qwen-image-edit-2511` and `ming-image-design`. Undeclared variants are refused.
-
-The [pinned model catalog](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/MFLUX_MODELS.md) lists model variants, download sizes, licences and agreements. Earlier workspace measurements and implementation details remain in the [image reference snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/IMAGE_2026-12-31.md).
+A renamed model folder has to say which model it is. Give it a family name in the folder name, or add a `model_index.json` with `{"yunshu_image_family": "flux2-klein-4b"}`. The other names are in the [model catalog](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/MFLUX_MODELS.md).
 
 {/* BEGIN mflux-surface (written by scripts/dev/mflux_surface.py --doc) */}
 

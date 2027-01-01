@@ -1,143 +1,144 @@
 ---
 title: Server tools
-description: Web search, web fetch and the MCP connector, executed by Yunshu inside the generation loop for Anthropic Messages and OpenAI Responses requests.
+description: Web search, web fetch, remote MCP tools and code execution that Yunshu runs inside one request.
 ---
 
-Some tools in the Anthropic and OpenAI APIs are run by the server, not by your client. Yunshu supports three of them: web search, web fetch (Anthropic only) and a connector that calls remote MCP servers. When a request declares one, Yunshu runs a loop inside the single request: the model generates, calls a server tool, Yunshu executes it (asynchronously, off the model thread, with timeouts), appends the result and generates again, until the model answers without a server tool call. You get one response whose content interleaves the tool blocks and the final text. Every round re-sends the same conversation plus the new turn, so the prefix cache serves the shared prefix and a continuation only prefills the new tokens.
+Server tools are tools that Yunshu runs itself, inside one request. You declare the tool, the model calls it, Yunshu does the work and hands the result back to the model. You get one reply with the tool steps and the final answer.
 
-| Tool | Anthropic Messages | OpenAI Responses |
-| --- | --- | --- |
-| Web search | `web_search_20250305` | `web_search`, `web_search_preview` |
-| Web fetch | `web_fetch_20250910` | not part of the API |
-| MCP connector | `mcp_servers` + `mcp_toolset` | `{"type": "mcp"}` |
+## A first request
 
-The routes are [`POST /v1/messages`](/docs/api/messages) and [`POST /v1/responses`](/docs/api/responses); there is no separate endpoint.
-
-<Callout type="warn">
-Web search with the default providers sends your query text (and your IP address) to third-party search services. Nothing is sent unless a request declares a web search tool and the model calls it. Set `YUNSHU_WEB_SEARCH_PROVIDER=none` to disable search entirely. See [Web search](/docs/guides/web-search).
-</Callout>
-
-## Configuration
-
-Server tools are configured on the server through settings (see [Configuration](/docs/guides/configuration)); the request only declares the tool.
-
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | Search backend: `auto`, `none`, `searxng`, `brave`, `tavily`, `exa`, `serper`, `perplexity`, `ddg_html`, `wikipedia`, `mwmbl`, `mojeek`, `marginalia`. `auto` queries several lightweight and configured providers in parallel and merges the results; `none` disables search. |
-| `YUNSHU_WEB_KEYLESS` | on | Allow the keyless sources in `auto` mode: Wikipedia, plus weather and news feeds. DuckDuckGo HTML needs `YUNSHU_WEB_DDG=1` too. |
-| `YUNSHU_SEARXNG_URL` | unset | Base URL of a self-hosted SearXNG instance (JSON output enabled). Optional. |
-| `YUNSHU_BRAVE_API_KEY`, `YUNSHU_TAVILY_API_KEY`, `YUNSHU_EXA_API_KEY`, `YUNSHU_SERPER_API_KEY`, `YUNSHU_PERPLEXITY_API_KEY`, `YUNSHU_MOJEEK_API_KEY`, `YUNSHU_MARGINALIA_API_KEY` | unset | Keys for the keyed providers. A configured key joins `auto`. |
-| `YUNSHU_WEB_SEARCH_RESULTS` | 5 | Results returned per search call. |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | 4.0 s | Per-provider deadline in `auto` mode. |
-| `YUNSHU_WEB_RESEARCH` | off | Enrich snippets with excerpts from the origin pages (the fetched URLs leave the machine). |
-| `YUNSHU_WEB_FETCH` | on | Serve `web_fetch`. Off: web fetch requests get an `unavailable` error. |
-| `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | off | Let `web_fetch` reach private, loopback and link-local addresses. |
-| `YUNSHU_WEB_FETCH_MAX_BYTES` | 2000000 | Largest body downloaded. |
-| `YUNSHU_WEB_FETCH_TIMEOUT` | 20 s | Per-page deadline. |
-| `YUNSHU_WEB_FETCH_MAX_TEXT_CHARS` | 40000 | Extracted text handed to the model is cut to this length. |
-| `YUNSHU_MCP_CONNECTOR` | on | Serve the MCP connector. |
-| `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` | off | Off: a server named in a request must be public. On: private and loopback MCP servers are reachable. |
-| `YUNSHU_MCP_CONNECTOR_TIMEOUT` | 30 s | Per call (initialize, `tools/list`, `tools/call`). |
-| `YUNSHU_MCP_CONNECTOR_MAX_BYTES` | 8 MiB | Largest single reply from an MCP server. |
-| `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` | 8 | Most generate-run-continue rounds in one request. |
-
-With no usable search provider, a search request does not fail the whole call: the tool result carries an `unavailable` error and the response's `x_yunshu.server_tools` object includes a setup hint. `GET /v1/models` shows the current state of each tool under `yunshu.server_tools` (`web_search.available` and provider, `web_fetch.available`, `mcp_connector.available`).
-
-## Anthropic Messages
-
-### Web search
-
-Declare the tool in `tools`:
-
-```json
-{ "type": "web_search_20250305", "name": "web_search", "max_uses": 3, "allowed_domains": ["docs.python.org"], "user_location": {"type": "approximate", "country": "TW"} }
+```bash
+curl http://localhost:8000/v1/messages \
+  -H 'Content-Type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "max_tokens": 2048,
+    "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}],
+    "messages": [{"role": "user", "content": "When was the latest Python release?"}]
+  }'
 ```
 
-| Field | Status | Description |
-| --- | --- | --- |
-| `max_uses` | supported | After this many calls in one request, further calls return a `max_uses_exceeded` error result. |
-| `allowed_domains`, `blocked_domains` | supported | Filter results by domain (a domain also matches its subdomains). |
-| `user_location` | supported | Passed to the search provider as a location hint. |
-| `response_inclusion` | accepted and ignored | `web_search_20260318` only. Upstream it decides whether the nested `server_tool_use` / `web_search_tool_result` pairs a code-execution call produced while consuming a result come back; a search the model made directly always comes back in full, and every search here is one, so the default is what this server emits. |
-| `cache_control`, `allowed_callers`, `defer_loading` | accepted and ignored | |
+The reply holds the search call, its results and the answer. `usage.server_tool_use.web_search_requests` counts the searches.
 
-The response content interleaves these blocks:
+## Which tools each API has
+
+| Tool | Messages | Responses | Chat Completions |
+|---|---|---|---|
+| web search | `web_search_*` | `web_search`, `web_search_preview` | `web_search_options` |
+| web fetch | `web_fetch_*` | `open_page` inside web search | |
+| remote MCP tools | `mcp_servers` | `{"type": "mcp"}` | `mcp_servers` |
+| code execution | `code_execution_*` | `code_interpreter`, `shell` | |
+| file search | | `file_search` | |
+| image generation | | `image_generation` | |
+
+The Gemini routes accept `googleSearch`, `urlContext` and `codeExecution`. A streamed Gemini reply starts after the tools have finished. `file_search` and `image_generation` are described with [Responses](/docs/api/responses).
+
+Ollama-style `POST /api/web_search` and `POST /api/web_fetch` return results directly, with no model.
+
+## Web search
+
+On Messages:
+
+```json
+{"type": "web_search_20250305", "name": "web_search", "max_uses": 3,
+ "allowed_domains": ["docs.python.org"], "user_location": {"type": "approximate", "country": "TW"}}
+```
+
+| Field | Meaning |
+|---|---|
+| `max_uses` | calls allowed in one request. Further calls return `max_uses_exceeded`. |
+| `allowed_domains`, `blocked_domains` | keep or drop results by domain, subdomains included |
+| `user_location` | a location hint for the search |
+| `response_inclusion`, `cache_control`, `allowed_callers`, `defer_loading` | accepted, no effect |
+
+The reply mixes these blocks with text:
 
 ```json
 [
-  { "type": "server_tool_use", "id": "srvtoolu_...", "name": "web_search", "input": { "query": "python 3.13 release date" } },
-  {
-    "type": "web_search_tool_result",
-    "tool_use_id": "srvtoolu_...",
-    "content": [
-      { "type": "web_search_result", "url": "https://...", "title": "...", "encrypted_content": "...", "page_age": null }
-    ]
-  },
-  {
-    "type": "text",
-    "text": "Python 3.13 was released in October 2024 [1].",
-    "citations": [
-      { "type": "web_search_result_location", "url": "https://...", "title": "...", "encrypted_index": "...", "cited_text": "..." }
-    ]
-  }
+  {"type": "server_tool_use", "id": "srvtoolu_...", "name": "web_search", "input": {"query": "latest Python release"}},
+  {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_...",
+   "content": [{"type": "web_search_result", "url": "https://...", "title": "...", "encrypted_content": "...", "page_age": null}]},
+  {"type": "text", "text": "The latest release is ... [1].",
+   "citations": [{"type": "web_search_result_location", "url": "https://...", "title": "...", "encrypted_index": "...", "cited_text": "..."}]}
 ]
 ```
 
-A failed search returns `content: {"type": "web_search_tool_result_error", "error_code": "..."}` with codes `invalid_tool_input`, `query_too_long` (queries over 400 characters), `too_many_requests`, `max_uses_exceeded` and `unavailable`. `usage.server_tool_use.web_search_requests` counts the calls.
+A failed search is a `web_search_tool_result_error` with `error_code` `invalid_tool_input`, `query_too_long`, `too_many_requests`, `max_uses_exceeded` or `unavailable`. A query may be 400 characters.
 
-### Web fetch
+Citations are made from the `[n]` marks the model writes. A model that writes none gives a reply without citations. `encrypted_content` and `encrypted_index` are not secret. Send them back unchanged to keep the results in the conversation.
 
-```json
-{ "type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 5, "allowed_domains": ["example.com"], "max_content_tokens": 20000 }
+On Responses:
+
+```bash
+curl http://localhost:8000/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "input": "When was the latest Python release?",
+    "tools": [{"type": "web_search", "filters": {"allowed_domains": ["docs.python.org"]}}],
+    "include": ["web_search_call.action.sources"]
+  }'
 ```
 
-`max_uses`, `allowed_domains`, `blocked_domains` and `max_content_tokens` (lowers the text cap to roughly four characters per token) are honored. The result block:
+`filters.allowed_domains` and `user_location` apply. `search_context_size` is accepted and has no effect. The output has `web_search_call` items and `url_citation` annotations. The model can also `open_page` and `find_in_page`. `max_tool_calls` limits the calls; after that the model answers with what it has.
+
+Chat Completions takes the same options inside `web_search_options`. The citations are in `message.annotations`, and `x_yunshu.web_search` lists the queries. A streamed reply reports search progress in `x_yunshu.web_search`. It does not allow `n` above 1 or audio output.
+
+## Web fetch
+
+```json
+{"type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 5,
+ "allowed_domains": ["example.com"], "max_content_tokens": 20000}
+```
+
+All four fields apply. `max_content_tokens` shortens the text to about four characters per token.
+
+The result is a `web_fetch_tool_result` with a `document` block. HTML becomes Markdown, and PDF becomes its text, up to 100 pages. Fetched documents cannot be cited.
+
+The model can only fetch an address that appears in a user message or in an earlier tool result. A failed fetch is a `web_fetch_tool_result_error` with `error_code` `invalid_tool_input`, `url_too_long`, `url_not_in_prior_context`, `url_not_allowed`, `url_not_accessible`, `too_many_requests`, `unsupported_content_type`, `max_uses_exceeded` or `unavailable`. An address may be 250 characters.
+
+## Remote MCP tools
+
+An MCP server offers tools over the network. On Messages:
 
 ```json
 {
-  "type": "web_fetch_tool_result",
-  "tool_use_id": "srvtoolu_...",
-  "content": {
-    "type": "web_fetch_result",
-    "url": "https://example.com/",
-    "retrieved_at": "2026-01-01T00:00:00Z",
-    "content": {
-      "type": "document",
-      "title": "Example Domain",
-      "citations": { "enabled": false },
-      "source": { "type": "text", "media_type": "text/markdown", "data": "..." }
-    }
-  }
+  "mcp_servers": [{"type": "url", "name": "docs", "url": "https://mcp.example.com/mcp", "authorization_token": "<token>"}],
+  "tools": [{"type": "mcp_toolset", "mcp_server_name": "docs", "configs": {"delete_page": {"enabled": false}}}]
 }
 ```
 
-HTML is converted to Markdown; text, JSON and XML types are returned as text. Other content types (including PDF and images) fail with `unsupported_content_type`. Errors come back as `web_fetch_tool_result_error` with `error_code` `url_not_allowed`, `url_not_accessible`, `unsupported_content_type`, `url_too_long` (URLs over 250 characters), `invalid_tool_input`, `too_many_requests`, `max_uses_exceeded` or `unavailable`. `usage.server_tool_use.web_fetch_requests` counts the calls. Fetched content is not citable: the result document has `citations.enabled` false.
+The model sees each tool as `<server>__<tool>`. The reply has `mcp_tool_use` and `mcp_tool_result` blocks. A server entry may also carry `headers` and `tool_configuration` (`enabled`, `allowed_tools`).
 
-### Citations
+On Responses:
 
-Citations on text blocks are built from the `[n]` markers the model writes next to results it used. Each is a `web_search_result_location` with the result's `url` and `title`, a `cited_text` of up to 150 characters taken from the best-matching passage or snippet, and `encrypted_index`. `encrypted_content` and `encrypted_index` are opaque envelopes that let a later request replay the results; a local server has nothing to hide from its own client, so they are not encrypted. `page_age` is whatever the provider returns and is often `null`. Whether the model writes `[n]` markers depends on the model, so a small model may answer from search results without producing citations. Document citations are a different feature, described on [Messages](/docs/api/messages).
+```json
+{
+  "tools": [{"type": "mcp", "server_label": "docs", "server_url": "https://mcp.example.com/mcp",
+             "authorization": "<token>", "allowed_tools": ["search"], "require_approval": "never"}]
+}
+```
 
-### pause_turn
+`require_approval` defaults to `"always"`. The model's call then stops at an `mcp_approval_request` item. Send an `mcp_approval_response` with `approval_request_id` and `approve` in the next request, together with `previous_response_id`. OpenAI's `connector_id` is not supported.
 
-If the loop reaches `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` rounds and the model is still calling server tools, the message ends with `stop_reason: "pause_turn"`. Send the response content back as an assistant turn to continue.
+An address in a request must be public, unless `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` is on. An unreachable server is a `400` on Messages and a `424` on Responses.
 
-### Code execution
+### Servers you have already configured
 
-`code_execution_20250522`, `_20250825`, `_20260120` and `_20260521` run on this machine inside Anthropic's sandbox-runtime. Off by default: set `YUNSHU_CODE_EXECUTION=1` and install `@anthropic-ai/sandbox-runtime` (Node 22.12 or newer). Off, a request that declares the tool gets a `400`; on without the runtime, a `503`; a command never runs unsandboxed. The response has `*_tool_result` blocks and a `container` to pass back. The sandbox writes only inside its container, cannot read your home, and has no network unless `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` lists hosts.
+Name a server [you configured](/docs/guides/remote-mcp) instead of sending its address and secrets. On Chat Completions:
 
-| Version | Sub-tools | Python interpreter |
-| --- | --- | --- |
-| `20250522` | `code_execution` (Python) | fresh process per call |
-| `20250825` | `bash_code_execution`, `text_editor_code_execution` (plus `code_execution` when a client tool lists a code-execution caller) | fresh process per call |
-| `20260120`, `20260521` | all three | one process per container: variables persist between calls (REPL state) |
+```json
+{"mcp_servers": ["design"]}
+```
 
-Files written to `$OUTPUT_DIR` by bash, and files a Python cell creates, come back as Files API ids. **Programmatic tool calling:** a client tool with `"allowed_callers": ["code_execution_20260120"]` becomes an `async` Python function in the interpreter. When the code awaits it the turn ends with `stop_reason: "tool_use"` and one `tool_use` block per call, each with `caller: {type, tool_id}`; send the tool results back with the `container` and the response continues with the `code_execution_tool_result`. The model's own history holds only the code call and its final result. A paused cell waits 270 seconds for the answer. See the [guide](https://github.com/yuhuanowo/Yunshu/blob/main/docs/guides/CODE_EXECUTION.md).
+On Messages send `"mcp_servers": [{"type": "url", "name": "design"}]`, on Responses `server_label` without `server_url`. This needs admin rights.
 
-### OpenAI code interpreter, shell and containers
+The server's own settings decide which tools run without approval, and a request cannot add to them. Responses can ask for approval. Messages and Chat Completions leave out the tools that need it and say so in the answer.
 
-With the same setting, OpenAI Responses requests can declare `{"type": "code_interpreter", "container": {"type": "auto"}}` (or a container id) and the hosted `{"type": "shell", "environment": {"type": "container_auto"}}` (or `container_reference`). The response has `code_interpreter_call` items (`code`, `container_id`, `outputs` with `include: ["code_interpreter_call.outputs"]`), `shell_call` / `shell_call_output` items, the streaming events `response.code_interpreter_call.*`, `response.code_interpreter_call_code.*`, `response.shell_call_command.*` and `response.shell_call_output_content.*`, and `container_file_citation` annotations for files the code made. Python state persists inside the container; `previous_response_id` reuses it. A `shell` tool with a `local` environment is run by your client.
+## Code execution
 
-The containers behind them have the OpenAI containers API. `expires_after` is the idle lifetime (capped by `YUNSHU_CODE_EXECUTION_TTL_MIN`), `memory_limit` a ceiling under `YUNSHU_CODE_EXECUTION_MEMORY_MB`, and `network_policy` can only narrow `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW`. Files are at `/mnt/data/<name>`.
+`code_execution_*` on Messages and `code_interpreter` or `shell` on Responses run code in a sandbox. It is off until you [turn it on](/docs/guides/code-execution). The containers can also be managed directly:
 
 <Endpoint method="POST" path="/v1/containers" />
 <Endpoint method="GET" path="/v1/containers" />
@@ -149,116 +150,38 @@ The containers behind them have the OpenAI containers API. `expires_after` is th
 <Endpoint method="GET" path="/v1/containers/{container_id}/files/{file_id}/content" />
 <Endpoint method="DELETE" path="/v1/containers/{container_id}/files/{file_id}" />
 
-### Configured servers in a conversation
+## When the loop stops
 
-Select a configured server by name, without sending its URL or credentials:
+A request may take 8 rounds of tool calls. The last round runs without server tools, so the model answers from what it has. Change it with `YUNSHU_SERVER_TOOL_MAX_ITERATIONS`. If a Messages reply still ends with `stop_reason: "pause_turn"`, send it back as an assistant turn to continue.
 
-```json
-{"mcp_servers":["design"]}
-```
+One tool call is cut off after 300 seconds (`YUNSHU_SERVER_TOOL_DEADLINE`). The model is told, and the request goes on.
 
-That is the Chat Completions extension. Responses uses `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]`; Messages uses `"mcp_servers":[{"type":"url","name":"design"}]`. Streaming and non-streaming use the existing loops, together with web search and client function tools. Only an admin key or the local operator can borrow configured servers, and the outward/LAN tools gate still applies.
+## Who may use them
 
-Set `allowed_tools` to limit discovery and execution. `auto_approve` is the operator's ceiling (default: none); a request cannot widen it. Responses asks with `mcp_approval_request`. Messages and Chat withhold tools that need approval and explain that in the answer. Plain client functions remain client-side.
+With no token or API key, other computers on your network cannot use MCP servers or code execution, and cannot spend your search keys. `YUNSHU_OPEN_LAN_TOOLS=1` allows them.
 
-`max_concurrent_calls` defaults to 4 and is shared across requests using a configured server. `max_result_chars` defaults to 16000 characters of each result in model context; an omission notice gives the count and points to the full original or a narrower tool query. URL servers use 16000 characters too (previously 100000) and 4 simultaneous calls per server per request. Clients receive full original content and the complete `result` payload in `mcp_call` / `mcp_tool_result`; Chat carries the MCP items under `x_yunshu.mcp`, including result chunks while streaming. The HTTP transport's separate default reply limit is 8 MiB.
+<Callout type="warn" title="Web pages can try to steer the model">
+Search results and fetched pages are text written by strangers. The model reads them and may follow instructions in them. Be careful when a request also has tools that change things.
+</Callout>
 
-Work that takes minutes is usually started by one tool and asked about with another. When the model asks a read-only tool the same question again and the last answer said that the work is still running, Yunshu does the waiting: it asks again every 5 to 15 seconds and answers the model when the state changes, or after four minutes at most. `min_interval_s`, such as `{"poll":15}`, sets a longer interval. An unknown result says the action “may have been carried out and charged” and the loop does not resend it. A server's `isError` text, including missing permissions or rate limits in HTTP 200 replies, reaches the client unchanged. Streams keep sending events while tools run, about every 10 seconds.
+## Settings
 
-Ollama and Gemini use a single-round pipeline that does not enter this loop. Realtime session tools only emit client function calls; they do not execute MCP tools.
+| Setting | Default | Meaning |
+|---|---|---|
+| `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | see [Web search](/docs/guides/web-search); `none` disables it |
+| `YUNSHU_WEB_FETCH` | on | allow web fetch |
+| `YUNSHU_MCP_CONNECTOR` | on | allow remote MCP tools |
+| `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` | off | allow local MCP addresses from a request |
+| `YUNSHU_MCP_CONNECTOR_TIMEOUT` | `30` s | time for one MCP call |
+| `YUNSHU_MCP_CONNECTOR_MAX_BYTES` | 8 MiB | largest MCP reply |
+| `YUNSHU_CODE_EXECUTION` | off | allow code execution |
+| `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` | `8` | tool rounds per request |
+| `YUNSHU_SERVER_TOOL_DEADLINE` | `300` s | time for one tool call |
 
-### MCP connector
+`GET /v1/models` reports under `yunshu.server_tools` whether search, fetch and MCP are available.
 
-Declare remote MCP servers in the top-level `mcp_servers` and, optionally, one `mcp_toolset` entry per server in `tools`:
+## Next
 
-```json
-{
-  "mcp_servers": [
-    { "type": "url", "name": "docs", "url": "https://mcp.example.com/mcp", "authorization_token": "secret" }
-  ],
-  "tools": [
-    { "type": "mcp_toolset", "mcp_server_name": "docs", "default_config": { "enabled": true }, "configs": { "dangerous_tool": { "enabled": false } } }
-  ]
-}
-```
-
-| Field | Status | Description |
-| --- | --- | --- |
-| `mcp_servers[].name`, `url` | supported | Name required; omit URL to borrow a configured server. |
-| `mcp_servers[].authorization_token` | supported | Sent as a bearer token. |
-| `mcp_servers[].headers` | extension | Extra request headers. |
-| `mcp_servers[].tool_configuration` | supported | The earlier beta form: `enabled` and `allowed_tools`. |
-| `mcp_toolset.default_config.enabled`, `configs.{tool}.enabled` | supported | Enable or disable tools. |
-| `defer_loading`, `cache_control` in a toolset | accepted and ignored | |
-
-The gateway connects when the request starts (streamable HTTP, falling back to the older HTTP+SSE transport), lists the tools and shows the enabled ones to the model as `<server>__<tool>`. A tool call produces `mcp_tool_use` (with `server_name`) and `mcp_tool_result` (with `is_error` and text `content`). Model context is bounded as described above; clients receive the original result. Calls in the same turn run concurrently. Tools of configured servers that need approval are withheld. An unreachable server is a `400 invalid_request_error`.
-
-## OpenAI Responses
-
-### Web search
-
-```json
-{ "type": "web_search", "filters": { "allowed_domains": ["docs.python.org"] }, "user_location": {"type": "approximate", "country": "TW"}, "search_context_size": "medium" }
-```
-
-`filters.allowed_domains` and `user_location` are honored; `search_context_size` is accepted and has no effect. The model can also open a page and search inside it (the actions `open_page` and `find_in_page`). The output contains a `web_search_call` item (`action` with `type`, `query`; `status` `completed` or `failed`) followed by a `message` whose `output_text` carries `url_citation` annotations (`start_index`, `end_index`, `url`, `title`) built from the model's `[n]` markers. Add `include: ["web_search_call.action.sources"]` to list the result URLs in `action.sources`. `max_tool_calls` caps the number of searches; calls past the cap fail with a message the model sees.
-
-### The mcp tool
-
-```json
-{
-  "type": "mcp",
-  "server_label": "docs",
-  "server_url": "https://mcp.example.com/mcp",
-  "authorization": "secret",
-  "allowed_tools": ["search"],
-  "require_approval": "never"
-}
-```
-
-| Field | Status | Description |
-| --- | --- | --- |
-| `server_label`, `server_url` | supported | Label required; omit URL to borrow a configured server. |
-| `authorization`, `headers` | supported | Credentials for the MCP server; they are not echoed back in the response `tools`. |
-| `allowed_tools` | supported | A list of names, or `{"tool_names": [...]}`. |
-| `require_approval` | supported | `"never"` runs tools immediately. The default (`"always"`), or an object listing `never.tool_names`, makes the model's call stop at an `mcp_approval_request` item; send an `mcp_approval_response` item (`approval_request_id`, `approve`, `reason`) in the next request (with `previous_response_id`) to run or refuse it. |
-| `connector_id` | not supported | OpenAI-hosted connectors are a `400` (`unsupported_connector`); pass the server URL instead. |
-
-The first response for a server includes an `mcp_list_tools` item; a later request that carries that item (or a stored response that has it) skips the listing. Calls appear as `mcp_call` items with `arguments`, `output`, `error` and `approval_request_id`. An unreachable server is a `424` with code `external_connector_error`.
-
-## Network safety
-
-- `web_fetch` resolves the hostname itself and refuses private, loopback and link-local addresses, including cloud metadata addresses, before connecting, and again for every redirect (at most 5, each re-validated). The connection is pinned to the validated address, so a DNS answer cannot change between the check and the request. Cookies are not sent. `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1` lifts the restriction.
-- Image and PDF `url` sources on Messages are checked the same way.
-- URL MCP servers block private and loopback addresses by default; `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE=1` permits them. Configured servers can reach operator-configured local addresses under the admin and outward gates.
-- Search queries and fetched pages are model-controlled input. Fetched text reaches the model as tool output, so a page can try to steer it; treat server tools as you would any tool that reads the open web.
-
-## Limits and what is not supported
-
-- The hosted memory tool and OpenAI-hosted connectors are not available. Responses `file_search` (over uploaded files) and `image_generation` do run here; see [Responses](/docs/api/responses). Code execution (Anthropic `code_execution_*`, OpenAI `code_interpreter` and hosted `shell`) is opt-in (see above); OpenAI `programmatic_tool_calling` and container skills are not implemented.
-- `web_fetch` does not read PDFs or images and cannot execute JavaScript.
-- Web search quality depends on the provider you configure; the keyless defaults are best effort.
-- The Responses API has no web fetch tool; use an `mcp` fetch server or the Anthropic route.
-- Client tools (`custom`, `local_shell`, `tool_search`, `computer`) and function tools can be combined with server tools in one Responses request; a client tool call is returned to your client.
-- `background: true` works with `web_search` and `mcp` in a Responses request.
-
-## Support
-
-| Feature | Status |
-| --- | --- |
-| Anthropic `web_search_20250305` | <Support status="supported">supported</Support> |
-| Anthropic `web_fetch_20250910` | <Support status="supported">supported (text, HTML)</Support> |
-| Anthropic `mcp_servers` + `mcp_toolset` | <Support status="supported">supported</Support> |
-| Responses `web_search` / `web_search_preview` | <Support status="supported">supported</Support> |
-| Responses `mcp` tool, approvals | <Support status="supported">supported</Support> |
-| Responses `connector_id` connectors | <Support status="unsupported">not supported</Support> |
-| `pause_turn` for long loops | <Support status="supported">Anthropic only</Support> |
-| Web fetch citations, PDF fetch | <Support status="unsupported">not supported</Support> |
-
-## Related
-
+- [Web search and fetch](/docs/guides/web-search)
 - [Messages](/docs/api/messages)
 - [Responses](/docs/api/responses)
-- [Web search guide](/docs/guides/web-search)
-- [Configuration](/docs/guides/configuration)
-- [Agents](/docs/guides/agents)

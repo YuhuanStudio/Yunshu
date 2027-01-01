@@ -1,11 +1,11 @@
 ---
 title: Audio
-description: OpenAI-style speech-to-text, translation and text-to-speech endpoints, plus local custom voices, served by mlx-audio models.
+description: Turn speech into text and text into speech on your Mac with the OpenAI audio routes.
 ---
 
-The audio routes follow the OpenAI `/v1/audio/*` dialect. Transcription and translation take a multipart upload and return JSON or subtitle text. Speech synthesis takes JSON and returns encoded audio, or a Server-Sent Events stream of raw PCM chunks. Yunshu adds local custom voices (consent plus voice enrollment) on top.
+These routes turn speech into text and text into speech on your Mac. They follow OpenAI's audio API, so OpenAI clients work with them.
 
-Audio models come from the optional `audio` extra (`pip install "yunshu[audio]"`, backed by `mlx-audio`). The model you request must be a loaded audio model of the right kind (ASR for transcription, TTS for speech); otherwise the server answers `404` with a message that names the modality mismatch.
+You need the audio packages (`pip install "yunshu[audio]"`), a speech-to-text model such as Whisper or Qwen3-ASR, and a text-to-speech model such as Kokoro or Qwen3-TTS. If you serve one model, every request goes to it. If you serve several, `model` picks one and loads it when needed. Keys work as on [every route](/docs/api/overview).
 
 <Endpoint method="POST" path="/v1/audio/transcriptions" />
 <Endpoint method="POST" path="/v1/audio/translations" />
@@ -13,289 +13,220 @@ Audio models come from the optional `audio` extra (`pip install "yunshu[audio]"`
 <Endpoint method="POST" path="/v1/audio/speech/stream" />
 <Endpoint method="GET" path="/v1/audio/voices" />
 <Endpoint method="POST" path="/v1/audio/voices/preview" />
-<Endpoint method="POST" path="/v1/audio/voices" />
 <Endpoint method="POST" path="/v1/audio/voice_consents" />
+<Endpoint method="POST" path="/v1/audio/voices" />
+<Endpoint method="DELETE" path="/v1/audio/voices/{voice_id}" />
+<Endpoint method="DELETE" path="/v1/audio/voice_consents/{consent_id}" />
 
-<Callout type="info">
-Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. Send `Authorization: Bearer <token or key>` (or `x-api-key`). With neither a token nor keys, inference routes such as these are open on the bound address.
-</Callout>
+## Try it
 
-## Model selection
+Make a sound file, then read it back.
 
-- In single-model mode (`yunshu serve` with one model) the served model is used; the `model` field is advisory.
-- In multi-model mode an audio request loads the model it names, as a chat request does.
-- With several audio engines loaded, the engine whose id matches `model` (case-insensitive) is used.
+```bash
+curl http://localhost:8000/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"model": "mlx-community/Kokoro-82M-bf16", "input": "Hello from my Mac.", "voice": "alloy", "response_format": "wav"}' \
+  -o hello.wav
 
-Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet`, `qwen2_audio` and any `model_type` containing `asr` (Cohere Transcribe 2 and Transcribe 2 Nano are `cohere_asr_v2`); TTS families are `qwen3_tts`, `kokoro` and `chatterbox` (plus names containing `tts`). Which individual checkpoints work is decided by the installed `mlx-audio`; see [Models](/docs/getting-started/models).
+curl http://localhost:8000/v1/audio/transcriptions \
+  -F file=@hello.wav \
+  -F model=mlx-community/whisper-small-mlx
+```
 
-## Transcriptions
+The second command answers:
+
+```json
+{ "text": " Hello from my Mac.", "language": "en", "segments": [ ... ], "duration": 1.6 }
+```
+
+## Turn speech into text
 
 `POST /v1/audio/transcriptions` takes `multipart/form-data`.
 
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `file` | file | yes | Audio or video upload, at most 25 MB. Audio: `.wav .mp3 .ogg .flac .m4a .webm .aac`. Video: `.mp4 .mkv .avi .mov .wmv .ts .mts` (the audio track is extracted in process with PyAV). | supported |
-| `model` | string | yes | ASR model id. Empty string is rejected with `400`. | supported |
-| `language` | string | no | Language hint passed to the model. Cohere Transcribe 2 / Nano take 14 codes (`ar de el en es fr it ja ko nl pl pt vi zh`; `zh-CN` style codes are reduced to `zh`) and answer `400` for another one; with no `language` they detect it and return it as `language`. | supported |
-| `response_format` | string | no | `json` (default), `text`, `srt`, `vtt`, `verbose_json`. Anything else returns `400`. | supported |
-| `prompt` | string | no | Text prompt passed to the model. | supported |
-| `temperature` | number | no | 0 to 1. Omitted means the model uses its own default (Whisper: its fallback schedule 0.0 to 1.0). | supported |
-| `seed` | integer | no | Seeds the sampling of Whisper's temperature fallback (default 0), so the same audio and settings always give the same transcript. | extension |
-| `stream` | boolean | no | `true` answers `text/event-stream` with a `transcript.text.delta` event and a `transcript.text.done` event, as the official streaming transcription does. Only with `response_format` `json` or `text`. | supported |
-| `timestamp_granularities` | list of string | no | Pass `word` to request word timestamps. Both `timestamp_granularities` and the SDK spelling `timestamp_granularities[]` are accepted. | supported |
-
-`stream=true` sends the events as the model finishes, not while it works: these ASR models transcribe a whole uploaded file in one pass, so the single `transcript.text.delta` carries the complete transcript. There are no partial transcripts to send.
-
-A clip whose loudest sample is below -60 dBFS (digital silence or noise far under any speech) returns an empty `text` without running the model, and without loading it when it is not loaded yet. Quiet speech is transcribed: the test looks at the peak of the whole clip, and the quietest real speech in the 28 test clips peaks at -42 dBFS.
-
-### Response formats
-
-| `response_format` | Content-Type | Body |
-| --- | --- | --- |
-| `json` | `application/json` | `{"text", "language"}` plus `segments` and `duration` when the model produced them |
-| `verbose_json` | `application/json` | `text`, `language`, `task: "transcribe"`, `duration`, `segments` (padded to the OpenAI segment schema with neutral defaults for fields the model did not emit), and `words` when available |
-| `text` | `text/plain` | Plain transcript |
-| `srt` | `text/plain` | SubRip subtitles built from the segments |
-| `vtt` | `text/vtt` | WebVTT subtitles built from the segments |
-
-`srt` and `vtt` need segment timestamps. If the model returns no segments, the subtitle body is empty.
-
-## Translations
-
-`POST /v1/audio/translations` decodes speech into English text. It accepts `file`, `model`, `response_format` (same five values) , `prompt` and `temperature`. It has no `language` field.
-
-Translation is a Whisper capability. If neither the loaded model path nor the requested id contains `whisper`, the server returns `501`:
-
-```json
-{
-  "error": {
-    "message": "The loaded ASR model does not support translation (Whisper-only). Load a Whisper model for /v1/audio/translations, or use /v1/audio/transcriptions followed by an LLM translation step.",
-    "type": "server_error",
-    "param": null,
-    "code": null
-  }
-}
+```bash
+curl http://localhost:8000/v1/audio/transcriptions \
+  -F file=@meeting.m4a \
+  -F model=mlx-community/whisper-small-mlx \
+  -F response_format=srt
 ```
 
-`json` returns `{"text": ...}`. `verbose_json` adds `task: "translate"`, `language: "english"`, `duration` and `segments`. `text`, `srt` and `vtt` return plain text bodies (`text/plain` for all three here).
-
-## Speech
-
-`POST /v1/audio/speech` accepts a JSON body (or `multipart/form-data` with the same field names). It returns the audio bytes with a `Content-Disposition: attachment; filename=speech.<ext>` header.
-
-The upstream API caps `input` at 4096 characters. Nothing here meters a request per client, so the local limit is wider — 32768 characters, after which long text is split into `segment_size` pieces and synthesized in order — and a request that fits here may be refused upstream.
-
-**The upstream shapes have end dates.** The speech models behind this route are scheduled to shut down on **2027-01-06**, and `/v1/audio/translations` on **2027-02-26** (the upstream deprecations page). These routes are served here as a local API on whatever model is loaded, so a client keeps working past those dates.
-
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `model` | string | yes | TTS model id. | supported |
-| `input` | string | yes | Text to speak. Non-empty, at most 32768 characters. | supported |
-| `voice` | string or object | no | Voice name (default `alloy`), or `{"id": "voice_..."}` for a custom voice enrolled through `POST /v1/audio/voices`. Built-in names reported by `GET /v1/audio/voices`; a model that has none of its own lists none. | supported |
-| `response_format` | string | no | `mp3`, `opus`, `aac`, `flac`, `wav`, `pcm`. The default is `mp3`, as in the OpenAI API. `format` is accepted as an alias. | supported |
-| `speed` | number | no | 0.25 to 4.0, default 1.0. | supported |
-| `temperature` | number | no | 0 to 2. | supported |
-| `instruct` | string | no | Free-form voice description for VoiceDesign-style models. When omitted, a short description is derived from the voice name. | extension |
-| `top_k` | integer | no | Unset: the model's own value. A model without it answers `400`. | extension |
-| `top_p` | number | no | 0–1. Unset: the model's own value. A model without it answers `400`. | extension |
-| `repetition_penalty` | number | no | 0–2. Unset: the model's own value. A model without it answers `400`. | extension |
-| `max_tokens` | integer | no | 1–32768. Unset: the model's own value. A model without it answers `400`. | extension |
-| `ref_audio` | string | no | Reference recording for cloning: a file under `YUNSHU_MEDIA_DIR`, by absolute path or relative to that folder. Other paths need `YUNSHU_ALLOW_LOCAL_FILES=1`; URI schemes and `..` are refused. Cannot be combined with a custom `voice`. | extension |
-| `ref_text` | string | no | Transcript of the reference recording. | extension |
-| `language` | string | no | Language code for multilingual models. | extension |
-| `seed` | integer | no | Random seed. | extension |
-| `segment_size` | integer | no | 50 to 2000, default 300. Only used by the streaming route. | extension |
-| `instructions` | string | no | How to speak; the same field as `instruct`. Sending both with different text is a `400`. | supported |
-| `stream_format` | string | no | `audio` (default) or `sse`. | supported |
-
-### Output formats
-
-The engine produces WAV. Other formats are encoded in process with PyAV (the `audio` extra; no system `ffmpeg`):
-
-| `response_format` | Content-Type | Notes |
-| --- | --- | --- |
-| `wav` | `audio/wav` | No transcoding. |
-| `pcm` | `audio/L16; rate=<sample rate>; channels=<n>` | Raw 16-bit little-endian samples with the WAV header stripped; done in Python. |
-| `mp3` | `audio/mpeg` | LAME encoder. |
-| `opus` | `audio/ogg` | Ogg-encapsulated Opus; 8, 12, 16, 24 or 48 kHz (the nearest to the engine's rate). |
-| `aac` | `audio/aac` | ADTS stream. |
-| `flac` | `audio/flac` | Lossless. |
-
-If a format cannot be produced (PyAV of the `audio` extra is missing, or the encoder fails), the request fails with `503` and says why; you never get WAV bytes under another name. Video transcription reads the audio track with PyAV; a video without audio, or a file that cannot be decoded, fails with `415`.
-
-## Speech streaming
-
-`POST /v1/audio/speech/stream` takes the same JSON body and responds with `text/event-stream`. Response headers include `X-Audio-Format: pcm-s16le` and `X-Sample-Rate: <rate>`. Compressed formats are not available while streaming: chunks are always raw 16-bit PCM, and `response_format` is validated but otherwise has no effect.
-
-Long input is split into segments of `segment_size` characters and synthesized one after another. Events, in order:
-
-| Event `type` | Fields | When |
-| --- | --- | --- |
-| `header` | `wav_header` (base64), `sample_rate` | First event. The WAV header declares unknown length. |
-| `audio` | `audio` (base64 PCM16), `text`, `segment` | One per audio chunk. |
-| `done` | none | After the last segment. |
-| `cancelled` | none | The request was cancelled, for example through `POST /v1/cancel`. |
-| `error` | `error.message`, `error.type` | Synthesis failed part-way. |
-
-The stream ends with `data: [DONE]` after `done` or `error`. A `cancelled` event ends the stream without `[DONE]`.
-
-## Listing voices
-
-`GET /v1/audio/voices` returns `{"object": "list", "data": [...]}`: the voices of the loaded speech model, then your saved voices. `?model=NAME` lists one model's voices, also while it is not loaded, and the voices of a chat model that speaks its answers (MiniCPM-o, Qwen3-Omni). `id` and `object` are the OpenAI fields; the rest is added and left out when not known.
-
-| Field | Meaning |
-| --- | --- |
-| `model`, `name` | The model and a display name. |
-| `kind` | `builtin`, `reference` (speaks after a recording the model ships), `preset` (a description given to a VoiceDesign model) or `custom`. |
-| `aliases` | Other names the engine takes for this voice (OpenAI's, such as `alloy`). |
-| `languages`, `speaks` | BCP-47 tags: the voice's own language, and every language a many-tongued voice speaks. |
-| `gender`, `grade`, `dialect`, `description` | What the maker's documents say (`source` links them). `description` is `{"code", "text"}`. |
-| `pitch` | `{"band": "low" \| "medium" \| "high", "hz", "measured": true}`: measured from the sound. |
-| `preview` | Whether a sample can be made. |
-
-A model whose speaker is sampled or cloned (Fish S2 Pro, VoxCPM, Qwen3-TTS Base) lists no built-in voices.
-
-## Hearing a voice
-
-`POST /v1/audio/voices/preview` takes `{"model", "voice", "language"}` and answers a WAV file: the model says one fixed sentence in that voice and language. The sample is kept in memory, so the next request answers at once (`X-Yunshu-Preview: cached`).
-
-A model that is not loaded is loaded when it is small (up to 2 GiB with its working room) and nothing has to be unloaded. Otherwise the answer is `409` with `error.code: "preview_needs_load"` and `error.x_yunshu` (`needed_bytes`, `would_unload`); send `"load": true` to go ahead. While a Realtime talk is open the answer is `409 live_talk_running` for a sample not yet made. A saved voice is played through the model, by the key that owns it.
-
-## Custom voices
-
-Custom voices are local. A recording is stored in the bounded Files store, so Files quota and expiry apply to it, see [Files](/docs/api/files). Enrollment records a consent recording; it does not verify who is speaking.
-
-1. `POST /v1/audio/voice_consents` creates a consent record.
-2. `POST /v1/audio/voices` creates a voice that references the consent.
-3. Use `"voice": {"id": "voice_..."}` in a speech request.
-4. `DELETE /v1/audio/voices/{id}` removes a saved voice and its recording. `DELETE /v1/audio/voice_consents/{id}` withdraws a consent: voices created with it can no longer be used.
-
-`POST /v1/audio/voice_consents` takes `multipart/form-data`:
-
-| Parameter | Type | Required | Description |
+| Field | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `name` | string | yes | 1 to 256 characters. |
-| `language` | string | yes | Up to 64 characters. |
-| `recording` | file | yes | Audio, at most 10 MiB and at most 60 seconds once decoded. MIME type must be one of `audio/mpeg`, `audio/wav`, `audio/x-wav`, `audio/ogg`, `audio/aac`, `audio/flac`, `audio/webm`, `audio/mp4`. |
+| `file` | file | required | The recording, up to 25 MB. |
+| `model` | string | required | The speech-to-text model. |
+| `language` | string | detected | Tells the model the spoken language, such as `en`. |
+| `prompt` | string | none | Names and terms to expect. A model that takes no hint answers `400`. |
+| `response_format` | string | `json` | `json`, `text`, `srt`, `vtt` or `verbose_json`. |
+| `temperature` | number | model's own | `0` to `1`. |
+| `seed` | integer | fixed | Seeds the sampling a model may fall back to. |
+| `timestamp_granularities[]` | list | none | Send `word` to get word times in `verbose_json`. |
+| `stream` | boolean | `false` | Only with `json` or `text`. |
 
-It returns `{"object": "audio.voice_consent", "id": "cons_...", "name", "language", "created_at"}`.
+The server reads WAV, MP3, Ogg, FLAC, M4A, WebM and AAC. It also takes MP4, MKV, MOV, AVI, WMV and TS video and reads the sound track. A silent recording gives an empty `text`.
 
-`POST /v1/audio/voices` takes `multipart/form-data`:
+These fields of OpenAI's are refused with `400`: `include`, `known_speaker_names`, `known_speaker_references`, `keywords`, `languages`, and any `chunking_strategy` other than `auto`.
 
-| Parameter | Type | Required | Description |
-| --- | --- | --- | --- |
-| `name` | string | yes | 1 to 256 characters. |
-| `consent` | string | yes | A `cons_...` id from the previous step. |
-| `audio_sample` | file | yes | Same limits as `recording` above. |
-| `type` | string | no | Only `audio_sample` is supported. Any other value returns `400` (prompt-designed voices are not supported). |
-| `ref_text` | string | no | Transcript of the sample, up to 32768 characters. |
+### What you get back
 
-It returns `{"object": "audio.voice", "id": "voice_...", "name", "type": "audio_sample", "created_at"}`. Enrollment decodes the sample with `soundfile` (part of the audio extra); an undecodable sample returns `400`, and a missing dependency returns `503`.
+- `text`: the transcript.
+- `language`: the language, or `und` when unknown.
+- `segments` and `duration`: timed parts and the length in seconds, when there are any.
+- `verbose_json` adds `task`, and `words` when you asked for word times. Each segment has all of OpenAI's fields. Values the model does not produce, such as `avg_logprob`, are `0`.
+- `text` answers plain text. `srt` and `vtt` answer subtitles.
 
-Using a custom voice requires a TTS model that supports reference audio. Otherwise the speech request returns `400`. Qwen3-TTS must be a Base model and needs a transcript, from `ref_text` at enrollment or in the speech request; CustomVoice and VoiceDesign variants are rejected.
+### Streaming
 
+With `stream=true` the answer is a stream with the events `transcript.text.delta` and `transcript.text.done`. The server finishes the whole file first, so one `delta` carries all the text.
 
-## Examples
+## Translate speech into English
 
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+`POST /v1/audio/translations` takes the same kind of upload and answers in English. Only Whisper models can do this. Any other model answers `501`.
 
 ```bash
-# Transcribe
-curl http://localhost:8000/v1/audio/transcriptions \
-  -F file=@meeting.wav \
-  -F model=local \
-  -F response_format=verbose_json \
-  -F "timestamp_granularities[]=word"
-
-# Speak (WAV)
-curl http://localhost:8000/v1/audio/speech \
-  -H "Content-Type: application/json" \
-  -d '{"model": "local", "input": "Hello from Yunshu.", "voice": "alloy", "response_format": "wav"}' \
-  -o hello.wav
+curl http://localhost:8000/v1/audio/translations \
+  -F file=@french.mp3 \
+  -F model=mlx-community/whisper-small-mlx
 ```
 
-</Tab>
-<Tab value="Python">
+The fields are `file`, `model`, `response_format`, `prompt` and `temperature`, with the meanings above. There is no `language` or `stream`. The JSON answer is `{"text": "..."}`, and `verbose_json` adds `task`, `language`, `duration` and `segments`.
+
+## Turn text into speech
+
+`POST /v1/audio/speech` takes JSON, or the same fields as a form. In a form, `format` also works for `response_format`.
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
-with open("meeting.wav", "rb") as f:
-    result = client.audio.transcriptions.create(
-        model="local", file=f, response_format="verbose_json"
-    )
-print(result.text)
-
-speech = client.audio.speech.create(
-    model="local", voice="alloy", input="Hello from Yunshu.", response_format="wav"
-)
-speech.write_to_file("hello.wav")
+with client.audio.speech.with_streaming_response.create(
+    model="mlx-community/Kokoro-82M-bf16", input="Hello.", voice="alloy"
+) as reply:
+    reply.stream_to_file("hello.mp3")
 ```
 
-</Tab>
-<Tab value="JavaScript">
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `model` | string | required | The text-to-speech model. |
+| `input` | string | required | The text, up to 32768 characters. |
+| `voice` | string or object | `alloy` | A voice name, or `{"id": "voice_..."}` for a saved voice. |
+| `response_format` | string | `mp3` | `mp3`, `opus`, `aac`, `flac`, `wav` or `pcm`. |
+| `speed` | number | `1.0` | `0.25` to `4.0`. |
+| `instructions` | string | none | How to say it. `instruct` is the same field. |
+| `language` | string | detected | The language of the text, for models that speak several. |
+| `seed` | integer | random | Repeats the same result. |
+| `temperature` | number | model's own | `0` to `2`. |
+| `top_p` | number | model's own | `0` to `1`. |
+| `top_k` | integer | model's own | `0` or more. |
+| `repetition_penalty` | number | model's own | `0` to `2`. |
+| `max_tokens` | integer | from the text | `1` to `32768`. Limits how much audio the model makes. |
+| `ref_audio` | string | none | Path of a recording to imitate. |
+| `ref_text` | string | none | The words spoken in `ref_audio`. |
+| `stream_format` | string | `audio` | `audio` returns the file. `sse` returns it in pieces. |
+| `segment_size` | integer | `300` | `50` to `2000` characters per part, when streaming. |
 
-```ts
-import OpenAI from "openai";
-import fs from "node:fs";
+A few fields depend on the model:
 
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "not-needed" });
+- A sampling field the model does not have answers `400`.
+- A model without its own speed control has its audio resampled, which also changes the pitch.
+- OpenAI voice names such as `alloy` map to the nearest voice of the model. An unknown name answers `400`.
 
-const result = await client.audio.transcriptions.create({
-  model: "local",
-  file: fs.createReadStream("meeting.wav"),
-});
-console.log(result.text);
+`ref_audio` is a file on the server. By default it must be inside the media folder (`YUNSHU_MEDIA_DIR`), and a relative path starts there. URLs and `..` are refused.
 
-const speech = await client.audio.speech.create({
-  model: "local",
-  voice: "alloy",
-  input: "Hello from Yunshu.",
-  response_format: "wav",
-});
-fs.writeFileSync("hello.wav", Buffer.from(await speech.arrayBuffer()));
+### What you get back
+
+The body is the audio file. `pcm` is raw 16-bit samples, and `Content-Type` gives the rate and channel count. If the model hit its token limit before the text ended, the response has the header `X-Yunshu-Audio-Truncated: max_tokens`.
+
+### Streaming
+
+With `stream_format: "sse"` the events are `speech.audio.delta`, whose `audio` is a base64 piece of the file in your `response_format`, then `speech.audio.done`. A failure after the start is an `error` event.
+
+`POST /v1/audio/speech/stream` is a second streaming route with its own events. It takes the same JSON fields and always sends 16-bit PCM, so `response_format` and `stream_format` have no effect.
+
+```bash
+curl -N http://localhost:8000/v1/audio/speech/stream \
+  -H "Content-Type: application/json" \
+  -d '{"model": "mlx-community/Kokoro-82M-bf16", "input": "A longer text to read aloud."}'
 ```
 
-</Tab>
-</Tabs>
+```text
+data: {"type": "header", "wav_header": "UklGRi...", "sample_rate": 24000}
+data: {"type": "audio", "audio": "AAABAA...", "text": "...", "segment": 0}
+data: {"type": "done"}
+data: [DONE]
+```
+
+Each `audio` value is base64 PCM. The headers `X-Audio-Format` and `X-Sample-Rate` describe it. A `truncated` event means the token limit cut a part. Other endings are `cancelled` and `error`.
+
+## Choose a voice
+
+`GET /v1/audio/voices` lists the voices. Add `?model=` to list one model's voices, even before it is loaded. `POST /v1/audio/voices/preview` returns a short WAV sample of one voice.
+
+```bash
+curl "http://localhost:8000/v1/audio/voices?model=mlx-community/Kokoro-82M-bf16"
+
+curl http://localhost:8000/v1/audio/voices/preview \
+  -H "Content-Type: application/json" \
+  -d '{"model": "mlx-community/Kokoro-82M-bf16", "voice": "af_heart"}' -o sample.wav
+```
+
+```json
+{ "object": "list", "data": [
+  { "object": "voice", "id": "af_heart", "model": "mlx-community/Kokoro-82M-bf16", "custom": false, "preview": true, "gender": "female", ... }
+] }
+```
+
+A voice shows `name`, `languages`, `gender`, `grade`, `description` and `pitch` where the model's maker says so or the sound was measured. Your saved voices are listed with `custom: true`.
+
+The preview fields are `model` (required), `voice` (required), `language` (default `en`) and `load` (default `false`). Any other field is refused. The preview does not load a large model or unload another one on its own. It answers `409` with code `preview_needs_load`, and you repeat the request with `"load": true`. It also answers `409` while a live talk is running.
+
+## Custom voices
+
+You can save a voice from a recording and use it in speech requests. You record a consent first, then the sample. The server stores both but does not check who is speaking.
+
+```bash
+curl http://localhost:8000/v1/audio/voice_consents \
+  -F name="Ann" -F language=en \
+  -F "recording=@consent.wav;type=audio/wav"
+
+curl http://localhost:8000/v1/audio/voices \
+  -F name="Ann" -F consent=cons_0a1b2c3d4e5f60718293a4b5 \
+  -F ref_text="The words spoken in the sample." \
+  -F "audio_sample=@sample.wav;type=audio/wav"
+
+curl http://localhost:8000/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"model": "Qwen3-TTS-12Hz-1.7B-Base-bf16", "input": "Hello.", "voice": {"id": "voice_1f2e3d4c5b6a79880796a5b4"}, "response_format": "wav"}' \
+  -o ann.wav
+```
+
+| Route | Fields |
+| --- | --- |
+| `POST /v1/audio/voice_consents` | `name` (1 to 256 characters), `language`, `recording` |
+| `POST /v1/audio/voices` | `name`, `consent`, `audio_sample`, optional `ref_text` |
+| `DELETE /v1/audio/voices/{voice_id}` | none |
+| `DELETE /v1/audio/voice_consents/{consent_id}` | none |
+
+- A recording is at most 10 MB and 60 seconds, sent with an audio content type.
+- `type`, if sent, must be `audio_sample`. Voices designed from a description are not supported.
+- The model must be able to copy a voice. Some need `ref_text`, which you can give here or in the speech request.
+- A saved voice cannot be combined with `ref_audio`.
+- Deleting a consent stops every voice made with it.
+- Recordings are kept in the [file store](/docs/api/files) and follow its limits and expiry.
 
 ## Errors
 
-Errors use the OpenAI envelope `{"error": {"message", "type", "param", "code"}}`.
-
 | Status | When |
 | --- | --- |
-| `400` | Bad `response_format`, empty `model`/`input`, out-of-range number, invalid `voice` object, upload that is not decodable audio, bad custom voice or consent. |
-| `404` | No loaded model of the right modality for `model`. |
-| `413` | Upload larger than 25 MB (transcription, translation) or recording larger than 10 MiB (voices). |
-| `415` | Video upload with no audio stream, or a file whose audio cannot be decoded. |
-| `501` | Translation requested on a non-Whisper ASR model. |
-| `503` | Model not loaded in multi-model mode, or `soundfile` missing for voice enrollment. |
-| `507` | Out of GPU memory. |
-| `500` | Transcription, translation or synthesis failed. |
+| `400` | A missing or invalid field, an upload that is not audio, a truncated WAV, or an option the model does not have. |
+| `404` | No such model, or the model is not a speech model of the right kind. |
+| `413` | Upload over 25 MB, or a voice recording over 10 MB. |
+| `415` | A video with no sound track, or one whose sound cannot be read. |
+| `501` | Translation with a model that is not Whisper. |
+| `503` | A package is missing, the model failed to load, or `mp3` and other formats cannot be encoded. |
+| `507` | Not enough memory. |
 
-Streaming failures after the response has started arrive as an `error` event rather than an HTTP status.
+## Next
 
-## Support
-
-| Feature | Status |
-| --- | --- |
-| Transcription, `json` / `text` / `srt` / `vtt` / `verbose_json` | <Support status="supported">supported</Support> |
-| Word timestamps | <Support status="partial">when the ASR model produces them</Support> |
-| Translation to English | <Support status="partial">Whisper models only; others return 501</Support> |
-| Speech `wav` and `pcm` | <Support status="supported">supported</Support> |
-| Speech `mp3`, `opus`, `aac`, `flac` | <Support status="supported">encoded in process (PyAV); `503` with the reason if that is not possible</Support> |
-| Compressed audio while streaming | <Support status="unsupported">raw PCM16 only</Support> |
-| Custom voices | <Support status="partial">needs a reference-audio capable TTS model</Support> |
-| Prompt-designed voices (`type` other than `audio_sample`) | <Support status="unsupported">rejected with 400</Support> |
-| `diarized_json`, `gpt-4o-transcribe` streaming events | <Support status="unsupported">not supported</Support> |
-
-## Related
-
-- [Realtime](/docs/api/realtime) for voice conversations over WebSocket.
-- [Extensions](/docs/api/extensions) for `POST /v1/omni/speech/stream`, native speech-to-speech.
-- [Files](/docs/api/files) for the store that holds enrolled voices.
-- [Models](/docs/getting-started/models) for choosing and loading audio models.
+- [Realtime](/docs/api/realtime) for a spoken conversation.
+- [Models](/docs/api/models) to see what is served.

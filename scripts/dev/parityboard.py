@@ -125,7 +125,16 @@ def load_cells(runs, jobs):
     for _, run, event, contaminated in chosen.values():
         job_id = event.get("job", "")
         try:
-            job = json.loads(next(p for p in (jobs / (job_id + ".json"), jobs / "archive" / (job_id + ".json")) if p.exists() or p.parent.name == "archive").read_text())
+            job = json.loads(
+                next(
+                    p
+                    for p in (
+                        jobs / (job_id + ".json"),
+                        jobs / "archive" / (job_id + ".json"),
+                    )
+                    if p.exists() or p.parent.name == "archive"
+                ).read_text()
+            )
             if job.get("state") != "done" or job.get("rc") != 0:
                 raise ValueError("job incomplete/failed or missing exit status")
             if (
@@ -774,21 +783,15 @@ def markdown(board):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument(
-        "--runs", type=Path, default=host.BUILD_ROOT / "verify/runs"
-    )
-    ap.add_argument(
-        "--jobs", type=Path, default=Path(host.GPUQ_DIR_DEFAULT) / "jobs"
-    )
+    ap.add_argument("--runs", type=Path, default=host.BUILD_ROOT / "verify/runs")
+    ap.add_argument("--jobs", type=Path, default=Path(host.GPUQ_DIR_DEFAULT) / "jobs")
     ap.add_argument(
         "--out",
         type=Path,
         default=Path(__file__).resolve().parents[2] / "docs/research/parityboard",
     )
     ap.add_argument("--model", action="append")
-    ap.add_argument(
-        "--capmatrix", type=Path, default=host.BUILD_ROOT / "capmatrix"
-    )
+    ap.add_argument("--capmatrix", type=Path, default=host.BUILD_ROOT / "capmatrix")
     ap.add_argument(
         "--paired",
         type=Path,

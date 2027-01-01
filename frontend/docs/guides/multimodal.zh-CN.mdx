@@ -1,86 +1,113 @@
 ---
 title: 多模态与检索端点
-description: 哪些路由提供图片、音频、视频、语音、Realtime 语音、OCR、图片生成、embeddings 与 rerank，各需要哪些 extra，以及限制在哪里。
+description: 把图片、视频和声音发给模型，并找到语音、图片、OCR 和 embeddings 的端点。
 ---
 
-可选的 extra 会安装所需的依赖：`pip install 'yunshu[audio]'`、`[vision]`、`[imagegen]`、`[embeddings]` 与 `[omni]`；`[audio-ja]` 加入 Kokoro 的日语语音（词典约 250 MB）。每个路由都需要支持它的模型；`GET /v1/models` 会告诉你哪些可用。请求格式请见下方链接的 API 参考页面。
+除了文字对话，你的服务器还能看图片、听声音、说话、读文档、生成图片和视频，以及把文本转成搜索用的向量。每一项都需要能做到的模型，有些还需要另外安装组件。
 
-<Callout type="info">
-语音、ASR、TTS、图片生成与 OCR 是支持的能力，不是调优的重点。功能因 checkpoint 而异，并逐模型验证：请见[模型支持](/docs/guides/model-support)。
-</Callout>
+## 发送一张图片
 
-## 路由
+在对话消息里加一个图片部分。
 
-| 能力 | 路由 | Extra | 备注 |
-|---|---|---|---|
-| 以图片、音频与视频作为聊天输入 | `/v1/chat/completions`、`/v1/responses`、`/v1/messages` | 无（mlx-vlm 模型） | 媒体会纳入前缀缓存的键 |
-| Qwen3-Omni 语音对语音 | `POST /v1/omni/speech/stream` | `omni` | 输出文本与音频；可选 `image_path`、`audio_path`、`video_path` 输入；`examples/talk.py` |
-| Realtime 语音 | `WS /v1/realtime`（与 `/realtime`） | `audio` | 服务器端 VAD、插话打断、原生 omni 语音或 ASR、LLM、TTS 串联。请见 [Realtime](/docs/api/realtime) |
-| 语音转文本 | `/v1/audio/transcriptions`、`/v1/audio/translations` | `audio` | 翻译需要 Whisper 模型。请见[音频](/docs/api/audio) |
-| 文本转语音 | `/v1/audio/speech`、`GET /v1/audio/voices` | `audio` | 对需要参考音频的模型，可用音频样本在本机注册声音 |
-| OCR | `POST /v1/ocr` | `vision` | GLM-OCR；`yunshu ocr`；控制台中也有；[OCR API](/docs/api/ocr) |
-| 图片生成、编辑、变化 | `/v1/images/generations`、`/edits`、`/variations` | `imagegen` | `yunshu image`、`image-edit`、`image-variations`。请见[图片](/docs/api/images) |
-| Embeddings | `POST /v1/embeddings` | `embeddings` | 文本，以及（支持的模型）图片、音频与视频。请见 [Embeddings](/docs/api/embeddings) |
-| Rerank、score、classify、pooling | `/v1/rerank`、`/v1/score`、`/v1/classify`、`/v1/pooling` | `embeddings` | cross-encoder rerank 与训练过的分类头，采用 vLLM 语义。请见 [Rerank](/docs/api/rerank) |
-| 类型化决策 | `/v1/decisions`、`/v1/systemone` | 无 | 请见 [Decisions](/docs/api/decisions) |
+```python
+import base64
+from openai import OpenAI
 
-## 从命令行试用
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="local")
+photo = base64.b64encode(open("photo.jpg", "rb").read()).decode()
 
-<Steps>
-<Step>
+r = client.chat.completions.create(
+    model="Qwen3.5-9B-MLX-4bit",
+    messages=[{"role": "user", "content": [
+        {"type": "text", "text": "What is in this picture?"},
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + photo}},
+    ]}],
+)
+print(r.choices[0].message.content)
+```
 
-服务一个支持该能力的模型，例如用 `speak` 就需要 TTS 模型。
+## 消息里可以附什么
 
-</Step>
-<Step>
+| 部分类型 | 内容 |
+|---|---|
+| `image_url` | 图片 |
+| `video_url` | 视频 |
+| `input_audio`、`audio_url` | 声音片段 |
+| `file` | PDF 之类的文档 |
 
-运行对应的命令：
+图片用 `data:` 链接或 `https` 网址传入。服务器上的文件路径只有位于媒体文件夹（`YUNSHU_MEDIA_DIR`）内才能用。
+
+能接收什么取决于模型。`GET /v1/models` 会列出每个模型的 `architecture.input_modalities`，接收不了的类型返回 `400`。有些模型一次只能看一张图，Yunshu 会给它最新的那张。
+
+## 安装需要的组件
+
+| 组件 | 用途 |
+|---|---|
+| `vision` | 对话中的图片与视频、OCR |
+| `audio` | 语音转文字、文字转语音、Realtime 语音 |
+| `embeddings` | embeddings、重排序和分类 |
+| `imagegen` | 生成图片，另需执行一次 `yunshu install imagegen` |
+| `omni` | Qwen3-Omni 语音对语音 |
+| `audio-ja` | 用 Kokoro 生成日语语音 |
+
+要用的组件一次写全。再装一次会替换上一次的选择。
 
 ```bash
-yunshu speak "Hello from Yunshu" -o hello.wav     # needs a TTS model served
-yunshu transcribe hello.wav                       # needs an ASR model
+uv tool install --python 3.13 "yunshu[vision,audio,embeddings]"
+```
+
+## 各功能在哪里
+
+| 要做什么 | 请求发到 | 详细说明 |
+|---|---|---|
+| 语音转文字 | `/v1/audio/transcriptions`、`/v1/audio/translations` | [音频](/docs/api/audio) |
+| 文字转语音 | `/v1/audio/speech` | [音频](/docs/api/audio) |
+| 实时语音对话 | `WS /v1/realtime` | [Realtime](/docs/api/realtime) |
+| Qwen3-Omni 语音回复 | `/v1/omni/speech/stream` | [扩展](/docs/api/extensions) |
+| 读图片中的文字 | `/v1/ocr` | [OCR](/docs/api/ocr) |
+| 生成或编辑图片 | `/v1/images/generations`、`/v1/images/edits` | [图片与视频](/docs/api/images) |
+| 生成视频 | `/v1/videos` | [视频](/docs/guides/media-and-agent) |
+| Embeddings | `/v1/embeddings` | [Embeddings](/docs/api/embeddings) |
+| 重排序、评分、分类 | `/v1/rerank`、`/v1/score`、`/v1/classify` | [重排序与评分](/docs/api/rerank) |
+| 类型化决策 | `/v1/decisions` | [Decisions](/docs/api/decisions) |
+
+## 用命令行试试
+
+在已启动合适模型的情况下：
+
+```bash
+yunshu speak "Hello from Yunshu" -o hello.wav
+yunshu transcribe hello.wav
 yunshu ocr page.png
 yunshu embed "a sentence"
-yunshu rerank "query" "doc one" "doc two" --top-n 1
+yunshu rerank "query" "first document" "second document" --top-n 1
 ```
 
-</Step>
-</Steps>
+## 控制视频怎么读
 
-关于通过 WebSocket 或 WebRTC 使用 Realtime，请见[传输方式](/docs/guides/transports)。临时的 client secret 由 `POST /v1/realtime/client_secrets` 获取。
+Yunshu 从视频里挑帧。帧越多细节越多，等待也越久。
 
-## 限制
-
-- 前缀复用取决于缓存布局。Gemma 4 有限定范围的精确窗口还原凭证；请勿据此推断所有旋转缓存模型都受支持。
-- Qwen3-Omni 重复图片的前缀复用有限定范围的命中与未命中一致性凭证；图片加音频合并的缓存复用尚未验证。请见[模型支持](/docs/guides/model-support)。
-
-## 视频与媒体限制
-
-`video_url` 由 MLX 线程以外的工作者采样。Qwen3-VL 处理器收到原生视频张量和时间戳；其他处理器收到影格图片。同时传入图片与视频时，视频会以影格图片处理。
-
-| 设置 | 默认值 | 作用 |
+| 设置 | 默认 | 作用 |
 |---|---|---|
-| `YUNSHU_VIDEO_FPS` | `0` | 使用处理器的影格率；Qwen3-VL 为 2 fps。 |
-| `YUNSHU_VIDEO_MAX_FRAMES` | `0` | 使用处理器的上限；Qwen3-VL 允许 768 张。 |
-| `YUNSHU_VIDEO_DECODE_MB` | `512` | 解码 RGB 影格的 MiB 上限；会减少采样数以符合上限。 |
-| `YUNSHU_MEDIA_MAX_VIDEO_BYTES` | `104857600` | 参照视频的最大字节数。 |
-| `YUNSHU_MEDIA_MAX_IMAGE_BYTES` | `26214400` | 参照图片的最大字节数。 |
+| `YUNSHU_VIDEO_FPS` | `0`（用模型默认） | 每秒取几帧 |
+| `YUNSHU_VIDEO_MAX_FRAMES` | `0`（用模型默认） | 单个视频最多几帧 |
+| `YUNSHU_VIDEO_DECODE_MB` | `512` | 解码帧的内存上限，超过就少取几帧 |
+| `YUNSHU_MEDIA_MAX_VIDEO_BYTES` | `104857600` | 从网址抓取视频的大小上限 |
+| `YUNSHU_MEDIA_MAX_IMAGE_BYTES` | `26214400` | 从网址抓取图片的大小上限 |
 
-Qwen3.5 家族接受图片与视频，但拒绝音频。Gemma 4 与 Qwen3-Omni 可在处理器支持时接受音频。`glm_ocr`、`phi3_v`、`florence2` 与 `moondream` 只使用第一张图片。VLM 请求不接受逐请求 LoRA。
+## 获取逐 token 的向量
 
-## 检索 token 任务
-
-带有 `sparse_linear` 或 `colbert_linear` head 的 BGE-M3 检查点支持 `/pooling` 与 `/v1/pooling`。`token_classify` 返回逐 token 稀疏分数，`token_embed` 返回正规化的 ColBERT 向量。Safetensors head 优先于 `.pt`（后者需要 PyTorch，以 `weights_only=True` 在 CPU 读取）。缺少 head 时返回 `400`。
+带有 ColBERT 或 sparse 部分的 BGE-M3 模型，也能在 `/v1/pooling` 响应。
 
 ```json
-{"model":"bge-m3","input":["A cat on a windowsill."],"task":"token_embed","encoding_format":"float"}
+{"model": "bge-m3", "input": ["A cat on a windowsill."], "task": "token_embed"}
 ```
 
-最多接受 32 段非空文字，每段 8192 个字符；`token_embed` 合计最多 32768 个字符。不提供 token-id 输入、base64 token 输出与 plugin 任务。密集句子向量仍由 `/v1/embeddings` 提供。
+`token_embed` 每个 token 返回一个向量，`token_classify` 每个 token 返回一个权重。一次最多 32 段文本、每段 8192 字符；`token_embed` 全部合计 32,768 字符。模型没有这些部分会返回 `400`。
 
-## 内存
+## 哪些组合可用
 
-权重只是需求的一部分：启用值与缓存会随输入长度、解析度增加。Qwen-Image 2.1 的 bf16 权重在磁盘上约 31 GB。MiniMax-H3 在约 20.5 GB 的去噪阶段前释放约 30 GB 的文字编码器；视频与音频解码器（约 5 GB 与 0.6 GB）分开执行。同时只产生一部视频。请用 `yunshu doctor -m <model>` 或主控台模型页检查是否放得下。
+下表中 `engaged` 表示可用，`partial` 表示部分情况可用，`missing` 表示不支持，`na` 表示不适用。
 
 {/* BEGIN model-table:modality */}
 | feature | image | video | audio in | omni speech | OCR |
@@ -91,3 +118,9 @@ Qwen3.5 家族接受图片与视频，但拒绝音频。Gemma 4 与 Qwen3-Omni �
 | MoE expert streaming (`expert_stream`) | partial | partial | na | engaged | na |
 | per-request LoRA (`lora_adapters`) | missing | missing | na | na | na |
 {/* END model-table:modality */}
+
+## 下一步
+
+- [模型支持](/docs/guides/model-support)
+- [视频](/docs/guides/media-and-agent)
+- [Realtime](/docs/api/realtime)

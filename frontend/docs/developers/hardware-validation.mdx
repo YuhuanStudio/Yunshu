@@ -1,26 +1,27 @@
 ---
-title: Hardware validation
-description: Check a change on the Mac and checkpoint it is meant to serve.
+title: Hardware checks
+description: "What to measure when a change affects speed or memory."
 ---
 
-Run hardware probes through `scripts/dev/gpuq`, with one model load per job and enough memory for the observed peak plus headroom. A timing job needs quiet admission; a correctness check can use `--serving-ok`. See [Serve and develop](/docs/developers/serve-and-develop).
+A change to speed or memory is only proven on real hardware with a real model. First check that the Mac and the model are ready.
 
 ```bash
-scripts/dev/gpuq submit --label hw-decode-proxy --priority -3 --mem-gb 30 --quiet -- \
-  python scripts/research/hw/decode_proxy_step.py
+yunshu doctor -m /path/to/mlx-model
 ```
 
-## What to compare
+Then compare your commit with the one before it, on the same Mac, model and prompts. [Check a change](/docs/developers/verification) has the command.
 
-Use the same checkpoint and prompt on the base and candidate. Record cold and warm time to first token, decode speed, prefix reuse, concurrent throughput and latency, peak memory and whether the path ran. An isolated microbenchmark does not establish an end-to-end improvement.
+## What to report
 
-- `yunshu doctor -m <model>` checks platform, memory and model readiness. An M5 needs macOS 26.2 or newer for NAX.
-- `GET /v1/yunshu/memory` shows memory owners; `GET /v1/yunshu/host` shows local telemetry when enabled.
-- `yunshu-verify quality` checks output quality against the base and a reference. Every required path must pass; missing evidence is inconclusive.
-- `yunshu-verify ab` compares measured speed. Record contention and compare repeated runs rather than a single sample.
+- Time to the first token, cold and with the prompt already cached.
+- Decode speed, meaning tokens written per second.
+- Speed and waiting time with several requests at once.
+- Peak memory.
+- Proof that the new path ran, and that answers are as good as before.
 
-The engine uses one MLX executor. GPU, ANE and CPU work still share memory bandwidth; another device's compute is not free capacity. Prefill and decode scheduling must be judged with concurrent requests as well as one stream.
+A faster single kernel does not show that a whole request is faster. Repeat the measurement, and close other busy programs first.
 
-## References
+## Next
 
-Earlier M5 measurements, rooflines and proposals remain in the [hardware paper](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/M5MAX_HARDWARE.md). They describe their recorded models and runs. Current residency and cache defaults are in [Memory](/docs/internals/memory), and the complete quality protocol is in [Verification](/docs/developers/verification).
+- [Check a change](/docs/developers/verification)
+- [Run GPU jobs beside your server](/docs/developers/serve-and-develop)

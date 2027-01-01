@@ -1,42 +1,74 @@
 ---
 title: Studio
-description: Make pictures, video and speech, write down recordings, read text in pictures, and keep your works.
+description: Make pictures, video and speech, turn recordings into text, read text in pictures, and keep everything you made.
 ---
 
-**Create** in the sidebar. Each section uses a model you choose; a model that is not loaded loads when you run it. With no model of the kind, the section says so and leads to Models.
+The Studio is where you make things rather than chat. It has its own controls for each job, and it keeps what you made.
 
-| Section | Put in | Get |
+Open **Create** in the sidebar. Pick a section, choose a model, fill in the box and press the button. A model that is not in memory loads when you run it. With no model of the kind, the section says so and links to **Models**.
+
+| Section | You give | You get |
 |---|---|---|
-| Image | a prompt, or pictures to change | pictures; size, seed, steps and count |
-| Video | a prompt | a clip with sound; it keeps running when you leave |
-| Speech | text and a voice | audio that plays while it is made |
-| Transcribe | a recording or a file | text with time marks; export TXT, SRT or VTT |
-| Read | a picture | the text in it |
-| Search | a query and documents | the documents ranked |
-| All works | | everything you made, to search, reuse and delete |
+| **Image** | words, or pictures to change | pictures |
+| **Video** | words | a short clip with sound |
+| **Speech** | text and a voice | audio |
+| **Transcribe** | a recording or a file | text with times |
+| **Read** | a picture | the text in it |
+| **Search** | a query and documents | the documents ranked |
+| **All works** | nothing | everything you made |
 
-## Models to start with
+Image models and their downloads are on [Pictures](/docs/guides/pictures), video on [Video](/docs/guides/media-and-agent). Speech, transcription and search need [optional extras](/docs/getting-started/install#optional-extras).
 
-[Image and upscaling models](/docs/guides/pictures). Speech, transcription and embedding models need extras, see [Install](/docs/getting-started/install#optional-extras).
+## Make and change pictures
 
-## Long jobs
+**Text to image** draws from your words. Choose a size and up to four pictures at a time. **Style** adds words for a look such as photo, watercolour or anime.
 
-Mark a job **Can wait** when other requests should go first. It stops where it is and goes on when there is room.
+**Edit** takes your pictures as references and changes them. Drop or paste them, then describe the result. **Upscale** appears when you have an upscaling model and makes a picture 2, 3 or 4 times as large.
 
-## Choosing a voice
+Under **More options** are steps, seed, negative prompt, guidance, mask, redraw strength, control image, transparent background and **Write settings into the file**. You see only what the chosen model takes.
 
-The Studio, Settings (default voice and live conversation) and spoken answers in the chat open the same sheet of voice cards. Each card says the voice's gender, how it sounds, its pitch and, for Kokoro, the quality its maker states; **Listen** says a short sentence with it. A long list shows one language at a time, with search. Until you choose, the console takes a voice of the page's language where the model has one.
+## Make a video
 
-## Your voice
+Write what should happen and what should be heard. Set a length of 5 to 15 seconds and a size. **Turbo** is much faster and looks worse.
 
-A voice can be made from a short, clear recording of 5 to 30 seconds. It needs a recorded consent, and only voices you may use.
+A video takes minutes and keeps running when you leave the page. Jobs are lost if the engine restarts.
 
-The microphone needs HTTPS or `localhost`.
+## Make speech
 
-## Where works are kept
+Write the text and choose the voice. Set the speed, and a style such as "soft and slow" if the model takes one. **Play while it generates** starts right away and saves WAV. Turn it off to choose MP3.
 
-In this browser, with the history of each section. **Clear** empties it for good.
+Voices are the same cards everywhere in the console. Each says how it sounds, and **Listen** plays a sentence with it.
 
-Each model shows only the options it takes; the engine says which.
+To make a voice of your own, press **Clone a voice**. You give a clear recording of 5 to 30 seconds and a recording in which the speaker agrees. Only use voices you have the right to use. Not every model can clone.
 
-In Image you can make a picture bigger (SeedVR2), and draw and edit with FLUX.2 klein; each model offers the sizes its card names.
+## Turn a recording into text
+
+Record, or choose an audio file. **Transcribe** writes what is said, and **Translate to English** translates it, if the model can. **Word timestamps** marks each word while you play, which is slower. Save the result as TXT, SRT or VTT.
+
+## Read text in a picture
+
+Drop a PNG, JPG, WebP, TIFF or BMP picture of up to 10 MB and press **Read text**. You get plain text, without positions. Turn a PDF into pictures first.
+
+## Rank documents
+
+Write a query and one document per line. Rank them with an embedding model, a reranker, or both, and compare the order. It is a way to try your search models.
+
+## Share the Mac with other work
+
+Switch **Can wait** on before or during a long run. Other requests then go first, and your job goes on when there is room.
+
+## Find what you made
+
+**All works** shows everything with a filter by kind, a search over prompts and models, and favourites. You can download or delete several at once. Under a result, **Continue with** sends it on, for example to edit a picture or ask about it in a chat.
+
+<Callout type="warn">
+Works are kept in this browser, not on the server. Clearing the browser's data or **Clear history** deletes them for good. Download what you want to keep.
+</Callout>
+
+Recording needs the microphone, which browsers give only to a page opened over HTTPS or on the Mac itself.
+
+## Next
+
+- [Pictures](/docs/guides/pictures)
+- [Chat](/docs/guides/chat)
+- [Models](/docs/getting-started/models)

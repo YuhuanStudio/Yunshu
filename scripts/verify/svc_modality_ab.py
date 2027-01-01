@@ -22,8 +22,10 @@ import time
 import traceback
 
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 MODELS = os.environ.get("SVC_MODELS", str(host.MODELS_PRIMARY))
 FIX = str(host.SVC_FIXTURES)
 LEAK_MB = (

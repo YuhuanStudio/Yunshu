@@ -40,7 +40,9 @@ def missing_declaration(message: str, names: list[str]) -> str | None:
 
 def main(argv: list[str]) -> int:
     message = Path(argv[1]).read_text(encoding="utf-8", errors="replace")
-    names = subprocess.run(["git", "diff", "--cached", "--name-only"], capture_output=True, text=True).stdout.split()
+    names = subprocess.run(
+        ["git", "diff", "--cached", "--name-only"], capture_output=True, text=True
+    ).stdout.split()
     why = missing_declaration(message, names)
     if why:
         print(f"commit-msg: {why}", file=sys.stderr)

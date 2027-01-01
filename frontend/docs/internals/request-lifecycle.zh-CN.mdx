@@ -1,71 +1,80 @@
 ---
-title: 请求生命周期
-description: 一个请求如何经过网关中间件、路由器、ModelManager 分发、batch runner、MLX 线程，最后以流送回。
+title: 请求的生命周期
+description: 一个请求从 HTTP 连接到回复最后一个字节经过哪些步骤，以及每一步由哪个模块负责。
 ---
 
-本页沿着一个请求从 socket 走到响应的最后一个字节，并指出每个步骤由哪个模块负责。
-
-## 它做什么
-
-1. **中间件。** `python/yunshu_gateway/main.py` 的 `create_app()` 堆叠各层。因为 `add_middleware` 是向前插入，最后加入的在最外层。由外到内：`DisconnectWatchMiddleware`、`MetricsMiddleware`、`LiveCORSMiddleware`、`ModelLeaseMiddleware`、`ResidentActivityMiddleware`、`YunshuExtensionsMiddleware`（请求 id、队列标头、每个响应的 `x_yunshu` 统计）、`AuthMiddleware`、`RateLimitMiddleware`（仅在 `YUNSHU_RATE_LIMIT_RPM` 大于 0 时）以及 `RequestLoggingMiddleware`。Metrics 刻意放在 auth 之外，让 401、429、413 也被计入。断连监视层在最外面，因为 Starlette 的 `BaseHTTPMiddleware` 会隐藏客户端断连；它把断连记录在 `scope["yunshu.client_gone"]`。
-2. **路由器。** `python/yunshu_gateway/routers/` 下的路由器（`chat.py`、`anthropic.py`、Responses 路由器等）校验 body，规范化为一个内部请求并解析模型。
-3. **引擎分发。** `ModelManager`（`python/yunshu_engine/model_manager.py`）延迟加载模型、在内存压力下按最近最少使用淘汰，并发放租约（lease）。`ModelLeaseMiddleware` 让请求获取的每个模型在响应结束前都持有租约，因此卸载、TTL 到期或淘汰都不会在响应途中抽走模型。
-4. **batch runner。** 对 `mlx-vlm` 模型，`Engine.generate_stream` 在 MLX 线程上准备提示（chat template、媒体编码、约束编译），并把 job 提交给 `BatchRunner`。round driver 把提示变成一个 row：在自己的缓存上分块预填、加入时查询前缀缓存，并让所有活跃的 row 在打包的步骤中一起解码；Qwen3.5 与 Flash-Next 的 row 会起草。纯文本检查点走同一条路。
-5. **MLX 线程。** 所有 GPU 工作都在单 worker 执行器上运行（`python/yunshu_engine/mlx_executor.py`），它拥有 Metal generation stream。
-6. **还原文本、停止、投递。** runner 产出 token id。`Engine` 运行每个请求的 detokenizer、stop 字符串与推理状态跟踪，并通过有界队列把 `RequestOutput` 推给异步消费者。路由器再把它们转成该方言的 JSON 或 SSE 事件，包含 usage 与附加的 `x_yunshu` 字段。
+这一页跟着一个聊天请求走完整台服务器。想改某个行为时，可以用它找到负责的代码。
 
 ```mermaid
-sequenceDiagram
-  participant C as Client
-  participant MW as Middleware
-  participant R as Router
-  participant MM as ModelManager
-  participant E as Engine
-  participant B as BatchRunner
-  participant G as MLX thread
-  C->>MW: HTTP request
-  MW->>R: auth, rate limit, lease
-  R->>MM: get engine for model
-  MM-->>R: engine
-  R->>E: generate_stream
-  E->>G: template, media, constraint
-  E->>B: submit job
-  B->>G: prefill, then decode steps
-  G-->>B: token ids
-  B-->>E: tokens
-  E-->>R: text, stop, usage
-  R-->>C: SSE events or JSON
+flowchart LR
+  A["中间件"] --> B["路由与解析器"]
+  B --> C["ModelManager"]
+  C --> D["Engine"]
+  D --> E["BatchRunner 与 round driver"]
+  E --> D
+  D --> F["编码器"]
+  F --> G["JSON 或 SSE"]
 ```
 
-此图呈现流式请求各交接点的顺序；非流式请求会收集相同的输出，返回单个 body。
+## 进路由之前的检查
 
-## 为什么这样设计
+各层在 `python/yunshu_gateway/main.py` 的 `create_app()` 里叠起来。请求由外到内依次经过：
 
-- **单一 GPU 线程。** mlx-lm 的 generation stream 是绑定创建它的线程的模块级状态，所以每个引擎都把工作提交到同一个执行器。这让单个进程同时服务多个模型也很安全。
-- **runner 产 id，引擎产文本。** 把 detokenize 与 stop 逻辑放在 `Engine`，让文本路径与 VLM 路径用相同方式报告结果。
-- **有界投递。** 引擎通过会监视取消事件的阻塞式 put 写入队列，所以慢速客户端不会让 GPU 线程无限制地缓冲。
+1. Host 检查：拒绝网页用别的名称指向本服务器的请求。
+2. 断连监视：留意客户端是否挂断。
+3. 指标统计：放在认证外层，被拒绝的请求也会计入。
+4. CORS，以及请求会用到的每个模型的租约（lease）。
+5. 请求 ID 与 `x_yunshu` 统计。
+6. 身份认证，然后判定请求类别（普通，或[可以等](/docs/developers/request-classes)）。
+7. 速率限制，只在 `YUNSHU_RATE_LIMIT_RPM` 大于 0 时启用。
+8. 请求日志与请求体大小上限（`YUNSHU_MAX_REQUEST_SIZE`，32 MiB）。
 
-## 保证
+## 路由把各家格式转成同一种请求
 
-- 客户端断连会取消其生成，而不是一路解码到 `max_tokens`；断连监视层设置一个事件，路由器的断连防护（`run_with_disconnect_guard`、`client_disconnected`）在事件被设置时取消生成。
-- 请求持有租约期间，模型不会被卸载。
-- 在引擎内失败的流会以错误事件与 `finish_reason: "error"` 结束，而不是悄悄截断。
-- 每个请求的 sampler、detokenizer 与 stop 状态不会在请求间共享；detokenizer 不做池化。
+每种 API 格式在 `python/yunshu_gateway/routers/` 下有自己的路由。解析器校验请求体，再转成和其他格式一样的内部结构。无效的约束条件在这里就会返回 `400`。
 
-## 设置
+接着由 `ModelManager`（`python/yunshu_engine/model_manager.py`）交出模型的引擎，需要时才加载。请求持有租约期间，模型不会被卸载。
 
-| 设置 | 默认 | 作用 |
-|---|---|---|
-| `YUNSHU_RATE_LIMIT_RPM` | `0` | 每分钟请求数上限；大于 0 才安装此中间件 |
-| `YUNSHU_AUTH_TOKEN` | 未设置 | 管理员 token；设置它或创建任何具名 API 密钥后就会强制认证 |
+## 引擎准备提示词
 
-## 限制
+`Engine.generate_stream`（`engine_generate.py`）做需要看整个请求的工作：
 
-- `lora_adapter` 请求只在由通用层或 dense 层提供的纯文本模型上可用，其他模型会拒绝。HTTP 请求不能带自定义 logits processor。
-- 预填一次接纳一个请求，并与其他行的解码交错进行。
+- 读取附带的图片、音频和视频；
+- 套用聊天模板和思考设置；
+- 如果有约束条件，先编译；
+- 把任务交给 `BatchRunner`（`batch_runner.py`）。
 
-## 如何验证
+## GPU 开始工作
 
-`tests/unit/test_client_disconnect_watch.py` 与 `tests/unit/test_disconnect_guard.py` 覆盖断连取消。运行 `uv run pytest tests/unit/test_client_disconnect_watch.py -q`。对真实路径，响应的 `X-Request-Id` 标头与 `x_yunshu` 对象会显示真实请求的 id、队列状态与缓存层。另见[架构](/docs/developers/architecture)。
+Runner 把任务作为一个 row 交给 round driver。Driver 先读提示词（能用[前缀缓存](/docs/internals/prefix-cache)就用），再和其他 row 一起解码。详见 [Round driver](/docs/developers/round-driver)。
 
-让每个路由彼此保持一致的 API 层功能矩阵，请见 [API 一致性矩阵](/docs/developers/api-parity)。
+这些都在同一个线程上执行（`mlx_executor.py`），别处不会碰 MLX 数组。
+
+## token 变成回复
+
+Runner 只产出 token ID。`Engine` 把它们转成文字，扣住可能是停止字符串开头的尾部，并把推理内容和回答分开。每个请求有自己的 detokenizer、采样器和停止状态。
+
+输出放进有容量上限的队列，所以客户端读得慢只会拖慢自己的生成，不会让内存越堆越多。网关读出输出（`wire/pipeline.py`）、提取工具调用，再由编码器写成该格式的 JSON 或服务器发送事件。
+
+## 客户端中途离开
+
+生成不会立刻取消。它会继续运行 `YUNSHU_ORPHAN_GRACE_SECONDS`（120）秒，其间如果来了完全相同的请求，就接手这次生成。这是为了应对超时后重发相同请求的代理。
+
+- 最多保留 `YUNSHU_ORPHAN_MAX`（2）个这样的生成。
+- 带 `X-Yunshu-Cache-Store: off` 的请求，客户端一离开就取消。
+- 显式取消（`DELETE /v1/requests/{id}`）会立即停止。
+- `YUNSHU_ORPHAN_GRACE_SECONDS=0` 则断连即取消。
+
+## 请求被拒绝时
+
+| 状态码 | 原因 |
+|---|---|
+| `429` | 进行中的请求太多（`YUNSHU_QUEUE_LIMIT`，每个类别 64），或超过速率限制 |
+| `503` | 有其他请求在运行时内存紧张；按响应给出的时间后重试 |
+| `507` | 这个请求即使单独运行也放不进内存 |
+
+## 相关页面
+
+- [架构](/docs/developers/architecture)
+- [Round driver](/docs/developers/round-driver)
+- [内存](/docs/internals/memory)
