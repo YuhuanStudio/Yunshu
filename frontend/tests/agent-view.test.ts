@@ -96,11 +96,56 @@ test("an approval the harness does not tie to a call stays a block of its own", 
 test("a thought is going on only until something else comes: not while the person is asked for permission", () => {
   const seen = (types: string[]) =>
     replay(
-      [{ type: "user", text: "x" }, ...types.map((type) => ({ type, id: "c1" }))].map(
-        (e, i) => ({ ...e, seq: i + 1 }) as never,
-      ),
+      [
+        { type: "user", text: "x" },
+        ...types.map((type) => ({ type, id: "c1" })),
+      ].map((e, i) => ({ ...e, seq: i + 1 }) as never),
     ).turns[0].thinking;
   assert.equal(seen(["reasoning"]), true);
   assert.equal(seen(["reasoning", "tool", "approval"]), false);
   assert.equal(seen(["reasoning", "tool", "reasoning"]), true);
+});
+
+test("changed lines resembling diff headers remain in the approval", () => {
+  const d = parseDiff(
+    "--- old.txt\n+++ old.txt\n@@ -1,2 +1,2 @@\n--- old\n+++ new\n same\n",
+  );
+  assert.equal(d.file, "old.txt");
+  assert.equal(d.additions, 1);
+  assert.equal(d.deletions, 1);
+  assert.deepEqual(
+    d.lines.map((l) => l.text),
+    ["-- old", "++ new", " same"],
+  );
+});
+
+test("an ACP edit of several files keeps each file and its changes together", async () => {
+  const { timelineEntries } = await import("../src/agent/timeline.ts");
+  const diff =
+    "--- /p/first.txt\n+++ /p/first.txt\n@@ -1 +1 @@\n-old one\n+new one\n" +
+    "--- /p/second.txt\n+++ /p/second.txt\n@@ -1 +1 @@\n-old two\n+new two\n";
+  const turn = replay([
+    { type: "user", seq: 1, text: "edit both" },
+    { type: "tool", seq: 2, id: "t", name: "edit", diff, file: "/p/first.txt" },
+    { type: "approval", seq: 3, id: "a", tool: "t", kind: "edit", diff },
+  ] as AgentEvent[]).turns[0];
+  const [entry] = timelineEntries(turn, "/p");
+  assert.equal(entry.kind, "tool");
+  if (entry.kind !== "tool") return;
+  assert.deepEqual(
+    entry.files?.map((f) => [f.file, f.additions, f.deletions]),
+    [
+      ["first.txt", 1, 1],
+      ["second.txt", 1, 1],
+    ],
+  );
+  assert.deepEqual(
+    entry.files?.map((f) => f.lines?.map((l) => l.text)),
+    [
+      ["old one", "new one"],
+      ["old two", "new two"],
+    ],
+  );
+  assert.match(entry.approval?.argsText ?? "", /first.txt/);
+  assert.match(entry.approval?.argsText ?? "", /second.txt/);
 });

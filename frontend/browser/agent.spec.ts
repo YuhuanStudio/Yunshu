@@ -540,3 +540,45 @@ test("stopped before the session was made, the agent is asked nothing", async ({
   await expect.poll(() => closed.length).toBe(1);
   expect(calls.filter((c) => c.url.endsWith("/messages"))).toEqual([]);
 });
+
+test("approval previews retain each file and lines that resemble diff headers", async ({
+  page,
+}) => {
+  const diff =
+    "--- /p/calc-demo/first.txt\n+++ /p/calc-demo/first.txt\n@@ -1 +1 @@\n--- old\n+++ new\n" +
+    "--- /p/calc-demo/second.txt\n+++ /p/calc-demo/second.txt\n@@ -1 +1 @@\n-before two\n+after two\n";
+  const stream = [
+    { type: "user", text: "edit both" },
+    {
+      type: "tool",
+      id: "multi",
+      name: "edit",
+      title: "Edit files",
+      status: "running",
+      file: "/p/calc-demo/first.txt",
+      diff,
+    },
+    {
+      type: "approval",
+      id: "a",
+      tool: "multi",
+      kind: "edit",
+      title: "Edit files",
+      file: "/p/calc-demo/first.txt",
+      diff,
+    },
+    { type: "status", state: "waiting_approval" },
+  ].map((e, i) => ({ ...e, seq: i + 1 }));
+  await mockAgent(page, stream, []);
+  await open(page);
+  await begin(page);
+  const chat = page.getByTestId("agent-chat");
+  await expect(
+    chat.getByRole("button", { name: /^Allow$|^允許$/ }),
+  ).toBeVisible();
+  await expect(chat).toContainText("first.txt");
+  await expect(chat).toContainText("second.txt");
+  await expect(chat).toContainText("-- old");
+  await expect(chat).toContainText("++ new");
+  await expect(chat).toContainText("after two");
+});

@@ -6,7 +6,7 @@ import type {
 import type { ReactNode } from "react";
 import { t, tr } from "../i18n/index.ts";
 import {
-  parseDiff,
+  parseDiffs,
   type ApprovalView,
   type ToolView,
   type Turn,
@@ -48,26 +48,29 @@ function files(
   project?: string,
 ): AgentTimelineFileChange[] | undefined {
   if (!tool.diff) return undefined;
-  const d = parseDiff(tool.diff, tool.file ?? "");
-  return [
-    {
-      id: tool.id,
-      file: relPath(d.file, project),
-      additions: d.additions,
-      deletions: d.deletions,
-      lines: d.lines,
-    },
-  ];
+  return parseDiffs(tool.diff, tool.file ?? "").map((d) => ({
+    id: `${tool.id}-${d.id}`,
+    file: relPath(d.file, project),
+    additions: d.additions,
+    deletions: d.deletions,
+    lines: d.lines,
+  }));
 }
 
 /** The changed lines of a unified diff, without the harness's headers and absolute paths. */
-function diffText(diff: string): string {
-  return parseDiff(diff)
-    .lines.map(
-      (l) =>
-        `${l.tone === "add" ? "+" : l.tone === "del" ? "-" : " "} ${l.text}`,
+function diffText(diff: string, project?: string): string {
+  const files = parseDiffs(diff);
+  return files
+    .map((file) =>
+      [
+        ...(files.length > 1 ? [relPath(file.file, project)] : []),
+        ...file.lines.map(
+          (l) =>
+            `${l.tone === "add" ? "+" : l.tone === "del" ? "-" : " "} ${l.text}`,
+        ),
+      ].join("\n"),
     )
-    .join("\n");
+    .join("\n\n");
 }
 
 /** A path relative to the project; one outside it keeps its last two parts. */
@@ -96,7 +99,9 @@ function toolEntry(
     command: command || undefined,
     output: tool.output,
     files: files(tool, project),
-    approval: approval ? approvalOf(approval, content, locked) : undefined,
+    approval: approval
+      ? approvalOf(approval, content, locked, project)
+      : undefined,
   };
 }
 
@@ -105,6 +110,7 @@ function approvalOf(
   a: ApprovalView,
   content?: ReactNode,
   locked?: boolean,
+  project?: string,
 ): AgentTimelineToolApproval {
   const decided = a.decision;
   return {
@@ -112,7 +118,7 @@ function approvalOf(
     id: a.id,
     disabled: locked,
     argsText: a.diff
-      ? diffText(a.diff)
+      ? diffText(a.diff, project)
       : a.kind === "shell"
         ? undefined
         : a.detail,
@@ -159,7 +165,7 @@ function approvalEntry(
         : a.kind === "edit"
           ? t("agent.approval.edit")
           : t("agent.approval.other"),
-    argsText: a.diff ? diffText(a.diff) : a.detail,
+    argsText: a.diff ? diffText(a.diff, project) : a.detail,
     allowLabel: t("agent.approval.allow"),
     denyLabel: t("agent.approval.deny"),
     alwaysLabel: a.kind === "edit" ? t("agent.approval.allowEdits") : undefined,

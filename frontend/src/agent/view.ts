@@ -211,44 +211,74 @@ export function reduce(view: SessionView, ev: AgentEvent): SessionView {
 export const replay = (events: readonly AgentEvent[]): SessionView =>
   events.reduce(reduce, initialView());
 
-/** A unified diff to the lines the timeline draws; the headers and hunk markers are dropped. */
-export function parseDiff(diff: string, fallbackFile = ""): FileDiff {
-  const lines: DiffLine[] = [];
-  let file = fallbackFile;
-  let add = 0;
-  let del = 0;
+/** Each file of a unified diff, with headers read only outside its counted hunks. */
+export function parseDiffs(diff: string, fallbackFile = ""): FileDiff[] {
+  const files: FileDiff[] = [];
+  let file: FileDiff | undefined;
+  let oldLeft = 0;
+  let newLeft = 0;
+  const start = (path = fallbackFile) => {
+    file = {
+      id: `f${files.length}`,
+      file: path,
+      additions: 0,
+      deletions: 0,
+      lines: [],
+    };
+    files.push(file);
+    return file;
+  };
   diff.split("\n").forEach((raw, i) => {
-    if (raw.startsWith("+++ ")) {
-      const name = raw.slice(4).trim();
-      if (name && name !== "/dev/null") file = name.replace(/^[ab]\//, "");
+    const hunk = raw.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (hunk) {
+      oldLeft = Number(hunk[2] ?? 1);
+      newLeft = Number(hunk[4] ?? 1);
       return;
     }
-    if (
-      raw.startsWith("--- ") ||
-      raw.startsWith("@@") ||
-      raw.startsWith("Index:") ||
-      raw.startsWith("====") ||
-      raw === ""
-    )
+    if (!oldLeft && !newLeft) {
+      if (raw.startsWith("--- ")) {
+        const path = raw
+          .slice(4)
+          .trim()
+          .replace(/^[ab]\//, "");
+        start(path === "/dev/null" ? fallbackFile : path);
+      } else if (raw.startsWith("+++ ")) {
+        const name = raw.slice(4).trim();
+        const current = file ?? start();
+        if (name && name !== "/dev/null")
+          current.file = name.replace(/^[ab]\//, "");
+      }
       return;
+    }
+    if (!raw || raw.startsWith("\\")) return;
+    const current = file ?? start();
     const tone = raw.startsWith("+")
       ? "add"
       : raw.startsWith("-")
         ? "del"
         : "context";
-    if (tone === "add") add++;
-    if (tone === "del") del++;
-    lines.push({
+    if (tone !== "add") oldLeft = Math.max(0, oldLeft - 1);
+    if (tone !== "del") newLeft = Math.max(0, newLeft - 1);
+    if (tone === "add") current.additions++;
+    if (tone === "del") current.deletions++;
+    current.lines.push({
       id: `l${i}`,
       text: raw.slice(tone === "context" ? 0 : 1),
       tone,
     });
   });
-  return {
-    id: file || "diff",
-    file: file || fallbackFile,
-    additions: add,
-    deletions: del,
-    lines,
-  };
+  return files;
+}
+
+/** The first file, for callers reading a single-file diff. */
+export function parseDiff(diff: string, fallbackFile = ""): FileDiff {
+  return (
+    parseDiffs(diff, fallbackFile)[0] ?? {
+      id: fallbackFile || "diff",
+      file: fallbackFile,
+      additions: 0,
+      deletions: 0,
+      lines: [],
+    }
+  );
 }
