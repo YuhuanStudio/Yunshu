@@ -55,6 +55,7 @@ _PATCHES = (
 )
 # the modules mark() swapped to an owning subclass; uninstall() puts their own class back
 _SWAPS = ClassSwaps()
+_RINGS: dict[type, type] = {}  # cache class -> the one class of its rings
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
 _HELPERS: dict[
@@ -267,7 +268,19 @@ def _bind_attention(module: Any) -> None:
             helper = fn.__globals__.get("scaled_dot_product_attention")
             if isinstance(helper, types.FunctionType) and "mx" in helper.__globals__:
                 replacements["scaled_dot_product_attention"] = _window_helper(helper)
-    bind_globals(module, replacements)
+    bind_globals(module, replacements, shared=True)
+
+
+def _ring_class(cls: type) -> type:
+    """One class for every ring of ``cls`` (a class for each cache costs each layer Python's specialized calls)."""
+    from ..blocks.owned import shared_class
+
+    ring = _RINGS.get(cls)
+    if ring is None:
+        ring = _RINGS[cls] = shared_class(cls, {})
+    if ring.update_and_fetch is not _STATE["rotating"]:  # type: ignore[attr-defined]
+        _PATCHES.setattr(ring, "update_and_fetch", _STATE["rotating"])
+    return ring
 
 
 def bind_cache(cache: Any) -> Any:
@@ -279,7 +292,7 @@ def bind_cache(cache: Any) -> Any:
             bind_cache(entry)
     elif isinstance(cache, RotatingKVCache):
         if type(cache).update_and_fetch is not _STATE["rotating"]:
-            _PATCHES.bind(cache, "update_and_fetch", _STATE["rotating"])
+            cache.__class__ = _ring_class(type(cache))
     elif hasattr(cache, "caches"):
         bind_cache(cache.caches)
     return cache

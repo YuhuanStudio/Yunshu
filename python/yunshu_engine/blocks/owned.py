@@ -19,6 +19,8 @@ from ..kernels import install_registry
 _derived_attr = "_yunshu_derived"  # the subclasses made of a class, kept on it
 _binding_attr = "_yunshu_binding_base"
 _bridge_attr = "_yunshu_bridge"  # a class ``bind_globals`` made, for one module
+_shared_attr = "_yunshu_shared"  # a binding class several modules have: read, never written for one of them
+_made_attr = "_yunshu_shared_classes"  # those made of a class, kept on it
 _base_attr = "_yunshu_owned_base"  # the attribute that names the model's own class on an owned subclass
 _bound_attr = (
     "_yunshu_bound"  # the names ``bind_globals`` has bound on a class, and to what
@@ -163,7 +165,7 @@ def instance_class(module: Any) -> type:
     PatchSet treats it as a weak target, so the table cannot keep unloaded weights alive.
     """
     cls = type(module)
-    if _binding_attr not in cls.__dict__:
+    if _binding_attr not in cls.__dict__ or _shared_attr in cls.__dict__:
         cls = type(
             cls.__name__,
             (cls,),
@@ -200,8 +202,29 @@ def function_globals(
     return new
 
 
-def bind_globals(module: Any, replacements: dict[str, Any]) -> None:
+def shared_class(cls: type, namespace: dict[str, Any]) -> type:
+    """A binding subclass of ``cls`` that many instances have, under ``cls``'s own name (see ``bind_globals``)."""
+    return type(
+        cls.__name__,
+        (cls,),
+        {
+            "__module__": cls.__module__,
+            "__qualname__": cls.__qualname__,
+            _binding_attr: cls,
+            _shared_attr: True,
+            **namespace,
+        },
+    )
+
+
+def bind_globals(
+    module: Any, replacements: dict[str, Any], *, shared: bool = False
+) -> None:
     """Bind Python methods to a private namespace without adding a forwarding call.
+
+    ``shared``: the replacements belong to no model (they are the process's own), so the modules of one class
+    get one class and one set of functions between them, kept on that class. Python specializes its bytecode for
+    the types it sees: a class of its own for every module of every layer cost Gemma 4 E2B 7 % of its decode speed.
 
     Bridges keep the original classes in the MRO: an upstream zero-argument
     super() therefore reaches the private parent before the upstream parent.
@@ -249,6 +272,17 @@ def bind_globals(module: Any, replacements: dict[str, Any]) -> None:
         )
 
     top = type(module)
+    if _shared_attr in top.__dict__ and _bound_attr in top.__dict__:
+        # one of many that have this class: it goes back to its own and is bound to both, the others stay
+        replacements = {**bound, **replacements}
+        top = module.__class__ = top.__dict__[_binding_attr]
+    shared = shared and _bound_attr not in top.__dict__
+    made = top.__dict__.get(_made_attr, {}) if shared else {}
+    key = tuple(sorted((k, id(v)) for k, v in replacements.items()))
+    if key in made:
+        _SWAPS.swap(module, made[key])
+        install_registry.touched("blocks.owned")
+        return
     if _bound_attr in top.__dict__:  # bound before, to something else: in place
         for cls in top.__mro__:
             if _bridge_attr in cls.__dict__:  # never a class made elsewhere
@@ -267,5 +301,8 @@ def bind_globals(module: Any, replacements: dict[str, Any]) -> None:
     cls = bridge(top)
     if cls is not top:
         setattr(cls, _bound_attr, {**bound, **replacements})
+        if shared:
+            setattr(cls, _shared_attr, True)
+            setattr(top, _made_attr, {**made, key: cls})
         _SWAPS.swap(module, cls)
         install_registry.touched("blocks.owned")

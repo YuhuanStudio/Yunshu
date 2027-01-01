@@ -117,3 +117,37 @@ def test_the_gdn_prework_gate_asks_for_the_base_class():
     assert re.search(
         r"base_class\(\s*type\(module\)\s*\)\s*is not Qwen3_5GatedDeltaNet", text
     )
+
+
+def _reader(scale):
+    """A module class whose method reads a global, as upstream's attention reads ``mx``."""
+    space = {"scale": scale, "__name__": "upstream"}
+    exec("def __call__(self, x):\n    return scale * x\n", space)
+    return type("Attention", (), {"__call__": space["__call__"]})
+
+
+def test_what_belongs_to_no_model_is_bound_once_for_a_class():
+    """A class for every module of every layer cost Gemma 4 E2B 7 % of its decode speed (B-170's follow-up)."""
+    cls = _reader(2)
+    a, b, c = cls(), cls(), cls()
+    for module in (a, b, c):
+        owned.bind_globals(module, {"scale": 3}, shared=True)
+    assert type(a) is type(b) is type(c) is not cls
+    assert owned.base_class(type(a)) is cls and a(5) == 15
+    assert cls()(5) == 10  # upstream's own is untouched
+
+
+def test_a_model_s_own_binding_leaves_the_shared_class_alone():
+    cls = _reader(2)
+    a, b = cls(), cls()
+    for module in (a, b):
+        owned.bind_globals(module, {"scale": 3}, shared=True)
+    shared = type(b)
+    owned.bind_globals(a, {"scale": 7})
+    assert a(5) == 35 and b(5) == 15 and type(b) is shared
+    owned.instance_class(b).extra = True
+    assert type(b) is not shared and not hasattr(shared, "extra") and b(5) == 15
+    assert owned.base_class(type(a)) is owned.base_class(type(b)) is cls
+    c = cls()
+    owned.bind_globals(c, {"scale": 3}, shared=True)
+    assert type(c) is shared
