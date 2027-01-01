@@ -276,3 +276,39 @@ def test_a_plan_that_stores_nothing_gets_no_place_of_parting():
         prompt, {"points": [(128, 300)], "writes": [], "lookup_points": [128]}
     )
     assert 1984 not in c.checkpoint_lengths(prompt, set()) and c.store_declines(1984)
+
+
+@pytest.mark.parametrize("layer", LAYERS)
+def test_server_owned_points_still_obey_salt_and_media_restore_gates(layer):
+    from tests.support.apc_manager_support import _cache
+
+    manager = _mgr(**LAYERS[layer])
+    c = _coordinator(manager)
+    manager.divergence_point(list(range(400)))
+    prompt = list(range(200)) + [10_000] * 200
+    points = [(128, 300), (384, 300)]
+    policy = {"points": points, "writes": points, "lookup_points": [128, 384]}
+    c.set_request(prompt, policy)
+    assert 192 in c.checkpoint_lengths(prompt, set())
+    assert c.store_checkpoint(prompt[:192], _cache(192), extra_hash=7)
+    c.release_request(prompt, policy)
+
+    def take(salt, text_only, mgr=manager):
+        reader = _coordinator(mgr)
+        reader.set_request(prompt, dict(policy))
+        return reader.lookup(
+            prompt,
+            extra_hash=salt,
+            safe_lookup_min=0,
+            suffix_is_text_only=text_only,
+            prefix_has_media=lambda _: False,
+        )
+
+    assert take(8, lambda _: True) is None
+    assert take(7, lambda n: n >= 256) is None
+    assert take(7, lambda _: True, _mgr(**LAYERS[layer])) is None
+    hit = take(7, lambda _: True)
+    assert hit is not None and hit["prefix_len"] == 192
+    assert mx.array_equal(
+        hit["warm_cache"][1].keys[..., :192, :], _cache(192)[1].keys[..., :192, :]
+    )

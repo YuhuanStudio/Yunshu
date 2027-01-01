@@ -103,3 +103,56 @@ def test_a_clients_own_tools_are_never_renamed():
     ]  # the client's, by chance of that name
     offer_own_web_tool({}, tools)
     assert read(written("web_open_url"), tools)[0] == []
+
+
+@pytest.mark.parametrize("forced", [None, "web_search", "client_tool"])
+@pytest.mark.parametrize("incremental", [False, True])
+def test_remapped_streams_still_obey_named_tool_choice(forced, incremental):
+    tools = [tool("web_search", RESPONSES_WEB_SCHEMA), tool("client_tool", {})]
+    offer_own_web_tool(RESPONSES, tools)
+    reader = ToolCallStreamer(
+        (QWEN, *fallback_formats()),
+        tools=tools,
+        forced_tool_name=forced,
+        incremental=incremental,
+        recover_text=True,
+    )
+    out = []
+    for char in written("open_url"):
+        out.extend(reader.process_token(char))
+    out.extend(reader.flush())
+    expected = [] if forced == "client_tool" else ["web_search"]
+    assert [c["name"] for c in reader.calls] == expected
+    if reader.calls:
+        assert json.loads(reader.calls[0]["arguments"]) == {
+            "action": "open_page",
+            "url": URL,
+        }
+        assert not "".join(o.text or "" for o in out).strip()
+
+
+async def test_own_web_tools_are_isolated_in_overlapping_request_tasks():
+    import asyncio
+
+    start = asyncio.Event()
+    tools = [tool("web_search", RESPONSES_WEB_SCHEMA)]
+
+    async def request(defs):
+        offer_own_web_tool(defs, tools)
+        await start.wait()
+
+        # The streaming keepalive reads the round in a child task; its context is inherited.
+        async def round_():
+            await asyncio.sleep(0)
+            return read(written("open_url"), tools)[0]
+
+        return await asyncio.create_task(round_())
+
+    server = asyncio.create_task(request(RESPONSES))
+    client = asyncio.create_task(request({}))
+    await asyncio.sleep(0)
+    start.set()
+    got_server, got_client = await asyncio.gather(server, client)
+    assert [c.name for c in got_server] == ["web_search"]
+    assert got_client == []
+    assert own_web_tool.get() is None

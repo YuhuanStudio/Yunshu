@@ -518,3 +518,21 @@ def test_a_model_is_asked_for_again_once_its_family_is_known(tmp_path, monkeypat
     monkeypatch.setattr(model_hub, "_searchable", lambda _: True)
     assert model_hub._stale(miss, path)
     assert not model_hub._stale({**miss, "searched": True}, path)
+
+
+def test_a_fresh_private_miss_is_revisited_once_when_its_family_becomes_known(
+    tmp_path, monkeypatch
+):
+    path = folder(tmp_path / "private-owner", "Qwen3-8B", SIZES)
+    hub = family()
+    monkeypatch.setattr(model_hub, "_known_family", lambda _: False)
+    miss = model_hub.lookup("private-owner/Qwen3-8B", path, hub)
+    assert not miss["searched"] and miss["upstream"] is None
+    assert hub.asked == []
+    monkeypatch.setattr(model_hub, "_known_family", lambda _: True)
+    found = model_hub.lookup("private-owner/Qwen3-8B", path, hub)
+    assert found["searched"] and found["upstream"]["repo"] == ORIGINAL
+    asked = list(hub.asked)
+    assert asked and all("private-owner" not in url for url in asked)
+    assert model_hub.lookup("private-owner/Qwen3-8B", path, hub) == found
+    assert hub.asked == asked

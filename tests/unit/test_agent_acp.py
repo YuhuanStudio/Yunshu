@@ -749,7 +749,9 @@ async def test_opencode_permission_filepath_obeys_edit_scope(tmp_path, path):
     await asyncio.sleep(0)
     try:
         if path == "src/a.py":
-            assert waiting.done(), "an ordinary project edit should use the saved permission"
+            assert waiting.done(), (
+                "an ordinary project edit should use the saved permission"
+            )
             assert await waiting == "ok"
             assert not asks(out)
         else:
