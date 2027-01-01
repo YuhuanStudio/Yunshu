@@ -9,8 +9,8 @@
 class Yunshu < Formula
   desc "AI workbench and inference engine for Apple Silicon Macs"
   homepage "https://github.com/YuhuanStudio/Yunshu"
-  url "https://files.pythonhosted.org/packages/cc/06/c368cefc48d2574c3fde8567833c2f870ef9c30f04f66a6a2fd4f85b8e63/yunshu-0.1.9.tar.gz"
-  sha256 "0860feb88da3e6add2a47a6a532a8659413fab2726e7f6fd97406f5801c60b8c"
+  url "https://files.pythonhosted.org/packages/9a/4b/56265043c16ec057bbad1f25e85d1ed4d1a5af4e406959a41a87f711f157/yunshu-0.2.0.tar.gz"
+  sha256 "866db6fb4db990f8b110e2769ddbbb6cf4205486f50094200f819ec3aeddde66"
   license "Apache-2.0"
   head "https://github.com/YuhuanStudio/Yunshu.git", branch: "main"
 
