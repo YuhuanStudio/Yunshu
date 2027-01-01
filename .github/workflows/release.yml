@@ -116,10 +116,11 @@ jobs:
           {
             "$RUNNER_TEMP/fresh/bin/yunshu" --version
             "$RUNNER_TEMP/fresh/bin/hf" download mlx-community/Qwen2.5-0.5B-Instruct-4bit --local-dir "$RUNNER_TEMP/model"
-            mkdir -p "$RUNNER_TEMP/home"
+            # outside the runner's own home, where RUNNER_TEMP lies: the check refuses a home inside it
+            home=$(mktemp -d)
             # the project's Python: the check reads the environment a service gets from the CLI module
             uv run --no-sync python scripts/release/install_smoke.py --yunshu "$RUNNER_TEMP/fresh/bin/yunshu" \
-              --model "$RUNNER_TEMP/model" --home "$RUNNER_TEMP/home" --port 18990
+              --model "$RUNNER_TEMP/model" --home "$home" --port 18990
           } 2>&1 | tee "$RUNNER_TEMP/serve.log"
 
       # the log of a run needs a sign-in to read, an annotation does not
